@@ -4,13 +4,11 @@ import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError, type UnhandledException } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import type { Brand } from "./bridge/ids.ts";
 import { isInside } from "./paths.ts";
 import { RESOURCE_LIMITS, type InfrastructureResult } from "./resource-limits.ts";
 import { hardenedText } from "./seccomp.ts";
 
-declare const tag: unique symbol;
-
-type Brand<T, Name extends string> = T & { readonly [tag]: Name };
 
 /** An absolute, normalised path on the host that `--mount` can take: it has no comma, newline or NUL. */
 export type HostPath = Brand<string, "HostPath">;
@@ -433,67 +431,47 @@ const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise
 	return Result.err(hostRefusal);
 };
 
-/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST, reading the launcher's configuration, using the launcher's own store, and in a user namespace where the container user is subordinate. */
-export const checkPodman = async (env: NodeJS.ProcessEnv, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
+/** Runs `use` with the podman the launcher would run, after the checks of `preparePodman`, and removes its config directory afterwards. */
+const withPodman = async <T>(env: NodeJS.ProcessEnv, stateRoot: string, use: (prepared: PreparedPodman) => Promise<Result<T, Refused>>): Promise<Result<T, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
 
-	if (prepared.isOk()) rmSync(prepared.value.configDir, { recursive: true, force: true });
+	if (prepared.isErr()) return Result.err(prepared.error);
 
-	return prepared.map(({ podman }) => podman);
+	try {
+		return await use(prepared.value);
+	} finally {
+		rmSync(prepared.value.configDir, { recursive: true, force: true });
+	}
 };
+
+/** The podman binary the launcher would run, if it would run at all: not rootful, not remote, not named by a rootful CONTAINER_HOST, reading the launcher's configuration, using the launcher's own store, and in a user namespace where the container user is subordinate. */
+export const checkPodman = (env: NodeJS.ProcessEnv, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => withPodman(env, stateRoot, async ({ podman }) => Result.ok(podman));
 
 /** Load the images in the tarball `podman save` wrote into the store the launcher runs images from, after the checks of `checkPodman`. The launcher never pulls, so this is how an image gets there. */
-export const loadImage = async (tarball: string, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
-	const prepared = await preparePodman(env, stateRoot);
-
-	if (prepared.isErr()) return Result.err(prepared.error);
-	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["load", "--input", tarball]);
-
-	rmSync(prepared.value.configDir, { recursive: true, force: true });
-
-	return output;
-};
+export const loadImage = (tarball: string, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
+	withPodman(env, stateRoot, (prepared) => podmanOutput(prepared.podman, prepared.env, ["load", "--input", tarball]));
 
 /** The id of the image `image` names in the store the launcher runs images from, after the checks of `checkPodman`. */
-export const imageId = async (image: ImageRef, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
-	const prepared = await preparePodman(env, stateRoot);
-
-	if (prepared.isErr()) return Result.err(prepared.error);
-	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["image", "inspect", "--format", "{{.Id}}", image]);
-
-	rmSync(prepared.value.configDir, { recursive: true, force: true });
-
-	return output.map((id) => id.trim());
-};
+export const imageId = (image: ImageRef, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
+	withPodman(env, stateRoot, async (prepared) => (await podmanOutput(prepared.podman, prepared.env, ["image", "inspect", "--format", "{{.Id}}", image])).map((id) => id.trim()));
 
 /** Runs `command` as root of the user namespace the containers run in, through `podman unshare` with the launcher's environment, after the checks of `checkPodman`. Resolves with its stdout. */
-export const unshare = async (command: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> => {
-	const prepared = await preparePodman(env, stateRoot);
-
-	if (prepared.isErr()) return Result.err(prepared.error);
-	const output = await podmanOutput(prepared.value.podman, prepared.value.env, ["unshare", ...command]);
-
-	rmSync(prepared.value.configDir, { recursive: true, force: true });
-
-	return output;
-};
+export const unshare = (command: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
+	withPodman(env, stateRoot, (prepared) => podmanOutput(prepared.podman, prepared.env, ["unshare", ...command]));
 
 /** Removes every container of the run labelled `run`, running or not, after the checks of `checkPodman`, and answers their names. Removing none is no error, so a second call changes nothing. */
-export const removeRunContainers = async (run: RunLabel, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string[], Refused>> => {
-	const prepared = await preparePodman(env, stateRoot);
+export const removeRunContainers = (run: RunLabel, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string[], Refused>> =>
+	withPodman(env, stateRoot, async ({ podman, env: podmanEnvironment }) => {
+		const listed = await podmanOutput(podman, podmanEnvironment, ["ps", "--all", "--filter", `label=${RUN_LABEL_KEY}=${run}`, "--format", "{{.Names}}"]);
 
-	if (prepared.isErr()) return Result.err(prepared.error);
-	const { podman, configDir } = prepared.value;
-	const listed = await podmanOutput(podman, prepared.value.env, ["ps", "--all", "--filter", `label=${RUN_LABEL_KEY}=${run}`, "--format", "{{.Names}}"]);
-	const found = listed.map((text) => text.split("\n").filter((name) => name !== ""));
-	const removed: Result<string, Refused> = found.isOk() && found.value.length > 0 ? await podmanOutput(podman, prepared.value.env, ["rm", "--force", "--ignore", "--time", "0", ...found.value]) : Result.ok("");
+		if (listed.isErr()) return Result.err(listed.error);
+		const found = listed.value.split("\n").filter((name) => name !== "");
 
-	rmSync(configDir, { recursive: true, force: true });
+		if (found.length === 0) return Result.ok(found);
+		const removed = await podmanOutput(podman, podmanEnvironment, ["rm", "--force", "--ignore", "--time", "0", ...found]);
 
-	if (found.isErr()) return Result.err(found.error);
-
-	return removed.isErr() ? Result.err(removed.error) : Result.ok(found.value);
-};
+		return removed.map(() => found);
+	});
 
 /**
  * A running sandbox container. `proc` is its podman process: the container's stdio (stdin only when `interactive`) and its exit status. A signal sent to `proc` reaches the program, which ignores it unless it set a handler, since it is the container's first process.

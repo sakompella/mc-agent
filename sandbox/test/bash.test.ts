@@ -88,7 +88,7 @@ describe("bash in the main loop, on a host environment", () => {
 		const [record, ...more] = records(t);
 
 		expect(more).toEqual([]);
-		expect(record).toMatchObject({ id: 1, command: "echo hi; echo oops >&2; exit 3", mode: "waited", log, timeoutS: null, sourceRevision: null, end: { status: { kind: "exited", code: 3 }, tail: "hi\noops\n", event: false } });
+		expect(record).toMatchObject({ id: 1, command: "echo hi; echo oops >&2; exit 3", mode: "waited", log, timeoutS: null, end: { status: { kind: "exited", code: 3 }, tail: "hi\noops\n", event: false } });
 		const trace = readTrace(t.runtime.layout.trace);
 		const call = trace.find((line) => line.kind === "tool-call" && line.name === "bash");
 

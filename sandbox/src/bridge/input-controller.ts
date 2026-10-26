@@ -1,13 +1,9 @@
 import { Result } from "better-result";
 import type { Clock } from "./clock.ts";
-import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf, type StopCondition, type VisualSignal } from "./domain.ts";
-import type { ActionId, BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
-import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant, plus, text } from "./ids.ts";
-import type { ErrorSink } from "./errors.ts";
-import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
-
-/** The frame stream as the guard reads it: a frame's signals, or that frames stopped or flow again. */
-type GuardEvent = { kind: "frame"; frame: { observation: { signals: readonly VisualSignal[] } } } | { kind: "stalled" } | { kind: "flowing" };
+import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf } from "./domain.ts";
+import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
+import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant } from "./ids.ts";
+import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
 
 type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
@@ -23,85 +19,38 @@ const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncer
 type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; hold: AcceptedAction | null; pulse: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
 
 type InputDeps = {
-	port: GamePortV2;
+	port: GamePort;
 	clock: Clock;
 	session: SessionId;
 	/** Reports an action's progress to the session. */
 	emit: (body: EventBody) => Promise<void>;
 	/** The bridge's name for a frame the harness saw. */
 	frameRefOf: (id: ObservationId) => BridgeFrameRef | null;
-	/** When the picture last changed at all, on the same clock. */
-	lastChangeAt: () => number;
 	config?: InputConfig;
-	/** Told of a failure that has no caller to return it to, such as a journal write after the process lost its storage. */
-	onError?: ErrorSink;
 };
 
-type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; done: Promise<void>; startedAt: Instant; answer: (state: ActionState) => void };
+type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; answer: (state: ActionState) => void };
 
-const heldKeys = (intent: MotorIntent): readonly BridgeKey[] | null => {
-	if (intent.kind === "move" || intent.kind === "drive") return [intent.direction, ...(intent.jump ? (["jump"] as const) : []), ...(intent.gait === "sneak" ? (["sneak"] as const) : [])];
-
-	if (intent.kind === "hold-interaction") return [intent.button];
-
-	if (intent.kind === "keys") return intent.keys;
-
-	return null;
-};
-
-const oneShot = (intent: MotorIntent): BridgeInput => {
+const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput => {
 	switch (intent.kind) {
 		case "look":
-			return { kind: "look", yaw: intent.yaw, pitch: intent.pitch, overMs: intent.overMs };
+			return { kind: "look", yaw: intent.yaw, pitch: intent.pitch, overMs: 0 };
 		case "tap":
 			return { kind: "tap", key: intent.key };
 		case "ui-click":
 			return { kind: "click", at: intent.at, button: intent.button, modifier: intent.modifier };
-		default:
-			return { kind: "release" };
 	}
 };
 
 const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen" };
-
-/** What a stop condition's signal looked like, in words for the outcome. */
-const seenOf = (signal: VisualSignal): ReturnType<typeof text> => {
-	switch (signal.kind) {
-		case "damage":
-			return text(`Health dropped from ${signal.from} to ${signal.to}.`, 200);
-		case "death":
-			return text(`You died: ${signal.seen}.`, 200);
-		case "screen":
-			return text(`The screen is now ${signal.value}.`, 200);
-		case "tracking-lost":
-			return text("The tracked target left the picture.", 200);
-		case "scene-change":
-			return text("The whole view changed.", 200);
-	}
-};
-
-const matches = (condition: StopCondition, signal: VisualSignal): boolean => {
-	switch (condition.kind) {
-		case "screen-changed":
-			return signal.kind === "screen";
-		case "death":
-			return signal.kind === "death";
-		case "anchor-lost":
-			return signal.kind === "tracking-lost" && signal.anchor === condition.anchor;
-		case "scene-change":
-			return signal.kind === "scene-change";
-		case "no-visible-progress":
-			return false;
-	}
-};
 
 type Submitted = { receipt: AdmissionReceipt } | { unknown: CommandId };
 
 const SLOTS: readonly InputSlot[] = ["hold", "pulse"];
 
 /**
- * The only part that sends input. It turns an accepted action into leases, refuses what the fence or the clock forbids, stops on the
- * action's conditions, and says honestly when it cannot tell whether an input was applied. Model latency never reaches it: an action's
+ * The only part that sends input. It turns an accepted action into leases, refuses what the fence or the clock forbids, and says honestly
+ * when it cannot tell whether an input was applied. Model latency never reaches it: an action's
  * authority ends at its own hard deadline whatever else happens.
  */
 export class InputController {
@@ -183,11 +132,6 @@ export class InputController {
 		return state;
 	}
 
-	/** The entries of both slots, the hold first. */
-	private entries(): Running[] {
-		return [this.slots.hold, this.slots.pulse].filter((entry) => entry !== null);
-	}
-
 	/** Takes an entry out of its slot, if it is still there, and ends it from outside its own loop. */
 	private async endSlot(slot: InputSlot, outcome: ActionOutcome): Promise<void> {
 		const entry = this.slots[slot];
@@ -210,26 +154,23 @@ export class InputController {
 	}
 
 	/**
-	 * Starts an action in its slot. `ends` are the slots the session ended for it (`start-action`): whatever runs in them is ended as
-	 * superseded, also when the action is then refused, because the session has already given them up. Only an action that is stale by its
-	 * fence ends nothing. Resolves when the bridge has answered the first command, or the action was refused. The lease loop goes on after.
+	 * Starts an action in its slot. Whatever ran there ends as superseded, also when the action is then refused; only an action that is stale by
+	 * its fence ends nothing. Resolves when the bridge has answered the first command, or the action was refused. The lease loop goes on after.
 	 */
-	async replace(action: AcceptedAction, ends: readonly InputSlot[]): Promise<ActionState> {
+	async replace(action: AcceptedAction): Promise<ActionState> {
 		const { clock } = this.deps;
 
 		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
 
 		if (this.control !== null && this.sync !== null && clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
 
-		const replaced = ends.flatMap((s) => {
-			const entry = this.slots[s];
-			this.slots[s] = null;
-
-			return entry === null ? [] : [entry];
-		});
+		const { intent } = action;
+		const slot = slotOf(intent);
+		const replaced = this.slots[slot];
+		this.slots[slot] = null;
 
 		const supersede = async (): Promise<void> => {
-			for (const old of replaced) await this.end(old, { kind: "superseded", by: action.id });
+			if (replaced !== null) await this.end(replaced, { kind: "superseded", by: action.id });
 		};
 
 		const admitted = this.admission(action);
@@ -241,7 +182,6 @@ export class InputController {
 		}
 
 		const frame = admitted.value;
-		const slot = slotOf(action.proposal.intent);
 		let settled: (state: ActionState) => void = () => undefined;
 
 		const firstAnswer = new Promise<ActionState>((resolve) => {
@@ -249,16 +189,15 @@ export class InputController {
 		});
 
 		const abort = new AbortController();
-		const entry: Running = { action, abort, commandPrefix: action.id, startedAt: instant(clock.now()), done: Promise.resolve(), answer: settled };
+		const entry: Running = { action, abort, commandPrefix: action.id, answer: settled };
 		this.slots[slot] = entry;
 		await supersede();
 
 		if (abort.signal.aborted) return firstAnswer;
-		const held = heldKeys(action.proposal.intent);
-		const body = held === null ? this.runOneShot(entry, frame) : this.runHold(entry, held, frame);
+		const body = intent.kind === "keys" ? this.runHold(entry, intent.keys, frame) : this.runOneShot(entry, oneShot(intent), frame);
 
-		entry.done = body(settled)
-			.catch((error) => this.deps.onError?.(String(error)))
+		void body(settled)
+			.catch(() => undefined)
 			.finally(() => {
 				if (this.slots[slot] === entry) this.slots[slot] = null;
 			});
@@ -283,7 +222,7 @@ export class InputController {
 		return { unknown: commandId };
 	}
 
-	private runOneShot(entry: Running, frame: BridgeFrameRef) {
+	private runOneShot(entry: Running, input: BridgeInput, frame: BridgeFrameRef) {
 		return async (settled: (s: ActionState) => void): Promise<void> => {
 			const { action } = entry;
 
@@ -292,7 +231,7 @@ export class InputController {
 				settled({ kind: "terminal", id: action.id, action, outcome });
 			};
 
-			const sent = await this.submit(entry, 1, oneShot(action.proposal.intent), action.validUntil, frame);
+			const sent = await this.submit(entry, 1, input, action.validUntil, frame);
 
 			if ("unknown" in sent) return finish({ kind: "application-unknown", command: sent.unknown });
 
@@ -419,18 +358,6 @@ export class InputController {
 		return null;
 	}
 
-	/** Lets a hold lapse: its lease loop stops, and its keys let go when the lease that is out ends. No release is sent and no fence moves. */
-	async stopRenewing(action: ActionId, reason: CancelReason): Promise<void> {
-		if (this.slots.hold?.action.id === action) await this.endSlot("hold", { kind: "cancelled", reason });
-	}
-
-	/** Stops the lease loop without touching the bridge, as a dying process would. Only crash tests call it. */
-	abandon(): void {
-		for (const entry of this.entries()) entry.abort.abort();
-		this.slots.hold = null;
-		this.slots.pulse = null;
-	}
-
 	/** Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. */
 	async stop(fence: ControlFence, reason: CancelReason): Promise<StopReceipt | null> {
 		this.floor = controlFence(Math.max(this.floor, fence));
@@ -447,55 +374,5 @@ export class InputController {
 				this.generation = receipt.generation;
 			})
 			.unwrapOr(null);
-	}
-
-	private report(work: Promise<void | Submitted>): void {
-		work.catch((error) => this.deps.onError?.(String(error)));
-	}
-
-	/** What the guard does with a frame: stop a running action when one of its conditions holds. */
-	onHub(event: GuardEvent): void {
-		for (const slot of SLOTS) this.guard(slot, event);
-	}
-
-	private guard(slot: InputSlot, event: GuardEvent): void {
-		const entry = this.slots[slot];
-
-		if (entry === null) return;
-
-		if (event.kind === "stalled") {
-			this.report(this.guardStop(slot, entry, null, text("Pictures stopped arriving.", 200)));
-
-			return;
-		}
-
-		if (event.kind !== "frame") return;
-
-		for (const signal of event.frame.observation.signals) {
-			const hit = entry.action.proposal.stopWhen.find((c) => matches(c, signal));
-
-			if (hit !== undefined) {
-				this.report(this.guardStop(slot, entry, hit, seenOf(signal)));
-
-				return;
-			}
-		}
-
-		const window = entry.action.proposal.stopWhen.find((c): c is Extract<StopCondition, { kind: "no-visible-progress" }> => c.kind === "no-visible-progress");
-		const idle = this.deps.clock.now() - Math.max(this.deps.lastChangeAt(), entry.startedAt);
-
-		if (window !== undefined && idle >= window.windowMs) this.report(this.guardStop(slot, entry, window, text("Nothing in the picture changed.", 200)));
-	}
-
-	/** Ends an entry whose condition held. Ending a hold lets go of its keys at once. */
-	private async guardStop(slot: InputSlot, entry: Running, condition: StopCondition | null, seen: ReturnType<typeof text>): Promise<void> {
-		if (this.slots[slot] !== entry || entry.abort.signal.aborted) return;
-		entry.abort.abort();
-		this.slots[slot] = null;
-		const frame = this.deps.frameRefOf(entry.action.basedOn);
-		const now = instant(this.deps.clock.now());
-
-		if (slot === "hold" && frame !== null) this.report(this.submit({ ...entry, commandPrefix: `${entry.action.id}.stop` }, 1, { kind: "release" }, plus(now, this.config.leaseMs), frame));
-		await this.end(entry, condition === null ? { kind: "cancelled", reason: "safety" } : { kind: "condition-met", condition, seen });
 	}
 }

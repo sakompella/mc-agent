@@ -5,7 +5,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
 import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent } from "../src/bridge/domain.ts";
-import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId, text } from "../src/bridge/ids.ts";
+import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId } from "../src/bridge/ids.ts";
 import { InputController } from "../src/bridge/input-controller.ts";
 import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
 import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
@@ -13,7 +13,6 @@ import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
-import type { Span } from "../src/models/trace.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
 
@@ -87,8 +86,6 @@ class FakeBridge extends ModBridge {
 	screenId: number | null = null;
 	/** The `X-Frame-Width` and `X-Frame-Height` of every frame; null to send neither. */
 	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
-	/** The `Server-Timing` header of every frame; null for a mod that sends none. */
-	serverTiming: string | null = null;
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
@@ -133,8 +130,6 @@ class FakeBridge extends ModBridge {
 			headers.set("X-Frame-Width", String(this.frameSize.width));
 			headers.set("X-Frame-Height", String(this.frameSize.height));
 		}
-
-		if (this.serverTiming !== null) headers.set("Server-Timing", this.serverTiming);
 
 		return new Response(FRAME, { headers });
 	}
@@ -483,26 +478,6 @@ describe("BridgePort over the current bridge", () => {
 	});
 });
 
-describe("timing spans from BridgePort", () => {
-	test("a frame fetch writes one span, with the bridge's own times from its Server-Timing header", async () => {
-		const bridge = new FakeBridge();
-		bridge.serverTiming = "encode;dur=8.4, serve;dur=9.1";
-		const spans: Span[] = [];
-		const port = new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, trace: { now: () => performance.now(), write: (span) => spans.push(span) } });
-		const frame = (await port.newestFrame()).unwrap("frame");
-		bridge.stop();
-
-		expect(spans.map((s) => s.span)).toEqual(["frame"]);
-		const [fetched] = spans;
-		expect(fetched).toMatchObject({ frame: frame?.ref.seq, status: 200, bytes: FRAME.length, age_ms: 12, bridge: { encode: 8.4, serve: 9.1 } });
-
-		if (fetched?.span !== "frame") throw new Error("the span is the frame's");
-		expect(fetched.headers_ms).not.toBeNull();
-		expect(fetched.headers_ms!).toBeLessThanOrEqual(fetched.body_ms!);
-		expect(fetched.body_ms!).toBeLessThanOrEqual(fetched.ms);
-	});
-});
-
 describe("clicks over the current bridge", () => {
 	/** A click chosen on the frame the fake serves, number 7. */
 	const click = (port: BridgePort, control: ControlSession, at: ClickTarget = { x: 0.5, y: 0.5 }, button: "left" | "right" = "left", modifier: "none" | "shift" = "none"): SubmitCommand => ({
@@ -574,23 +549,14 @@ describe("clicks over the current bridge", () => {
 });
 
 describe("the input controller over BridgePort", () => {
-	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({
-		id: mintId<"Action">("act", ++n),
-		decision: null,
-		path: "direct",
-		fence: fence(1),
-		basedOn: observationId("o1"),
-		issuedAt: instant(systemClock.now()),
-		validUntil: instant(systemClock.now() + ms),
-		proposal: { intent, stopWhen: [], reason: text("test", 20) },
-	});
+	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({ id: mintId<"Action">("act", ++n), fence: fence(1), basedOn: observationId("o1"), validUntil: instant(systemClock.now() + ms), intent });
 
 	async function rig(bridge: FakeBridge) {
 		const port = portOf(bridge);
 		(await port.capabilities()).unwrap("caps");
 		const frame = (await port.newestFrame()).unwrap("frame");
 		const events: EventBody[] = [];
-		const input = new InputController({ port, clock: systemClock, session: SESSION, emit: async (body) => void events.push(body), frameRefOf: () => frame?.ref ?? null, lastChangeAt: () => 0 });
+		const input = new InputController({ port, clock: systemClock, session: SESSION, emit: async (body) => void events.push(body), frameRefOf: () => frame?.ref ?? null });
 		(await input.start()).unwrap("start");
 
 		const outcome = async (id: string): Promise<ActionOutcome | undefined> => {
@@ -610,8 +576,8 @@ describe("the input controller over BridgePort", () => {
 	test("a walk is sent as bounded leases and ends expired; nothing is held after it", async () => {
 		const bridge = new FakeBridge();
 		const { input, outcome } = await rig(bridge);
-		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 500 }, 500);
-		await input.replace(walk, ["hold"]);
+		const walk = action({ kind: "keys", keys: ["forward"] }, 500);
+		await input.replace(walk);
 		expect(await outcome(walk.id)).toEqual({ kind: "expired" });
 		const holds = bridge.inputs.filter((b) => b.hold !== undefined);
 		expect(holds.length).toBeGreaterThan(1);
@@ -623,8 +589,8 @@ describe("the input controller over BridgePort", () => {
 	test("a stop fences the mod's control session, which lets go of the keys", async () => {
 		const bridge = new FakeBridge();
 		const { input } = await rig(bridge);
-		const walk = action({ kind: "move", direction: "forward", gait: "walk", jump: false, duration: 1000 }, 1000);
-		await input.replace(walk, ["hold"]);
+		const walk = action({ kind: "keys", keys: ["forward"] }, 1000);
+		await input.replace(walk);
 		expect(bridge.held).toEqual(["forward"]);
 		await input.stop(fence(2), "operator-stop");
 		expect(bridge.paths).toContain("/control/stop");

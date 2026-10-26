@@ -19,7 +19,6 @@ export type BashStatus = { kind: "exited"; code: number } | { kind: "timed-out" 
  * One bash command, as `records/bash/<id>.json` holds it. It is written when the command starts, with `end` null, and whole again when it ends.
  * `id` counts from 1 in the run. `span` is the command's trace span, the `MCSDK_PARENT` of its executions; `parent` is the tool call that started it.
  * `log` is its whole output, in the sandbox. `end.event` says whether its end went into the conversation as an event: the record is written with it false when the command ends, and again with it true once the event was submitted.
- * `sourceRevision` is the workspace's source revision at the start, null until the main loop records file revisions.
  * A command whose runtime died before it ended keeps `end` null until `reconcile` writes it `interrupted`.
  */
 export type BashRecord = {
@@ -31,7 +30,6 @@ export type BashRecord = {
 	log: string;
 	timeoutS: number | null;
 	startedAt: string;
-	sourceRevision: string | null;
 	end: { at: string; status: BashStatus; tail: string; event: boolean; lastInFlight: InFlightCall | null } | null;
 };
 
@@ -127,7 +125,7 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 	const run: BashCommands["run"] = async (args, parent, env, signal) => {
 		const id = ++last;
 		const dir = `${env.cwd}/.bash`;
-		const record: BashRecord = { id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), sourceRevision: null, end: null };
+		const record: BashRecord = { id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), end: null };
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();

@@ -1,7 +1,7 @@
 import { AsyncLocalStorage } from "node:async_hooks";
 import { appendFileSync } from "node:fs";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch } from "./models/rate-limit.ts";
-import { inModelCall, noTrace } from "./models/trace.ts";
+import { inModelCall } from "./models/service.ts";
 
 /** A line of the run's `rate-limits.jsonl`: the lines the evaluator follows (`liveeval/pause.py`). */
 export type PauseLine =
@@ -114,7 +114,7 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 	);
 
 	const fetchAs = (service: string, call: CallLimits): typeof globalThis.fetch =>
-		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(noTrace, service, null, () => calls.run(call, () => send(input, init))), { preconnect: globalThis.fetch.preconnect });
+		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(service, () => calls.run(call, () => send(input, init))), { preconnect: globalThis.fetch.preconnect });
 
 	return { fetchAs };
 };

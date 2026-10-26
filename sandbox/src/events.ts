@@ -1,6 +1,6 @@
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
-import type { GamePortV2 } from "./bridge/port.ts";
+import type { GamePort } from "./bridge/port.ts";
 import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/events.ts";
 
 export const EventsReadSchema = Type.Object({
@@ -25,7 +25,7 @@ export class EventStream {
 	private stopped = false;
 	private readonly readers = new Set<() => void>();
 
-	constructor(private readonly port: GamePortV2) {}
+	constructor(private readonly port: GamePort) {}
 
 	append(body: EventBody): void {
 		this.held.push({ ...body, seq: ++this.seq, time: new Date().toISOString() });

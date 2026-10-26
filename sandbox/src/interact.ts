@@ -1,5 +1,5 @@
 import type { ClickTarget, TapKey } from "./bridge/domain.ts";
-import { type ControlFence, observationId } from "./bridge/ids.ts";
+import type { ControlFence } from "./bridge/ids.ts";
 import type { ScreenState, SlotGroup as AgentSlotGroup } from "./bridge/screen.ts";
 import type * as sdk from "../../mcsdk/src/interact.ts";
 import { type Static, Type } from "typebox";
@@ -103,5 +103,5 @@ export const guiClick = async (game: Game, prefix: string, fence: ControlFence, 
 
 	if (at === null) return { ok: false, error: { kind: "BadArgument", phase: "validation", field: "target", message: "the screen shows no slot of that group and index" } };
 
-	return game.send(prefix, fence, { kind: "ui-click", at, button: args.button ?? "left", modifier: args.shift === true ? "shift" : "none", screenEvidence: observationId(`frame-${frame.ref.seq}`) }, ONE_SHOT_MS, frame.ref);
+	return game.send(prefix, fence, { kind: "ui-click", at, button: args.button ?? "left", modifier: args.shift === true ? "shift" : "none" }, ONE_SHOT_MS, frame.ref);
 };

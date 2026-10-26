@@ -1,7 +1,7 @@
 import { Result, TaggedError } from "better-result";
 
 /**
- * Opaque ids, bounded text and bounded numbers. Raw values become these at the boundary (tool arguments, operator commands, the bridge).
+ * Opaque ids, bounded text and branded numbers. Raw values become these at the boundary (tool arguments, operator commands, the bridge).
  * Past it, code holds the branded value and never checks it again.
  */
 declare const tag: unique symbol;
@@ -18,18 +18,11 @@ export type ActionId = Id<"Action">;
 
 export type ObservationId = Id<"Observation">;
 
-export type DecisionId = Id<"Decision">;
-
 export type CommandId = Id<"Command">;
 
 export type BootId = Id<"Boot">;
 
 export type ControlSessionId = Id<"ControlSession">;
-
-export type VisualAnchorId = Id<"VisualAnchor">;
-
-/** Counts changes of one kind of state. A decision made under an older revision is stale. */
-type Revision = Brand<number, "Revision">;
 
 /** Milliseconds on the process clock of one boot. Never compare two instants from different boots. */
 export type Instant = Brand<number, "Instant">;
@@ -39,8 +32,6 @@ export type BridgeInstant = Brand<number, "BridgeInstant">;
 
 /** The input authority generation. A newer generation revokes every older one. */
 export type ControlFence = Brand<number, "ControlFence">;
-
-export type DurationMs = Brand<number, "DurationMs">;
 
 export type BoundedText = Brand<string, "BoundedText">;
 
@@ -58,12 +49,6 @@ export const instant = (ms: number): Instant => ms as Instant;
 
 // SAFETY: a bridge instant is a count of milliseconds on the bridge clock; the brand only stops mixing clocks.
 export const bridgeInstant = (ms: number): BridgeInstant => ms as BridgeInstant;
-
-// SAFETY: adding milliseconds to an instant is an instant of the same boot.
-export const plus = (at: Instant, ms: number): Instant => (at + ms) as Instant;
-
-// SAFETY: callers pass a bounded count of milliseconds, or one from parseDuration.
-export const duration = (ms: number): DurationMs => ms as DurationMs;
 
 // SAFETY: session ids come from the harness or the operator, not from a model.
 export const sessionId = (raw: string): SessionId => raw as SessionId;
@@ -85,14 +70,11 @@ export const observationId = (raw: string): ObservationId => raw as ObservationI
 
 export const elapsed = (from: Instant, to: Instant): number => to - from;
 
-// SAFETY: revisions are counters.
-export const revision = (n: number): Revision => n as Revision;
-
 // SAFETY: fences are counters.
 export const fence = (n: number): ControlFence => n as ControlFence;
 
 /** The limits of text the agent or a person wrote. Longer text is clipped, never refused: a long reason is not unsafe. */
-export const TEXT = { reason: 200, note: 300, message: 500, chat: 256, notes: 6000, name: 60 } as const;
+export const TEXT = { note: 300, message: 500, name: 60 } as const;
 
 const CONTROL = /\p{Cc}+/gu;
 

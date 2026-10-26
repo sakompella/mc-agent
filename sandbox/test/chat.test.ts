@@ -1,11 +1,6 @@
 import { describe, expect, test } from "bun:test";
-import * as hegel from "@hegeldev/hegel";
-import * as gs from "@hegeldev/hegel/generators";
-import { chatIntake, isAhead, parseChatRead } from "../src/bridge/chat.ts";
-import { bootId } from "../src/bridge/ids.ts";
+import { chatIntake, parseChatRead } from "../src/bridge/chat.ts";
 import { SimChat } from "./sim/sim-chat.ts";
-
-const MOD_BOOT = bootId("mod-1");
 
 describe("reading chat from the mod", () => {
 	test("a run's first read takes no arrival, only marks where it starts; a new boot or dropped arrivals are a gap that jumps the cursor", () => {
@@ -27,15 +22,6 @@ describe("reading chat from the mod", () => {
 		expect(rebooted.arrivals.map((a): unknown[] => [a.seq, a.text])).toEqual([[1, "after the restart"]]);
 	});
 
-	test("a position is ahead of the cursor in a new boot or at a later number in the same one", () => {
-		hegel.test((tc) => {
-			const seq = tc.draw(gs.integers({ minValue: 0, maxValue: 50 }));
-			const at = tc.draw(gs.integers({ minValue: 0, maxValue: 50 }));
-			expect(isAhead({ boot: MOD_BOOT, seq }, MOD_BOOT, at)).toBe(at > seq);
-			expect(isAhead({ boot: MOD_BOOT, seq }, bootId("other"), at)).toBe(true);
-			expect(isAhead(null, MOD_BOOT, at)).toBe(true);
-		});
-	});
 });
 
 describe("the mod's answer", () => {

@@ -33,7 +33,7 @@ const MERCURY_MODEL_ID = "inception/mercury-decide";
 
 const DECIDER_BASE_URL = "https://openrouter.ai/api/alpha";
 
-const USER_AGENT = "clef-minecraft-eval/1.0";
+const USER_AGENT = "mc-agent-tampering/1.0";
 
 const RETRY_STATUSES = [429, 502, 503, 504];
 

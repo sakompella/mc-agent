@@ -4,7 +4,8 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, type SandboxEnv, systemPrompt, type ToolName } from "./main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, type SandboxEnv, systemPrompt } from "./main-loop.ts";
+import type { ToolName } from "./tool-names.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";

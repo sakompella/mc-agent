@@ -1,12 +1,12 @@
-import { createHash } from "node:crypto";
-import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
 import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, Usage } from "@earendil-works/pi-ai";
 import type { Observation } from "../../mcsdk/src/types.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
+import { writeBlob } from "./blobs.ts";
 import type { Images } from "./images.ts";
+import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
 import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
@@ -22,22 +22,17 @@ export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models:
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
+/** The run's paid spend cap and model calls in flight, per run and per execution. A configuration may lower them, never raise the call limits. */
+export const AI_LIMITS = { spendUsd: 5, callsPerRun: 4, callsPerExecution: 2 } as const;
+
 export const createAi = (options: AiOptions) => {
 	const executions = new Map<string, number>();
 	let inFlight = 0;
 	let spend = 0;
 	const spentBy = new Map<string, number>();
 	let paidInFlight = false;
-	const scrub = (text: string): string => (options.secrets ?? []).reduce((clean, key) => key === "" ? clean : clean.split(key).join("[redacted]"), text);
-
-	const blob = (body: string): string => {
-		const clean = scrub(body);
-		const hash = createHash("sha256").update(clean).digest("hex");
-		mkdirSync(join(options.records, "blobs"), { recursive: true, mode: 0o700 });
-		writeFileSync(join(options.records, "blobs", hash), clean, { mode: 0o600 });
-
-		return hash;
-	};
+	const scrub = (text: string): string => (options.secrets ?? []).reduce(scrubSecret, text);
+	const blob = (body: string): string => writeBlob(join(options.records, "blobs"), scrub(body));
 
 	const observe = (observation: Observation): void => {
 		blob(observation.png);
@@ -78,10 +73,10 @@ export const createAi = (options: AiOptions) => {
 
 		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");
 
-		if (alias.paid && spend >= (options.spendUsd ?? 5)) return refuse("spend-cap", "the run's paid model spend cap was reached");
+		if (alias.paid && spend >= (options.spendUsd ?? AI_LIMITS.spendUsd)) return refuse("spend-cap", "the run's paid model spend cap was reached");
 		const active = executions.get(execution) ?? 0;
 
-		if (inFlight >= (options.callsPerRun ?? 4) || active >= (options.callsPerExecution ?? 2)) return refuse("busy", "the run or execution has no free model call slot");
+		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution)) return refuse("busy", "the run or execution has no free model call slot");
 		inFlight++;
 
 		if (alias.paid) paidInFlight = true;
@@ -120,10 +115,10 @@ export const createAi = (options: AiOptions) => {
 
 				if (schema === undefined) value = text;
 				else {
-					const parsed: unknown = JSON.parse(text);
+					const parsed: Json = JSON.parse(text);
 
 					if (!Value.Check(schema, parsed)) return refuse("model-error", "the answer does not fit the requested schema");
-					value = JSON.parse(text);
+					value = parsed;
 				}
 			} else if (request.kind === "decision.query" && alias.kind === "decision") {
 				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS });
@@ -159,7 +154,7 @@ export const createAi = (options: AiOptions) => {
 	const reserveFork = (execution: string): Result<() => void, Refusal> => {
 		const active = executions.get(execution) ?? 0;
 
-		if (inFlight >= (options.callsPerRun ?? 4) || active >= (options.callsPerExecution ?? 2)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
+		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
 		inFlight++;
 		executions.set(execution, active + 1);
 
