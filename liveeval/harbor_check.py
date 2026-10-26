@@ -1,8 +1,8 @@
-"""Checks a Harbor job directory, as `harbor_export.py` writes it, with Harbor's own code: its pydantic models load the job and every
+"""Checks a Harbor job directory, as `bun run liveeval export-harbor` (`liveeval/src/harbor-export.ts`) writes it, with Harbor's own code: its pydantic models load the job and every
 trial with no field of ours ignored, its `JobStats` and `Mean` give the job's stats, and its viewer's API lists and reads every trial.
 It runs in an environment that has Harbor, never liveeval's:
 
-    HARBOR_TELEMETRY=off uv run --no-project --with harbor==0.24.0 python liveeval/harbor_check.py JOB_DIR
+    bun run liveeval harbor-check JOB_DIR [--python HARBOR_PYTHON]
 
 It prints a JSON report and exits 1 when anything failed.
 """

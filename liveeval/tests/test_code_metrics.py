@@ -3,7 +3,7 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from liveeval import bench, code_metrics
+from liveeval import code_metrics
 
 RUN = "x"
 
@@ -129,15 +129,6 @@ class CodeMetricsTest(unittest.TestCase):
         got = self.metrics([execution("a", 1, 2, "/work/a.ts", "h1"), action("a", 1.5)])
         self.assertEqual(json.loads(json.dumps(got)), got)
 
-
-class CodeMeansTest(unittest.TestCase):
-    def test_a_condition_shows_the_mean_of_its_runs_and_nothing_when_none_has_metrics(self):
-        zero = code_metrics.of_run([], Path("/nonexistent"))
-        tallies = [bench.Tally(cap_s=60, code=[zero | {"executions": 2}, zero | {"executions": 5}]), bench.Tally(cap_s=60)]
-        self.assertEqual(bench.code_means(tallies)["executions"], 3.5)
-        unsaved = bench.Tally(cap_s=60, code=[zero | {"lines_left": None}, zero | {"lines_left": 10}])
-        self.assertEqual(bench.code_means([unsaved])["lines_left"], 10)
-        self.assertEqual(bench.code_means([bench.Tally(cap_s=60)]), {})
 
 
 if __name__ == "__main__":

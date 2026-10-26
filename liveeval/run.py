@@ -5,12 +5,11 @@ The model never sees any of this.
     python -m liveeval cliff_ledge:<seed> --task reach [--stall-seconds N]   (walk to the gold block, see reach.py)
     python -m liveeval ... [--kill-at SECONDS]   (a kill mid-run, see interventions.py)
     python -m liveeval restore
-    python -m liveeval bench T3:<run seed> | template T3 | tasks | restore | report   (the bench tasks on natural terrain, see bench.py)
-    python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
-    python -m liveeval export-harbor RUN_DIR... --out JOB_DIR   (the runs as a Harbor job, see harbor_export.py)
+    python -m liveeval bench T3:<run seed> | template T3 | tasks | restore   (the bench tasks on natural terrain, see bench.py)
     python -m liveeval --set NAME ...   (any of the above on set NAME: its RCON, player, bridge, telemetry and arena lock; see __main__.py)
 
-Each run gets a directory, logs/runs/<run-id>/, with result.json and run.json.
+Each run gets a directory, logs/runs/<run-id>/, with result.json and run.json. The readers of those records (history, bench report,
+Harbor export) are TypeScript: `bun liveeval/src/cli.ts --help`.
 """
 
 from __future__ import annotations
@@ -465,16 +464,6 @@ def parse_scene(text: str) -> Scene:
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "history":
-        from liveeval import run_record
-
-        run_record.main(sys.argv[2:])
-        return
-    if len(sys.argv) > 1 and sys.argv[1] == "export-harbor":
-        from liveeval import harbor_export
-
-        harbor_export.main(sys.argv[2:])
-        return
     if len(sys.argv) > 1 and sys.argv[1] == "bench":
         from liveeval import bench
 
