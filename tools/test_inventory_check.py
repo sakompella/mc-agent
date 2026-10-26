@@ -29,7 +29,11 @@ class InventoryCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             bridge = check.Bridge("http://unused", "not-a-real-token", out)
-            refused = {"receipt": {"commandId": "c"}, "state": "rejected", "reason": "stale-screen"}
+            refused = {
+                "receipt": {"commandId": "c"},
+                "state": "rejected",
+                "reason": "stale-screen",
+            }
             with patch.object(bridge.control, "apply", return_value=refused) as apply:
                 bridge.input({"click": {"slot": 999, "screen": 12}}, refused=True)
                 entries = [
@@ -45,7 +49,9 @@ class InventoryCheckTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             bridge = check.Bridge("http://unused", "not-a-real-token", Path(directory))
             with patch.object(
-                bridge.control, "apply", side_effect=ConnectionError("lost acknowledgment")
+                bridge.control,
+                "apply",
+                side_effect=ConnectionError("lost acknowledgment"),
             ) as apply:
                 with self.assertRaises(ConnectionError):
                     bridge.input({"click": {"slot": 1, "screen": 12}})
@@ -137,7 +143,9 @@ class InventoryCheckTests(unittest.TestCase):
                     patch.object(check.run, "save_world") as save_world,
                     patch.object(check.run, "restore_world") as restore_world,
                     patch.object(
-                        check, "entity_value", side_effect=lambda _, field: values[field]
+                        check,
+                        "entity_value",
+                        side_effect=lambda _, field: values[field],
                     ),
                     patch.object(check, "set_game_mode"),
                 ):

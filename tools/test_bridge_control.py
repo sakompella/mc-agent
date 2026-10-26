@@ -25,7 +25,9 @@ class FakeMod:
 
             def do_GET(self):
                 fake.calls.append((self.path, None))
-                self.answer(200, {"boot": "b", "nowMs": 1000, "commands": fake.commands})
+                self.answer(
+                    200, {"boot": "b", "nowMs": 1000, "commands": fake.commands}
+                )
 
             def do_POST(self):
                 body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -48,17 +50,35 @@ class FakeMod:
         stamp = {"boot": "b", "nowMs": 1000}
         if path == "/control/acquire":
             self.sessions += 1
-            return 200, {**stamp, "session": f"s{self.sessions}", "generation": self.sessions, "lease": {"id": "l", "expiresAtMs": 6000}}
+            return 200, {
+                **stamp,
+                "session": f"s{self.sessions}",
+                "generation": self.sessions,
+                "lease": {"id": "l", "expiresAtMs": 6000},
+            }
         if path == "/control/renew":
-            return 200, self.renew_answer or {**stamp, "session": body["session"], "generation": self.sessions, "lease": {"id": "l2", "expiresAtMs": 6000}}
+            return 200, self.renew_answer or {
+                **stamp,
+                "session": body["session"],
+                "generation": self.sessions,
+                "lease": {"id": "l2", "expiresAtMs": 6000},
+            }
         if path == "/input":
-            receipt = {**stamp, "commandId": body["commandId"], "duplicate": False, "result": "admitted", "seq": 1}
+            receipt = {
+                **stamp,
+                "commandId": body["commandId"],
+                "duplicate": False,
+                "result": "admitted",
+                "seq": 1,
+            }
             self.commands.append({"receipt": receipt, "state": self.tick})
             return 202, receipt
         return 200, stamp
 
     def sent(self, path: str) -> list[dict]:
-        return [body for called, body in self.calls if called == path and body is not None]
+        return [
+            body for called, body in self.calls if called == path and body is not None
+        ]
 
 
 class ControlSessionTests(unittest.TestCase):
@@ -72,19 +92,35 @@ class ControlSessionTests(unittest.TestCase):
             self.assertEqual(control.apply({"tap": ["inventory"]})["state"], "applied")
             control.apply({"tap": ["close_screen"]})
         inputs = self.mod.sent("/input")
-        self.assertEqual([(i["session"], i["generation"], i["sequence"]) for i in inputs], [("s1", 1, 1), ("s1", 1, 2)])
+        self.assertEqual(
+            [(i["session"], i["generation"], i["sequence"]) for i in inputs],
+            [("s1", 1, 1), ("s1", 1, 2)],
+        )
         self.assertEqual(inputs[0]["input"], {"tap": ["inventory"]})
         self.assertEqual(self.mod.sent("/control/release"), [{"session": "s1"}])
 
     def test_a_lapsed_lease_is_taken_again(self):
         with ControlSession(self.mod.url, "token") as control:
-            self.mod.renew_answer = {"boot": "b", "nowMs": 1000, "result": "rejected", "reason": "no-session"}
+            self.mod.renew_answer = {
+                "boot": "b",
+                "nowMs": 1000,
+                "result": "rejected",
+                "reason": "no-session",
+            }
             control.apply({"tap": ["use"]})
-        self.assertEqual([(i["session"], i["sequence"]) for i in self.mod.sent("/input")], [("s2", 1)])
+        self.assertEqual(
+            [(i["session"], i["sequence"]) for i in self.mod.sent("/input")],
+            [("s2", 1)],
+        )
 
     def test_control_another_sender_took_is_not_taken_back(self):
         with ControlSession(self.mod.url, "token") as control:
-            self.mod.renew_answer = {"boot": "b", "nowMs": 1000, "result": "rejected", "reason": "foreign-session"}
+            self.mod.renew_answer = {
+                "boot": "b",
+                "nowMs": 1000,
+                "result": "rejected",
+                "reason": "foreign-session",
+            }
             with self.assertRaises(Refused):
                 control.apply({"tap": ["use"]})
         self.assertEqual(self.mod.sent("/input"), [])

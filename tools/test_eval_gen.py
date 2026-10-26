@@ -1,6 +1,9 @@
 """Construction invariants. These tests never connect to Minecraft."""
 
 import unittest
+from unittest.mock import patch
+
+import eval_gen
 from eval_gen import CATEGORIES, scene
 
 
@@ -57,6 +60,36 @@ class SceneTests(unittest.TestCase):
                     wall = next(q for q in case["questions"] if q["id"] == "wall")
                     if wall["acceptable"] == ["no"]:
                         self.assertEqual(case["provenance"]["distance"], 1)
+
+
+class CaptureTests(unittest.TestCase):
+    def test_a_menu_tap_the_game_did_not_apply_takes_no_screenshot(self):
+        case = next(c for c in (scene("ui", seed) for seed in range(24)) if c["_menu"])
+        pose = case["provenance"]["pose"]
+
+        class Rcon:
+            def command(self, command):
+                return (
+                    f"{pose['x']}d, {pose['y']}d, {pose['z']}d"
+                    if command.startswith("data get")
+                    else ""
+                )
+
+        class Control:
+            def apply(self, input):
+                return {
+                    "state": "expired"
+                    if "close_screen" not in input.get("tap", [])
+                    else "applied"
+                }
+
+        with (
+            patch.object(eval_gen, "bridge") as bridge,
+            patch.object(eval_gen.time, "sleep"),
+        ):
+            with self.assertRaisesRegex(RuntimeError, "expired"):
+                eval_gen.capture(case, Rcon(), Control(), settle=0)
+        bridge.assert_not_called()
 
 
 if __name__ == "__main__":

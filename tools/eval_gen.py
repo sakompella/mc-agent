@@ -331,10 +331,17 @@ def control_session():
     return ControlSession(BRIDGE, bridge_token(), wait_s=20)
 
 
+def apply(control, input):
+    """Send one input and stop the case unless the game applied it, so no screenshot shows a scene it did not set up."""
+    record = control.apply(input)
+    if record["state"] != "applied":
+        raise RuntimeError(f"input {input}: {record['state']}")
+
+
 def capture(case, rcon, control, settle):
     if (ROOT / "run/guard-breach.json").exists():
         raise RuntimeError("Guard breach: stop without relaunch")
-    control.apply({"release_all": True, "tap": ["close_screen"]})
+    apply(control, {"release_all": True, "tap": ["close_screen"]})
     x, y, z = case["provenance"]["arena"]
     load = f"forceload add {x - 20} {z - 20} {x + 20} {z + 20}"
     rcon.command(load)
@@ -362,7 +369,7 @@ def capture(case, rcon, control, settle):
         time.sleep(settle)
         menu = case.pop("_menu")
         if menu:
-            control.apply({"tap": ["inventory" if menu == "inventory" else "use"]})
+            apply(control, {"tap": ["inventory" if menu == "inventory" else "use"]})
             time.sleep(0.6)
         if (ROOT / "run/guard-breach.json").exists():
             raise RuntimeError("Guard breach: stop without relaunch")
@@ -456,7 +463,11 @@ def main():
             for case in cases:
                 if case["setting"] == "natural":
                     x, _, z = case["provenance"]["arena"]
-                    case = scene(case["category"], case["provenance"]["seed"], surface_y(rcon, x, z))
+                    case = scene(
+                        case["category"],
+                        case["provenance"]["seed"],
+                        surface_y(rcon, x, z),
+                    )
                 print(case["id"], flush=True)
                 existing[case["id"]] = capture(case, rcon, control, args.settle)
                 manifest.write_text(

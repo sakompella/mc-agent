@@ -14,8 +14,15 @@ class Refused(Exception):
 class ControlSession:
     """Takes control on enter and gives it back on exit. A lapsed lease is taken again; one another sender took is not."""
 
-    def __init__(self, url: str, token: str, *, lease_ms: int = 5000, wait_s: float = 5.0):
-        self.url, self.token, self.lease_ms, self.wait_s = url.rstrip("/"), token, lease_ms, wait_s
+    def __init__(
+        self, url: str, token: str, *, lease_ms: int = 5000, wait_s: float = 5.0
+    ):
+        self.url, self.token, self.lease_ms, self.wait_s = (
+            url.rstrip("/"),
+            token,
+            lease_ms,
+            wait_s,
+        )
         self.grant: dict | None = None
         self.sequence = 0
 
@@ -50,7 +57,11 @@ class ControlSession:
         assert self.grant is not None, "use the session in a with block"
         answer = self.call(
             "/control/renew",
-            {"session": self.grant["session"], "leaseId": self.grant["lease"]["id"], "leaseMs": self.lease_ms},
+            {
+                "session": self.grant["session"],
+                "leaseId": self.grant["lease"]["id"],
+                "leaseMs": self.lease_ms,
+            },
         )
         if answer.get("result") != "rejected":
             self.grant = {**self.grant, **answer}
@@ -81,7 +92,12 @@ class ControlSession:
         deadline = time.monotonic() + self.wait_s
         while time.monotonic() < deadline:
             for record in self.call("/control/status")["commands"]:
-                if record["receipt"]["commandId"] == command_id and record["state"] != "queued":
+                if (
+                    record["receipt"]["commandId"] == command_id
+                    and record["state"] != "queued"
+                ):
                     return record
             time.sleep(0.05)
-        raise TimeoutError(f"input {command_id} was not taken by the client tick; not retried")
+        raise TimeoutError(
+            f"input {command_id} was not taken by the client tick; not retried"
+        )
