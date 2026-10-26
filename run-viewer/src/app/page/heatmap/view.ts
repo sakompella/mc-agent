@@ -23,8 +23,12 @@ export const worldLabel = (world: World): string =>
 		Match.discriminatorsExhaustive("kind")({ arena: () => "arena", template: ({ name, seed }) => `${name} · seed ${seed}`, unrecorded: () => "world not recorded" }),
 	);
 
-/** A run id's start, `MM-DD HH:MM`. */
-const startOf = (id: string): string => `${id.slice(4, 6)}-${id.slice(6, 8)} ${id.slice(9, 11)}:${id.slice(11, 13)}`;
+/** A run id's start, `MM-DD HH:MM`, or only its day when the id has no time (`20261026-freeplay-opus-long`). */
+const startOf = (id: string): string => {
+	const day = `${id.slice(4, 6)}-${id.slice(6, 8)}`;
+
+	return /^\d{8}-\d{6}/.test(id) ? `${day} ${id.slice(9, 11)}:${id.slice(11, 13)}` : day;
+};
 
 const newestOf = (world: HeatWorld): string => Object.values(world.newest).reduce((newest, id) => (id > newest ? id : newest), "");
 
