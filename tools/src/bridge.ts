@@ -46,6 +46,8 @@ const FrameHeaders = Schema.Struct({
 	"x-screen-id": Schema.FiniteFromString,
 	"x-captured-at-ms": Schema.FiniteFromString,
 	"x-encode-ms": Schema.FiniteFromString,
+	"x-source-width": Schema.optionalKey(Schema.FiniteFromString),
+	"x-source-height": Schema.optionalKey(Schema.FiniteFromString),
 });
 
 /** What the client's screen looked like at `capturedAtMs` (ms since the epoch, the client's clock), as the bridge encoded it. */
@@ -55,6 +57,8 @@ export interface Frame {
 	readonly screenId: number;
 	readonly capturedAtMs: number;
 	readonly encodeMs: number;
+	/** The size the client rendered at, before the bridge scaled it. */
+	readonly source: { readonly width: number; readonly height: number } | undefined;
 }
 
 export interface FrameQuery {
@@ -132,6 +136,8 @@ export class Bridge extends Context.Service<
 						screenId: headers["x-screen-id"],
 						capturedAtMs: headers["x-captured-at-ms"],
 						encodeMs: headers["x-encode-ms"],
+						source:
+							headers["x-source-width"] === undefined || headers["x-source-height"] === undefined ? undefined : { width: headers["x-source-width"], height: headers["x-source-height"] },
 					};
 				});
 
