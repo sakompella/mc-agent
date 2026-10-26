@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { homedir, hostname } from "node:os";
-import { basename, join } from "node:path";
+import { basename, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Schema } from "effect";
 import { parseSettings, withEnvironment, type Environment } from "@lamo/tools/site";
 import { sum } from "./python-numbers.ts";
@@ -558,8 +558,13 @@ export const exportJob = (runDirs: ReadonlyArray<string>, jobDir: string, includ
 		if (present && (yield* fs.readDirectory(jobDir)).length > 0 && !(yield* fs.exists(join(jobDir, MARK)))) return yield* new JobDirectoryTaken({ path: jobDir });
 		const skipped = new Map<string, string>();
 		const trials: Trial[] = [];
+		const seen = new Set<string>();
 
 		for (const runDir of runDirs) {
+			// A run named twice (overlapping globs) is one trial, so the job id stays that of its runs.
+			if (seen.has(resolve(runDir))) continue;
+
+			seen.add(resolve(runDir));
 			const path = join(runDir, RECORD_FILE);
 
 			if (!(yield* fs.exists(path))) {

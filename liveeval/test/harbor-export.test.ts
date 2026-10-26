@@ -93,6 +93,15 @@ test("a run whose client options changed is an errored trial of its own kind nam
 		expect([info.exception_type, info.exception_message]).toEqual(["ClientOptionsChanged", "client options changed from the template or from before the run: guiScale, key_key.use"]);
 	}));
 
+test("a run named twice, as overlapping globs do, is one trial and leaves the job as naming it once", () =>
+	withFixture(async (fixture) => {
+		await exportRuns(fixture);
+		const once = tree(fixture.job);
+		const agent = join(fixture.root, "runs", "agent");
+		const skipped = await Effect.runPromise(exportJob([...fixture.runs, `${agent}/`, join(fixture.root, "runs", ".", "agent")], fixture.job, false, fixture.checkout, {}).pipe(Effect.provide(BunServices.layer)));
+		expect([[...skipped.keys()].map((runDir) => relative(fixture.root, runDir)), tree(fixture.job)]).toEqual([["runs/unrecorded"], once]);
+	}));
+
 test("the agent's own logs are copied, scrubbed, only when asked", () =>
 	withFixture(async (fixture) => {
 		await exportRuns(fixture);
