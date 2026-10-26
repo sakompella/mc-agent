@@ -7,6 +7,7 @@ import { join } from "node:path";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
+import { messageText, parsePapercutLine } from "../src/records.ts";
 import { World } from "./sim/world.ts";
 import { readTrace, SIM_SET, simRuntime, statePodman, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
@@ -26,7 +27,7 @@ const MODEL = { provider: "faux-files", modelId: "faux" } as const;
 
 const FRAME_PNG = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
 
-const textOf = (message: Message): string => (message.role === "assistant" ? "" : !Array.isArray(message.content) ? message.content : message.content.map((block) => (block.type === "text" ? block.text : "")).join(""));
+const textOf = (message: Message): string => (message.role === "assistant" ? "" : messageText(message.content));
 
 /** A model that answers each user message with the calls `answer` gives for it, one call per turn in order, and keeps every tool result with its images. */
 const scriptedModel = (answer: (heard: string) => Call[]) => {
@@ -116,10 +117,10 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 
 			const trace = readTrace(layout.trace);
 			const bash = trace.filter((line) => line.kind === "bash");
-			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => JSON.parse(line));
+			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => parsePapercutLine(line).unwrap());
 			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.stamp.execution);
 
-			expect(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
+			expect<unknown>(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
 			expect(execution).toMatchObject({ parent: bash[1]?.span, attrs: { program: "/node_modules/mcsdk/commands/papercut.ts" } });
 			expect(trace.filter((line) => line.kind === "tool-call").map((line) => line.name)).toEqual(["write", "edit", "bash", "read", "read", "bash", "bash"]);
 		} finally {

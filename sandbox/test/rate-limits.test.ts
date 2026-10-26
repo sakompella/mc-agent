@@ -13,7 +13,7 @@ import { imageRef } from "../src/launcher.ts";
 import { runAgent } from "../src/agent.ts";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
+import { type PauseLine, parsePauseLine, runRateLimits } from "../src/rate-limits.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, tempRun, testerSays } from "./support.ts";
 
@@ -54,7 +54,7 @@ const scriptedService = () => {
 
 const AI_CONFIG = { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
 
-const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line)) : []);
+const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => parsePauseLine(line).unwrap()) : []);
 
 const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 	const end = performance.now() + ms;
