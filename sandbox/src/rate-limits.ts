@@ -90,7 +90,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
  * `fetchAs(service, call)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
  */
 export const runRateLimits = (file: string, effects: PauseEffects, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
-	const write = (line: Static<typeof PauseEvent>): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line })}\n`, { mode: 0o600 });
+	const write = (line: Static<typeof PauseEvent>): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line } satisfies PauseLine)}\n`, { mode: 0o600 });
 	let steps = Promise.resolve();
 	let held = true;
 	let gaveUp = false;
