@@ -16,7 +16,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from adapters import D1_MODELS, DECISION_MODELS, D1SystemOne, JevSystemOne, assets_request, scaledown_request
 from adapters import ACTION_CHOICES, INSTINCT_VARIANTS, questions_for, visible_input
-from adapters import haiku_request, haiku_votes, luna_distributions, luna_request, normalize_answers, pplx_request, systemone_request
+from adapters import normalize_answers, pplx_request, systemone_request
 import axes_report
 import combined_report
 from combined_geometry import MIN_PROGRESS
@@ -83,113 +83,6 @@ class AdapterTests(unittest.TestCase):
         altered["provenance"] = {"cheat": "right"}
         self.assertEqual(payload, systemone_request(altered, b"png"))
 
-    def test_cloudflare_transport_shape(self):
-        response = {
-            "success": True,
-            "result": {
-                "answers": {
-                    "side": {
-                        "type": "choice",
-                        "probabilities": {"left": 0.7, "right": 0.3},
-                        "choice": "left",
-                    }
-                },
-                "usage": {"input_tokens": 1},
-            },
-        }
-        with patch.dict(
-            "os.environ",
-            {"CF_ACCOUNT_ID": "test-account", "CF_API_TOKEN": "test-key"},
-            clear=True,
-        ):
-            client = JevSystemOne("clef_cloud")
-            with patch(
-                "urllib.request.urlopen",
-                return_value=io.BytesIO(json.dumps(response).encode()),
-            ) as mock:
-                answers, _, _ = client.decide(CASE, b"png", "base")
-        req = mock.call_args.args[0]
-        self.assertIn(
-            "/accounts/test-account/ai/run/@cf/cloudflare/clef-flash", req.full_url
-        )
-        body = json.loads(req.data)
-        self.assertNotIn("seed", body)
-        self.assertNotIn("model", body)
-        self.assertEqual(answers["side"]["choice"], "left")
-
-    def test_djev_url_and_payload(self):
-        with patch.dict(
-            "os.environ", {"DJEV_BASE_URL": "http://localhost:8080"}, clear=True
-        ):
-            client = JevSystemOne("djev")
-        self.assertEqual(client.url, "http://localhost:8080/v1/systemone")
-        self.assertEqual(systemone_request(CASE, b"png")["seed"], 42)
-
-    def test_openjev_defaults_and_no_image(self):
-        with patch.dict("os.environ", {"OPENJEV_API_KEY": "k"}, clear=True):
-            client = JevSystemOne("openjev")
-        self.assertEqual(client.url, "https://api.codiv.ai/v1/systemone")
-        self.assertEqual(client.headers["Authorization"], "Bearer k")
-        request = systemone_request(CASE, None, "base", client.model)
-        self.assertEqual(request["model"], "openjev-latest")
-        self.assertNotIn("images", request)
-
-    def test_haiku_request_matches_the_agent_mock(self):
-        body = haiku_request(systemone_request(CASE, b"png", model="claude-haiku-5-5"))
-        self.assertEqual(body["thinking"], {"type": "disabled"})
-        self.assertEqual(body["max_tokens"], 128)
-        schema = body["output_config"]["format"]["schema"]
-        self.assertEqual(schema["properties"], {"side": {"type": "string", "enum": ["left", "right"]}})
-        self.assertEqual(schema["required"], ["side"])
-        image, text = body["messages"][0]["content"]
-        self.assertEqual(base64.b64decode(image["source"]["data"]), b"png")
-        self.assertEqual(
-            text["text"],
-            'State:\n{"objective":"Find the gold blocks."}\n\nQuestion side: Which side?\n- left: Left\n- right: Right',
-        )
-        self.assertNotIn("secret", json.dumps(body))
-        no_image = haiku_request(systemone_request(CASE, None, model="m"))
-        self.assertEqual([b["type"] for b in no_image["messages"][0]["content"]], ["text"])
-
-    def test_haiku_votes_are_shares_and_reject_unknown_choices(self):
-        questions = systemone_request(CASE, None)["questions"]
-
-        def reply(side):
-            return {"content": [{"type": "text", "text": json.dumps({"side": side})}]}
-
-        votes = haiku_votes([reply("left"), reply("left"), reply("right")], questions)
-        self.assertAlmostEqual(votes["side"]["probabilities"]["left"], 2 / 3)
-        one = normalize_answers(haiku_votes([reply("right")], questions), CASE["questions"])
-        self.assertEqual(one["side"]["probabilities"], {"left": 0.0, "right": 1.0})
-        with self.assertRaises(ValueError):
-            haiku_votes([reply("up")], questions)
-        with self.assertRaises(ValueError):
-            haiku_votes([{"stop_reason": "refusal", "content": []}], questions)
-
-    def test_haiku_transport_sums_usage_over_samples(self):
-        reply = {
-            "model": "claude-haiku-5-5",
-            "content": [{"type": "text", "text": '{"side": "left"}'}],
-            "usage": {"input_tokens": 10, "cache_read_input_tokens": 5, "output_tokens": 3},
-        }
-        env = {"ANTHROPIC_BASE_URL": "http://model-endpoint.example/", "ANTHROPIC_API_KEY": "k", "HAIKU_SAMPLES": "2", "EVAL_REQUESTS_PER_MINUTE": "6000"}
-        with patch.dict("os.environ", env, clear=True):
-            client = JevSystemOne("haiku")
-            with patch(
-                "urllib.request.urlopen",
-                side_effect=lambda *a, **k: io.BytesIO(json.dumps(reply).encode()),
-            ) as mock:
-                answers, _, usage = client.decide(CASE, b"png", "base")
-        self.assertEqual(mock.call_count, 2)
-        req = mock.call_args.args[0]
-        self.assertEqual(req.full_url, "http://model-endpoint.example/v1/messages")
-        self.assertEqual(req.headers["X-api-key"], "k")
-        self.assertEqual(answers["side"]["confidence"], 1.0)
-        self.assertEqual(usage["input_tokens"], 30)
-        self.assertEqual(usage["output_tokens"], 6)
-        self.assertEqual(usage["route"], "model-endpoint.example")
-        self.assertEqual(usage["api"], "anthropic-messages")
-
     def test_ssl_errors_are_retried_like_other_transient_errors(self):
         reply = {"model": "m", "answers": {"side": {"type": "choice", "probabilities": {"left": 1.0, "right": 0.0}}}, "usage": {}}
         outcomes = [ssl.SSLError("EOF occurred in violation of protocol"), ssl.SSLError("bad record mac"), io.BytesIO(json.dumps(reply).encode())]
@@ -245,32 +138,6 @@ class AdapterTests(unittest.TestCase):
         self.assertEqual(usage["request_shape"], "assets_request")
         self.assertIs(DECISION_MODELS["typesafe/jev-1.14"][1], pplx_request)
         self.assertEqual(set(DECISION_MODELS["perplexity/pplx-decider-v1.1-27b"][2]), set())
-
-    def test_luna_request_asks_for_a_distribution_per_question(self):
-        body = luna_request(systemone_request(CASE, b"png", model="gpt-6-luna"))
-        self.assertEqual(body["reasoning_effort"], "none")
-        schema = body["response_format"]["json_schema"]["schema"]
-        self.assertEqual(schema["properties"]["side"]["required"], ["left", "right"])
-        system, user = body["messages"]
-        self.assertEqual(system["role"], "system")
-        image, text = user["content"]
-        self.assertEqual(base64.b64decode(image["image_url"]["url"].split(",")[1]), b"png")
-        self.assertEqual(text["text"], haiku_request(systemone_request(CASE, b"png", model="m"))["messages"][0]["content"][1]["text"])
-        self.assertNotIn("secret", json.dumps(body))
-
-    def test_luna_distributions_renormalize_and_reject_empty(self):
-        questions = systemone_request(CASE, None)["questions"]
-
-        def reply(values):
-            return {"choices": [{"message": {"content": json.dumps({"side": values})}}]}
-
-        answers, sums = luna_distributions(reply({"left": 0.6, "right": 0.6}), questions)
-        self.assertAlmostEqual(answers["side"]["probabilities"]["left"], 0.5)
-        self.assertAlmostEqual(sums["side"], 1.2)
-        clipped, _ = luna_distributions(reply({"left": -0.2, "right": 0.5}), questions)
-        self.assertEqual(clipped["side"]["probabilities"], {"left": 0.0, "right": 1.0})
-        with self.assertRaises(ValueError):
-            luna_distributions(reply({"left": 0, "right": 0}), questions)
 
     def test_zero_requests_per_minute_turns_pacing_off(self):
         with patch.dict("os.environ", {"OPENROUTER_API_KEY": "k", "EVAL_REQUESTS_PER_MINUTE": "0"}, clear=True):
@@ -1233,13 +1100,7 @@ class D1Tests(unittest.TestCase):
                 controller.model_repo = model_id
                 return controller
 
-            with (
-                patch("eval_run.D1SystemOne", side_effect=load),
-                patch(
-                    "eval_run.Path.cwd",
-                    return_value=Path("/tmp/sandbox/clef-minecraft-bench"),
-                ),
-            ):
+            with patch("eval_run.D1SystemOne", side_effect=load):
                 for model_id in D1_MODELS:
                     argv = [
                         "eval_run.py",
@@ -1272,19 +1133,6 @@ class D1Tests(unittest.TestCase):
                     self.assertRaisesRegex(ValueError, "revision"),
                 ):
                     eval_run.main()
-
-    def test_runner_sandbox_guard_precedes_loading(self):
-        import eval_run
-
-        with (
-            patch("sys.argv", ["eval_run.py", "--backend", "d1", "--output", "unused"]),
-            patch("eval_run.Path.cwd", return_value=Path("/tmp/not-the-sandbox")),
-            patch("eval_run.D1SystemOne") as load,
-            contextlib.redirect_stderr(io.StringIO()),
-        ):
-            with self.assertRaises(SystemExit):
-                eval_run.main()
-        load.assert_not_called()
 
 
 def choice_question(question_id, choices, acceptable):

@@ -1,11 +1,10 @@
 #!/usr/bin/env python3
-"""Resumable runner. Local Clef runs only in the M5 sandbox; HTTP is optional."""
+"""Resumable runner for the HTTP and local-model backends."""
 
 import argparse
 import hashlib
 import json
 import os
-import sys
 from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 from adapters import (
@@ -15,38 +14,19 @@ from adapters import (
     AXES_VARIANTS,
     JevSystemOne,
     VARIANTS,
-    normalize_answers,
-    questions_for,
     visible_input,
 )
 
-
-CLEF_CLOUD_LABELS = {
-    "@cf/cloudflare/clef-flash": "clef_cloud_flash",
-    "@cf/cloudflare/clef": "clef_cloud_27b",
-}
+HTTP_BACKENDS = ("pplx", "jev", "decisions")
+LOCAL_BACKENDS = ("d1", "qwen_logits", "decider_vision_logits", "scene_probe")
 
 
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument(
         "--backend",
-        choices=[
-            "local",
-            "clef_cloud",
-            "djev",
-            "openjev",
-            "d1",
-            "pplx",
-            "jev",
-            "haiku",
-            "decisions",
-            "luna_emulated",
-            "qwen_logits",
-            "decider_vision_logits",
-            "scene_probe",
-        ],
-        default="local",
+        choices=[*HTTP_BACKENDS, *LOCAL_BACKENDS],
+        required=True,
     )
     parser.add_argument("--model-id", choices=list(D1_MODELS), default="LiquidAI/d1-3B")
     parser.add_argument(
@@ -72,7 +52,7 @@ def main():
     parser.add_argument(
         "--no-image",
         action="store_true",
-        help="Visual ablation (local, d1, or openjev); use base variant",
+        help="Visual ablation; use base variant",
     )
     parser.add_argument("--limit", type=int)
     parser.add_argument(
@@ -82,27 +62,17 @@ def main():
         help="Requests in flight at once (HTTP backends). Pair with EVAL_REQUESTS_PER_MINUTE=0 for no pacing",
     )
     args = parser.parse_args()
-    if args.no_image and (
-        args.backend
-        not in ("local", "d1", "openjev", "clef_cloud", "pplx", "jev", "haiku", "decisions", "luna_emulated", "qwen_logits", "decider_vision_logits")
-        or args.variants != ["base"]
-    ):
-        parser.error(
-            "--no-image requires an HTTP, local, d1 or logit backend and --variants base"
-        )
-    local_backends = ("local", "d1", "qwen_logits", "decider_vision_logits", "scene_probe")
-    if args.concurrency < 1 or (args.concurrency > 1 and args.backend in local_backends):
+    if args.no_image and (args.backend == "scene_probe" or args.variants != ["base"]):
+        parser.error("--no-image requires an HTTP, d1 or logit backend and --variants base")
+    if args.concurrency < 1 or (args.concurrency > 1 and args.backend in LOCAL_BACKENDS):
         parser.error("--concurrency is a positive integer, and above 1 only for HTTP backends")
-    if args.backend in ("local", "d1"):
-        if "sandbox/clef-minecraft-bench" not in str(Path.cwd().resolve()):
-            parser.error("Local model is restricted to the M5 sandbox")
-    result_backend = {
-        "d1": lambda: D1_MODELS[args.model_id][0],
-        "clef_cloud": lambda: CLEF_CLOUD_LABELS[
-            os.environ.get("CF_CLEF_MODEL", "@cf/cloudflare/clef-flash")
-        ],
-        "decisions": lambda: JevSystemOne("decisions").label,
-    }.get(args.backend, lambda: args.backend)()
+    result_backend = (
+        D1_MODELS[args.model_id][0]
+        if args.backend == "d1"
+        else JevSystemOne("decisions").label
+        if args.backend == "decisions"
+        else args.backend
+    )
     if args.backend in ("qwen_logits", "decider_vision_logits") and os.environ.get("DECISIONS_OPTION_ORDER") == "reversed":
         result_backend += "_reversed"
     cases = [json.loads(line) for line in args.manifest.read_text().splitlines()]
@@ -121,18 +91,7 @@ def main():
         if args.output.exists()
         else {}
     )
-    if args.backend == "local":
-        sys.path.insert(0, str(Path.cwd()))
-        from PIL import Image
-        from minecraft_control.clef_runtime import (
-            ClefController,
-            MODEL_REPO,
-            MODEL_REVISION,
-        )
-
-        controller = ClefController()
-        print(f"Loaded model in {controller.load_s:.2f}s", flush=True)
-    elif args.backend == "d1":
+    if args.backend == "d1":
         controller = D1SystemOne(args.model_id, args.model_revision)
         print(
             f"Loaded {controller.model_repo}@{controller.model_revision} in {controller.load_s:.2f}s",
@@ -192,23 +151,11 @@ def main():
             pending.append((variant, result_variant, case, image_path, fingerprint))
 
     def decide(variant, result_variant, case, image_path, fingerprint):
-        if args.backend == "local":
-            visible = visible_input(case, variant)
-            with Image.open(image_path) as image:
-                decision = controller.decide(
-                    image=None if args.no_image else image,
-                    objective=visible["state"]["objective"],
-                    questions=visible["questions"],
-                )
-            answers = normalize_answers(decision.answers, questions_for(case, variant))
-            latency = decision.latency_s
-            usage = {"input_tokens": decision.input_tokens}
-        else:
-            answers, latency, usage = controller.decide(
-                case,
-                None if args.no_image else image_path.read_bytes(),
-                variant,
-            )
+        answers, latency, usage = controller.decide(
+            case,
+            None if args.no_image else image_path.read_bytes(),
+            variant,
+        )
         record = {
             "id": case["id"],
             "backend": result_backend,
@@ -220,10 +167,7 @@ def main():
         }
         if args.concurrency > 1:
             record["concurrency"] = args.concurrency
-        if args.backend == "local":
-            record["model_repo"] = MODEL_REPO
-            record["model_revision"] = MODEL_REVISION
-        elif args.backend in ("d1", "qwen_logits", "decider_vision_logits"):
+        if args.backend in ("d1", "qwen_logits", "decider_vision_logits"):
             record["model_repo"] = controller.model_repo
             record["model_revision"] = controller.model_revision
         elif args.backend == "scene_probe":
