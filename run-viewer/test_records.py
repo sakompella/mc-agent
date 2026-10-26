@@ -218,6 +218,12 @@ class RecordsTest(unittest.TestCase):
         manifest_path.write_text(json.dumps({**manifest, "status": "interrupted", "endedAt": None, "outcome": {"interrupted": {"reconciledAt": iso(START + 31_000)}}}))
         self.assertEqual(records.read_run(self.run_dir, self.eval_dir)["endedAt"], START + 31_000)
 
+    def test_a_run_that_has_not_ended_has_no_end_even_when_its_outcome_is_null(self) -> None:
+        manifest_path = self.run_dir / "records" / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest_path.write_text(json.dumps({**manifest, "status": "running", "endedAt": None, "outcome": None}))
+        self.assertIsNone(records.read_run(self.run_dir, self.eval_dir)["endedAt"])
+
 
 CROP = b"\xff\xd8\xff\xe0a crop the agent saved"
 WALK = "import { mcsdk } from 'mcsdk';\nawait mcsdk.core.takeControl();\n"
@@ -326,6 +332,11 @@ class BashRunTest(unittest.TestCase):
 
     def test_a_bash_call_names_the_command_it_started(self) -> None:
         self.assertEqual([(t["id"], t.get("bash")) for t in self.of("tool") if t["name"] == "bash"], [("b1", 1), ("p1.0", None)])
+
+    def test_a_session_store_without_its_tables_yet_has_no_moments(self) -> None:
+        session = self.run_dir / "new.sqlite"
+        sqlite3.connect(session).close()
+        self.assertEqual(records.read_session(session), [])
 
     def test_a_parallel_call_whose_uses_came_as_a_string_reads_as_the_call_alone(self) -> None:
         session = self.run_dir / "other.sqlite"

@@ -318,6 +318,8 @@ def read_session(path: Path) -> list[Moment]:
         return []
     db = sqlite3.connect(f"file:{path}?mode=ro", uri=True)
     try:
+        if db.execute("SELECT 1 FROM sqlite_master WHERE name = 'entries'").fetchone() is None:  # a run that just started has not made its tables yet
+            return []
         rows = db.execute(
             "SELECT record FROM entries WHERE conversation_id = (SELECT min(id) FROM conversations WHERE owner_conversation_id IS NULL) ORDER BY id"
         ).fetchall()
@@ -515,7 +517,7 @@ def _join_bash(tools: list[Tool], commands: list[Bash]) -> None:
 
 def ended_at(manifest: dict) -> int | None:
     """When the run ended: its end time, or for an interrupted run the time `reconcile` settled it."""
-    ended = manifest.get("endedAt") or manifest.get("outcome", {}).get("interrupted", {}).get("reconciledAt")
+    ended = manifest.get("endedAt") or ((manifest.get("outcome") or {}).get("interrupted") or {}).get("reconciledAt")
     return ms(ended) if ended else None
 
 
