@@ -70,6 +70,7 @@ class Rules:
     daylight_cycle: bool = False  # off: the light a task starts in stays for the whole run
     mobs: bool = True
     kit: tuple[str, ...] = ()
+    one_life: bool = False  # the run ends, failed, at the player's first death
 
     def commands(self, key: str) -> tuple[str, ...]:
         return (
@@ -184,14 +185,18 @@ PEN = 3  # blocks from the pen's middle to its fence
 
 
 def pen(rng: random.Random) -> Draw:
-    """A fenced pen of 7 by 7 blocks 10 to 20 blocks away, on a levelled grass floor, with 2 to 6 cows that do not move."""
+    """A fenced pen of 7 by 7 blocks 10 to 20 blocks away, on a levelled grass floor, with 2 to 6 cows that do not move. Each step is placed
+    on the surface at the pen's middle, which no wall covers, so the floor, the walls and the cows share one height."""
     px, pz = around(rng, 10, 20)
     cows = rng.randint(2, 6)
     cells = rng.sample([(dx, dz) for dx in range(-PEN + 1, PEN) for dz in range(-PEN + 1, PEN)], cows)
     build = (
         Place(px, pz, f"fill ~-{PEN} ~-1 ~-{PEN} ~{PEN} ~-1 ~{PEN} minecraft:grass_block"),
         Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~{PEN} ~4 ~{PEN} minecraft:air"),
-        Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~{PEN} ~ ~{PEN} minecraft:oak_fence outline"),
+        Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~{PEN} ~ ~-{PEN} minecraft:oak_fence"),
+        Place(px, pz, f"fill ~-{PEN} ~ ~{PEN} ~{PEN} ~ ~{PEN} minecraft:oak_fence"),
+        Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~-{PEN} ~ ~{PEN} minecraft:oak_fence"),
+        Place(px, pz, f"fill ~{PEN} ~ ~-{PEN} ~{PEN} ~ ~{PEN} minecraft:oak_fence"),
     )
     herd = tuple(Place(px + dx, pz + dz, "summon minecraft:cow ~ ~ ~ {NoAI:1b,PersistenceRequired:1b}") for dx, dz in cells)
     return Draw(
@@ -228,7 +233,7 @@ def surface(label: str, kind: tuple[str, str], within: int, at_least: int = 1, a
     return Surface(label, kind[0], kind[1], within, at_least, at_most)
 
 
-NIGHT = Rules(difficulty="easy", time=13000, mobs=False, kit=("minecraft:stone_sword 1", "minecraft:bread 3"))
+NIGHT = Rules(difficulty="easy", time=13000, mobs=False, kit=("minecraft:stone_sword 1", "minecraft:bread 3"), one_life=True)
 
 TASKS = {
     task.name: task
@@ -238,8 +243,8 @@ TASKS = {
         BenchTask("T4", 600, (surface("grass", GRASS, 32, 120),), wool),
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
-        BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT),
-        BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen),
+        BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT, revision=2),
+        BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen, revision=2),
         BenchTask("T9a", 900, (Structure("village", "#minecraft:village", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
         BenchTask("T9b", 600, (), bell),
         BenchTask("T10", 900, (surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)), bed, Rules(difficulty="easy", time=9000, daylight_cycle=True)),

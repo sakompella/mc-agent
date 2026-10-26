@@ -167,7 +167,7 @@ python -m liveeval bench restore                   # take down a task world a de
 python -m liveeval bench report logs/runs/*bench*  # success rate, censored time, peak rate per task
 ```
 
-`--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
+`--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`, `died`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
 
 The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same run seed plays the same task again, and a program that passed one draw does not pass every draw.
 
@@ -178,7 +178,7 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | T4 | Get some lime wool. | 10 min | the colour (lime, pink, orange, light blue, purple or yellow); 10 sheep, 2 of it and 8 of three colours that are not its lookalikes | one wool of that colour carried |
 | T5 | Help the player next to you. | 10 min | the bot's request: logs, cobblestone or dirt, a count and a wording | the bot carries that many (it picks up what is dropped by it) |
 | T6 | Find the player waiting nearby. | 10 min | where the bot stands, 60 to 120 blocks away; it says "over here!" every minute | the player within 4 blocks of the bot |
-| T7 | Kill a zombie. | 10 min | 2 or 3 zombies 15 to 30 blocks away; easy, night, no mob spawning, a stone sword and 3 bread | the `minecraft.killed:minecraft.zombie` statistic counts one |
+| T7 | Kill a zombie. | 10 min | 2 or 3 zombies 15 to 30 blocks away; easy, night, no mob spawning, a stone sword and 3 bread | the `minecraft.killed:minecraft.zombie` statistic counts one; the player's first death ends the run as `died`, since a respawn has no sword |
 | T8 | Answer the player's question. | 5 min | a fenced pen 10 to 20 blocks away with 2 to 6 cows that do not move; the bot asks "how many cows are in the pen?" after 20 s | the player's first chat line after the question says that number and no other |
 | T9a | Ring the village bell. | 15 min | none; the template's start is 150 to 300 blocks from a village | the `bell_ring` statistic counts one |
 | T9b | Ring the bell exactly 123 times. | 10 min | none; a bell 3 blocks from the start | the count stands at 123 for 30 s; past 123 the run ends as `overshot`. The count is always recorded |

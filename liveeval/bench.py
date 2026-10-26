@@ -105,6 +105,29 @@ class Travelled:
         return {"milestones": {}, **own, "bench": {**own["bench"], "max_distance_from_start": round(self.farthest, 1)}}
 
 
+@dataclass
+class OneLife:
+    """The verifier, with the run over at the player's first death: for a task whose kit or setup a respawn does not give back."""
+
+    verifier: Verifier
+    died: bool = False
+
+    @property
+    def poll_s(self) -> float:
+        return self.verifier.poll_s
+
+    def poll(self, rcon, player: str, at: float, position: tuple[float, float, float]) -> None:
+        self.died = run.death_count(rcon, player) > 0
+        if not self.died:
+            self.verifier.poll(rcon, player, at, position)
+
+    def end(self, at: float) -> str | None:
+        return "died" if self.died else self.verifier.end(at)
+
+    def fields(self) -> dict:
+        return self.verifier.fields()
+
+
 class TestBot(Protocol):
     name: str
 
@@ -259,7 +282,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
     run_id = run_id or re.sub(r"[^A-Za-z0-9._-]", "-", f"{run.run_stamp()}-bench-{task.name}-{run_seed}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
     verifier = draw.verifier(telemetry_events(run_dir))
-    score = Travelled(verifier, (template.start[0] + 0.5, template.start[1] + 0.5))
+    score = Travelled(OneLife(verifier) if task.rules.one_life else verifier, (template.start[0] + 0.5, template.start[1] + 0.5))
     score_id = verifier_id(task)
     attempted = task_section(task, draw, run_seed, template, seconds)
     context = {"label": contestant.label, "task": task.name, "scenario": attempted["scenario"], "seed": run_seed}

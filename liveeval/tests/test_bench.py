@@ -13,7 +13,7 @@ from liveeval import bench, bench_scoring, bench_tasks, run, run_record, worlds
 from liveeval.bench_scoring import Answer, PeakRate, Score, numbers_in, peak_rate
 from liveeval.bench_tasks import TASKS
 from liveeval.early_game import Human
-from liveeval.tests.test_early_game import HUMAN, ROOT_ADVANCEMENT, FakeClock, FakeWorld, at
+from liveeval.tests.test_early_game import HUMAN, ROOT_ADVANCEMENT, FakeClock, FakeWorld, at, die
 
 KEY_PREFIX = f"execute in {worlds.KEY} "
 QUESTION = "how many cows are in the pen?"
@@ -158,6 +158,10 @@ class Bench(unittest.TestCase):
         for rule in ("difficulty easy", "time set 13000", "gamerule advance_time false", "gamerule spawn_mobs false"):
             self.assertIn(f"{KEY_PREFIX}run {rule}", world.sent)
 
+    def test_the_night_task_ends_failed_at_the_first_death(self):
+        result, _, _, _ = self.play("T7", [at(4, die)], seconds=60)
+        self.assertEqual((result["end"], result["done"], result["deaths"]), ("died", False, 1))
+
     def test_report_gives_the_success_rate_the_censored_time_and_the_peak_rate(self):
         def record(task: str, done: bool, time: float | None, rewards: dict, cap: float = 300) -> dict:
             return {"task": {"family": "bench", "name": task, "cap_s": cap}, "outcome": "scored", "validity": {"status": "ok"}, "verifier": {"done": done, "time_to_done_s": time, "rewards": rewards}}
@@ -192,6 +196,12 @@ class Draws(unittest.TestCase):
             self.assertEqual(len(cows), draw.drawn["cows"])
             self.assertEqual(len({(c.dx, c.dz) for c in cows}), len(cows))
             self.assertTrue(all(abs(c.dx - px) < bench_tasks.PEN and abs(c.dz - pz) < bench_tasks.PEN for c in cows))
+            fence = set()
+            for place in draw.setup:
+                if place.command.endswith("minecraft:oak_fence"):
+                    x0, _, z0, x1, _, z1 = (int(word.lstrip("~") or 0) for word in place.command.split()[1:7])
+                    fence |= {(x, z) for x in range(x0, x1 + 1) for z in range(z0, z1 + 1)}
+            self.assertEqual(fence, {(x, z) for x in range(-3, 4) for z in range(-3, 4) if 3 in (abs(x), abs(z))})
             self.assertTrue(9 <= math.hypot(px, pz) <= 21)
             self.assertEqual(draw.verifier(lambda: []).answer, draw.drawn["cows"])
 
