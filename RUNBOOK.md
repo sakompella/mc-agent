@@ -65,7 +65,7 @@ python -m liveeval bench T3:7 [--human human_a]   # a bench task on natural terr
 
 It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
-Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The agent loads that file with `bun --env-file=../.env`, and `spatial ask` reads the same two variables for the Claude models. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
+Claude calls need `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` in the repo root `.env`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export `ANTHROPIC_BASE_URL` or `ANTHROPIC_API_KEY` in the shell.
 
 ## Inventory, container and crafting live check
 
@@ -124,21 +124,6 @@ XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before 
 Open `http://<server-box tailnet address>:8771/`.
 
 Its call summaries and Story tab call the `OPENAI_*` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
-
-## Spatial probe
-
-Offline: no game, no live client. It measures how well each model judges 3D space in saved frames (results in `_research/spatial_probe.md`, local only).
-
-```sh
-python -m liveeval spatial build                       # label frames in logs/runs/* and freeze logs/probe/spatial-v2/manifest.json
-python -m liveeval spatial ask --model decider         # or haiku-5.5, sonnet-5.5-medium, opus-5.5-medium; resumes
-python -m liveeval spatial relabel                     # after a labeller fix: new labels, same frames, answers kept
-python -m liveeval spatial report --to /tmp/spatial.md
-```
-
-Labels come from the scene and the server's per-tick pose, never from a model, and never reach the agent. `ask` stops paying the Decider at $0.10 for the whole probe. `build` refuses to replace a manifest that answers already refer to.
-
-The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004), and each run's `result.json` records `vertical_fov` (a run without it was captured at 70). `spatial build` skips runs from another FOV, `spatial relabel` refuses a set from another FOV, and the default set is `spatial-v2`. The offline eval images in `eval/` were made at 70, and `tools/eval_gen.py` places its left and right golds for 70. A built instance keeps its old `options.txt` until `client/setup_instances.py` rebuilds it or its `fov` line is edited.
 
 ## Paper server
 

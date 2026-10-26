@@ -6,7 +6,6 @@ The model never sees any of this.
     python -m liveeval ... [--message-at SECONDS:TEXT]... [--kill-at SECONDS]   (a user message or a kill mid-run, see interventions.py)
     python -m liveeval restore
     python -m liveeval bench T3:<run seed> | template T3 | tasks | restore | report   (the bench tasks on natural terrain, see bench.py)
-    python -m liveeval spatial build|ask|relabel|report   (the offline spatial probe, see spatial.py)
     python -m liveeval history [TASK]   (a task's runs by agent version, from their run.json; see run_record.py)
     python -m liveeval backfill-run-records   (one-off: run.json for runs from before it, see backfill.py)
     python -m liveeval export-harbor RUN_DIR... --out JOB_DIR   (the runs as a Harbor job, see harbor_export.py)
@@ -34,9 +33,7 @@ import site_env
 from rcon import Rcon
 
 from liveeval import pause
-from liveeval.scene import ARENA_BOX, PARK_CELL, TARGETLESS, Pose, Scene
-
-PLAYED = (*TARGETLESS, "cliff_ledge")  # the families played live: early_game with its tasks, cliff_ledge with the reach task (reach.py)
+from liveeval.scene import ARENA_BOX, FAMILIES, PARK_CELL, Pose, Scene
 
 ROOT = Path(__file__).resolve().parent.parent
 SET = site_env.selected()  # LAMO_SET; Rcon and the telemetry fetch read the same set's settings
@@ -458,20 +455,14 @@ def make_run_id(scene: Scene, label: str) -> str:
 
 
 def parse_scene(text: str) -> Scene:
-    """`early_game:12` is seed 12 of the early-game family. Only the `PLAYED` families are played live; the other families of `scene.py` label
-    saved frames (`spatial.py`)."""
+    """`early_game:12` is seed 12 of the early-game family."""
     family, _, seed = text.partition(":")
-    if family not in PLAYED:
-        raise SystemExit(f"{text}: only {' and '.join(f'{name}:<seed>' for name in PLAYED)} scenes are played")
+    if family not in FAMILIES:
+        raise SystemExit(f"{text}: only {' and '.join(f'{name}:<seed>' for name in FAMILIES)} scenes are played")
     return Scene.from_seed(family, int(seed or 0))
 
 
 def main() -> None:
-    if len(sys.argv) > 1 and sys.argv[1] == "spatial":
-        from liveeval import spatial
-
-        spatial.main(sys.argv[2:])
-        return
     if len(sys.argv) > 1 and sys.argv[1] == "history":
         from liveeval import run_record
 

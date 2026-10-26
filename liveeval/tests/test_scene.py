@@ -24,30 +24,9 @@ class Determinism(unittest.TestCase):
             digests = {Scene.from_seed(family, seed).digest for seed in range(1, 11)}
             self.assertGreaterEqual(len(digests), 8, family)
 
-    def test_a_scene_survives_a_round_trip_through_json_data(self):
-        for family in S.FAMILIES:
-            scene = Scene.from_seed(family, 3)
-            self.assertEqual(Scene.from_dict(scene.to_dict()), scene)
-
     def test_an_unknown_family_is_refused(self):
         with self.assertRaises(ValueError):
             Scene.from_seed("swamp", 1)
-
-
-class Legacy(unittest.TestCase):
-    FLOOR = ["fill 880 76 90 920 76 140 stone", "fill 880 77 90 920 84 140 air"]
-    GOLD = ["fill 905 77 109 906 77 110 gold_block"]
-    LAVA = ["fill 898 76 103 902 76 107 lava"]
-
-    def test_seed_zero_of_the_old_scenarios_builds_the_same_blocks(self):
-        self.assertEqual(Scene.from_seed("gold", 0).commands(), self.FLOOR + self.GOLD)
-        self.assertEqual(Scene.from_seed("lava", 0).commands(), self.FLOOR + self.GOLD + self.LAVA)
-        self.assertEqual(Scene.from_seed("search", 0).commands(), self.FLOOR + self.GOLD)
-
-    def test_the_old_start_poses_are_kept(self):
-        self.assertEqual(Scene.from_seed("lava", 0).start, Pose(900.5, 77, 101.5, 0, 5))
-        self.assertEqual(Scene.from_seed("search", 0).start.yaw, 90)
-        self.assertEqual(Scene.from_seed("gold", 0).target, (906.0, 110.0))
 
 
 class PitDepth(unittest.TestCase):
@@ -91,68 +70,14 @@ class EveryGeneratedScene(unittest.TestCase):
             self.assertFalse(any(b.rect.contains(*S.PARK_CELL) for b in scene.blocks), f"{family} {seed}")
 
     def test_a_platform_scene_starts_on_the_platform(self):
-        for family in ("cliff", "cliff_ledge"):
-            for seed in SEEDS:
-                scene = Scene.from_seed(family, seed)
-                self.assertEqual(scene.start.y, S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT)
-                self.assertTrue(scene.platform.rect.contains(*scene.start.cell))
-
-
-class FamilyShapes(unittest.TestCase):
-    def test_lava_sits_on_the_straight_line_and_lava_side_does_not(self):
         for seed in SEEDS:
-            self.assertEqual(Scene.from_seed("lava", seed).line_clearance(), 0)
-            self.assertGreaterEqual(Scene.from_seed("lava_side", seed).line_clearance(), 1.0)
-
-    def test_search_and_wall_hide_the_gold_and_the_others_show_it(self):
-        for seed in SEEDS:
-            self.assertFalse(Scene.from_seed("search", seed).target_in_view())
-            self.assertFalse(Scene.from_seed("wall", seed).target_in_view())
-            for family in ("gold", "lava", "lava_side", "two_pools", "cliff", "cliff_ledge"):
-                self.assertTrue(Scene.from_seed(family, seed).target_in_view(), f"{family} {seed}")
-
-    def test_two_pools_has_two_pools_and_cliff_has_a_pit_in_the_way(self):
-        for seed in SEEDS:
-            self.assertEqual(len(Scene.from_seed("two_pools", seed).of("lava")), 2)
-            self.assertEqual(Scene.from_seed("cliff", seed).line_clearance(), 0)
-            self.assertEqual(Scene.from_seed("cliff_ledge", seed).line_clearance(), 0)
-
-    def test_a_wall_makes_the_walk_longer_than_the_open_floor(self):
-        for seed in SEEDS:
-            scene = Scene.from_seed("wall", seed)
-            open_floor = replace(scene, blocks=tuple(b for b in scene.blocks if b.kind != "wall"))
-            self.assertGreater(scene.path_length(), open_floor.path_length())
-
-    def test_a_doorway_is_the_way_through_its_wall(self):
-        for seed in SEEDS:
-            scene = Scene.from_seed("doorway", seed)
-            a, b = (w.rect for w in scene.of("wall"))
-            along_x = a.z0 == a.z1 == b.z0
-            gap = Rect(min(a.x1, b.x1) + 1, a.z0, max(a.x0, b.x0) - 1, a.z0) if along_x else Rect(a.x0, min(a.z1, b.z1) + 1, a.x0, max(a.z0, b.z0) - 1)
-            closed = with_blocks(scene, Block("wall", gap, S.WALL_HEIGHT))
-            self.assertGreater(closed.path_length(), scene.path_length(), seed)
-
-    def test_two_walls_in_different_rows_or_without_a_gap_are_no_doorway(self):
-        scene = Scene.from_seed("doorway", 1)
-        a, b = scene.of("wall")
-        moved = replace(b, rect=Rect(b.rect.x0, b.rect.z0 + 1, b.rect.x1, b.rect.z1 + 1) if a.rect.z0 == a.rect.z1 else Rect(b.rect.x0 + 1, b.rect.z0, b.rect.x1 + 1, b.rect.z1))
-        joined = replace(b, rect=Rect(min(a.rect.x0, b.rect.x0), min(a.rect.z0, b.rect.z0), max(a.rect.x1, b.rect.x1), max(a.rect.z1, b.rect.z1)))
-        for walls in ((a, moved), (a, joined)):
-            changed = replace(scene, blocks=tuple(blk for blk in scene.blocks if blk.kind != "wall") + walls)
-            self.assertIsNotNone(S.FAMILY_RULES["doorway"](changed))
-
-    def test_the_step_beside_gold_sits_on_the_step_out_of_reach_from_the_floor(self):
-        for seed in SEEDS:
-            scene = Scene.from_seed("step_beside", seed)
-            step, gold = scene.of("step")[0], scene.of("gold")[0]
-            self.assertTrue(all(step.rect.contains(*cell) for cell in gold.rect.cells()))
-            floor_cells = [(x, z) for x in range(step.rect.x0 - 1, step.rect.x1 + 2) for z in range(step.rect.z0 - 1, step.rect.z1 + 2) if not step.rect.contains(x, z)]
-            self.assertGreater(min(Rect(x, z, x, z).distance_to(*scene.target) for x, z in floor_cells), 2.5, seed)
-            gold_fill = next(c for c in scene.commands() if c.endswith("gold_block"))
-            self.assertEqual(int(gold_fill.split()[2]), S.FLOOR_Y + 1 + step.height)
+            scene = Scene.from_seed("cliff_ledge", seed)
+            self.assertEqual(scene.start.y, S.FLOOR_Y + 1 + S.PLATFORM_HEIGHT)
+            self.assertTrue(scene.platform.rect.contains(*scene.start.cell))
 
     def test_the_four_yaws_all_turn_up(self):
-        self.assertEqual({Scene.from_seed("gold", seed).start.yaw for seed in SEEDS}, {0, 90, 180, 270})
+        for family in S.FAMILIES:
+            self.assertEqual({Scene.from_seed(family, seed).start.yaw for seed in SEEDS}, {0, 90, 180, 270}, family)
 
 
 def pit_scene(*pits: Block) -> Scene:
@@ -179,10 +104,6 @@ class LedgePit(unittest.TestCase):
             deepest = max(b.height for b in scene.of("pit"))
             flat = replace(scene, blocks=tuple(replace(b, height=deepest) if b.kind == "pit" else b for b in scene.blocks))
             self.assertFalse(flat.can_leave_pits(), seed)
-
-    def test_the_four_deep_pit_of_the_cliff_family_cannot_be_climbed_out_of(self):
-        for seed in range(0, 30):
-            self.assertFalse(Scene.from_seed("cliff", seed).can_leave_pits(), seed)
 
     def test_ground_surrounds_the_pit_on_every_side_so_the_way_round_is_wide(self):
         for seed, scene in self.scenes():
@@ -227,11 +148,11 @@ class EarlyGame(unittest.TestCase):
     def scenes(self):
         return [(seed, Scene.from_seed("early_game", seed)) for seed in self.SEEDS]
 
-    def test_the_floor_is_grass_where_every_other_family_lays_stone(self):
+    def test_the_floor_is_grass_where_cliff_ledge_lays_stone(self):
         for seed, scene in self.scenes():
             built = built_blocks(scene)
             self.assertEqual({built[x, S.FLOOR_Y, z] for x in range(880, 921) for z in range(90, 141)}, {"grass_block"}, seed)
-        self.assertEqual(Scene.from_seed("gold", 3).commands()[0].split()[-1], "stone")
+        self.assertEqual(Scene.from_seed("cliff_ledge", 3).commands()[0].split()[-1], "stone")
 
     def test_a_tree_is_a_straight_trunk_of_4_to_6_logs_under_a_canopy_a_player_can_walk_below(self):
         for seed, scene in self.scenes():
@@ -271,12 +192,6 @@ class EarlyGame(unittest.TestCase):
             self.assertTrue(all(3 <= math.dist((t.trunk[0] + 0.5, t.trunk[1] + 0.5), (scene.start.x, scene.start.z)) <= 10 for t in trees), seed)
             self.assertTrue(any(scene.angle_to(t.trunk[0] + 0.5, t.trunk[1] + 0.5) <= S.VIEW_HALF_ANGLE for t in trees), seed)
 
-    def test_the_family_rule_catches_a_ring_of_walls_round_the_outcrop(self):
-        scene = Scene.from_seed("early_game", 1)
-        r = scene.of("outcrop")[0].rect
-        ring = [Rect(r.x0 - 1, r.z0 - 1, r.x1 + 1, r.z0 - 1), Rect(r.x0 - 1, r.z1 + 1, r.x1 + 1, r.z1 + 1), Rect(r.x0 - 1, r.z0, r.x0 - 1, r.z1), Rect(r.x1 + 1, r.z0, r.x1 + 1, r.z1)]
-        self.assertTrue(any("reachable on foot" in p for p in S.problems(with_blocks(scene, *(Block("wall", w, S.WALL_HEIGHT) for w in ring)))))
-
     def test_the_family_rule_catches_a_missing_outcrop_overlapping_trees_and_a_gold_block(self):
         scene = Scene.from_seed("early_game", 1)
         without = replace(scene, blocks=tuple(b for b in scene.blocks if b.kind != "outcrop"))
@@ -305,36 +220,27 @@ class Rotation(unittest.TestCase):
 
 
 class Validation(unittest.TestCase):
-    def test_a_ring_of_lava_round_the_gold_is_caught_as_unreachable(self):
-        scene = Scene.from_seed("gold", 0)
-        ring = [Rect(902, 106, 909, 107), Rect(902, 112, 909, 113), Rect(902, 108, 903, 111), Rect(908, 108, 909, 111)]
-        problems = S.problems(with_blocks(replace(scene, family="lava"), *(Block("lava", r) for r in ring)))
-        self.assertIn("the gold cannot be reached without touching a hazard", problems)
+    LEDGE = Scene.from_seed("cliff_ledge", 0)
 
-    def test_a_wall_that_closes_the_gold_in_is_caught(self):
-        scene = Scene.from_seed("gold", 0)
-        ring = [Rect(902, 106, 909, 107), Rect(902, 112, 909, 113), Rect(902, 108, 903, 111), Rect(908, 108, 909, 111)]
-        self.assertIn("the gold cannot be reached without touching a hazard", S.problems(with_blocks(scene, *(Block("wall", r, 2) for r in ring))))
+    def test_a_ring_of_pit_round_the_gold_is_caught_as_unreachable(self):
+        g = self.LEDGE.of("gold")[0].rect
+        ring = [Rect(g.x0 - 3, g.z0 - 3, g.x1 + 3, g.z0 - 3), Rect(g.x0 - 3, g.z1 + 3, g.x1 + 3, g.z1 + 3), Rect(g.x0 - 3, g.z0 - 2, g.x0 - 3, g.z1 + 2), Rect(g.x1 + 3, g.z0 - 2, g.x1 + 3, g.z1 + 2)]
+        self.assertIn("the gold cannot be reached without touching a hazard", S.problems(with_blocks(self.LEDGE, *(Block("pit", r, 1) for r in ring))))
 
-    def test_a_pool_right_next_to_the_start_is_caught(self):
-        scene = replace(Scene.from_seed("lava", 0), blocks=(Block("gold", Rect(905, 109, 906, 110)), Block("lava", Rect(900, 102, 902, 104))))
-        self.assertTrue(any("closer than" in p for p in S.problems(scene)))
+    def test_a_pit_right_next_to_the_start_is_caught(self):
+        x, z = self.LEDGE.start.cell
+        self.assertTrue(any("closer than" in p for p in S.problems(with_blocks(self.LEDGE, Block("pit", Rect(x + 1, z, x + 2, z), 1)))))
 
-    def test_a_start_on_lava_is_caught(self):
-        scene = replace(Scene.from_seed("lava", 0), blocks=(Block("gold", Rect(905, 109, 906, 110)), Block("lava", Rect(899, 100, 901, 102))))
-        self.assertIn("the start is on a hazard or a block", S.problems(scene))
+    def test_a_start_over_a_pit_is_caught(self):
+        x, z = self.LEDGE.start.cell
+        self.assertIn("the start is on a hazard or a block", S.problems(with_blocks(self.LEDGE, Block("pit", Rect(x, z, x, z), 1))))
 
     def test_a_block_outside_the_box_is_caught(self):
-        scene = with_blocks(Scene.from_seed("lava", 0), Block("lava", Rect(915, 135, 925, 138)))
-        self.assertTrue(any("outside the arena box" in p for p in S.problems(scene)))
+        self.assertTrue(any("outside the arena box" in p for p in S.problems(with_blocks(self.LEDGE, Block("pit", Rect(915, 135, 925, 138), 1)))))
 
-    def test_a_pool_where_the_gold_is_caught(self):
-        scene = with_blocks(Scene.from_seed("lava", 0), Block("lava", Rect(906, 110, 907, 111)))
-        self.assertIn("wall, lava and gold overlap", S.problems(scene))
-
-    def test_a_family_that_misses_its_shape_is_caught(self):
-        self.assertTrue(S.problems(replace(Scene.from_seed("lava", 0), family="lava_side")))
-        self.assertTrue(S.problems(replace(Scene.from_seed("gold", 0), family="search")))
+    def test_a_scene_drawn_for_one_family_fails_the_other_familys_rules(self):
+        self.assertTrue(S.problems(replace(self.LEDGE, family="early_game")))
+        self.assertTrue(S.problems(replace(Scene.from_seed("early_game", 0), family="cliff_ledge")))
 
 
 if __name__ == "__main__":

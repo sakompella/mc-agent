@@ -12,7 +12,7 @@ from liveeval.run import arena_lock, save_world
 from liveeval.scene import Scene
 from liveeval.tests.fake_server import answer_world_copy
 
-CLIFF = Scene.from_seed("cliff", 1)
+LEDGE = Scene.from_seed("cliff_ledge", 1)
 
 
 class ParkAndHealTest(unittest.TestCase):
@@ -39,7 +39,7 @@ class ParkAndHealTest(unittest.TestCase):
 
     def test_building_ends_with_the_teleport_to_the_start(self):
         rcon = RecordingRcon()
-        live_eval.build_scene(rcon, CLIFF)
+        live_eval.build_scene(rcon, LEDGE)
         self.assertTrue(rcon.sent[-1].startswith("tp lamo 9"))
         self.assertTrue(rcon.sent[0].startswith("fill"))
 
