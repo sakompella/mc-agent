@@ -1,11 +1,26 @@
 // The heatmap page's runs: adding up the cells of the runs it shows, which runs those are, and how each is labelled.
-import { type Box, bounds } from './view/arena-map.ts';
-import type { Cell, HeatRun, Region, TrackedRun } from './run.ts';
+import { type Box, bounds } from './arena-map.ts';
+import type { Region } from '../wire.ts';
+
+/** A block column's heat: `dwellS` seconds the feet were in it, `visits` times a run came into it. */
+export interface Cell {
+  x: number;
+  z: number;
+  dwellS: number;
+  visits: number;
+}
+
+/** What adding up a run's heat reads of it. */
+export interface Counted {
+  readonly id: string;
+  readonly region: Region | null;
+  readonly cells: ReadonlyArray<Readonly<Cell>>;
+}
 
 export const column = (x: number, z: number): string => `${x},${z}`;
 
 /** The runs' cells added up, by `column`. */
-export function sum(runs: readonly HeatRun[]): Map<string, Cell> {
+export function sum(runs: readonly Counted[]): Map<string, Cell> {
   const columns = new Map<string, Cell>();
 
   for (const run of runs) {
@@ -39,7 +54,7 @@ export const colour = (index: number): string => `hsl(${Math.round(index * 137.5
 
 const clock = (s: number): string => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`;
 
-export function outcome(run: TrackedRun): string {
+export function outcome(run: { readonly done: boolean; readonly timeToDoneS: number | null; readonly end: string | null; readonly runS: number | null }): string {
   if (run.done) return `done ${clock(run.timeToDoneS ?? 0)}`;
 
   const end = run.end === 'time' ? 'out of time' : run.end;
@@ -48,17 +63,17 @@ export function outcome(run: TrackedRun): string {
 }
 
 /** What drawing the heatmap needs, worked out once for its runs and the ones hidden rather than on every draw. */
-export interface Tally {
-  runs: readonly HeatRun[];
+export interface Tally<R extends Counted> {
+  runs: readonly R[];
   box: Box;
   regions: Region[];
   colours: ReadonlyMap<string, string>;
-  shown: HeatRun[];
+  shown: R[];
   cells: ReadonlyMap<string, Cell>;
   max: Readonly<Record<'dwellS' | 'visits', number>>;
 }
 
-export function tally(runs: readonly HeatRun[], hidden: ReadonlySet<string>): Tally {
+export function tally<R extends Counted>(runs: readonly R[], hidden: ReadonlySet<string>): Tally<R> {
   const regions = [...new Map(runs.flatMap(r => r.region ? [[r.region.join(), r.region] as const] : [])).values()];
   const everywhere = [...sum(runs).values()].map(c => ({ x: c.x + 0.5, z: c.z + 0.5 }));
   const shown = runs.filter(r => !hidden.has(r.id)), cells = sum(shown);

@@ -1,7 +1,7 @@
 import { Option } from "effect";
 import { Canvas } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
-import { bounds, gridLines, type Placement, place, stillAt } from "../../../view/arena-map.ts";
+import { bounds, grid, type Placement, place, stillAt } from "../../../view/arena-map.ts";
 import type { Evaluator, Track } from "../../../wire.ts";
 import { Message } from "./main.ts";
 
@@ -19,8 +19,6 @@ const DENSITY = 2;
 /** A longer step between samples is a teleport (a respawn), not walking, so the line breaks there. */
 const JUMP_BLOCKS = 4;
 
-const FONT = "10px ui-monospace, Menlo, monospace";
-
 const sampleAt = (samples: ReadonlyArray<Sample>, at: number): number => samples.findLastIndex((sample) => sample.at <= at);
 
 const line = (map: Placement, samples: ReadonlyArray<Sample>, from: number, to: number, stroke: string, lineWidth: number) =>
@@ -35,23 +33,6 @@ const line = (map: Placement, samples: ReadonlyArray<Sample>, from: number, to: 
 		lineWidth,
 		lineJoin: "Round",
 	});
-
-const grid = (map: Placement) => {
-	const { box } = map;
-
-	return [
-		Canvas.Rect({ x: map.x(box.x0), y: map.z(box.z0), width: map.cell * (box.x1 - box.x0), height: map.cell * (box.z1 - box.z0), fill: "#0e0e12" }),
-		...gridLines(map, box.x0, box.x1).flatMap(({ at, major, labelled }) => [
-			Canvas.Path({ instructions: [Canvas.MoveTo({ x: map.x(at), y: map.z(box.z0) }), Canvas.LineTo({ x: map.x(at), y: map.z(box.z1) })], stroke: major ? "#2a2a33" : "#17171d", lineWidth: 1 }),
-			...(labelled ? [Canvas.Text({ x: map.x(at), y: map.z(box.z0) - 6, content: String(at), font: FONT, fill: "#85858e", align: "Center" })] : []),
-		]),
-		...gridLines(map, box.z0, box.z1).flatMap(({ at, major, labelled }) => [
-			Canvas.Path({ instructions: [Canvas.MoveTo({ x: map.x(box.x0), y: map.z(at) }), Canvas.LineTo({ x: map.x(box.x1), y: map.z(at) })], stroke: major ? "#2a2a33" : "#17171d", lineWidth: 1 }),
-			...(labelled ? [Canvas.Text({ x: map.x(box.x0) - 4, y: map.z(at) + 3, content: String(at), font: FONT, fill: "#85858e", align: "Right" })] : []),
-		]),
-		Canvas.Text({ x: map.x(box.x0) - 4, y: map.z(box.z0) - 6, content: "z╲x", font: FONT, fill: "#c792ea", align: "Right" }),
-	];
-};
 
 const diamond = (x: number, z: number, fill: string) =>
 	Canvas.Path({ instructions: [Canvas.MoveTo({ x, y: z - 5 }), Canvas.LineTo({ x: x + 4, y: z }), Canvas.LineTo({ x, y: z + 5 }), Canvas.LineTo({ x: x - 4, y: z }), Canvas.Close()], fill });

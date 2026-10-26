@@ -1,8 +1,8 @@
 import * as ArenaMap from './view/arena-map.ts';
-import * as BlueMap from './bluemap.ts';
+import * as BlueMap from './view/bluemap.ts';
 import { esc } from './view/code-display.ts';
 import { byId, fetchJson } from './dom.ts';
-import { column, only, outcome, type Tally, tally, toggled } from './heat.ts';
+import { column, only, outcome, type Tally, tally, toggled } from './view/heat.ts';
 import type { Cell, Choice, Heatmap, HeatRun } from './run.ts';
 
 const form = byId('filters', HTMLFormElement), canvas = byId('map', HTMLCanvasElement), tip = byId('tip', HTMLDivElement), list = byId('runs', HTMLDivElement);
@@ -20,7 +20,7 @@ interface Terrain {
   image: HTMLCanvasElement | 'loading' | 'missing';
 }
 
-let heat: Heatmap | null = null, counted: Tally | null = null, map: ArenaMap.ArenaMap | null = null, terrain: Terrain | null = null;
+let heat: Heatmap | null = null, counted: Tally<HeatRun> | null = null, map: ArenaMap.ArenaMap | null = null, terrain: Terrain | null = null;
 
 let hidden = new Set<string>(), pinned = new Set<string>(), hovered: string | null = null;
 
@@ -97,7 +97,7 @@ async function load(): Promise<void> {
   remember();
 }
 
-function listRuns(t: Tally): void {
+function listRuns(t: Tally<HeatRun>): void {
   const on = t.shown.length;
   byId('count', HTMLHeadingElement).innerHTML = `${t.runs.length} RUNS${on < t.runs.length ? ` · ${on} SHOWN <button type="button" data-act="all">show all</button>` : ''}`;
 
@@ -197,7 +197,7 @@ function drawPath(drawn: ArenaMap.ArenaMap, run: HeatRun, stroke: string, strong
   ctx.restore();
 }
 
-function draw(t: Tally): void {
+function draw(t: Tally<HeatRun>): void {
   const which = metric(), drawn = map = ArenaMap.frame(canvas, t.box), max = t.max[which];
   const under = ground(drawn.box), { ctx, box } = drawn;
 
@@ -233,7 +233,7 @@ function draw(t: Tally): void {
   for (let i = 0; i < 220; i++) { bar.fillStyle = color(0.12 + 0.88 * i / 219); bar.fillRect(i, 0, 1, 10); }
 }
 
-const tipText = (t: Tally, x: number, z: number, cell: Cell | undefined): string => cell
+const tipText = (t: Tally<HeatRun>, x: number, z: number, cell: Cell | undefined): string => cell
   ? `x ${x} z ${z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / Math.max(1, t.shown.length)).toFixed(2)} s a run) · visits ${cell.visits}`
   : `x ${x} z ${z} · never`;
 

@@ -1,8 +1,8 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { only, sum, tally } from '../src/heat.ts';
-import type { Cell, HeatRun } from '../src/run.ts';
+import { only, sum, tally } from '../../src/view/heat.ts';
+import type { Cell, HeatRun } from '../../src/run.ts';
 
 const cell = gs.tuples(gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: 1, maxValue: 400 }), gs.integers({ minValue: 1, maxValue: 9 }));
 

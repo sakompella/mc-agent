@@ -2,7 +2,7 @@
 // tile (tx, tz) pixel (px, pz) is block (tx * size + px, tz * size + pz). A tile image is size + 1 wide and twice size + 1 tall: the
 // colours on top, and below them each block's height (green high byte, blue low byte, 16-bit signed) and block light (red). The extra
 // column and row repeat the next tiles' first, so a block's east and south neighbours are always on its own tile.
-import type { Box } from './view/arena-map.ts';
+import type { Box } from './arena-map.ts';
 
 export interface Tile {
   tx: number;
