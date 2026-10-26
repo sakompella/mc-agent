@@ -11,12 +11,32 @@ const Sha256 = Schema.String;
 
 const Counts = Schema.Record(Schema.String, Count);
 
+/** A seed as `parseJson` reads it: Python draws world seeds over 64 bits, past what a number holds exactly. */
+const Seed = Schema.Union([Schema.Int, Schema.BigInt]);
+
+/** A JSON value as `parseJson` reads it. */
+export type RecordJson = null | boolean | number | bigint | string | readonly RecordJson[] | { readonly [key: string]: RecordJson };
+
+const RecordValue: Schema.Codec<RecordJson> = Schema.Union([
+	Schema.Null,
+	Schema.Boolean,
+	Schema.Number,
+	Schema.BigInt,
+	Schema.String,
+	Schema.Array(Schema.suspend(() => RecordValue)),
+	Schema.Record(Schema.String, Schema.suspend(() => RecordValue)),
+]);
+
+/** A section of the trial description. Fields this reader does not know are kept, as Python keeps them in `comparison`. */
+const described = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
+	Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, RecordValue)]);
+
 const Task = Schema.Struct({
 	id: Schema.String,
 	name: Schema.String,
 	scenario: Schema.String,
 	family: Schema.String,
-	seed: Schema.Int,
+	seed: Seed,
 	scene_digest: Schema.String,
 	objective: Schema.String,
 	cap_s: Seconds,
@@ -84,7 +104,7 @@ const interventionFields = {
 	text: Schema.optionalKey(Schema.String),
 };
 
-const Intervention = Schema.Struct(interventionFields);
+const Intervention = described(interventionFields);
 
 const Reconcile = Schema.Struct({
 	exit_code: Schema.Int,
@@ -125,9 +145,6 @@ const usageFields = {
 	papercuts: Count,
 	bash_commands: Schema.optionalKey(Count),
 	executions: Schema.optionalKey(Count),
-	// in records from before the REPL was removed (#117)
-	jobs: Schema.optionalKey(Count),
-	repl_evaluations: Schema.optionalKey(Count),
 };
 
 const Usage = Schema.Struct(usageFields);
@@ -155,23 +172,23 @@ const CodeMetrics = Schema.Struct({
 	papercuts: Schema.Struct({ play: Count, post_run: Count }),
 });
 
-const Server = Schema.Struct({
+const Server = described({
 	paper: Schema.NullOr(Schema.String),
 	telemetry_plugin: Schema.NullOr(Schema.String),
 	telemetry_plugin_sha256: Schema.NullOr(Sha256),
 });
 
-const Client = Schema.Struct({
+const Client = described({
 	machine: Schema.NullOr(Schema.String),
 	minecraft: Schema.NullOr(Schema.String),
 	mod: Schema.NullOr(Schema.String),
 	mod_sha256: Schema.NullOr(Sha256),
 	renderer: Schema.NullOr(Schema.String),
-	frame: Schema.NullOr(Frame),
+	frame: Schema.NullOr(described({ width: Schema.Int, height: Schema.Int })),
 	fov: Schema.NullOr(Schema.Int),
 });
 
-const AgentSettings = Schema.Struct({
+const AgentSettings = described({
 	image_id: Schema.NullOr(Schema.String),
 	models: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
 	main_model: Schema.NullOr(Schema.String),
@@ -179,19 +196,18 @@ const AgentSettings = Schema.Struct({
 	resources: Schema.NullOr(Schema.JsonObject),
 	pause: Schema.NullOr(Schema.JsonObject),
 	switches: Schema.NullOr(Schema.JsonObject),
-	knowledge: Schema.NullOr(Schema.JsonObject),
+	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	args: Schema.Array(Schema.String),
 });
 
-const Restoration = Schema.Struct({
+const Restoration = described({
 	method: Schema.Literals(["region-clone", "world-template"]),
 	region: Schema.optionalKey(Region),
-	// a world seed is a 64-bit integer: JSON.parse rounds one past 2^53, as Python's float() does before hashing it
-	template: Schema.optionalKey(Schema.Struct({ name: Schema.String, seed: Schema.Number, sha256: Sha256 })),
+	template: Schema.optionalKey(described({ name: Schema.String, seed: Seed, sha256: Sha256 })),
 	world_settings: Schema.Array(Schema.String),
 });
 
-const conditionFields = {
+export const Description = described({
 	set: Schema.String,
 	server: Server,
 	client: Client,
@@ -199,12 +215,6 @@ const conditionFields = {
 	verifier: Schema.String,
 	restoration: Restoration,
 	interventions: Schema.optionalKey(Schema.Array(Intervention)),
-};
-
-const Conditions = Schema.Struct(conditionFields);
-
-export const Description = Schema.Struct({
-	...conditionFields,
 	agent_manifest: Schema.NullOr(Schema.Struct({ path: Schema.String, sha256: Sha256 })),
 });
 
@@ -249,7 +259,7 @@ const rowFields = {
 	objective: Schema.String,
 	scenario: Schema.String,
 	family: Schema.String,
-	seed: Schema.Int,
+	seed: Seed,
 	scene_digest: Schema.String,
 	set: Schema.String,
 	label: Schema.String,
@@ -296,7 +306,15 @@ export const ResultRow = Schema.Union([
 	}),
 ]);
 
-const isJsonArray = (value: Schema.Json): value is Schema.JsonArray => Array.isArray(value);
+const INTEGER = /^-?\d+$/;
+
+/** `JSON.parse`, keeping an integer past 2^53 exact as a bigint, as Python reads it. */
+export const parseJson = (text: string): RecordJson =>
+	JSON.parse(text, (_key, value: RecordJson, context?: { readonly source?: string }) =>
+		context?.source !== undefined && INTEGER.test(context.source) && !Number.isSafeInteger(value) ? BigInt(context.source) : value,
+	);
+
+const isArray = (value: RecordJson): value is readonly RecordJson[] => Array.isArray(value);
 
 const pythonFloat = (number: number): string => {
 	if (Number.isNaN(number)) return "NaN";
@@ -331,18 +349,20 @@ const ESCAPES: ReadonlyMap<string, string> = new Map([
 const pythonString = (text: string): string =>
 	`"${text.replace(/[\\"]|[^ -~]/g, (unit) => ESCAPES.get(unit) ?? `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)}"`;
 
-type Entry = readonly [string, Schema.Json];
+type Entry = readonly [string, RecordJson];
 
-const write = (value: Schema.Json, order: (entries: Entry[]) => Entry[]): string => {
+const write = (value: RecordJson, order: (entries: Entry[]) => Entry[]): string => {
 	if (value === null) return "null";
 
 	if (Predicate.isBoolean(value)) return value ? "true" : "false";
 
 	if (Predicate.isNumber(value)) return pythonFloat(value);
 
+	if (Predicate.isBigInt(value)) return pythonFloat(Number(value));
+
 	if (Predicate.isString(value)) return pythonString(value);
 
-	if (isJsonArray(value)) return `[${value.map((item) => write(item, order)).join(", ")}]`;
+	if (isArray(value)) return `[${value.map((item) => write(item, order)).join(", ")}]`;
 
 	return `{${order(Object.entries(value)).map(([key, item]) => `${pythonString(key)}: ${write(item, order)}`).join(", ")}}`;
 };
@@ -361,15 +381,15 @@ const byCodePoint = ([left]: Entry, [right]: Entry): number => {
 };
 
 /**
- * Python's `json.dumps(value)` text, with every number written as Python writes a float: a JavaScript number does not say whether Python
- * read it as an int, so this is the text for `canonical` values, not for writing a record Python wrote.
+ * Python's `json.dumps(value)` text, with every number, bigints included, written as Python writes a float: a JavaScript number does not
+ * say whether Python read it as an int, so this is the text for `canonical` values, not for writing a record Python wrote.
  */
-export const pythonJson = (value: Schema.Json): string => write(value, (entries) => entries);
+export const pythonJson = (value: RecordJson): string => write(value, (entries) => entries);
 
 /** Python's `json.dumps(run_record.canonical(value), sort_keys=True)`: the text `digest` hashes. */
-export const canonical = (value: Schema.Json): string => write(value, (entries) => entries.toSorted(byCodePoint));
+export const canonical = (value: RecordJson): string => write(value, (entries) => entries.toSorted(byCodePoint));
 
-export const digest = (value: Schema.Json): string => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 12);
+export const digest = (value: RecordJson): string => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 12);
 
 export const taskVersion = (sceneDigest: string, objective: string, capS: number): string => digest([sceneDigest, objective, capS]);
 
@@ -395,8 +415,12 @@ const unknownFields = (description: Description): string[] =>
 		Object.entries(fields).flatMap(([field, value]) => (value === null ? [`${section}.${field}`] : [])),
 	);
 
-const conditionsJson = Schema.encodeSync(Schema.toCodecJson(Conditions));
+const encodeDescription = Schema.encodeSync(Description);
 
-/** The digest runs played under the same conditions share; null when the description is missing or has an unknown field. */
-export const comparison = (description: Description | undefined): string | null =>
-	description === undefined || unknownFields(description).length > 0 ? null : digest(conditionsJson(description));
+/** The digest runs played under the same conditions share: the description but `agent_manifest`. Null when it is missing or has an unknown field. */
+export const comparison = (description: Description | undefined): string | null => {
+	if (description === undefined || unknownFields(description).length > 0) return null;
+	const { agent_manifest: _, ...conditions } = encodeDescription(description);
+
+	return digest(conditions);
+};

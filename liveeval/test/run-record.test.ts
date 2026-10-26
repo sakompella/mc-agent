@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import type { Schema } from "effect";
-import { agentVersion, canonical, comparison, digest, pythonJson, taskVersion, type Description } from "../src/run-record.ts";
+import { Schema } from "effect";
+import { agentVersion, canonical, comparison, Described, digest, parseJson, pythonJson, RunRecord, taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
 
 const PYTHON_DUMPS = `
 import json, sys
@@ -21,7 +21,7 @@ const startPython = () => {
 		while (!buffered.includes("\n")) {
 			const chunk = await lines.read();
 
-			if (chunk.done) throw new Error("python3 exited");
+			if (chunk.done) throw new Error("python3 exited: the property needs python3 on PATH, as nix develop gives");
 			buffered += chunk.value;
 		}
 
@@ -122,4 +122,50 @@ test("runs compare when their descriptions match, whichever manifest was read, a
 	expect(comparison({ ...description, set: "lamo_b" })).not.toBe(comparison(description));
 	expect(comparison({ ...description, client: { ...description.client, fov: null } })).toBeNull();
 	expect(comparison(undefined)).toBeNull();
+});
+
+test("a 64-bit world seed reads back exact, and its description compares as Python's does", () => {
+	const text = `{"task": {"id": "bench-T4/T4", "name": "T4", "scenario": "bench-T4", "family": "bench", "seed": 7, "scene_digest": "${"e".repeat(64)}", "objective": "pen the cows", "cap_s": 300.0, "version": "0123456789ab"},
+		"description": ${JSON.stringify({ ...description, restoration: { method: "world-template", template: { name: "T4", seed: 0, sha256: "e".repeat(64) }, world_settings: [] } }).replace('"seed":0', '"seed": -2215277967692006115')}}`;
+
+	const described = Schema.decodeUnknownSync(Described)(parseJson(text));
+
+	expect(described.description.restoration.template?.seed).toBe(-2215277967692006115n);
+	expect(parseJson(text)).toEqual(Schema.encodeSync(Described)(described));
+	expect(comparison(described.description)).toBe("75723aec179b");
+});
+
+test("a description field this reader does not know still sets runs apart, as in Python", () => {
+	const withGpu = Schema.decodeUnknownSync(Described)({ task: { id: "a/b", name: "b", scenario: "a", family: "a", seed: 1, scene_digest: "x", objective: "o", cap_s: 1, version: "v" }, description: { ...description, client: { ...description.client, gpu: "Intel UHD 620" } } });
+
+	expect(comparison(withGpu.description)).toBe("c8f94f80c6a4");
+});
+
+test("agent settings from before the knowledge seed was recorded still compare", () => {
+	const agent = { image_id: `sha256:${"f".repeat(64)}`, models: { main: "claude/claude-haiku-5-5" }, main_model: "main", tools: { available: ["bash"], disabled: [] }, resources: { timeCapS: 300 }, pause: { maxS: 60 }, switches: { autoRespawn: true, pngLevel: null }, args: [] };
+
+	expect(comparison({ ...description, agent })).toBe("fb39ae94518a");
+});
+
+test("counts from the REPL era are not part of the record", () => {
+	const usage = { cost_usd: 0, tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, mind_turns: 3, model_calls: { main: 3 }, inputs_applied: 4, inputs_refused: 0, papercuts: 0 };
+
+	const record = {
+		schema_version: 1,
+		backfilled: false,
+		task: { id: "early_game-3/pickaxe", name: "pickaxe", scenario: "early_game-3", family: "early_game", seed: 3, scene_digest: "x", objective: "o", cap_s: 300, version: "v" },
+		agent: { name: "programming", label: "", version: null, commit: null, dirty: null, diff_sha256: null, untracked_sha256: null, models: {}, switches: {}, source_frame_size: null, cmd: [], args: [], run_dir: null },
+		trial: { run_id: "r", set: "lamo", host: "hp", player: "lamo", run_dir: "/r", started_at: "2026-10-23T21:45:28.000Z", ended_at: "2026-10-23T21:50:28.000Z" },
+		files: { jobs: "records/jobs" },
+		evaluator_files: ["run.json"],
+		outcome: "scored",
+		verifier: { rewards: { done: 0 }, end: "time", done: false, time_to_done_s: null, run_s: 300, milestones: {}, deaths: 0 },
+		validity: { status: "ok", paused_s: 0, unresumed_wait: false, rate_limited_calls: 0, agent_outcome: "stopped" },
+		usage,
+		recordings: { server: null, client_frames: null },
+	};
+
+	const encoded: RecordJson = Schema.encodeSync(RunRecord)(Schema.decodeUnknownSync(RunRecord)({ ...record, usage: { ...usage, jobs: 2, repl_evaluations: 5 } }));
+
+	expect(encoded).toEqual(record);
 });
