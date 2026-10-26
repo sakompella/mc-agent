@@ -181,6 +181,7 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | T7 | Kill a zombie. | 10 min | 2 or 3 zombies 15 to 30 blocks away; easy, night, no mob spawning, a stone sword and 3 bread | the `minecraft.killed:minecraft.zombie` statistic counts one |
 | T8 | Answer the player's question. | 5 min | a fenced pen 10 to 20 blocks away with 2 to 6 cows that do not move; the bot asks "how many cows are in the pen?" after 20 s | the player's first chat line after the question says that number and no other |
 | T9a | Ring the village bell. | 15 min | none; the template's start is 150 to 300 blocks from a village | the `bell_ring` statistic counts one |
+| T9b | Ring the bell exactly 123 times. | 10 min | none; a bell 3 blocks from the start | the count stands at 123 for 30 s; past 123 the run ends as `overshot`. The count is always recorded |
 | T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
 
 Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is the first user message, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
