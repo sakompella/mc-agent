@@ -1,3 +1,4 @@
+import http.client
 import json
 import tempfile
 import threading
@@ -46,9 +47,11 @@ class PapercutsTest(unittest.TestCase):
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)
 
-    def request(self, path: str, body: object | None = None) -> tuple[int, bytes]:
+    def request(self, path: str, body: object | None = None, headers: dict[str, str] | None = None) -> tuple[int, bytes]:
         data = None if body is None else json.dumps(body).encode()
-        request = urllib.request.Request(f"http://127.0.0.1:{self.server.server_address[1]}{path}", data=data)
+        own = f"http://127.0.0.1:{self.server.server_address[1]}"
+        sent = {"Origin": own, "Content-Type": "application/json", **(headers or {})}
+        request = urllib.request.Request(f"{own}{path}", data=data, headers={name: value for name, value in sent.items() if value})
         try:
             with urllib.request.urlopen(request) as response:
                 return response.status, response.read()
@@ -96,6 +99,43 @@ class PapercutsTest(unittest.TestCase):
         self.assertEqual(refused, [400] * 6)
         self.assertEqual(self.request("/api/papercuts/decisions", [1])[0], 400)
         self.assertFalse(self.log.exists())
+
+    def test_only_the_viewers_own_page_may_write_a_decision(self) -> None:
+        target = self.items()[0]["id"]
+        body = {"report": target, "decision": "waiting", "reason": "why", "evidence": "what"}
+        post = "/api/papercuts/decisions"
+        own = f"http://127.0.0.1:{self.server.server_address[1]}"
+        self.assertEqual(self.request(post, body, {"Origin": "http://evil.example"})[0], 403)
+        self.assertEqual(self.request(post, body, {"Origin": ""})[0], 403)
+        self.assertEqual(self.request(post, body, {"Origin": "", "Referer": "http://evil.example/x"})[0], 403)
+        self.assertEqual(self.request(post, body, {"Content-Type": "text/plain"})[0], 415)
+        self.assertFalse(self.log.exists())
+        self.assertEqual(self.request(post, body, {"Origin": "", "Referer": f"{own}/papercuts"})[0], 200)
+
+    def test_a_content_length_that_is_missing_malformed_negative_or_too_big_is_refused_before_reading(self) -> None:
+        port = self.server.server_address[1]
+        statuses = []
+        for length in (None, "abc", "-5", "1e3", "999999"):
+            connection = http.client.HTTPConnection("127.0.0.1", port)
+            headers = {"Origin": f"http://127.0.0.1:{port}", "Content-Type": "application/json"}
+            if length is not None:
+                headers["Content-Length"] = length
+            connection.putrequest("POST", "/api/papercuts/decisions", skip_accept_encoding=True)
+            for name, value in headers.items():
+                connection.putheader(name, value)
+            connection.endheaders()
+            statuses.append(connection.getresponse().status)
+            connection.close()
+        self.assertEqual(statuses, [400, 400, 400, 400, 413])
+        self.assertFalse(self.log.exists())
+
+    def test_text_fields_must_be_text(self) -> None:
+        target = self.items()[0]["id"]
+        good = {"report": target, "decision": "fixed", "reason": "why", "evidence": "what", "commit": "abc1234"}
+        for name, value in [("commit", {"a": 1}), ("commit", 7), ("reason", ["x"]), ("evidence", 1), ("decision", ["fixed"]), ("report", 5)]:
+            self.assertEqual(self.request("/api/papercuts/decisions", {**good, name: value})[0], 400, name)
+        self.assertEqual(self.request("/api/papercuts/decisions", {**good, "decision": "waiting", "commit": None})[0], 200)
+        self.assertFalse(self.log.exists() and "abc1234" in self.log.read_text())
 
     def test_the_decision_log_is_outside_every_run(self) -> None:
         self.decide(self.items()[0]["id"])

@@ -136,7 +136,18 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: su
             if unquote(urlsplit(self.path).path) != "/api/papercuts/decisions":
                 self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
                 return
-            size = int(self.headers.get("Content-Length") or 0)
+            sender = urlsplit(self.headers.get("Origin") or self.headers.get("Referer") or "").netloc
+            if not sender or sender != self.headers.get("Host"):
+                self.send(HTTPStatus.FORBIDDEN, b"decisions come from the viewer's own page", "text/plain")
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.send(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, b"send application/json", "text/plain")
+                return
+            length = self.headers.get("Content-Length") or ""
+            if not (length.isascii() and length.isdigit()):
+                self.send(HTTPStatus.BAD_REQUEST, b"a decision has a Content-Length", "text/plain")
+                return
+            size = int(length)
             if size > MAX_DECISION_BYTES:
                 self.send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, b"decision too large", "text/plain")
                 return

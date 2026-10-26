@@ -14,7 +14,7 @@ const link = (item: Papercut): string =>
 
 const deciding = (item: Papercut): string => `<details class="decide"><summary>decide</summary>
   <form data-report="${esc(item.id)}">
-    <select name="decision">${VERDICTS.map(v => `<option>${v}</option>`).join('')}</select>
+    <select name="decision">${VERDICTS.map(v => `<option${v === 'waiting' ? ' selected' : ''}>${v}</option>`).join('')}</select>
     <input name="commit" placeholder="commit" hidden>
     <input name="reason" placeholder="reason" required>
     <input name="evidence" placeholder="evidence" required>

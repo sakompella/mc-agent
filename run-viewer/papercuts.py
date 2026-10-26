@@ -75,7 +75,12 @@ def _parse(entry: object, known: set[str], now: datetime) -> Decision:
     """A decision from a request body: a known report, a verdict, a reason and evidence, and a commit exactly when it is fixed."""
     if not isinstance(entry, dict):
         raise ValueError("a decision is an object")
-    text = {name: str(entry.get(name) or "").strip() for name in ("report", "decision", "reason", "evidence", "commit")}
+    given = {name: entry.get(name) for name in ("report", "decision", "reason", "evidence", "commit")}
+    if given["commit"] is None:
+        given["commit"] = ""
+    if not all(isinstance(value, str) for value in given.values()):
+        raise ValueError("report, decision, reason, evidence and commit are text")
+    text = {name: str(value).strip() for name, value in given.items()}
     if text["report"] not in known:
         raise ValueError(f"no report {text['report']!r}")
     if text["decision"] not in VERDICTS:
