@@ -35,7 +35,6 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
 
-/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
 /** The most of a program's source `hello` carries, in characters. A longer source is sent as null. */
 export const MAX_SOURCE_CHARS = 48_000;
 
@@ -48,6 +47,7 @@ const HelloArgs = {
 	program: Type.Optional(Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Union([Type.String({ maxLength: MAX_SOURCE_CHARS }), Type.Null()]) }, { additionalProperties: false })),
 };
 
+/** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
 const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
 
 /** A papercut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened, and how to see it again. */

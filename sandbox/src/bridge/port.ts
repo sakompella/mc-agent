@@ -7,7 +7,7 @@ import type { Entities } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 
-/** The game-facing protocol of section 7 of the design. The real bridge speaks it in stage 3. The simulator speaks it now. */
+/** The game-facing protocol: `BridgePort` speaks it to the mod, and the test simulator speaks it in memory. */
 
 export type BridgeKey = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "sprint" | "attack" | "use";
 
@@ -68,7 +68,7 @@ export class PortError extends TaggedError("PortError")<{ message: string }> {}
 
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
-export interface GamePortV2 {
+export interface GamePort {
 	close?(): Promise<void>;
 	capabilities(): PortResult<BridgeCapabilities>;
 	/** The bridge's clock now, for the clock-offset handshake. */

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import type { Clock } from "../../src/bridge/clock.ts";
 import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../../src/bridge/ids.ts";
-import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, BridgeScreen, CommandStatus, ControlSession, GamePortV2, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../../src/bridge/port.ts";
+import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, BridgeScreen, CommandStatus, ControlSession, GamePort, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../../src/bridge/port.ts";
 import { PortError } from "../../src/bridge/port.ts";
 import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
@@ -58,11 +58,11 @@ const WATCHDOG_MS = 3000;
 const FRAME_SCREEN_MEMORY = 64;
 
 /**
- * The bridge as section 7 describes it, in memory. It enforces what the real bridge will: one control session owns the keys,
+ * The bridge, in memory. It enforces what the mod does: one control session owns the keys,
  * a command carries a generation, a sequence, an id and a deadline on the bridge's own clock, a revoke installs its fence at once,
  * the game tick applies or discards queued commands and releases expired holds, and a command id seen twice gets its first receipt.
  */
-export class GameSim implements GamePortV2 {
+export class GameSim implements GamePort {
 	/** The game client's chat. A test makes messages arrive with `chat.arrive`. */
 	readonly chat: SimChat;
 	readonly chatFaults: ChatFaults = { loseReadResponses: 0, loseSendResponses: 0 };

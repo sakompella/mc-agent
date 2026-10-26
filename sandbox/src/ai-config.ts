@@ -3,13 +3,13 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { Type, type Static } from "typebox";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
-import type { AiOptions, ModelAlias } from "./ai.ts";
+import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 
-export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.Object({ route: Type.Union([Type.Literal("claude"), Type.Literal("gpt"), Type.Literal("openrouter-decider")]), model: Type.String({ minLength: 1 }) }, { additionalProperties: false })), spendUsd: Type.Optional(Type.Number({ minimum: 0 })), callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: 4 })), callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: 2 })) }, { additionalProperties: false });
+export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.Object({ route: Type.Union([Type.Literal("claude"), Type.Literal("gpt"), Type.Literal("openrouter-decider")]), model: Type.String({ minLength: 1 }) }, { additionalProperties: false })), spendUsd: Type.Optional(Type.Number({ minimum: 0 })), callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })), callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })) }, { additionalProperties: false });
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
-export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? 5, modelCallsInFlight: raw?.callsPerRun ?? 4, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? 2 });
+export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? AI_LIMITS.spendUsd, modelCallsInFlight: raw?.callsPerRun ?? AI_LIMITS.callsPerRun, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? AI_LIMITS.callsPerExecution });
 
 /**
  * `provider` with `send` as the fetch of each request that brings none: the main loop's, since pi-durable passes no fetch. `send` limits

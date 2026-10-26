@@ -15,7 +15,7 @@ import {
 	type BridgeInput,
 	type BridgeKey,
 	type ControlSession,
-	type GamePortV2,
+	type GamePort,
 	type InputStatus,
 	PortError,
 	type PortResult,
@@ -135,7 +135,7 @@ const TAP_NAME: Record<TapKey, string> = {
  * The bridge transport. The mod's control session owns fencing, receipts, clock and leases; a mod without control routes is refused.
  * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
  */
-export class BridgePort implements GamePortV2 {
+export class BridgePort implements GamePort {
 	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
 	private native: ModControl | undefined;
 	private probing: PortResult<ModControl> | null = null;

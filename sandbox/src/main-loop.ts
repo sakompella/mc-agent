@@ -17,7 +17,6 @@ import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
-export { TOOL_NAMES, type ToolName } from "./tool-names.ts";
 
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
@@ -159,14 +158,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 	const finishedForks = new Set<ConversationId>();
 
+	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
+	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
+		runtime.trace({ execution: null, span: call.span, parent: forkTurns.get(call.conversation) ?? turn, kind: "tool-call", name: call.name, start: call.start, end: new Date().toISOString(), status: call.ok ? "ok" : "error", attrs: call.attrs });
+
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
 	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
-		const parent = forkTurns.get(conversation) ?? turn;
 		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
 
-		await runtime.trace({ execution: null, span, parent, kind: "tool-call", name: tool, start, end: new Date().toISOString(), status: done.ok ? "ok" : "error", attrs: done.attrs ?? {} });
+		await traceToolCall({ span, name: tool, conversation, start, ok: done.ok, attrs: done.attrs ?? {} });
 
 		return { output: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
@@ -189,7 +191,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				return result;
 			} finally {
-				await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: registration.name, start, end: new Date().toISOString(), status: ok ? "ok" : "error", attrs: { path: args.path } });
+				await traceToolCall({ span: spanId(), name: registration.name, conversation: api.conversationId, start, ok, attrs: { path: args.path } });
 			}
 		},
 	});
@@ -277,7 +279,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					isError: !ok,
 				};
 			} finally {
-				await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: "parallel", start, end: new Date().toISOString(), status: ok ? "ok" : "error", attrs: {} });
+				await traceToolCall({ span: spanId(), name: "parallel", conversation: api.conversationId, start, ok, attrs: {} });
 			}
 		},
 	});

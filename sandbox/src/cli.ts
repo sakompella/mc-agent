@@ -7,7 +7,7 @@ import { programmingBridgePort } from "./game.ts";
 import { RATE_LIMIT_POLICY } from "./models/rate-limit.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { DEFAULT_AI_CONFIG, runAgent } from "./agent.ts";
-import { TOOL_NAMES, type ToolName } from "./main-loop.ts";
+import { TOOL_NAMES, type ToolName } from "./tool-names.ts";
 import { runProgram } from "./program.ts";
 import { reconcile } from "./reconcile.ts";
 import { newRunId, runLayout } from "./runtime.ts";

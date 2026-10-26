@@ -1,13 +1,14 @@
-import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
-import type { GamePortV2 } from "./bridge/port.ts";
+import type { GamePort } from "./bridge/port.ts";
 import { Value } from "typebox/value";
 import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
+import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, startBroker } from "./broker.ts";
 import type { EventStream } from "./events.ts";
@@ -122,7 +123,7 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own, copied as root of the containers' user namespace; without it they start empty.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
-export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePortV2; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string; host?: HostLaunch };
+export type RuntimeOptions = { runsRoot: string; run: string; image: ImageRef; port: GamePort; clock: Clock; about: RunAbout; aiConfig?: unknown; env?: NodeJS.ProcessEnv; unshare?: Unshare; inspectImage?: InspectImage; rateLimitPolicy?: RateLimitPolicy; onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>; autoRespawn?: boolean; knowledgeSeed?: string; host?: HostLaunch };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
@@ -293,14 +294,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images });
 
-	/** Stores `text` once under its sha256 in the records, and names it by that hash. */
-	const blob = (text: string): string => {
-		const sha256 = new Bun.CryptoHasher("sha256").update(text).digest("hex");
-
-		writeFileSync(join(layout.blobs, sha256), text, { flag: "w", mode: 0o600 });
-
-		return sha256;
-	};
+	const blob = (text: string): string => writeBlob(layout.blobs, text);
 
 	/** Appends a report to the papercut log, in the records, which nothing in the sandbox can read: the stamp the host made (run, execution, span, SDK version, time) apart from the parent the execution claimed, and the report. */
 	const papercut = (report: Papercut, stamp: { execution: string; span: string }, claimed: { parent: string | null }): void =>

@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { Result } from "better-result";
 import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
-import type { GamePortV2 } from "../src/bridge/port.ts";
+import type { GamePort } from "../src/bridge/port.ts";
 import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
@@ -115,7 +115,7 @@ test("the runtime writes its manifest before it first asks anything of the game"
 		return answer();
 	};
 
-	const port: GamePortV2 = {
+	const port: GamePort = {
 		capabilities: () => asked(() => sim.capabilities()),
 		time: () => asked(() => sim.time()),
 		newestFrame: () => asked(() => sim.newestFrame()),
@@ -142,7 +142,7 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 	const sim = new GameSim({ clock: systemClock, world: new World() });
 
-	const port: GamePortV2 = {
+	const port: GamePort = {
 		capabilities: () => sim.capabilities(),
 		time: () => sim.time(),
 		newestFrame: () => sim.newestFrame(),

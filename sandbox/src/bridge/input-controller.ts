@@ -3,7 +3,7 @@ import type { Clock } from "./clock.ts";
 import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf } from "./domain.ts";
 import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant } from "./ids.ts";
-import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePortV2, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
+import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
 
 type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
@@ -19,7 +19,7 @@ const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncer
 type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; hold: AcceptedAction | null; pulse: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
 
 type InputDeps = {
-	port: GamePortV2;
+	port: GamePort;
 	clock: Clock;
 	session: SessionId;
 	/** Reports an action's progress to the session. */
