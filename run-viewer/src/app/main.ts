@@ -9,14 +9,16 @@ import { SetNames } from "../wire.ts";
 import * as HeatmapPage from "./page/heatmap/main.ts";
 import { firstView } from "./page/heatmap/query.ts";
 import * as HeatmapPageView from "./page/heatmap/view.ts";
+import * as PapercutsPage from "./page/papercuts/main.ts";
+import * as PapercutsPageView from "./page/papercuts/view.ts";
 import * as RunPage from "./page/run/main.ts";
 import * as RunPageView from "./page/run/view.ts";
 import { AppRoute, heatmapRouter, papercutsRouter, urlToAppRoute } from "./route.ts";
 
 // MODEL
 
-/** The app: where the URL points, the sets whose client screens can stream and those streaming, whether the tab is visible, the run page and the heatmap page. */
-export const Model = Schema.Struct({ route: AppRoute, sets: SetNames, live: SetNames, visible: Schema.Boolean, runPage: RunPage.Model, heatmapPage: HeatmapPage.Model });
+/** The app: where the URL points, the sets whose client screens can stream and those streaming, whether the tab is visible, and the run, papercuts and heatmap pages. */
+export const Model = Schema.Struct({ route: AppRoute, sets: SetNames, live: SetNames, visible: Schema.Boolean, runPage: RunPage.Model, papercutsPage: PapercutsPage.Model, heatmapPage: HeatmapPage.Model });
 
 export type Model = typeof Model.Type;
 
@@ -33,6 +35,7 @@ export const Message = defineMessageUnion({
 	CompletedLiveStream: {},
 	GotRunPageMessage: { message: RunPage.Message },
 	GotHeatmapPageMessage: { message: HeatmapPage.Message },
+	GotPapercutsPageMessage: { message: PapercutsPage.Message },
 });
 
 export type Message = typeof Message.Type;
@@ -101,13 +104,27 @@ const enterHeatmapPage = Update.foldChild({
 	toParentMessage: (message) => Message.GotHeatmapPageMessage({ message }),
 });
 
-/** Arriving at a route: the run page and the heatmap open what the URL names; the papercuts page is its own document, so the browser loads it. */
+const enterPapercutsPage = Update.foldChild({
+	update: PapercutsPage.enter,
+	read: (model: Model) => Option.some(model.papercutsPage),
+	write: (model, papercutsPage) => modifyFields(model, { papercutsPage: () => papercutsPage }),
+	toParentMessage: (message) => Message.GotPapercutsPageMessage({ message }),
+});
+
+const foldPapercutsPage = Update.foldChild({
+	update: PapercutsPage.update,
+	read: (model: Model) => Option.some(model.papercutsPage),
+	write: (model, papercutsPage) => modifyFields(model, { papercutsPage: () => papercutsPage }),
+	toParentMessage: (message) => Message.GotPapercutsPageMessage({ message }),
+});
+
+/** Arriving at a route: the run, papercuts and heatmap pages open what the URL names. */
 const enter = (model: Model, route: AppRoute, href: string): Return => {
 	const routed = modifyFields(model, { route: () => route });
 
 	return AppRoute.match<Return>(route, {
 		Run: (wanted) => enterRunPage(routed, wanted),
-		Papercuts: () => ({ model: routed, commands: [LoadPage({ href })] }),
+		Papercuts: (wanted) => enterPapercutsPage(routed, wanted),
 		Heatmap: ({ _tag, ...view }) => enterHeatmapPage(routed, view),
 		NotFound: () => ({ model: routed }),
 	});
@@ -129,12 +146,13 @@ export const update = (model: Model, message: Message): Return =>
 		CompletedLiveStream: () => ({ model }),
 		GotRunPageMessage: ({ message: pageMessage }) => foldRunPage(model, pageMessage),
 		GotHeatmapPageMessage: ({ message: pageMessage }) => foldHeatmapPage(model, pageMessage),
+		GotPapercutsPageMessage: ({ message: pageMessage }) => foldPapercutsPage(model, pageMessage),
 	});
 
 // INIT
 
 export const init: Runtime.RoutingApplicationInit<Model, Message> = (url) => {
-	const first = enter({ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, heatmapPage: HeatmapPage.init }, urlToAppRoute(url), urlToString(url));
+	const first = enter({ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, papercutsPage: PapercutsPage.init, heatmapPage: HeatmapPage.init }, urlToAppRoute(url), urlToString(url));
 
 	return { model: first.model, commands: [...(first.commands ?? []), LoadSets()] };
 };
@@ -173,7 +191,7 @@ const navView = (h: HtmlBuilder<Message>, model: Model): Html =>
 	h.nav(
 		[h.Class("nav")],
 		[
-			h.a([h.Class("button"), h.Href(papercutsRouter()), h.Title("Every papercut report, with its decision")], ["Papercuts"]),
+			h.a([h.Class("button"), h.Href(papercutsRouter({ decision: Option.none() })), h.Title("Every papercut report, with its decision")], ["Papercuts"]),
 			h.a([h.Class("button"), h.Href(heatmapRouter(firstView)), h.Title("Heatmaps of the player's positions over many runs")], ["Heatmap"]),
 			...(model.sets.length > 0
 				? [
@@ -203,39 +221,46 @@ const livesView = (h: HtmlBuilder<Message>, model: Model): Html =>
 	);
 
 const titleOf = (model: Model): string =>
-	RunPage.Shown.match(model.runPage.shown, {
-		NoRun: () => "Run viewer",
-		Opening: ({ id }) => id,
-		Refused: ({ id }) => id,
-		Open: ({ watch }) => watch.run.objective ?? watch.run.id,
+	AppRoute.match(model.route, {
+		Papercuts: () => "Papercuts · run viewer",
+		Run: () => RunPage.title(model.runPage),
+		Heatmap: () => "Heatmap · run viewer",
+		NotFound: () => RunPage.title(model.runPage),
 	});
 
-const runPageView = (model: Model, h: HtmlBuilder<Message>): Document => ({
-	title: titleOf(model),
-	body: h.submodel({
+const runPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
+	h.submodel({
 		slotId: "run-page",
 		view: RunPageView.view,
 		model: model.runPage,
 		viewInputs: { nav: () => navView(h, model), lives: () => livesView(h, model) },
 		toParentMessage: (message) => Message.GotRunPageMessage({ message }),
-	}),
-});
+	});
 
-const heatmapPageView = (model: Model, h: HtmlBuilder<Message>): Document => ({
-	title: "Heatmap · run viewer",
-	body: h.submodel({
+const papercutsPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
+	h.submodel({
+		slotId: "papercuts-page",
+		view: PapercutsPageView.view,
+		model: model.papercutsPage,
+		viewInputs: { nav: () => navView(h, model), lives: () => livesView(h, model) },
+		toParentMessage: (message) => Message.GotPapercutsPageMessage({ message }),
+	});
+
+const heatmapPageView = (model: Model, h: HtmlBuilder<Message>): Html =>
+	h.submodel({
 		slotId: "heatmap-page",
 		view: HeatmapPageView.view,
 		model: model.heatmapPage,
 		viewInputs: { nav: () => navView(h, model), lives: () => livesView(h, model) },
 		toParentMessage: (message) => Message.GotHeatmapPageMessage({ message }),
-	}),
-});
+	});
 
-export const view = (model: Model, h: HtmlBuilder<Message>): Document =>
-	AppRoute.match(model.route, {
+export const view = (model: Model, h: HtmlBuilder<Message>): Document => ({
+	title: titleOf(model),
+	body: AppRoute.match(model.route, {
 		Run: () => runPageView(model, h),
-		Papercuts: () => runPageView(model, h),
+		Papercuts: () => papercutsPageView(model, h),
 		Heatmap: () => heatmapPageView(model, h),
 		NotFound: () => runPageView(model, h),
-	});
+	}),
+});

@@ -24,7 +24,7 @@ export interface Site {
 const PAGES: ReadonlyMap<string, string> = new Map([
 	["/", "index.html"],
 	["/heatmap", "index.html"],
-	["/papercuts", "papercuts.html"],
+	["/papercuts", "index.html"],
 ]);
 
 const MAX_DECISION_BYTES = 16_000;

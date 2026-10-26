@@ -340,6 +340,14 @@ export const update = (model: Model, message: Message): Return =>
 		CompletedKeepInView: () => ({ model }),
 	});
 
+export const title = (model: Model): string =>
+	Shown.match(model.shown, {
+		NoRun: () => "Run viewer",
+		Opening: ({ id }) => id,
+		Refused: ({ id }) => id,
+		Open: ({ watch }) => watch.run.objective ?? watch.run.id,
+	});
+
 export const init: Model = { runs: RunList.Idle(), picking: false, speed: 5, tab: "steps", now: 0, shown: Shown.NoRun() };
 
 // SUBSCRIPTION

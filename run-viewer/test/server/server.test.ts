@@ -68,6 +68,14 @@ test("a run answers with its evaluator row, and its ETag answers 304 until it ch
 	expect((await fetch(`${base}/api/runs/${RUN}`, { headers: { "If-None-Match": etag } })).status).toBe(304);
 });
 
+test("the papercuts page is the app's page, so a link to /papercuts?decision=fixed opens it", async () => {
+	const page = await (await fetch(`${base}/papercuts?decision=fixed`)).text();
+
+	expect(page).toBe(await (await fetch(`${base}/`)).text());
+	expect(page).toContain("/entry.js");
+	expect((await fetch(`${base}/papercuts.js`)).status).toBe(404);
+});
+
 test("a decision from another origin is refused, and one from the page becomes the report's decision", async () => {
 	const papercuts = async () => Schema.decodeUnknownSync(Papercuts)(await (await fetch(`${base}/api/papercuts`)).json());
 	const [report] = await papercuts();
