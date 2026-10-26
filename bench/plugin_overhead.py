@@ -77,7 +77,7 @@ def main() -> None:
                 run_dir = live_eval.RUNS_DIR / f"{live_eval.run_stamp()}-plugin-overhead"
                 run_dir.mkdir(parents=True)
                 agent = programming_agent.ProgrammingAgent()
-                agent.start(Task("walk", WALK, LOG, int(seconds)), seconds, run_dir, {})
+                agent.start(Task("walk", WALK, LOG, int(seconds)), seconds, run_dir)
             rows = windows(rcon, seconds, agent)
         finally:
             if agent:

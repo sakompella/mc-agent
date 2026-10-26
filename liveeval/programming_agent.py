@@ -131,7 +131,7 @@ class ProgrammingAgent:
             fov=health.get("fov"),
         )
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+    def start(self, task: Task, seconds: float, run_dir: Path) -> None:
         if self.source_frame_size is None:
             raise RunFailed("client did not report its source frame size")
         token = run.SET.bridge_token_file.read_text().strip()
