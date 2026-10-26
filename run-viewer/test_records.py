@@ -13,6 +13,7 @@ from http.server import ThreadingHTTPServer
 from pathlib import Path
 
 import live
+import papercuts
 import records
 import server
 import summaries
@@ -340,7 +341,7 @@ class ServerTest(unittest.TestCase):
         self.addCleanup(temp.cleanup)
         self.root = Path(temp.name)
         self.run_dir, _ = make_run(self.root)
-        self.server = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict), summaries.Summarizer(self.root / "summaries", None, 1_000)))
+        self.server = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict), summaries.Summarizer(self.root / "summaries", None, 1_000), papercuts.Decisions(self.root / "papercuts" / "decisions.jsonl")))
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)
         self.addCleanup(self.server.shutdown)

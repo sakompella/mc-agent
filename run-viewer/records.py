@@ -226,14 +226,14 @@ def ms(iso: str) -> int:
     return int(datetime.fromisoformat(iso).timestamp() * 1000)
 
 
-def _json(path: Path) -> Any:
+def read_json(path: Path) -> Any:
     try:
         return json.loads(path.read_text())
     except FileNotFoundError:
         return None
 
 
-def _jsonl(path: Path) -> list[dict]:
+def read_jsonl(path: Path) -> list[dict]:
     try:
         text = path.read_text()
     except FileNotFoundError:
@@ -246,8 +246,8 @@ def is_run(run_dir: Path) -> bool:
 
 
 def summarize(run_dir: Path, eval_dir: Path) -> RunSummary:
-    manifest = _json(run_dir / "records" / "manifest.json")
-    result = _json(eval_dir / "result.json") or {}
+    manifest = read_json(run_dir / "records" / "manifest.json")
+    result = read_json(eval_dir / "result.json") or {}
     return {
         "id": run_dir.name,
         "startedAt": ms(manifest["startedAt"]),
@@ -408,7 +408,7 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
     is open, and from its `execution` span, with its source, once it ended."""
     moments: list[Moment] = []
     executions: dict[str, Execution] = {}
-    for span in _jsonl(path):
+    for span in read_jsonl(path):
         attrs = span["attrs"]
         if span["kind"] == "event" and span["name"] == "hello" and span["status"] == "ok" and span.get("execution") and attrs.get("program"):
             program = attrs.get("program")
@@ -570,13 +570,13 @@ def read_frames(blobs: Path) -> list[Moment]:
 
 
 def read_client_frames(client_frames: Path) -> list[Moment]:
-    return [{"kind": "client", "at": line["at"], "image": line["file"]} for line in _jsonl(client_frames / "index.jsonl")]
+    return [{"kind": "client", "at": line["at"], "image": line["file"]} for line in read_jsonl(client_frames / "index.jsonl")]
 
 
 def read_run(run_dir: Path, eval_dir: Path) -> Run:
     records = run_dir / "records"
-    manifest = _json(records / "manifest.json")
-    result = _json(eval_dir / "result.json")
+    manifest = read_json(records / "manifest.json")
+    result = read_json(eval_dir / "result.json")
     started_at = ms(manifest["startedAt"])
     blobs = records / "blobs"
     commands = read_bash(records / "bash", records / "workspace", manifest["status"] != "running")
