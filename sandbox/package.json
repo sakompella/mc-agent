@@ -11,7 +11,7 @@
     "@earendil-works/chord": "1.4.0",
     "@earendil-works/pi-ai": "1.4.0",
     "@earendil-works/pi-durable": "1.4.0",
-    "better-result": "^3.0.1",
+    "better-result": "3.0.1",
     "pngjs": "7.0.0",
     "tsrs": "0.18.0-ts7.1.0-dev.20260929",
     "typebox": "1.3.27"

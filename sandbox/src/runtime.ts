@@ -1,7 +1,7 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
-import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
 import { createConnection } from "node:net";
-import { join, resolve } from "node:path";
+import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
@@ -92,10 +92,32 @@ const openToAll = (path: string): void => {
 	if (directory) for (const entry of readdirSync(path)) openToAll(join(path, entry));
 };
 
-/** Copies the SDK's package file, readme and sources. */
-const copySdk = (to: string): void => {
-	cpSync(SDK_SOURCE, to, { recursive: true, filter: (from) => !from.includes("node_modules") });
+/** The libraries in a `node_modules` directory, scoped ones included, by name, with the version each package file names. */
+const librariesIn = (dir: string): Record<string, string> =>
+	Object.fromEntries(
+		readdirSync(dir)
+			.flatMap((name) => (name.startsWith("@") ? readdirSync(join(dir, name)).map((scoped) => `${name}/${scoped}`) : [name]))
+			.map((name): [string, string] => [name, JSON.parse(readFileSync(join(dir, name, "package.json"), "utf8")).version]),
+	);
+
+/**
+ * Copies the SDK into `to`, the `node_modules` the sandbox mounts: its package file, readme and sources as `mcsdk`, and beside it the libraries it vendors, as `bun install --frozen-lockfile` put them in its own `node_modules`.
+ * Answers every library copied with its version, after checking that each dependency is there at the version its package file pins.
+ */
+const copySdk = (to: string): Record<string, string> => {
+	const installed = join(SDK_SOURCE, "node_modules");
+
+	cpSync(SDK_SOURCE, join(to, "mcsdk"), { recursive: true, filter: (from) => from !== installed });
+	cpSync(installed, to, { recursive: true, filter: (from) => !relative(installed, from).startsWith(".") });
 	openToAll(to);
+	const libraries = librariesIn(to);
+	const pinned: Record<string, string> = JSON.parse(readFileSync(join(SDK_SOURCE, "package.json"), "utf8")).dependencies;
+	const missing = Object.entries(pinned).filter(([name, version]) => libraries[name] !== version);
+
+	if (missing.length > 0) throw new Error(`mcsdk's ${missing.map(([name, version]) => `${name} ${version}`).join(", ")} is not installed; run bun install --frozen-lockfile in mcsdk`);
+	delete libraries.mcsdk;
+
+	return libraries;
 };
 
 /** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/public.ts`. */
@@ -179,8 +201,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
-		copySdk(layout.sdk);
+		const libraries = copySdk(layout.sdk);
+
 		writeDocs(layout.docs);
+
+		return libraries;
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);
@@ -208,7 +233,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		endedAt: null,
 		harness: about.harness,
 		code: codeRevision(),
-		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null),
+		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null, made.value),
 		set: about.set,
 		knowledge: { seedSha256 },
 		switches: { heightGrid: options.reads?.includes("heightGrid") ?? false, crosshair: options.reads?.includes("crosshair") ?? false, entities: options.reads?.includes("entities") ?? false, pngLevel: null, autoRespawn },

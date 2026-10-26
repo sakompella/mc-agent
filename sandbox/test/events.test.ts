@@ -1,4 +1,5 @@
 import { expect, test } from "bun:test";
+import { Result } from "better-result";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
@@ -9,11 +10,7 @@ import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { rawExecution, simRun } from "./support.ts";
 
-const unwrap = <T>(value: { ok: true; value: T } | { ok: false; error: unknown }): T => {
-	if (!value.ok) throw new Error(JSON.stringify(value.error));
-
-	return value.value;
-};
+const unwrap = <T>(value: Result<T, unknown>): T => value.unwrap();
 
 test("events.read rejects waits outside its bound and extra fields", () => {
 	for (const fields of [{ waitMs: 5001 }, { waitMs: -1 }, { cursor: -1 }, { cursor: 1.5 }, { position: 1 }]) {
@@ -66,7 +63,7 @@ test("the broker polls chat, reports drops and restarts, and keeps readers indep
 		const stream = sdk.core.events.stream({ cursor: start.cursor });
 		const item = await stream.next();
 
-		expect(item.value).toEqual({ ok: true, value: batch.events[0] });
+		expect(item.value).toEqual(Result.ok(batch.events[0]));
 		await stream.return(undefined);
 
 		for (let i = 0; i < 300; ++i) run.sim.chat.arrive(null, `line ${i}`);
@@ -123,17 +120,17 @@ test("waitFor sees new events and observations and reports only whether its pred
 		const waiting = sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "answer me", { timeoutMs: 2000 });
 		const arrival = setTimeout(() => run.sim.chat.arrive("Alex", "answer me"), 300);
 
-		expect(await waiting).toEqual({ ok: true, value: { held: true } });
+		expect(await waiting).toEqual(Result.ok({ held: true }));
 		clearTimeout(arrival);
-		expect(await sdk.core.say("answered")).toMatchObject({ ok: true });
+		expect(await sdk.core.say("answered")).toMatchObject({ status: "ok" });
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("answered");
-		expect(await sdk.waitFor((input) => input.kind === "observation" && input.observation.screen?.kind === "game", { timeoutMs: 1000 })).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.waitFor((input) => input.kind === "observation" && input.observation.screen?.kind === "game", { timeoutMs: 1000 })).toEqual(Result.ok({ held: true }));
 		const before = performance.now();
 
-		expect(await sdk.waitFor(() => false, { timeoutMs: 100 })).toEqual({ ok: true, value: { held: false } });
+		expect(await sdk.waitFor(() => false, { timeoutMs: 100 })).toEqual(Result.ok({ held: false }));
 		expect(performance.now() - before).toBeLessThan(600);
-		expect(await sdk.waitFor(() => true, { timeoutMs: 0 })).toEqual({ ok: true, value: { held: false } });
-		expect(await sdk.waitFor(() => true, { timeoutMs: -1 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "timeoutMs" } });
+		expect(await sdk.waitFor(() => true, { timeoutMs: 0 })).toEqual(Result.ok({ held: false }));
+		expect(await sdk.waitFor(() => true, { timeoutMs: -1 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "timeoutMs" } });
 	} finally {
 		await run.stop();
 	}
@@ -229,7 +226,7 @@ test("waitFor ignores matching events journaled before the call", async () => {
 		run.sim.chat.arrive("Alex", "already answered");
 		const old = unwrap(await sdk.core.events.read({ cursor: before.cursor, waitMs: 2000 }));
 		expect(old.events).toContainEqual(expect.objectContaining({ kind: "chat", text: "already answered" }));
-		expect(await sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "already answered", { timeoutMs: 100 })).toEqual({ ok: true, value: { held: false } });
+		expect(await sdk.waitFor((input) => input.kind === "event" && input.event.kind === "chat" && input.event.text === "already answered", { timeoutMs: 100 })).toEqual(Result.ok({ held: false }));
 	} finally {
 		await run.stop();
 	}
@@ -244,7 +241,7 @@ test("head-only reads omit history and future cursors are refused", async () => 
 		const all = unwrap(await sdk.core.events.read({ cursor: 0 }));
 		expect(all.events.length).toBeGreaterThan(0);
 		expect(unwrap(await sdk.core.events.read({ cursor: null, waitMs: 5000 }))).toEqual({ cursor: all.cursor, events: [] });
-		expect(await sdk.core.events.read({ cursor: all.cursor + 1 })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(await sdk.core.events.read({ cursor: all.cursor + 1 })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
 	} finally {
 		await run.stop();
 	}

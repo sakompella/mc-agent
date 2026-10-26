@@ -32,7 +32,7 @@ results.push(await mcsdk.core.observe());
 results.push(await mcsdk.core.look({ yaw: 90, pitch: 0 }));
 results.push(await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1000 }));
 results.push(await mcsdk.core.say("hello from the sandbox"));
-console.log(JSON.stringify(results.map((r) => (r.ok ? Object.keys(r.value).sort() : r.error))));
+console.log(JSON.stringify(results.map((r) => (r.isOk() ? Object.keys(r.value).sort() : r.error))));
 `;
 
 const DIES = `import { mcsdk } from "mcsdk";
@@ -50,7 +50,7 @@ await core.takeControl();
 const look = async () => {
 	const seen = await core.observe();
 
-	if (!seen.ok) throw new Error(seen.error.kind);
+	if (seen.isErr()) throw new Error(seen.error.kind);
 
 	return seen.value;
 };
@@ -67,7 +67,7 @@ await Bun.sleep(300);
 results.push(await core.gui.click({ target: { group: "result", index: 0 }, shift: true, screen }));
 results.push(await core.interact({ key: "close-screen" }));
 await Bun.sleep(300);
-console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map((r) => r.ok), after: (await look()).screen?.kind }));
+console.log(JSON.stringify({ kind: open.screen?.kind, log, results: results.map((r) => r.isOk()), after: (await look()).screen?.kind }));
 `;
 
 /** The real launcher, noting when each container exited. */

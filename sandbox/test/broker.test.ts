@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection, createServer } from "node:net";
@@ -58,9 +59,9 @@ test("programming observe requests the source frame; the controller keeps its de
 	try {
 		const sdk = connect(run.layout.socket);
 		const seen = await sdk.core.observe({ pixels: true });
-		expect(seen.ok).toBe(true);
+		expect(seen.isOk()).toBe(true);
 
-		if (!seen.ok) throw new Error(seen.error.kind);
+		if (seen.isErr()) throw new Error(seen.error.kind);
 		expect(seen.value.frame).toEndWith(":73");
 		expect(seen.value.pixels).toMatchObject({ width: 854, height: 480 });
 		expect(seen.value.pixels?.rgba).toEqual(new Uint8Array(image.data));
@@ -188,11 +189,11 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		await sdk.core.releaseControl();
 
-		for (let i = 0; i < 32; i++) expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 })).toMatchObject({ ok: false, error: { kind: "NoControl" } });
+		for (let i = 0; i < 32; i++) expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 })).toMatchObject({ status: "error", error: { kind: "NoControl" } });
 		const call = () => kind === "log" ? sdk.log.info("probe.capped") : sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 });
 
-		expect(await call()).toEqual({ ok: false, error: { kind: "Busy", phase: "dispatch" } });
-		expect(await call()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await call()).toEqual(Result.err({ kind: "Busy", phase: "dispatch" }));
+		expect(await call()).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
 	});
 
 	test("the refusal window resets without disconnecting the execution", async () => {
@@ -270,9 +271,9 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const sdk = await run.control();
 		const seen = await sdk.core.observe();
 
-		expect(seen.ok && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
-		expect(seen.ok && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
-		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: "crosshair" } });
+		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
+		expect(seen.isOk() && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
+		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair" }));
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
@@ -281,7 +282,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		await Bun.sleep(300);
 		expect([...run.sim.heldKeys].sort()).toEqual(["forward", "right", "sprint"]);
-		expect(await moved).toMatchObject({ ok: true, value: { ended: "duration" } });
+		expect(await moved).toMatchObject({ status: "ok", value: { ended: "duration" } });
 		await Bun.sleep(100);
 		expect(run.sim.heldKeys).toEqual([]);
 	});
@@ -289,18 +290,18 @@ describe("the broker on real sockets, against the game simulator", () => {
 	test("bad arguments come back as BadArgument at their field", async () => {
 		const sdk = await run.control();
 
-		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "gait" } });
-		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "durationMs" } });
-		expect(await sdk.core.look({ yaw: 200, pitch: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "yaw" } });
+		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "gait" } });
+		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "durationMs" } });
+		expect(await sdk.core.look({ yaw: 200, pitch: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "yaw" } });
 	});
 
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
 		const sdk = await run.control();
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;
 
-		expect(await sdk.core.look({ yaw: 30, pitch: -5 })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
+		expect(await sdk.core.look({ yaw: 30, pitch: -5 })).toMatchObject({ status: "ok", value: { command: expect.any(String) } });
 		expect(run.sim.applied.filter((a) => a.kind === "look").length).toBe(looks + 1);
-		expect(await sdk.core.say("hello from a program")).toMatchObject({ ok: true });
+		expect(await sdk.core.say("hello from a program")).toMatchObject({ status: "ok" });
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("hello from a program");
 
 		const first = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
@@ -308,30 +309,30 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await Bun.sleep(300);
 		const second = sdk.core.move({ forward: -1, strafe: 0, durationMs: 5000 });
 
-		expect(await first).toMatchObject({ ok: true, value: { ended: "replaced" } });
+		expect(await first).toMatchObject({ status: "ok", value: { ended: "replaced" } });
 		await Bun.sleep(300);
 		expect(run.sim.heldKeys).toEqual(["back"]);
-		expect(await sdk.core.stop()).toMatchObject({ ok: true });
-		expect(await second).toMatchObject({ ok: true, value: { ended: "stopped" } });
+		expect(await sdk.core.stop()).toMatchObject({ status: "ok" });
+		expect(await second).toMatchObject({ status: "ok", value: { ended: "stopped" } });
 		expect(run.sim.heldKeys).toEqual([]);
 	});
 
 	test("a new execution has no control until it takes it; control.status says which one holds it", async () => {
 		const sdk = connect(run.layout.socket);
 
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
-		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: false }));
+		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual(Result.err({ kind: "NoControl", phase: "ownership" }));
 		const holder = await run.control();
 
-		expect(await holder.core.control.status()).toEqual({ ok: true, value: { held: true } });
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: false } });
+		expect(await holder.core.control.status()).toEqual(Result.ok({ held: true }));
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: false }));
 	});
 
 	test("chat needs no control", async () => {
 		await run.control();
 		const sdk = connect(run.layout.socket);
 
-		expect(await sdk.core.say("said without control")).toMatchObject({ ok: true });
+		expect(await sdk.core.say("said without control")).toMatchObject({ status: "ok" });
 		expect(run.sim.chat.sent.at(-1)?.text).toBe("said without control");
 	});
 
@@ -342,7 +343,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			const claimed = tc.draw(gs.optional(gs.text({ alphabet: "abcdef-0123456789", minSize: 1, maxSize: 64 })));
 			const before = run.papercuts.length;
 
-			expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual({ ok: true, value: { recorded: true } });
+			expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual(Result.ok({ recorded: true }));
 			const filed = run.papercuts.at(-1);
 			const traced = run.lines().filter((line) => line.kind === "papercut").at(-1);
 			const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
@@ -352,7 +353,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
 			expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
 		}, { testCases: 20 });
-		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "summary" } });
+		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "summary" } });
 	});
 
 	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {
@@ -362,10 +363,10 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await Bun.sleep(300);
 		const newer = connect(run.layout.socket);
 
-		expect(await newer.core.takeControl()).toEqual({ ok: true, value: { held: true } });
-		expect(await held).toEqual({ ok: false, error: { kind: "Cancelled", phase: "ownership", reason: "preempted" } });
-		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
-		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ ok: true });
+		expect(await newer.core.takeControl()).toEqual(Result.ok({ held: true }));
+		expect(await held).toEqual(Result.err({ kind: "Cancelled", phase: "ownership", reason: "preempted" }));
+		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual(Result.err({ kind: "NoControl", phase: "ownership" }));
+		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ status: "ok" });
 		const take = run.lines().findLast((line) => line.name === "control.take");
 
 		expect(take?.attrs.previous).toEqual(expect.stringMatching(/^x-/));
@@ -379,12 +380,12 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		await Bun.sleep(300);
 		expect(run.sim.heldKeys).toEqual(["forward"]);
-		expect(await other.core.releaseControl()).toEqual({ ok: true, value: { held: false } });
+		expect(await other.core.releaseControl()).toEqual(Result.ok({ held: false }));
 		expect(run.sim.heldKeys).toEqual(["forward"]);
-		expect(await holder.core.releaseControl()).toEqual({ ok: true, value: { held: false } });
+		expect(await holder.core.releaseControl()).toEqual(Result.ok({ held: false }));
 		expect(run.sim.heldKeys).toEqual([]);
-		expect(await held).toMatchObject({ ok: false, error: { kind: "Cancelled" } });
-		expect(await holder.core.control.status()).toEqual({ ok: true, value: { held: false } });
+		expect(await held).toMatchObject({ status: "error", error: { kind: "Cancelled" } });
+		expect(await holder.core.control.status()).toEqual(Result.ok({ held: false }));
 	});
 
 	test("a program that dies mid-move lets go of the keys within one lease, and its execution ends", async () => {
@@ -469,8 +470,8 @@ describe("the broker on real sockets, against the game simulator", () => {
 	test("a broker that cannot be reached is ClientGone, not a throw", async () => {
 		const sdk = connect(join(run.root, "no-broker.sock"));
 
-		expect(await sdk.core.observe()).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
-		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(await sdk.core.observe()).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
+		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
 	});
 
 	test("a broker that refuses hello speaks another protocol, and every call throws", async () => {
@@ -500,7 +501,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result)).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
 			},
 			{ testCases: 15 },
 		);

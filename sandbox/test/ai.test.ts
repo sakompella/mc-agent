@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -96,19 +97,19 @@ test("SDK AI calls use clean context, resolve frames and validate structured ans
 		const sdk = await run.sdk();
 		const seen = await sdk.core.observe();
 
-		if (!seen.ok) throw new Error("no observation");
-		expect(await sdk.ai.generate({ model: "vision", prompt: "what is on screen", images: [seen.value.frame] })).toEqual({ ok: true, value: "a tree" });
+		if (seen.isErr()) throw new Error("no observation");
+		expect(await sdk.ai.generate({ model: "vision", prompt: "what is on screen", images: [seen.value.frame] })).toEqual(Result.ok("a tree"));
 		expect(JSON.stringify(run.requests)).toContain("image/png");
 		run.set({ text: '{"count":3}' });
 		const schema = { type: "object", properties: { count: { type: "integer" } }, required: ["count"], additionalProperties: false };
 		const counted = await sdk.ai.generate({ model: "vision", prompt: "count", schema });
 
-		expect(counted).toEqual({ ok: true, value: { count: 3 } });
+		expect(counted).toEqual(Result.ok({ count: 3 }));
 		run.set({ text: '{"count":"wrong"}' });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		const before = run.requests.length;
-		expect(await sdk.ai.generate({ model: "nope", prompt: "test" })).toMatchObject({ ok: false, error: { kind: "UnknownAlias" } });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ ok: false, error: { kind: "UnknownFrame", message: expect.stringContaining("observe in this run") } });
+		expect(await sdk.ai.generate({ model: "nope", prompt: "test" })).toMatchObject({ status: "error", error: { kind: "UnknownAlias" } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ status: "error", error: { kind: "UnknownFrame", message: expect.stringContaining("observe in this run") } });
 		expect(run.requests.length).toBe(before);
 		const spans = readTrace(run.layout.trace).filter((line) => line.kind === "model-call");
 		expect(spans[0]?.attrs).toMatchObject({ alias: "vision", model: "claude-haiku-5-5", cost: 0, tokens: { input: 10, output: 2 }, httpStatuses: [200] });
@@ -127,25 +128,25 @@ test("a schema goes to each route as its native structured output, the answer is
 		const closed = (count: JsonSchema, tags: JsonSchema) => ({ type: "object", properties: { count, tags }, required: ["count", "tags"], additionalProperties: false });
 		run.set({ text: '{"count":3,"tags":["a"]}' });
 
-		for (const model of ["vision", "codex"]) expect(await sdk.ai.generate({ model, prompt: "count", schema })).toEqual({ ok: true, value: { count: 3, tags: ["a"] } });
+		for (const model of ["vision", "codex"]) expect(await sdk.ai.generate({ model, prompt: "count", schema })).toEqual(Result.ok({ count: 3, tags: ["a"] }));
 		const [claude, codex] = run.requests.slice(-2);
 
 		expect(claude).toHaveProperty(["output_config", "format"], { type: "json_schema", schema: closed({ type: "integer" }, { type: "array", items: { type: "string" } }) });
 		expect(codex).toHaveProperty("text", { format: { type: "json_schema", name: "answer", strict: true, schema: closed({ type: "integer", minimum: 0 }, { type: "array", items: { type: "string" } }) } });
 		expect(JSON.stringify(run.requests.slice(-2))).not.toContain("Return only JSON");
 		run.set({ text: '{"count":-1,"tags":["a","a"]}' });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		const before = run.requests.length;
 
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") } });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema: { type: "array", items: { type: "integer" } } })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { type: "object", properties: { x: { type: "string", not: { enum: ["bad"] } } }, required: ["x"] } })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/not") } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema: { type: "array", items: { type: "integer" } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { type: "object", properties: { x: { type: "string", not: { enum: ["bad"] } } }, required: ["x"] } })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/not") } });
 		const nullable = (inner: JsonSchema): JsonSchema => ({ type: "object", properties: { x: { type: ["object", "null"], properties: { a: { type: "string" } }, ...inner } }, required: ["x"] });
 
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({}) })).toMatchObject({ ok: false, error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/properties/a") } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({}) })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/properties/a") } });
 		expect(run.requests.length).toBe(before);
 		run.set({ text: '{"x":null}' });
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({ required: ["a"] }) })).toEqual({ ok: true, value: { x: null } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({ required: ["a"] }) })).toEqual(Result.ok({ x: null }));
 		expect(run.requests.at(-1)).toHaveProperty(["text", "format", "schema", "properties", "x"], { type: ["object", "null"], properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false });
 	} finally { await run.stop(); }
 });
@@ -156,9 +157,9 @@ test("typed decisions return choices and probabilities, count paid spend, and le
 	try {
 		const sdk = await run.sdk();
 		const args = { model: "fast", prompt: "pick", choices: { left: "left", right: "right" } };
-		expect(await sdk.ai.decide(args)).toEqual({ ok: true, value: { choice: "left", probabilities: { left: 0.8, right: 0.2 } } });
-		expect(await sdk.ai.decide(args)).toMatchObject({ ok: false, error: { kind: "SpendCap" } });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "still free" })).toMatchObject({ ok: true });
+		expect(await sdk.ai.decide(args)).toEqual(Result.ok({ choice: "left", probabilities: { left: 0.8, right: 0.2 } }));
+		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "still free" })).toMatchObject({ status: "ok" });
 		expect(readTrace(run.layout.trace).find((line) => line.name === "ai.decide")?.attrs.cost).toBe(0.1);
 	} finally { await run.stop(); }
 });
@@ -171,12 +172,12 @@ test("429 and 529 are waited out and sent again, every attempt visible in the tr
 			const sdk = await run.sdk();
 
 			run.set({ status, failures: 3 });
-			expect(await sdk.ai.generate({ model: "vision", prompt: "retry" })).toMatchObject({ ok: true });
+			expect(await sdk.ai.generate({ model: "vision", prompt: "retry" })).toMatchObject({ status: "ok" });
 			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status, status, status, 200]);
 			run.set({ failures: 2, retryAfter: "" });
-			expect(await sdk.ai.generate({ model: "vision", prompt: "backoff" })).toMatchObject({ ok: true });
+			expect(await sdk.ai.generate({ model: "vision", prompt: "backoff" })).toMatchObject({ status: "ok" });
 			run.set({ failures: 99, retryAfter: "1" });
-			expect(await sdk.ai.generate({ model: "vision", prompt: "fail" })).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+			expect(await sdk.ai.generate({ model: "vision", prompt: "fail" })).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status]);
 			expect(readFileSync(run.layout.rateLimits, "utf8")).toContain('"kind":"rate-limit-give-up","service":"vision"');
 			expect(readFileSync(run.layout.trace, "utf8")).not.toContain("fake-secret");
@@ -193,10 +194,10 @@ test("each attempt of a call has its own time limit, which waits between attempt
 
 		for (const call of calls) {
 			run.set({ status: 429, failures: 1, retryAfter: "1", delay: 0 });
-			expect(await call()).toMatchObject({ ok: true });
+			expect(await call()).toMatchObject({ status: "ok" });
 			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([429, 200]);
 			run.set({ delay: 600 });
-			expect(await call()).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+			expect(await call()).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		}
 	} finally { await run.stop(); }
 });
@@ -210,10 +211,10 @@ test("both broker AI APIs end stalled bodies and free their call slots", async (
 
 		for (const call of calls) {
 			run.set({ stallBody: true });
-			expect(await call()).toMatchObject({ ok: false, error: { kind: "ModelError" } });
+			expect(await call()).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([200]);
 			run.set({ stallBody: false });
-			expect(await call()).toMatchObject({ ok: true });
+			expect(await call()).toMatchObject({ status: "ok" });
 		}
 	} finally { await run.stop(); }
 }, 3000);
@@ -230,14 +231,14 @@ test("calls beyond two per execution or four per run are refused without queuein
 		const a = first.ai.generate(args);
 		const b = first.ai.generate(args);
 		await Bun.sleep(50);
-		expect(await first.ai.generate(args)).toMatchObject({ ok: false, error: { kind: "Busy" } });
+		expect(await first.ai.generate(args)).toMatchObject({ status: "error", error: { kind: "Busy" } });
 		const c = second.ai.generate(args);
 		const d = second.ai.generate(args);
 		await Bun.sleep(50);
-		expect(await third.ai.generate(args)).toMatchObject({ ok: false, error: { kind: "Busy" } });
-		expect((await Promise.all([a, b, c, d])).every((result) => result.ok)).toBe(true);
+		expect(await third.ai.generate(args)).toMatchObject({ status: "error", error: { kind: "Busy" } });
+		expect((await Promise.all([a, b, c, d])).every((result) => result.isOk())).toBe(true);
 		expect(run.requests.length).toBe(4);
-		expect(await third.ai.generate(args)).toMatchObject({ ok: true });
+		expect(await third.ai.generate(args)).toMatchObject({ status: "ok" });
 	} finally { await run.stop(); }
 });
 
@@ -254,7 +255,7 @@ test("model text round trips except known keys, which reach neither answers nor 
 			run.set({ text: `${before}fake-secret${after}` });
 			const answer = await sdk.ai.generate({ model: "vision", prompt: "text" });
 
-			expect(answer).toEqual({ ok: true, value: `${before}[redacted]${after}` });
+			expect(answer).toEqual(Result.ok(`${before}[redacted]${after}`));
 			const line = readTrace(run.layout.trace).at(-1);
 
 			expect(readFileSync(`${run.layout.records}/blobs/${line?.attrs.answerBlob}`, "utf8")).not.toContain("fake-secret");
@@ -272,9 +273,9 @@ test("paid calls settle before admitting more spend, including a billed malforme
 		run.set({ delay: 100, badDecision: true });
 		const first = sdk.ai.decide(args);
 		await Bun.sleep(30);
-		expect(await sdk.ai.decide(args)).toMatchObject({ ok: false, error: { kind: "Busy" } });
-		expect(await first).toMatchObject({ ok: false, error: { kind: "ModelError" } });
-		expect(await sdk.ai.decide(args)).toMatchObject({ ok: false, error: { kind: "SpendCap" } });
+		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "Busy" } });
+		expect(await first).toMatchObject({ status: "error", error: { kind: "ModelError" } });
+		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
 		expect(run.requests.length).toBe(1);
 	} finally { await run.stop(); }
 });
@@ -301,8 +302,8 @@ test("AI calls take PNG and JPEG files from the workspace; a path outside it, a 
 		writeFileSync(at("notes.png"), "not an image");
 		writeFileSync(at("big.png"), Buffer.concat([png, Buffer.alloc(MAX_IMAGE_BYTES)]));
 
-		expect(await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path: "/work/out/photo.jpg" }] })).toEqual({ ok: true, value: "a tree" });
-		expect(await sdk.ai.decide({ model: "fast", prompt: "pick", images: [{ path: "./out/../crop.png" }], choices: { left: "left", right: "right" } })).toMatchObject({ ok: true });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path: "/work/out/photo.jpg" }] })).toEqual(Result.ok("a tree"));
+		expect(await sdk.ai.decide({ model: "fast", prompt: "pick", images: [{ path: "./out/../crop.png" }], choices: { left: "left", right: "right" } })).toMatchObject({ status: "ok" });
 		const sent = JSON.stringify(run.requests);
 
 		expect(sent).toContain(png.toString("base64"));
@@ -327,7 +328,7 @@ test("AI calls take PNG and JPEG files from the workspace; a path outside it, a 
 			["notes.png", "not-an-image"],
 			["big.png", "too-large"],
 		] as const) {
-			expect({ path, answer: await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path }] }) }).toMatchObject({ path, answer: { ok: false, error: { kind: "BadImage", reason } } });
+			expect({ path, answer: await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path }] }) }).toMatchObject({ path, answer: { status: "error", error: { kind: "BadImage", reason } } });
 		}
 
 		expect(run.requests.length).toBe(before);

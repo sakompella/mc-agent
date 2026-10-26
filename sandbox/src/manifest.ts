@@ -25,8 +25,8 @@ export type Manifest = {
 	harness: "programming-agent" | "program-run";
 	/** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
 	code: { commit: string | null; dirty: boolean; diffSha256: string | null; untrackedSha256: string | null };
-	/** `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. */
-	versions: { sdk: string; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
+	/** `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. `sdkLibraries` are the libraries the SDK vendors into the run's SDK mount, with their versions. */
+	versions: { sdk: string; sdkLibraries: Record<string, string>; bun: string; podman: string | null; image: string; imageId: string | null; seccompPin: string };
 	set: { player: string | null; server: string | null; client: string | null };
 	/** The sha256 of the files `/work/skills` and `/work/wiki` were filled with at the start; null when they started empty. */
 	knowledge: { seedSha256: string | null };
@@ -77,11 +77,11 @@ export const codeRevision = (repo = REPO): Manifest["code"] => {
 
 export const sdkVersion = (): string => JSON.parse(readFileSync(join(REPO, "mcsdk", "package.json"), "utf8")).version;
 
-export const hostVersions = (image: string, imageId: string | null): Manifest["versions"] => {
+export const hostVersions = (image: string, imageId: string | null, sdkLibraries: Record<string, string>): Manifest["versions"] => {
 	const pin = JSON.parse(readFileSync(join(REPO, "sandbox", "seccomp", "pin.json"), "utf8"));
 	const podman = Bun.which("podman") === null ? null : (output(["podman", "--version"])?.trim() ?? null);
 
-	return { sdk: sdkVersion(), bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
+	return { sdk: sdkVersion(), sdkLibraries, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */

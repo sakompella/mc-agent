@@ -24,6 +24,7 @@ Checks, from the repo root. None needs the game. Run `nix develop` first for the
 ```sh
 nix develop
 python -m unittest discover -s liveeval/tests -t .
+(cd mcsdk && bun install --frozen-lockfile)
 (cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
 (cd tools && python -m unittest discover -s . -p "test_*.py")
 (cd run-viewer && python -m unittest && bun install && bun run check && bun test)

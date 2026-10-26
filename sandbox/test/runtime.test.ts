@@ -107,7 +107,7 @@ describe("an execution's spend", () => {
 		await t.runtime.stop();
 		const spent = Object.fromEntries(readTrace(t.runtime.layout.trace).flatMap((line) => (line.kind === "execution" ? [[line.attrs.program, line.attrs.spendUsd]] : [])));
 
-		expect(answers.map((answer) => answer.ok || answer.error.kind)).toEqual([true, "ModelError"]);
+		expect(answers.map((answer) => answer.isOk() || answer.error.kind)).toEqual([true, "ModelError"]);
 		expect(spent["/work/decides.ts"]).toBeCloseTo(0.2, 10);
 		expect(spent["/work/idle.ts"]).toBe(0);
 		t.remove();

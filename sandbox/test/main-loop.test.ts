@@ -152,7 +152,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 	test("read shows a frame a program saved from an observation as an image, and a missing file is an error result", async () => {
 		const t = await simRuntime({ about: ABOUT }, new World(), FRAME_PNG);
 
-		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.ok) await Bun.write("frame.png", Buffer.from(seen.value.png, "base64"));\n`);
+		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.isOk()) await Bun.write("frame.png", Buffer.from(seen.value.png, "base64"));\n`);
 
 		const model = scriptedModel((heard) => {
 			if (heard === "User message: look") return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];

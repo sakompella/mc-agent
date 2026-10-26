@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { refusalError, type Refusal } from "./refusal.ts";
 import type { Ai, AiJson, AiOutcome, GenerateArgs, DecisionArgs, Decision, ForkArgs } from "./public.ts";
 
@@ -9,10 +10,8 @@ export const aiMember = (call: (request: AiRequest) => Promise<AiAnswer>): Ai =>
 	const ask = async <T>(request: AiRequest): Promise<AiOutcome<T>> => {
 		const answer = await call(request);
 
-		if (!answer.ok) return { ok: false, error: refusalError(answer.error, "ai") };
-
 		// SAFETY: the broker validates model answers, and returns text only for a fork's answer, before returning this protocol's result.
-		return { ok: true, value: answer.result as T };
+		return answer.ok ? Result.ok(answer.result as T) : Result.err(refusalError(answer.error, "ai"));
 	};
 
 	return Object.freeze({

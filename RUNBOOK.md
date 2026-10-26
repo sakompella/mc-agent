@@ -448,7 +448,7 @@ source ~/lamo/env.sh
 export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # private Podman runtime files
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
 nix develop    # from the repo root; pinned Bun, Python and Hegel's libstdc++
-(cd sandbox && bun install)
+(cd mcsdk && bun install --frozen-lockfile) && (cd sandbox && bun install)
 nix build .#sandbox-image --out-link "$LAMO/tmp/sandbox-runtime"
 nix build .#sandbox-probe-image --out-link "$LAMO/tmp/sandbox-probe"
 bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-runtime"

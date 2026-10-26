@@ -96,8 +96,8 @@ export const WORKSPACE_MOUNT = "/work";
 
 export const DOCS_MOUNT = "/docs";
 
-/** Where `import { mcsdk } from "mcsdk"` finds the SDK: bun looks for a bare import in `node_modules` up to the root. */
-export const SDK_MOUNT = "/node_modules/mcsdk";
+/** Where `import { mcsdk } from "mcsdk"` finds the SDK, and a bare import of a library it vendors finds that library: bun looks for a bare import in `node_modules` up to the root. */
+export const SDK_MOUNT = "/node_modules";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 

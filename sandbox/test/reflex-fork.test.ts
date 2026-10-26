@@ -1,5 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { Result } from "better-result";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
@@ -37,12 +38,12 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 			if (!(choice in args.choices)) throw new Error("missing choice");
 
 			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return { ok: true, value: { choice, probabilities: {} } } as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
-		expect(await reflex.run({ instruction: "walk", maxMs: 5000 })).toEqual({ ok: true, value: { ended: "handed-back", reason: "unsure" } });
+		expect(await reflex.run({ instruction: "walk", maxMs: 5000 })).toEqual(Result.ok({ ended: "handed-back", reason: "unsure" }));
 		expect(run.sim.heldKeys).toEqual([]);
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: true }));
 	} finally { await run.stop(); }
 });
 
@@ -58,14 +59,14 @@ test("losing control during a reflex drive cancels it and releases held input", 
 			if (!(choice in args.choices)) throw new Error("missing choice");
 
 			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return { ok: true, value: { choice, probabilities: {} } } as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
 		const running = reflex.run({ instruction: "walk", maxMs: 5000 });
 
 		await until(() => run.sim.heldKeys.includes("forward"));
 		await run.control();
-		expect(await running).toEqual({ ok: true, value: { ended: "cancelled" } });
+		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		expect(run.sim.heldKeys).toEqual([]);
 	} finally { await run.stop(); }
 });
@@ -77,7 +78,7 @@ test("unknown fork tools are rejected as BadArgument before a fork starts", asyn
 		const sdk = connect(run.layout.socket);
 		const result = await sdk.ai.fork({ task: "inspect", tools: ["unknown_tool"] });
 
-		expect(result).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(result).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
 	} finally { await run.stop(); }
 });
 
@@ -90,14 +91,14 @@ test("reflex expiry and cancellation do not dispatch a late model answer", async
 		const reflex = reflexMember(sdk.core, { decide: async () => {
 			await Bun.sleep(300);
 
-			return { ok: false, error: { kind: "ModelError", message: "late" } };
+			return Result.err({ kind: "ModelError", message: "late" });
 		} });
 
-		expect(await reflex.run({ instruction: "walk", maxMs: 30 })).toEqual({ ok: true, value: { ended: "expired" } });
+		expect(await reflex.run({ instruction: "walk", maxMs: 30 })).toEqual(Result.ok({ ended: "expired" }));
 		const abort = new AbortController();
 		const running = reflex.run({ instruction: "walk", maxMs: 5000, signal: abort.signal });
 		abort.abort();
-		expect(await running).toEqual({ ok: true, value: { ended: "cancelled" } });
+		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		await Bun.sleep(350);
 		expect(run.lines().filter((line) => line.name === "move")).toEqual([]);
 	} finally { await run.stop(); }
@@ -140,7 +141,7 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 		const sdk = connect(run.runtime.layout.socket);
 
 		await sdk.core.takeControl();
-		expect(await sdk.ai.fork({ task: "fork-task" })).toEqual({ ok: true, value: "the context says walnut" });
+		expect(await sdk.ai.fork({ task: "fork-task" })).toEqual(Result.ok("the context says walnut"));
 		expect(answered && denied).toBe(true);
 		expect(requests.filter((text) => text.includes("fork-task")).every((text) => text.includes("remember walnut"))).toBe(true);
 		expect(existsSync(join(run.runtime.layout.workspace, "bad.ts"))).toBe(false);
@@ -180,7 +181,7 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		expect(await connect(run.runtime.layout.socket).ai.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual({ ok: true, value: "direct answer" });
+		expect(await connect(run.runtime.layout.socket).ai.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual(Result.ok("direct answer"));
 		expect(nestedResult?.isError).toBe(true);
 		expect(JSON.stringify(nestedResult?.content)).toContain("tool_unavailable");
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "fork_answer")).toHaveLength(1);
@@ -221,7 +222,7 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 		const sdk = connect(run.runtime.layout.socket);
 		const reply = await sdk.ai.fork({ task: "compute-task", tools: ["bash"] });
 
-		expect(reply).toEqual({ ok: true, value: "computed" });
+		expect(reply).toEqual(Result.ok("computed"));
 		expect(result).toContain("42");
 		expect(readFileSync(join(run.runtime.layout.workspace, "fork-result"), "utf8")).toBe("42");
 	} finally { await loop.stop(); await run.stop(); }
@@ -268,7 +269,7 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 			const maxMs = tc.draw(gs.integers({ minValue: 0, maxValue: 100000 }));
 			const signal = AbortSignal.abort();
 
-			expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual({ ok: true, value: { ended: "cancelled" } });
+			expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual(Result.ok({ ended: "cancelled" }));
 		}, { testCases: 10 });
 		expect(run.lines().some((line) => line.name === "move" || line.name === "ai.decide")).toBe(false);
 	} finally { await run.stop(); }
@@ -310,7 +311,7 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 		await loop.deliver({ kind: "user", text: "hello" });
 		const sdk = connect(run.runtime.layout.socket);
 
-		expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual({ ok: true, value: "done" });
+		expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual(Result.ok("done"));
 		expect(readFileSync(join(run.runtime.layout.workspace, "note"), "utf8")).toBe("oak");
 		expect(results[0]?.isError).toBe(false);
 		expect(results[1]?.isError).toBe(false);

@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -38,7 +39,7 @@ test("reflex asks the default decision alias when the caller names no model", as
 			asked.push(args.model);
 
 			// SAFETY: ask-main is one of the supplied choices; the cast only satisfies the generic return type.
-			return { ok: true, value: { choice: "ask-main", probabilities: {} } } as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			return Result.ok({ choice: "ask-main", probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
 		await reflex.run({ instruction: "walk", maxMs: 1000 });
@@ -67,13 +68,13 @@ test("SDK logs preserve scalar fields, severity and execution without control", 
 		for (const level of ["info", "warn", "error"] as const) {
 			const answer = await sdk.log[level]("agent.check", { text: "hello", count: 2, flag: false, absent: null });
 
-			expect(answer.ok).toBe(true);
+			expect(answer.isOk()).toBe(true);
 
-			if (!answer.ok) throw new Error(answer.error.kind);
+			if (answer.isErr()) throw new Error(answer.error.kind);
 			expect(run.lines().find((line) => line.span === answer.value.span)).toMatchObject({ kind: "log", name: "agent.check", execution: expect.stringMatching(/^x-/), attrs: { level, text: "hello", count: 2, flag: false, absent: null } });
 		}
 
-		expect(await sdk.log.info("bad event")).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(await sdk.log.info("bad event")).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
 		expect(new Set(run.lines().filter((line) => line.kind === "log").map((line) => line.execution)).size).toBe(1);
 	} finally {
 		await run.stop();
@@ -89,7 +90,7 @@ test("a trace write failure is a typed SDK log refusal", async () => {
 
 		await sdk.core.observe();
 		run.trace.close();
-		expect(await sdk.log.info("agent.check")).toMatchObject({ ok: false, error: { kind: "TraceFailed" } });
+		expect(await sdk.log.info("agent.check")).toMatchObject({ status: "error", error: { kind: "TraceFailed" } });
 	} finally {
 		await run.broker.stop();
 		run.sim.stop();

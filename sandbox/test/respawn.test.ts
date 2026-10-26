@@ -78,7 +78,7 @@ describe("deaths, against the game simulator", () => {
 		const sdk = connect(t.runtime.layout.socket);
 
 		await sdk.core.takeControl();
-		expect((await sdk.core.interact({ key: "respawn" })).ok).toBe(true);
+		expect((await sdk.core.interact({ key: "respawn" })).isOk()).toBe(true);
 		expect(world.screen).toBe("game");
 		await t.runtime.stop();
 		expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.autoRespawn).toBe(false);

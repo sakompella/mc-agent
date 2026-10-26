@@ -1,6 +1,6 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), over one connection per process, opened at the first call: that connection is the process's execution, which ends when the process ends. Its `hello` names the span in `MCSDK_PARENT`, if set, and the program bun runs, with its source as it was when the SDK was first imported: before any of the program's own code runs if its entry file imports `mcsdk`, so the program rewriting its file later does not change it. Like the rest of `hello` it is a claim, kept as evidence for people. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
+The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), over one connection per process, opened at the first call: that connection is the process's execution, which ends when the process ends. Its `hello` names the span in `MCSDK_PARENT`, if set, and the program bun runs, with its source as it was when the SDK was first imported: before any of the program's own code runs if its entry file imports `mcsdk`, so the program rewriting its file later does not change it. Like the rest of `hello` it is a claim, kept as evidence for people. The launcher mounts the run's copy of this directory read-only at `/node_modules/mcsdk`, beside the libraries it vendors ("Libraries" below), and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/public.ts` with their doc comments. The host installs the libraries with `bun install --frozen-lockfile` in `mcsdk/`; nothing is installed in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
@@ -10,7 +10,7 @@ import { mcsdk } from "mcsdk";
 
 ## Results
 
-Every call returns a promise of `{ ok: true, value }` or `{ ok: false, error }`. An expected failure is a value; a call throws only for a bug in the SDK or a broker that speaks another protocol.
+Every call returns a promise of a better-result `Result`: an `Ok` with its `value`, or an `Err` with its `error`. `isOk()` and `isErr()` tell them apart, as does `status` (`"ok"` or `"error"`); `map`, `andThen`, `match`, `unwrap` and `Result.gen` are better-result's own. An expected failure is an `Err`; a call throws only for a bug in the SDK or a broker that speaks another protocol.
 
 A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended? }`: the input went out and the client applied it. `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold (a move or a held button) ended: `duration`, `replaced` by a newer hold, or `stopped`. No result says anything about the game's response to the input.
 
@@ -78,15 +78,21 @@ The predicate receives `{ kind: "event", event }` for each new event after the c
 
 The broker reads a file from the host side of the workspace, and only a regular file of at most 3 MiB below the workspace, reached through no symlink; a PNG or JPEG is told by its first bytes, not its name. The broker never accepts image URLs or bytes in an AI request.
 
-Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message } }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked. Model calls do not require control of the player.
+Both calls return a `Result` whose error is `{ kind, message }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked. Model calls do not require control of the player.
 
 ## `mcsdk.log`
 
 `log.info(event, fields?)`, `log.warn(event, fields?)` and `log.error(event, fields?)` write structured events through the broker. They require no game control. Each event is traced with its execution and appears in the run viewer.
 
-An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
+An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ span }` or an `Err` with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
 
 The default model aliases for `ai.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
+
+## Libraries
+
+These libraries are vendored beside the SDK in `/node_modules`, pinned in `package.json` and `bun.lock`, and code imports them by name. The run's manifest lists every package of the mount with its version (`versions.sdkLibraries`).
+
+- `better-result` 3.0.1: the SDK's result type (`import { Result } from "better-result"`).
 
 ## The `papercut` command
 

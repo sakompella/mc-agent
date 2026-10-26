@@ -1,3 +1,5 @@
+import type { Result } from "better-result";
+
 /** The bridge's name for one input the SDK sent: a move, a look, a chat line or a stop. */
 export type CommandId = string;
 
@@ -18,8 +20,8 @@ export type PlumbingError =
 	| { kind: "ApplicationUnknown"; phase: "application"; command: CommandId }
 	| { kind: "Cancelled"; phase: "ownership"; reason: "preempted" | "control-lost" };
 
-/** What every call resolves to. An expected failure is a value, never an exception. */
-export type Outcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
+/** What every plumbing call resolves to: a better-result `Result`. An expected failure is an `Err`, never an exception. */
+export type Outcome<T> = Result<T, PlumbingError>;
 
 /** -1, 0 or 1: back, none or forward; left, none or right. */
 export type Axis = -1 | 0 | 1;
@@ -86,7 +88,7 @@ export type AiError = { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | 
 /** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
 export type ModelImage = string | { path: string };
 
-export type AiOutcome<T> = { ok: true; value: T } | { ok: false; error: AiError };
+export type AiOutcome<T> = Result<T, AiError>;
 
 export type GenerateArgs = { model: string; prompt: string; images?: readonly ModelImage[]; schema?: object };
 
@@ -147,7 +149,7 @@ export type LogFields = Readonly<Record<string, string | number | boolean | null
 
 export type LogLevel = "info" | "warn" | "error";
 
-export type LogOutcome = { ok: true; value: { span: string } } | { ok: false; error: PlumbingError | { kind: "Quota" | "TraceFailed"; message: string } };
+export type LogOutcome = Result<{ span: string }, PlumbingError | { kind: "Quota" | "TraceFailed"; message: string }>;
 
 /** An event name, optional scalar fields, and the broker's trace span or refusal. */
 export type Log = Readonly<Record<LogLevel, (event: string, fields?: LogFields) => Promise<LogOutcome>>>;
@@ -158,7 +160,7 @@ export type ReflexArgs = { instruction: string; model?: string; maxMs: number; s
 
 export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "expired" } | { ended: "cancelled" };
 
-export type ReflexOutcome = { ok: true; value: ReflexEnd } | { ok: false; error: PlumbingError | AiError };
+export type ReflexOutcome = Result<ReflexEnd, PlumbingError | AiError>;
 
 export type Core = InteractCore & {
 	readonly events: Events;
