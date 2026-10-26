@@ -4,7 +4,7 @@
 
 ```sh
 python -m liveeval early_game:3 --task table                                      # the programming agent, 600 s
-python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--disable-tool parallel"   # 1800 s
+python -m liveeval early_game:3 --task pickaxe --label opus --agent-args "--disable-tool edit"   # 1800 s
 python -m liveeval early_game:3 --task pickaxe --human human_a                    # no agent; a person plays as human_a
 python -m liveeval cliff_ledge:0 --task reach --stall-seconds 30                   # walk to the gold block, 180 s; stalled after 30 s without getting nearer
 python -m liveeval early_game:3 --task table --message-at "60:Stop the running work now." --kill-at 120   # a user message at 60 s, a kill at 120 s
@@ -50,7 +50,7 @@ Some live tests need another player: chat, or the agent around people. A scripte
 
 Two tasks measure a first stretch of play for the agent and for a human on the same footing: **Make a crafting table.** and **Make a stone pickaxe.** The agent sees those words as its objective and nothing else. The scene and the scoring are the evaluator's (`liveeval/early_game.py`, `liveeval/scene.py`).
 
-`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-args` adds flags of `agent` (`--disable-tool parallel`), and `--label` names the run (default `programming`); `--human` takes neither (see "A human player" below).
+`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-args` adds flags of `agent` (`--disable-tool edit`), and `--label` names the run (default `programming`); `--human` takes neither (see "A human player" below).
 
 ### The scene
 
