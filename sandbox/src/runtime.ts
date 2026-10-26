@@ -1,5 +1,5 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
-import { appendFileSync, chmodSync, copyFileSync, cpSync, mkdirSync, readdirSync, readFileSync, statSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -30,6 +30,9 @@ import { type Json, openTraceFile, spanId } from "./trace.ts";
 /** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 
+/** Where under the runs root the SDK library bundles are kept, shared by the runs. */
+export const LIBRARY_STORE = ".sdk-libraries";
+
 /** The sandbox package, whose `node_modules` holds `tsrs` and the bun types it emits the SDK's declarations against. */
 const PACKAGE = resolve(import.meta.dir, "..");
 
@@ -57,6 +60,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		records,
 		manifest: join(records, "manifest.json"),
 		sdk: join(records, "sdk"),
+		libraries: join(records, "sdk-libraries"),
 		docs: join(records, "docs"),
 		bash: join(records, "bash"),
 		blobs: join(records, "blobs"),
@@ -96,28 +100,81 @@ const openToAll = (path: string): void => {
 const librariesIn = (dir: string): Record<string, string> =>
 	Object.fromEntries(
 		readdirSync(dir)
+			.filter((name) => !name.startsWith("."))
 			.flatMap((name) => (name.startsWith("@") ? readdirSync(join(dir, name)).map((scoped) => `${name}/${scoped}`) : [name]))
 			.map((name): [string, string] => [name, JSON.parse(readFileSync(join(dir, name, "package.json"), "utf8")).version]),
 	);
 
-/**
- * Copies the SDK into `to`, the `node_modules` the sandbox mounts: its package file, readme and sources as `mcsdk`, and beside it the libraries it vendors, as `bun install --frozen-lockfile` put them in its own `node_modules`.
- * Answers every library copied with its version, after checking that each dependency is there at the version its package file pins.
- */
-const copySdk = (to: string): Record<string, string> => {
-	const installed = join(SDK_SOURCE, "node_modules");
+/** The SDK's vendored libraries as `bun install --frozen-lockfile` put them in its `node_modules`, the hidden entries left out: what the sandbox mounts as `/node_modules`. */
+const SDK_LIBRARIES = join(SDK_SOURCE, "node_modules");
 
-	cpSync(SDK_SOURCE, join(to, "mcsdk"), { recursive: true, filter: (from) => from !== installed });
-	cpSync(installed, to, { recursive: true, filter: (from) => !relative(installed, from).startsWith(".") });
-	openToAll(to);
-	const libraries = librariesIn(to);
+/** The libraries one bundle holds: where it is, the sha256 of its content, and each library's version. */
+export type LibraryBundle = { path: string; sha256: string; libraries: Record<string, string> };
+
+/** Every file under `dir` that a bundle keeps, by its path relative to `dir`, in a fixed order. */
+const bundledFiles = (dir: string): string[] =>
+	readdirSync(dir, { recursive: true, withFileTypes: true })
+		.filter((entry) => entry.isFile() || entry.isSymbolicLink())
+		.map((entry) => relative(dir, join(entry.parentPath, entry.name)))
+		.filter((path) => !path.split("/").some((part) => part.startsWith(".")))
+		.sort();
+
+/** The sha256 of the files under `dir`: each one's path, whether it is executable, and its bytes, or a symlink's target. */
+const contentSha256 = (dir: string): string => {
+	const hash = new Bun.CryptoHasher("sha256");
+
+	for (const path of bundledFiles(dir)) {
+		const at = join(dir, path);
+		const link = lstatSync(at).isSymbolicLink();
+
+		hash.update(`${path}\0${link ? "l" : (statSync(at).mode & 0o100) !== 0 ? "x" : "f"}\0`);
+		hash.update(link ? readlinkSync(at) : readFileSync(at));
+		hash.update("\0");
+	}
+
+	return hash.digest("hex");
+};
+
+/**
+ * The SDK's libraries as one bundle under `store`, named by the sha256 of its content, made once and shared read-only by every run that uses the same libraries.
+ * The bundle has an empty `mcsdk` directory, where the run's SDK is mounted over it. Checks that each dependency is there at the version the SDK's package file pins.
+ */
+export const libraryBundle = (store: string): LibraryBundle => {
+	const libraries = librariesIn(SDK_LIBRARIES);
 	const pinned: Record<string, string> = JSON.parse(readFileSync(join(SDK_SOURCE, "package.json"), "utf8")).dependencies;
 	const missing = Object.entries(pinned).filter(([name, version]) => libraries[name] !== version);
 
 	if (missing.length > 0) throw new Error(`mcsdk's ${missing.map(([name, version]) => `${name} ${version}`).join(", ")} is not installed; run bun install --frozen-lockfile in mcsdk`);
-	delete libraries.mcsdk;
+	const sha256 = contentSha256(SDK_LIBRARIES);
+	const path = join(store, sha256);
 
-	return libraries;
+	if (!existsSync(path)) {
+		const making = join(store, `.${sha256}.${process.pid}`);
+
+		mkdirSync(store, { recursive: true, mode: 0o755 });
+
+		for (const file of bundledFiles(SDK_LIBRARIES)) cpSync(join(SDK_LIBRARIES, file), join(making, file), { verbatimSymlinks: true });
+		mkdirSync(join(making, "mcsdk"));
+		openToAll(making);
+		renameOrDrop(making, path);
+	}
+
+	return { path, sha256, libraries };
+};
+
+/** Moves `from` to `to`, or removes it when another run made `to` first. */
+const renameOrDrop = (from: string, to: string): void => {
+	const moved = Result.try(() => renameSync(from, to));
+
+	if (moved.isErr()) rmSync(from, { recursive: true, force: true });
+
+	if (!existsSync(to)) throw moved.isErr() ? moved.error : new Error(`${to} is missing`);
+};
+
+/** Copies the SDK's package file, readme and sources into `to`, the run's own SDK that the sandbox mounts as `/node_modules/mcsdk`. */
+const copySdk = (to: string): void => {
+	cpSync(SDK_SOURCE, to, { recursive: true, filter: (from) => from !== SDK_LIBRARIES });
+	openToAll(to);
 };
 
 /** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/public.ts`. */
@@ -201,11 +258,13 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
-		const libraries = copySdk(layout.sdk);
-
+		copySdk(layout.sdk);
 		writeDocs(layout.docs);
+		const bundle = libraryBundle(join(options.runsRoot, LIBRARY_STORE));
 
-		return libraries;
+		symlinkSync(bundle.path, layout.libraries);
+
+		return bundle;
 	});
 
 	if (made.isErr()) return fail(`cannot make the run directory ${layout.dir}: ${String(made.error)}`);

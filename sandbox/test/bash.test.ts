@@ -263,7 +263,7 @@ const withContainer = async (use: (t: SimRuntime, envs: ContainerExecutionEnv[],
 	await new Promise<void>((resolve) => server.listen(socket, resolve));
 	chmodSync(socket, 0o777);
 	const { layout } = t.runtime;
-	const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), brokerSocket: brokerSocketAt(socket).unwrap(), image: imageRef(IMAGE).unwrap() };
+	const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), libraries: hostPath(layout.libraries).unwrap(), brokerSocket: brokerSocketAt(socket).unwrap(), image: imageRef(IMAGE).unwrap() };
 	const envs: ContainerExecutionEnv[] = [];
 	const loops: MainLoop[] = [];
 

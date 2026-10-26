@@ -10,7 +10,7 @@ import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { deciderModel } from "../src/models/decider.ts";
-import { runLayout, startRuntime } from "../src/runtime.ts";
+import { LIBRARY_STORE, runLayout, startRuntime } from "../src/runtime.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { hostUnshare, readTrace, SIM_ABOUT, SIM_IMAGE_ID, simRuntime } from "./support.ts";
@@ -113,6 +113,33 @@ describe("an execution's spend", () => {
 		t.remove();
 		decisions.stop(true);
 	});
+});
+
+test("runs under one root share one read-only bundle of the SDK's libraries, named in each manifest, and copy none of its native code", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+
+	void sim.start();
+
+	try {
+		const runs = ["first", "second"];
+
+		for (const run of runs) await (await startRuntime({ runsRoot: root, run, image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap().stop();
+		const layouts = runs.map((run) => runLayout(root, run));
+		const bundles = layouts.map((layout) => realpathSync(layout.libraries));
+		const natives = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) => /libvips-cpp\.so/.test(path)).map((path) => realpathSync(join(root, path)));
+		const manifests = layouts.map((layout) => JSON.parse(readFileSync(layout.manifest, "utf8")).versions.sdkLibrariesSha256);
+
+		expect(new Set(bundles).size).toBe(1);
+		expect(bundles[0]).toBe(join(root, LIBRARY_STORE, manifests[0]));
+		expect(new Set(manifests).size).toBe(1);
+		expect(natives.length).toBeGreaterThan(0);
+		expect(natives.every((path) => path.startsWith(`${bundles[0]}/`))).toBe(true);
+		expect(layouts.map((layout) => readdirSync(layout.sdk).includes("node_modules"))).toEqual([false, false]);
+	} finally {
+		sim.stop();
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("the runtime writes its manifest before it first asks anything of the game", async () => {

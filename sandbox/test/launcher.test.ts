@@ -24,6 +24,7 @@ import {
 	refusalOfStoreDir,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
+	LIBRARIES_MOUNT,
 	SDK_MOUNT,
 	type StateDir,
 	stateDirAt,
@@ -35,17 +36,18 @@ import {
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
 // SAFETY: these tests only format a command line from the paths, and no container starts, so no directory or socket needs to exist.
-const specOf = (workspace: string, docs: string, sdk: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
+const specOf = (workspace: string, docs: string, sdk: string, libraries: string, brokerSocket: string, image: string, command: readonly string[]): SandboxSpec => ({
 	workspace: workspace as Workspace,
 	docs: path(docs),
 	sdk: path(sdk),
+	libraries: path(libraries),
 	brokerSocket: brokerSocket as BrokerSocket,
 	interactive: true,
 	image: imageRef(image).unwrap(),
 	command,
 });
 
-const CANON = specOf("/h/workspace", "/h/docs", "/h/sdk", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
+const CANON = specOf("/h/workspace", "/h/docs", "/h/sdk", "/h/libraries", "/h/broker.sock", "example.test/image:1", ["probe", "--flag"]);
 
 const CANON_CONFIG = path("/h/podman");
 
@@ -106,6 +108,8 @@ describe("the podman command line", () => {
 			"--mount",
 			`type=bind,source=/h/docs,target=${DOCS_MOUNT},ro`,
 			"--mount",
+			`type=bind,source=/h/libraries,target=${LIBRARIES_MOUNT},ro`,
+			"--mount",
 			`type=bind,source=/h/sdk,target=${SDK_MOUNT},ro`,
 			"--mount",
 			`type=bind,source=/h/broker.sock,target=${BROKER_SOCKET_MOUNT}`,
@@ -117,20 +121,22 @@ describe("the podman command line", () => {
 		expect(podmanArgs({ ...CANON, interactive: false }, CANON_CONFIG, CANON_NAME)).toEqual(args.filter((arg) => arg !== "--interactive"));
 	});
 
-	test("differs between specs only in the five host paths, the config directory, the container's name, whether stdin stays open, the image and the command", () => {
+	test("differs between specs only in the six host paths, the config directory, the container's name, whether stdin stays open, the image and the command", () => {
 		hegel.test((tc) => {
 			const workspace = `/w/${drawSegments(tc)}`;
 			const docs = `/d/${drawSegments(tc)}`;
 			const sdk = `/k/${drawSegments(tc)}`;
+			const libraries = `/l/${drawSegments(tc)}`;
 			const socket = `/s/${drawSegments(tc)}`;
 			const configDir = `/p/${drawSegments(tc)}`;
-			const spec = { ...specOf(workspace, docs, sdk, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
+			const spec = { ...specOf(workspace, docs, sdk, libraries, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
 			const name = newContainerName();
 
 			const replacements = new Map([
 				[spec.workspace, "/h/workspace"],
 				[spec.docs, "/h/docs"],
 				[spec.sdk, "/h/sdk"],
+				[spec.libraries, "/h/libraries"],
 				[spec.brokerSocket, "/h/broker.sock"],
 				[configDir, "/h/podman"],
 				[name, CANON_NAME],

@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
-import { MCSDK_DIR, statePodman } from "./support.ts";
+import { MCSDK_DIR, statePodman, testLibraries } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
@@ -33,6 +33,7 @@ async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec,
 			workspace: workspaceUnder(root, workspace).unwrap(),
 			docs: hostPath(MCSDK_DIR).unwrap(),
 			sdk: hostPath(MCSDK_DIR).unwrap(),
+			libraries: hostPath(testLibraries()).unwrap(),
 			brokerSocket: brokerSocketAt(socket).unwrap(),
 			image: imageRef(IMAGE).unwrap(),
 		};

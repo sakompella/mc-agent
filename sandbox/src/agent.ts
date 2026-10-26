@@ -22,7 +22,7 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objecti
 export const containerEnv =
 	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
-		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, brokerSocket, image, run: runLabel(layout.dir) }))))).unwrap());
+		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) })))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
