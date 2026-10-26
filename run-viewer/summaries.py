@@ -4,7 +4,7 @@ model writes from the run's records. The agent is never asked to explain itself 
 The run's activity becomes `Entry`s, each at the time the records first hold it. A call is complicated when its code (a command, a
 program, a file it writes or an edit) has `CALL_LINES` lines or `CALL_CHARS` characters; its line is asked for once its result is in,
 from the call and the agent's last thought before it, which never change after. Story `Window`s are cut by rules on the entries' times:
-a window closes at a natural boundary (a bash command ends, a user message or event such as a death or a chat advancement,
+a window closes at a natural boundary (a bash command ends, an event such as a death or a chat advancement,
 `STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after its first activity;
 a stretch with no activity has none. A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then frozen with
 its evidence in the cache, so records that arrive later never change it. Each request is keyed by its hash and its answer cached per
@@ -214,9 +214,9 @@ def timeline(run: records.Run) -> Timeline:
     thought = ""
     for m in sorted(run["moments"], key=lambda m: m.get("end") or m["at"] if m["kind"] == "tool" else m["at"]):
         match m["kind"]:
-            case "user":
+            case "event":
                 conversation.append(m["at"])
-                entries.append(Entry(m["at"], f"user message or event: {clip(m['text'], 800)}", boundary=True))
+                entries.append(Entry(m["at"], f"event: {clip(m['text'], 800)}", boundary=True))
             case "words":
                 conversation.append(m["at"])
                 thought = "\n".join(filter(None, [m["thinking"] and f"agent thought: {clip(m['thinking'], 1200)}", m["text"] and f"agent said: {clip(m['text'], 1200)}"]))
@@ -255,7 +255,7 @@ def timeline(run: records.Run) -> Timeline:
 
 def story_windows(line: Timeline, previous: int) -> list[Window]:
     """After `previous`, each starts at its first activity and closes at its first boundary, but not before `STORY_MIN_MS` after the previous close nor
-    after `STORY_MAX_MS` from its start; a boundary is a bash command's end, a user message or event, or the end of the `STORY_TURNS`th
+    after `STORY_MAX_MS` from its start; a boundary is a bash command's end, an event, or the end of the `STORY_TURNS`th
     model turn in the window. The last closes with the run."""
     natural = [entry.at for entry in line.entries if entry.boundary]
     windows: list[Window] = []

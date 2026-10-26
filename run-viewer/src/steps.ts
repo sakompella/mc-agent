@@ -1,4 +1,4 @@
-import type { Bash, Execution, Json, Llm, Log, Look, Moment, Run, Tool, User, Words } from './run.ts';
+import type { Bash, Execution, Json, Llm, Log, Look, Moment, Run, Tool, EventMoment, Words } from './run.ts';
 
 /** A program a bash command ran, with the source of the program's previous run, which its new lines are marked against. */
 export interface Program {
@@ -20,7 +20,7 @@ export interface CallStep {
 }
 
 /** One row of the step list, in time order. Moments no tool call claims stand alone: a look sent by a model call from code, a program or command no call started. */
-export type Step = CallStep | User | Words | Look | Llm | Log | Execution | Bash;
+export type Step = CallStep | EventMoment | Words | Look | Llm | Log | Execution | Bash;
 
 const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => value instanceof Object && !Array.isArray(value);
 
@@ -86,7 +86,7 @@ export function steps(r: Run): Step[] {
       case 'look': return m.call != null && ids.has(m.call) ? null : m;
       case 'execution': return m.bash != null && started.has(m.bash) ? null : m;
       case 'bash': return started.has(m.id) ? null : m;
-      case 'user': case 'words': case 'llm': case 'log': return m;
+      case 'event': case 'words': case 'llm': case 'log': return m;
       case 'frame': case 'client': case 'turn': return null;
     }
   };
@@ -101,6 +101,6 @@ export function stepKey(s: Step): string {
     case 'execution': return `program:${s.execution}`;
     case 'bash': return `bash:${s.id}`;
     case 'look': return `look:${s.at}:${s.image}`;
-    case 'user': case 'words': case 'llm': case 'log': return `${s.kind}:${s.at}`;
+    case 'event': case 'words': case 'llm': case 'log': return `${s.kind}:${s.at}`;
   }
 }

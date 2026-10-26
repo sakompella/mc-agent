@@ -70,7 +70,7 @@
   .thought { padding:6px 6px 2px } .thought .body { min-width:0 }
   .thought .th { color:var(--dim); font-style:italic; white-space:pre-wrap; overflow-wrap:anywhere }
   .thought .said { color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere }
-  .user .text { color:var(--acc); white-space:pre-wrap; overflow-wrap:anywhere } .user .who { font:11px var(--mono); color:var(--faint) }
+  .event .text { color:var(--acc); white-space:pre-wrap; overflow-wrap:anywhere } .event .who { font:11px var(--mono); color:var(--faint) }
   details.step > summary { list-style:none; cursor:pointer } details.step > summary::-webkit-details-marker { display:none }
   details.step > summary:hover { background:#18181e }
   details.step[open] { background:#141418; border:1px solid var(--line) }
@@ -120,7 +120,7 @@
   #tracks { grid-column:3; grid-row:1 / 3; position:relative; height:58px; cursor:pointer; user-select:none }
   #agentlane { position:absolute; left:0; right:0; top:0; height:24px; background:#18181d; border-radius:4px }
   #evallane { position:absolute; left:0; right:0; top:30px; height:28px; background:var(--evalbg); border:1px dashed var(--evalline); border-radius:4px }
-  .tick { position:absolute; top:4px; width:1px; height:16px; background:#5e5e6d } .tick.code { background:var(--blue); top:2px; height:9px } .tick.look { background:var(--acc); top:13px; height:9px } .tick.user { background:var(--fg); width:2px }
+  .tick { position:absolute; top:4px; width:1px; height:16px; background:#5e5e6d } .tick.code { background:var(--blue); top:2px; height:9px } .tick.look { background:var(--acc); top:13px; height:9px } .tick.event { background:var(--fg); width:2px }
   .mark { position:absolute; top:0; height:100%; border-left:2px solid var(--eval); padding-left:3px; font:10.5px/13px var(--mono); color:var(--eval); white-space:nowrap }
   .mark.low { padding-top:13px }
   .died { position:absolute; top:5px; transform:translateX(-50%); color:var(--bad); font:bold 13px var(--mono) }

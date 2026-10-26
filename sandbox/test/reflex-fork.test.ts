@@ -10,7 +10,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import { hostEnv, simRun, simRuntime, readTrace } from "./support.ts";
+import { hostEnv, simRun, simRuntime, readTrace, testerSays } from "./support.ts";
 
 const until = async (predicate: () => boolean) => {
 	const deadline = performance.now() + 10000;
@@ -136,7 +136,7 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
 
 	try {
-		await loop.deliver({ kind: "user", text: "remember walnut" });
+		await loop.deliver(testerSays("remember walnut"));
 		await until(() => requests.length > 0);
 		await Bun.sleep(100);
 		const sdk = connect(run.runtime.layout.socket);
@@ -178,7 +178,7 @@ test("a fork with a schema answers JSON that fits it, objects closed: an answer 
 	const schema = { type: "object", properties: { logs: { type: "integer" }, at: { type: "object", properties: { x: { type: "integer" } }, required: ["x"] } }, required: ["logs", "at"] };
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		await Bun.sleep(100);
 		const sdk = connect(run.runtime.layout.socket);
 
@@ -228,7 +228,7 @@ test("a fork whose answers keep missing its schema ends after three with ModelEr
 	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		await Bun.sleep(100);
 		const sdk = connect(run.runtime.layout.socket);
 
@@ -271,7 +271,7 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-bash", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		const sdk = connect(run.runtime.layout.socket);
 		const reply = await sdk.ai.fork({ task: "compute-task", tools: ["bash"] });
 
@@ -297,7 +297,7 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		await Bun.sleep(100);
 		run.write("fork.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.ai.fork({ task: "wait" });');
 		const caller = Bun.spawn([process.execPath, "run", "fork.ts"], { cwd: run.runtime.layout.workspace, env: { ...process.env, MCSDK_BROKER: run.runtime.layout.socket } });
@@ -361,7 +361,7 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-files", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: disableRead ? ["read"] : [] });
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		const sdk = connect(run.runtime.layout.socket);
 
 		expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual(Result.ok("done"));

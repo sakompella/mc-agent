@@ -45,8 +45,8 @@ export interface Evaluator {
 
 type Tokens = Readonly<Record<string, number>>;
 
-export interface User {
-  kind: 'user';
+export interface EventMoment {
+  kind: 'event';
   at: number;
   text: string;
 }
@@ -152,7 +152,7 @@ export interface Log {
   fields: Json;
 }
 
-export type Moment = User | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log;
+export type Moment = EventMoment | Words | Tool | Look | Llm | Bash | Execution | Frame | Client | Turn | Log;
 
 export type Kind = Moment['kind'];
 

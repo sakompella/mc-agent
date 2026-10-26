@@ -12,6 +12,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
+import type { Activity } from "./idle.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -31,23 +32,23 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
-/** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
-export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
+/** What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+export type MainLoopEvent = { kind: "run-started" } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
 
-	const pressed = respawn === null ? "Auto-respawn is off: the death screen stays until your code presses respawn." : respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
+	const pressed = respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
 
 	return `${seen} ${pressed}`;
 };
 
 const eventText = (event: MainLoopEvent): string => {
 	switch (event.kind) {
-		case "user":
-			return `User message: ${event.text}`;
+		case "run-started":
+			return RUN_STARTED;
 		case "chat":
-			return `Chat from ${event.event.sender ?? "the server"}: ${event.event.text}`;
+			return event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`;
 		case "bash-ended":
 			return `bash ${event.record.id} ended: ${endedText(event.record)}`;
 		case "env-restarted":
@@ -62,6 +63,9 @@ export type PostRunLimits = { ms: number; outputTokens: number };
 
 export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_000 };
 
+/** The first event of a run, which starts its first turn. */
+export const RUN_STARTED = "The run has started.";
+
 /** The one event of the post-run turn. */
 export const RUN_OVER = "The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with `papercut`, one report per problem. Then end your turn.";
 
@@ -69,7 +73,7 @@ export const RUN_OVER = "The run is over, and game input is closed. If the SDK, 
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : "run-started");
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -90,22 +94,32 @@ const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): str
 	return first === undefined ? null : `it does not fit ${schema === TEXT_ANSWER ? "text" : "the schema"} at ${first.instancePath === "" ? "its root" : first.instancePath}: ${first.message}`;
 };
 
+/** Seconds as the prompt says them, in hours, minutes and seconds: "8 hours", "1 hour 30 minutes", "45 seconds". */
+const duration = (seconds: number): string => {
+	const parts: [number, string][] = [[Math.floor(seconds / 3600), "hour"], [Math.floor((seconds % 3600) / 60), "minute"], [seconds % 60, "second"]];
+
+	return parts.flatMap(([count, unit]) => (count === 0 ? [] : [`${count} ${unit}${count === 1 ? "" : "s"}`])).join(" ");
+};
+
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
- * documentation is; the tools describe themselves. It names the sandbox, the SDK, the workspace, the model aliases and the events.
+ * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it, and its ends, at the
+ * time limit or after `idleS` with nothing running, and early when the objective is done. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
  */
-export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>> }): string => {
+export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number; idleS: number }): string => {
 	const aliases = Object.entries(options.aliases);
 	const named = (kind: "llm" | "decision") => aliases.filter(([, alias]) => alias.kind === kind).map(([name]) => name).join(", ") || "none";
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
+		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running. It may end early when the objective is done.`,
+		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, each death, and the end of the run.",
+		`Messages arrive while you work. Each says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
 };
@@ -132,11 +146,15 @@ export type MainLoopOptions = {
 	startForkEnv?: () => Promise<SandboxEnv>;
 	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
 	bashWaitMs?: number;
+	/** Where the main conversation's turns and the bash commands are marked running, for the run's idle time. */
+	activity?: Activity;
 };
 
 export type MainLoop = {
 	/** Puts an event into the main conversation. It steers a run in progress, or starts one. */
 	deliver(event: MainLoopEvent): Promise<void>;
+	/** When the main conversation's last reply before the post-run turn came; null before the first. */
+	lastTurnAt(): Date | null;
 	/**
 	 * The post-run turn, at a natural end of the run: stops the intake of chat, deaths and forks, closes game input, ends the forks and the turn in progress, and sends the conversation the end of the run as an event.
 	 * It ends when the conversation ends its turn, at `limits`, or when `signal` aborts, and is one `phase` span `post-run` of the trace, which its turns hang under.
@@ -162,7 +180,7 @@ export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ messag
 
 /**
  * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment.
- * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
+ * The start of the run, chat from the game, the ends of bash commands and deaths are put into it as events. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
@@ -182,13 +200,13 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const forkTurns = new Map<ConversationId, string>();
 	const forkEnvs = new Map<ConversationId, SandboxEnv>();
 	const bashConversations = new Map<string, ConversationId>();
-	let delivered = 0;
 	const forkTasks = new Map<ConversationId, ForkTask>();
 	const activeForks = new Set<Promise<void>>();
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 	const finishedForks = new Set<ConversationId>();
 	const refusedAnswers = new Map<ConversationId, number>();
 	let postRun: { span: string; limits: PostRunLimits; outputTokens: number; spent: PromiseWithResolvers<PostRunEnd> } | null = null;
+	let lastTurnAt: Date | null = null;
 
 	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
 	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
@@ -234,7 +252,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
 	const submit = async (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return false;
-		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
+		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
 		return true;
 	};
@@ -266,7 +284,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, lastInFlight: runtime.bashCalls.end, started: (record) => {
+	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, activity: options.activity, lastInFlight: runtime.bashCalls.end, started: (record) => {
 		runtime.bashCalls.start(record.span);
 		const conversation = bashConversations.get(record.parent);
 		const task = conversation === undefined ? undefined : forkTasks.get(conversation);
@@ -376,6 +394,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 						if (api.conversationId === root.id) turn = span;
 						else forkTurns.set(api.conversationId, span);
+
+						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
 						await runtime.trace({
 							execution: null,
 							span,
@@ -405,6 +425,27 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	await root.commit(async (tx) => {
 		(await tx.doc(ToolPolicy, root.id)).disabled = [...options.disabled];
 	}, context);
+
+	const view = await root.viewState(context);
+	let releaseTurn: (() => void) | null = null;
+
+	/** A turn runs while the conversation is busy, which is while pi-durable's live document holds a run. */
+	const unwatch = view.subscribe((value) => {
+		const busy = value.docs["pi.live"]?.run !== undefined;
+
+		if (busy && releaseTurn === null) releaseTurn = options.activity?.begin() ?? null;
+		else if (!busy && releaseTurn !== null) {
+			releaseTurn();
+			releaseTurn = null;
+		}
+	});
+
+	const stopWatch = () => {
+		unwatch();
+		view.dispose();
+	};
+
+	opened.push({ name: "turn watch", run: stopWatch });
 
 	const runFork = async (task: ForkTask): Promise<void> => {
 		const snapshot = await root.context(context);
@@ -477,6 +518,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	return {
 		deliver,
+		lastTurnAt: () => lastTurnAt,
 		postRun: async (limits, signal) => {
 			reading = false;
 			runtime.deaths.listen(null);
@@ -515,6 +557,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			return runSteps([
 				{ name: "chat intake", run: () => intake },
 				{ name: "conversation", run: () => root.abort(context) },
+				{ name: "turn watch", run: stopWatch },
 				{ name: "bash commands", run: () => bash.stop() },
 				{ name: "environment", run: () => env.cleanup(context) },
 				{ name: "forks", run: async () => { await Promise.all([...forkConversations].map((fork) => fork.abort(context))); await Promise.all(activeForks); } },

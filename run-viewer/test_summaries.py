@@ -17,7 +17,7 @@ LAG_MS = 15_000
 
 
 def random_moments(rng: random.Random) -> list[dict]:
-    """A run's activity: model turns that call tools, some running bash commands, and user messages or events, at random gaps."""
+    """A run's activity: model turns that call tools, some running bash commands, and events, at random gaps."""
     moments: list[dict] = []
     at = START + rng.randint(0, 5_000)
     for _ in range(rng.randint(0, 60)):
@@ -31,7 +31,7 @@ def random_moments(rng: random.Random) -> list[dict]:
             if rng.random() < 0.3:
                 moments.append({"kind": "bash", "at": at + 1, "end": end, "id": len(moments), "command": "x", "mode": "waited", "span": "s", "status": "exit 0", "tail": "", "output": None})
         if rng.random() < 0.2:
-            moments.append({"kind": "user", "at": at + 6_000, "text": "lamo_b was slain by a zombie"})
+            moments.append({"kind": "event", "at": at + 6_000, "text": "lamo_b was slain by a zombie"})
             at += 6_000
     return sorted(moments, key=lambda m: m["at"])
 
@@ -150,22 +150,22 @@ class SummarizerTest(unittest.TestCase):
             self.assertEqual(len(self.calls), len(set(self.calls)), f"seed {seed}: a request made twice")
 
     def test_a_bash_end_or_trace_record_that_lands_late_leaves_a_ready_story_as_it_was(self) -> None:
-        user = {"kind": "user", "at": START + 1, "text": "User message: get a log"}
+        start = {"kind": "event", "at": START + 1, "text": "The run has started."}
         bash = {"kind": "bash", "at": START + 1_000, "end": None, "id": 1, "command": "bun run walk.ts", "mode": "async", "span": "s", "status": None, "tail": None, "output": None}
-        event = {"kind": "user", "at": START + 61_000, "text": "chat: hello"}
+        event = {"kind": "event", "at": START + 61_000, "text": "chat: hello"}
         words = {"kind": "words", "at": START + 120_000, "text": "walking", "thinking": ""}
         summarizer = self.summarizer(self.asking())
         self.now = START + 150_000
-        first = self.settle(summarizer, run_of([user, bash, event, words], running=True))
+        first = self.settle(summarizer, run_of([start, bash, event, words], running=True))
         self.assertEqual([(s["start"], s["end"]) for s in first["stories"]], [(START, START + 61_000)])
         ended = {**bash, "end": START + 50_000, "status": "exit 0"}
         log = {"kind": "log", "at": START + 30_000, "execution": "x-1", "event": "late", "level": "info", "fields": {}}
-        later = self.settle(summarizer, run_of([user, bash, log, ended, event, words], running=True))
+        later = self.settle(summarizer, run_of([start, bash, log, ended, event, words], running=True))
         self.assertEqual(later["stories"], first["stories"])
         self.assertEqual(len(self.calls), 1)
 
     def test_a_window_is_not_ready_until_its_records_have_had_time_to_land(self) -> None:
-        moments = [{"kind": "user", "at": START + 1, "text": "go"}, {"kind": "words", "at": START + 70_000, "text": "ok", "thinking": ""}, {"kind": "user", "at": START + 80_000, "text": "chat"}]
+        moments = [{"kind": "event", "at": START + 1, "text": "go"}, {"kind": "words", "at": START + 70_000, "text": "ok", "thinking": ""}, {"kind": "event", "at": START + 80_000, "text": "chat"}]
         summarizer = self.summarizer(None)
         self.now = START + 80_000
         self.assertEqual(summarizer.view(run_of(moments, running=True))["pending"], 0)

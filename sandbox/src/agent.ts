@@ -4,19 +4,21 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
+import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 import { runSteps, type Step, type StepFailure } from "./steps.ts";
+import { openIdleClock } from "./idle.ts";
 import type { Json } from "./trace.ts";
 
 /**
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
  * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`). `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
+ * `idleMs` is how long nothing may run before the run ends idle; `IDLE_MS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; postRun?: PostRunLimits; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; postRun?: PostRunLimits; idleMs?: number; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
 /** One conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and selected broker socket, labelled with the run. */
 export const containerEnv =
@@ -27,32 +29,44 @@ export const containerEnv =
 /** The AI configuration of an `agent` run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
 
-/** How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped, or it was paused for rate limits for the policy's `maxPauseMs` in all. */
-export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited" };
-
-/** The ends after which the main loop gets its post-run turn: the run is over, not cut short. */
-const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finished"]);
+/** How long a run may have nothing running, no turn of the main conversation and no bash command, before it ends idle. */
+export const IDLE_MS = 600_000;
 
 /**
- * `agent`: starts a runtime and the main loop, gives the main loop the objective as the first user message, and stops both at the time cap, on `finish` or `stop`,
- * or when the run's rate-limit pause is given up on. After the time cap or `finish` the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
- * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
- * `onStarted` gets the main loop's `deliver`, for user messages, `finish` and `stop`.
+ * How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped, it was paused for rate limits for the policy's `maxPauseMs` in all,
+ * or nothing ran in it for its idle limit. `idleS` is the time in which nothing ran, in all, and `lastTurnS` when the main conversation's last reply came; both in seconds from the start of the run, up to its end.
  */
-export const runAgent = async (options: AgentRun, onStarted: (control: { deliver: MainLoop["deliver"]; finish: () => void; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
-	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome>();
+export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited" | "idle"; idleS: number; lastTurnS: number | null };
+
+/** The ends after which the main loop gets its post-run turn: the run is over, not cut short. */
+const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finished", "idle"]);
+
+const seconds = (ms: number): number => Math.round(ms / 100) / 10;
+
+/**
+ * `agent`: starts a runtime and the main loop, with the objective in its system prompt, starts its first turn with the start of the run, and stops both at the time cap, on `finish` or `stop`,
+ * when the run's rate-limit pause is given up on, or once nothing has run in it for `idleMs`. After the time cap, `finish` or the idle limit the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
+ * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
+ * `onStarted` gets `finish` and `stop`.
+ */
+export const runAgent = async (options: AgentRun, onStarted: (control: { finish: () => void; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
+	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome["ended"]>();
 	const stopping = new AbortController();
-	const limit = playTime(options.seconds * 1000, options.clock, () => end({ ended: "time" }));
+	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
 
 	const runtime = await startRuntime({
 		...options,
 		about: { harness: "programming-agent", objective: options.objective, set: options.set, mainModel: options.model, timeCapS: options.seconds, tools: { available: TOOL_NAMES, disabled: options.disabled } },
-		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end({ ended: "rate-limited" }) },
+		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
 	});
 
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, ai } = runtime.value;
 	const opened: Step[] = [];
+	const idleMs = options.idleMs ?? IDLE_MS;
+	const idle = openIdleClock(idleMs, () => end("idle"));
+	const starting = idle.begin();
+	const startedAt = Date.now();
 	const stop = async (outcome: Json, earlier: readonly StepFailure[] = []): Promise<StepFailure[]> => runtime.value.stop(outcome, [...earlier, ...(await runSteps(opened.toReversed()))]);
 
 	try {
@@ -70,29 +84,35 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 			models: ai.models,
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
-			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases }),
+			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds, idleS: idleMs / 1000 }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
+			activity: idle,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });
 		limit.start();
 		onStarted({
-			deliver: loop.deliver,
-			finish: () => end({ ended: "finished" }),
+			finish: () => end("finished"),
 			stop: () => {
-				end({ ended: "stopped" });
+				end("stopped");
 				stopping.abort();
 			},
 		});
-		await loop.deliver({ kind: "user", text: options.objective });
-		const outcome = await ended;
+		await loop.deliver({ kind: "run-started" });
+		starting();
+		const why = await ended;
+		const lastTurnAt = loop.lastTurnAt();
+		const outcome: AgentOutcome = { ended: why, idleS: seconds(idle.idleMs()), lastTurnS: lastTurnAt === null ? null : seconds(lastTurnAt.getTime() - startedAt) };
+
+		idle.stop();
 
 		const postRun = NATURAL_ENDS.has(outcome.ended) ? await runSteps([{ name: "post-run", run: () => loop.postRun(options.postRun ?? POST_RUN_LIMITS, stopping.signal) }]) : [];
 
 		return Result.ok({ layout, outcome, failures: await stop(outcome, postRun) });
 	} catch (error) {
+		idle.stop();
 		const message = error instanceof Error ? error.message : String(error);
 		const failures = await stop({ failed: message }, error instanceof MainLoopNotOpened ? error.failures.map(({ step, message }) => ({ step: `main loop: ${step}`, message })) : []);
 

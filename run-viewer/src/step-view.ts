@@ -94,11 +94,11 @@ function promptOf(request: string | null): string {
 const folded = (r: Run, s: Step, name: string, line: string, status: Status | null, body: string): string =>
   `<details class="step call" data-at="${s.at}" data-key="${esc(stepKey(s))}"><summary>${head(r, s.at, name, line, status ? `<span class="status ${status.cls}">${esc(status.text)}</span>` : '')}</summary><div class="body expanded">${body}</div></details>`;
 
-/** One row of the step list: a thought, a user message, a tool call folded to one line with its summary under it, a look chip, or what code did on its own. */
+/** One row of the step list: a thought, an event, a tool call folded to one line with its summary under it, a look chip, or what code did on its own. */
 export function stepHTML(r: Run, s: Step): string {
   switch (s.kind) {
     case 'call': return callHTML(r, s, true);
-    case 'user': return `<div class="step user row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}<span class="who">user</span><span class="text">${esc(s.text)}</span></div>`;
+    case 'event': return `<div class="step event row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}<span class="who">event</span><span class="text">${esc(s.text)}</span></div>`;
     case 'words': return `<div class="step thought row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}<div class="body">${s.thinking ? `<div class="th">${esc(s.thinking)}</div>` : ''}${s.text ? `<div class="said">${esc(s.text)}</div>` : ''}</div></div>`;
     case 'look': return `<div class="step row" data-at="${s.at}" data-key="${esc(stepKey(s))}">${time(r, s.at)}${lookChip(s)}</div>`;
     case 'llm': {

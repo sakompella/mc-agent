@@ -122,7 +122,7 @@ class ReachScoring(unittest.TestCase):
 
 class ReachCommandLine(unittest.TestCase):
     def args(self, **given) -> argparse.Namespace:
-        defaults = {"task": "reach", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None, "message_at": [], "kill_at": None}
+        defaults = {"task": "reach", "seconds": None, "human": None, "label": None, "agent_args": "", "stall_seconds": None, "kill_at": None}
         return argparse.Namespace(**{**defaults, **given})
 
     def run_cli(self, scene: Scene, **given):

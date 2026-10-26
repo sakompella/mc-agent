@@ -52,7 +52,7 @@ test("property: a run that reaches its time cap or that its caller finishes send
 
 			const { outcome, layout, failures } = ran.unwrap();
 
-			expect(outcome).toEqual({ ended: end });
+			expect(outcome).toMatchObject({ ended: end });
 			expect(failures).toEqual([]);
 			expect(bodies.filter((body) => body.includes(RUN_OVER))).toHaveLength(end === "stopped" ? 0 : 1);
 			expect(readTrace(layout.trace).filter((line) => line.kind === "phase").map((line) => [line.name, line.attrs.ended])).toEqual(end === "stopped" ? [] : [["post-run", "turn-ended"]]);

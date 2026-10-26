@@ -13,6 +13,7 @@ import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
+import type { MainLoopEvent } from "../src/main-loop.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
@@ -178,6 +179,11 @@ export const hostUnshare: Unshare = async (command) => {
 };
 
 /** A host environment rooted at a run's workspace, as the main loop's in tests that run no container; with `brokerSocket` its commands' programs reach that broker. It never ends. */
+let testerSeq = 1_000_000;
+
+/** A chat message from the player `tester` as a main-loop event, so a test can start a turn with `text`. Its seq is far above the game's own, so it never shares an event id. */
+export const testerSays = (text: string): MainLoopEvent => ({ kind: "chat", event: { kind: "chat", seq: ++testerSeq, time: new Date().toISOString(), sender: "tester", own: false, text } });
+
 export const hostEnv = async (workspace: string, brokerSocket?: string): Promise<NodeExecutionEnv & { closed: false }> =>
 	Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash", shellEnv: brokerSocket === undefined ? undefined : { ...process.env, MCSDK_BROKER: brokerSocket } }), { closed: false as const });
 

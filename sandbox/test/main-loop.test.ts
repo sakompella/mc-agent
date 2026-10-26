@@ -7,10 +7,10 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, systemPrompt } from "../src/main-loop.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
-import { hostEnv, MCSDK_DIR, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime } from "./support.ts";
+import { hostEnv, MCSDK_DIR, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays } from "./support.ts";
 import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -85,13 +85,24 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
+test("the system prompt says the time limit and the idle limit in hours, minutes and seconds", () => {
+	const limits = (seconds: number, idleS: number) => systemPrompt({ player: null, aliases: {}, objective: "wait", seconds, idleS }).split("\n\n")[1];
+
+	expect(limits(28_800, 600)).toContain("a time limit of 8 hours of play. ");
+	expect(limits(28_800, 600)).toContain("or after 10 minutes in which");
+	expect(limits(5_400, 60)).toContain("a time limit of 1 hour 30 minutes of play. ");
+	expect(limits(5_400, 60)).toContain("or after 1 minute in which");
+	expect(limits(3_661, 45)).toContain("a time limit of 1 hour 1 minute 1 second of play. ");
+	expect(limits(3_661, 45)).toContain("or after 45 seconds in which");
+});
+
 describe("the main loop, with a scripted model, against the game simulator", () => {
 	test("its tools write, run, edit and read files; a chat message arrives while a program runs, and its bash command's end arrives as an event; the trace, the manifest and the records follow", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		let endAtChat: BashRecord["end"] | "unread" = "unread";
 
 		const model = scriptedModel((heard) => {
-			if (heard.startsWith("User message: walk")) return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
+			if (heard.startsWith("Chat from tester: walk")) return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
 
 			if (heard.startsWith("Chat from aditya")) {
 				const record: BashRecord = JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8"));
@@ -108,14 +119,14 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await open(t, model);
 
-		await loop.deliver({ kind: "user", text: "walk" });
+		await loop.deliver(testerSays("walk"));
 		await until(() => t.sim.heldKeys.includes("forward"));
 		t.sim.chat.arrive("aditya", "hello there");
 		await until(() => model.heard.some((heard) => heard.startsWith("bash 1 ended")) && model.results.some((result) => result.tool === "read"));
 		await loop.stop();
 		await t.runtime.stop({ ended: "stopped" });
 
-		expect(model.heard).toEqual(["User message: walk", "Chat from aditya: hello there", expect.stringMatching(/^bash 1 ended: exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/)]);
+		expect(model.heard).toEqual(["Chat from tester: walk", "Chat from aditya: hello there", expect.stringMatching(/^bash 1 ended: exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/)]);
 		expect(endAtChat).toBeNull();
 		expect(model.results.find((result) => result.tool === "bash")?.text).toStartWith("running, id 1.");
 		expect(model.results.find((result) => result.tool === "read")).toMatchObject({ isError: false, text: 'console.log("walked far");\n' });
@@ -153,14 +164,14 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.isOk()) await Bun.write("frame.png", Buffer.from(seen.value.png, "base64"));\n`);
 
 		const model = scriptedModel((heard) => {
-			if (heard === "User message: look") return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
+			if (heard === "Chat from tester: look") return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
 
 			return [];
 		});
 
 		const loop = await open(t, model);
 
-		await loop.deliver({ kind: "user", text: "look" });
+		await loop.deliver(testerSays("look"));
 		await until(() => model.results.filter((result) => result.tool === "read").length === 2);
 		await loop.stop();
 
@@ -172,6 +183,21 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		]);
 		expect(read[0]?.images).toEqual([{ mimeType: "image/png", data: Buffer.from(FRAME_PNG).toString("base64") }]);
 		expect(readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "read").map((line) => line.status)).toEqual(["ok", "error"]);
+		await t.stop();
+	}, 60_000);
+
+	test("chat from another player arrives labelled with its sender and a line from the server as a server message, neither as a user message", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+
+		t.sim.chat.arrive("aditya", "hello there");
+		await until(() => model.heard.length === 1);
+		t.sim.chat.arrive(null, "The server restarts in 5 minutes");
+		await until(() => model.heard.length === 2);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Chat from aditya: hello there", "Server message: The server restarts in 5 minutes"]);
 		await t.stop();
 	}, 60_000);
 
@@ -201,7 +227,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
 		const turns = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "turn");
 
-		await loop.deliver({ kind: "user", text: "walk" });
+		await loop.deliver(testerSays("walk"));
 		await until(() => turns().length === 2);
 		await loop.stop();
 
@@ -214,11 +240,11 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 	test("a tool whose runtime call throws still gets its tool-call span, with status error", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const model = scriptedModel((heard) => (heard === "User message: greet" ? [fauxToolCall("bash", { command: "true" })] : []));
+		const model = scriptedModel((heard) => (heard === "Chat from tester: greet" ? [fauxToolCall("bash", { command: "true" })] : []));
 		const failing = async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { exec: () => { throw new Error("the environment's channel closed"); } });
 		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: failing, disabled: [] });
 
-		await loop.deliver({ kind: "user", text: "greet" });
+		await loop.deliver(testerSays("greet"));
 		await until(() => model.results.length > 0);
 		await loop.stop();
 
@@ -259,7 +285,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 				rmSync(join(t.runtime.layout.workspace, "w.txt"), { force: true });
 				const before = { results: model.results.length, trace: readTrace(t.runtime.layout.trace).length };
 
-				await loop.deliver({ kind: "user", text: `case ${++cases}` });
+				await loop.deliver(testerSays(`case ${++cases}`));
 				await until(() => model.results.length >= before.results + kinds.length);
 				const spans = readTrace(t.runtime.layout.trace).slice(before.trace).filter((line) => line.kind === "tool-call").map((line) => ({ name: line.name, start: Date.parse(line.start), end: Date.parse(line.end ?? "") }));
 
@@ -322,7 +348,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 					const before = model.answers();
 					const results = model.results.length;
 
-					await loop.deliver({ kind: "user", text: `case ${++cases}` });
+					await loop.deliver(testerSays(`case ${++cases}`));
 					await until(() => model.answers() > before);
 
 					expect(model.results.slice(results).map((result) => [result.tool, result.isError, result.text.includes("ToolDisabled")])).toEqual(pending.map((call) => [call.name, true, true]));
@@ -383,7 +409,7 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 		t.write("try.ts", TRY);
 
 		const model = scriptedModel((heard) => {
-			if (heard === "User message: walk") return [fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
+			if (heard === "Chat from tester: walk") return [fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
 
 			if (heard === RUN_OVER) return [fauxToolCall("bash", { command: `${process.execPath} run try.ts` }), fauxToolCall("bash", { command: PAPERCUT })];
 
@@ -393,7 +419,7 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 		const loop = await open(t, model);
 
 		try {
-			await loop.deliver({ kind: "user", text: "walk" });
+			await loop.deliver(testerSays("walk"));
 			await until(() => t.sim.heldKeys.includes("forward"));
 			await loop.postRun(LIMITS, new AbortController().signal);
 
@@ -455,10 +481,10 @@ describe("the agent's own knowledge folders", () => {
 
 	const play = async (more: { knowledgeSeed?: string }) => {
 		const t = await simRuntime({ about: ABOUT, ...more });
-		const model = scriptedModel((heard) => (heard.startsWith("User message") ? [fauxToolCall("bash", { command: "ls -A skills wiki; echo learned > wiki/new.md" })] : []));
+		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester") ? [fauxToolCall("bash", { command: "ls -A skills wiki; echo learned > wiki/new.md" })] : []));
 		const loop = await open(t, model);
 
-		await loop.deliver({ kind: "user", text: "look" });
+		await loop.deliver(testerSays("look"));
 		await until(() => model.results.some((result) => result.tool === "bash"));
 		await loop.stop();
 		await t.runtime.stop({ ended: "stopped" });

@@ -111,11 +111,10 @@ class Verifier(TypedDict):
 
 
 class Intervention(TypedDict):
-    """A user message or a kill the evaluator plans to send the agent at `at_s` seconds of play (`early_game.Message`, `early_game.Kill`)."""
+    """A kill the evaluator plans to send the agent at `at_s` seconds of play (`interventions.Kill`)."""
 
-    kind: str  # "message" or "kill"
+    kind: str  # "kill"
     at_s: float
-    text: NotRequired[str]  # a message's
 
 
 class Reconcile(TypedDict):
@@ -125,9 +124,8 @@ class Reconcile(TypedDict):
 
 class Sent(Intervention):
     sent_s: float  # when it went, in seconds of play, as fine as the poll
-    delivered: NotRequired[bool]  # a message's: false when the agent had already exited
-    signal: NotRequired[str]  # a kill's: SIGKILL, to the agent's process group
-    reconcile: NotRequired[Reconcile]  # a kill's, run right after it
+    signal: str  # SIGKILL, to the agent's process group
+    reconcile: Reconcile  # run right after it
 
 
 class Validity(TypedDict):
@@ -156,6 +154,8 @@ class Usage(TypedDict):
     papercuts: int
     bash_commands: NotRequired[int]
     executions: NotRequired[int]  # connections agent code opened to the broker
+    idle_s: NotRequired[float]  # the agent's own count of the time with no turn and no bash command running, from its outcome
+    last_turn_s: NotRequired[float | None]  # when the main conversation's last reply came, in seconds from the agent's start; None with no reply
 
 
 class Recordings(TypedDict):
@@ -446,7 +446,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             inputs_applied=result["inputs_applied"],
             inputs_refused=result["inputs_refused"],
             papercuts=result["papercuts"],
-            **{key: result[key] for key in ("bash_commands", "executions") if key in result},
+            **{key: result[key] for key in ("bash_commands", "executions", "idle_s", "last_turn_s") if key in result},
         ),
         recordings=Recordings(server=result.get("server"), client_frames=result.get("client_frames")),
         **{key: result[key] for key in ("interventions", "code") if key in result},

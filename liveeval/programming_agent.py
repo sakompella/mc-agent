@@ -1,6 +1,6 @@
 """The programming agent as the early-game contestant: `sandbox/src/cli.ts agent` (sandbox/README.md, "agent") on the selected set, its
-main loop on Opus over the Anthropic route. The evaluator runs it, tells it when the run is over (`finish`) and stops it, can send it user
-messages on its stdin or kill it mid-run (`interventions.py`), and reads its counts from the run's records afterwards.
+main loop on Opus over the Anthropic route. The evaluator runs it, tells it when the run is over (`finish`) and stops it, can kill it
+mid-run (`interventions.py`), and reads its counts from the run's records afterwards.
 
 The agent's run lives under `RUNS_ROOT/<run-id>/` (docs/LOGS.md, "Programming agent runs") with the evaluator's run id, so both sides line up.
 The evaluator's own directory is `run.RUNS_DIR/<run-id>/`, outside `RUNS_ROOT`, where the launcher accepts workspaces, and is never mounted
@@ -150,7 +150,7 @@ class ProgrammingAgent:
         self.client_frames = client_frames.Recording(run_dir, run.SET.bridge_url, token)
         with (run_dir / "agent.stderr.log").open("w") as output:
             try:
-                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.PIPE, stdout=output, stderr=output, cwd=ROOT / "sandbox", env=agent_env(), start_new_session=True)
+                self.process = subprocess.Popen([*self.command, *flags, *self.args, task.objective], stdin=subprocess.DEVNULL, stdout=output, stderr=output, cwd=ROOT / "sandbox", env=agent_env(), start_new_session=True)
             except OSError as error:
                 raise RunFailed(f"agent did not start: {error}") from error
         self.started_settings, self.started_manifest = self.wait_for_manifest(run_dir)
@@ -176,17 +176,6 @@ class ProgrammingAgent:
 
     def ended(self) -> bool:
         return self.process is not None and self.process.poll() is not None
-
-    def send(self, text: str) -> bool:
-        """Writes `text` as one line to the agent's stdin, which its main loop takes as a user message. False when it had already exited."""
-        if self.ended():
-            return False
-        try:
-            self.process.stdin.write(f"{text}\n".encode())
-            self.process.stdin.flush()
-        except BrokenPipeError:
-            return False
-        return True
 
     def kill(self) -> run_record.Reconcile:
         """SIGKILL to the agent's process group (its own session since `start`), so the runtime gets no chance to clean up, then `reconcile` of
@@ -217,8 +206,6 @@ class ProgrammingAgent:
         try:
             if self.process is None:
                 return
-            with contextlib.suppress(BrokenPipeError):
-                self.process.stdin.close()
             if self.process.poll() is None:
                 self.process.terminate()
                 self.terminated = True
@@ -243,8 +230,9 @@ class ProgrammingAgent:
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its bash commands, executions and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
-        `agent_outcome` is how the main loop ended (`time`, `finished`, `stopped` or `rate-limited`), `interrupted` when the evaluator killed it and
-        `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end."""
+        `agent_outcome` is how the main loop ended (`time`, `finished`, `stopped`, `rate-limited` or `idle`), `interrupted` when the evaluator killed it and
+        `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end. `idle_s` and `last_turn_s` are the
+        outcome's time with nothing running and time of the main conversation's last reply, when the outcome has them."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
         outcome = json.loads(manifest_file.read_text())["outcome"]
@@ -256,6 +244,7 @@ class ProgrammingAgent:
         return {
             "client_frames": self.client_frames.summary(),
             "agent_outcome": None if outcome is None else outcome.get("ended", "interrupted"),
+            **({"idle_s": outcome["idleS"], "last_turn_s": outcome["lastTurnS"]} if outcome is not None and "idleS" in outcome else {}),
             **trace_use(trace),
             "code": code_metrics.of_run(trace, records / "records" / "workspace"),
             "bash_commands": len(list((records / "records" / "bash").glob("*.json"))),

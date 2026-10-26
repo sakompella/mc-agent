@@ -8,7 +8,7 @@ import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { World } from "./sim/world.ts";
-import { readTrace, SIM_SET, simRuntime, statePodman } from "./support.ts";
+import { readTrace, SIM_SET, simRuntime, statePodman, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
 import mcsdkPackage from "../../mcsdk/package.json";
 
@@ -85,7 +85,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 		};
 
 		const model = scriptedModel((heard) =>
-			heard === "User message: go"
+			heard === "Chat from tester: go"
 				? [
 						fauxToolCall("write", { path: "/work/save.ts", content: SAVE_FRAME }),
 						fauxToolCall("edit", { path: "/work/save.ts", edits: [{ oldText: '"saved"', newText: '"frame saved"' }] }),
@@ -101,7 +101,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
 
 		try {
-			await loop.deliver({ kind: "user", text: "go" });
+			await loop.deliver(testerSays("go"));
 			await until(() => model.results.length === 7);
 			await loop.stop();
 
