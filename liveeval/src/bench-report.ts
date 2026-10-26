@@ -1,0 +1,187 @@
+import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
+import { fmean, round } from "./python-numbers.ts";
+import { byText } from "./run-records.ts";
+
+/** The bench tasks a complete condition has a valid score for, as `liveeval/bench_tasks.py` names them. */
+export const BENCH_TASKS = ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"];
+
+/** The parts of a bench run's trial description that follow its task: they split tasks, not conditions. */
+const TASK_OWN = ["verifier", "restoration"] as const;
+
+const MEAN_CODE_METRICS = ["executions", "distinct_programs", "reruns", "lines_left", "game_requests", "program_s", "turn_s", "idle_s"] as const;
+
+interface Tally {
+	readonly capS: number;
+	readonly attempts: RunRecord[];
+	readonly valid: Scored[];
+}
+
+export interface Counts {
+	readonly scheduled: null;
+	readonly attempted: number;
+	readonly scored: number;
+	readonly valid: number;
+	readonly completed: number;
+	readonly excluded: number;
+	readonly infrastructure_failures: Readonly<Record<string, number>>;
+	readonly invalid_scores: Readonly<Record<string, number>>;
+	readonly game_failures: number;
+}
+
+export interface TaskSummary {
+	readonly counts: Counts;
+	readonly runs: number;
+	readonly peak_rate_per_min?: number;
+	readonly log_peak_rate?: number;
+	readonly success_rate?: number;
+	readonly rmst_s?: number;
+	readonly time_score?: number;
+}
+
+export interface Condition {
+	readonly agent: string;
+	readonly trial: string;
+	readonly tasks: Readonly<Record<string, TaskSummary>>;
+	readonly counts: Counts;
+	readonly headline: "complete" | "incomplete";
+	readonly missing_tasks: ReadonlyArray<string>;
+	readonly unscored_tasks: ReadonlyArray<string>;
+	readonly bench_score: number | null;
+	readonly time_score: number | null;
+	readonly code?: Readonly<Record<string, number>>;
+}
+
+export interface BenchReport {
+	readonly conditions: ReadonlyArray<Condition>;
+}
+
+const isValid = (record: RunRecord): record is Scored => record.outcome === "scored" && record.validity.status === "ok";
+
+const sortedCounts = (reasons: ReadonlyArray<string>): Record<string, number> => {
+	const counts = new Map<string, number>();
+
+	for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
+
+	return Object.fromEntries([...counts].toSorted(([left], [right]) => byText(left, right)));
+};
+
+const countsOf = (records: ReadonlyArray<RunRecord>): Counts => {
+	const valid = records.filter(isValid);
+
+	return {
+		scheduled: null,
+		attempted: records.length,
+		scored: records.filter((record) => record.outcome === "scored").length,
+		valid: valid.length,
+		completed: valid.filter((record) => record.verifier.done).length,
+		excluded: records.length - valid.length,
+		infrastructure_failures: sortedCounts(records.flatMap((record) => (record.outcome === "failed" ? [record.failure.type] : []))),
+		invalid_scores: sortedCounts(records.flatMap((record) => (record.outcome === "scored" && record.validity.status !== "ok" ? [record.validity.status] : []))),
+		game_failures: valid.filter((record) => !record.verifier.done && !("peak_rate" in record.verifier.rewards)).length,
+	};
+};
+
+/** Restricted mean time to done: a run that never got there counts at the cap. */
+const rmst = (times: ReadonlyArray<number | null>, capS: number): number => fmean(times.map((done) => (done === null ? capS : Math.min(done, capS))));
+
+const summary = (tally: Tally): TaskSummary => {
+	const totals = { counts: countsOf(tally.attempts), runs: tally.valid.length };
+
+	if (tally.valid.length === 0) return totals;
+
+	const peakRates = tally.valid.flatMap((record) => {
+		const rate = record.verifier.rewards["peak_rate"];
+
+		return rate === undefined ? [] : [rate];
+	});
+
+	if (peakRates.length > 0) return { ...totals, peak_rate_per_min: round(fmean(peakRates), 3), log_peak_rate: round(fmean(peakRates.map(Math.log1p)), 3) };
+	const restricted = rmst(tally.valid.map((record) => record.verifier.time_to_done_s), tally.capS);
+	const done = tally.valid.filter((record) => record.verifier.done).length;
+
+	return { ...totals, success_rate: round(done / tally.valid.length, 3), rmst_s: round(restricted, 1), time_score: round(1 - restricted / tally.capS, 3) };
+};
+
+/** The mean of each of `MEAN_CODE_METRICS` over the valid runs that have it; a metric no run has is left out. */
+const codeMeans = (tallies: ReadonlyArray<Tally>): Record<string, number> => {
+	const runs: ReadonlyArray<CodeMetrics> = tallies.flatMap((tally) => tally.valid.flatMap((record) => (record.code === undefined ? [] : [record.code])));
+
+	return Object.fromEntries(
+		MEAN_CODE_METRICS.flatMap((name) => {
+			const values = runs.flatMap((metrics) => (metrics[name] === null ? [] : [metrics[name]]));
+
+			return values.length === 0 ? [] : [[name, round(fmean(values), 3)]];
+		}),
+	);
+};
+
+/** A bench run's condition: its agent version and its description without the parts that follow the task; each unknown is the run's own. */
+const conditionOf = (record: RunRecord): readonly [agent: string, trial: string] => {
+	const unknown = `unknown ${record.trial.run_id}`;
+	const agent = record.agent.version || (record.agent.name === "human" ? "human" : unknown);
+
+	if (record.description === undefined || comparison(record.description) === null) return [agent, unknown];
+	const { agent_manifest: _manifest, verifier: _verifier, restoration: _restoration, ...conditions } = encodeDescription(record.description);
+
+	return [agent, digest(conditions)];
+};
+
+const taskVersionOf = (record: RunRecord): string => {
+	const description = record.description === undefined ? undefined : encodeDescription(record.description);
+	const own: RecordJson[] = TASK_OWN.map((name) => description?.[name] ?? null);
+
+	return digest([record.task.version, ...own]);
+};
+
+const byPair = (left: readonly [string, string], right: readonly [string, string]): number => byText(left[0], right[0]) || byText(left[1], right[1]);
+
+/**
+ * Every supplied bench attempt, failed and invalid ones included, counted per condition and task version. Scores use valid runs only. A headline needs a valid score for every
+ * bench task, each supplied task version included. The records say nothing of a schedule, so `scheduled` is unknown rather than inferred.
+ */
+export const benchReport = (records: ReadonlyArray<RunRecord>): BenchReport => {
+	const conditions = new Map<string, { readonly key: readonly [string, string]; readonly tallies: Map<string, { readonly key: readonly [string, string]; readonly tally: Tally }> }>();
+
+	for (const record of records) {
+		if (record.task.family !== "bench") continue;
+		const key = conditionOf(record);
+		const condition = conditions.get(JSON.stringify(key)) ?? { key, tallies: new Map() };
+		conditions.set(JSON.stringify(key), condition);
+		const taskKey = [record.task.name, taskVersionOf(record)] as const;
+		const entry = condition.tallies.get(JSON.stringify(taskKey)) ?? { key: taskKey, tally: { capS: record.task.cap_s, attempts: [], valid: [] } };
+		condition.tallies.set(JSON.stringify(taskKey), entry);
+		entry.tally.attempts.push(record);
+
+		if (isValid(record)) entry.tally.valid.push(record);
+	}
+
+	const shown = [...conditions.values()]
+		.toSorted((left, right) => byPair(left.key, right.key))
+		.map(({ key: [agent, trial], tallies }): Condition => {
+			const entries = [...tallies.values()].toSorted((left, right) => byPair(left.key, right.key));
+			const names = entries.map(({ key: [name] }) => name);
+			const tasks = Object.fromEntries(entries.map(({ key: [name, version], tally }) => [names.filter((other) => other === name).length === 1 ? name : `${name}@${version.slice(0, 8)}`, summary(tally)]));
+			const goals = Object.values(tasks).flatMap((task) => (task.success_rate === undefined || task.time_score === undefined ? [] : [{ success: task.success_rate, time: task.time_score }]));
+			const missing = BENCH_TASKS.filter((name) => !names.includes(name)).toSorted(byText);
+			const unscored = Object.entries(tasks).flatMap(([name, task]) => (task.runs === 0 ? [name] : [])).toSorted(byText);
+			const complete = missing.length === 0 && unscored.length === 0 && !trial.startsWith("unknown ") && !agent.startsWith("unknown ");
+			const scored = complete && goals.length > 0;
+			const means = codeMeans(entries.map(({ tally }) => tally));
+
+			const condition: Condition = {
+				agent,
+				trial,
+				tasks,
+				counts: countsOf(entries.flatMap(({ tally }) => tally.attempts)),
+				headline: complete ? "complete" : "incomplete",
+				missing_tasks: missing,
+				unscored_tasks: unscored,
+				bench_score: scored ? round(fmean(goals.map((goal) => goal.success)), 3) : null,
+				time_score: scored ? round(fmean(goals.map((goal) => goal.time)), 3) : null,
+			};
+
+			return Object.keys(means).length === 0 ? condition : { ...condition, code: means };
+		});
+
+	return { conditions: shown };
+};

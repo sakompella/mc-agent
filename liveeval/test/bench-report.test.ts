@@ -1,0 +1,124 @@
+import { expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { Schema } from "effect";
+import { BENCH_TASKS, benchReport } from "../src/bench-report.ts";
+import { RunRecord } from "../src/run-record.ts";
+import { type Attempt, description, runRecord } from "./fixtures.ts";
+
+const decode = Schema.decodeUnknownSync(RunRecord);
+
+const PEAK_TASKS = ["T11", "T12"];
+
+const bench = (task: string, doneS: number | null, changes: Partial<Attempt> = {}) =>
+	decode(
+		runRecord({
+			runId: `${task}-${changes.capS ?? 300}-${changes.version ?? "agent-1"}-${doneS}-${changes.status ?? "ok"}-${changes.description?.set ?? "lamo"}`,
+			family: "bench",
+			task,
+			doneS,
+			description: { ...description(), verifier: `bench-${task}`, restoration: { method: "world-template", world_settings: [] } },
+			...changes,
+		}),
+	);
+
+const peak = (task: string, rate: number) => bench(task, null, { rewards: { peak_rate: rate }, capS: 900 });
+
+test("a task shows its success rate, censored time and peak rate", () => {
+	const [condition] = benchReport([bench("T1", 100), bench("T1", null), peak("T11", Math.E - 1)]).conditions;
+	const { counts: _, ...table } = condition?.tasks["T1"] ?? { counts: undefined };
+	expect(table).toEqual({ runs: 2, success_rate: 0.5, rmst_s: 200, time_score: 0.333 });
+	expect(condition?.tasks["T11"]?.log_peak_rate).toBe(1);
+	expect([condition?.headline, condition?.bench_score]).toEqual(["incomplete", null]);
+});
+
+test("excluded attempts are counted, with their reasons, and are not game failures", () => {
+	const failed = runRecord({ runId: "failed", family: "bench", task: "T3", failure: { type: "ConnectionError", message: "offline" } });
+	const records = [bench("T1", 10), bench("T1", null), bench("T1", 20, { status: "options-changed" }), decode(failed)];
+	const [condition] = benchReport(records).conditions;
+	expect(condition?.counts).toEqual({
+		scheduled: null,
+		attempted: 4,
+		scored: 3,
+		valid: 2,
+		completed: 1,
+		excluded: 2,
+		infrastructure_failures: { ConnectionError: 1 },
+		invalid_scores: { "options-changed": 1 },
+		game_failures: 1,
+	});
+	expect([condition?.tasks["T3"]?.runs, condition?.unscored_tasks, condition?.bench_score]).toEqual([0, ["T3"], null]);
+});
+
+const everyTask = (doneS: number) => BENCH_TASKS.map((task) => (PEAK_TASKS.includes(task) ? peak(task, 1) : bench(task, doneS)));
+
+test("a headline needs a valid score for every task, and averages the tasks", () => {
+	const [complete] = benchReport(everyTask(10)).conditions;
+	expect([complete?.headline, complete?.bench_score, complete?.missing_tasks]).toEqual(["complete", 1, []]);
+	const [averaged] = benchReport([...everyTask(150), bench("T1", null)]).conditions;
+	const goals = Object.values(averaged?.tasks ?? {}).flatMap((task) => (task.success_rate === undefined ? [] : [task.success_rate]));
+	expect(averaged?.bench_score).toBe(Math.round((goals.reduce((total, rate) => total + rate, 0) / goals.length) * 1000) / 1000);
+	expect(averaged?.bench_score).toBeLessThan(1);
+	const records = everyTask(10).map((record, index) => (index === 0 ? bench("T1", 10, { status: "rate-limited" }) : record));
+	const [invalid] = benchReport(records).conditions;
+	expect([invalid?.headline, invalid?.time_score, invalid?.unscored_tasks]).toEqual(["incomplete", null, ["T1"]]);
+});
+
+test("an unknown agent version or description never makes a headline", () => {
+	for (const changes of [{ version: null }, { description: { ...description({ paper: null }), verifier: "bench-T1", restoration: { method: "world-template" as const, world_settings: [] } } }]) {
+		const records = everyTask(10).map((record, index) => (index === 0 ? bench("T1", 10, changes) : record));
+		const unknown = benchReport(records).conditions.find((condition) => condition.agent.startsWith("unknown ") || condition.trial.startsWith("unknown "));
+		expect([unknown?.headline, unknown?.bench_score]).toEqual(["incomplete", null]);
+	}
+});
+
+test("code metrics show as each condition's means over its valid runs", () => {
+	const code = (executions: number, lines: number | null) => ({
+		executions,
+		distinct_programs: 1,
+		reruns: 0,
+		revisions: {},
+		lines_left: lines,
+		game_requests: 0,
+		long_run_share: null,
+		program_s: 1,
+		turn_s: 2,
+		idle_s: 3,
+		plumbing_errors: {},
+		ai_calls: {},
+		first_input_s: null,
+		first_revision_s: null,
+		papercuts: { play: 0, post_run: 0 },
+	});
+
+	const [condition] = benchReport([bench("T1", 10, { code: code(2, null) }), bench("T1", 20, { code: code(5, 10) }), bench("T1", 30, { code: code(100, 100), status: "rate-limited" })]).conditions;
+	expect([condition?.code?.["executions"], condition?.code?.["lines_left"]]).toEqual([3.5, 10]);
+	expect(benchReport([bench("T1", 10)]).conditions[0]?.code).toBeUndefined();
+});
+
+test("the report keeps apart what was not played alike, whatever the order of the runs", () => {
+	hegel.test(
+		(tc) => {
+			const records = [
+				bench("T1", null, { capS: 20 }),
+				bench("T1", 100),
+				bench("T1", 50, { version: "other-agent" }),
+				bench("T1", 50, { description: { ...description({ set: "lamo_b" }), verifier: "bench-T1", restoration: { method: "world-template", world_settings: [] } } }),
+				bench("T3", null),
+			];
+
+			const shuffled = records
+				.map((record) => [tc.draw(gs.integers({ minValue: 0, maxValue: 1000 })), record] as const)
+				.toSorted(([left], [right]) => left - right)
+				.map(([, record]) => record);
+
+			const report = benchReport(shuffled);
+			expect(report).toEqual(benchReport(records));
+			expect(report.conditions).toHaveLength(3);
+			const main = report.conditions.find((condition) => condition.agent === "aaaaaaaaaaaa" && "T3" in condition.tasks);
+			const capped = Object.entries(main?.tasks ?? {}).flatMap(([name, task]) => (name.startsWith("T1@") ? [[task.rmst_s, task.time_score]] : []));
+			expect(capped.toSorted((left, right) => (left[0] ?? 0) - (right[0] ?? 0))).toEqual([[20, 0], [100, 0.667]]);
+		},
+		{ testCases: 50 },
+	);
+});
