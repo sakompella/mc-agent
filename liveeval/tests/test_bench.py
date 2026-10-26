@@ -184,6 +184,17 @@ class Draws(unittest.TestCase):
             self.assertFalse(set(flock) & bench_tasks.LOOKALIKES[colour])
             self.assertEqual(draw.objective, f"Get some {colour.replace('_', ' ')} wool.")
 
+    def test_the_pen_holds_as_many_cows_as_the_answer_inside_its_fence(self):
+        for seed in range(300):
+            draw = TASKS["T8"].drawn(seed)
+            px, pz = draw.drawn["pen"]
+            cows = [place for place in draw.setup if "summon minecraft:cow" in place.command]
+            self.assertEqual(len(cows), draw.drawn["cows"])
+            self.assertEqual(len({(c.dx, c.dz) for c in cows}), len(cows))
+            self.assertTrue(all(abs(c.dx - px) < bench_tasks.PEN and abs(c.dz - pz) < bench_tasks.PEN for c in cows))
+            self.assertTrue(9 <= math.hypot(px, pz) <= 21)
+            self.assertEqual(draw.verifier(lambda: []).answer, draw.drawn["cows"])
+
     def test_placed_things_stay_in_their_ring(self):
         rng = random.Random(1)
         for _ in range(1000):

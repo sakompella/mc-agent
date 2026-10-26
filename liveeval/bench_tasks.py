@@ -15,8 +15,8 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from liveeval import bench_scoring
-from liveeval.bench_scoring import Advancement, Holds, Near, PeakRate, Score
-from liveeval.worlds import GRASS, LEAVES, STONE, Criterion, Surface
+from liveeval.bench_scoring import Advancement, Answer, Holds, Near, PeakRate, Score
+from liveeval.worlds import GRASS, LEAVES, STONE, WATER, Criterion, Surface
 
 HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
 
@@ -179,6 +179,30 @@ def zombies(rng: random.Random) -> Draw:
     )
 
 
+QUESTION = "how many cows are in the pen?"
+PEN = 3  # blocks from the pen's middle to its fence
+
+
+def pen(rng: random.Random) -> Draw:
+    """A fenced pen of 7 by 7 blocks 10 to 20 blocks away, on a levelled grass floor, with 2 to 6 cows that do not move."""
+    px, pz = around(rng, 10, 20)
+    cows = rng.randint(2, 6)
+    cells = rng.sample([(dx, dz) for dx in range(-PEN + 1, PEN) for dz in range(-PEN + 1, PEN)], cows)
+    build = (
+        Place(px, pz, f"fill ~-{PEN} ~-1 ~-{PEN} ~{PEN} ~-1 ~{PEN} minecraft:grass_block"),
+        Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~{PEN} ~4 ~{PEN} minecraft:air"),
+        Place(px, pz, f"fill ~-{PEN} ~ ~-{PEN} ~{PEN} ~ ~{PEN} minecraft:oak_fence outline"),
+    )
+    herd = tuple(Place(px + dx, pz + dz, "summon minecraft:cow ~ ~ ~ {NoAI:1b,PersistenceRequired:1b}") for dx, dz in cells)
+    return Draw(
+        "Answer the player's question.",
+        lambda events: Answer(HELPER, QUESTION, cows, events),
+        build + herd,
+        bots=(Bot(HELPER, 2, 2, (Line(20, QUESTION),)),),
+        drawn={"cows": cows, "pen": [px, pz]},
+    )
+
+
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
 
 
@@ -201,6 +225,7 @@ TASKS = {
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
         BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT),
+        BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )
 }
