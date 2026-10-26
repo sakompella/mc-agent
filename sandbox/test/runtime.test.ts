@@ -219,3 +219,45 @@ describe("a stop on the real bridge port", () => {
 		expect(replaced.session).not.toBeNull();
 	});
 });
+
+
+describe("per-run helper reads", () => {
+	for (let bits = 0; bits < 8; bits++) {
+		const reads = (["heightGrid", "crosshair", "entities"] as const).filter((_, i) => (bits & (1 << i)) !== 0);
+
+		test(`allows exactly ${reads.join(",") || "no helpers"} and records the switches`, async () => {
+			const t = await simRuntime({ reads });
+			const sdk = connect(t.runtime.layout.socket);
+			const fork = connect(t.runtime.layout.forkSocket);
+
+			try {
+				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject({ heightGrid: reads.includes("heightGrid"), crosshair: reads.includes("crosshair"), entities: reads.includes("entities") });
+
+				for (const read of ["heightGrid", "crosshair", "entities"] as const) {
+					const answer = await sdk.core.observe({ reads: [read] });
+
+					if (reads.includes(read)) {
+						expect(answer.ok).toBe(true);
+
+						if (answer.ok) expect(answer.value).toHaveProperty(read);
+					} else {
+						expect(answer).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+						expect(await fork.core.observe({ reads: [read] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+					}
+				}
+
+				const base = await sdk.core.observe();
+
+				if (!base.ok) throw new Error(base.error.kind);
+				expect(["heightGrid", "crosshair", "entities"].filter((read) => read in base.value)).toEqual([]);
+				const off = (["heightGrid", "crosshair", "entities"] as const).find((read) => !reads.includes(read));
+
+				const [enabled] = reads;
+
+				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: off } });
+			} finally {
+				await t.stop();
+			}
+		});
+	}
+});

@@ -139,13 +139,13 @@ export class Game {
 	}
 
 	/** The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. */
-	async observe(): Promise<sdk.Observation | null> {
+	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
 		const frame = await this.newestFrame();
 
 		if (frame === null) return null;
 		const { ref, screenId, png, capturedAtUtc, screen } = frame;
 
-		return {
+		const observation: sdk.Observation = {
 			frame: `${ref.boot}:${ref.seq}`,
 			png: Buffer.from(png).toString("base64"),
 			capturedAt: capturedAtUtc,
@@ -154,6 +154,16 @@ export class Game {
 			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
 		};
+
+		for (const read of reads) {
+			switch (read) {
+				case "heightGrid": observation.heightGrid = frame.heightGrid; break;
+				case "crosshair": observation.crosshair = frame.crosshair; break;
+				case "entities": observation.entities = frame.entities; break;
+			}
+		}
+
+		return observation;
 	}
 
 	/**

@@ -57,12 +57,21 @@ export type Stack = { name: string; count: number };
 /** One visible slot of the open menu: its group, its index in the group, and its stack, or null when it is empty. */
 export type Slot = { group: SlotGroup; index: number; item: Stack | null };
 
+/** The visible ground-height grid, with optional block and fluid names. */
+export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
+
+/** What the crosshair meets, with whole-block distance only up to twelve blocks. */
+export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null };
+
+/** A visible entity's kind and bounding rectangle in whole pixels of the source frame. */
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
+
 /**
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null };
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 

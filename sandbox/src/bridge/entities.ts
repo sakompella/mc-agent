@@ -1,3 +1,4 @@
+import type { SeenEntity } from "../../../mcsdk/src/public.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -9,9 +10,6 @@ export type FrameSize = { width: number; height: number };
 
 /** A rectangle of the frame in whole pixels from its top left: columns `left` to `right - 1` and rows `top` to `bottom - 1`. */
 export type PixelBox = { left: number; top: number; right: number; bottom: number };
-
-/** One entity in view: its kind and the box of the frame its visible part covers. The box's size is how big it looks. */
-type SeenEntity = { kind: string; box: PixelBox };
 
 /** The entities the mod sees in a frame, the largest box first. Empty when none is visible. */
 export type Entities = readonly SeenEntity[];

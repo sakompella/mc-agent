@@ -1,3 +1,4 @@
+import type { Crosshair } from "../../../mcsdk/src/public.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -9,7 +10,7 @@ import { Blocks, Name } from "./sight.ts";
  * entity under it and, up to 12 blocks away, how far in whole blocks. Past that it is the name only. Sky, or anything the frame does not
  * draw, is `nothing`.
  */
-export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null };
+export type { Crosshair } from "../../../mcsdk/src/public.ts";
 
 class BadCrosshair extends TaggedError("BadCrosshair")<{ message: string }> {}
 

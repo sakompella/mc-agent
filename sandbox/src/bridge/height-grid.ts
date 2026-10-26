@@ -1,3 +1,4 @@
+import type { HeightGrid } from "../../../mcsdk/src/public.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -12,7 +13,7 @@ import { Name } from "./sight.ts";
  * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
  * mod gives no height, only the name: that cell's entry in `rows` is null, and only on a run with names. Without `names`, heights only.
  */
-export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
+export type { HeightGrid } from "../../../mcsdk/src/public.ts";
 
 class BadHeightGrid extends TaggedError("BadHeightGrid")<{ message: string }> {}
 

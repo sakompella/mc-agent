@@ -43,12 +43,12 @@ internal object SightReader {
     fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
         val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }
-        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), frame.mask, candidates, frame.range)
+        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), frame.mask, candidates, frame.range, mc.mainRenderTarget.width, mc.mainRenderTarget.height)
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
         val eye = frame.view.eye
-        val r = frame.range
+        val r = minOf(frame.range, Sight.ENTITY_RANGE)
         return frame.level.getEntities(null, AABB(eye.x - r, eye.y - r, eye.z - r, eye.x + r, eye.y + r, eye.z + r).inflate(2.0))
     }
 

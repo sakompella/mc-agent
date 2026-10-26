@@ -57,7 +57,7 @@ Enter `nix develop` from the repo root, then run from `sandbox/`. The locked she
 bun src/cli.ts seccomp                # print the hardened profile podman is given
 bun src/cli.ts seccomp-pin common/v0.67.2   # repin: vendor that container-libs tag's profile and write the pin
 bun src/cli.ts program run --runs-root RUNS --image localhost/lamo-sandbox:latest --bridge http://127.0.0.1:8767 --token-file TOKEN [--run-id ID] [--player NAME] [--server ADDRESS] [--no-auto-respawn] PROGRAM.ts
-bun src/cli.ts agent --runs-root RUNS --image localhost/lamo-sandbox:latest --bridge http://127.0.0.1:8767 --token-file TOKEN [--ai-config AI.json] [--model ALIAS] [--seconds 600] [--disable-tool NAME]... [--no-auto-respawn] [--seed-knowledge DIR] OBJECTIVE...
+bun src/cli.ts agent --runs-root RUNS --image localhost/lamo-sandbox:latest --bridge http://127.0.0.1:8767 --token-file TOKEN [--ai-config AI.json] [--model ALIAS] [--seconds 600] [--disable-tool NAME]... [--no-auto-respawn] [--seed-knowledge DIR] [--reads entities,crosshair,heightGrid] OBJECTIVE...
 bun src/cli.ts reconcile RUN           # settle a run whose runtime died ("Stop and reconcile" below)
 bun src/cli.ts launch --workspace-root RUNS --workspace RUN/workspace --docs DOCS --sdk SDK --socket RUN/control/broker.sock --image IMAGE -- COMMAND...
 bun src/cli.ts load IMAGE.tar         # put the images of a podman save tarball into the launcher's store
@@ -95,6 +95,12 @@ The bridge port takes a native mod session with a 1000 ms lease and renews it ev
 It then takes the game's control session through the bridge at `--bridge` with the token in `--token-file`, starts the runtime (below) and runs `bun run /work/program.ts` in one sandbox container, with its output going to the terminal. The program takes control itself (`mcsdk.core.takeControl()`). When it ends the command stops the runtime and exits with the program's status. SIGINT or SIGTERM kills the container. Use the Nix-built runtime image described above.
 
 Keep the workspace and `control/` apart: only the workspace is mounted, so the trace file and the sockets stay out of the container. The trace file is opened once with `O_NOFOLLOW` (a symlink at that path is refused) and written through that descriptor, and one inside the workspace is refused. The broker makes the sandbox socket mode 0666 (the container user is a different uid on the host) and the runtime socket 0600, and refuses to start unless their directory is closed to group and others.
+
+## Helper reads
+
+`agent --reads entities,crosshair,heightGrid` enables exactly the named helper reads for that run. Omit `--reads` for the base environment, with all helpers off. Unknown or empty names refuse the command. The broker checks the allow-list on both sandbox sockets, so a fork cannot bypass it. Code requests the selected data with `mcsdk.core.observe({ reads: ["entities"] })`. Height-grid names follow the grid's default.
+
+The manifest records each selection in `switches.heightGrid`, `switches.crosshair` and `switches.entities`. Liveeval copies those switches into the trial description. Runs with different selections do not compare.
 
 ## The runtime
 
@@ -208,7 +214,7 @@ The sandbox socket (`/run/broker.sock` in the container). A connection answers o
 |---|---|---|
 | `ping` | `{}` | `{pong: true}` |
 | `hello` | `{protocol, parent?, program?}`: `protocol` must be 2; `parent` is the span the execution hangs under (the SDK sends `MCSDK_PARENT`); `program` is `{path, source}`, the program bun runs and its text as the SDK read it when first imported, or null for a source over 48,000 characters. Both are claims from inside the sandbox and only label the trace: the hello line records the parent as `claimedParent`, and the papercut log keeps it under `claimed` | `{run, execution, protocol: 2}`. Another protocol, or a second `hello` on the connection, is `bad-request` |
-| `observe` | `{reads?, pixels?}` | the SDK's `Observation`, with an open menu's slots by group and the carried stack, and with `pixels: true` the frame's `pixels`, `{width, height, rgba}` with the RGBA bytes in base64, decoded by the broker with `pngjs` (pinned in `package.json`). Any helper read is refused `read-off`; a client with no frame, or with `pixels` a frame that is not a PNG, `client-gone` |
+| `observe` | `{reads?, pixels?}` | the SDK's `Observation`, with an open menu's slots by group and the carried stack, and with `pixels: true` the frame's `pixels`, `{width, height, rgba}` with the RGBA bytes in base64, decoded by the broker with `pngjs` (pinned in `package.json`). A helper absent from the run's `--reads` allow-list is refused `read-off`; enabled helpers are returned only when requested, or null if unavailable for that frame; a client with no frame, or with `pixels` a frame that is not a PNG, `client-gone` |
 | `move` | `{forward, strafe, gait?, jump?, durationMs}` (1 to 30,000 ms) | the SDK's `Outcome<Applied>`, when the hold ends |
 | `look` | `{yaw, pitch}` | `Outcome<Applied>`, when the client applied it |
 | `interact` | `{input}`: `{click}`, `{hold, durationMs}` or `{key}` | `Outcome<Applied>`: a click or key when the client applied it, a hold when it ends |
