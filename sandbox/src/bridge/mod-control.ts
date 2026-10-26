@@ -85,6 +85,7 @@ export class ModControl {
 	) {}
 
 	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
+		const started = this.clock.now();
 		const response = await this.request("/control/status");
 
 		if (response.isErr()) return Result.err(response.error);
@@ -92,7 +93,7 @@ export class ModControl {
 
 		if (raw.isErr() || !Value.Check(Type.Object(Stamp), raw.value)) return this.error("clock unreadable");
 		this.setBoot(raw.value.boot);
-		this.offset = raw.value.nowMs - this.clock.now();
+		this.offset = raw.value.nowMs - started;
 
 		return Result.ok(bridgeInstant(raw.value.nowMs));
 	}
@@ -115,14 +116,14 @@ export class ModControl {
 		const body = raw.value;
 		const session = { id: controlSessionId(body.session), generation: body.generation, boot: bootId(body.boot) };
 		this.setBoot(body.boot);
-		this.offset = body.nowMs - this.clock.now();
+		this.offset = body.nowMs - started;
 		this.current = { session, lease: body.lease.id, expiresAt: started + body.lease.expiresAtMs - body.nowMs, sender: Promise.resolve() };
 		this.schedule(epoch);
 
 		return Result.ok(session);
 	}
 
-	/** The latest mod clock sample, advanced by elapsed local time. */
+	/** The latest mod clock sample, advanced by local time since its request was sent, so it is never behind the mod and a hold sized from it never outlasts its deadline. */
 	now(): number {
 		return this.clock.now() + this.offset;
 	}
@@ -169,7 +170,7 @@ export class ModControl {
 			if (Value.Check(Renewed, raw.value) && raw.value.boot === current.session.boot) {
 				current.lease = raw.value.lease.id;
 				current.expiresAt = started + raw.value.lease.expiresAtMs - raw.value.nowMs;
-				this.offset = raw.value.nowMs - this.clock.now();
+				this.offset = raw.value.nowMs - started;
 			} else if (Value.Check(ControlRefusal, raw.value) || (Value.Check(Type.Object(Stamp), raw.value) && raw.value.boot !== current.session.boot)) {
 				this.lose();
 
