@@ -120,7 +120,7 @@ export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "stop
 export type ActionOutcome = WireOutcome<sdk.Applied>;
 
 export type SandboxResults = AiResults & {
-	"ai.fork": string;
+	"ai.fork": sdk.AiJson;
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: WireObservation;

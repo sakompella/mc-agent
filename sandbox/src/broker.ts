@@ -10,6 +10,7 @@ import type { Game } from "./game.ts";
 import type { Ai } from "./ai.ts";
 import type { Images } from "./images.ts";
 import { pixelsOf } from "./pixels.ts";
+import { type JsonSchema, strictSchema } from "./models/structured-output.ts";
 import { guiClick, interact } from "./interact.ts";
 import { type Death, watchDeaths } from "./respawn.ts";
 import {
@@ -250,10 +251,15 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		switch (request.kind) {
 			case "ai.fork": {
+				// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
+				const schema = request.schema as JsonSchema | undefined;
+				const strict = schema === undefined ? undefined : strictSchema(schema);
+
+				if (strict?.isErr()) return refused(id, { code: "bad-request", message: `the schema at /schema${strict.error.pointer}: ${strict.error.message}`, field: `/schema${strict.error.pointer}` }, request.kind);
 				const slot = options.ai?.reserveFork(execution.id);
 
 				if (slot?.isErr()) return refused(id, slot.error, request.kind);
-				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools }).finally(() => { if (slot?.isOk()) slot.value(); });
+				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools, schema }).finally(() => { if (slot?.isOk()) slot.value(); });
 
 				return { response: answered.isOk() ? ok<"ai.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
 			}

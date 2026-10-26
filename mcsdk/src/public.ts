@@ -154,7 +154,8 @@ export type LogOutcome = Result<{ span: string }, PlumbingError | { kind: "Quota
 /** An event name, optional scalar fields, and the broker's trace span or refusal. */
 export type Log = Readonly<Record<LogLevel, (event: string, fields?: LogFields) => Promise<LogOutcome>>>;
 
-export type ForkArgs = { task: string; tools?: readonly string[] };
+/** `schema`, a JSON Schema with the rules of `generate`'s, makes the fork answer JSON that fits it instead of text. */
+export type ForkArgs = { task: string; tools?: readonly string[]; schema?: object };
 
 export type ReflexArgs = { instruction: string; model?: string; maxMs: number; signal?: AbortSignal };
 
@@ -201,7 +202,7 @@ export type BrokerRequests = {
 	papercut: { args: Papercut; result: { recorded: true } };
 	"ai.generate": { args: GenerateArgs; result: AiJson };
 	"ai.decide": { args: DecisionArgs; result: Decision };
-	"ai.fork": { args: ForkArgs; result: string };
+	"ai.fork": { args: ForkArgs; result: AiJson };
 };
 
 /** One broker request: its `kind` and its arguments. */
@@ -240,8 +241,8 @@ export type Ai = {
 	generate<S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
 	/** A typed decision among `choices`: the chosen id and a probability for each. */
 	decide<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
-	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer. */
-	fork(args: ForkArgs): Promise<AiOutcome<string>>;
+	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer: text, or JSON that fits `schema`. */
+	fork<S extends object = never>(args: Omit<ForkArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
 };
 
 export type Reflex = {

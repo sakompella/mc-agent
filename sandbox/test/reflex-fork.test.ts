@@ -191,6 +191,48 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	}
 }, 30000);
 
+test("a fork with a schema answers JSON that fits it: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-schema", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	const refusals: string[] = [];
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult" && last.toolName === "fork_answer") {
+			refusals.push(JSON.stringify(last.content));
+
+			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: { logs: 3 } })], { stopReason: "toolUse" });
+		}
+
+		if (JSON.stringify(ctx.messages).includes("schema-fork-task")) return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: { logs: "three" } })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.ai.fork({ task: "schema-fork-task", schema })).toEqual(Result.ok({ logs: 3 }));
+		expect(refusals).toHaveLength(1);
+		expect(refusals[0]).toContain("/logs");
+		expect(await sdk.ai.fork({ task: "loose", schema: { type: "object", properties: { logs: { type: "integer" } } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
+}, 30000);
+
 test("a fork runs selected bash without blocking the caller's awaiting execution", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-bash", models: [{ id: "faux", input: ["text"] }] });

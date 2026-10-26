@@ -57,15 +57,10 @@ const objectProblem = (node: JsonSchema, at: string): SchemaProblem | undefined 
 };
 
 /**
- * The provider's native request for an answer that fits `schema`, as a pi-ai `onPayload` hook (Claude's `output_config.format`, or strict
- * Responses `text.format`). Strict output needs an object at the root, every object schema closed with every property required, and no
- * combining keyword but `anyOf`, so another schema is a problem; a missing `additionalProperties` is sent as false. The keywords the API rejects are left out, so the
- * answer must still be checked against the whole schema.
+ * `schema` as strict output takes it: every object schema closed (a missing `additionalProperties` is sent as false) and the `unsupported` keywords left out.
+ * Strict output needs an object at the root, every object schema closed with every property required, and no combining keyword but `anyOf`, so another schema is a problem.
  */
-export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayload, SchemaProblem> => {
-	const format = api === "anthropic-messages" ? CLAUDE : api === "openai-responses" ? RESPONSES : undefined;
-
-	if (format === undefined) return Result.err({ pointer: "", message: "this alias's model API takes no answer schema" });
+export const strictSchema = (schema: JsonSchema, unsupported: ReadonlySet<string> = new Set()): Result<JsonSchema, SchemaProblem> => {
 	const problems: SchemaProblem[] = schema.type === "object" ? [] : [{ pointer: "/type", message: "the root of an answer schema must have type object" }];
 
 	const walk = (node: JsonSchema, at: string): JsonSchema => {
@@ -73,7 +68,7 @@ export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayl
 		const problem = refused === undefined ? (describesObjects(node) ? objectProblem(node, at) : undefined) : { pointer: `${at}/${refused}`, message: `strict structured output does not take ${refused}; use anyOf, or check the answer after the call` };
 
 		if (problem !== undefined) problems.push(problem);
-		const kept = Object.fromEntries(Object.entries(node).filter(([key]) => !format.unsupported.has(key)).map(([key, value]) => [key, inner(key, value, `${at}/${escapePointer(key)}`)]));
+		const kept = Object.fromEntries(Object.entries(node).filter(([key]) => !unsupported.has(key)).map(([key, value]) => [key, inner(key, value, `${at}/${escapePointer(key)}`)]));
 
 		return describesObjects(node) ? { ...kept, additionalProperties: false } : kept;
 	};
@@ -88,8 +83,20 @@ export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayl
 		return value;
 	};
 
-	const native = walk(schema, "");
+	const closed = walk(schema, "");
 	const first = problems[0];
 
-	return first === undefined ? Result.ok(format.attach(native)) : Result.err(first);
+	return first === undefined ? Result.ok(closed) : Result.err(first);
+};
+
+/**
+ * The provider's native request for an answer that fits `schema`, as a pi-ai `onPayload` hook (Claude's `output_config.format`, or strict
+ * Responses `text.format`), with the schema as `strictSchema` makes it. The keywords the API rejects are left out, so the answer must still be checked against the whole schema.
+ */
+export const structuredOutput = (api: string, schema: JsonSchema): Result<OnPayload, SchemaProblem> => {
+	const format = api === "anthropic-messages" ? CLAUDE : api === "openai-responses" ? RESPONSES : undefined;
+
+	if (format === undefined) return Result.err({ pointer: "", message: "this alias's model API takes no answer schema" });
+
+	return strictSchema(schema, format.unsupported).map(format.attach);
 };

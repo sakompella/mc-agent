@@ -11,6 +11,7 @@ import type { GameEvent } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import type { ForkTask } from "./fork.ts";
+import type { JsonSchema } from "./models/structured-output.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -64,6 +65,20 @@ const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind ===
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
 const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
+
+/** The longest answer a fork may give, in characters of text or of JSON. */
+const MAX_FORK_ANSWER_CHARS = 48_000;
+
+/** What a fork answers when its task gives no schema. */
+const TEXT_ANSWER: JsonSchema = { type: "string" };
+
+/** Why a fork's answer cannot go back to its caller: longer than `MAX_FORK_ANSWER_CHARS` as JSON, or not fitting its schema (text when it has none); null when it can. */
+const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): string | null => {
+	if (JSON.stringify(answer).length > MAX_FORK_ANSWER_CHARS) return `the answer is longer than ${MAX_FORK_ANSWER_CHARS} characters as JSON`;
+	const [first] = Value.Errors(schema, answer);
+
+	return first === undefined ? null : `it does not fit ${schema === TEXT_ANSWER ? "text" : "the schema"} at ${first.instancePath === "" ? "its root" : first.instancePath}: ${first.message}`;
+};
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
@@ -312,12 +327,15 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const answerTool = defineTool({
 		name: "fork_answer",
 		callers: ["model"],
-		description: "Ends this fork with its final answer to the calling program.",
-		parameters: Type.Object({ answer: Type.String({ maxLength: 48000 }) }),
+		description: "Ends this fork with its final answer to the calling program: text, or JSON that fits the schema the task gives.",
+		parameters: Type.Object({ answer: Type.Unsafe<JsonValue>({ description: "The answer: text, or JSON that fits the task's schema" }) }),
 		execute: async ({ answer }, api) => {
 			const task = forkTasks.get(api.conversationId);
 
 			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			const problem = answerProblem(answer, task.schema);
+
+			if (problem !== null) return { output: [{ type: "text", text: `the answer was not taken: ${problem}` }], isError: true };
 			finishedForks.add(api.conversationId);
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
@@ -412,7 +430,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		try {
 			if (!open || task.signal.aborted) return;
-			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer.`, requestId: task.fork }, context);
+			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer${task.schema === undefined ? ", as text." : `, as JSON that fits this JSON Schema: ${JSON.stringify(task.schema)}`}`, requestId: task.fork }, context);
 			await fork.waitForIdle(context);
 			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
 		} finally {

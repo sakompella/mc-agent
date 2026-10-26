@@ -10,13 +10,13 @@ export const aiMember = (call: (request: AiRequest) => Promise<AiAnswer>): Ai =>
 	const ask = async <T>(request: AiRequest): Promise<AiOutcome<T>> => {
 		const answer = await call(request);
 
-		// SAFETY: the broker validates model answers, and returns text only for a fork's answer, before returning this protocol's result.
+		// SAFETY: the broker returns an answer only once it fits the request: text without a schema, JSON checked against the schema with one.
 		return answer.ok ? Result.ok(answer.result as T) : Result.err(refusalError(answer.error, "ai"));
 	};
 
 	return Object.freeze({
 		generate: <S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }) => ask<[S] extends [never] ? string : AiJson>({ kind: "ai.generate", ...args }),
 		decide: <C extends Record<string, string>>(args: DecisionArgs<C>) => ask<Decision<C>>({ kind: "ai.decide", ...args }),
-		fork: (args: ForkArgs) => ask<string>({ kind: "ai.fork", ...args }),
+		fork: <S extends object = never>(args: Omit<ForkArgs, "schema"> & { schema?: S }) => ask<[S] extends [never] ? string : AiJson>({ kind: "ai.fork", ...args }),
 	});
 };
