@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Scripted inventory/container/crafting live check. No model calls.
 
-Run from the shared checkout after installing the slot-click bridge mod:
+Run from the shared checkout with the stack up:
     python tools/inventory_check.py
     python tools/inventory_check.py --restore
 """
@@ -21,6 +21,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 from liveeval import run  # noqa: E402
+from bridge_control import ControlSession  # noqa: E402
 
 RECORD = run.INVENTORY_RECORD
 # All fixture edits are inside the evaluator's saved arena.
@@ -74,6 +75,7 @@ def matches(screen: dict, expected: dict[int, tuple[str | None, int]]) -> bool:
 class Bridge:
     def __init__(self, url: str, token: str, out: Path):
         self.url, self.token, self.out = url.rstrip("/"), token, out
+        self.control = ControlSession(url, token, wait_s=WAIT_S)
         self.frame_number = 0
 
     def request(self, path: str, body: dict | None = None):
@@ -108,24 +110,15 @@ class Bridge:
         return int(headers["X-Screen-Id"])
 
     def input(self, body: dict, *, refused: bool = False) -> None:
-        # Never retry an uncertain input, especially a click.
         entry = {"at": time.time(), "input": body, "expect_refused": refused}
         append_json(self.out / "actions.jsonl", entry)
-        data, _ = self.request("/input", body)
-        seq = json.loads(data)["seq"]
-        deadline = time.monotonic() + WAIT_S
-        while time.monotonic() < deadline:
-            state = self.get("/input")
-            if state["applied_seq"] >= seq:
-                actual = seq in state.get("refused_seqs", [])
-                append_json(self.out / "actions.jsonl", {"seq": seq, "state": state})
-                if actual != refused:
-                    raise CheckFailed(
-                        f"input {seq}: refused={actual}, expected {refused}"
-                    )
-                return
-            time.sleep(0.05)
-        raise CheckFailed(f"input {seq} acknowledgement timed out; not retried")
+        record = self.control.apply(body)
+        append_json(self.out / "actions.jsonl", {"record": record})
+        expected = "rejected" if refused else "applied"
+        if record["state"] != expected:
+            raise CheckFailed(
+                f"input {record['receipt']['commandId']}: {record['state']}, expected {expected}"
+            )
 
     def click(
         self,
@@ -422,7 +415,7 @@ def main() -> int:
     }
     try:
         bridge = Bridge(args.bridge, args.token_file.read_text().strip(), out)
-        with run.arena_lock(), run.Rcon() as raw:
+        with run.arena_lock(), run.Rcon() as raw, bridge.control:
             rcon = LoggedRcon(raw, out)
             if args.restore:
                 if not RECORD.exists() and run.CHANGES.exists():

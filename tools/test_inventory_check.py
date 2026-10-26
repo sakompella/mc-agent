@@ -25,46 +25,37 @@ class InventoryCheckTests(unittest.TestCase):
         with self.assertRaises(check.CheckFailed):
             check.slot_items({"slots": [{"index": 9}, {"index": 9}]})
 
-    def test_click_waits_for_tick_and_records_refusal_without_retry(self):
+    def test_input_checks_the_tick_outcome_and_is_never_retried(self):
         with tempfile.TemporaryDirectory() as directory:
             out = Path(directory)
             bridge = check.Bridge("http://unused", "not-a-real-token", out)
-            with (
-                patch.object(
-                    bridge, "request", return_value=(b'{"seq":7}', {})
-                ) as request,
-                patch.object(
-                    bridge,
-                    "get",
-                    side_effect=[
-                        {"applied_seq": 6},
-                        {"applied_seq": 7, "refused_seqs": [7]},
-                    ],
-                ) as get,
-                patch.object(check.time, "sleep"),
-            ):
+            refused = {
+                "receipt": {"commandId": "c"},
+                "state": "rejected",
+                "reason": "stale-screen",
+            }
+            with patch.object(bridge.control, "apply", return_value=refused) as apply:
                 bridge.input({"click": {"slot": 999, "screen": 12}}, refused=True)
-                self.assertEqual(request.call_count, 1)
                 entries = [
                     json.loads(line)
                     for line in (out / "actions.jsonl").read_text().splitlines()
                 ]
-                self.assertEqual(entries[1]["seq"], 7)
-                get.side_effect = None
-                get.return_value = {"applied_seq": 7, "refused_seqs": [7]}
+                self.assertEqual(entries[1]["record"], refused)
                 with self.assertRaises(check.CheckFailed):
                     bridge.input({"click": {"slot": 1, "screen": 12}})
-                self.assertEqual(request.call_count, 2)
+                self.assertEqual(apply.call_count, 2)
 
     def test_transport_failure_does_not_retry_input(self):
         with tempfile.TemporaryDirectory() as directory:
             bridge = check.Bridge("http://unused", "not-a-real-token", Path(directory))
             with patch.object(
-                bridge, "request", side_effect=ConnectionError("lost acknowledgment")
-            ) as request:
+                bridge.control,
+                "apply",
+                side_effect=ConnectionError("lost acknowledgment"),
+            ) as apply:
                 with self.assertRaises(ConnectionError):
                     bridge.input({"click": {"slot": 1, "screen": 12}})
-                self.assertEqual(request.call_count, 1)
+                self.assertEqual(apply.call_count, 1)
 
     def test_click_uses_current_frame_identity_and_slot_only(self):
         bridge = check.Bridge("http://unused", "not-a-real-token", Path("unused"))
@@ -152,7 +143,9 @@ class InventoryCheckTests(unittest.TestCase):
                     patch.object(check.run, "save_world") as save_world,
                     patch.object(check.run, "restore_world") as restore_world,
                     patch.object(
-                        check, "entity_value", side_effect=lambda _, field: values[field]
+                        check,
+                        "entity_value",
+                        side_effect=lambda _, field: values[field],
                     ),
                     patch.object(check, "set_game_mode"),
                 ):

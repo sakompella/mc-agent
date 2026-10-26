@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[1]
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
 sys.path.insert(0, str(ROOT / "bench"))
 from rcon import Rcon  # noqa: E402 (the standalone script uses the project RCON client)
+from bridge_control import ControlSession  # noqa: E402
 
 ACTIONS = {
     "forward": "Continue straight forward",
@@ -311,25 +312,36 @@ def scene(category, i, surface_y=None):
     }
 
 
-def bridge(path, payload=None):
-    data = None if payload is None else json.dumps(payload).encode()
+BRIDGE = "http://127.0.0.1:8766"
+
+
+def bridge_token():
+    return (ROOT / "run/bridge-token").read_text().strip()
+
+
+def bridge(path):
     req = urllib.request.Request(
-        "http://127.0.0.1:8766" + path,
-        data=data,
-        headers={
-            "Authorization": "Bearer "
-            + (ROOT / "run/bridge-token").read_text().strip(),
-            "Content-Type": "application/json",
-        },
+        BRIDGE + path, headers={"Authorization": "Bearer " + bridge_token()}
     )
     with urllib.request.urlopen(req, timeout=20) as response:
         return response.read(), dict(response.headers)
 
 
-def capture(case, rcon, settle):
+def control_session():
+    return ControlSession(BRIDGE, bridge_token(), wait_s=20)
+
+
+def apply(control, input):
+    """Send one input and stop the case unless the game applied it, so no screenshot shows a scene it did not set up."""
+    record = control.apply(input)
+    if record["state"] != "applied":
+        raise RuntimeError(f"input {input}: {record['state']}")
+
+
+def capture(case, rcon, control, settle):
     if (ROOT / "run/guard-breach.json").exists():
         raise RuntimeError("Guard breach: stop without relaunch")
-    bridge("/input", {"release_all": True, "tap": ["close_screen"]})
+    apply(control, {"release_all": True, "tap": ["close_screen"]})
     x, y, z = case["provenance"]["arena"]
     load = f"forceload add {x - 20} {z - 20} {x + 20} {z + 20}"
     rcon.command(load)
@@ -357,7 +369,7 @@ def capture(case, rcon, settle):
         time.sleep(settle)
         menu = case.pop("_menu")
         if menu:
-            bridge("/input", {"tap": ["inventory" if menu == "inventory" else "use"]})
+            apply(control, {"tap": ["inventory" if menu == "inventory" else "use"]})
             time.sleep(0.6)
         if (ROOT / "run/guard-breach.json").exists():
             raise RuntimeError("Guard breach: stop without relaunch")
@@ -392,7 +404,7 @@ def capture(case, rcon, settle):
             "difficulty peaceful",
             f"forceload remove {x - 20} {z - 20} {x + 20} {z + 20}",
         ]
-        bridge("/input", {"tap": ["close_screen"], "release_all": True})
+        control.apply({"tap": ["close_screen"], "release_all": True})
         for command in cleanup:
             rcon.command(command)
     case["provenance"]["cleanup_commands"] = cleanup
@@ -415,8 +427,8 @@ def surface_y(rcon, x, z):
     return round(float(values[1]))
 
 
-def reset_world(rcon):
-    bridge("/input", {"tap": ["close_screen"], "release_all": True})
+def reset_world(rcon, control):
+    control.apply({"tap": ["close_screen"], "release_all": True})
     rcon.command("difficulty peaceful")
     rcon.command(f"effect clear {PLAYER}")
     rcon.command(f"tp {PLAYER} 900.5 77 101.5 0 0")
@@ -446,14 +458,18 @@ def main():
         cases = [c for c in cases if c["id"] == args.id]
         if not cases:
             parser.error("Unknown case ID")
-    with Rcon() as rcon:
+    with Rcon() as rcon, control_session() as control:
         try:
             for case in cases:
                 if case["setting"] == "natural":
                     x, _, z = case["provenance"]["arena"]
-                    case = scene(case["category"], case["provenance"]["seed"], surface_y(rcon, x, z))
+                    case = scene(
+                        case["category"],
+                        case["provenance"]["seed"],
+                        surface_y(rcon, x, z),
+                    )
                 print(case["id"], flush=True)
-                existing[case["id"]] = capture(case, rcon, args.settle)
+                existing[case["id"]] = capture(case, rcon, control, args.settle)
                 manifest.write_text(
                     "".join(
                         json.dumps(existing[k], sort_keys=True) + "\n"
@@ -461,7 +477,7 @@ def main():
                     )
                 )
         finally:
-            reset_world(rcon)
+            reset_world(rcon, control)
 
 
 if __name__ == "__main__":

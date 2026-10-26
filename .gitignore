@@ -199,14 +199,10 @@ client/*/config/fabric/
 client/*/config/*fingerprint.json
 client/*/config/lithium.properties
 client/*/config/sodium-mixins.properties
-client/*/config/BBEConfig.json
-client/*/config/c2me.toml
 client/*/config/transition.json
 client/*/config/trender.json
-client/*/config/zfastnoise.mixin.properties
 client/sodium-min/config/sodium-options.json
 client/sodium-min/options.txt
-client/vulkan-min/config/vulkanmod_settings.json
 
 # Runtime backups of the server world and player data
 backups/
@@ -217,10 +213,8 @@ run/*
 !run/set.env.example
 .audit/
 
-# Site-specific bridge config (copy client/lamo.example.json). clef-bridge.json is its name before the
-# rename; the mod moves it to lamo.json on its first start.
+# Site-specific bridge config (copy client/lamo.example.json).
 client/*/config/lamo.json
-client/*/config/clef-bridge.json
 
 # Eval set
 eval/__pycache__/

@@ -99,7 +99,7 @@ def check(instance: Path) -> list[str]:
 
 
 if __name__ == "__main__":
-    names = sys.argv[1:] or ["sodium-min", "vulkan-min", "sodium-full"]
+    names = sys.argv[1:] or ["sodium-min"]
     failed = False
     for name in names:
         problems = check(CLIENT / name)

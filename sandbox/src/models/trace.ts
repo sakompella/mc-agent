@@ -9,17 +9,6 @@ type BridgeTiming = Readonly<Record<string, number>>;
 /** `GET /frame` and the reads that follow it, as `BridgePort.newestFrame` makes them. `frame` is the `X-Frame-Id`, null when no frame came. */
 type FrameSpan = { span: "frame"; frame: number | null; status: number | null; headers_ms: number | null; body_ms: number | null; bytes: number; age_ms: number | null; bridge: BridgeTiming | null; reads_ms: number };
 
-/** One `POST /input`. `seq` is the mod's number for it, `status` its HTTP status and `received_at_ms` the mod's epoch time of receiving it, each null when no answer gave it. */
-type InputSpan = { span: "input"; kind: string; command: string | null; seq: number | null; status: number | null; received_at_ms: number | null; bridge: BridgeTiming | null };
-
-/**
- * How long the newest input the mod's client tick took (applied, or refused like a stale click) waited for it, from the mod receiving it: its
- * `GET /input` `applied_at_ms` less `received_at_ms`, both on the mod's clock. `at` is the receipt, mapped onto the agent's clock by how long
- * ago the mod says it was. One per newest input a status poll sees taken; older inputs taken before the same poll have none, and they waited
- * longer, so in bursts this is a lower bound.
- */
-type TickSpan = { span: "tick"; seq: number };
-
 /**
  * One HTTP request to a model service. `queue_ms` runs from the moment the caller asked for the call to this request going out, so it holds
  * building the request and any wait before a retry; it is null for a request made outside a call. `headers_ms`, `first_byte_ms` and
@@ -51,7 +40,7 @@ export type ModelSpan = {
 type RateLimitSpan = { span: "rate-limit"; service: string; status: number; retry_after_ms: number | null };
 
 /** A timing record: when it started on the agent's clock (the clock of the events' `at`, in ms) and how long it took. */
-export type Span = (FrameSpan | InputSpan | TickSpan | ModelSpan | RateLimitSpan) & { at: number; ms: number };
+export type Span = (FrameSpan | ModelSpan | RateLimitSpan) & { at: number; ms: number };
 
 /** Where spans go, and the clock they are measured on. */
 export type Trace = { now: () => number; write: (span: Span) => void };

@@ -26,23 +26,7 @@ internal class BridgeConfig(
     }
 
     companion object {
-        private const val FILE = "lamo.json"
-        private const val LEGACY_FILE = "clef-bridge.json"
-
-        /** The config file in [dir]. Instances set up before the rename hold the legacy file: move it once, so it is read once. */
-        fun locate(dir: Path, warn: (String) -> Unit): Path {
-            val path = dir.resolve(FILE)
-            val legacy = dir.resolve(LEGACY_FILE)
-            if (Files.exists(legacy)) {
-                if (Files.exists(path)) {
-                    warn("Ignoring $legacy: $path exists. Delete the old file.")
-                } else {
-                    Files.move(legacy, path)
-                    warn("Moved $legacy to $path (clef-bridge was renamed to lamo)")
-                }
-            }
-            return path
-        }
+        const val FILE = "lamo.json"
 
         /** Reads [path], or writes the defaults there first. Throws on any invalid setting. */
         fun load(path: Path, json: Gson): BridgeConfig {

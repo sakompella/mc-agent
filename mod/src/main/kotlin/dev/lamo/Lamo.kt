@@ -103,7 +103,7 @@ object Lamo : ClientModInitializer {
         System.setProperty("sun.net.httpserver.nodelay", "true")
         ImageIO.setUseCache(false)
         try {
-            val config = BridgeConfig.load(BridgeConfig.locate(FabricLoader.getInstance().configDir, LOG::warn), JSON)
+            val config = BridgeConfig.load(FabricLoader.getInstance().configDir.resolve(BridgeConfig.FILE), JSON)
             val server = HttpServer.create(InetSocketAddress(config.bindAddress, config.port), 16)
             val http = ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), { daemon(it, "lamo-http") }, ThreadPoolExecutor.AbortPolicy())
             server.executor = http

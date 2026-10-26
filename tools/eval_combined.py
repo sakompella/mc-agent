@@ -17,6 +17,7 @@ from eval_gen import (
     Rcon,
     ROOT,
     capture,
+    control_session,
     question,
     reset_world,
     stage,
@@ -243,14 +244,14 @@ def main():
         cases = [c for c in cases if c["id"] == args.id]
         if not cases:
             parser.error("Unknown case ID")
-    with Rcon() as rcon:
+    with Rcon() as rcon, control_session() as control:
         try:
             for case in cases:
                 if case["setting"] == "natural":
                     x, _, z = case["provenance"]["arena"]
                     case = scene(case["provenance"]["seed"], surface_y(rcon, x, z))
                 print(case["id"], flush=True)
-                existing[case["id"]] = capture(case, rcon, args.settle)
+                existing[case["id"]] = capture(case, rcon, control, args.settle)
                 MANIFEST.write_text(
                     "".join(
                         json.dumps(existing[k], sort_keys=True) + "\n"
@@ -258,7 +259,7 @@ def main():
                     )
                 )
         finally:
-            reset_world(rcon)
+            reset_world(rcon, control)
 
 
 if __name__ == "__main__":

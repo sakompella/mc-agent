@@ -67,17 +67,12 @@ data class InputRequest(
     }
 
     companion object {
-        const val MAX_BODY_CHARS = 4096
         const val MAX_NAMES_PER_LIST = 32
         const val MAX_HOLD_MS = 5000L
 
         internal fun readObject(reader: JsonReader): InputRequest {
-            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be a JSON object" }
+            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "input must be a JSON object" }
             reader.beginObject()
-            return readFields(reader)
-        }
-
-        internal fun readFields(reader: JsonReader, firstField: String? = null): InputRequest {
             var hold = emptyList<String>()
             var release = emptyList<String>()
             var tap = emptyList<String>()
@@ -86,10 +81,8 @@ data class InputRequest(
             var holdMs = 0L
             var click: ClickRequest? = null
             val seen = HashSet<String>()
-            var nextField = firstField
-            while (nextField != null || reader.hasNext()) {
-                val field = nextField ?: reader.nextName()
-                nextField = null
+            while (reader.hasNext()) {
+                val field = reader.nextName()
                 require(seen.add(field)) { "duplicate field: $field" }
                 when (field) {
                     "hold" -> hold = readNames(reader, field)

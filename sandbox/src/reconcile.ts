@@ -40,7 +40,7 @@ export const writeHostRecord = (path: string, record: HostRecord): void => {
 
 /** How `reconcile` left a dead run: what became of its control session, the containers it removed, the bash commands and executions it marked interrupted, the manifest's status before, and the command that restores the evaluator's arena, if the evaluator started the run. */
 export type Reconciled = {
-	fence: "released" | "not-held" | "no-control-routes" | "no-session" | null;
+	fence: "released" | "not-held" | "no-session" | null;
 	containers: string[];
 	bash: number[];
 	executions: string[];

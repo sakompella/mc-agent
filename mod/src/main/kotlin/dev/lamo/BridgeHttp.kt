@@ -87,27 +87,11 @@ internal object BridgeHttp {
                 json(x, 200, mapOf("ok" to true))
             }
             "/input" -> {
-                if (method == "GET") {
-                    val applied = control.applied
-                    return json(x, 200, mapOf("applied_seq" to applied.seq, "applied_at_ms" to applied.atMs, "received_at_ms" to applied.receivedAtMs, "now_ms" to System.currentTimeMillis(), "refused_seqs" to applied.refused))
-                }
                 expect(method, "POST")
-                val receivedAtMs = System.currentTimeMillis()
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
-                val parsed = ControlWire.input(String(body))
-                val input = when (parsed) {
-                    is ControlWire.InputBody.Command -> {
-                        val receipt = control.admit(parsed.command, receivedAtMs)
-                        return json(x, if (receipt is ControlSession.Receipt.Admitted) 202 else 409, receipt)
-                    }
-                    is ControlWire.InputBody.Legacy -> parsed.input
-                }
-                val (seq, reason) = control.legacy(input, receivedAtMs)
-                if (reason != null) return json(x, if (reason == ControlSession.Refusal.QUEUE_FULL) 429 else 409, mapOf("result" to "rejected", "reason" to reason, "boot" to control.boot, "nowMs" to receivedAtMs))
-                x.responseHeaders.set("X-Received-At-Ms", receivedAtMs.toString())
-                x.responseHeaders.set("Server-Timing", serverTiming("serve" to msSince(received)))
-                json(x, 202, mapOf("ok" to true, "seq" to seq))
+                val receipt = control.admit(ControlWire.input(String(body)), System.currentTimeMillis())
+                json(x, if (receipt is ControlSession.Receipt.Admitted) 202 else 409, receipt)
             }
             "/control/status" -> {
                 expect(method, "GET")

@@ -5,7 +5,7 @@ import { type ChatRead, parseChatRead, parseChatSent } from "./chat.ts";
 import { Value } from "typebox/value";
 import type { Clock } from "./clock.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
-import { type BootId, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "./ids.ts";
+import { type BootId, bootId, bridgeInstant, type ChatSendId, type ControlSessionId, type SessionId } from "./ids.ts";
 import {
 	type AdmissionReceipt,
 	type BridgeCapabilities,
@@ -14,7 +14,6 @@ import {
 	type BridgeScreen,
 	type BridgeInput,
 	type BridgeKey,
-	type CommandStatus,
 	type ControlSession,
 	type GamePortV2,
 	type InputStatus,
@@ -22,7 +21,6 @@ import {
 	type PortResult,
 	type StopReceipt,
 	type SubmitCommand,
-	type SubmitRefusal,
 } from "./port.ts";
 import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
@@ -97,7 +95,8 @@ const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crossh
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
 
-const STATUS_MEMORY = 128;
+/** Every key a hold can name; a hold releases the ones it leaves out. */
+const HOLD_KEYS: readonly BridgeKey[] = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"];
 
 const ScreenIdentityBody = Type.Object({ screen_id: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) });
 
@@ -135,71 +134,22 @@ const TAP_NAME: Record<TapKey, string> = {
 	"hotbar-9": "hotbar_9",
 };
 
-/** The body of the mod's 202 to `POST /input`: the input's number. */
-const QueuedBody = Type.Object({ ok: Type.Literal(true), seq: Type.Integer({ minimum: 1 }) });
-
 /**
- * The body of `GET /input`: the number of the newest input the mod's tick took, when (the mod's epoch milliseconds), and the mod's time now.
- * `refused_seqs` lists the recent inputs it took and refused, a click on a screen that was gone; a mod that never refuses has none.
- */
-const AppliedBody = Type.Object({
-	applied_seq: Type.Integer({ minimum: 0 }),
-	applied_at_ms: Type.Number(),
-	now_ms: Type.Number(),
-	refused_seqs: Type.Optional(Type.Array(Type.Integer({ minimum: 1 }))),
-	/** When the mod received the newest applied input; a mod from before the timing traces sends none. */
-	received_at_ms: Type.Optional(Type.Number()),
-});
-
-/** The number the mod gave an input, from the body of its 202, or null. */
-const seqOf = (text: string): number | null => {
-	const body = Result.try(() => JSON.parse(text));
-
-	return body.isOk() && Value.Check(QueuedBody, body.value) ? body.value.seq : null;
-};
-
-/** Inputs that set a state, so sending one twice is the same as sending it once. A tap or a look sent twice happens twice. */
-const idempotent = (input: BridgeInput): boolean => input.kind === "hold" || input.kind === "release";
-
-type Sent = { kind: "queued"; seq: number | null } | { kind: "refused"; reason: SubmitRefusal } | { kind: "unknown"; message: string };
-
-/** An input the mod queued and that no answer of `GET /input` has covered yet. `seq` is the mod's number for it, null if the mod gave none. */
-type Queued = { seq: number | null; input: BridgeInput; commandId: CommandId | null; deadline: number };
-
-/** How far the mod's client tick has got, with the time it applied the newest input on this port's clock, and the numbers it refused. */
-type Reached = { seq: number; at: number; refused: ReadonlySet<number> };
-
-/**
- * The bridge transport. Mods with control routes own fencing, receipts, clock and leases; older mods use local emulation.
+ * The bridge transport. The mod's control session owns fencing, receipts, clock and leases; a mod without control routes is refused.
  * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
  */
 export class BridgePort implements GamePortV2 {
 	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
-	private native: ModControl | null | undefined;
-	private probing: Promise<Result<void, PortError>> | null = null;
-	private generation = 0;
-	private sessionNo = 0;
-	private session: ControlSessionId | null = null;
-	private lastSequence = 0;
-	private readonly receipts = new Map<CommandId, AdmissionReceipt>();
-	private readonly statuses = new Map<CommandId, CommandStatus>();
-	/** Commands whose send ended without an answer. A tap or look among them is never sent again. */
-	private readonly unknown = new Set<CommandId>();
-	/** The keys the last queued hold asked for, so the next hold can release the ones it drops. It says what was asked, not what was applied. */
-	private requested: readonly BridgeKey[] = [];
-	private queue: Queued[] = [];
+	private native: ModControl | undefined;
+	private probing: PortResult<ModControl> | null = null;
 	/** The `X-Screen-Id` of the frames this port served, by frame number, oldest first. A click is sent only for a frame it knows. */
 	private readonly screenIds = new Map<number, number>();
-	private appliedHold: { keys: readonly BridgeKey[]; until: number } | null = null;
-	private releasedAt: number | null = null;
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
 	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
 	private readonly send: NonNullable<BridgePortOptions["fetch"]>;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
 	private readonly trace: Trace;
-	/** The newest input whose wait for the mod's tick is traced. A restarted mod numbers from 1 again, so any other number is new. */
-	private tickTraced = 0;
 
 	constructor(private readonly options: BridgePortOptions) {
 		this.send = options.fetch ?? globalThis.fetch;
@@ -210,8 +160,9 @@ export class BridgePort implements GamePortV2 {
 		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
 	}
 
-	private async probeControl(): Promise<Result<void, PortError>> {
-		if (this.native !== undefined) return Result.ok(undefined);
+	/** The mod's control session, found once by `GET /control/status`. A mod without control routes answers 404 there and is refused. */
+	private async control(): PortResult<ModControl> {
+		if (this.native !== undefined) return Result.ok(this.native);
 
 		if (this.probing !== null) return this.probing;
 		this.probing = (async () => {
@@ -220,14 +171,11 @@ export class BridgePort implements GamePortV2 {
 			if (response.isErr()) return Result.err(response.error);
 			await response.value.arrayBuffer();
 
-			if (response.value.status === 404) {
-				this.native = null;
-
-				return Result.ok(undefined);
-			}
+			if (response.value.status === 404) return Result.err(new PortError({ message: "the bridge mod has no control routes (/control/status answered 404); update the mod" }));
 
 			if (!response.value.ok) return Result.err(new PortError({ message: "control session probe failed" }));
-			this.native = new ModControl(
+
+			const native = new ModControl(
 				(path, body) =>
 					body === undefined
 						? this.get(path)
@@ -243,7 +191,12 @@ export class BridgePort implements GamePortV2 {
 				this.options.onControlLost,
 			);
 
-			return (await this.native.time()).map(() => undefined);
+			const time = await native.time();
+
+			if (time.isErr()) return Result.err(time.error);
+			this.native = native;
+
+			return Result.ok(native);
 		})();
 		const result = await this.probing;
 		this.probing = null;
@@ -254,8 +207,6 @@ export class BridgePort implements GamePortV2 {
 	async close(): Promise<void> {
 		await this.native?.close();
 	}
-
-	private now = (): number => this.options.clock.now();
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
 
@@ -276,7 +227,7 @@ export class BridgePort implements GamePortV2 {
 
 	/** `GET /health` says the mod is up. `ui` covers key taps and clicks; a click is sent only for a frame that came with a screen number. */
 	async capabilities(): PortResult<BridgeCapabilities> {
-		const control = await this.probeControl();
+		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
 		const health = await this.get("/health");
@@ -324,17 +275,15 @@ export class BridgePort implements GamePortV2 {
 		}
 	}
 
-	/** The mod clock for native sessions; the local clock for legacy emulation. */
+	/** The mod's clock. */
 	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
-		const control = await this.probeControl();
+		const control = await this.control();
 
-		if (control.isErr()) return Result.err(control.error);
-
-		return this.native ? this.native.time() : Result.ok(bridgeInstant(this.now()));
+		return control.isErr() ? Result.err(control.error) : control.value.time();
 	}
 
 	async newestFrame(): PortResult<BridgeFrame | null> {
-		const control = await this.probeControl();
+		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
 		const pngLevel = this.options.pngLevel ?? null;
@@ -482,93 +431,32 @@ export class BridgePort implements GamePortV2 {
 
 	/** A new control session fences every older one and releases whatever the bridge holds. */
 	async acquire(_session: SessionId): PortResult<ControlSession> {
-		const control = await this.probeControl();
+		const control = await this.control();
 
-		if (control.isErr()) return Result.err(control.error);
-
-		if (this.native) return this.native.acquire();
-		this.generation += 1;
-		this.sessionNo += 1;
-		this.session = controlSessionId(`control-${this.sessionNo}`);
-		this.lastSequence = 0;
-		const released = await this.post({ release_all: true }, "release");
-
-		if (released.kind === "unknown") return Result.err(new PortError({ message: `release_all on acquire: ${released.message}` }));
-
-		if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
-
-		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
+		return control.isErr() ? Result.err(control.error) : control.value.acquire();
 	}
 
 	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
-		if (this.native) {
-			if (command.sourceFrame.boot !== this.boot) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "boot-mismatch" });
-			const body = this.bodyOf(command.input, command.deadline - this.native.now(), command.sourceFrame);
+		const control = await this.control();
 
-			if (body !== null && command.input.kind === "hold") {
-				const keys = command.input.keys;
-				body.release = (["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"] satisfies BridgeKey[]).filter((key) => !keys.includes(key));
-			}
+		if (control.isErr()) return Result.err(control.error);
 
-			if (body === null) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "unsupported" });
+		if (command.sourceFrame.boot !== this.boot) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "boot-mismatch" });
+		const body = this.bodyOf(command.input, command.deadline - control.value.now(), command.sourceFrame);
 
-			return this.native.submit(command, body);
-		}
+		if (body === null) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "unsupported" });
 
-		const known = this.receipts.get(command.commandId);
-
-		if (known !== undefined) return Result.ok({ ...known, duplicate: true });
-
-		if (this.unknown.has(command.commandId) && !idempotent(command.input)) return Result.err(new PortError({ message: `${command.commandId} was sent once with no answer; it is not sent again, so it cannot happen twice` }));
-		const now = this.now();
-		const refusal = this.refusalOf(command, now);
-
-		if (refusal !== null) return Result.ok(this.refuse(command.commandId, refusal, now));
-		const body = this.bodyOf(command.input, command.deadline - now, command.sourceFrame);
-
-		if (body === null) return Result.ok(this.refuse(command.commandId, "unsupported", now));
-		this.lastSequence = command.sequence;
-		const sent = await this.post(body, command.input.kind, command.commandId);
-
-		if (sent.kind === "unknown") {
-			this.unknown.add(command.commandId);
-
-			return Result.err(new PortError({ message: sent.message }));
-		}
-
-		if (sent.kind === "refused") return Result.ok(this.refuse(command.commandId, sent.reason, this.now()));
-		this.unknown.delete(command.commandId);
-		this.noteQueued(command.input, sent.seq, command.commandId, command.deadline);
-		const receipt: AdmissionReceipt = { commandId: command.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(this.now()) };
-		this.remember(command.commandId, receipt, { commandId: command.commandId, state: "queued" });
-
-		return Result.ok(receipt);
-	}
-
-	private refusalOf(command: SubmitCommand, now: number): SubmitRefusal | null {
-		if (command.sourceFrame.boot !== this.boot) return "boot-mismatch";
-
-		if (command.session !== this.session || command.generation !== this.generation) return "stale-generation";
-
-		if (command.sequence <= this.lastSequence && !this.unknown.has(command.commandId)) return "bad-sequence";
-
-		if (command.deadline <= now) return "expired";
-
-		return null;
+		return control.value.submit(command, body);
 	}
 
 	/**
 	 * The request for one input, or null when the bridge cannot be asked for it: a click chosen on a frame whose screen number this port has
-	 * none for. A hold replaces the held set, so keys that were held and are not in it are released in the same request.
+	 * none for. A hold replaces the held set, so every key it leaves out is released in the same request.
 	 */
 	private bodyOf(input: BridgeInput, leaseMs: number, sourceFrame: BridgeFrameRef): InputBody | null {
 		switch (input.kind) {
-			case "hold": {
-				const before = this.requested;
-
-				return { release: before.filter((key) => !input.keys.includes(key)), hold: [...input.keys], hold_ms: Math.min(MAX_HOLD_MS, Math.max(1, Math.floor(leaseMs))) };
-			}
-
+			case "hold":
+				return { release: HOLD_KEYS.filter((key) => !input.keys.includes(key)), hold: [...input.keys], hold_ms: Math.min(MAX_HOLD_MS, Math.max(1, Math.floor(leaseMs))) };
 			case "release":
 				return { release_all: true };
 			case "look":
@@ -583,122 +471,18 @@ export class BridgePort implements GamePortV2 {
 		}
 	}
 
-	private noteQueued(input: BridgeInput, seq: number | null, commandId: CommandId | null, deadline: number): void {
-		if (input.kind === "hold") this.requested = input.keys;
-		else if (input.kind === "release") this.requested = [];
+	/** Stops the session: the mod moves the generation, drops older queued input and releases held keys on its next tick. */
+	async revoke(session: ControlSessionId, _generation: number): PortResult<StopReceipt> {
+		const control = await this.control();
 
-		this.queue.push({ seq, input, commandId, deadline });
-
-		if (this.queue.length > STATUS_MEMORY) this.queue.shift();
+		return control.isErr() ? Result.err(control.error) : control.value.revoke(session);
 	}
 
-	/**
-	 * Takes what the mod has passed, as of `reached`, out of the queue: the commands and the held keys become applied, a release released.
-	 * An input the mod's tick refused (a click on a screen that was gone) is rejected instead, and changes no held keys.
-	 */
-	private settle(reached: Reached): void {
-		const covered = (q: Queued): boolean => q.seq !== null && q.seq <= reached.seq;
+	/** Ends another process's control session `session` if it still holds control, so its keys are released: `not-held` when it ended or a newer session replaced it, which is left alone. */
+	async releaseSession(session: ControlSessionId): PortResult<"released" | "not-held"> {
+		const control = await this.control();
 
-		for (const { seq, input, commandId, deadline } of this.queue.filter(covered)) {
-			const status = commandId === null ? undefined : this.statuses.get(commandId);
-
-			if (seq !== null && reached.refused.has(seq)) {
-				if (status !== undefined) this.statuses.set(status.commandId, { commandId: status.commandId, state: "rejected", reason: "stale-screen", endedAt: bridgeInstant(reached.at) });
-
-				continue;
-			}
-
-			if (input.kind === "hold") this.appliedHold = { keys: input.keys, until: Math.min(deadline, reached.at + MAX_HOLD_MS) };
-			else if (input.kind === "release") {
-				this.appliedHold = null;
-				this.releasedAt = reached.at;
-			}
-
-			if (status !== undefined) this.statuses.set(status.commandId, { commandId: status.commandId, state: "applied", appliedAt: bridgeInstant(reached.at), endedAt: bridgeInstant(input.kind === "hold" ? deadline : reached.at) });
-		}
-
-		this.queue = this.queue.filter((q) => !covered(q));
-	}
-
-	private refuse(commandId: CommandId, reason: SubmitRefusal, now: number): AdmissionReceipt {
-		const receipt: AdmissionReceipt = { commandId, boot: this.boot, duplicate: false, result: "rejected", reason };
-		this.remember(commandId, receipt, { commandId, state: reason === "expired" ? "expired" : "rejected", reason, endedAt: bridgeInstant(now) });
-
-		return receipt;
-	}
-
-	private remember(commandId: CommandId, receipt: AdmissionReceipt, status: CommandStatus): void {
-		this.receipts.set(commandId, receipt);
-		this.statuses.set(commandId, status);
-
-		for (const oldest of this.receipts.keys()) {
-			if (this.receipts.size <= STATUS_MEMORY) break;
-			this.receipts.delete(oldest);
-			this.statuses.delete(oldest);
-		}
-	}
-
-	/** One `/input` request. 2xx is queued, with the mod's number from the body; 429 is a full queue, any other 4xx is refused, and everything else is unknown. */
-	private async post(body: InputBody, kind: BridgeInput["kind"], command: CommandId | null = null): Promise<Sent> {
-		const { trace } = this;
-		const at = trace.now();
-		const span = { span: "input" as const, at: tenths(at), kind, command, seq: null, status: null, received_at_ms: null, bridge: null };
-
-		const answer = await Result.tryPromise(() =>
-			this.send(`${this.options.baseUrl}/input`, {
-				method: "POST",
-				headers: { ...this.auth, "Content-Type": "application/json" },
-				body: JSON.stringify(body),
-				signal: AbortSignal.timeout(this.timeoutMs),
-			}),
-		);
-
-		if (answer.isErr()) {
-			trace.write({ ...span, ms: tenths(trace.now() - at) });
-
-			return { kind: "unknown", message: `POST /input: ${String(answer.error.cause ?? answer.error.message)}` };
-		}
-
-		const response = answer.value;
-		const text = await response.text().catch(() => "");
-		const seq = response.ok ? seqOf(text) : null;
-		const received = Number(response.headers.get("X-Received-At-Ms") ?? Number.NaN);
-		trace.write({ ...span, seq, status: response.status, received_at_ms: Number.isFinite(received) ? received : null, bridge: serverTiming(response.headers.get("Server-Timing")), ms: tenths(trace.now() - at) });
-
-		if (response.ok) return { kind: "queued", seq };
-
-		if (response.status === 429) return { kind: "refused", reason: "queue-full" };
-
-		if (response.status >= 400 && response.status < 500) return { kind: "refused", reason: "unsupported" };
-
-		return { kind: "unknown", message: `POST /input answered ${response.status}` };
-	}
-
-	/** The fence takes hold here at once. The release is sent too; if it is lost, the holds still end at their own `hold_ms`. */
-	async revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt> {
-		if (this.native) return this.native.revoke(session);
-		const installedAt = this.now();
-
-		if (session === this.session) {
-			this.generation = Math.max(this.generation, generation);
-			const released = await this.post({ release_all: true }, "release");
-
-			if (released.kind === "queued") this.noteQueued({ kind: "release" }, released.seq, null, 0);
-		}
-
-		return Result.ok({ generation: this.generation, installedAt: bridgeInstant(installedAt) });
-	}
-
-	/**
-	 * Ends another process's control session `session` if it still holds control, so its keys are released: `not-held` when it ended or a newer session replaced it, which is left alone.
-	 * A mod without control routes has no sessions to end: its holds lapse at their own `hold_ms`.
-	 */
-	async releaseSession(session: ControlSessionId): PortResult<"released" | "not-held" | "no-control-routes"> {
-		const control = await this.probeControl();
-
-		if (control.isErr()) return Result.err(control.error);
-
-		return this.native ? this.native.release(session) : Result.ok("no-control-routes");
+		return control.isErr() ? Result.err(control.error) : control.value.release(session);
 	}
 
 	async readChat(after: number): PortResult<ChatRead> {
@@ -742,41 +526,9 @@ export class BridgePort implements GamePortV2 {
 		return parseChatSent(body.value).mapError((error) => new PortError({ message: error.message }));
 	}
 
-	/** `GET /input`: how far the mod's tick has got. The time it applied the newest input is mapped by how long ago the mod says that was. */
-	private async reached(): PortResult<Reached> {
-		const answer = await this.get("/input");
-
-		if (answer.isErr()) return Result.err(answer.error);
-
-		if (!answer.value.ok) {
-			await answer.value.arrayBuffer();
-
-			return Result.err(new PortError({ message: `GET /input answered ${answer.value.status}` }));
-		}
-
-		const body = await Result.tryPromise(() => answer.value.json());
-
-		if (body.isErr() || !Value.Check(AppliedBody, body.value)) return Result.err(new PortError({ message: "GET /input came back unreadable" }));
-		const { applied_seq: seq, applied_at_ms: appliedAt, now_ms: now, refused_seqs: refused = [], received_at_ms: received } = body.value;
-
-		if (received !== undefined && seq > 0 && seq !== this.tickTraced) {
-			this.tickTraced = seq;
-			this.trace.write({ span: "tick", at: tenths(this.trace.now() - (now - received)), ms: appliedAt - received, seq });
-		}
-
-		return Result.ok({ seq, at: this.now() - (seq === 0 ? 0 : Math.max(0, now - appliedAt)), refused: new Set(refused) });
-	}
-
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
-		if (this.native) return this.native.status();
-		const reached = await this.reached();
+		const control = await this.control();
 
-		if (reached.isErr()) return Result.err(reached.error);
-		this.settle(reached.value);
-		const now = this.now();
-		const held = this.appliedHold !== null && this.appliedHold.until > now ? this.appliedHold.keys : [];
-		const commands = [...this.statuses.values()].slice(-64).map((c): CommandStatus => (c.state === "applied" && c.endedAt !== undefined && c.endedAt <= now && c.appliedAt !== c.endedAt ? { ...c, state: "expired" } : c));
-
-		return Result.ok({ boot: this.boot, generation: this.generation, commands, held, releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt) });
+		return control.isErr() ? Result.err(control.error) : control.value.status();
 	}
 }
