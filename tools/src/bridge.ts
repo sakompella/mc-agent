@@ -61,13 +61,20 @@ export interface FrameQuery {
 	readonly format: "jpeg" | "png";
 	readonly size: "source" | { readonly width: number; readonly height: number };
 	readonly quality?: number;
+	/** The PNG compression level the bridge encodes with. */
+	readonly level?: number;
 }
+
+/** A JSON request body. */
+export type Json = string | number | boolean | null | ReadonlyArray<Json> | { readonly [key: string]: Json };
 
 export class Bridge extends Context.Service<
 	Bridge,
 	{
 		readonly health: Effect.Effect<Health, BridgeUnavailable>;
 		frame(query: FrameQuery): Effect.Effect<Frame, BridgeUnavailable | BridgeBusy>;
+		/** A route that answers JSON: a POST when `body` is given, else a GET. 2xx and 409 are answers (the control session's refusals are 409); any other status is `BridgeUnavailable`. */
+		call<A, I>(path: string, answer: Schema.Codec<A, I>, body?: Json): Effect.Effect<A, BridgeUnavailable>;
 	}
 >()("lamo/tools/Bridge") {
 	/** The bridge of `set`, with the token from the set's token file. Each call, body included, gives up after `timeout`. */
@@ -116,7 +123,8 @@ export class Bridge extends Context.Service<
 				const readFrame = Effect.fn("Bridge.readFrame")(function* (query: FrameQuery) {
 					const size = query.size === "source" ? "size=source" : `width=${query.size.width}&height=${query.size.height}`;
 					const quality = query.quality === undefined ? "" : `&quality=${query.quality}`;
-					const response = yield* answered(`/frame?format=${query.format}&${size}${quality}`);
+					const level = query.level === undefined ? "" : `&level=${query.level}`;
+					const response = yield* answered(`/frame?format=${query.format}&${size}${quality}${level}`);
 					const headers = yield* HttpClientResponse.schemaHeaders(FrameHeaders)(response).pipe(Effect.mapError((error) => unavailable(error.message)));
 					const body = yield* response.arrayBuffer.pipe(Effect.mapError((error) => unavailable(error.message)));
 
@@ -129,7 +137,17 @@ export class Bridge extends Context.Service<
 					};
 				});
 
-				return Bridge.of({ health, frame });
+				const call = <A, I>(path: string, answer: Schema.Codec<A, I>, body?: Json): Effect.Effect<A, BridgeUnavailable> =>
+					Effect.gen(function* () {
+						const request = body === undefined ? HttpClientRequest.get(`${url}${path}`) : HttpClientRequest.bodyJsonUnsafe(HttpClientRequest.post(`${url}${path}`), body);
+						const response = yield* client.execute(request).pipe(Effect.mapError((error) => unavailable(error.message)));
+
+						if ((response.status < 200 || response.status >= 300) && response.status !== 409) return yield* unavailable(`HTTP ${response.status}`);
+
+						return yield* HttpClientResponse.schemaBodyJson(answer)(response).pipe(Effect.mapError((error) => unavailable(error.message)));
+					}).pipe(withinTimeout);
+
+				return Bridge.of({ health, frame, call });
 			}),
 		);
 }
