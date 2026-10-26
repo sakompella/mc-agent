@@ -59,6 +59,7 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ```sh
 python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
 python -m liveeval restore               # put the arena back after a run that was cut short
+python -m liveeval bench T3:7 [--human human_a]   # a bench task on natural terrain; `bench template T3` makes its world first (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
 
@@ -91,11 +92,11 @@ Scripted mineflayer bots that act as other players in live tests (ADR-0026). The
 ```sh
 (cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
 python3 bench/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
-(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves
+(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves (LAMO_SET=lamo_b for that set's server)
 python3 bench/rcon.py "whitelist remove tb_alpha"            # when the test is over
 ```
 
-The live check reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+The live check takes the server of the set `LAMO_SET` names from `bench/site_env.py` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
 ## Viewer
 

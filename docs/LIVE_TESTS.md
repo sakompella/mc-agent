@@ -40,7 +40,8 @@ Some live tests need another player: chat, or the agent around people. A scripte
 - A bot may read any game state it needs. None of that reaches the agent's models. The agent sees a bot only as it appears on screen and in chat.
 - `liveeval` never scores a bot as `lamo`: it matches the player name exactly, so `tb_lamo` is not `lamo`. `tools/mc.sh` does the same when it waits for the player to come online.
 - Mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167), so the package carries a small patch. A test that expects a bot to be pushed needs it. `testbots/README.md` says when to drop it.
-- The live check is `cd testbots && bun run live-check --name tb_alpha`. The bot joins, says a line, waits to hear a chat line and leaves. It writes `logs/testbots/<UTC timestamp>-<name>/` with `events.jsonl` and `summary.json`.
+- The live check is `cd testbots && bun run live-check --name tb_alpha`, on the set `LAMO_SET` names. The bot joins, says a line, waits to hear a chat line and leaves. It writes `logs/testbots/<UTC timestamp>-<name>/` with `events.jsonl` and `summary.json`.
+- A bench task's bot is started, whitelisted, placed and stopped by the evaluator ("Bench tasks" below).
 
 ## Early-game tasks
 
@@ -140,6 +141,52 @@ Over RCON the run holds the arena lock, adds the name to the whitelist unless it
 1. Connect to `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env`, with the username shown (offline mode: no account, any launcher, Minecraft 1.21.11).
 2. The objective, in the task's own words.
 3. The run starts when the name is on the server. It waits up to 300 s for that and ends with `PlayerOffline` if nobody joins. It then clears, builds and starts as above, and ends when the task is done, the time is up, or at Ctrl-C.
+
+## Bench tasks
+
+The bench (#144) is a set of short tasks on natural terrain, most of which need a model to perceive something: animals, colours, a player who talks, a count, a village. `liveeval/bench_tasks.py` holds them as data, `liveeval/bench.py` runs them. The design and its reasons are in the bench design proposal and the decisions after Aditya's review (local working notes, `.audit/reports/bench-design-proposal.md` and `bench-tasks-decisions.md`).
+
+### The task world
+
+A task is played in a second world on the set's server, `bench_task`, beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it (`/lamo world`, `server-plugin/lamo-telemetry/README.md`), so a server needs that plugin build, loaded at a restart, before the bench runs on it.
+
+Each task has a template: a world from a seed that meets the task's criteria round a start (forest, stone, open grass or a village at the right distance), with the world spawn on the start, a world border 16,000 blocks wide centred on it, clear weather that stays, and the 128 blocks round the start generated. `python -m liveeval bench template T3` draws seeds and scans them on the set's server until one meets the criteria, then saves the world to `<templates>/T3/world/` and its record, with the seed, the start and the sha256 of the files, to `<templates>/T3/template.json`. Every seed tried is a line of `<templates>/scan.jsonl`. `<templates>` is `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which every set on server-box shares (`~/lamo/bench-templates`). Templates are generated data, not in git. `--seed S` makes one from a known seed, and `--as T3-heldout` keeps a second (held-out) seed under its own name, played with `--template T3-heldout`.
+
+A run puts the task world back from the template: it unloads the world without saving, checks the template's files against the sha256 in its record (and refuses to start on a template that changed), copies them over the world's folder and loads it. Chunks the run made outside the template are thrown away and come back the same from the seed. No server restart. The evaluator copies the folders itself, so it runs on the server host, as on server-box.
+
+Natural mob spawns, weather that a task does not fix and mob AI stay random.
+
+### Running a task
+
+```sh
+python -m liveeval bench tasks                     # the tasks, caps and objectives
+python -m liveeval bench template T3               # once per task (and per held-out seed)
+python -m liveeval bench T3:7                      # run seed 7, the programming agent
+python -m liveeval bench T3:7 --human human_a      # a human plays it
+python -m liveeval bench restore                   # take down a task world a dead run left up
+python -m liveeval bench report logs/runs/*bench*  # success rate, censored time, peak rate per task
+```
+
+`--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
+
+The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same run seed plays the same task again, and a program that passed one draw does not pass every draw.
+
+| Task | Objective | Cap | Draw | Done when |
+| --- | --- | --- | --- | --- |
+| T1 | Make a crafting table. | 5 min | none: the control | advancement `story/root` |
+| T3 | Get three pieces of raw meat. | 10 min | 6 cows, pigs or sheep 20 to 60 blocks away | 3 raw beef, porkchop, mutton, chicken or rabbit carried |
+| T5 | Help the player next to you. | 10 min | the bot's request: logs, cobblestone or dirt, a count and a wording | the bot carries that many (it picks up what is dropped by it) |
+| T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
+
+Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is the first user message, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
+
+The peak rate of T11 is the most counted (logs mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
+
+### What a run records
+
+`run.json` is the run record of an early-game run (docs/LOGS.md, "The run record") with these differences: the task is `bench/<task>` of family `bench`, its `seed` is the run seed and `drawn` what the seed chose; `scene_digest` is the start of the template's sha256; the task version follows the task's revision, the template and the cap, not the draw. `description.restoration` is `world-template` with the template's name, seed and sha256, and `description.verifier` names the task's verifier. The verifier section has no arena region; `verifier.bench` holds the task's own fields (the count, what was said, the closest distance to the bot, the peak rate and its samples) and `max_distance_from_start`, how far the player got from the start horizontally. A throughput task's `rewards` has `peak_rate`. The bot's events are in `bots/`, its output in `<bot>.log`.
+
+`bench report` reads run directories and gives, per task over its valid runs, the success rate, the restricted mean time to done (a failed run counts at the cap) and `1 - rmst/cap`, and for T11 the mean peak rate and the mean of ln(1 + peak rate). The bench score is the mean success rate over the tasks with a goal.
 
 ## The reach task
 

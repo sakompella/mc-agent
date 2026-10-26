@@ -317,12 +317,12 @@ class Watched(NamedTuple):
     left_region_s: float | None  # when the player was first seen outside `REGION`, as the scored times are
 
 
-def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[], bool], pauses: pause.Pauses, sleep: Callable[[float], None], steps: Interventions) -> Watched:
+def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[], bool], pauses: pause.Pauses, sleep: Callable[[float], None], steps: Interventions, region: run.Box | None = REGION) -> Watched:
     """Polls every `score.poll_s` until it ends the run (`done`, or `stalled`), `seconds` of play have passed (`time`), the contestant
     stopped by itself (`contestant-ended`, after one last poll), the planned kill (`killed`) or Ctrl-C (`stopped`). Each poll takes the
     planned steps that are due (`interventions.py`) after it scored. Each poll also freezes or unfreezes the game as the agent's
-    rate-limit pauses say (`pause.py`). Returns how it ended, the seconds it played and when the player was first outside the restored region,
-    in seconds of play after the start of `pauses`: paused time is left out, as it is from what `score` is fed."""
+    rate-limit pauses say (`pause.py`). Returns how it ended, the seconds it played and when the player was first outside the restored region
+    (never without one), in seconds of play after the start of `pauses`: paused time is left out, as it is from what `score` is fed."""
     left = None
 
     def played() -> float:
@@ -334,7 +334,7 @@ def watch(rcon, score: Scoring, player: str, seconds: float, ended: Callable[[],
             pauses.poll(rcon)
             position = run.read_position(rcon, player)
             score.poll(rcon, player, at, position)
-            if left is None and not run.contains(REGION, *position):
+            if left is None and region is not None and not run.contains(region, *position):
                 left = round(at, 1)
             if end := score.end(at):
                 return Watched(end, played(), left)

@@ -1,0 +1,156 @@
+"""The bench tasks (#144): natural terrain from a scored seed, an objective of a few plain words, and a verifier the agent never sees.
+`.audit/reports/bench-design-proposal.md` and `bench-tasks-decisions.md` are the design; docs/LIVE_TESTS.md, "Bench tasks", the use.
+
+A task is data: its cap, what its world must have round the start (`criteria`, for `worlds.build`), the rules its world starts with each
+run, and `draw`, which turns a run's random draw into what that run plays: the objective, the setup commands, the test bots and the
+verifier. A draw is made from `random.Random("<task>:<run seed>")`, so a run can be played again, and a program that passed one draw does
+not pass every draw. Setup commands are placed relative to the start (`Place`) and run on top of the terrain there.
+"""
+
+from __future__ import annotations
+
+import math
+import random
+from collections.abc import Callable
+from dataclasses import dataclass, field
+
+from liveeval import bench_scoring
+from liveeval.bench_scoring import Advancement, Holds, PeakRate
+from liveeval.worlds import GRASS, LEAVES, STONE, Criterion, Surface
+
+HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
+
+
+@dataclass(frozen=True)
+class Place:
+    """`command` run on top of the column `dx`, `dz` blocks from the start, with `~ ~ ~` the first free block over the terrain there."""
+
+    dx: int
+    dz: int
+    command: str
+
+
+Setup = str | Place  # a plain command, or one placed round the start
+
+
+@dataclass(frozen=True)
+class Line:
+    at_s: float  # seconds after the contestant starts
+    text: str
+
+
+@dataclass(frozen=True)
+class Bot:
+    """A test bot who stands `dx`, `dz` blocks from the start and says `lines`."""
+
+    name: str
+    dx: int
+    dz: int
+    lines: tuple[Line, ...] = ()
+
+
+Events = Callable[[], list[dict]]  # the run's telemetry so far
+
+
+@dataclass(frozen=True)
+class Draw:
+    objective: str
+    verifier: Callable[[Events], bench_scoring.Verifier]
+    setup: tuple[Setup, ...] = ()
+    bots: tuple[Bot, ...] = ()
+    drawn: dict = field(default_factory=dict)  # what was drawn, for the run record
+
+
+@dataclass(frozen=True)
+class Rules:
+    """The task world's state when the contestant starts. `kit` is `give` arguments after the player's name."""
+
+    difficulty: str = "peaceful"
+    time: int = 6000  # noon
+    daylight_cycle: bool = False  # off: the light a task starts in stays for the whole run
+    mobs: bool = True
+    kit: tuple[str, ...] = ()
+
+    def commands(self, key: str) -> tuple[str, ...]:
+        return (
+            f"execute in {key} run difficulty {self.difficulty}",
+            f"execute in {key} run time set {self.time}",
+            f"execute in {key} run gamerule advance_time {str(self.daylight_cycle).lower()}",
+            f"execute in {key} run gamerule spawn_mobs {str(self.mobs).lower()}",
+        )
+
+
+@dataclass(frozen=True)
+class BenchTask:
+    name: str
+    cap_s: int
+    criteria: tuple[Criterion, ...]
+    draw: Callable[[random.Random], Draw]
+    rules: Rules = Rules()
+    revision: int = 1  # bump when the task's data changes what a run plays or how it is scored
+
+    def drawn(self, run_seed: int) -> Draw:
+        return self.draw(random.Random(f"{self.name}:{run_seed}"))
+
+
+def around(rng: random.Random, nearest: float, farthest: float) -> tuple[int, int]:
+    """A column `nearest` to `farthest` blocks from the start, in any direction."""
+    bearing, distance = rng.uniform(0, 2 * math.pi), rng.uniform(nearest, farthest)
+    return round(distance * math.cos(bearing)), round(distance * math.sin(bearing))
+
+
+def fixed(objective: str, verifier: Callable[[], bench_scoring.Verifier]) -> Callable[[random.Random], Draw]:
+    return lambda rng: Draw(objective, lambda events: verifier())
+
+
+def summoned(rng: random.Random, kinds: list[str], nearest: float, farthest: float) -> tuple[Place, ...]:
+    return tuple(Place(*around(rng, nearest, farthest), f"summon {kind}") for kind in kinds)
+
+
+RAW_MEAT = ("minecraft:beef", "minecraft:porkchop", "minecraft:mutton", "minecraft:chicken", "minecraft:rabbit")
+
+
+def raw_meat(rng: random.Random) -> Draw:
+    animals = [rng.choice(("cow", "pig", "sheep")) for _ in range(6)]
+    return Draw("Get three pieces of raw meat.", lambda events: Holds(RAW_MEAT, 3), summoned(rng, [f"minecraft:{kind}" for kind in animals], 20, 60), drawn={"animals": animals})
+
+
+REQUESTS = (  # item as `clear` counts it, the counts, and ways of asking with {n}
+    ("#minecraft:logs", (3, 4, 5), ("could you bring me {n} logs?", "I need {n} logs, any wood is fine", "can you get me {n} wood logs please")),
+    ("minecraft:cobblestone", (3, 4, 6), ("I need {n} cobblestone", "could you fetch {n} cobblestone for me?", "bring me {n} cobble please")),
+    ("minecraft:dirt", (8, 12, 16), ("can you dig me {n} dirt?", "I need {n} dirt blocks", "{n} dirt please, I'm building")),
+)
+
+
+def request(rng: random.Random) -> Draw:
+    item, counts, phrasings = rng.choice(REQUESTS)
+    count = rng.choice(counts)
+    text = rng.choice(phrasings).format(n=count)
+    return Draw(
+        "Help the player next to you.",
+        lambda events: Holds((item,), count, holder=HELPER),
+        bots=(Bot(HELPER, 3, 0, (Line(5, text),)),),
+        drawn={"item": item, "count": count, "request": text},
+    )
+
+
+LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
+
+
+def mined(blocks: tuple[str, ...]) -> tuple[str, ...]:
+    return tuple(f"minecraft.mined:minecraft.{block}" for block in blocks)
+
+
+def surface(label: str, kind: tuple[str, str], within: int, at_least: int = 1, at_most: int | None = None) -> Surface:
+    return Surface(label, kind[0], kind[1], within, at_least, at_most)
+
+
+TASKS = {
+    task.name: task
+    for task in (
+        BenchTask("T1", 300, (surface("leaves", LEAVES, 32, 12),), fixed("Make a crafting table.", lambda: Advancement("minecraft:story/root"))),
+        BenchTask("T3", 600, (surface("grass", GRASS, 48, 150),), raw_meat),
+        BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
+        BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
+    )
+}
