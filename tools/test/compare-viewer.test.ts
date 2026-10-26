@@ -53,7 +53,7 @@ const alteredRepo = async (directory: string): Promise<string> => {
 
 	for (const name of ["src", "node_modules", "tsconfig.json", "package.json"]) await symlink(join(REPO, "run-viewer", name), join(copy, "run-viewer", name));
 
-	for (const name of ["server.py", "records.py", "live.py", "summaries.py", "tracks.py", "index.html", "heatmap.html", "papercuts.html"]) await cp(join(REPO, "run-viewer", name), join(copy, "run-viewer", name));
+	for (const name of ["server.py", "records.py", "live.py", "summaries.py", "tracks.py"]) await cp(join(REPO, "run-viewer", name), join(copy, "run-viewer", name));
 	const source = await readFile(join(REPO, "run-viewer/papercuts.py"), "utf8");
 	await writeFile(join(copy, "run-viewer/papercuts.py"), source.replace("(at - started_at) / 1000", "(at - started_at) / 2000"));
 

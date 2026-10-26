@@ -18,7 +18,7 @@ const VIEWER = join(HERE, "..");
 
 const REPO = join(VIEWER, "..");
 
-const SCRIPT_ENTRIES = ["app/entry.ts", "papercuts.ts"];
+const SCRIPT_ENTRIES = ["app/entry.ts"];
 
 class BundleFailed extends Schema.TaggedError<BundleFailed>()("BundleFailed", { logs: Schema.String }) {
 	override get message(): string {

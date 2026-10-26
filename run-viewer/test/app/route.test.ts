@@ -52,7 +52,15 @@ test("a heatmap link from before worlds opens with its view, and a bare one with
 	expect(heatmapRouter(firstView)).toBe("/heatmap");
 });
 
+test("a papercuts link opens the same cut", () => {
+	hegel.test((tc) => {
+		const route = AppRoute.Papercuts({ decision: Option.fromNullOr(tc.draw(gs.optional(gs.text({ minSize: 1 })))) });
+
+		expect(parsed(papercutsRouter({ decision: route.decision }))).toEqual(route);
+	});
+});
+
 test("the papercuts link is its own page, and any other path is not found", () => {
-	expect(parsed(papercutsRouter())).toEqual(AppRoute.Papercuts());
+	expect(parsed(papercutsRouter({ decision: Option.none() }))).toEqual(AppRoute.Papercuts({ decision: Option.none() }));
 	expect(parsed("/runs/x")._tag).toBe("NotFound");
 });

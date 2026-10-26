@@ -1,13 +1,10 @@
-"""Serves the run viewer: one page per programming-agent run, read from its records, live runs included (README.md)."""
+"""The run viewer's API as Python served it: the reference `tools/src/compare` checks the TypeScript server against (README.md). The pages are served by the TypeScript server only."""
 
 import argparse
 import contextlib
-import functools
 import json
 import re
-import subprocess
 import sys
-import tempfile
 import threading
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -25,12 +22,6 @@ REPO = HERE.parent
 sys.path.insert(0, str(REPO / "tools"))
 import site_env  # noqa: E402
 
-PAGES = {
-    "/": ("index.html", "text/html; charset=utf-8"),
-    "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
-    "/papercuts": ("papercuts.html", "text/html; charset=utf-8"),
-}
-SCRIPT_ENTRIES = ("app/entry.ts", "heatmap.ts", "papercuts.ts")
 MAX_DECISION_BYTES = 16_000
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 SUMMARIES_PATH = re.compile(r"^/api/runs/([^/]+)/summaries$")
@@ -40,17 +31,6 @@ LIVE_PATH = re.compile(r"^/api/sets/([^/]+)/live$")
 MAP_PATH = re.compile(r"^/api/sets/([^/]+)/map/(settings\.json|tiles/1/x-?[0-9]+/z-?[0-9]+\.png)$")
 MAP = "arena"  # the one map each set's BlueMap renders (server/plugin-config/BlueMap/maps/arena.conf)
 LIVE_BOUNDARY = "frame"
-
-
-@functools.cache
-def scripts() -> dict[str, bytes]:
-    """The pages' scripts by URL path, bundled from src/ with `bun build` once per process. Nothing built is written to the repo."""
-    with tempfile.TemporaryDirectory() as out:
-        entries = [str(HERE / "src" / entry) for entry in SCRIPT_ENTRIES]
-        built = subprocess.run(["bun", "build", "--target=browser", f"--outdir={out}", *entries], capture_output=True, text=True)
-        if built.returncode != 0:
-            raise RuntimeError(f"bun build failed:\n{built.stdout}{built.stderr}")
-        return {f"/{path.name}": path.read_bytes() for path in Path(out).rglob("*.js")}
 
 
 def set_bridges() -> dict[str, live.Bridge]:
@@ -113,10 +93,7 @@ def handler(
         def do_GET(self) -> None:
             url = urlsplit(self.path)
             path = unquote(url.path)
-            if path in PAGES:
-                name, content_type = PAGES[path]
-                self.send(HTTPStatus.OK, (HERE / name).read_bytes(), content_type, {"Cache-Control": "no-cache"})
-            elif path == "/api/runs":
+            if path == "/api/runs":
                 self.json(records.list_runs(runs_root, evals_root))
             elif path == "/api/papercuts":
                 self.json(papercuts.items(runs_root, decisions, dict(parse_qsl(url.query)).get("run")), {"Cache-Control": "no-cache"})
@@ -153,8 +130,6 @@ def handler(
                     self.send(HTTPStatus.NOT_MODIFIED, b"", "application/json", {"ETag": tag})
                 else:
                     self.json(records.read_run(*dirs), {"ETag": tag, "Cache-Control": "no-cache"})
-            elif path in scripts():
-                self.send(HTTPStatus.OK, scripts()[path], "text/javascript; charset=utf-8", {"Cache-Control": "no-cache"})
             else:
                 self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
@@ -201,7 +176,6 @@ def main() -> None:
     parser.add_argument("--env-file", type=Path, default=REPO / ".env", help="the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint summaries ask")
     parser.add_argument("--no-summaries", action="store_true")
     args = parser.parse_args()
-    scripts()
     feeds = live.Feeds(set_bridges)
     endpoint = site_env.load(args.env_file)
     ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.openai_responses(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))

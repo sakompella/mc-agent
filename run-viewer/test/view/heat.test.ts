@@ -2,12 +2,12 @@ import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
 import { only, sum, tally } from '../../src/view/heat.ts';
-import type { Cell, HeatRun } from '../../src/run.ts';
+import type { Cell, HeatRun } from '../../src/wire.ts';
 
 const cell = gs.tuples(gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: -3, maxValue: 3 }), gs.integers({ minValue: 1, maxValue: 400 }), gs.integers({ minValue: 1, maxValue: 9 }));
 
 const run = (id: string, cells: Cell[]): HeatRun => ({
-  id, task: null, scene: 's', agent: 'a', label: null, set: 'lamo', frame: null, date: '2026-10-26', region: null, end: 'time', done: false,
+  id, world: { kind: 'arena' }, task: null, scene: 's', agent: 'a', label: null, set: 'lamo', frame: null, date: '2026-10-26', region: null, end: 'time', done: false,
   timeToDoneS: null, runS: 1, replay: false, sampleS: 0.05, cells, path: [],
 });
 

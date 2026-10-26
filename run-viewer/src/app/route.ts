@@ -3,10 +3,10 @@ import { Route } from "foldkit";
 import { defineRouteUnion, literal } from "foldkit/route";
 import { HeatmapQuery, HeatmapView } from "./page/heatmap/query.ts";
 
-/** The page's URL as a value: `/?run=<id>&t=<seconds>` opens a run at a time, without `run` the run list; `/papercuts` is its own page, and `/heatmap?...` the heatmap as its query gives it. */
+/** The page's URL as a value: `/?run=<id>&t=<seconds>` opens a run at a time, without `run` the run list; `/papercuts?decision=<kind>` lists the reports with one decision, and `/heatmap?...` is the heatmap as its query gives it. */
 export const AppRoute = defineRouteUnion({
 	Run: { run: Schema.Option(Schema.String), t: Schema.Option(Schema.Finite) },
-	Papercuts: {},
+	Papercuts: { decision: Schema.Option(Schema.String) },
 	Heatmap: HeatmapView.fields,
 	NotFound: { path: Schema.String },
 });
@@ -19,7 +19,7 @@ export const runRouter = pipe(
 	Route.mapTo(AppRoute.Run),
 );
 
-export const papercutsRouter = pipe(literal("papercuts"), Route.mapTo(AppRoute.Papercuts));
+export const papercutsRouter = pipe(literal("papercuts"), Route.query(Schema.Struct({ decision: Schema.OptionFromOptional(Schema.String) })), Route.mapTo(AppRoute.Papercuts));
 
 export const heatmapRouter = pipe(literal("heatmap"), Route.query(HeatmapQuery), Route.mapTo(AppRoute.Heatmap));
 
