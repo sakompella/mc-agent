@@ -15,7 +15,7 @@ import { conclude, type Findings, knownFile, roots } from "./report.ts";
 const REPO = new URL("../../../", import.meta.url).pathname;
 
 /** The last commit with the Python readers that #184 replaced. */
-export const PYTHON_READERS = "0a5547e";
+export const PYTHON_READERS = "ebcbb9e";
 
 /** The Python readers of `sys.argv[1]` (a checkout), reading set settings from `sys.argv[2]`, as JSON. An error is `{"error": its class}`. */
 const PYTHON = `
