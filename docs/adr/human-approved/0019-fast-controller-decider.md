@@ -10,9 +10,9 @@ Reflex (`reflex.run`, ADR-0042) and agent code that calls `ai.decide` (ADR-0043)
 
 ## Decision
 
-Agent code asks for a decision through a generic alias, `decision`, which is also `reflex.run`'s default model. The alias is opaque: the code never names the model behind it. `sandbox/ai-defaults.json` maps it to the model that gives the best trade-off of latency, decision quality and cost, an evidence-based choice and not a strict model requirement. The current pick is pinned Decider v1.2, `perplexity/pplx-decider-v1.2-20261016`, on OpenRouter; Mercury Decide is the backup. Its calls are paid and count against the run's spend cap.
+Agent code asks for a decision through a generic alias, `decision`, which is also `reflex.run`'s default model. The alias is opaque: the code never names the model behind it. `sandbox/ai-defaults.json` maps it to the model that gives the best trade-off of latency, decision quality and cost, an evidence-based choice and not a strict model requirement. The current pick is pinned Decider v1.2, `perplexity/pplx-decider-v1.2-20261016`, on the `typesafeai` route (ADR-0007); Mercury Decide is the backup. Its calls are paid and count against the run's spend cap.
 
-A production switch needs offline screening and paired live runs under ADR-0017. Paid spend stays within campaign caps and is logged per request. Decision models may use OpenRouter; Claude and GPT calls use their own endpoints under ADR-0007. Stand-ins may test the harness without claiming evidence about a decision model's play.
+A production switch needs offline screening and paired live runs under ADR-0017. Paid spend stays within campaign caps and is logged per request. Decision models use their own endpoint, apart from the Claude and GPT endpoints (ADR-0007). Stand-ins may test the harness without claiming evidence about a decision model's play.
 
 The capability and information limits are ADR-0030. Every model's actions use the same input control path.
 

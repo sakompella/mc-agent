@@ -25,7 +25,7 @@ export function storyHTML(r: Run, s: Story): string {
 /** The line that says the text is a model's summary, with the run's summary spend and what is still to come. */
 export function statusText(s: Summaries): string {
   const tokens = `${((s.spend.inputTokens + s.spend.outputTokens) / 1000).toFixed(1)}k of ${(s.capTokens / 1000).toFixed(0)}k tokens`;
-  const state = s.state === 'off' ? 'summaries off: no endpoint' : s.state === 'capped' ? `token cap reached, ${s.pending} not summarized` : s.pending ? `${s.pending} to come` : '';
+  const state = s.state === 'off' ? 'summaries off: no openai endpoint' : s.state === 'capped' ? `token cap reached, ${s.pending} not summarized` : s.pending ? `${s.pending} to come` : '';
   const error = s.error ? `last call failed: ${s.error}` : '';
 
   return [`summaries by ${s.model}, not the agent`, `${s.spend.calls} calls`, tokens, state, error].filter(Boolean).join(' · ');

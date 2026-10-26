@@ -746,7 +746,7 @@ class ProgrammingAgentFlow(Sandbox):
         self.assertEqual((flags["--bridge"], flags["--token-file"], flags["--liveeval-set"]), (run.SET.bridge_url, str(run.SET.bridge_token_file), run.SET.name))
         image = json.loads((run.ROOT / "sandbox" / "image.json").read_text())
         self.assertEqual(flags["--image"], f"{image['name']}:{image['tag']}")
-        self.assertEqual(given["ai"]["aliases"]["main"], {"route": "claude", "model": "claude-opus-5-5"})
+        self.assertEqual(given["ai"]["aliases"]["main"], {"route": "anthropic", "model": "claude-opus-5-5"})
         self.assertIn("PATH", given["env"])
         self.assertFalse(set(evaluators) & set(given["env"]))
         self.assertNotIn(str(self.root / "agent-runs"), result["run_dir"])

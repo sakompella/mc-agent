@@ -24,7 +24,7 @@ export const containerEnv =
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
 		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) })))))).unwrap());
 
-/** The AI configuration of an `agent` run given none: the main loop's alias `main`. */
+/** The AI configuration of an `agent` run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
 
 /** How a run of the programming agent ended: its time cap passed, it was stopped, or it was paused for rate limits for the policy's `maxPauseMs` in all. */

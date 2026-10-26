@@ -73,7 +73,7 @@ class Spend(TypedDict):
 
 
 class Summaries(TypedDict):
-    """`state` is `on`, `off` (no endpoint configured) or `capped` (the run's tokens reached `capTokens`)."""
+    """`state` is `on`, `off` (no `openai` endpoint configured) or `capped` (the run's tokens reached `capTokens`)."""
 
     state: Literal["on", "off", "capped"]
     model: str
@@ -352,8 +352,8 @@ def parse(kind: Kind, answer: object) -> str:
     return text
 
 
-def endpoint(base_url: str, api_key: str) -> Ask:
-    """Asks the Responses endpoint (`OPENAI_BASE_URL`)."""
+def openai_responses(base_url: str, api_key: str) -> Ask:
+    """Asks the OpenAI Responses endpoint at `OPENAI_BASE_URL`, the `openai` route of the root `.env` (ADR-0007)."""
 
     def ask(body: dict) -> Reply:
         sent = urllib.request.Request(f"{base_url.rstrip('/')}/responses", json.dumps(body).encode(), {"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"})
