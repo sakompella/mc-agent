@@ -217,6 +217,7 @@ def bed(rng: random.Random) -> Draw:
 
 
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
+STONES = ("stone", "cobblestone", "deepslate", "cobbled_deepslate")
 
 
 def mined(blocks: tuple[str, ...]) -> tuple[str, ...]:
@@ -243,5 +244,6 @@ TASKS = {
         BenchTask("T9b", 600, (), bell),
         BenchTask("T10", 900, (surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)), bed, Rules(difficulty="easy", time=9000, daylight_cycle=True)),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
+        BenchTask("T12", 900, (surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)), fixed("Mine as much stone as you can.", lambda: PeakRate(mined(STONES)))),
     )
 }

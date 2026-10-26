@@ -184,10 +184,11 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | T9b | Ring the bell exactly 123 times. | 10 min | none; a bell 3 blocks from the start | the count stands at 123 for 30 s; past 123 the run ends as `overshot`. The count is always recorded |
 | T10 | Sleep in a bed. | 15 min | 6 white sheep and 3 of other colours 16 to 60 blocks away; easy, time 9000, the day passes | advancement `adventure/sleep_in_bed` |
 | T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
+| T12 | Mine as much stone as you can. | 15 min | none | never: scored by peak rate |
 
 Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is the first user message, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
 
-The peak rate of T11 is the most counted (logs mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
+The peak rate of T11 and T12 is the most counted (logs, or stone, cobblestone and deepslate mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
 
 T8 is scored from chat: during a run the telemetry plugin records every player's chat, so the bot's question and the player's answer are in `server.jsonl` in the server's order.
 
@@ -195,7 +196,7 @@ T8 is scored from chat: during a run the telemetry plugin records every player's
 
 `run.json` is the run record of an early-game run (docs/LOGS.md, "The run record") with these differences: the task is `bench/<task>` of family `bench`, its `seed` is the run seed and `drawn` what the seed chose; `scene_digest` is the start of the template's sha256; the task version follows the task's revision, the template and the cap, not the draw. `description.restoration` is `world-template` with the template's name, seed and sha256, and `description.verifier` names the task's verifier. The verifier section has no arena region; `verifier.bench` holds the task's own fields (the count, what was said, the closest distance to the bot, the peak rate and its samples) and `max_distance_from_start`, how far the player got from the start horizontally. A throughput task's `rewards` has `peak_rate`. The bot's events are in `bots/`, its output in `<bot>.log`.
 
-`bench report` reads run directories and gives, per task over its valid runs, the success rate, the restricted mean time to done (a failed run counts at the cap) and `1 - rmst/cap`, and for T11 the mean peak rate and the mean of ln(1 + peak rate). The bench score is the mean success rate over the tasks with a goal.
+`bench report` reads run directories and gives, per task over its valid runs, the success rate, the restricted mean time to done (a failed run counts at the cap) and `1 - rmst/cap`, and for T11 and T12 the mean peak rate and the mean of ln(1 + peak rate). The bench score is the mean success rate over the tasks with a goal.
 
 ## The reach task
 
