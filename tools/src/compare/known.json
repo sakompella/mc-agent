@@ -212,5 +212,47 @@
 		"path": "GET /api/heatmap?filter#/body/options",
 		"reason": "the heatmap's filter options come from the rows @lamo/liveeval ResultRow reads, so values only REPL-era rows had (the controller agent, scene gold-0, task pickaxe) are not offered",
 		"issue": 177
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T3/revision",
+		"reason": "TypeScript draws T3 with draw-random v1 from revision 2; Python drew revisions up to 1",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T4/revision",
+		"reason": "TypeScript draws T4 with draw-random v1 from revision 2; Python drew revisions up to 1",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T5/revision",
+		"reason": "TypeScript draws T5 with draw-random v1 from revision 2; Python drew revisions up to 1",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T6/revision",
+		"reason": "TypeScript draws T6 with draw-random v1 from revision 2; Python drew revisions up to 1",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T7/revision",
+		"reason": "TypeScript draws T7 with draw-random v1 from revision 3; Python drew revisions up to 2",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T8/revision",
+		"reason": "TypeScript draws T8 with draw-random v1 from revision 4; Python drew revisions up to 3",
+		"issue": 187
+	},
+	{
+		"run": "-",
+		"path": "tasks#/T10/revision",
+		"reason": "TypeScript draws T10 with draw-random v1 from revision 2; Python drew revisions up to 1",
+		"issue": 187
 	}
 ]
