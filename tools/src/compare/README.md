@@ -19,7 +19,7 @@ Starts `--old` (default `python3 run-viewer/server.py`) and `--new` (default `bu
 - `/api/runs`, `/api/sets`, `/api/papercuts`, `/api/heatmap`, and unknown paths and runs.
 - `/api/heatmap` under each task, scene, agent and frame size the old answer offers, a first and a last date, and a bad date.
 - For each run: `/api/runs/<id>`, again with its ETag as `If-None-Match`, `/api/runs/<id>/summaries` (the cache only), `/api/papercuts?run=<id>`, and every frame and client frame the run names (compared by SHA-256).
-- Each set's BlueMap `settings.json` and the nine low-res tiles around its start position (bytes by SHA-256; a tile both lack must be missing alike).
+- Each set's BlueMap maps, `arena` and `task`: `settings.json` and the nine low-res tiles around its start position (bytes by SHA-256; a tile both lack must be missing alike). The new server serves them at `/api/sets/<set>/maps/<map>/`. The arena map is compared with the old server's `/api/sets/<set>/map/`. The old server has no task map, so the new answer's status and body are compared with the file in the set's BlueMap directory.
 - The papercut decision POST: refused (no Origin, another Origin, not JSON, an unknown report) and accepted, then the papercuts again.
 
 A request that fails (HTTP 500 or no answer on either side; 4xx too, except for the requests that probe refusals and misses) is a difference of its own, `#/unexpected-status`, so servers that fail alike do not pass. So is a run listing shorter than the runs the root holds (`discovery#/runs`). Both can be listed in `known.json`.

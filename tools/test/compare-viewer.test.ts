@@ -24,12 +24,15 @@ let altered = "";
 
 const python = (repo: string): string => `python3 ${join(repo, SERVER)} ${FLAGS}`;
 
-const compare = async (...flags: string[]) => {
-	const child = Bun.spawn(["bun", CLI, "viewer", "--roots", logs, "--old", python(REPO), ...flags], { stdout: "pipe", stderr: "pipe" });
+/** The harness over a checkout whose sets keep their BlueMap maps under `serverDir`. By default there are none: the Python server has no task map and no `/maps/` route, so a set's real maps would differ from Python compared with itself. */
+const compareIn = async (serverDir: string, ...flags: string[]) => {
+	const child = Bun.spawn(["bun", CLI, "viewer", "--roots", logs, "--old", python(REPO), ...flags], { stdout: "pipe", stderr: "pipe", env: { ...process.env, MC_SERVER_DIR: serverDir } });
 	const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
 
 	return { output, code };
 };
+
+const compare = (...flags: string[]) => compareIn(join(work, "no-server"), ...flags);
 
 const fixtureLogs = async (directory: string): Promise<void> => {
 	const records = join(directory, "programming-runs", RUN, "records");
@@ -97,6 +100,8 @@ const FAKE = join(REPO, "tools/test/fake-viewer.ts");
 
 const fake = (mode: string): string => `bun ${FAKE} {port} ${mode}`;
 
+const FAKE_SETTINGS = { lowres: { tileSize: [500, 500] }, startPos: [900, 115] };
+
 test("two servers that both fail do not pass", async () => {
 	const { output, code } = await compare("--new", fake("500"), "--old", fake("500"));
 	expect(output).toContain("/api/runs#/unexpected-status");
@@ -111,7 +116,20 @@ test("two servers that list no runs do not pass while the root holds one", async
 
 test("a different map tile is a difference", async () => {
 	const { output } = await compare("--new", fake("changed"), "--old", fake("original"));
-	expect(output).toContain("GET /api/sets/:set/map/tiles/1/x:x/z:z.png#/body/sha256");
+	expect(output).toContain("GET /api/sets/:set/maps/arena/tiles/1/x:x/z:z.png#/body/sha256");
+}, 60_000);
+
+test("a task map tile is compared with the file BlueMap wrote", async () => {
+	const server = join(work, "server");
+	const task = join(server, "server/bluemap/web/maps/task");
+	await mkdir(join(task, "tiles/1/x1"), { recursive: true });
+	await writeFile(join(task, "settings.json"), JSON.stringify(FAKE_SETTINGS));
+	await writeFile(join(task, "tiles/1/x1/z0.png"), "original");
+
+	const same = await compareIn(server, "--new", fake("original"), "--old", fake("original"));
+	expect(same.output).not.toContain("/maps/task/");
+	const changed = await compareIn(server, "--new", fake("changed"), "--old", fake("original"));
+	expect(changed.output).toContain("GET /api/sets/:set/maps/task/tiles/1/x:x/z:z.png#/body/sha256");
 }, 60_000);
 
 test("a server that exits or never answers leaves no process and no copy behind", async () => {
