@@ -175,6 +175,7 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | --- | --- | --- | --- | --- |
 | T1 | Make a crafting table. | 5 min | none: the control | advancement `story/root` |
 | T3 | Get three pieces of raw meat. | 10 min | 6 cows, pigs or sheep 20 to 60 blocks away | 3 raw beef, porkchop, mutton, chicken or rabbit carried |
+| T4 | Get some lime wool. | 10 min | the colour (lime, pink, orange, light blue, purple or yellow); 10 sheep, 2 of it and 8 of three colours that are not its lookalikes | one wool of that colour carried |
 | T5 | Help the player next to you. | 10 min | the bot's request: logs, cobblestone or dirt, a count and a wording | the bot carries that many (it picks up what is dropped by it) |
 | T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
 

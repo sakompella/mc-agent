@@ -115,6 +115,35 @@ def raw_meat(rng: random.Random) -> Draw:
     return Draw("Get three pieces of raw meat.", lambda events: Holds(RAW_MEAT, 3), summoned(rng, [f"minecraft:{kind}" for kind in animals], 20, 60), drawn={"animals": animals})
 
 
+COLOURS = ("white", "orange", "magenta", "light_blue", "yellow", "lime", "pink", "gray", "light_gray", "cyan", "purple", "blue", "brown", "green", "red", "black")  # sheep Color ids, in order
+LOOKALIKES = {  # colours a model could take for each other at a distance
+    "lime": {"green", "yellow"},
+    "pink": {"magenta", "red"},
+    "orange": {"red", "yellow", "brown"},
+    "light_blue": {"cyan", "blue", "light_gray"},
+    "purple": {"magenta", "blue"},
+    "yellow": {"lime", "orange"},
+}
+TARGET_COLOURS = tuple(LOOKALIKES)  # none of them a natural sheep colour but pink, which is rare (0.16%)
+
+
+def sheep(rng: random.Random, colour: str, nearest: float, farthest: float) -> Place:
+    return Place(*around(rng, nearest, farthest), f"summon minecraft:sheep ~ ~ ~ {{Color:{COLOURS.index(colour)}b}}")
+
+
+def wool(rng: random.Random) -> Draw:
+    """Ten sheep: two of the drawn colour and eight of three other colours, none a lookalike of it."""
+    target = rng.choice(TARGET_COLOURS)
+    others = rng.sample(sorted(set(COLOURS) - LOOKALIKES[target] - {target}), 3)
+    flock = [target, target, *(others[index % 3] for index in range(8))]
+    return Draw(
+        f"Get some {target.replace('_', ' ')} wool.",
+        lambda events: Holds((f"minecraft:{target}_wool",), 1),
+        tuple(sheep(rng, colour, 8, 30) for colour in flock),
+        drawn={"colour": target, "others": others},
+    )
+
+
 REQUESTS = (  # item as `clear` counts it, the counts, and ways of asking with {n}
     ("#minecraft:logs", (3, 4, 5), ("could you bring me {n} logs?", "I need {n} logs, any wood is fine", "can you get me {n} wood logs please")),
     ("minecraft:cobblestone", (3, 4, 6), ("I need {n} cobblestone", "could you fetch {n} cobblestone for me?", "bring me {n} cobble please")),
@@ -150,6 +179,7 @@ TASKS = {
     for task in (
         BenchTask("T1", 300, (surface("leaves", LEAVES, 32, 12),), fixed("Make a crafting table.", lambda: Advancement("minecraft:story/root"))),
         BenchTask("T3", 600, (surface("grass", GRASS, 48, 150),), raw_meat),
+        BenchTask("T4", 600, (surface("grass", GRASS, 32, 120),), wool),
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )

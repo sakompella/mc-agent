@@ -169,6 +169,15 @@ class Draws(unittest.TestCase):
             self.assertEqual(task.drawn(7).setup, task.drawn(7).setup)
             self.assertEqual(task.drawn(7).drawn, task.drawn(7).drawn)
 
+    def test_the_wool_colour_has_two_sheep_and_no_lookalike_beside_it(self):
+        for seed in range(300):
+            draw = TASKS["T4"].drawn(seed)
+            colour = draw.drawn["colour"]
+            flock = [bench_tasks.COLOURS[int(place.command.rsplit(":", 1)[1].rstrip("b}"))] for place in draw.setup]
+            self.assertEqual(flock.count(colour), 2)
+            self.assertFalse(set(flock) & bench_tasks.LOOKALIKES[colour])
+            self.assertEqual(draw.objective, f"Get some {colour.replace('_', ' ')} wool.")
+
     def test_placed_things_stay_in_their_ring(self):
         rng = random.Random(1)
         for _ in range(1000):
