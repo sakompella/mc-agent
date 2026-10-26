@@ -122,7 +122,7 @@ XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before 
 
 Open `http://<server-box tailnet address>:8771/`.
 
-Its Intent and Story tabs call the `OPENAI_*` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
+Its call summaries and Story tab call the `OPENAI_*` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
 
 ## Spatial probe
 
