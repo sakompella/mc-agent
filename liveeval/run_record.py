@@ -156,6 +156,8 @@ class Usage(TypedDict):
     papercuts: int
     bash_commands: NotRequired[int]
     executions: NotRequired[int]  # connections agent code opened to the broker
+    idle_s: NotRequired[float]  # the agent's own count of the time with no turn and no bash command running, from its outcome
+    last_turn_s: NotRequired[float | None]  # when the main conversation's last reply came, in seconds from the agent's start; None with no reply
 
 
 class Recordings(TypedDict):
@@ -446,7 +448,7 @@ def scored(result: dict, agent: Agent, started_at: str, ended_at: str, descripti
             inputs_applied=result["inputs_applied"],
             inputs_refused=result["inputs_refused"],
             papercuts=result["papercuts"],
-            **{key: result[key] for key in ("bash_commands", "executions") if key in result},
+            **{key: result[key] for key in ("bash_commands", "executions", "idle_s", "last_turn_s") if key in result},
         ),
         recordings=Recordings(server=result.get("server"), client_frames=result.get("client_frames")),
         **{key: result[key] for key in ("interventions", "code") if key in result},

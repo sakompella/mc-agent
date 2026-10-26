@@ -703,6 +703,8 @@ PROGRAMMING_AGENT = textwrap.dedent(
         end({"failed": "the bridge did not answer"})
     if "--quits" in sys.argv:
         end({"ended": "time"})
+    if "--idles" in sys.argv:
+        end({"ended": "idle", "idleS": 600.2, "lastTurnS": 40.5})
     import subprocess
     open(os.path.join(run, "child.pid"), "w").write(str(subprocess.Popen(["sleep", "60"]).pid))
     for message in sys.stdin:
@@ -889,6 +891,11 @@ class ProgrammingAgentFlow(Sandbox):
     def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
         self.assertEqual((result["end"], result["agent_outcome"], result["milestones"]), ("contestant-ended", "time", {"log": 0.0}))
+
+    def test_an_agent_that_ends_idle_ends_the_run_and_its_record_has_its_idle_time_and_last_turn(self):
+        result, _ = self.play("table", self.agent("--idles"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)
+        usage = json.loads((Path(result["run_dir"]) / "run.json").read_text())["usage"]
+        self.assertEqual((result["end"], result["agent_outcome"], usage["idle_s"], usage["last_turn_s"]), ("contestant-ended", "idle", 600.2, 40.5))
 
     def test_an_agent_killed_after_the_grace_keeps_the_score_with_no_outcome(self):
         agent = self.agent("--killed")

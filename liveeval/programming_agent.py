@@ -243,8 +243,9 @@ class ProgrammingAgent:
     def report(self, run_dir: Path) -> dict:
         """Its turns, model calls, inputs and cost from the agent's records and trace, its bash commands, executions and papercut reports, and what
         recording the client's screen kept and cost (`client_frames.Recording.summary`).
-        `agent_outcome` is how the main loop ended (`time`, `finished`, `stopped` or `rate-limited`), `interrupted` when the evaluator killed it and
-        `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end."""
+        `agent_outcome` is how the main loop ended (`time`, `finished`, `stopped`, `rate-limited` or `idle`), `interrupted` when the evaluator killed it and
+        `reconcile` settled its run, and None when the evaluator stopped or killed it and nothing wrote an end. `idle_s` and `last_turn_s` are the
+        outcome's time with nothing running and time of the main conversation's last reply, when the outcome has them."""
         records = self.runs_root / run_dir.name
         manifest_file = records / "records" / "manifest.json"
         outcome = json.loads(manifest_file.read_text())["outcome"]
@@ -256,6 +257,7 @@ class ProgrammingAgent:
         return {
             "client_frames": self.client_frames.summary(),
             "agent_outcome": None if outcome is None else outcome.get("ended", "interrupted"),
+            **({"idle_s": outcome["idleS"], "last_turn_s": outcome["lastTurnS"]} if outcome is not None and "idleS" in outcome else {}),
             **trace_use(trace),
             "code": code_metrics.of_run(trace, records / "records" / "workspace"),
             "bash_commands": len(list((records / "records" / "bash").glob("*.json"))),
