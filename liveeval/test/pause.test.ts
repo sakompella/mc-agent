@@ -1,0 +1,61 @@
+import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
+import { Effect } from "effect";
+import { TestClock } from "effect/testing";
+import { FREEZE, followPauses, type Span, UNFREEZE, unpaused } from "../src/pause.ts";
+
+const line = (kind: string) => `${JSON.stringify({ t: "2026-10-27T00:00:00.000Z", kind })}\n`;
+
+test("the game is frozen while the agent waits out a rate limit, and neither the played time nor a half-written line counts it early", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "pause-test-"));
+	const events = join(directory, "events.jsonl");
+	const rcon = scriptedRcon(() => "");
+	const marks: Array<boolean> = [];
+
+	try {
+		const program = Effect.gen(function* () {
+			const pauses = yield* followPauses(events, (frozen) => Effect.sync(() => marks.push(frozen)));
+
+			yield* pauses.poll;
+			yield* TestClock.adjust("10 seconds");
+			yield* Effect.promise(() => Bun.write(events, `${line("rate-limit-wait")}{"kind": "rate-limit-res`));
+			yield* pauses.poll;
+			yield* TestClock.adjust("30 seconds");
+			const during = yield* pauses.played;
+
+			yield* Effect.promise(() => Bun.write(events, `${line("rate-limit-wait")}${line("rate-limit-resume")}`));
+			yield* pauses.poll;
+			yield* TestClock.adjust("5 seconds");
+
+			return { during, after: yield* pauses.played, paused: yield* pauses.pausedS, unresumed: yield* pauses.unresumed };
+		});
+
+		const result = await Effect.runPromise(program.pipe(Effect.provide(rcon.layer), Effect.provide(TestClock.layer()), Effect.provide(BunServices.layer)));
+
+		expect(result).toEqual({ during: 10, after: 15, paused: 30, unresumed: false });
+		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
+		expect(marks).toEqual([true, false]);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("played time never runs backwards and loses exactly the paused time before it", () => {
+	hegel.test((tc) => {
+		const cuts = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 1000 }), { maxSize: 10 })).toSorted((a, b) => a - b);
+		const spans: Array<Span> = [];
+
+		for (let i = 0; i + 1 < cuts.length; i += 2) spans.push([cuts[i] ?? 0, cuts[i + 1] ?? 0]);
+		const times = tc.draw(gs.arrays(gs.integers({ minValue: 0, maxValue: 1200 }), { minSize: 2, maxSize: 10 })).toSorted((a, b) => a - b);
+		const played = times.map((t) => unpaused(spans, undefined, t));
+
+		expect(played.every((value, i) => i === 0 || value >= (played[i - 1] ?? 0))).toBe(true);
+		expect(unpaused(spans, undefined, 1200)).toBe(1200 - spans.reduce((total, [start, end]) => total + end - start, 0));
+	});
+});

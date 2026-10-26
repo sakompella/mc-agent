@@ -1,0 +1,119 @@
+import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
+import { Clock, Effect, FileSystem, Option, type PlatformError, Ref, Schema } from "effect";
+import { sum } from "./python-numbers.ts";
+
+export const FREEZE = "tick freeze";
+
+export const UNFREEZE = "tick unfreeze";
+
+/** A paused time, in seconds after the pauses started. */
+export type Span = readonly [start: number, end: number];
+
+export const pausedS = (spans: ReadonlyArray<Span>): number => sum(spans.map(([start, end]) => end - start));
+
+/** `t` seconds after the start, less the time paused before it, a pause still going on (`since`) included: the time the agent could play. */
+export const unpaused = (spans: ReadonlyArray<Span>, since: number | undefined, t: number): number => {
+	const still: ReadonlyArray<Span> = since === undefined ? [] : [[since, t]];
+
+	return t - sum([...spans, ...still].map(([start, end]) => Math.max(0.0, Math.min(t, end) - start)));
+};
+
+const Kinded = Schema.Struct({ kind: Schema.optionalKey(Schema.Unknown) });
+
+const decodeKind = Schema.decodeUnknownOption(Schema.fromJsonString(Kinded));
+
+/** Whether the agent is waiting out a rate limit after `lines` of its pause events file. */
+export const waitingAfter = (waiting: boolean, lines: ReadonlyArray<string>): boolean =>
+	lines.reduce((sofar, line) => {
+		const kind = Option.getOrUndefined(decodeKind(line))?.kind;
+
+		if (kind === "rate-limit-wait") return true;
+
+		return kind === "rate-limit-resume" ? false : sofar;
+	}, waiting);
+
+interface Followed {
+	readonly read: number;
+	readonly waiting: boolean;
+	readonly since: number | undefined;
+	readonly spans: ReadonlyArray<Span>;
+}
+
+export interface Pauses {
+	/** Reads the lines the agent wrote since the last poll and freezes or unfreezes the server when they leave it paused or not. */
+	readonly poll: Effect.Effect<void, RconUnavailable | PlatformError.PlatformError, Rcon>;
+	/** Whether the agent's lines, read to the end, leave a wait that never resumed. A run with one is not a valid score (#80). */
+	readonly unresumed: Effect.Effect<boolean, PlatformError.PlatformError>;
+	/** Unfreezes the server if it may be frozen. Every way a run ends runs it, over a new connection: the polling one may be cut. */
+	readonly end: Effect.Effect<void, RconUnavailable, Rcon>;
+	/** Seconds since the pauses started, less the paused time. */
+	readonly played: Effect.Effect<number>;
+	readonly pausedS: Effect.Effect<number>;
+}
+
+const seconds = Effect.map(Clock.currentTimeMillis, (ms) => ms / 1000);
+
+/**
+ * The game stops while the agent waits out a model rate limit: the agent writes `rate-limit-wait` and `rate-limit-resume` lines to `events`,
+ * and the evaluator freezes the server's ticks in between. `mark` puts the freeze into the run's world-change record before the server is
+ * frozen and takes it out after it is unfrozen, so a restore after a crash unfreezes it.
+ */
+export const followPauses = (events: string, mark: (frozen: boolean) => Effect.Effect<void>): Effect.Effect<Pauses, never, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const started = yield* seconds;
+		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, since: undefined, spans: [] });
+		const elapsed = Effect.map(seconds, (now) => now - started);
+
+		const follow = Effect.gen(function* () {
+			const followed = yield* Ref.get(state);
+
+			if (!(yield* fs.exists(events))) return followed;
+			const text = (yield* fs.readFile(events)).subarray(followed.read);
+			const whole = text.subarray(0, text.lastIndexOf(10) + 1);
+			const lines = new TextDecoder().decode(whole).split("\n").filter((line) => line.trim() !== "");
+			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines) };
+
+			yield* Ref.set(state, next);
+
+			return next;
+		});
+
+		const end = Effect.gen(function* () {
+			const { since } = yield* Ref.get(state);
+
+			if (since === undefined) return;
+			yield* Rcon.use((rcon) => rcon.command(UNFREEZE));
+			yield* mark(false);
+			const now = yield* elapsed;
+
+			yield* Ref.update(state, (followed) => ({ ...followed, since: undefined, spans: [...followed.spans, [since, now] as const] }));
+		});
+
+		const poll = Effect.gen(function* () {
+			const followed = yield* follow;
+
+			if (!followed.waiting) return yield* end;
+
+			if (followed.since !== undefined) return;
+			yield* mark(true);
+			const since = yield* elapsed;
+
+			yield* Ref.update(state, (current) => ({ ...current, since }));
+			yield* Rcon.use((rcon) => rcon.command(FREEZE));
+		});
+
+		const played = Effect.gen(function* () {
+			const { spans, since } = yield* Ref.get(state);
+
+			return unpaused(spans, since, yield* elapsed);
+		});
+
+		return {
+			poll,
+			unresumed: Effect.map(follow, (followed) => followed.waiting),
+			end,
+			played,
+			pausedS: Effect.map(Ref.get(state), (followed) => pausedS(followed.spans)),
+		};
+	});

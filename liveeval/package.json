@@ -11,6 +11,8 @@
     "./early-game": "./src/early-game.ts",
     "./harbor-export": "./src/harbor-export.ts",
     "./history": "./src/history.ts",
+    "./interventions": "./src/interventions.ts",
+    "./pause": "./src/pause.ts",
     "./reach": "./src/reach.ts",
     "./replies": "./src/replies.ts",
     "./run-record": "./src/run-record.ts",
