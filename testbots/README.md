@@ -23,7 +23,7 @@ cd testbots && bun run live-check --name tb_alpha     # --logs DIR changes where
 python3 bench/rcon.py "whitelist remove tb_alpha"     # when the test is over
 ```
 
-The command reads `MC_SERVER_HOST` and `MC_SERVER_PORT` from `run/site.env` at the repo root. Environment variables of the same name override the file, and with neither set it targets a local server on `127.0.0.1:25565`. It reads no other key and prints only the host and the port. `run/site.env` is not in git, so run the check from a checkout that has it.
+The command connects to the server of the set `LAMO_SET` names (the default set without it), read by `bench/site_env.py address`, so it agrees with liveeval on which server a set is: `LAMO_SET=lamo_b bun run live-check` checks set `lamo_b`. `MC_SERVER_HOST` and `MC_SERVER_PORT` in the environment override the set's file. It prints only the host and the port. It needs `python3` (from `nix develop`) and the set's settings file, which is not in git, so run it from a checkout that has `run/`.
 
 Every check writes `logs/testbots/<UTC timestamp>-<name>/` at the repo root, whether it passes or not:
 
@@ -31,6 +31,16 @@ Every check writes `logs/testbots/<UTC timestamp>-<name>/` at the repo root, whe
 - `summary.json` has the host, port, version, start and end time, `outcome` (`ok` or `failed`), the failure reason, the line sent, the line received and the event count.
 
 The exit code is 0 for `ok` and 1 for `failed`.
+
+### Bench bots
+
+A bench task that has another player in it (`liveeval/bench_tasks.py`) runs one bot per player with `src/bench-bot.ts`. The evaluator starts it, so a person never needs to:
+
+```sh
+bun run bench-bot --name tb_helper --host H --port P --logs DIR --script '{"lines": [{"at_s": 20, "text": "how many cows are in the pen?"}]}'
+```
+
+The bot joins, prints `joined`, and waits. The evaluator whitelists it, teleports it to its place and writes `go` on its stdin; from then on the bot says each line at its time, stands still and faces the nearest player. The server gives it what is dropped next to it, which is how a task scores an item handed over. It leaves when its stdin closes or at SIGTERM. Its events go to `DIR/<UTC timestamp>-<name>/events.jsonl`.
 
 ## Script API
 
@@ -104,7 +114,7 @@ The knockback test fails without the patch and passes with it. If it still fails
 
 ## Tests
 
-The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, `run/site.env` parsing, and the live check against the local server.
+The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, a bench bot's script, the set's server from `bench/site_env.py`, and the live check against the local server.
 
 mineflayer fires `spawn` only on the first `update_health` packet, so the local server sends one after the position, as a real server does.
 

@@ -4,12 +4,16 @@ A set is one server with its own client and player (CONTEXT.md). The default set
 named NAME keeps them in run/sets/NAME.env. LAMO_SET in the environment names the set, so `--set NAME` of tools/mc.sh and liveeval
 reaches every program they start. The files are also sourced by bash, so only plain `KEY=value` lines count here. Shell functions and
 anything else are ignored. Values may be single- or double-quoted. The environment overrides the file.
+
+`python3 bench/site_env.py address` prints the selected set's game server as JSON, for programs in other languages (testbots/).
 """
 from __future__ import annotations
 
+import json
 import os
 import re
 import shlex
+import sys
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -94,3 +98,10 @@ def named(name: str) -> Set:
 def server_address() -> tuple[str, int]:
     values = load()
     return values.get("MC_SERVER_HOST", "127.0.0.1"), int(values.get("MC_SERVER_PORT", "25565"))
+
+
+if __name__ == "__main__":
+    if sys.argv[1:] != ["address"]:
+        raise SystemExit("usage: site_env.py address")
+    host, port = server_address()
+    print(json.dumps({"set": selected_set(), "host": host, "port": port}))
