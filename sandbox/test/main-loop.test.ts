@@ -175,6 +175,21 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("chat from another player arrives labelled with its sender and a line from the server as a server message, neither as a user message", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+
+		t.sim.chat.arrive("aditya", "hello there");
+		await until(() => model.heard.length === 1);
+		t.sim.chat.arrive(null, "The server restarts in 5 minutes");
+		await until(() => model.heard.length === 2);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Chat from aditya: hello there", "Server message: The server restarts in 5 minutes"]);
+		await t.stop();
+	}, 60_000);
+
 	test("a death arrives as an event naming the kept frame, after the respawn press", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);

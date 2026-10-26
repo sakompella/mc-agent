@@ -3,6 +3,7 @@ import type { ExecutionEnv, ExecutionError, Result, ShellExecResult } from "@ear
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { InFlightCall } from "./broker.ts";
+import type { Activity } from "./idle.ts";
 import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
@@ -108,8 +109,9 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
  * The run's bash commands. Each runs as `bash -c` in the environment with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
+ * Each command is marked running in `activity` from its start until its process ends.
  */
-export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; lastInFlight?: (span: string) => InFlightCall | null; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
+export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; activity?: Activity; lastInFlight?: (span: string) => InFlightCall | null; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
 	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
 
@@ -129,6 +131,8 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();
+
+		const release = options.activity?.begin();
 
 		options.started?.(record);
 		write(record);
@@ -153,7 +157,7 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 			if (event) write({ ...ended, end: { ...ended.end, event } });
 			await options.trace({ execution: null, span: record.span, parent, kind: "bash", name: "bash", start: record.startedAt, end: at, status: status.kind === "exited" && status.code === 0 ? "ok" : "error", attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event } });
 			running.delete(id);
-		});
+		}).finally(() => release?.());
 
 		running.set(id, { controller, done });
 

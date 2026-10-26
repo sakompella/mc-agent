@@ -49,7 +49,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **programming agent**: the agent that writes and runs its own TypeScript programs (ADR-0042 to ADR-0045).
 
 - **program**: a TypeScript file the agent writes and saves in its workspace, then runs with `bun run` from `bash`.
-- **main loop**: the programming agent's one durable conversation (`sandbox/src/main-loop.ts`, ADR-0042). Its tools are `read`, `write`, `edit` and `bash`; the tool calls of one message run at once, unless one is `bash`. User messages, chat from other players, the end of a bash command that answered `running`, and deaths reach it as events.
+- **main loop**: the programming agent's one durable conversation (`sandbox/src/main-loop.ts`, ADR-0042). Its tools are `read`, `write`, `edit` and `bash`; the tool calls of one message run at once, unless one is `bash`. The objective, user messages, chat from other players and the server, the end of a bash command that answered `running`, and deaths reach it as events, each labelled with what it is.
 - **bash command**: one call of the main loop's `bash` tool, with its own id and log file. It answers inline if it ends within 60 s, else `running, id N`, and its end then arrives as an event. `async: true` answers at once.
 - **workspace**: the agent's writable directory of programs, notes and skills. The only host directory its code can write; anything else it writes (for example in `/tmp`) is lost with the container.
 - **sandbox**: the rootless container agent code runs in, with no network; it sees only the workspace, the SDK and its documentation (read-only) and the broker's socket. Its launcher is the **sandbox launcher** (`sandbox/src/launcher.ts`), not the Linux client launcher.
@@ -68,7 +68,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## Testing
 
 - **run**: from the agent's start until its memory is cleared. In live eval, each attempt clears memory first, so each attempt is one run. A run whose runtime died is **interrupted**: `reconcile` settles what it left (`sandbox/README.md`, "Stop and reconcile"), and starting again is a new run, not a resume.
-- **objective**: the task given to the agent, such as "Make a crafting table.". It reaches the agent as its first user message.
+- **objective**: the task given to the agent, such as "Make a crafting table.". It reaches the agent as its first message, labelled `Objective:`.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
 - **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").

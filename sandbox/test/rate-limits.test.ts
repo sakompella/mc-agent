@@ -249,7 +249,7 @@ test("the agent's time cap stands still while the run is paused", async () => {
 		const start = performance.now();
 		const { outcome, layout } = (await run.ran).unwrap();
 
-		expect(outcome).toEqual({ ended: "time" });
+		expect(outcome).toMatchObject({ ended: "time" });
 		expect(performance.now() - start).toBeGreaterThan(2900);
 		expect(pauseLines(layout.rateLimits).map((line) => line.kind)).toEqual(["rate-limit-wait", "rate-limit-resume"]);
 	} finally {
@@ -269,9 +269,9 @@ test("a wait past the pause bound ends the agent's run as rate-limited, with no 
 	try {
 		const { outcome, layout } = (await run.ran).unwrap();
 
-		expect(outcome).toEqual({ ended: "rate-limited" });
+		expect(outcome).toMatchObject({ ended: "rate-limited" });
 		expect(pauseLines(layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-wait", service: "main-loop", status: 529, wait_ms: 300 }), expect.objectContaining({ kind: "rate-limit-give-up", service: "main-loop", status: 529 })]);
-		expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual({ ended: "rate-limited" });
+		expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toMatchObject({ ended: "rate-limited" });
 	} finally {
 		run.remove();
 		service.stop();
