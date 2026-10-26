@@ -6,6 +6,7 @@
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
 # --set SET, else LAMO_SET=SET, takes those from the set's settings file (run/site.env for lamo, else run/sets/SET.env; run/set.env.example):
 # MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
+# The token file defaults to run/bridge-token for the player in client/player_name.txt (the default set) and to run/client/NAME/bridge-token for any other.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
 # Source ~/lamo/env.sh first. The tools come from one pinned nixpkgs, kept alive by a GC root in ~/lamo/gcroots.
 set -euo pipefail
@@ -51,7 +52,7 @@ parse_set() {
     shift 2
   done
   RESOLUTION=854x480
-  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); PORT=8766; NODE=128; TOKEN_FILE=""
+  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); DEFAULT_NAME=$NAME; PORT=8766; NODE=128; TOKEN_FILE=""
   [[ -z $set_name ]] || load_set "$set_name"
   NAME=${name:-$NAME}; PORT=${port:-$PORT}; NODE=${node:-$NODE}; TOKEN_FILE=${token_file:-$TOKEN_FILE}
   RESOLUTION=${resolution:-$RESOLUTION}
@@ -62,8 +63,10 @@ parse_set() {
   [[ $NODE =~ ^(12[89]|1[3-9][0-9])$ ]] || die "render node must be a number from 128 to 199: $NODE"
   [[ -z $SERVER || -z $WORLD ]] || die "--server and --world exclude each other"
   [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
-  SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")  # resolved like TOKEN_FILE, so the default token path equals $SET_DIR/bridge-token
-  TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$SET_DIR/bridge-token}")
+  SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")
+  if [[ $NAME == "$DEFAULT_NAME" ]]; then DEFAULT_TOKEN_FILE=$ROOT/run/bridge-token; else DEFAULT_TOKEN_FILE=$SET_DIR/bridge-token; fi
+  DEFAULT_TOKEN_FILE=$(realpath -m "$DEFAULT_TOKEN_FILE")  # resolved like TOKEN_FILE, so the two compare equal
+  TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$DEFAULT_TOKEN_FILE}")
   PIDFILE=$SET_DIR/run.pid
 }
 
@@ -135,7 +138,7 @@ case "${1:-}" in
     [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
     build_tools
     if [[ ! -f $TOKEN_FILE ]]; then
-      [[ $TOKEN_FILE == "$SET_DIR/bridge-token" ]] || die "no token file $TOKEN_FILE"
+      [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
       (umask 077; "$TOOLS/bin/python3" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$TOKEN_FILE")
     fi
     "$TOOLS/bin/python3" "$ROOT/client/setup_instances.py" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"

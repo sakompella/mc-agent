@@ -86,7 +86,9 @@ elif [[ -n ${MC_CLIENT_SSH:-} || $(uname -s) == Linux ]]; then
   fi
   token_option=${MC_CLIENT_TOKEN_FILE:+ --token-file $(quoted "$MC_CLIENT_TOKEN_FILE")}
   client_run() { local verb=$1; shift; on_client "bash $(quoted "$CLIENT_DIR/client/linux/run.sh") $verb --name $PLAYER --port ${MC_CLIENT_PORT:-8766}$token_option${*:+ $*}"; }
-  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: ${MC_CLIENT_TOKEN_FILE:-run/client/$PLAYER/bridge-token} there)"
+  default_token=run/client/$PLAYER/bridge-token
+  [[ $PLAYER == "$(tr -d '[:space:]' < "$ROOT/client/player_name.txt")" ]] && default_token=run/bridge-token
+  bridge_where="127.0.0.1:${MC_CLIENT_PORT:-8766} on the client host (token: ${MC_CLIENT_TOKEN_FILE:-$default_token} there)"
   client_start() {
     if client_run status >/dev/null; then echo "client already running"
     else client_run start --node "${MC_CLIENT_NODE:-128}" --server "${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}"; fi
