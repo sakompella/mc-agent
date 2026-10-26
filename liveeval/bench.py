@@ -30,7 +30,7 @@ import time
 from collections.abc import Callable, Iterator
 from dataclasses import dataclass, field
 from pathlib import Path
-from typing import NamedTuple, Protocol
+from typing import NamedTuple, Protocol, cast
 
 from liveeval import early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Verifier
@@ -368,40 +368,58 @@ def rmst(times: list[float | None], cap_s: float) -> float:
 
 @dataclass
 class Tally:
+    cap_s: float
     runs: int = 0
     done: int = 0
     times: list[float | None] = field(default_factory=list)
     peak_rates: list[float] = field(default_factory=list)
-    cap_s: float = 0.0
+
+
+def summary(tally: Tally) -> dict:
+    if tally.peak_rates:
+        return {"runs": tally.runs, "peak_rate_per_min": round(statistics.fmean(tally.peak_rates), 3), "log_peak_rate": round(statistics.fmean(math.log1p(rate) for rate in tally.peak_rates), 3)}
+    restricted = rmst(tally.times, tally.cap_s)
+    return {"runs": tally.runs, "success_rate": round(tally.done / tally.runs, 3), "rmst_s": round(restricted, 1), "time_score": round(1 - restricted / tally.cap_s, 3)}
+
+
+TASK_OWN = ("verifier", "restoration")  # the parts of a bench run's trial description that follow its task: they split tasks, not conditions
 
 
 def report(records: list[run_record.RunRecord]) -> dict:
-    """Per task over its valid scored runs: the success rate, the restricted mean time (`rmst`) and `1 - rmst/cap`, and for a throughput task
-    the mean of ln(1 + peak rate). The bench score is the mean success rate over the tasks with a goal."""
-    tallies: dict[str, Tally] = {}
+    """The valid scored bench runs, one condition per agent version and trial description, as `run_record.history` groups them. Per task
+    version in a condition: the success rate, the restricted mean time (`rmst`) and `1 - rmst/cap`, and for a throughput task the mean of
+    ln(1 + peak rate). A condition's bench score is the mean success rate over its tasks with a goal. The order of `records` does not
+    matter."""
+    conditions: dict[tuple[str, str], dict[tuple[str, str], Tally]] = {}
     for record in records:
         if record["task"]["family"] != "bench" or record["outcome"] != "scored" or record["validity"]["status"] != "ok":
             continue
-        tally = tallies.setdefault(record["task"]["name"], Tally(cap_s=record["task"]["cap_s"]))
+        agent = record["agent"]["version"] or ("human" if record["agent"]["name"] == "human" else None)
+        description = record.get("description")
+        trial = description and run_record.comparison(cast(run_record.Description, {name: value for name, value in description.items() if name not in TASK_OWN}))
+        key = (agent or f"unknown {record['trial']['run_id']}", trial or f"unknown {record['trial']['run_id']}")
+        task = record["task"]
+        version = run_record.digest([task["version"], *((description or {}).get(name) for name in TASK_OWN)])
+        tally = conditions.setdefault(key, {}).setdefault((task["name"], version), Tally(cap_s=task["cap_s"]))
         verifier = record["verifier"]
         tally.runs += 1
         tally.done += verifier["done"]
         tally.times.append(verifier["time_to_done_s"])
         if "peak_rate" in verifier["rewards"]:
             tally.peak_rates.append(verifier["rewards"]["peak_rate"])
-    tasks = {}
-    for name, tally in sorted(tallies.items()):
-        if tally.peak_rates:
-            tasks[name] = {"runs": tally.runs, "peak_rate_per_min": round(statistics.fmean(tally.peak_rates), 3), "log_peak_rate": round(statistics.fmean(math.log1p(rate) for rate in tally.peak_rates), 3)}
-        else:
-            restricted = rmst(tally.times, tally.cap_s)
-            tasks[name] = {"runs": tally.runs, "success_rate": round(tally.done / tally.runs, 3), "rmst_s": round(restricted, 1), "time_score": round(1 - restricted / tally.cap_s, 3)}
-    goals = [task for task in tasks.values() if "success_rate" in task]
-    return {
-        "tasks": tasks,
-        "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if goals else None,
-        "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if goals else None,
-    }
+    shown = []
+    for (agent, trial), tallies in sorted(conditions.items()):
+        names = [name for name, _ in tallies]
+        tasks = {(name if names.count(name) == 1 else f"{name}@{version[:8]}"): summary(tally) for (name, version), tally in sorted(tallies.items())}
+        goals = [task for task in tasks.values() if "success_rate" in task]
+        shown.append({
+            "agent": agent,
+            "trial": trial,
+            "tasks": tasks,
+            "bench_score": round(statistics.fmean(task["success_rate"] for task in goals), 3) if goals else None,
+            "time_score": round(statistics.fmean(task["time_score"] for task in goals), 3) if goals else None,
+        })
+    return {"conditions": shown}
 
 
 def random_seeds(rng: random.Random) -> Iterator[int]:

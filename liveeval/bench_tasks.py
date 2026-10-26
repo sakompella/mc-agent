@@ -16,7 +16,7 @@ from dataclasses import dataclass, field
 
 from liveeval import bench_scoring
 from liveeval.bench_scoring import Advancement, Answer, Holds, Near, PeakRate, Score
-from liveeval.worlds import GRASS, LEAVES, STONE, WATER, Criterion, Structure, Surface
+from liveeval.worlds import GRASS, LEAVES, STONE, WATER, Bell, Criterion, Surface
 
 HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
 
@@ -245,7 +245,7 @@ TASKS = {
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
         BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT, revision=2),
         BenchTask("T8", 300, (surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)), pen, revision=2),
-        BenchTask("T9a", 900, (Structure("village", "#minecraft:village", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
+        BenchTask("T9a", 900, (Bell("bell", 150, 300),), fixed("Ring the village bell.", lambda: Score(BELL_RING, 1))),
         BenchTask("T9b", 600, (), bell),
         BenchTask("T10", 900, (surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)), bed, Rules(difficulty="easy", time=9000, daylight_cycle=True)),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),

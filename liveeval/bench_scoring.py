@@ -93,6 +93,7 @@ class Score(Verifier):
     count: int = 0
     changed_at: float = 0.0
     reached_at: float | None = None
+    settled: bool = False  # with `exactly`: the count stood at `at_least` for `quiet_s`
 
     def prepare(self, rcon, player: str) -> None:
         rcon.command(f"scoreboard objectives remove {self.objective}")
@@ -113,10 +114,12 @@ class Score(Verifier):
             return "done" if self.count >= self.at_least else None
         if self.count > self.at_least:
             return "overshot"
-        return "done" if self.count == self.at_least and at - self.changed_at >= self.quiet_s else None
+        if self.count == self.at_least and at - self.changed_at >= self.quiet_s:
+            self.settled = True
+        return "done" if self.settled else None
 
     def fields(self) -> dict:
-        done = self.count == self.at_least if self.exactly else self.count >= self.at_least
+        done = self.settled and self.count == self.at_least if self.exactly else self.count >= self.at_least
         return {"done": done, "time_to_done_s": self.reached_at if done else None, "bench": {"count": self.count}}
 
 
@@ -165,11 +168,11 @@ class Answer(Verifier):
         if self.said is not None:
             return
         chat = [event for event in self.events() if event.get("type") == "chat"]
-        asked = next((event for event in chat if event["player"] == self.asker and event["message"] == self.question), None)
+        asked = next((index for index, event in enumerate(chat) if event["player"] == self.asker and event["message"] == self.question), None)
         if asked is None:
             return
         self.asked_at = self.asked_at or round(at, 1)
-        if reply := next((event for event in chat if event["player"] == player and event["ms"] > asked["ms"]), None):
+        if reply := next((event for event in chat[asked + 1 :] if event["player"] == player), None):
             self.said, self.answered_at = reply["message"], round(at, 1)
 
     def right(self) -> bool:
@@ -200,12 +203,13 @@ def peak_rate(samples: list[tuple[float, int]], window_s: float = WINDOW_S) -> f
 @dataclass
 class PeakRate(Verifier):
     """A throughput task's score: the sum of `criteria` statistics, sampled every `poll_s`, and its best `window_s` rate (`peak_rate`). Never
-    done: the run goes to its cap."""
+    done: the run goes to its cap. The objectives start at zero before play, so the samples start at zero at the run's start: what is counted
+    before the first poll still counts."""
 
     criteria: tuple[str, ...]
     window_s: float = WINDOW_S
     poll_s: float = 5.0
-    samples: list[tuple[float, int]] = field(default_factory=list)
+    samples: list[tuple[float, int]] = field(default_factory=lambda: [(0.0, 0)])
 
     def objectives(self) -> list[str]:
         return [f"bench_rate{index}" for index in range(len(self.criteria))]

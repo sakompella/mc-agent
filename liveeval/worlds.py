@@ -43,14 +43,15 @@ class TemplateChanged(Exception):
 
 
 def server_dir() -> Path:
-    """The set's Paper directory, as `tools/mc.sh` lays it out: `$MC_SERVER_DIR/server`."""
-    return Path(SET.settings["MC_SERVER_DIR"]) / "server"
+    """The set's Paper directory, as `tools/mc.sh` lays it out: `$MC_SERVER_DIR/server`, where a local server's MC_SERVER_DIR is this
+    checkout unless the set names one."""
+    return Path(SET.settings.get("MC_SERVER_DIR", server_telemetry.REPO_ROOT)) / "server"
 
 
 def templates_dir() -> Path:
     """`MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which on server-box every set shares."""
     configured = SET.settings.get("MC_BENCH_TEMPLATES")
-    return Path(configured) if configured else Path(SET.settings["MC_SERVER_DIR"]).parent / "bench-templates"
+    return Path(configured) if configured else server_dir().parent.parent / "bench-templates"
 
 
 def tree_sha256(root: Path) -> str:
@@ -148,16 +149,16 @@ class Surface:
 
 
 @dataclass(frozen=True)
-class Structure:
-    """The nearest `structure` (a structure id or `#tag`, as `locate structure` takes it) lies `nearest` to `farthest` blocks from the start."""
+class Bell:
+    """The nearest village bell lies `nearest` to `farthest` blocks from the start, and beyond what the server sends a client from there, so
+    it cannot be seen from the start."""
 
     label: str
-    structure: str
     nearest: int
     farthest: int
 
 
-Criterion = Surface | Structure
+Criterion = Surface | Bell
 
 LEAVES = ("#minecraft:leaves", "motion_blocking")
 WATER = ("minecraft:water", "motion_blocking")
@@ -184,13 +185,36 @@ def counts(surfaces: Iterable[Surface], present: Callable[[int, int, str, str], 
 LOCATED = re.compile(r"is at \[(-?\d+), [^,]+, (-?\d+)\]")
 
 
-def structure_distance(rcon, x: int, z: int, structure: str) -> float | None:
-    reply = rcon.command(f"execute in {KEY} positioned {x} 64 {z} run locate structure {structure}")
+VILLAGE_REACH = 80  # blocks from a village's located point to the farthest of its buildings, its bell among them
+
+
+def located(reply: str, what: str) -> tuple[int, int] | None:
     if found := LOCATED.search(reply):
-        return math.hypot(int(found.group(1)) - x, int(found.group(2)) - z)
+        return int(found.group(1)), int(found.group(2))
     if "Could not find" in reply:
         return None
-    raise UnexpectedReply(f"locate {structure}: {reply[:200]}")
+    raise UnexpectedReply(f"locate {what}: {reply[:200]}")
+
+
+def bell_distance(rcon, x: int, z: int, bell: Bell) -> float | None:
+    """From x z to the nearest village bell (a `minecraft:meeting` point of interest), or None when no village can hold one in `bell`'s
+    range. The nearest village's chunks are generated first: a point of interest is known only in generated chunks, and `locate poi` looks
+    no farther than 256 blocks, so it is asked from the start and from the village."""
+    village = located(rcon.command(f"execute in {KEY} positioned {x} 64 {z} run locate structure #minecraft:village"), "village")
+    if village is None or not bell.nearest - VILLAGE_REACH <= math.dist((x, z), village) <= bell.farthest + VILLAGE_REACH:
+        return None
+    forceload(rcon, *village, VILLAGE_REACH)
+    try:
+        bells = [located(rcon.command(f"execute in {KEY} positioned {px} 64 {pz} run locate poi minecraft:meeting"), "bell") for px, pz in ((x, z), village)]
+    finally:
+        release(rcon)
+    return min((math.dist((x, z), found) for found in bells if found is not None), default=None)
+
+
+def sight(server: Path) -> int:
+    """How far from a player the server sends chunks: its view distance and the chunk the player stands in, in blocks."""
+    properties = dict(line.split("=", 1) for line in (server / "server.properties").read_text().splitlines() if "=" in line and not line.startswith("#"))
+    return (int(properties.get("view-distance", "10")) + 1) * 16
 
 
 def candidates(spawn: tuple[int, int], radius: int = CANDIDATE_RADIUS, spacing: int = CANDIDATE_SPACING) -> list[tuple[int, int]]:
@@ -224,14 +248,15 @@ def release(rcon) -> None:
     rcon.command(f"execute in {KEY} run forceload remove all")
 
 
-def scan(rcon, x: int, z: int, criteria: tuple[Criterion, ...]) -> dict | None:
-    """What the criteria found with x z as the start, or None when one is not met. Structures are asked first: they need no loaded chunks."""
+def scan(rcon, x: int, z: int, criteria: tuple[Criterion, ...], sight_blocks: int) -> dict | None:
+    """What the criteria found with x z as the start, or None when one is not met. A bell must also lie beyond `sight_blocks` (`sight`).
+    Bells are asked first: a start too far from any village is ruled out before anything is loaded."""
     found: dict[str, float | int | None] = {}
-    for structure in (criterion for criterion in criteria if isinstance(criterion, Structure)):
-        distance = structure_distance(rcon, x, z, structure.structure)
-        if distance is None or not structure.nearest <= distance <= structure.farthest:
+    for bell in (criterion for criterion in criteria if isinstance(criterion, Bell)):
+        distance = bell_distance(rcon, x, z, bell)
+        if distance is None or not max(bell.nearest, sight_blocks + 1) <= distance <= bell.farthest:
             return None
-        found[structure.label] = round(distance)
+        found[bell.label], found["sight"] = round(distance), sight_blocks
     surfaces = [STANDABLE, *(criterion for criterion in criteria if isinstance(criterion, Surface))]
     forceload(rcon, x, z, max(surface.within for surface in surfaces) + 16)
     try:
@@ -243,9 +268,9 @@ def scan(rcon, x: int, z: int, criteria: tuple[Criterion, ...]) -> dict | None:
     return found | counted if all(surface.met(counted[surface.label]) for surface in surfaces) else None
 
 
-def find_start(rcon, spawn: tuple[int, int], criteria: tuple[Criterion, ...], tries: int) -> tuple[tuple[int, int], dict] | None:
+def find_start(rcon, spawn: tuple[int, int], criteria: tuple[Criterion, ...], tries: int, sight_blocks: int) -> tuple[tuple[int, int], dict] | None:
     for x, z in candidates(spawn)[:tries]:
-        if (found := scan(rcon, x, z, criteria)) is not None:
+        if (found := scan(rcon, x, z, criteria, sight_blocks)) is not None:
             return (x, z), found
     return None
 
@@ -271,7 +296,7 @@ def build(rcon, name: str, task: str, criteria: tuple[Criterion, ...], seeds: It
     in `root/scan.jsonl`."""
     for seed in seeds:
         spawn = world_command(rcon, f"create {WORLD} {seed}")["spawn"]
-        found = find_start(rcon, (spawn["x"], spawn["z"]), criteria, tries)
+        found = find_start(rcon, (spawn["x"], spawn["z"]), criteria, tries, sight(server))
         with (root / "scan.jsonl").open("a") as scanned:
             scanned.write(json.dumps({"template": name, "task": task, "seed": seed, "spawn": spawn, "start": found and found[0], "scan": found and found[1], "at": run_record.utc_now()}) + "\n")
         if found is None:

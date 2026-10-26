@@ -5,11 +5,11 @@ import random
 import sys
 import tempfile
 import unittest
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import bench, bench_scoring, bench_tasks, run, run_record, worlds
+from liveeval import bench, bench_scoring, bench_tasks, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Answer, PeakRate, Score, numbers_in, peak_rate
 from liveeval.bench_tasks import TASKS
 from liveeval.early_game import Human
@@ -163,14 +163,47 @@ class Bench(unittest.TestCase):
         self.assertEqual((result["end"], result["done"], result["deaths"]), ("died", False, 1))
 
     def test_report_gives_the_success_rate_the_censored_time_and_the_peak_rate(self):
-        def record(task: str, done: bool, time: float | None, rewards: dict, cap: float = 300) -> dict:
-            return {"task": {"family": "bench", "name": task, "cap_s": cap}, "outcome": "scored", "validity": {"status": "ok"}, "verifier": {"done": done, "time_to_done_s": time, "rewards": rewards}}
+        records = [bench_record("T1", True, 100), bench_record("T1", False, None), bench_record("T11", False, None, peak=math.e - 1, cap=900)]
+        (condition,) = bench.report(records)["conditions"]
+        self.assertEqual(condition["tasks"]["T1"], {"runs": 2, "success_rate": 0.5, "rmst_s": 200.0, "time_score": 0.333})
+        self.assertEqual(condition["tasks"]["T11"]["log_peak_rate"], 1.0)
+        self.assertEqual(condition["bench_score"], 0.5)
 
-        records = [record("T1", True, 100, {"done": 1.0}), record("T1", False, None, {"done": 0.0}), record("T11", False, None, {"done": 0.0, "peak_rate": math.e - 1}, 900)]
-        report = bench.report(records)
-        self.assertEqual(report["tasks"]["T1"], {"runs": 2, "success_rate": 0.5, "rmst_s": 200.0, "time_score": 0.333})
-        self.assertEqual(report["tasks"]["T11"]["log_peak_rate"], 1.0)
-        self.assertEqual(report["bench_score"], 0.5)
+    def test_report_keeps_apart_what_was_not_played_alike_whatever_the_order(self):
+        records = [
+            bench_record("T1", False, None, cap=20),
+            bench_record("T1", True, 100),
+            bench_record("T1", True, 50, agent="other-agent"),
+            bench_record("T1", True, 50, trial_set="lamo_b"),
+            bench_record("T1", True, 50, known=False),
+            bench_record("T3", False, None),
+        ]
+        rng = random.Random(4)
+        first = bench.report(records)
+        for _ in range(20):
+            rng.shuffle(records)
+            self.assertEqual(bench.report(records), first)
+        self.assertEqual(len(first["conditions"]), 4)
+        main = next(c for c in first["conditions"] if c["agent"] == "agent-1" and set(c["tasks"]) >= {"T3"})
+        capped = {name: task for name, task in main["tasks"].items() if name.startswith("T1@")}
+        self.assertEqual(sorted((task["rmst_s"], task["time_score"]) for task in capped.values()), [(20.0, 0.0), (100.0, 0.667)])
+
+
+def bench_record(task: str, done: bool, time: float | None, cap: float = 300, peak: float | None = None, agent: str = "agent-1", trial_set: str = "lamo", known: bool = True) -> dict:
+    """A scored bench run record with the fields `bench.report` reads."""
+    description = {"set": trial_set, "server": {"paper": "p"}, "client": {"mod": "m"}, "agent": {"model": "x"}, "verifier": f"bench-{task}", "restoration": {"method": "world-template"}, "agent_manifest": None}
+    if not known:
+        description["server"] = {"paper": None}
+    rewards = {"done": float(done)} | ({} if peak is None else {"peak_rate": peak})
+    return {
+        "task": {"family": "bench", "name": task, "cap_s": cap, "version": f"{task}-{cap:g}"},
+        "agent": {"name": "programming", "version": agent},
+        "trial": {"run_id": f"{task}-{cap:g}-{agent}-{trial_set}-{known}-{done}-{time}"},
+        "description": description,
+        "outcome": "scored",
+        "validity": {"status": "ok"},
+        "verifier": {"done": done, "time_to_done_s": time, "rewards": rewards},
+    }
 
 
 class Draws(unittest.TestCase):
@@ -235,6 +268,12 @@ class Scoring(unittest.TestCase):
         answer.poll(None, "lamo", 10.0, (0, 0, 0))
         self.assertEqual((answer.end(10.0), answer.fields()["done"], answer.fields()["bench"]["said"]), ("answered", False, "maybe 3"))
 
+    def test_the_first_line_after_the_question_is_the_answer_even_in_the_same_millisecond(self):
+        lines = [chat("lamo", "4", 99), chat("tb_helper", QUESTION, 100), chat("lamo", "3", 100), chat("lamo", "4", 101)]
+        answer = Answer("tb_helper", QUESTION, 4, lambda: lines)
+        answer.poll(None, "lamo", 10.0, (0, 0, 0))
+        self.assertEqual((answer.end(10.0), answer.fields()["done"], answer.fields()["bench"]["said"]), ("answered", False, "3"))
+
     def test_an_answer_with_the_number_alone_is_right(self):
         answer = Answer("tb_helper", QUESTION, 4, lambda: [chat("tb_helper", QUESTION, 2), chat("lamo", "Four cows.", 3)])
         answer.poll(None, "lamo", 30.0, (0, 0, 0))
@@ -251,6 +290,23 @@ class Scoring(unittest.TestCase):
             self.assertEqual((score.end(51.0), score.fields()["done"], score.fields()["time_to_done_s"]), ("done", True, 20.0))
         score.count = 124
         self.assertEqual((score.end(60.0), score.fields()["done"], score.fields()["bench"]["count"]), ("overshot", False, 124))
+
+    def test_exactly_is_not_done_when_the_run_ends_inside_the_quiet_interval(self):
+        score = Score("minecraft.custom:minecraft.bell_ring", 123, exactly=True)
+        with mock.patch.object(bench_scoring, "read_score", lambda *_: 123):
+            score.poll(None, "lamo", 590.0, (0, 0, 0))
+        self.assertIsNone(score.end(595.0))
+        self.assertEqual((score.fields()["done"], score.fields()["time_to_done_s"], score.fields()["bench"]["count"]), (False, None, 123))
+        self.assertEqual(score.end(620.0), "done")
+        self.assertEqual((score.fields()["done"], score.fields()["time_to_done_s"]), (True, 590.0))
+
+    def test_what_is_counted_before_the_first_poll_counts(self):
+        rate = PeakRate(("a",))
+        reads = iter([10, 10])
+        with mock.patch.object(bench_scoring, "read_score", lambda *_: next(reads)):
+            rate.poll(None, "lamo", 2.0, (0, 0, 0))
+            rate.poll(None, "lamo", 302.0, (0, 0, 0))
+        self.assertEqual((rate.fields()["bench"]["total"], rate.fields()["rewards"]["peak_rate"]), (10, 2.0))
 
     def test_peak_rate_never_beats_the_most_any_window_holds(self):
         rng = random.Random(5)
@@ -274,7 +330,7 @@ class Scoring(unittest.TestCase):
         rate = PeakRate(("a", "b"))
         with mock.patch.object(bench_scoring, "read_score", lambda rcon, player, objective: {"bench_rate0": 2, "bench_rate1": 3}[objective]):
             rate.poll(None, "lamo", 5.0, (0, 0, 0))
-        self.assertEqual((rate.samples, rate.end(900.0), rate.fields()["done"]), ([(5.0, 5)], None, False))
+        self.assertEqual((rate.samples, rate.end(900.0), rate.fields()["done"]), ([(0.0, 0), (5.0, 5)], None, False))
 
 
 class Worlds(unittest.TestCase):
@@ -321,8 +377,8 @@ class Worlds(unittest.TestCase):
                 return "Test passed" if "minecraft:water" in text and "positioned 4 0 0 " in text else "Test failed"
 
         water = (worlds.Surface("water", *worlds.WATER, 8, 1),)
-        self.assertEqual(worlds.scan(Columns(), 0, 0, water), {"standable": 1, "water": 1})
-        self.assertIsNone(worlds.scan(Columns(), 100, 0, water))
+        self.assertEqual(worlds.scan(Columns(), 0, 0, water, 112), {"standable": 1, "water": 1})
+        self.assertIsNone(worlds.scan(Columns(), 100, 0, water, 112))
 
     def test_a_village_out_of_range_rules_the_start_out_without_loading_anything(self):
         class Villages:
@@ -330,13 +386,42 @@ class Worlds(unittest.TestCase):
 
             def command(self, text: str) -> str:
                 self.sent.append(text)
-                return "The nearest #minecraft:village (minecraft:village_plains) is at [-144, ~, 192] (240 blocks away)"
+                return "The nearest #minecraft:village (minecraft:village_plains) is at [600, ~, 0] (600 blocks away)"
 
-        criteria = (worlds.Structure("village", "#minecraft:village", 150, 200),)
         rcon = Villages()
-        self.assertIsNone(worlds.scan(rcon, 0, 0, criteria))
+        self.assertIsNone(worlds.scan(rcon, 0, 0, (worlds.Bell("bell", 150, 300),), 112))
         self.assertEqual(len(rcon.sent), 1)
 
+    def test_the_bell_counts_not_the_village_and_it_must_lie_out_of_sight(self):
+        class Village:
+            def __init__(self, bells: dict[tuple[int, int], tuple[int, int] | None]):
+                self.bells = bells
+
+            def command(self, text: str) -> str:
+                if "locate structure" in text:
+                    return "The nearest #minecraft:village (minecraft:village_plains) is at [200, ~, 0] (200 blocks away)"
+                if "locate poi" in text:
+                    x, z = (int(word) for word in text.split("positioned ")[1].split()[0:3:2])
+                    bell = self.bells[(x, z)]
+                    return f"The nearest minecraft:meeting is at [{bell[0]}, ~, {bell[1]}] (0 blocks away)" if bell else 'Could not find a point of interest of type "minecraft:meeting" within reasonable distance'
+                if "if loaded" in text or "#minecraft:dirt" in text:
+                    return "Test passed"
+                return "Marked 1 chunk" if "forceload" in text else ""
+
+        bell = (worlds.Bell("bell", 150, 300),)
+        self.assertEqual(worlds.scan(Village({(0, 0): None, (200, 0): (180, 0)}), 0, 0, bell, 112), {"bell": 180, "sight": 112, "standable": 1})
+        self.assertIsNone(worlds.scan(Village({(0, 0): (100, 0), (200, 0): (180, 0)}), 0, 0, bell, 112))
+        self.assertIsNone(worlds.scan(Village({(0, 0): None, (200, 0): (180, 0)}), 0, 0, bell, 192))
+        self.assertIsNone(worlds.scan(Village({(0, 0): None, (200, 0): None}), 0, 0, bell, 112))
+
+    def test_a_local_server_without_a_server_dir_is_this_checkout(self):
+        for settings, server in (({}, server_telemetry.REPO_ROOT / "server"), ({"MC_SERVER_DIR": "/srv/lamo"}, Path("/srv/lamo/server"))):
+            with mock.patch.object(worlds, "SET", replace(run.SET, settings=settings)):
+                self.assertEqual((worlds.server_dir(), worlds.templates_dir()), (server, server.parent.parent / "bench-templates"))
+
+    def test_sight_is_the_view_distance_and_the_players_chunk(self):
+        (self.root / "server.properties").write_text("#Minecraft server properties\nview-distance=6\nmotd=a=b\n")
+        self.assertEqual(worlds.sight(self.root), 112)
 
 if __name__ == "__main__":
     unittest.main()
