@@ -153,45 +153,6 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 }, 30000);
 
 
-test("a fork cannot answer through parallel and must answer directly to end", async () => {
-	const run = await simRuntime();
-	const faux = fauxProvider({ provider: "fork-parallel", models: [{ id: "faux", input: ["text"] }] });
-	const models = createModels();
-	let nestedResult: ToolResultMessage | undefined;
-
-	models.setProvider(faux.provider);
-
-	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
-		faux.appendResponses([respond]);
-		const last = ctx.messages.at(-1);
-
-		if (last?.role === "toolResult" && last.toolName === "parallel") {
-			nestedResult = last;
-
-			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "direct answer" })], { stopReason: "toolUse" });
-		}
-
-		if (JSON.stringify(ctx.messages).includes("parallel-fork-task")) return fauxAssistantMessage([fauxToolCall("parallel", { tool_uses: [{ recipient_name: "fork_answer", parameters: { answer: "must not return" } }] })], { stopReason: "toolUse" });
-
-		return fauxAssistantMessage(fauxText("ready"));
-	};
-
-	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-parallel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
-
-	try {
-		await loop.deliver({ kind: "user", text: "hello" });
-		await Bun.sleep(100);
-		expect(await connect(run.runtime.layout.socket).ai.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual(Result.ok("direct answer"));
-		expect(nestedResult?.isError).toBe(true);
-		expect(JSON.stringify(nestedResult?.content)).toContain("tool_unavailable");
-		expect(readTrace(run.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "fork_answer")).toHaveLength(1);
-	} finally {
-		await loop.stop();
-		await run.stop();
-	}
-}, 30000);
-
 test("a fork with a schema answers JSON that fits it, objects closed: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-schema", models: [{ id: "faux", input: ["text"] }] });

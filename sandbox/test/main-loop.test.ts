@@ -15,8 +15,6 @@ import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
 
-type ToolUse = { recipient_name: string; parameters: Record<string, string> };
-
 const MODEL = { provider: "faux-main", modelId: "faux" } as const;
 
 const textOf = (message: Message): string =>
@@ -234,70 +232,56 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
-	test("parallel overlaps calls and keeps call order, images, failures and nested policy refusals", async () => {
+	test("property: the calls of one message run at once, but those of a message with a bash call run one after another in call order, and bash sees the writes before it", async () => {
 		const t = await simRuntime({ about: ABOUT });
+		let pending: Call[] = [];
+		const model = scriptedModel(() => pending);
 
-		writeFileSync(join(t.runtime.layout.workspace, "frame.png"), FRAME_PNG);
-		t.write("note.txt", "kept\n");
+		const slowReads = async () => {
+			const env = await hostEnv(t.runtime.layout.workspace);
+			const openReader = env.openBinaryReader.bind(env);
 
-		const model = scriptedModel(() => [fauxToolCall("parallel", { tool_uses: [
-			{ recipient_name: "bash", parameters: { command: "sleep 0.3; echo slow" } },
-			{ recipient_name: "read", parameters: { path: "frame.png" } },
-			{ recipient_name: "bash", parameters: { command: "echo failed; exit 3" } },
-			{ recipient_name: "edit", parameters: { path: "note.txt", edits: [{ oldText: "kept", newText: "changed" }] } },
-			{ recipient_name: "parallel", parameters: { tool_uses: [] } },
-		] })]);
+			return Object.assign(env, { openBinaryReader: async (...args: Parameters<typeof openReader>) => (await Bun.sleep(200), openReader(...args)) });
+		};
 
-		const loop = await open(t, model, ["edit"]);
-
-		try {
-			await loop.deliver({ kind: "user", text: "parallel" });
-			await until(() => model.results.length === 1);
-			const result = model.results[0];
-			expect(result).toMatchObject({ tool: "parallel", isError: true, images: [{ mimeType: "image/png", data: Buffer.from(FRAME_PNG).toString("base64") }] });
-			expect(result?.text).toMatch(/\[0\] bash[\s\S]*slow[\s\S]*\[1\] read[\s\S]*\[2\] bash \(error\)[\s\S]*exit code 3[\s\S]*\[3\] edit \(error\)[\s\S]*ToolDisabled[\s\S]*\[4\] parallel \(error\)/);
-			expect(readFileSync(join(t.runtime.layout.workspace, "note.txt"), "utf8")).toBe("kept\n");
-			const calls = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call");
-			const slow = calls.find((line) => line.name === "bash" && line.attrs.bash === 1);
-			const image = calls.find((line) => line.name === "read");
-			expect(Date.parse(image?.end ?? "")).toBeLessThan(Date.parse(slow?.end ?? ""));
-			expect(Date.parse(image?.start ?? "")).toBeGreaterThanOrEqual(Date.parse(slow?.start ?? ""));
-		} finally {
-			await loop.stop();
-			await t.stop();
-		}
-	}, 60_000);
-
-	test("property: parallel preserves each result in input order for successful, invalid and policy-blocked calls", async () => {
-		const t = await simRuntime({ about: ABOUT });
-		let uses: ToolUse[] = [];
-		const model = scriptedModel(() => [fauxToolCall("parallel", { tool_uses: uses })]);
-		const loop = await open(t, model, ["write"]);
+		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: slowReads, disabled: [] });
+		const log = join(t.runtime.layout.workspace, "order.log");
 		let cases = 0;
 
 		t.write("note.txt", "kept\n");
 
 		try {
 			await hegel.testAsync(async (tc) => {
-				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["write", "missing", "read"]), { minSize: 0, maxSize: 6 }));
+				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["read", "write", "bash"] as const), { minSize: 2, maxSize: 5 }));
 
-				uses = kinds.map((recipient_name, i): ToolUse => ({ recipient_name, parameters: recipient_name === "write" ? { path: `blocked-${i}`, content: "x" } : recipient_name === "read" ? { path: "note.txt" } : {} }));
-				const before = model.results.length;
+				pending = kinds.map((kind, i) => (kind === "read" ? fauxToolCall("read", { path: "note.txt" }) : kind === "write" ? fauxToolCall("write", { path: "w.txt", content: `${i}` }) : fauxToolCall("bash", { command: `echo "$(cat w.txt 2>/dev/null) ${i}" >> order.log` })));
+				rmSync(log, { force: true });
+				rmSync(join(t.runtime.layout.workspace, "w.txt"), { force: true });
+				const before = { results: model.results.length, trace: readTrace(t.runtime.layout.trace).length };
 
 				await loop.deliver({ kind: "user", text: `case ${++cases}` });
-				await until(() => model.results.length > before);
-				const result = model.results[before];
+				await until(() => model.results.length >= before.results + kinds.length);
+				const spans = readTrace(t.runtime.layout.trace).slice(before.trace).filter((line) => line.kind === "tool-call").map((line) => ({ name: line.name, start: Date.parse(line.start), end: Date.parse(line.end ?? "") }));
 
-				expect([...(result?.text.match(/\[\d+\] \w+/g) ?? [])]).toEqual(kinds.map((kind, i) => `[${i}] ${kind}`));
-				expect(result?.isError).toBe(kinds.some((kind) => kind !== "read"));
-				expect(result?.text.match(/ToolDisabled/g)?.length ?? 0).toBe(kinds.filter((kind) => kind === "write").length);
+				expect(model.results.slice(before.results).map((result) => result.tool)).toEqual(kinds);
+
+				if (kinds.includes("bash")) {
+					const lastWrite = (i: number) => kinds.slice(0, i).lastIndexOf("write");
+
+					expect(spans.toSorted((a, b) => a.start - b.start).map((span) => span.name)).toEqual(kinds);
+					expect(spans.toSorted((a, b) => a.start - b.start).every((span, i, all) => i === 0 || span.start >= (all[i - 1]?.end ?? Infinity))).toBe(true);
+					expect(readFileSync(log, "utf8")).toBe(kinds.flatMap((kind, i) => (kind === "bash" ? [`${lastWrite(i) === -1 ? "" : lastWrite(i)} ${i}\n`] : [])).join(""));
+				} else {
+					const reads = spans.filter((span) => span.name === "read");
+
+					if (reads.length > 1) expect(Math.max(...reads.map((span) => span.start))).toBeLessThan(Math.min(...reads.map((span) => span.end)));
+				}
 			}, { testCases: 15 });
-			expect(readdirSync(t.runtime.layout.workspace).sort()).toEqual(["note.txt", "skills", "wiki"]);
 		} finally {
 			await loop.stop();
 			await t.stop();
 		}
-	}, 60_000);
+	}, 120_000);
 
 	describe("a disabled tool", () => {
 		let t: SimRuntime;
@@ -319,8 +303,6 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 			const arbitraryCall = gs.sampledFrom<ToolName>([...TOOL_NAMES]).map((tool): Call => {
 				switch (tool) {
-					case "parallel":
-						return fauxToolCall(tool, { tool_uses: [{ recipient_name: "write", parameters: { path: "planted.ts", content: "1" } }] });
 					case "read":
 						return fauxToolCall(tool, { path: "walk.ts" });
 					case "write":

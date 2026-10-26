@@ -31,8 +31,6 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
-const PARALLEL_CONTENT = Type.Union([Type.Object({ type: Type.Literal("text"), text: Type.String() }), Type.Object({ type: Type.Literal("image"), mimeType: Type.Union([Type.Literal("image/png"), Type.Literal("image/jpeg"), Type.Literal("image/gif"), Type.Literal("image/webp")]), data: Type.String() })]);
-
 /** What reaches the main conversation as an event while it works: a message from the user, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
 export type MainLoopEvent = { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
@@ -75,8 +73,6 @@ const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind ===
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
-const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
-
 /** How many answers a fork may give that are not taken before it ends with a model error. */
 const MAX_FORK_ANSWER_ATTEMPTS = 3;
 
@@ -104,7 +100,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		"Your tools are read, write, edit and bash, which act in a sandbox with no network, and parallel, which runs several tool calls at once. read shows a PNG, JPEG, GIF or WebP file as an image.",
+		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
@@ -209,8 +205,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return { output: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
 	};
 
+	/** A tool of ours, traced. It runs sequentially: a message with a call of it runs all its calls in order, as a command may use what a write or edit before it in the message wrote. */
 	const tool = <P extends TSchema>(name: ToolName, description: string, parameters: P, run: (args: Static<P>, span: string, context: Context, api: ToolExecutionApi) => Promise<ToolDone>) =>
-		defineTool({ name, description, parameters, execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api), api.conversationId) });
+		defineTool({ name, description, parameters, executionMode: "sequential", execute: (args: Static<P>, api, context) => traced(name, (span) => run(args, span, context, api), api.conversationId) });
 
 	/** One of pi's file tools as pi-durable ships it, its description saying where paths lead, and each call traced as a tool-call span with the path it named. */
 	const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
@@ -291,37 +288,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
 
-	const parallelTool = defineTool({
-		name: "parallel",
-		description: "Runs up to 64 tool calls at once and returns every result in call order, with images and errors kept per call.",
-		callers: ["model"],
-		parameters: Type.Object({ tool_uses: Type.Array(Type.Object({ recipient_name: Type.String(), parameters: Type.Unsafe<Record<string, JsonValue>>({ type: "object", additionalProperties: true }) }), { maxItems: 64 }) }),
-		execute: async ({ tool_uses }, api, context) => {
-			const start = new Date().toISOString();
-			let ok = false;
-
-			try {
-				const results = await Promise.all(tool_uses.map(({ recipient_name, parameters }) => api.executeTool(recipient_name, parameters, context)));
-
-				ok = results.every((result) => !result.isError);
-
-				return {
-					output: results.flatMap((result, i) => {
-						const value = result.structuredOutput;
-						const blocks = Value.Check(Type.Array(PARALLEL_CONTENT), value) ? value : Value.Check(PARALLEL_CONTENT, value) ? [value] : [{ type: "text" as const, text: Value.Check(Type.String(), value) ? value : json(value ?? result.diagnostics) }];
-
-						return [{ type: "text" as const, text: `[${i}] ${tool_uses[i]?.recipient_name}${result.isError ? " (error)" : ""}\n` }, ...blocks];
-					}),
-					isError: !ok,
-				};
-			} finally {
-				await traceToolCall({ span: spanId(), name: "parallel", conversation: api.conversationId, start, ok, attrs: {} });
-			}
-		},
-	});
-
 	const tools = [
-		parallelTool,
 		fileTool(createReadTool()),
 		fileTool(createWriteTool()),
 		fileTool(createEditTool()),
@@ -431,7 +398,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, toolExecution: "sequential" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
 	opened.push({ name: "harness", run: () => harness.close(context) });
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
