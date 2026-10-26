@@ -424,6 +424,12 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 - Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). The tracked launcher (`client/linux/run.sh`, "Client on server-box") replaces that wrapper. The agent and its clients now run on server-box.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
+## TypeScript host tools
+
+The host tools of `tools/`, `client/` and `server/` also exist as TypeScript in `tools/src/`, beside the Python ones, which stay what `mc.sh` and `run.sh` run until the callers switch. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET` as the Python ones do, and their output matches theirs (checked on real instances for `setup-server` and `check-mods`). `frame-soak`, `viewer-feed-check` and the control session need a bridge, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
+
+Not yet ported: `inventory_check.py` (it needs `liveeval.run`'s arena and world save and restore) and `bench/plugin_overhead.py` and `bench/idle_live.py` (the moving mode needs the programming agent).
+
 ## Sandbox on server-box
 
 Agent-written code runs in a rootless podman container behind a broker (`sandbox/README.md`, ADR-0045). The commands live in that README; these are the host settings for server-box.

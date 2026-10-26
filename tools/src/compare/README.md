@@ -38,6 +38,19 @@ Runs the Python readers of run records, from a `git archive` of the commit befor
 - `export-harbor` of every run directory, plain and with `--include-raw`, compared file by file as text, so `1` against `1.0` is a difference here. The export scrubs the hosts that `--settings` (default this checkout) names in `run/site.env` and `run/sets/`.
 
 A run that both sides refuse is no difference, whatever the error is called.
+## Stage `tools`
+
+```sh
+bun tools/src/compare/tools.ts [CHECKOUT...]     # this checkout without arguments
+```
+
+For the default set and each `run/sets/*.env` of the checkout, runs the Python host tool and the TypeScript one, each in its own scratch checkout. The scratch holds the tracked files of `server/`, `client/` and `tools/`, and links `run/`, the other directories of `client/` (instances, launcher files) and the dependencies, so the real checkout is only read and nothing untracked (a world, caches) is scanned. Only the files a tool writes are hashed.
+
+- `setup-server`: twice each, on the scratch `server/`. Exit code, the line printed and every file of `server/` (path, mode, sha256) must match, the second run's "up to date" included.
+- `check-mods`: exit code and output.
+- `make-launch-cmd` without an instance (it writes `client/launch_cmd.txt`: exit code, output and that file), and with `sodium-min` and `human` when the checkout holds them, which resolves the selected set's server.
+
+Two runs that both fail agree when their exit codes do. The checkout needs the untracked inputs the tools read (`run/site.env`, `run/sets/`, the instances under `client/`); without them both sides fail alike and little is compared. It exits 1 on any difference. `known.json` is not read by this stage.
 
 ## Stage `play`
 

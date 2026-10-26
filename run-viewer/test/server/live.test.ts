@@ -17,7 +17,7 @@ writeFileSync(tokenFile, "the-token\n");
 const FRAMES = Array.from({ length: 200 }, (_, index) => [200, index + 1] as const);
 
 const setsOf = (set: GameSet) =>
-	Layer.succeed(Sets, Sets.of({ selectedName: Effect.succeed(set.name), selected: Effect.succeed(set), named: () => Effect.succeed(set), server: () => Effect.die("unused"), names: Effect.succeed([set.name]) }));
+	Layer.succeed(Sets, Sets.of({ selectedName: Effect.succeed(set.name), selected: Effect.succeed(set), named: () => Effect.succeed(set), settings: () => Effect.die("unused"), server: () => Effect.die("unused"), names: Effect.succeed([set.name]) }));
 
 /** `use` with a live feed over one set, `lamo`, whose bridge is `bridge`. */
 const withFeed = <A>(bridge: FakeBridge, use: (feed: LiveFeed["Service"]) => Effect.Effect<A>) =>
