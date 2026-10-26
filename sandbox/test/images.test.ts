@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { resolve } from "node:path";
 import { deflateSync } from "node:zlib";
@@ -63,7 +64,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 		for (;;) {
 			const seen = await sdk.core.observe();
 
-			if (seen.ok && (expected === null ? !seen.value.png.startsWith("iVBORw0KGgo") : seen.value.png === expected)) return;
+			if (seen.isOk() && (expected === null ? !seen.value.png.startsWith("iVBORw0KGgo") : seen.value.png === expected)) return;
 			await Bun.sleep(5);
 		}
 	};
@@ -90,7 +91,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 		await serve(Buffer.from(KNOWN_PNG, "base64"));
 		const observed = await sdk.core.observe({ pixels: true });
 
-		if (!observed.ok) throw new Error("no observation");
+		if (observed.isErr()) throw new Error("no observation");
 		expect({ width: observed.value.pixels.width, height: observed.value.pixels.height, rgba: [...observed.value.pixels.rgba] }).toEqual({ width: 3, height: 2, rgba: KNOWN_RGBA });
 		expect(observed.value.png).toBe(KNOWN_PNG);
 	});
@@ -105,7 +106,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 			await serve(encodePng(width, height, channels, pixels));
 			const observed = await sdk.core.observe({ pixels: true });
 
-			if (!observed.ok) throw new Error("no observation");
+			if (observed.isErr()) throw new Error("no observation");
 			expect({ width: observed.value.pixels.width, height: observed.value.pixels.height, rgba: [...observed.value.pixels.rgba] }).toEqual({ width, height, rgba: rgbaOf(channels, pixels) });
 		}, { testCases: 40 });
 	}, 60_000);
@@ -114,8 +115,8 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 		await serve(undefined);
 		const plain = await sdk.core.observe();
 
-		expect(plain.ok && "pixels" in plain.value).toBe(false);
-		expect(await sdk.core.observe({ pixels: true })).toEqual({ ok: false, error: { kind: "ClientGone", phase: "dispatch" } });
+		expect(plain.isOk() && "pixels" in plain.value).toBe(false);
+		expect(await sdk.core.observe({ pixels: true })).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
 	});
 });
 

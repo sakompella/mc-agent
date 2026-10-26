@@ -1,31 +1,21 @@
-import { logMember, type LogRequest } from "./log.ts";
-import { mindMember, type ForkRequest } from "./mind.ts";
+import { logMember } from "./log.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
-import { aiMembers, type AiRequest } from "./ai.ts";
-import { type InteractRequest, interactCore } from "./interact.ts";
-import type { EventsArgs, Mcsdk, Observation, Core, Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./public.ts";
+import { Result } from "better-result";
+import { aiMember } from "./ai.ts";
+import { interactCore } from "./interact.ts";
+import type { BrokerRequest, BrokerRequests, Mcsdk, Core, Applied, ControlStatus, Hello, HelperRead, ObservationFor, ObserveArgs, Outcome, Papercut, WireObservation, WireOutcome } from "./public.ts";
 import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
+export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
+
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
-/** Every request this SDK sends, without its id. */
-type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
-
-type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
-
-/** An observation as the broker sends it: the pixels' bytes are base64. */
-export type WireObservation = Observation & { pixels?: { width: number; height: number; rgba: string } };
+type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
-
-/** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
-export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
-
-/** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
-export type Hello = { parent?: string; program?: { path: string; source: string | null } };
 
 /**
  * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
@@ -42,7 +32,7 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 		waiting.clear();
 	};
 
-	const exchange = (socket: Socket, request: Request): Promise<Answer> => {
+	const exchange = (socket: Socket, request: BrokerRequest): Promise<Answer> => {
 		const id = `r${++sent}`;
 
 		if (socket.destroyed) return Promise.resolve({ id, ok: false, error: { code: "client-gone", message: "the broker connection closed" } });
@@ -89,48 +79,49 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 			});
 		});
 
-	return { exchange: async (request: Request): Promise<Answer> => exchange(await (opened ??= open()), request) };
+	return { exchange: async (request: BrokerRequest): Promise<Answer> => exchange(await (opened ??= open()), request) };
 };
 
 /** The SDK as one execution over the broker at `socketPath`, which says `hello()` in its `hello` when its connection opens at the first call. */
 export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mcsdk => {
 	const { exchange } = brokerConnection(socketPath, hello);
 
-	const call = async (request: Request, reads: readonly HelperRead[] = []): Promise<{ ok: true; result: unknown } | { ok: false; error: PlumbingError }> => {
+	const call = async (request: BrokerRequest, reads: readonly HelperRead[] = []): Promise<Outcome<unknown>> => {
 		const answer = await exchange(request);
 
-		return answer.ok ? answer : { ok: false, error: refusalError(answer.error, "plumbing", reads) };
+		return answer.ok ? Result.ok(answer.result) : Result.err(refusalError(answer.error, "plumbing", reads));
 	};
 
-	const act = async (request: GameAction): Promise<Outcome<Applied>> => {
-		const answer = await call(request);
+	const act = async (request: GameAction): Promise<Outcome<Applied>> =>
+		(await call(request)).andThen((result) => {
+			// SAFETY: the broker answers every game action with a `WireOutcome<Applied>`, and `hello` checked it speaks this protocol.
+			const outcome = result as WireOutcome<Applied>;
 
-		// SAFETY: the broker answers every game action with an `Outcome<Applied>`, and `hello` checked it speaks this protocol.
-		return answer.ok ? (answer.result as Outcome<Applied>) : answer;
-	};
+			return outcome.ok ? Result.ok(outcome.value) : Result.err(outcome.error);
+		});
 
-	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => {
-		const answer = await call({ kind });
-
-		// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
-		return answer.ok ? { ok: true, value: answer.result as ControlStatus } : answer;
-	};
+	// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
+	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => (await call({ kind })).map((result) => result as ControlStatus);
 
 	const events = createEvents(call);
 
 	const core: Core = {
-		events,
-		observe: async <A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>> => {
-			const answer = await call({ kind: "observe", ...args }, args?.reads ?? []);
+		send: async (request) => {
+			const answer = await exchange(request);
 
-			if (!answer.ok) return answer;
-			// SAFETY: the broker answers `observe` with a `WireObservation` that has `pixels` exactly when asked, and `hello` checked it speaks this protocol.
-			const { pixels, ...observation } = answer.result as WireObservation;
-			const value = pixels === undefined ? observation : { ...observation, pixels: { width: pixels.width, height: pixels.height, rgba: new Uint8Array(Buffer.from(pixels.rgba, "base64")) } };
-
-			// SAFETY: see above; `value` has `pixels` exactly when `args` asked for them.
-			return { ok: true, value: value as ObservationFor<A> };
+			// SAFETY: the broker answers each request kind with its result in `BrokerRequests`, and `hello` checked it speaks this protocol.
+			return answer.ok ? Result.ok(answer.result as BrokerRequests[typeof request.kind]["result"]) : Result.err(answer.error);
 		},
+		events,
+		observe: async <A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>> =>
+			(await call({ kind: "observe", ...args }, args?.reads ?? [])).map((result) => {
+				// SAFETY: the broker answers `observe` with a `WireObservation` that has `pixels` exactly when asked, and `hello` checked it speaks this protocol.
+				const { pixels, ...observation } = result as WireObservation;
+				const value = pixels === undefined ? observation : { ...observation, pixels: { width: pixels.width, height: pixels.height, rgba: new Uint8Array(Buffer.from(pixels.rgba, "base64")) } };
+
+				// SAFETY: see above; `value` has `pixels` exactly when `args` asked for them.
+				return value as ObservationFor<A>;
+			}),
 		move: (args) => act({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
 		say: (text) => act({ kind: "say", text }),
@@ -141,15 +132,14 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		control: Object.freeze({ status: () => controlCall("control.status") }),
 	};
 
-	const ai = aiMembers(exchange);
+	const ai = aiMember(exchange);
 
 	return Object.freeze({
 		core: Object.freeze(core),
 		log: logMember(exchange),
 		waitFor: createWaitFor(events, core.observe),
-		...ai,
-		reflex: Object.freeze(reflexMember(core, ai.decision)),
-		mind: mindMember(exchange),
+		ai,
+		reflex: Object.freeze(reflexMember(core, ai)),
 	});
 };
 
@@ -158,5 +148,5 @@ export const filePapercut = async (socketPath: string, hello: Hello, report: Pap
 	const answer = await brokerConnection(socketPath, () => hello).exchange({ kind: "papercut", ...report });
 
 	// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
-	return answer.ok ? { ok: true, value: answer.result as { recorded: true } } : { ok: false, error: refusalError(answer.error, "plumbing") };
+	return answer.ok ? Result.ok(answer.result as { recorded: true }) : Result.err(refusalError(answer.error, "plumbing"));
 };

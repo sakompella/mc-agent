@@ -10,7 +10,7 @@ import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { deciderModel } from "../src/models/decider.ts";
-import { runLayout, startRuntime } from "../src/runtime.ts";
+import { LIBRARY_STORE, runLayout, startRuntime } from "../src/runtime.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { hostUnshare, readTrace, SIM_ABOUT, SIM_IMAGE_ID, simRuntime } from "./support.ts";
@@ -44,10 +44,10 @@ describe("a run's documentation", () => {
 			expect(documented.filter((comment) => !declared.includes(comment))).toEqual([]);
 			const consumer = join(t.runtime.layout.workspace, "api-check.ts");
 
-			writeFileSync(consumer, `import { mcsdk, type Mind, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
-const mind: Mind = mcsdk.mind;
+			writeFileSync(consumer, `import { mcsdk, type Ai, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
+const ai: Ai = mcsdk.ai;
 const reflex: Reflex = mcsdk.reflex;
-void mind.fork({ task: "look" });
+void ai.fork({ task: "look" });
 void reflex.run({ instruction: "walk", maxMs: 1 });
 `);
 			const checked = Bun.spawnSync([join(import.meta.dir, "..", "node_modules", ".bin", "tsrs"), "--ignoreConfig", "--noEmit", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", consumer]);
@@ -101,18 +101,45 @@ describe("an execution's spend", () => {
 		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts", source: null } }));
 		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts", source: null } }));
 		const choices = { left: "go left", right: "go right" };
-		const answers = [await paid.decision.query({ model: "fast", prompt: "well formed", choices }), await paid.decision.query({ model: "fast", prompt: "malformed", choices })];
+		const answers = [await paid.ai.decide({ model: "fast", prompt: "well formed", choices }), await paid.ai.decide({ model: "fast", prompt: "malformed", choices })];
 
 		await idle.core.observe();
 		await t.runtime.stop();
 		const spent = Object.fromEntries(readTrace(t.runtime.layout.trace).flatMap((line) => (line.kind === "execution" ? [[line.attrs.program, line.attrs.spendUsd]] : [])));
 
-		expect(answers.map((answer) => answer.ok || answer.error.kind)).toEqual([true, "ModelError"]);
+		expect(answers.map((answer) => answer.isOk() || answer.error.kind)).toEqual([true, "ModelError"]);
 		expect(spent["/work/decides.ts"]).toBeCloseTo(0.2, 10);
 		expect(spent["/work/idle.ts"]).toBe(0);
 		t.remove();
 		decisions.stop(true);
 	});
+});
+
+test("runs under one root share one read-only bundle of the SDK's libraries, named in each manifest, and copy none of its native code", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+
+	void sim.start();
+
+	try {
+		const runs = ["first", "second"];
+
+		for (const run of runs) await (await startRuntime({ runsRoot: root, run, image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap().stop();
+		const layouts = runs.map((run) => runLayout(root, run));
+		const bundles = layouts.map((layout) => realpathSync(layout.libraries));
+		const natives = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) => /libvips-cpp\.so/.test(path)).map((path) => realpathSync(join(root, path)));
+		const manifests = layouts.map((layout) => JSON.parse(readFileSync(layout.manifest, "utf8")).versions.sdkLibrariesSha256);
+
+		expect(new Set(bundles).size).toBe(1);
+		expect(bundles[0]).toBe(join(root, LIBRARY_STORE, manifests[0]));
+		expect(new Set(manifests).size).toBe(1);
+		expect(natives.length).toBeGreaterThan(0);
+		expect(natives.every((path) => path.startsWith(`${bundles[0]}/`))).toBe(true);
+		expect(layouts.map((layout) => readdirSync(layout.sdk).includes("node_modules"))).toEqual([false, false]);
+	} finally {
+		sim.stop();
+		rmSync(root, { recursive: true, force: true });
+	}
 });
 
 test("the runtime writes its manifest before it first asks anything of the game", async () => {
@@ -237,24 +264,24 @@ describe("per-run helper reads", () => {
 					const answer = await sdk.core.observe({ reads: [read] });
 
 					if (reads.includes(read)) {
-						expect(answer.ok).toBe(true);
+						expect(answer.isOk()).toBe(true);
 
-						if (answer.ok) expect(answer.value).toHaveProperty(read);
+						if (answer.isOk()) expect(answer.value).toHaveProperty(read);
 					} else {
-						expect(answer).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
-						expect(await fork.core.observe({ reads: [read] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read } });
+						expect(answer).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
+						expect(await fork.core.observe({ reads: [read] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
 					}
 				}
 
 				const base = await sdk.core.observe();
 
-				if (!base.ok) throw new Error(base.error.kind);
+				if (base.isErr()) throw new Error(base.error.kind);
 				expect(["heightGrid", "crosshair", "entities"].filter((read) => read in base.value)).toEqual([]);
 				const off = (["heightGrid", "crosshair", "entities"] as const).find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
 
-				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual({ ok: false, error: { kind: "ReadOff", phase: "validation", read: off } });
+				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off }));
 			} finally {
 				await t.stop();
 			}

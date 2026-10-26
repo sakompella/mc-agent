@@ -9,10 +9,10 @@ import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/public.ts";
-import type { Papercut as SdkPapercut, WireObservation } from "../../mcsdk/src/client.ts";
+import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -117,10 +117,10 @@ export type RuntimeRequest = Static<typeof RuntimeRequest>;
 /** The game actions: the kinds that only the execution holding control may send. Chat holds no key, so `say` needs no control. */
 export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "stop" | "interact" | "gui.click" }>;
 
-export type ActionOutcome = sdk.Outcome<sdk.Applied>;
+export type ActionOutcome = WireOutcome<sdk.Applied>;
 
 export type SandboxResults = AiResults & {
-	"mind.fork": string;
+	"ai.fork": sdk.AiJson;
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: WireObservation;
@@ -185,7 +185,9 @@ const _sameContract: [
 	Same<Omit<Extract<SandboxRequest, { kind: "look" }>, "id" | "kind">, sdk.LookArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
 	Same<Papercut, SdkPapercut>,
-] = [true, true, true, true, true];
+	Same<SandboxResults, { [K in keyof sdk.BrokerRequests]: sdk.BrokerRequests[K]["result"] }>,
+	Same<SandboxRequest["kind"], sdk.BrokerRequest["kind"]>,
+] = [true, true, true, true, true, true, true];
 
 void _sameContract;
 

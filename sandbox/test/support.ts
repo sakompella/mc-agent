@@ -14,7 +14,7 @@ import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
 import type { RunAbout } from "../src/manifest.ts";
-import { type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
+import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
@@ -166,6 +166,9 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 
 /** Where the SDK is on this host. A run's programs on the host import it through a `node_modules` beside the run. */
 export const MCSDK_DIR = join(SANDBOX_DIR, "..", "mcsdk");
+
+/** The SDK's library bundle for containers a test starts outside a run, kept in the temporary directory and shared by the tests, as the runs under one root share theirs. */
+export const testLibraries = (): string => libraryBundle(join(realpathSync(tmpdir()), "lamo-sdk-libraries")).path;
 
 /** The runtime's `unshare` for a run whose workspace belongs to the test's own user: the command, run directly. */
 export const hostUnshare: Unshare = async (command) => {

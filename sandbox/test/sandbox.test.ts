@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
 import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageId, imageRef, launch, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
+import { LIBRARY_STORE, libraryBundle } from "../src/runtime.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "localhost/lamo-sandbox-probe:latest";
 
@@ -172,7 +173,7 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 
 const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
 
-type Run = { dir: string; workspace: string; docs: string; sdk: string; socketPath: string; tracePath: string; broker: SimRun; probed: Probed; startedAt: number };
+type Run = { dir: string; workspace: string; docs: string; sdk: string; libraries: string; socketPath: string; tracePath: string; broker: SimRun; probed: Probed; startedAt: number };
 
 const stopRun = async (run: Pick<Run, "broker" | "dir">): Promise<void> => {
 	await unshare("rm", "-rf", run.dir);
@@ -197,6 +198,7 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 	const { workspace, socket: socketPath, trace: tracePath } = layout;
 	const docs = join(dir, "docs");
 	const sdk = join(dir, "sdk");
+	const libraries = libraryBundle(join(dir, LIBRARY_STORE)).path;
 
 	readableDir(docs, { "README.md": DOCS_TEXT });
 	readableDir(sdk, { "package.json": "{}\n" });
@@ -205,8 +207,8 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 	if (interpreter !== undefined) symlinkSync("/bin/python3", join(workspace, interpreter));
 
 	const startedAt = Math.floor(Date.now() / 1000);
-	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--sdk", sdk, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);
-	const run = { dir, workspace, docs, sdk, socketPath, tracePath, broker };
+	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--docs", docs, "--sdk", sdk, "--libraries", libraries, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);
+	const run = { dir, workspace, docs, sdk, libraries, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
 		await stopRun(run);
@@ -236,7 +238,7 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 
 	test("the runtime image runs bash, coreutils, findutils, grep, sed and procps", async () => {
-		const ran = await runIn(cli("launch", "--workspace-root", run.dir, "--workspace", run.workspace, "--docs", run.docs, "--sdk", run.sdk, "--socket", run.socketPath, "--image", process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest", "--", "bash", "-c", "set -euo pipefail; printf 'shell tools\\n' > /tmp/tools; cat /tmp/tools | grep shell | sed 's/shell/available/'; find /tmp -maxdepth 1 -name tools; ps -o comm= -p $$; sleep 30 & child=$!; pkill -TERM -P $$; wait \"$child\" || test \"$?\" -eq 143"));
+		const ran = await runIn(cli("launch", "--workspace-root", run.dir, "--workspace", run.workspace, "--docs", run.docs, "--sdk", run.sdk, "--libraries", run.libraries, "--socket", run.socketPath, "--image", process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest", "--", "bash", "-c", "set -euo pipefail; printf 'shell tools\\n' > /tmp/tools; cat /tmp/tools | grep shell | sed 's/shell/available/'; find /tmp -maxdepth 1 -name tools; ps -o comm= -p $$; sleep 30 & child=$!; pkill -TERM -P $$; wait \"$child\" || test \"$?\" -eq 143"));
 
 		expect(ran.code).toBe(0);
 		expect(ran.stdout.trim().split("\n")).toEqual(["available tools", "/tmp/tools", "bash"]);
@@ -324,15 +326,17 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 		expect(readFileSync(join(run.docs, "README.md"), "utf8")).toBe(DOCS_TEXT);
 	});
 
-	test("only workspace, docs, SDK, broker socket, read-only start gate and Podman infrastructure are mounted", () => {
+	test("only workspace, docs, SDK, its libraries, broker socket, read-only start gate and Podman infrastructure are mounted", () => {
 		const hostBacked = hostBackedMounts(probed);
 
-		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
+		expect(hostBacked.map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
+		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules")?.options).toContain("ro");
 		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules/mcsdk")?.options).toContain("ro");
 		expect(hostBacked.find((mount) => mount.mountpoint === "/run/launcher")?.options).toContain("ro");
 		expect(hostBacked.find((mount) => mount.mountpoint === "/run/launcher")?.root).toMatch(/\/config-[^/]+\/gate$/);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/docs")?.root.endsWith(`/${basename(runDir)}/docs`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules/mcsdk")?.root.endsWith(`/${basename(runDir)}/sdk`)).toBe(true);
+		expect(hostBacked.find((mount) => mount.mountpoint === "/node_modules")?.root.endsWith(`/${basename(runDir)}/${LIBRARY_STORE}/${basename(run.libraries)}`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/work")?.root.endsWith(`/${basename(runDir)}/run-1/workspace`)).toBe(true);
 		expect(hostBacked.find((mount) => mount.mountpoint === "/run/broker.sock")?.root.endsWith(`/${basename(runDir)}/run-1/control/broker.sock`)).toBe(true);
 	});
@@ -579,6 +583,7 @@ describe.skipIf(skip !== null)("an image store the launcher does not own", () =>
 			workspace: workspaceUnder(join(scratch, "runs"), join(scratch, "runs", "workspace")).unwrap(),
 			docs: hostPath(join(scratch, "docs")).unwrap(),
 			sdk: hostPath(join(scratch, "docs")).unwrap(),
+			libraries: hostPath(join(scratch, "docs")).unwrap(),
 			brokerSocket: brokerSocketAt(join(scratch, "broker.sock")).unwrap(),
 			interactive: false,
 			image: imageRef(CRAFTED_IMAGE).unwrap(),
@@ -686,7 +691,7 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 		const { probed } = entry.run;
 		const { marker } = entry;
 
-		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
+		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/docs", "/node_modules", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
 		expect(probed.env_names).not.toContain("INJECTED_SECRET");
 		expect(probed.dev_entries).not.toContain("injected");
 		expect(probed.groups).toEqual([1000]);
@@ -745,7 +750,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	let root = "";
 	let workspace = "";
 	let socketPath = "";
-	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
+	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--libraries", join(scratch, "docs"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
 	let socket: Bun.UnixSocketListener<undefined>;
 
 	beforeAll(() => {
@@ -767,7 +772,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 
 		writeFileSync(file, "");
 
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--socket", file, "--image", IMAGE, "--", "true"));
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--libraries", join(scratch, "docs"), "--socket", file, "--image", IMAGE, "--", "true"));
 
 		expect(ran.code).toBe(1);
 		expect(ran.stderr).toContain("is not a unix socket");
@@ -790,7 +795,7 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
 		let connections = 0;
 		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--socket", socketPath, "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--docs", join(scratch, "docs"), "--sdk", join(scratch, "docs"), "--libraries", join(scratch, "docs"), "--socket", socketPath, "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
 
 		registry.stop(true);
 		expect(ran.code).not.toBe(0);

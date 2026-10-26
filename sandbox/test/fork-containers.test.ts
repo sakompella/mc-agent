@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import { expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
@@ -30,7 +31,7 @@ test("fork socket refuses raw control and chat while leaving the main holder unt
 	const fork = await rawExecution(run.runtime.layout.forkSocket);
 
 	try {
-		expect(await main.core.takeControl()).toMatchObject({ ok: true });
+		expect(await main.core.takeControl()).toMatchObject({ status: "ok" });
 
 		for (const kind of ["control.take", "control.release", "say"]) {
 			const request: Record<string, string> = kind === "say" ? { id: kind, kind, text: "not sent" } : { id: kind, kind };
@@ -38,7 +39,7 @@ test("fork socket refuses raw control and chat while leaving the main holder unt
 			expect(await fork.send(request)).toMatchObject({ ok: false, error: { code: "no-control" } });
 		}
 
-		expect(await main.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await main.core.control.status()).toEqual(Result.ok({ held: true }));
 		expect(run.sim.chat.sent).toEqual([]);
 	} finally {
 		fork.socket.destroy();
@@ -162,17 +163,17 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 		await loop.deliver({ kind: "user", text: "hello" });
 		const sdk = connect(run.runtime.layout.socket);
 
-		expect(await sdk.core.takeControl()).toMatchObject({ ok: true });
-		expect(await sdk.mind.fork({ task: "raw-fork-task", tools: ["bash"] })).toEqual({ ok: true, value: "checked" });
+		expect(await sdk.core.takeControl()).toMatchObject({ status: "ok" });
+		expect(await sdk.ai.fork({ task: "raw-fork-task", tools: ["bash"] })).toEqual(Result.ok("checked"));
 		await until(() => envs.length === 2 && envs[1]?.closed === true);
 		expect(result).toContain("no-control");
 		expect(result.match(/no-control/g)).toHaveLength(3);
 		expect(result).toContain("shared-workspace");
 		expect(await mainEnv.exists("/tmp/fork-only", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: true }));
 		expect(run.sim.chat.sent).toEqual([]);
 
-		expect(await sdk.mind.fork({ task: "files-task", tools: ["read", "edit"] })).toEqual({ ok: true, value: "files checked" });
+		expect(await sdk.ai.fork({ task: "files-task", tools: ["read", "edit"] })).toEqual(Result.ok("files checked"));
 		expect(JSON.stringify(fileResults[0]?.content)).toContain("walnut");
 		expect(fileResults[1]?.isError).toBe(true);
 		expect(JSON.stringify(fileResults[1]?.content)).toContain("ToolDisabled");
@@ -182,16 +183,16 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 		expect(await mainEnv.exists("not-selected", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
 		expect(await mainEnv.exists("/tmp/fork-file", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
 
-		expect(await sdk.mind.fork({ task: "write-task", tools: ["read", "write"] })).toEqual({ ok: true, value: "written" });
+		expect(await sdk.ai.fork({ task: "write-task", tools: ["read", "write"] })).toEqual(Result.ok("written"));
 		expect(await mainEnv.readTextFile("fork-written", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: "birch" });
 
-		expect(await sdk.mind.fork({ task: "zombie-task", tools: ["bash"] })).toEqual({ ok: true, value: "checked" });
+		expect(await sdk.ai.fork({ task: "zombie-task", tools: ["bash"] })).toEqual(Result.ok("checked"));
 		await until(() => envs.at(-1)?.closed === true);
 		await Bun.sleep(500);
 		expect(zombieTurns).toBe(0);
 		expect(await mainEnv.exists("zombie-escaped", BACKGROUND_CONTEXT)).toMatchObject({ ok: true, value: false });
 		expect(run.sim.chat.sent).toEqual([]);
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: true }));
 		const forkExecutions = readTrace(run.runtime.layout.trace).filter((line) => line.kind === "execution" && line.attrs.socket === "fork");
 
 		expect(forkExecutions.length).toBeGreaterThan(0);
@@ -201,7 +202,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 		for (const mode of ["caller-ended", "run-stopped"]) {
 			const caller = await rawExecution(run.runtime.layout.socket);
 			const count = envs.length;
-			const pending = caller.send({ id: "fork", kind: "mind.fork", task: "cleanup-task", tools: ["bash"] });
+			const pending = caller.send({ id: "fork", kind: "ai.fork", task: "cleanup-task", tools: ["bash"] });
 
 			await until(() => envs.length > count);
 			const child = envs.at(-1);

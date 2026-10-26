@@ -32,10 +32,11 @@ const USAGE = `usage:
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
                                    when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
-  bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --socket PATH --image IMAGE [-- COMMAND...]
+  bun src/cli.ts launch --workspace-root DIR --workspace DIR --docs DIR --sdk DIR --libraries DIR --socket PATH --image IMAGE [-- COMMAND...]
                                    run COMMAND in a sandbox container; exit with its status.
                                    DIR for --workspace must be a real directory below --workspace-root: podman
-                                   changes the owner of all of it. --docs and --sdk are mounted read-only.
+                                   changes the owner of all of it. --docs, --sdk and --libraries are mounted read-only;
+                                   --libraries must hold an empty mcsdk directory for --sdk to mount over.
                                    PATH for --socket must be a unix socket, not a symlink to one
   bun src/cli.ts load TARBALL      load the images of a tarball from podman save into the store the launcher runs images from`;
 
@@ -46,6 +47,7 @@ const { positionals, values } = parseArgs({
 		workspace: { type: "string" },
 		docs: { type: "string" },
 		sdk: { type: "string" },
+		libraries: { type: "string" },
 		socket: { type: "string" },
 		image: { type: "string", default: `${sandboxImage.name}:${sandboxImage.tag}` },
 		"runs-root": { type: "string" },
@@ -87,7 +89,9 @@ const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.docs ?? "").andThen((docs) =>
 			hostPath(values.sdk ?? "").andThen((sdk) =>
-				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, brokerSocket, interactive: false, image, command: rest }))),
+				hostPath(values.libraries ?? "").andThen((libraries) =>
+					brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, docs, sdk, libraries, brokerSocket, interactive: false, image, command: rest }))),
+				),
 			),
 		),
 	);

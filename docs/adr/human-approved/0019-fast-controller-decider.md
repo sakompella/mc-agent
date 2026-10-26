@@ -6,7 +6,7 @@
 
 ## Context
 
-Reflex (`reflex.run`, ADR-0042) and agent code that calls `decision.query` (ADR-0043) need frequent, fast decisions while a held input keeps running. The controller agent's cruise instinct (tag `controller-agent-final`) was the first such use. No model is required forever. Offline accuracy, live movement, latency and paid cost can point in different directions.
+Reflex (`reflex.run`, ADR-0042) and agent code that calls `ai.decide` (ADR-0043) need frequent, fast decisions while a held input keeps running. The controller agent's cruise instinct (tag `controller-agent-final`) was the first such use. No model is required forever. Offline accuracy, live movement, latency and paid cost can point in different directions.
 
 ## Decision
 

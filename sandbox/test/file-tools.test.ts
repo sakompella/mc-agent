@@ -10,6 +10,7 @@ import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { World } from "./sim/world.ts";
 import { readTrace, SIM_SET, simRuntime, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
+import mcsdkPackage from "../../mcsdk/package.json";
 
 type Call = ReturnType<typeof fauxToolCall>;
 
@@ -64,15 +65,15 @@ const SAVE_FRAME = `import { mcsdk } from "mcsdk";
 
 const seen = await mcsdk.core.observe();
 
-if (seen.ok) await Bun.write("/work/frame.png", Buffer.from(seen.value.png, "base64"));
-console.log(seen.ok ? "saved" : seen.error.kind);
+if (seen.isOk()) await Bun.write("/work/frame.png", Buffer.from(seen.value.png, "base64"));
+console.log(seen.isOk() ? "saved" : seen.error.kind);
 `;
 
 describe.skipIf(!available)("the main loop's file tools and the papercut command, in a sandbox container on the run's broker", () => {
 	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped, with the parent its execution claimed, where the sandbox cannot read it", async () => {
 		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: null } }, new World(), FRAME_PNG);
 		const { layout } = t.runtime;
-		const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() };
+		const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), docs: hostPath(layout.docs).unwrap(), sdk: hostPath(layout.sdk).unwrap(), libraries: hostPath(layout.libraries).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() };
 		const envs: ContainerExecutionEnv[] = [];
 
 		const startEnv = async (): Promise<SandboxEnv> => {
@@ -109,7 +110,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 			expect([write, edit, run, frame, source, papercut, unread].map((result) => result?.isError)).toEqual([false, false, false, false, false, false, false]);
 			expect(run?.text).toContain("frame saved");
 			expect(frame?.images).toEqual([Buffer.from(FRAME_PNG).toString("base64")]);
-			expect(source?.text).toBe('console.log(seen.ok ? "frame saved" : seen.error.kind);\n');
+			expect(source?.text).toBe('console.log(seen.isOk() ? "frame saved" : seen.error.kind);\n');
 			expect(papercut?.text).toMatch(/\/bin\/papercut\nrecorded\n$/);
 			expect(unread?.text).toMatch(/usage: papercut[\s\S]*\n2\n0\n$/);
 
@@ -118,7 +119,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => JSON.parse(line));
 			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.stamp.execution);
 
-			expect(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, sdk: "0.1.0", at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
+			expect(filed).toEqual([{ stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
 			expect(execution).toMatchObject({ parent: bash[1]?.span, attrs: { program: "/node_modules/mcsdk/commands/papercut.ts" } });
 			expect(trace.filter((line) => line.kind === "tool-call").map((line) => line.name)).toEqual(["write", "edit", "bash", "read", "read", "bash", "bash"]);
 		} finally {

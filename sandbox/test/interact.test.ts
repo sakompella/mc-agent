@@ -18,7 +18,7 @@ import { type SimRun, simRun } from "./support.ts";
 const seen = async (sdk: Mcsdk): Promise<Observation> => {
 	const observed = await sdk.core.observe();
 
-	if (!observed.ok) throw new Error(`observe failed: ${observed.error.kind}`);
+	if (observed.isErr()) throw new Error(`observe failed: ${observed.error.kind}`);
 
 	return observed.value;
 };
@@ -47,7 +47,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 		const before = await seen(sdk);
 
 		expect(before.slots).toEqual([]);
-		expect(await sdk.core.interact({ key: "inventory" })).toMatchObject({ ok: true, value: { command: expect.any(String) } });
+		expect(await sdk.core.interact({ key: "inventory" })).toMatchObject({ status: "ok", value: { command: expect.any(String) } });
 		await Bun.sleep(120);
 		const open = await seen(sdk);
 		const count = (group: string) => open.slots.filter((slot) => slot.group === group).length;
@@ -56,7 +56,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 		expect(open.screen?.id).not.toBe(before.screen?.id);
 		expect([count("result"), count("crafting"), count("armor"), count("inventory"), count("hotbar"), count("offhand")]).toEqual([1, 4, 4, 27, 9, 1]);
 		expect(open.carried).toBeNull();
-		expect(await sdk.core.interact({ key: "close-screen" })).toMatchObject({ ok: true });
+		expect(await sdk.core.interact({ key: "close-screen" })).toMatchObject({ status: "ok" });
 		await Bun.sleep(120);
 		expect((await seen(sdk)).screen?.kind).toBe("game");
 		expect(run.world.taps.slice(-2)).toEqual(["inventory", "close_screen"]);
@@ -65,7 +65,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 	test("a click of a button and the other keys are one tap each", async () => {
 		const sdk = await run.control();
 
-		for (const input of [{ click: "attack" }, { click: "use" }, { key: "drop" }, { key: "hotbar-3" }] as const) expect(await sdk.core.interact(input)).toMatchObject({ ok: true });
+		for (const input of [{ click: "attack" }, { click: "use" }, { key: "drop" }, { key: "hotbar-3" }] as const) expect(await sdk.core.interact(input)).toMatchObject({ status: "ok" });
 		expect(run.world.taps.slice(-4)).toEqual(["attack", "use", "drop", "hotbar-3"]);
 	});
 
@@ -76,7 +76,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 
 		await Bun.sleep(600);
 		expect(run.sim.heldKeys).toEqual(["attack"]);
-		expect(await held).toMatchObject({ ok: true, value: { ended: "duration" } });
+		expect(await held).toMatchObject({ status: "ok", value: { ended: "duration" } });
 		await Bun.sleep(100);
 		expect(run.sim.heldKeys).toEqual([]);
 		expect(run.sim.holds.length - holdsBefore).toBeGreaterThan(2);
@@ -89,13 +89,13 @@ describe("interact and gui.click through the broker, against the game simulator"
 		await Bun.sleep(300);
 		const using = sdk.core.interact({ hold: "use", durationMs: 5000 });
 
-		expect(await moving).toMatchObject({ ok: true, value: { ended: "replaced" } });
+		expect(await moving).toMatchObject({ status: "ok", value: { ended: "replaced" } });
 		await Bun.sleep(300);
 		expect(run.sim.heldKeys).toEqual(["use"]);
 		const back = sdk.core.move({ forward: -1, strafe: 0, durationMs: 200 });
 
-		expect(await using).toMatchObject({ ok: true, value: { ended: "replaced" } });
-		expect(await back).toMatchObject({ ok: true, value: { ended: "duration" } });
+		expect(await using).toMatchObject({ status: "ok", value: { ended: "replaced" } });
+		expect(await back).toMatchObject({ status: "ok", value: { ended: "duration" } });
 	});
 
 	test("a slot is clicked by its group and index, on the menu index the screen gives it, with the button and shift; a point is clicked as given", async () => {
@@ -106,17 +106,17 @@ describe("interact and gui.click through the broker, against the game simulator"
 		const { screen } = await seen(sdk);
 		const id = screen?.id ?? 0;
 
-		expect(await sdk.core.gui.click({ target: { group: "crafting", index: 0 }, screen: id })).toMatchObject({ ok: true });
-		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, button: "right", shift: true, screen: id })).toMatchObject({ ok: true });
-		expect(await sdk.core.gui.click({ target: { group: "result", index: 0 }, screen: id })).toMatchObject({ ok: true });
-		expect(await sdk.core.gui.click({ target: { x: 0.25, y: 0.75 }, screen: id })).toMatchObject({ ok: true });
+		expect(await sdk.core.gui.click({ target: { group: "crafting", index: 0 }, screen: id })).toMatchObject({ status: "ok" });
+		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, button: "right", shift: true, screen: id })).toMatchObject({ status: "ok" });
+		expect(await sdk.core.gui.click({ target: { group: "result", index: 0 }, screen: id })).toMatchObject({ status: "ok" });
+		expect(await sdk.core.gui.click({ target: { x: 0.25, y: 0.75 }, screen: id })).toMatchObject({ status: "ok" });
 		expect(run.world.clicks.slice(-4)).toEqual([
 			{ kind: "click", at: { slot: 1 }, button: "left", modifier: "none", screen: id },
 			{ kind: "click", at: { slot: 36 }, button: "right", modifier: "shift", screen: id },
 			{ kind: "click", at: { slot: 0 }, button: "left", modifier: "none", screen: id },
 			{ kind: "click", at: { x: 0.25, y: 0.75 }, button: "left", modifier: "none", screen: id },
 		]);
-		expect(await sdk.core.gui.click({ target: { group: "container", index: 0 }, screen: id })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: "target" } });
+		expect(await sdk.core.gui.click({ target: { group: "container", index: 0 }, screen: id })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "target" } });
 		await inGame(sdk);
 	});
 
@@ -130,7 +130,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 
 		await sdk.core.interact({ key: "close-screen" });
 		await Bun.sleep(120);
-		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, screen: screen?.id ?? 0 })).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
+		expect(await sdk.core.gui.click({ target: { group: "hotbar", index: 0 }, screen: screen?.id ?? 0 })).toEqual(Result.err({ kind: "StaleScreen", phase: "application" }));
 		expect(run.world.clicks.length).toBe(clicks);
 	});
 
@@ -151,7 +151,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 				const result = await clicked;
 				const landed = run.world.clicks.at(-1);
 
-				if (result.ok) expect(landed?.screen).toBe(id);
+				if (result.isOk()) expect(landed?.screen).toBe(id);
 				else expect(result.error).toEqual({ kind: "StaleScreen", phase: "application" });
 			},
 			{ testCases: 15 },
@@ -162,12 +162,12 @@ describe("interact and gui.click through the broker, against the game simulator"
 		const older = connect(run.layout.socket);
 		const sdk = await run.control();
 
-		expect(await sdk.core.interact({ hold: "attack", durationMs: 0 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: expect.stringMatching(/^input/) } });
+		expect(await sdk.core.interact({ hold: "attack", durationMs: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: expect.stringMatching(/^input/) } });
 		// @ts-expect-error a key outside the closed set
-		expect(await sdk.core.interact({ key: "sprint" })).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
-		expect(await sdk.core.gui.click({ target: { x: 1.5, y: 0 }, screen: 1 })).toMatchObject({ ok: false, error: { kind: "BadArgument", field: expect.stringMatching(/^target/) } });
-		expect(await older.core.interact({ key: "inventory" })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
-		expect(await older.core.gui.click({ target: { x: 0.5, y: 0.5 }, screen: 1 })).toEqual({ ok: false, error: { kind: "NoControl", phase: "ownership" } });
+		expect(await sdk.core.interact({ key: "sprint" })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+		expect(await sdk.core.gui.click({ target: { x: 1.5, y: 0 }, screen: 1 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: expect.stringMatching(/^target/) } });
+		expect(await older.core.interact({ key: "inventory" })).toEqual(Result.err({ kind: "NoControl", phase: "ownership" }));
+		expect(await older.core.gui.click({ target: { x: 0.5, y: 0.5 }, screen: 1 })).toEqual(Result.err({ kind: "NoControl", phase: "ownership" }));
 	});
 
 	test("property: whatever interactions and clicks a program sends at once, every result fits its closed schema", async () => {
@@ -191,7 +191,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result)).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
 			},
 			{ testCases: 15 },
 		);

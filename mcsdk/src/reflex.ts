@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import type { Core, Mcsdk, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome, AiOutcome, Decision, MoveArgs, PlumbingError } from "./public.ts";
 
 type Movement = { failure: PlumbingError | null };
@@ -33,9 +34,9 @@ const choices = {
 } satisfies Record<keyof typeof actions, string>;
 
 /** Instinct on the same calls as agent code. It never takes control or retries a failed call. */
-export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex => ({
+export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Reflex => ({
 	run: async ({ instruction, model = "decision", maxMs, signal }: ReflexArgs): Promise<ReflexOutcome> => {
-		if (instruction.trim() === "" || !Number.isSafeInteger(maxMs) || maxMs < 0) return { ok: false, error: { kind: "BadArgument", message: "instruction must not be blank and maxMs must be a nonnegative safe integer" } };
+		if (instruction.trim() === "" || !Number.isSafeInteger(maxMs) || maxMs < 0) return Result.err({ kind: "BadArgument", message: "instruction must not be blank and maxMs must be a nonnegative safe integer" });
 		const deadline = performance.now() + maxMs;
 		let timer: ReturnType<typeof setTimeout> | undefined;
 		let cancel: (() => void) | undefined;
@@ -66,7 +67,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex =>
 			while (version === generation && running && drive !== null && performance.now() < deadline && !signal?.aborted) {
 				const moved = await core.move({ forward: drive.forward, strafe: drive.strafe, jump: drive.jump, gait: "walk", durationMs: Math.max(1, Math.min(1000, Math.ceil(deadline - performance.now()))) });
 
-				if (!moved.ok) {
+				if (moved.isErr()) {
 					movement.failure = moved.error;
 
 					return;
@@ -78,58 +79,58 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex =>
 
 		try {
 			while (performance.now() < deadline && !signal?.aborted) {
-				if (movement.failure !== null) return movement.failure.kind === "NoControl" || movement.failure.kind === "Cancelled" ? { ok: true, value: { ended: "cancelled" } } : { ok: false, error: movement.failure };
+				if (movement.failure !== null) return movement.failure.kind === "NoControl" || movement.failure.kind === "Cancelled" ? Result.ok({ ended: "cancelled" }) : Result.err(movement.failure);
 				const status = await bounded(core.control.status());
 
-				if ("ended" in status) return { ok: true, value: status };
+				if ("ended" in status) return Result.ok(status);
 
-				if (!status.ok) return status;
+				if (status.isErr()) return Result.err(status.error);
 
-				if (!status.value.held) return { ok: true, value: { ended: "cancelled" } };
+				if (!status.value.held) return Result.ok({ ended: "cancelled" });
 				const observation = await bounded(core.observe());
 
-				if ("ended" in observation) return { ok: true, value: observation };
+				if ("ended" in observation) return Result.ok(observation);
 
-				if (!observation.ok) return observation;
+				if (observation.isErr()) return Result.err(observation.error);
 				const { screen, hud, frame } = observation.value;
 
-				if (screen?.kind !== "game") return { ok: true, value: { ended: "handed-back", reason: `the ${screen?.kind ?? "unknown"} screen is open` } };
-				const answer: AiOutcome<Decision<typeof choices>> | ReflexEnd = await bounded(decision.query({ model, prompt: `Which control best follows the instruction in this picture?\nInstruction: ${instruction}\nScreen: ${screen.kind}\nHUD: ${JSON.stringify(hud)}\nHeld drive: ${JSON.stringify(drive)}`, images: [frame], choices }));
+				if (screen?.kind !== "game") return Result.ok({ ended: "handed-back", reason: `the ${screen?.kind ?? "unknown"} screen is open` });
+				const answer: AiOutcome<Decision<typeof choices>> | ReflexEnd = await bounded(ai.decide({ model, prompt: `Which control best follows the instruction in this picture?\nInstruction: ${instruction}\nScreen: ${screen.kind}\nHUD: ${JSON.stringify(hud)}\nHeld drive: ${JSON.stringify(drive)}`, images: [frame], choices }));
 
-				if ("ended" in answer) return { ok: true, value: answer };
+				if ("ended" in answer) return Result.ok(answer);
 
-				if (!answer.ok) return answer;
+				if (answer.isErr()) return Result.err(answer.error);
 
 				if (performance.now() >= deadline || signal?.aborted) break;
 				const action: Action = actions[answer.value.choice];
 
-				if (action.kind === "hand-back") return { ok: true, value: { ended: "handed-back", reason: action.reason } };
+				if (action.kind === "hand-back") return Result.ok({ ended: "handed-back", reason: action.reason });
 
 				if (action.kind === "drive" && (drive === null || action.forward !== drive.forward || action.strafe !== drive.strafe || action.jump !== drive.jump)) {
 					generation++;
 					drive = action;
 					const stopped = await core.stop();
 
-					if (!stopped.ok) return stopped;
+					if (stopped.isErr()) return Result.err(stopped.error);
 					await held;
 					held = renew(generation);
 				} else if (action.kind === "look") {
 					const looked = await bounded(core.look({ yaw: action.yaw, pitch: 0 }));
 
-					if ("ended" in looked) return { ok: true, value: looked };
+					if ("ended" in looked) return Result.ok(looked);
 
-					if (!looked.ok) return looked;
+					if (looked.isErr()) return Result.err(looked.error);
 				} else if (action.kind === "stop") {
 					drive = null;
 					const stopped = await core.stop();
 
-					if (!stopped.ok) return stopped;
+					if (stopped.isErr()) return Result.err(stopped.error);
 				}
 
 				await bounded(new Promise<void>((resolve) => setTimeout(resolve, 500)));
 			}
 
-			return { ok: true, value: { ended: signal?.aborted ? "cancelled" : "expired" } };
+			return Result.ok({ ended: signal?.aborted ? "cancelled" : "expired" });
 		} finally {
 			running = false;
 			drive = null;

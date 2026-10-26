@@ -28,7 +28,7 @@ if (values.reproduce !== undefined) report.reproduce = values.reproduce;
 
 const filed = await filePapercut(process.env.MCSDK_BROKER ?? "/run/broker.sock", programHello(), report);
 
-if (filed.ok) console.log("recorded");
+if (filed.isOk()) console.log("recorded");
 else {
 	console.error(`papercut: ${filed.error.kind}${filed.error.kind === "BadArgument" ? ` at ${filed.error.field}: ${filed.error.message}` : ""}`);
 	process.exitCode = 1;

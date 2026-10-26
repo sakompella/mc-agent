@@ -76,9 +76,9 @@ const walker = (socket: string) => {
 		while (walking) {
 			const moved = await sdk.core.move({ forward: 1, strafe: 0, durationMs: 100 });
 
-			moves.push(moved.ok ? "ok" : moved.error.kind);
+			moves.push(moved.isOk() ? "ok" : moved.error.kind);
 
-			if (!moved.ok) await Bun.sleep(50);
+			if (moved.isErr()) await Bun.sleep(50);
 		}
 	})();
 

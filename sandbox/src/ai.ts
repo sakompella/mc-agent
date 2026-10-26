@@ -57,9 +57,9 @@ export const createAi = (options: AiOptions) => {
 		attrs.model = scrub(alias.model);
 		attrs.route = scrub(alias.route);
 
-		if ((request.kind === "llm.generate") !== (alias.kind === "llm")) return refuse("bad-request", "the alias does not support this AI API");
+		if ((request.kind === "ai.generate") !== (alias.kind === "llm")) return refuse("bad-request", "the alias does not support this AI API");
 		// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
-		const answerFormat = request.kind === "llm.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
+		const answerFormat = request.kind === "ai.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
 
 		if (answerFormat.isErr()) return refuseWith({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
 		const images: ImageContent[] = [];
@@ -102,7 +102,7 @@ export const createAi = (options: AiOptions) => {
 			let value: AiResults[keyof AiResults];
 			let usage: Usage;
 
-			if (request.kind === "llm.generate" && alias.kind === "llm") {
+			if (request.kind === "ai.generate" && alias.kind === "llm") {
 				const schema = request.schema;
 				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload: answerFormat.value });
 				usage = answer.usage;
@@ -120,7 +120,7 @@ export const createAi = (options: AiOptions) => {
 					if (!Value.Check(schema, parsed)) return refuse("model-error", "the answer does not fit the requested schema");
 					value = parsed;
 				}
-			} else if (request.kind === "decision.query" && alias.kind === "decision") {
+			} else if (request.kind === "ai.decide" && alias.kind === "decision") {
 				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS });
 				usage = answer.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };

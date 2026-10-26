@@ -11,6 +11,7 @@ import type { GameEvent } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import type { ForkTask } from "./fork.ts";
+import type { JsonSchema } from "./models/structured-output.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -65,6 +66,23 @@ const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text :
 
 const json = <T,>(value: T): string => JSON.stringify(value, null, 1);
 
+/** How many answers a fork may give that are not taken before it ends with a model error. */
+const MAX_FORK_ANSWER_ATTEMPTS = 3;
+
+/** The longest answer a fork may give, in characters of text or of JSON. */
+const MAX_FORK_ANSWER_CHARS = 48_000;
+
+/** What a fork answers when its task gives no schema. */
+const TEXT_ANSWER: JsonSchema = { type: "string" };
+
+/** Why a fork's answer cannot go back to its caller: longer than `MAX_FORK_ANSWER_CHARS` as JSON, or not fitting its schema (text when it has none); null when it can. */
+const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): string | null => {
+	if (JSON.stringify(answer).length > MAX_FORK_ANSWER_CHARS) return `the answer is longer than ${MAX_FORK_ANSWER_CHARS} characters as JSON`;
+	const [first] = Value.Errors(schema, answer);
+
+	return first === undefined ? null : `it does not fit ${schema === TEXT_ANSWER ? "text" : "the schema"} at ${first.instancePath === "" ? "its root" : first.instancePath}: ${first.message}`;
+};
+
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
  * documentation is; the tools describe themselves. It names the sandbox, the SDK, the workspace, the model aliases and the events.
@@ -79,7 +97,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
-		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
+		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
 		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, and each death.",
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
@@ -157,6 +175,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const activeForks = new Set<Promise<void>>();
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
 	const finishedForks = new Set<ConversationId>();
+	const refusedAnswers = new Map<ConversationId, number>();
 
 	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
 	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
@@ -312,12 +331,26 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const answerTool = defineTool({
 		name: "fork_answer",
 		callers: ["model"],
-		description: "Ends this fork with its final answer to the calling program.",
-		parameters: Type.Object({ answer: Type.String({ maxLength: 48000 }) }),
+		description: "Ends this fork with its final answer to the calling program: text, or JSON that fits the schema the task gives.",
+		parameters: Type.Object({ answer: Type.Unsafe<JsonValue>({ description: "The answer: text, or JSON that fits the task's schema" }) }),
 		execute: async ({ answer }, api) => {
 			const task = forkTasks.get(api.conversationId);
 
 			if (task === undefined) return { output: [{ type: "text", text: "ToolDisabled: this is not a fork" }], isError: true };
+			const problem = answerProblem(answer, task.schema);
+
+			if (problem !== null) {
+				const refused = (refusedAnswers.get(api.conversationId) ?? 0) + 1;
+
+				refusedAnswers.set(api.conversationId, refused);
+
+				if (refused < MAX_FORK_ANSWER_ATTEMPTS) return { output: [{ type: "text", text: `the answer was not taken: ${problem}` }], isError: true };
+				finishedForks.add(api.conversationId);
+				await runtime.forkAnswer(task.fork, { ok: false, error: `the fork gave ${refused} answers that were not taken; the last: ${problem}` });
+
+				return { output: [{ type: "text", text: `the answer was not taken, and this fork has ended: ${problem}` }], isError: true, control: { terminate: true } };
+			}
+
 			finishedForks.add(api.conversationId);
 			const at = new Date().toISOString();
 			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
@@ -412,7 +445,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		try {
 			if (!open || task.signal.aborted) return;
-			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer.`, requestId: task.fork }, context);
+			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer${task.schema === undefined ? ", as text." : `, as JSON that fits this JSON Schema: ${JSON.stringify(task.schema)}`}`, requestId: task.fork }, context);
 			await fork.waitForIdle(context);
 			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
 		} finally {
@@ -424,6 +457,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			task.signal.removeEventListener("abort", cancel);
 			forkTasks.delete(fork.id);
 			forkTurns.delete(fork.id);
+			refusedAnswers.delete(fork.id);
 		}
 	};
 

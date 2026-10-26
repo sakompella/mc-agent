@@ -63,13 +63,14 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /**
- * What a sandbox container is given: its workspace, the SDK documentation and the SDK (both read-only), the broker's socket, whether its stdin stays open, the image and the command to run. Nothing else varies.
- * The SDK directory, like the docs, must be readable by other users: the container user is a different uid on the host.
+ * What a sandbox container is given: its workspace, the SDK documentation, the SDK and the libraries it vendors (all read-only), the broker's socket, whether its stdin stays open, the image and the command to run. Nothing else varies.
+ * The SDK and libraries directories, like the docs, must be readable by other users: the container user is a different uid on the host.
  */
 export type SandboxSpec = {
 	readonly workspace: Workspace;
 	readonly docs: HostPath;
 	readonly sdk: HostPath;
+	readonly libraries: HostPath;
 	readonly brokerSocket: BrokerSocket;
 	readonly interactive: boolean;
 	readonly image: ImageRef;
@@ -96,7 +97,10 @@ export const WORKSPACE_MOUNT = "/work";
 
 export const DOCS_MOUNT = "/docs";
 
-/** Where `import { mcsdk } from "mcsdk"` finds the SDK: bun looks for a bare import in `node_modules` up to the root. */
+/** Where a bare import of a library the SDK vendors finds it: bun looks for a bare import in `node_modules` up to the root. */
+export const LIBRARIES_MOUNT = "/node_modules";
+
+/** Where `import { mcsdk } from "mcsdk"` finds the SDK, over the empty `mcsdk` directory of the libraries. */
 export const SDK_MOUNT = "/node_modules/mcsdk";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
@@ -165,6 +169,8 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	`type=bind,source=${spec.workspace},target=${WORKSPACE_MOUNT},rw,chown`,
 	"--mount",
 	`type=bind,source=${spec.docs},target=${DOCS_MOUNT},ro`,
+	"--mount",
+	`type=bind,source=${spec.libraries},target=${LIBRARIES_MOUNT},ro`,
 	"--mount",
 	`type=bind,source=${spec.sdk},target=${SDK_MOUNT},ro`,
 	"--mount",

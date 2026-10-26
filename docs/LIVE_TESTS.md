@@ -100,7 +100,7 @@ The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if 
 | `agent`, `agent_run_dir` | `programming`, and the agent's run directory |
 | `mind_turns` | `turn` lines of the agent's trace, the main loop's replies |
 | `tokens` | `input`, `output`, `cache_read` and `cache_write` tokens of the turns and of the model calls below, summed |
-| `model_calls` | The turns as `mind`, and by API (`llm.generate`, `decision.query`) the model calls agent code made that reached the route |
+| `model_calls` | The turns as `mind`, and by API (`ai.generate`, `ai.decide`) the model calls agent code made that reached the route |
 | `cost_usd` | The cost the turns and those calls recorded, else `null`. |
 | `inputs_applied`, `inputs_refused` | Game actions answered `Applied`, and those answered with a plumbing error or refused by the broker (no control). One whose application is unknown counts as neither |
 | `bash_commands`, `executions`, `papercuts` | Bash command records, `execution` lines of the trace (broker connections of agent code that ended), and lines of `papercut.jsonl`. Records from before bash have `jobs` and `repl_evaluations` instead |

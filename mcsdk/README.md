@@ -1,16 +1,16 @@
 # mcsdk
 
-The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), over one connection per process, opened at the first call: that connection is the process's execution, which ends when the process ends. Its `hello` names the span in `MCSDK_PARENT`, if set, and the program bun runs, with its source as it was when the SDK was first imported: before any of the program's own code runs if its entry file imports `mcsdk`, so the program rewriting its file later does not change it. Like the rest of `hello` it is a claim, kept as evidence for people. The launcher mounts this directory read-only at `/node_modules/mcsdk`, and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/index.ts` with their doc comments. The SDK has no external dependencies and needs no `bun install`, on the host or in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
+The SDK agent-written programs import inside the sandbox (ADR-0042). It talks only to the broker, on `/run/broker.sock` (or `MCSDK_BROKER`), over one connection per process, opened at the first call: that connection is the process's execution, which ends when the process ends. Its `hello` names the span in `MCSDK_PARENT`, if set, and the program bun runs, with its source as it was when the SDK was first imported: before any of the program's own code runs if its entry file imports `mcsdk`, so the program rewriting its file later does not change it. Like the rest of `hello` it is a claim, kept as evidence for people. The launcher mounts the run's copy of this directory read-only at `/node_modules/mcsdk`, beside the libraries it vendors ("Libraries" below), and at `/docs` the documentation the runtime generates from it: this README and, in `api/`, the declarations of `src/public.ts` with their doc comments. The host installs the libraries with `bun install --frozen-lockfile` in `mcsdk/`; nothing is installed in the container. The host broker installs its own dependencies in `sandbox/` as described in `sandbox/README.md`.
 
 ```ts
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, and `llm`, `decision` and `mind` are the AI APIs.
+`mcsdk` is one frozen object. `core` is the plumbing, `waitFor` is the supplied predicate waiter, `reflex` is the supplied fast controller, and `ai` holds the three AI APIs: `generate`, `decide` and `fork`.
 
 ## Results
 
-Every call returns a promise of `{ ok: true, value }` or `{ ok: false, error }`. An expected failure is a value; a call throws only for a bug in the SDK or a broker that speaks another protocol.
+Every call returns a promise of a better-result `Result`: an `Ok` with its `value`, or an `Err` with its `error`. `isOk()` and `isErr()` tell them apart, as does `status` (`"ok"` or `"error"`); `map`, `andThen`, `match`, `unwrap` and `Result.gen` are better-result's own. An expected failure is an `Err`; a call throws only for a bug in the SDK or a broker that speaks another protocol.
 
 A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended? }`: the input went out and the client applied it. `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold (a move or a held button) ended: `duration`, `replaced` by a newer hold, or `stopped`. No result says anything about the game's response to the input.
 
@@ -45,6 +45,7 @@ Only one execution holds control at a time: the one that took it last with `core
 - `releaseControl()` lets go of control if this execution holds it: its input in flight ends, its keys are released, and no one holds control. It resolves with `{ held: false }`.
 - `events.read({ cursor, waitMs? })` returns `{ cursor, events }`. The cursor is the last sequence read, starting at 0. A null cursor returns the head cursor with no events or wait. A cursor past the head is refused as `BadArgument`. A read removes nothing. `waitMs` defaults to 0 and is an integer from 0 to 5000. It waits only when no newer event is available.
 - `events.stream({ cursor? })` is an async generator of event outcomes. It starts at cursor 0 by default and stops after a plumbing error.
+- `send(request)` sends one request of any kind the broker takes, `{ kind, ...args }`, and resolves with the broker's answer as it is: `Ok` with its result, or `Err` with its refusal, `{ code, message, field?, reason? }`. A game action's result is its outcome as JSON, `{ ok, value }` or `{ ok, error }`, and an observation's pixels stay base64. `BrokerRequests` in the declarations lists every kind with its arguments and result; the calls above are built on them. The broker checks a sent request as it checks every other.
 
 ### Events
 
@@ -71,22 +72,29 @@ The predicate receives `{ kind: "event", event }` for each new event after the c
 
 ## AI calls
 
-- `mcsdk.llm.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional plain JSON Schema object. The route constrains the model's output to the schema, and the broker checks the answer against it again. The schema's root is an object schema, and every object schema lists all its properties in `required` (use `anyOf` with `{ "type": "null" }` for a value that may be missing) and leaves `additionalProperties` out or sets it to false. `type: ["object", "null"]` counts as an object schema. Of the combining keywords only `anyOf` is allowed; `allOf`, `oneOf`, `not` and `if`/`then`/`else` are not. Otherwise the call returns `BadArgument` naming the part, before any model is asked. Bounds such as `minimum` or `maxItems` are checked after the answer; an answer outside them is `ModelError`. A schema result has type `AiJson`; callers narrow it before reading fields. No schema-builder package is installed in the container.
-- `mcsdk.decision.query({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions. The result preserves those ids in its type and probability map.
+- `mcsdk.ai.generate({ model, prompt, images?, schema? })` makes one clean-context model call. It returns text, or parsed JSON checked against the optional plain JSON Schema object. The route constrains the model's output to the schema, and the broker checks the answer against it again. The schema's root is an object schema, and every object schema lists all its properties in `required` (use `anyOf` with `{ "type": "null" }` for a value that may be missing) and leaves `additionalProperties` out or sets it to false. `type: ["object", "null"]` counts as an object schema. Of the combining keywords only `anyOf` is allowed; `allOf`, `oneOf`, `not` and `if`/`then`/`else` are not. Otherwise the call returns `BadArgument` naming the part, before any model is asked. Bounds such as `minimum` or `maxItems` are checked after the answer; an answer outside them is `ModelError`. A schema result has type `AiJson`; callers narrow it before reading fields. No schema-builder package is installed in the container.
+- `mcsdk.ai.decide({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions. The result preserves those ids in its type and probability map.
 
 `model` is an alias from the run's model table, not an upstream model id. `images` is an array of at most 8 images, each a frame id returned by `core.observe` or `{ path }`, a PNG or JPEG file in the workspace (relative to `/work` or absolute below it). The broker retains the last 128 distinct frame ids returned by observations in this run, in insertion order, regardless of PNG size or elapsed time. Observing the same id again does not refresh its retention position. An id never observed, from another run, or evicted by later distinct observations returns `UnknownFrame` with no image; frame ids are opaque, not predictable counters.
 
 The broker reads a file from the host side of the workspace, and only a regular file of at most 3 MiB below the workspace, reached through no symlink; a PNG or JPEG is told by its first bytes, not its name. The broker never accepts image URLs or bytes in an AI request.
 
-Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message } }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked. Model calls do not require control of the player.
+Both calls return a `Result` whose error is `{ kind, message }`. Error kinds are `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked. Model calls do not require control of the player.
 
 ## `mcsdk.log`
 
 `log.info(event, fields?)`, `log.warn(event, fields?)` and `log.error(event, fields?)` write structured events through the broker. They require no game control. Each event is traced with its execution and appears in the run viewer.
 
-An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
+An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ span }` or an `Err` with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
 
-The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
+The default model aliases for `ai.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
+
+## Libraries
+
+These libraries are vendored beside the SDK in `/node_modules`, pinned in `package.json` and `bun.lock`, and code imports them by name. They are mounted read-only from one bundle the runs share; the run's manifest lists every package in it with its version (`versions.sdkLibraries`) and names it by its sha256 (`versions.sdkLibrariesSha256`).
+
+- `better-result` 3.0.1: the SDK's result type (`import { Result } from "better-result"`).
+- `sharp` 0.35.5: image decoding, encoding and pixel work on libvips (`import sharp from "sharp"`), with its prebuilt Linux x64 binaries.
 
 ## The `papercut` command
 
@@ -98,12 +106,12 @@ The main loop's `read` shows a PNG, JPEG, GIF or WebP file as an image. A frame 
 
 ## `mcsdk.reflex.run`
 
-`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `decision.query` calls and the caller's `core` calls. `model` defaults to the alias `decision`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no retries.
+`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `ai.decide` calls and the caller's `core` calls. `model` defaults to the alias `decision`. The alias must support decisions. It chooses a held walking direction, a jump, a relative look or a stop. The drive stays held while a decision waits. Decisions start at most twice a second. It supplies no retries.
 
 It returns an outcome containing `{ ended: "handed-back", reason }`, `{ ended: "expired" }` or `{ ended: "cancelled" }`. A non-game screen, `not-movement` or `ask-main` hands back. `maxMs` is a nonnegative safe integer. The optional AbortSignal cancels the loop. Lost control cancels it; plumbing and model failures return error outcomes. It stops its input before resolving and never grants or revokes control. The calling execution still holds control if it held it throughout.
 
-## `mcsdk.mind.fork`
+## `mcsdk.ai.fork`
 
-`mind.fork({ task, tools? })` returns an AI outcome containing the fork's final text answer. The runtime creates a separate durable conversation from the main conversation's latest committed entry. Later main messages and fork messages stay separate. The broker holds the SDK request open until the runtime sends `fork.answer`, after the fork calls `fork_answer`. A fork that ends without that call returns `ModelError`.
+`ai.fork({ task, tools?, schema? })` returns an AI outcome containing the fork's final answer: text, or with `schema` JSON that fits it. `schema` follows the strict rules of `generate`'s schema (an object at the root, every object closed with every property required, no combining keyword but `anyOf`); a schema that breaks them returns `BadArgument` at its pointer before a fork starts. Every object in it is closed, whether the schema says `additionalProperties: false` or not. An answer that does not fit, or that is longer than 48000 characters as JSON, is a tool error naming where, and the fork answers again; after three answers that were not taken the fork ends and the call returns `ModelError`. The runtime creates a separate durable conversation from the main conversation's latest committed entry. Later main messages and fork messages stay separate. The broker holds the SDK request open until the runtime sends `fork.answer`, after the fork calls `fork_answer`. A fork that ends without that call returns `ModelError`.
 
 The fork inherits the main conversation's tool policy. Disabled tools remain listed and return `ToolDisabled` without side effects. `tools` is an optional array of inherited tool names; only selected tools are enabled. Fork tools are `read`, `write`, `edit`, `bash` and `parallel`, from the same registry as the main conversation. File tools use the fork's container environment. An unknown tool name returns `BadArgument` before a fork starts. `fork_answer` is always available and must be called directly, never inside `parallel`. Each fork gets a separate container on the same `/work`. Its `bash` processes and `/tmp` are separate from the main conversation's. The broker socket mounted into that container refuses `control.take`, `control.release` and `say`, including raw JSON requests. Observations and model calls remain available. Ending the fork or its caller kills the fork container and every process in it. No transcript is merged back into the main conversation.

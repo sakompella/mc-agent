@@ -1,3 +1,5 @@
+import type { Result } from "better-result";
+
 /** The bridge's name for one input the SDK sent: a move, a look, a chat line or a stop. */
 export type CommandId = string;
 
@@ -18,8 +20,8 @@ export type PlumbingError =
 	| { kind: "ApplicationUnknown"; phase: "application"; command: CommandId }
 	| { kind: "Cancelled"; phase: "ownership"; reason: "preempted" | "control-lost" };
 
-/** What every call resolves to. An expected failure is a value, never an exception. */
-export type Outcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
+/** What every plumbing call resolves to: a better-result `Result`. An expected failure is an `Err`, never an exception. */
+export type Outcome<T> = Result<T, PlumbingError>;
 
 /** -1, 0 or 1: back, none or forward; left, none or right. */
 export type Axis = -1 | 0 | 1;
@@ -86,7 +88,7 @@ export type AiError = { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | 
 /** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
 export type ModelImage = string | { path: string };
 
-export type AiOutcome<T> = { ok: true; value: T } | { ok: false; error: AiError };
+export type AiOutcome<T> = Result<T, AiError>;
 
 export type GenerateArgs = { model: string; prompt: string; images?: readonly ModelImage[]; schema?: object };
 
@@ -147,20 +149,71 @@ export type LogFields = Readonly<Record<string, string | number | boolean | null
 
 export type LogLevel = "info" | "warn" | "error";
 
-export type LogOutcome = { ok: true; value: { span: string } } | { ok: false; error: PlumbingError | { kind: "Quota" | "TraceFailed"; message: string } };
+export type LogOutcome = Result<{ span: string }, PlumbingError | { kind: "Quota" | "TraceFailed"; message: string }>;
 
 /** An event name, optional scalar fields, and the broker's trace span or refusal. */
 export type Log = Readonly<Record<LogLevel, (event: string, fields?: LogFields) => Promise<LogOutcome>>>;
 
-export type ForkArgs = { task: string; tools?: readonly string[] };
+/** `schema`, a JSON Schema with the rules of `generate`'s, makes the fork answer JSON that fits it instead of text. */
+export type ForkArgs = { task: string; tools?: readonly string[]; schema?: object };
 
 export type ReflexArgs = { instruction: string; model?: string; maxMs: number; signal?: AbortSignal };
 
 export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "expired" } | { ended: "cancelled" };
 
-export type ReflexOutcome = { ok: true; value: ReflexEnd } | { ok: false; error: PlumbingError | AiError };
+export type ReflexOutcome = Result<ReflexEnd, PlumbingError | AiError>;
+
+export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error" | "bad-image";
+
+/** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
+export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };
+
+/** A game action's outcome as the broker sends it, as JSON. */
+export type WireOutcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
+
+/** An observation as the broker sends it: the pixels' bytes are base64. */
+export type WireObservation = Observation & { pixels?: { width: number; height: number; rgba: string } };
+
+/** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
+export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
+
+/** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
+export type Hello = { parent?: string; program?: { path: string; source: string | null } };
+
+/**
+ * Every request kind the broker takes from the sandbox, with its arguments and the result it answers. The SDK's calls are built on these;
+ * `core.send` sends any of them as it is. The connection says `hello` before its first request, so another `hello` is refused.
+ */
+export type BrokerRequests = {
+	ping: { args: {}; result: { pong: true } };
+	hello: { args: { protocol: number } & Hello; result: { run: string; execution: string; protocol: number } };
+	observe: { args: ObserveArgs; result: WireObservation };
+	"events.read": { args: EventsArgs; result: EventsBatch };
+	move: { args: MoveArgs; result: WireOutcome<Applied> };
+	look: { args: LookArgs; result: WireOutcome<Applied> };
+	interact: { args: { input: InteractInput }; result: WireOutcome<Applied> };
+	"gui.click": { args: ClickArgs; result: WireOutcome<Applied> };
+	say: { args: { text: string }; result: WireOutcome<Applied> };
+	stop: { args: {}; result: WireOutcome<Applied> };
+	"control.status": { args: {}; result: ControlStatus };
+	"control.take": { args: {}; result: ControlStatus };
+	"control.release": { args: {}; result: ControlStatus };
+	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
+	papercut: { args: Papercut; result: { recorded: true } };
+	"ai.generate": { args: GenerateArgs; result: AiJson };
+	"ai.decide": { args: DecisionArgs; result: Decision };
+	"ai.fork": { args: ForkArgs; result: AiJson };
+};
+
+/** One broker request: its `kind` and its arguments. */
+export type BrokerRequest = { [K in keyof BrokerRequests]: { kind: K } & BrokerRequests[K]["args"] }[keyof BrokerRequests];
+
+/** The broker's answer to `request`: its result, or its refusal. */
+export type BrokerAnswer<R extends BrokerRequest> = Result<BrokerRequests[R["kind"]]["result"], Refusal>;
 
 export type Core = InteractCore & {
+	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
+	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
 	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
@@ -182,31 +235,26 @@ export type Core = InteractCore & {
 	};
 };
 
-export type Llm = {
+/** The three AI APIs (ADR-0043), each answered as an `AiOutcome`. */
+export type Ai = {
+	/** One clean-context model call: text, or JSON checked against `schema`. */
 	generate<S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
-};
-
-export type Decisions = {
-	query<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
+	/** A typed decision among `choices`: the chosen id and a probability for each. */
+	decide<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
+	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer: text, or JSON that fits `schema`. */
+	fork<S extends object = never>(args: Omit<ForkArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
 };
 
 export type Reflex = {
 	run(args: ReflexArgs): Promise<ReflexOutcome>;
 };
 
-export type Mind = {
-	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer. */
-	fork(args: ForkArgs): Promise<AiOutcome<string>>;
-};
-
 export type Mcsdk = {
 	readonly core: Core;
 	readonly log: Log;
 	readonly waitFor: WaitFor;
-	readonly llm: Llm;
-	readonly decision: Decisions;
+	readonly ai: Ai;
 	readonly reflex: Reflex;
-	readonly mind: Mind;
 };
 
 /** The whole SDK as one object. */

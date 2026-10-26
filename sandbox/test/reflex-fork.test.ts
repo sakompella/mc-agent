@@ -1,10 +1,12 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { Result } from "better-result";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText, type ToolResultMessage } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
+import type { JsonValue } from "@earendil-works/chord";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
@@ -24,7 +26,7 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 		const sdk = await run.control();
 		let calls = 0;
 
-		const reflex = reflexMember(sdk.core, { query: async (args) => {
+		const reflex = reflexMember(sdk.core, { decide: async (args) => {
 			calls++;
 
 			if (calls === 2) {
@@ -37,12 +39,12 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 			if (!(choice in args.choices)) throw new Error("missing choice");
 
 			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return { ok: true, value: { choice, probabilities: {} } } as Awaited<ReturnType<typeof sdk.decision.query<typeof args.choices>>>;
+			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
-		expect(await reflex.run({ instruction: "walk", maxMs: 5000 })).toEqual({ ok: true, value: { ended: "handed-back", reason: "unsure" } });
+		expect(await reflex.run({ instruction: "walk", maxMs: 5000 })).toEqual(Result.ok({ ended: "handed-back", reason: "unsure" }));
 		expect(run.sim.heldKeys).toEqual([]);
-		expect(await sdk.core.control.status()).toEqual({ ok: true, value: { held: true } });
+		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: true }));
 	} finally { await run.stop(); }
 });
 
@@ -52,20 +54,20 @@ test("losing control during a reflex drive cancels it and releases held input", 
 	try {
 		const sdk = await run.control();
 
-		const reflex = reflexMember(sdk.core, { query: async (args) => {
+		const reflex = reflexMember(sdk.core, { decide: async (args) => {
 			const choice = "forward-medium";
 
 			if (!(choice in args.choices)) throw new Error("missing choice");
 
 			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return { ok: true, value: { choice, probabilities: {} } } as Awaited<ReturnType<typeof sdk.decision.query<typeof args.choices>>>;
+			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
 		const running = reflex.run({ instruction: "walk", maxMs: 5000 });
 
 		await until(() => run.sim.heldKeys.includes("forward"));
 		await run.control();
-		expect(await running).toEqual({ ok: true, value: { ended: "cancelled" } });
+		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		expect(run.sim.heldKeys).toEqual([]);
 	} finally { await run.stop(); }
 });
@@ -75,9 +77,9 @@ test("unknown fork tools are rejected as BadArgument before a fork starts", asyn
 
 	try {
 		const sdk = connect(run.layout.socket);
-		const result = await sdk.mind.fork({ task: "inspect", tools: ["unknown_tool"] });
+		const result = await sdk.ai.fork({ task: "inspect", tools: ["unknown_tool"] });
 
-		expect(result).toMatchObject({ ok: false, error: { kind: "BadArgument" } });
+		expect(result).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
 	} finally { await run.stop(); }
 });
 
@@ -87,23 +89,23 @@ test("reflex expiry and cancellation do not dispatch a late model answer", async
 	try {
 		const sdk = await run.control();
 
-		const reflex = reflexMember(sdk.core, { query: async () => {
+		const reflex = reflexMember(sdk.core, { decide: async () => {
 			await Bun.sleep(300);
 
-			return { ok: false, error: { kind: "ModelError", message: "late" } };
+			return Result.err({ kind: "ModelError", message: "late" });
 		} });
 
-		expect(await reflex.run({ instruction: "walk", maxMs: 30 })).toEqual({ ok: true, value: { ended: "expired" } });
+		expect(await reflex.run({ instruction: "walk", maxMs: 30 })).toEqual(Result.ok({ ended: "expired" }));
 		const abort = new AbortController();
 		const running = reflex.run({ instruction: "walk", maxMs: 5000, signal: abort.signal });
 		abort.abort();
-		expect(await running).toEqual({ ok: true, value: { ended: "cancelled" } });
+		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		await Bun.sleep(350);
 		expect(run.lines().filter((line) => line.name === "move")).toEqual([]);
 	} finally { await run.stop(); }
 });
 
-test("SDK mind.fork sees committed main history, returns through fork.answer, and cannot change control", async () => {
+test("SDK ai.fork sees committed main history, returns through fork.answer, and cannot change control", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-test", models: [{ id: "faux", input: ["text"] }] });
 	const models = createModels();
@@ -140,7 +142,7 @@ test("SDK mind.fork sees committed main history, returns through fork.answer, an
 		const sdk = connect(run.runtime.layout.socket);
 
 		await sdk.core.takeControl();
-		expect(await sdk.mind.fork({ task: "fork-task" })).toEqual({ ok: true, value: "the context says walnut" });
+		expect(await sdk.ai.fork({ task: "fork-task" })).toEqual(Result.ok("the context says walnut"));
 		expect(answered && denied).toBe(true);
 		expect(requests.filter((text) => text.includes("fork-task")).every((text) => text.includes("remember walnut"))).toBe(true);
 		expect(existsSync(join(run.runtime.layout.workspace, "bad.ts"))).toBe(false);
@@ -180,10 +182,101 @@ test("a fork cannot answer through parallel and must answer directly to end", as
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		expect(await connect(run.runtime.layout.socket).mind.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual({ ok: true, value: "direct answer" });
+		expect(await connect(run.runtime.layout.socket).ai.fork({ task: "parallel-fork-task", tools: ["parallel"] })).toEqual(Result.ok("direct answer"));
 		expect(nestedResult?.isError).toBe(true);
 		expect(JSON.stringify(nestedResult?.content)).toContain("tool_unavailable");
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "fork_answer")).toHaveLength(1);
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
+}, 30000);
+
+test("a fork with a schema answers JSON that fits it, objects closed: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-schema", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	const answers: JsonValue[] = [{ logs: 3, at: { x: 1 }, extra: true }, { logs: 3, at: { x: 1, y: 2 } }, { logs: 3, at: { x: 1 } }];
+	const refusals: string[] = [];
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const last = ctx.messages.at(-1);
+
+		if (last?.role === "toolResult" && last.toolName === "fork_answer") refusals.push(JSON.stringify(last.content));
+
+		if (JSON.stringify(ctx.messages).includes("schema-fork-task")) return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: answers[refusals.length] ?? null })], { stopReason: "toolUse" });
+
+		return fauxAssistantMessage(fauxText("ready"));
+	};
+
+	faux.setResponses([respond]);
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const schema = { type: "object", properties: { logs: { type: "integer" }, at: { type: "object", properties: { x: { type: "integer" } }, required: ["x"] } }, required: ["logs", "at"] };
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.ai.fork({ task: "schema-fork-task", schema })).toEqual(Result.ok({ logs: 3, at: { x: 1 } }));
+		expect(refusals.map((refusal) => /at (\/\S+):/.exec(refusal)?.[1])).toEqual(["/extra", "/at/y"]);
+		expect(await sdk.ai.fork({ task: "loose", schema: { type: "object", properties: { logs: { type: "integer" } } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
+}, 30000);
+
+test("a fork whose answers keep missing its schema ends after three with ModelError, and its environment is cleaned up; one that answers in time is taken", async () => {
+	const run = await simRuntime();
+	const faux = fauxProvider({ provider: "fork-retries", models: [{ id: "faux", input: ["text"] }] });
+	const models = createModels();
+	const attempts = { never: 0, late: 0 };
+	let cleaned = 0;
+
+	models.setProvider(faux.provider);
+
+	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+		faux.appendResponses([respond]);
+		const task = (["never", "late"] as const).find((name) => JSON.stringify(ctx.messages[ctx.messages.length - 1 - ctx.messages.slice().reverse().findIndex((message) => message.role === "user")]).includes(`${name}-task`));
+
+		if (task === undefined) return fauxAssistantMessage(fauxText("ready"));
+		attempts[task] += 1;
+		const fits = task === "late" && attempts[task] === 3;
+
+		return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: fits ? { logs: 3 } : { logs: "three" } })], { stopReason: "toolUse" });
+	};
+
+	faux.setResponses([respond]);
+
+	const startForkEnv = async () => {
+		const env = await hostEnv(run.runtime.layout.workspace);
+		const cleanup = env.cleanup.bind(env);
+
+		return Object.assign(env, { cleanup: async (...args: Parameters<typeof cleanup>) => {
+			cleaned += 1;
+
+			return cleanup(...args);
+		} });
+	};
+
+	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-retries", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv, disabled: [] });
+	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
+
+	try {
+		await loop.deliver({ kind: "user", text: "hello" });
+		await Bun.sleep(100);
+		const sdk = connect(run.runtime.layout.socket);
+
+		expect(await sdk.ai.fork({ task: "never-task", schema })).toMatchObject({ status: "error", error: { kind: "ModelError", message: expect.stringContaining("3 answers") } });
+		await Bun.sleep(200);
+		expect(attempts.never).toBe(3);
+		expect(cleaned).toBe(1);
+		expect(await sdk.ai.fork({ task: "late-task", schema })).toEqual(Result.ok({ logs: 3 }));
+		expect(attempts.late).toBe(3);
 	} finally {
 		await loop.stop();
 		await run.stop();
@@ -219,9 +312,9 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		const sdk = connect(run.runtime.layout.socket);
-		const reply = await sdk.mind.fork({ task: "compute-task", tools: ["bash"] });
+		const reply = await sdk.ai.fork({ task: "compute-task", tools: ["bash"] });
 
-		expect(reply).toEqual({ ok: true, value: "computed" });
+		expect(reply).toEqual(Result.ok("computed"));
 		expect(result).toContain("42");
 		expect(readFileSync(join(run.runtime.layout.workspace, "fork-result"), "utf8")).toBe("42");
 	} finally { await loop.stop(); await run.stop(); }
@@ -245,14 +338,14 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 	try {
 		await loop.deliver({ kind: "user", text: "hello" });
 		await Bun.sleep(100);
-		run.write("fork.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.mind.fork({ task: "wait" });');
+		run.write("fork.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.ai.fork({ task: "wait" });');
 		const caller = Bun.spawn([process.execPath, "run", "fork.ts"], { cwd: run.runtime.layout.workspace, env: { ...process.env, MCSDK_BROKER: run.runtime.layout.socket } });
 
 		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "control.take"));
 		await Bun.sleep(300);
 		caller.kill("SIGKILL");
-		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "mind.fork"));
-		expect(readTrace(run.runtime.layout.trace).find((line) => line.name === "mind.fork")?.status).toBe("refused");
+		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "ai.fork"));
+		expect(readTrace(run.runtime.layout.trace).find((line) => line.name === "ai.fork")?.status).toBe("refused");
 		expect(run.sim.heldKeys).toEqual([]);
 	} finally { await loop.stop(); await run.stop(); }
 }, 30000);
@@ -268,9 +361,9 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 			const maxMs = tc.draw(gs.integers({ minValue: 0, maxValue: 100000 }));
 			const signal = AbortSignal.abort();
 
-			expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual({ ok: true, value: { ended: "cancelled" } });
+			expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual(Result.ok({ ended: "cancelled" }));
 		}, { testCases: 10 });
-		expect(run.lines().some((line) => line.name === "move" || line.name === "decision.query")).toBe(false);
+		expect(run.lines().some((line) => line.name === "move" || line.name === "ai.decide")).toBe(false);
 	} finally { await run.stop(); }
 });
 
@@ -310,7 +403,7 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 		await loop.deliver({ kind: "user", text: "hello" });
 		const sdk = connect(run.runtime.layout.socket);
 
-		expect(await sdk.mind.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual({ ok: true, value: "done" });
+		expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual(Result.ok("done"));
 		expect(readFileSync(join(run.runtime.layout.workspace, "note"), "utf8")).toBe("oak");
 		expect(results[0]?.isError).toBe(false);
 		expect(results[1]?.isError).toBe(false);
