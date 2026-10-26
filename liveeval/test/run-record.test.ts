@@ -95,7 +95,8 @@ test("numbers, strings and key order match texts Python wrote", () => {
 	const keys = { b: 1, "10": "\u00e9", "9": "\u{1f600}", "\ue000": "\u007f\u0000\n\"\\", "\u{1f600}": [true, null] };
 	expect(canonical(keys)).toBe('{"10": "\\u00e9", "9": "\\ud83d\\ude00", "b": 1.0, "\\ue000": "\\u007f\\u0000\\n\\"\\\\", "\\ud83d\\ude00": [true, null]}');
 	expect(digest(keys)).toBe("7b5a4865cd0f");
-	expect(taskVersion("8f2e1c0a9b7d", "make a crafting table", 300)).toBe("68bd1c1cbbe6");
+	expect(taskVersion("8f2e1c0a9b7d", "make a crafting table", 300, 0)).toBe("68bd1c1cbbe6");
+	expect(taskVersion("8f2e1c0a9b7d", "make a crafting table", 300, 1)).toBe(digest(["8f2e1c0a9b7d", "make a crafting table", 300, 1]));
 });
 
 test("an agent version names the commit, the tracked diff and the untracked files, and is null when the code is not known", () => {

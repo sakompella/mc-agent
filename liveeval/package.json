@@ -5,10 +5,12 @@
   "exports": {
     "./bench-report": "./src/bench-report.ts",
     "./code-metrics": "./src/code-metrics.ts",
+    "./draw-revision": "./src/draw-revision.ts",
     "./harbor-export": "./src/harbor-export.ts",
     "./history": "./src/history.ts",
     "./run-record": "./src/run-record.ts",
-    "./run-records": "./src/run-records.ts"
+    "./run-records": "./src/run-records.ts",
+    "./scene": "./src/scene.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

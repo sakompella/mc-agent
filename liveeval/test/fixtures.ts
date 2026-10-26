@@ -68,7 +68,7 @@ export const runRecord = (attempt: Attempt): Fields => {
 	const common: Fields = {
 		schema_version: 1,
 		backfilled: false,
-		task: { id: `${scenario}/${task}`, name: task, scenario, family, seed: 3, scene_digest: "bb7e0ff966ff", objective: "Make a stone pickaxe.", cap_s: capS, version: family === "bench" ? `${task}-${capS}` : taskVersion("bb7e0ff966ff", "Make a stone pickaxe.", capS) },
+		task: { id: `${scenario}/${task}`, name: task, scenario, family, seed: 3, scene_digest: "bb7e0ff966ff", objective: "Make a stone pickaxe.", cap_s: capS, version: family === "bench" ? `${task}-${capS}` : taskVersion("bb7e0ff966ff", "Make a stone pickaxe.", capS, 0) },
 		agent: {
 			name: human ? "human" : "programming",
 			label,
