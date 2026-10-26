@@ -57,9 +57,9 @@ const filesUnder = (root: string, path: string): ReadonlyArray<string> =>
 			? readdirSync(join(root, path), { recursive: true, withFileTypes: true }).flatMap((entry) => (entry.isFile() ? [join(entry.parentPath, entry.name).slice(root.length + 1)] : []))
 			: [path];
 
-/** The mode and sha256 of each file at or below `paths` (relative to `root`), by path. */
+/** The mode and sha256 of each file at or below `paths` (relative to `root`), by path. Where a file names `root` itself, as a command line does, that is `<dir>`: the two tools run in different scratch roots. */
 const digest = (root: string, paths: ReadonlyArray<string>): Readonly<Record<string, string>> =>
-	Object.fromEntries(paths.flatMap((path) => filesUnder(root, path)).map((file) => [file, `${(statSync(join(root, file)).mode & 0o777).toString(8)} ${createHash("sha256").update(readFileSync(join(root, file))).digest("hex")}`]));
+	Object.fromEntries(paths.flatMap((path) => filesUnder(root, path)).map((file) => [file, `${(statSync(join(root, file)).mode & 0o777).toString(8)} ${createHash("sha256").update(readFileSync(join(root, file)).toString("latin1").replaceAll(root, "<dir>")).digest("hex")}`]));
 
 /** `command` in `scratch` with `LAMO_SET` as `set` (or unset); the scratch path is `<dir>` in what it printed, and `written` names the files or directories to hash afterwards. */
 const run = (command: ReadonlyArray<string>, scratch: Scratch, set: string | undefined, written: ReadonlyArray<string>): Effect.Effect<Outcome> =>

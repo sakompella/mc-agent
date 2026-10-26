@@ -4,7 +4,9 @@ import { Array as Arr, Console, Effect, FileSystem, Option, Predicate, Schema } 
 import { Argument, Command } from "effect/cli";
 import { Sets } from "./site.ts";
 import * as shell from "./shell.ts";
-import { CHECKOUT, runTool } from "./tool.ts";
+import { CHECKOUT, fail, runTool } from "./tool.ts";
+
+const TOOL = "make-launch-cmd";
 
 const VERSION = "fabric-1.21.11-0.19.5";
 
@@ -134,7 +136,9 @@ const readManifest = <A, I>(main: string, version: string, manifest: Schema.Code
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
-		return yield* fs.readFileString(join(main, "versions", version, `${version}.json`)).pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(manifest))), Effect.orDie);
+		const file = join(main, "versions", version, `${version}.json`);
+
+		return yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(manifest))), Effect.catch((error) => fail(TOOL, `${file}: ${error.message}`)));
 	});
 
 export interface Overrides {
@@ -167,7 +171,7 @@ export const buildLaunch = (root: string, workDir: string, overrides: Overrides 
 			fabric: yield* readManifest(main, VERSION, FabricManifest),
 			workDir,
 			server,
-			username: overrides.username ?? (yield* fs.readFileString(join(root, "client", "player_name.txt")).pipe(Effect.orDie)).trim(),
+			username: overrides.username ?? (yield* fs.readFileString(join(root, "client", "player_name.txt")).pipe(Effect.catch((error) => fail(TOOL, error.message)))).trim(),
 			gcLog: overrides.gcLog ?? join(root, "run", "logs", "client-gc.log"),
 		});
 	});

@@ -4,7 +4,10 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { BunServices } from "@effect/platform-bun";
 import { Duration, Effect, Fiber } from "effect";
+import { Sets } from "../src/site.ts";
+import { buildLaunch } from "../src/make-launch-cmd.ts";
 import { appendRotating, type Client, Exit, keepClientRunning, preparedRun, runGuard, treeRssMb } from "../src/client-loop.ts";
 
 /** A client that ends as `exits` say, one run after the other, and records what the loop did around them. */
@@ -140,4 +143,21 @@ test("a client whose preparation fails is a crash: logged, run again after ten s
 	expect(await Effect.runPromise(keepClientRunning(client))).toBe(1);
 	expect([tries, pauses]).toEqual([4, [10, 10, 10]]);
 	expect(lines).toContain("[loop] the bridge jar is stale");
+});
+
+test("a launcher file that is missing is a failed preparation, not a crash of the loop", async () => {
+	const lines: Array<string> = [];
+	const root = join(tmpdir(), "no-such-checkout");
+
+	const exit = await Effect.runPromise(
+		preparedRun(
+			buildLaunch(root, "work", { server: "host:1", username: "lamo" }).pipe(Effect.provide(Sets.layer(root, {})), Effect.provide(BunServices.layer)),
+			() => Effect.succeed(Exit.Exited({ code: 0 })),
+			(line) => Effect.sync(() => void lines.push(line)),
+		),
+	);
+
+	expect(exit).toEqual(Exit.Exited({ code: 1 }));
+	expect(lines).toHaveLength(1);
+	expect(lines[0]).toContain("1.21.11.json");
 });
