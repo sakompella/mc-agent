@@ -7,6 +7,7 @@ import signal
 import sys
 import tempfile
 import textwrap
+import threading
 import time
 import unittest
 from collections.abc import Callable
@@ -14,7 +15,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from unittest import mock
 
-from liveeval import early_game, interventions, programming_agent, run
+from liveeval import early_game, interventions, programming_agent, run, run_record
 from liveeval.early_game import TASKS, Human
 from liveeval.scene import ARENA_BOX, Scene
 from liveeval.tests.fake_bridge import FakeBridge, client_answers
@@ -633,6 +634,15 @@ PROGRAMMING_AGENT = textwrap.dedent(
     else:
         signal.signal(signal.SIGTERM, lambda *_: end({"ended": "stopped"}))
         signal.signal(signal.SIGUSR1, lambda *_: end({"ended": "finished"}))
+    if "--post-run-429" in sys.argv:
+        def post_run_refused(*_):
+            refused = [line("phase", "post-run"), line("turn", "main", "error", error="429 rate_limit_error"), line("model-call", "llm.generate", httpStatuses=[429])]
+            open(os.path.join(run, "control", "trace.jsonl"), "a").write("".join(json.dumps({**l, "start": "u"}) + "\\n" for l in refused))
+            pause("rate-limit-wait")
+            end({"ended": "finished"})
+        signal.signal(signal.SIGUSR1, post_run_refused)
+    if "--slow-post-run" in sys.argv:
+        signal.signal(signal.SIGUSR1, lambda *_: open(os.path.join(run, "finishing"), "w").close())
     write_manifest({**started, "status": "running", "outcome": None})
     pauses = os.path.join(run, "records", "rate-limits.jsonl")
     pause = lambda kind: open(pauses, "a").write(json.dumps({"t": "x", "kind": kind, "service": "main-loop", "status": 429}) + "\\n")
@@ -787,6 +797,41 @@ class ProgrammingAgentFlow(Sandbox):
         agent = self.agent()
         result, _ = self.play("table", agent, TABLE_RUN, real_pause=0.05)
         self.assertEqual((result["end"], result["agent_outcome"], agent.terminated), ("done", "finished", False))
+
+    def test_a_rate_limit_in_the_post_run_turn_leaves_the_scored_run_valid(self):
+        result, _ = self.play("table", self.agent("--post-run-429"), TABLE_RUN, real_pause=0.05)
+        self.assertEqual((result["agent_outcome"], result["rate_limited_calls"], result["unresumed_wait"], result["status"]), ("finished", 0, False, "ok"))
+
+    def test_ctrl_c_skips_the_post_run_turn(self):
+        clock = FakeClock(0.05)
+        agent = self.agent()
+        world = FakeWorld(clock, TABLE_RUN[:1], player=agent.player)
+        original, pending = world.command, [True]
+
+        def interrupted(text):
+            if clock.at > T0 + 8 and pending:
+                pending.clear()
+                raise KeyboardInterrupt
+            return original(text)
+
+        world.command = interrupted
+        result, _ = self.play("table", agent, world=world)
+        self.assertEqual((result["end"], result["agent_outcome"]), ("stopped", "stopped"))
+
+    def test_ctrl_c_during_the_post_run_turn_ends_it_and_keeps_the_score(self):
+        agent = self.agent("--slow-post-run")
+
+        def ctrl_c_once_finishing():
+            while not any(self.root.glob("agent-runs/*/finishing")):
+                real_sleep(0.02)
+            signal.raise_signal(signal.SIGINT)
+
+        finishing = threading.Thread(target=ctrl_c_once_finishing, daemon=True)
+        finishing.start()
+        result, _ = self.play("table", agent, TABLE_RUN, real_pause=0.05)
+        finishing.join()
+        self.assertEqual((result["done"], result["agent_outcome"], result["status"]), (True, "stopped", "ok"))
+        self.assertTrue((Path(result["run_dir"]) / run_record.RESULT).exists())
 
     def test_an_agent_that_ends_at_its_own_time_cap_ends_the_run_with_one_last_poll(self):
         result, _ = self.play("table", self.agent("--quits"), [at(0, give("minecraft:oak_log"))], real_pause=0.3)

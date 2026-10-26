@@ -50,7 +50,8 @@ def trace_use(lines: list[dict]) -> dict:
     by API, counting only calls that reached the route. An input is applied when its game action was answered `Applied`, and refused when it
     came back as a plumbing error or the broker refused it (no control, say); one whose application is unknown is neither.
     `rate_limited_calls` are main-loop replies that failed with a refusal and model calls whose last answer was a 429 or 529: the agent
-    waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts.
+    waits out every refusal with the game frozen (`pause_events`) until its pause bound, so only a refusal it gave up on counts, and none
+    that started in the post-run turn (the `post-run` phase), which is after the score.
     `executions` are the broker connections agent code opened that ended. `cost_usd` sums the recorded cost, None when nothing recorded one;
     `tokens` sums the tokens of the turns and of those calls."""
     turns = [line for line in lines if line["kind"] == "turn"]
@@ -58,8 +59,10 @@ def trace_use(lines: list[dict]) -> dict:
     actions = [line for line in lines if line["kind"] == "game-action"]
     refused_by_broker = [line for line in lines if line["kind"] == "event" and line["status"] == "refused" and line["name"] in GAME_ACTIONS]
     costs = [cost for line in turns + calls if isinstance(cost := line["attrs"].get("cost"), (int, float))]
-    rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in turns)
-    rate_limited += sum(line["attrs"]["httpStatuses"][-1] in (429, 529) for line in calls)
+    post_run = next((line["start"] for line in lines if line["kind"] == "phase" and line["name"] == "post-run"), None)
+    played_turns, played_calls = ([line for line in kind if post_run is None or line["start"] < post_run] for kind in (turns, calls))
+    rate_limited = sum(isinstance(error := line["attrs"].get("error"), str) and bool(run.RATE_LIMITED.search(error)) for line in played_turns)
+    rate_limited += sum(line["attrs"]["httpStatuses"][-1] in (429, 529) for line in played_calls)
     tokens = run_record.Tokens(input=0, output=0, cache_read=0, cache_write=0)
     for line in turns + calls:
         if isinstance(used := line["attrs"].get("tokens"), dict):
@@ -203,11 +206,11 @@ class ProgrammingAgent:
 
     def finish(self) -> None:
         """Tells the agent the run is over (SIGUSR1), so it has its post-run turn and ends with outcome `finished`, and waits up to
-        POST_RUN_WAIT_S for it to exit; `stop` ends it if it has not."""
+        POST_RUN_WAIT_S for it to exit; `stop` ends it if it has not. Ctrl-C ends the wait."""
         if self.process is None or self.ended():
             return
         self.process.send_signal(signal.SIGUSR1)
-        with contextlib.suppress(subprocess.TimeoutExpired):
+        with contextlib.suppress(subprocess.TimeoutExpired, KeyboardInterrupt):  # Ctrl-C cuts the turn short, not the scored run
             self.process.wait(POST_RUN_WAIT_S)
 
     def stop(self) -> None:

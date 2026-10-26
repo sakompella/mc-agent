@@ -450,6 +450,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
                     watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, steps)
                 with run.Rcon() as counting:  # not the polling connection, which Ctrl-C may have cut mid-reply
                     deaths = run.death_count(counting, player)
+                unresumed = pauses.unresumed()  # before the post-run turn, whose rate limits do not count against the run
                 if watched.end not in UNFINISHED_ENDS:
                     contestant.finish()
             finally:
@@ -465,7 +466,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
             "seconds": seconds,
             "run_s": round(watched.run_s, 1),
             "paused_s": round(pauses.paused_s(), 1),
-            "unresumed_wait": pauses.unresumed(),
+            "unresumed_wait": unresumed,
             "end": watched.end,
             **score.fields(),
             "deaths": deaths,
