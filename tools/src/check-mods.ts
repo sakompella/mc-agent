@@ -189,7 +189,7 @@ export interface Report {
 export const checkInstance = (instance: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
-		const jars = (yield* fs.readDirectory(join(instance, "mods")).pipe(Effect.mapError((error) => fail(TOOL, error.message)))).filter((name) => name.endsWith(".jar")).toSorted();
+		const jars = (yield* fs.readDirectory(join(instance, "mods")).pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed([])), Effect.mapError((error) => fail(TOOL, error.message)))).filter((name) => name.endsWith(".jar")).toSorted();
 		const mods = (yield* Effect.forEach(jars, (jar) => fs.readFile(join(instance, "mods", jar)).pipe(Effect.orDie, Effect.flatMap((data) => modsInJar(data, jar))))).flat();
 
 		return { name: basename(instance), topLevel: mods.filter((mod) => !mod.origin.includes(NESTED)).length, total: mods.length, problems: problemsOf(mods) } satisfies Report;

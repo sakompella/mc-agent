@@ -102,3 +102,9 @@ test("an instance's report counts its top-level and nested mods and fails only o
 	expect([report.topLevel, report.total, failed(report)]).toEqual([1, 1, true]);
 	expect(failed({ ...report, problems: ["note (nested, Loader skips it) x"] })).toBe(false);
 });
+
+test("an instance with no mods folder has no mods", async () => {
+	const report = await Effect.runPromise(checkInstance(mkdtempSync(join(tmpdir(), "check-mods-"))).pipe(Effect.provide(BunServices.layer)));
+
+	expect([report.topLevel, report.total, failed(report)]).toEqual([0, 0, false]);
+});
