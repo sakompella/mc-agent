@@ -4,7 +4,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { Option } from "effect";
 import { Story } from "foldkit/test";
 import { endOf, timelineOf } from "../../src/app/page/run/playback.ts";
-import { init, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, update, type Watch } from "../../src/app/page/run/main.ts";
+import { enter, init, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, update, type Watch } from "../../src/app/page/run/main.ts";
 import type { Run } from "../../src/wire.ts";
 
 const START = 1_800_000_000_000;
@@ -53,6 +53,7 @@ test("a run opens at the time its link gives, or at its start", () => {
 		Story.given(opening(replay, Option.some(5))),
 		Story.message(Message.LoadedRun({ run: replay, etag: Option.none() })),
 		Story.model((model) => expect(watchOf(model).playhead).toBe(second(5))),
+		Story.Command.resolveAll([LoadSummaries, Message.FailedRecords({ id: replay.id, error: "offline" })], [LoadPapercuts, Message.FailedRecords({ id: replay.id, error: "offline" })]),
 	);
 
 	expect(watchOf(opened(replay, Option.none())).playhead).toBe(START);
@@ -124,5 +125,25 @@ test("a poll of a live run asks again for the run since its last answer, its pap
 			[LoadPapercuts, Message.LoadedPapercuts({ id: live.id, papercuts: [] })],
 			[LoadSummaries, Message.FailedRecords({ id: live.id, error: "offline" })],
 		),
+	);
+});
+
+test("a run's summaries and papercuts are asked for once it has loaded, so a slow run answer does not lose them", () => {
+	const summaries = { state: "on" as const, model: "luna", spend: { calls: 0, inputTokens: 0, outputTokens: 0 }, capTokens: 1000, pending: 0, error: null, calls: [], stories: [] };
+	const papercut = { id: "abc", run: replay.id, at: second(5), offsetS: 5, summary: "", expected: "", happened: "", reproduce: null, decision: null };
+	const entered = enter(init, { run: Option.some(replay.id), t: Option.none() });
+
+	expect(entered.commands?.map((command) => command.name)).toEqual([LoadRun.name]);
+
+	Story.story(
+		update,
+		Story.given(entered.model),
+		Story.message(Message.LoadedRun({ run: replay, etag: Option.none() })),
+		Story.Command.expectExact(LoadSummaries({ id: replay.id }), LoadPapercuts({ id: replay.id })),
+		Story.Command.resolveAll([LoadSummaries, Message.LoadedSummaries({ id: replay.id, summaries })], [LoadPapercuts, Message.LoadedPapercuts({ id: replay.id, papercuts: [papercut] })]),
+		Story.model((model) => {
+			expect(Option.isSome(watchOf(model).summaries)).toBe(true);
+			expect(watchOf(model).papercuts.length).toBe(1);
+		}),
 	);
 });

@@ -225,11 +225,11 @@ const seek = (model: Model, watch: Watch, at: number, picked: Option.Option<stri
 
 const recordsOf = (id: string) => [LoadSummaries({ id }), LoadPapercuts({ id })];
 
-/** Opens the run the URL names, at `t` seconds when it gives one, or shows the run list. */
+/** Opens the run the URL names, at `t` seconds when it gives one, or shows the run list. Its summaries and papercuts are asked for once it has loaded, so their answers always find it open. */
 export const enter = (model: Model, wanted: Readonly<{ run: Option.Option<string>; t: Option.Option<number> }>): Return =>
 	Option.match(wanted.run, {
 		onNone: () => ({ model: modifyFields(model, { shown: () => Shown.NoRun(), picking: () => false, runs: () => RunList.Loading() }), commands: [LoadRuns()] }),
-		onSome: (id) => ({ model: modifyFields(model, { shown: () => Shown.Opening({ id, t: wanted.t }), picking: () => false }), commands: [LoadRun({ id, etag: Option.none() }), ...recordsOf(id)] }),
+		onSome: (id) => ({ model: modifyFields(model, { shown: () => Shown.Opening({ id, t: wanted.t }), picking: () => false }), commands: [LoadRun({ id, etag: Option.none() })] }),
 	});
 
 const opened = (model: Model, run: Run, etag: Option.Option<string>, t: Option.Option<number>): Model => {
@@ -244,7 +244,7 @@ const refreshed = (model: Model, watch: Watch, run: Run, etag: Option.Option<str
 const gotRun = (model: Model, run: Run, etag: Option.Option<string>): Return =>
 	Shown.match(model.shown, {
 		NoRun: () => ({ model }),
-		Opening: ({ id, t }) => ({ model: id === run.id ? opened(model, run, etag, t) : model }),
+		Opening: ({ id, t }) => (id === run.id ? { model: opened(model, run, etag, t), commands: recordsOf(id) } : { model }),
 		Refused: () => ({ model }),
 		Open: ({ watch }) => ({ model: watch.run.id === run.id ? refreshed(model, watch, run, etag) : model }),
 	});
