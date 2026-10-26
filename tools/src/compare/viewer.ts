@@ -3,9 +3,11 @@ import { readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
-import { type Difference, diff, type Json } from "./diff.ts";
-import { conclude, type Findings, knownFile, roots } from "./report.ts";
-import { rootsOf, type Roots, type Server, start } from "./server.ts";
+import { type Difference, diff, isFields, type Json } from "./diff.ts";
+import { wholeRuns } from "./known.ts";
+import { frozenRoots } from "./frozen.ts";
+import { conclude, type Findings, knownFile, readKnown, roots } from "./report.ts";
+import { type Server, start } from "./server.ts";
 
 const REPO = new URL("../../../", import.meta.url).pathname;
 
@@ -118,21 +120,59 @@ const failures = (asked: ReadonlyArray<Asked>): ReadonlyArray<Difference> =>
 		failed(request, old) || failed(request, now) ? [{ run: request.run, path: `${request.template}#/unexpected-status`, old: Option.some(statusOf(old)), new: Option.some(statusOf(now)) }] : [],
 	);
 
-const differences = (asked: ReadonlyArray<Asked>): ReadonlyArray<Difference> => [
-	...asked.flatMap(({ request, old, new: now }) => diff(old, now, `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta }))),
+const Listed = Schema.Struct({ id: Schema.optionalKey(Schema.String), run: Schema.optionalKey(Schema.String) });
+
+/** The run a listing's item belongs to: a run's summary or heatmap row names it by `id`, a papercut by `run`. */
+const runOf = (item: Json, dropped: ReadonlySet<string>): Option.Option<string> =>
+	Option.flatMap(Schema.decodeUnknownOption(Listed)(item), (seen) => Option.fromUndefinedOr([seen.id, seen.run].find((name) => name !== undefined && dropped.has(name))));
+
+const listingOf = (answer: Json): Option.Option<ReadonlyArray<Json>> => {
+	if (!isFields(answer) || answer["body"] === undefined) return Option.none();
+	const body = answer["body"];
+	const items = isFields(body) && body["runs"] !== undefined ? body["runs"] : body;
+
+	return Array.isArray(items) ? Option.some(items) : Option.none();
+};
+
+/** A listing without the items of `dropped` runs. */
+const withoutRuns = (answer: Json, dropped: ReadonlySet<string>): Json => {
+	const keep = (item: Json): boolean => Option.isNone(runOf(item, dropped));
+
+	if (!isFields(answer) || Option.isNone(listingOf(answer))) return answer;
+	const body = answer["body"] ?? null;
+
+	return { ...answer, body: isFields(body) ? { ...body, runs: Option.getOrElse(listingOf(answer), () => []).filter(keep) } : Option.getOrElse(listingOf(answer), () => []).filter(keep) };
+};
+
+/** Each dropped run's items in a listing, old against new, so a whole-run entry is seen to match. */
+const droppedItems = (request: Request, old: Json, now: Json, dropped: ReadonlySet<string>): ReadonlyArray<Difference> => {
+	const of = (answer: Json) => Map.groupBy(Option.getOrElse(listingOf(answer), () => []).flatMap((item) => Option.toArray(runOf(item, dropped)).map((run) => [run, item] as const)), ([run]) => run);
+	const [was, is] = [of(old), of(now)];
+	const items = (found: ReadonlyMap<string, ReadonlyArray<readonly [string, Json]>>, run: string): Option.Option<Json> => Option.fromUndefinedOr(found.get(run)).pipe(Option.map((pairs) => pairs.map(([, item]) => item)));
+
+	return [...new Set([...was.keys(), ...is.keys()])].flatMap((run) => {
+		const [before, after] = [items(was, run), items(is, run)];
+
+		return JSON.stringify(before) === JSON.stringify(after) ? [] : [{ run, path: `${request.template}#/listing`, old: before, new: after }];
+	});
+};
+
+const differences = (asked: ReadonlyArray<Asked>, dropped: ReadonlySet<string>): ReadonlyArray<Difference> => [
+	...asked.flatMap(({ request, old, new: now }) => diff(withoutRuns(old, dropped), withoutRuns(now, dropped), `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta }))),
+	...asked.flatMap(({ request, old, new: now }) => droppedItems(request, old, now, dropped)),
 	...failures(asked),
 ];
 
-const runsIn = async (runs: string): Promise<number> => {
-	const names = await readdir(runs).catch(() => []);
+const runsIn = async (runs: string, dropped: ReadonlySet<string>): Promise<number> => {
+	const names = (await readdir(runs).catch(() => [])).filter((name) => !dropped.has(name));
 	const found = await Promise.all(names.map((name) => Bun.file(join(runs, name, "records", "manifest.json")).exists()));
 
 	return found.filter(Boolean).length;
 };
 
 /** The runs a root holds, against the runs each server lists: an empty or short listing would leave nothing to compare. */
-const discovery = (held: number, runs: Asked): ReadonlyArray<Difference> => {
-	const listed = (answer: Json): number => Option.match(Schema.decodeUnknownOption(Ids)(answer), { onNone: () => 0, onSome: (seen) => seen.body.length });
+const discovery = (held: number, runs: Asked, dropped: ReadonlySet<string>): ReadonlyArray<Difference> => {
+	const listed = (answer: Json): number => Option.match(Schema.decodeUnknownOption(Ids)(withoutRuns(answer, dropped)), { onNone: () => 0, onSome: (seen) => seen.body.length });
 	const [old, now] = [listed(runs.old), listed(runs.new)];
 	const short = held === 0 || old !== held || now !== held;
 
@@ -217,10 +257,10 @@ const tally = (asked: ReadonlyArray<Asked>): string => {
 	return [...counts].toSorted(([left], [right]) => left - right).map(([status, answers]) => `${status}×${answers.length}`).join(" ");
 };
 
-const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
+const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropped: ReadonlySet<string>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
-			const roots: Roots = rootsOf(logs);
+			const { roots } = yield* frozenRoots(logs);
 			const old = yield* start("old", oldCommand, roots, REPO);
 			const now = yield* start("new", newCommand, roots, REPO);
 			const one = ask(old, now);
@@ -235,7 +275,7 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
 
 			const unknown = yield* batch([get("/api/nothing"), get("/api/runs/no-such-run", "/api/runs/:run", "no-such-run"), get("/api/runs/no-such-run/summaries", "/api/runs/:run/summaries", "no-such-run")].map(optionally));
 			const ids = unique(both(Ids, overview.runs).flatMap((seen) => seen.body.map((run) => run.id)));
-			const held = yield* Effect.promise(() => runsIn(roots.runs));
+			const held = yield* Effect.promise(() => runsIn(roots.runs, dropped));
 			const sets = unique(both(Names, overview.sets).flatMap((seen) => seen.body));
 
 			const filters = yield* batch(heatmapRequests(overview.heatmap));
@@ -268,7 +308,7 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string) =>
 
 			const asked = [...Object.values(overview), ...unknown, ...filters, ...maps, ...tiles, ...perRun.flat(), ...decisions, ...decided];
 
-			return { root: logs, requests: asked.length, statuses: tally(asked), differences: [...discovery(held, overview.runs), ...differences(asked)] } satisfies Findings;
+			return { root: logs, requests: asked.length, statuses: tally(asked), differences: [...discovery(held, overview.runs, dropped), ...differences(asked, dropped)] } satisfies Findings;
 		}),
 	);
 
@@ -280,5 +320,9 @@ export const viewer = Command.make(
 		old: Flag.String("old").pipe(Flag.withDefault(PYTHON), Flag.withDescription("the command that starts the old server")),
 		new: Flag.String("new").pipe(Flag.withDefault(EFFECT), Flag.withDescription("the command that starts the new server; {port}, {runs}, {evals}, {decisions}, {summaries} and {repo} are filled in")),
 	},
-	(flags) => Effect.forEach(flags.roots, (logs) => compareRoot(logs, flags.old, flags.new)).pipe(Effect.flatMap((all) => conclude(flags.known, all))),
+	(flags) =>
+		readKnown(flags.known).pipe(
+			Effect.flatMap((known) => Effect.forEach(flags.roots, (logs) => compareRoot(logs, flags.old, flags.new, wholeRuns(known)))),
+			Effect.flatMap((all) => conclude(flags.known, all)),
+		),
 );

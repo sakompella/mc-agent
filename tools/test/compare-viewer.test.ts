@@ -85,7 +85,13 @@ test.skipIf(!Bun.which("python3"))("a changed server is found, and listing the d
 	const listed = await compare("--new", python(altered), "--known", known);
 	expect(listed.output).not.toContain("known entries nothing matched");
 	expect(listed.code).toBe(0);
-}, 90_000);
+
+	const left = { run: "*", path: "discovery#/runs (the root holds 0)", reason: "the root holds no other run", issue: 180 };
+	await writeFile(known, JSON.stringify([{ run: RUN, reason: "a run the new server does not read", issue: 180 }, left]));
+	const wholeRun = await compare("--new", python(altered), "--known", known);
+	expect(wholeRun.output).toContain("every known entry matched");
+	expect(wholeRun.code).toBe(0);
+}, 120_000);
 
 const FAKE = join(REPO, "tools/test/fake-viewer.ts");
 

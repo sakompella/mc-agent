@@ -22,7 +22,7 @@ export const knownFile = Flag.String("known").pipe(
 
 const line = (difference: Difference): string => `${difference.run}  ${difference.path}\n    old ${show(difference.old)}\n    new ${show(difference.new)}`;
 
-const describe = (known: Known): string => `${known.run}  ${known.path}  #${known.issue}: ${known.reason}`;
+const describe = (known: Known): string => `${known.run}  ${known.path ?? "(every path)"}  #${known.issue}: ${known.reason}`;
 
 const print = (findings: Findings, judged: Judged) =>
 	Console.log(
@@ -33,10 +33,11 @@ const print = (findings: Findings, judged: Judged) =>
 	);
 
 /** Prints each root's unlisted differences and the `known.json` entries nothing matched; fails when any difference is unlisted. */
+export const readKnown = (knownPath: string) => FileSystem.FileSystem.use((files) => files.readFileString(knownPath)).pipe(Effect.flatMap(Schema.decodeEffect(KnownList)));
+
 export const conclude = (knownPath: string, all: ReadonlyArray<Findings>) =>
 	Effect.gen(function* () {
-		const files = yield* FileSystem.FileSystem;
-		const known = yield* files.readFileString(knownPath).pipe(Effect.flatMap(Schema.decodeEffect(KnownList)));
+		const known = yield* readKnown(knownPath);
 		const judged = all.map((findings) => ({ findings, ...judge(known, findings.differences) }));
 		yield* Effect.forEach(judged, ({ findings, ...verdict }) => print(findings, verdict));
 		const idle = unused(known, all.flatMap((findings) => findings.differences));

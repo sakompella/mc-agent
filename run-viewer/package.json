@@ -9,6 +9,8 @@
   "dependencies": {
     "@effect/platform-browser": "catalog:",
     "@effect/platform-bun": "catalog:",
+    "@lamo/liveeval": "workspace:*",
+    "@lamo/tools": "workspace:*",
     "effect": "catalog:",
     "foldkit": "catalog:"
   },

@@ -42,7 +42,16 @@ nix develop
 python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store and the sets' BlueMap maps read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
+The TypeScript server in `src/server/` (Effect on Bun) answers the same routes with the same flags and replaces `server.py` once the pages move to it:
+
+```sh
+nix develop
+bun run-viewer/src/server/main.ts --host 127.0.0.1 --port 8771
+```
+
+It reads records through the sandbox's parsers (`sandbox/src/records.ts`) and evaluator rows through `@lamo/liveeval/run-record`. A run from before the REPL was removed is not listed and answers 404 naming the tag `repl-era-readers-final`, whose readers open it; an evaluator row those parsers refuse is left out of the heatmap. `bun tools/src/compare/cli.ts viewer` compares it with `server.py` over the log roots (`tools/src/compare/README.md`).
+
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point either server elsewhere. The server opens the session store and the sets' BlueMap maps read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
 
 The pages' scripts are strict TypeScript in `src/` (`index.ts`, `heatmap.ts` and `papercuts.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
 
@@ -71,7 +80,7 @@ Each answer is cached by the hash of its request in `--summaries-root` (default 
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
 | positions, deaths (path and heatmap) | the evaluator's `server.jsonl` (`docs/LOGS.md`): the plugin's tick samples and death events for the run's player, put on the run's clock with `result.json`'s `server.clock_offset_s` |
 
-Runs from before the REPL was removed (2026-10-24) still load but read wrong: a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
+In `server.py`, runs from before the REPL was removed (2026-10-24) still load but read wrong (the TypeScript server refuses them, under "Run it"): a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 
@@ -84,7 +93,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 bun install && (cd run-viewer && bun run check && bun test)   # bun install at the repo root: run-viewer is a workspace package
 ```
 
-The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused, a set's BlueMap files served and others refused), and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles.
+The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused, a set's BlueMap files served and others refused), and stream from a fake bridge through `live.py`. `test/server/` starts the TypeScript server on a fixture run and a REPL-era one, checks its Python-compatible text (rounding, `json.dumps`, `splitlines`, `strip`, `difflib.unified_diff`, `date.fromisoformat`) against Python on generated input, streams the live feed from a fake bridge, and runs the summary worker against a fake model. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles.
 
 ## Credit
 
