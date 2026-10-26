@@ -1,14 +1,14 @@
 import { existsSync, readdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Result } from "better-result";
+import { Result, TaggedError } from "better-result";
 import { Type, type Static } from "typebox";
-import { Value } from "typebox/value";
 import { systemClock } from "./bridge/clock.ts";
 import { controlSessionId } from "./bridge/ids.ts";
 import type { BashRecord } from "./bash.ts";
 import { programmingBridgePort } from "./game.ts";
 import { removeRunContainers, type RunLabel } from "./launcher.ts";
-import { type Manifest, writeManifest } from "./manifest.ts";
+import { type Manifest, type RecordedManifest, writeManifest } from "./manifest.ts";
+import { recordParser } from "./record-parser.ts";
 import type { RunLayout } from "./runtime.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
 import { openTraceFile, readTraceFile, spanId } from "./trace.ts";
@@ -25,6 +25,10 @@ export type HostLaunch = Static<typeof HostLaunch>;
 export const HostRecord = Type.Object({ ...HostLaunch.properties, pid: Type.Integer(), pidStart: Type.Union([Type.String(), Type.Null()]), containers: Type.String(), controlSession: Type.Union([Type.String(), Type.Null()]) });
 
 export type HostRecord = Static<typeof HostRecord>;
+
+export class HostRecordInvalid extends TaggedError("HostRecordInvalid")<{ message: string }> {}
+
+export const parseHostRecord = recordParser(HostRecord, HostRecordInvalid);
 
 /** The start time of process `pid` in clock ticks since boot, from `/proc`, or null when there is no such process. */
 export const processStart = (pid: number): string | null => {
@@ -60,9 +64,9 @@ export type ReconcileDeps = { removeContainers: (run: RunLabel) => Promise<Resul
  * interrupted, and names the arena restore. Each step runs whatever became of the others; each changes only what is left over, so a second call finds nothing to do. Nothing is resumed or replayed.
  */
 export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { removeContainers: (run) => removeRunContainers(run) }): Promise<Result<Reconciled, StillRunning | { message: string }>> => {
-	const raw = Result.try(() => JSON.parse(readFileSync(layout.host, "utf8")));
+	const raw = Result.try(() => readFileSync(layout.host, "utf8")).andThen(parseHostRecord);
 
-	if (raw.isErr() || !Value.Check(HostRecord, raw.value)) return Result.err({ message: `${layout.host} is missing or not a host record` });
+	if (raw.isErr()) return Result.err({ message: `${layout.host} is missing or not a host record` });
 	const host = raw.value;
 
 	if (host.pidStart !== null && processStart(host.pid) === host.pidStart) return Result.err({ running: host.pid });
@@ -144,8 +148,8 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 		{
 			name: "manifest",
 			run: () => {
-				// SAFETY: the runtime wrote the manifest as a Manifest.
-				const manifest: Manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
+				// SAFETY: the runtime wrote the manifest, of this version or from before manifests had versions; the rewrite below keeps whichever it was.
+				const manifest: RecordedManifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 
 				done.manifest = manifest.status;
 

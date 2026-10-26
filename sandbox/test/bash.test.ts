@@ -9,10 +9,11 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
-import { type BashRecord, type EndedBash, openBashCommands } from "../src/bash.ts";
+import { type BashRecord, type EndedBash, openBashCommands, parseBashRecord } from "../src/bash.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
+import { messageText } from "../src/records.ts";
 import type { Runtime } from "../src/runtime.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays } from "./support.ts";
@@ -24,7 +25,7 @@ const MODEL = { provider: "faux-bash", modelId: "faux" } as const;
 
 const ABOUT = { harness: "programming-agent", objective: "bash", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
-const textOf = (message: Message): string => (message.role === "assistant" ? "" : !Array.isArray(message.content) ? message.content : message.content.map((block) => (block.type === "text" ? block.text : "")).join(""));
+const textOf = (message: Message): string => (message.role === "assistant" ? "" : messageText(message.content));
 
 /** A model that answers the user messages since its last reply with the calls `answer` gives for each, and keeps what it heard and every tool result. */
 const scriptedModel = (answer: (heard: string) => Call[]) => {
@@ -67,7 +68,7 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: 
 const records = (t: SimRuntime): BashRecord[] =>
 	readdirSync(t.runtime.layout.bash)
 		.filter((name) => name.endsWith(".json"))
-		.map((name) => JSON.parse(readFileSync(join(t.runtime.layout.bash, name), "utf8")))
+		.map((name) => parseBashRecord(readFileSync(join(t.runtime.layout.bash, name), "utf8")).unwrap())
 		.sort((a, b) => a.id - b.id);
 
 const ended = (model: ReturnType<typeof scriptedModel>, id: number): string[] => model.heard.filter((heard) => heard.startsWith(`bash ${id} ended:`));
@@ -191,7 +192,7 @@ describe("bash commands, their answer and their end event", () => {
 		const traced: Parameters<Runtime["trace"]>[0][] = [];
 		const commands = openBashCommands({ records: join(dir, "records"), waitMs, trace: async (line) => void traced.push(line), ended });
 
-		return { commands, traced, record: (id: number): BashRecord => JSON.parse(readFileSync(join(dir, "records", `${id}.json`), "utf8")) };
+		return { commands, traced, record: (id: number): BashRecord => parseBashRecord(readFileSync(join(dir, "records", `${id}.json`), "utf8")).unwrap() };
 	};
 
 	test("a command that ends before the wait still answers by the wait when reading its log stalls, and its end then arrives once", async () => {

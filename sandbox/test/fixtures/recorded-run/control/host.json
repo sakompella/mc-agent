@@ -1,0 +1,11 @@
+{
+  "bridge": {
+    "url": "http://127.0.0.1:8767",
+    "tokenFile": "/home/USER/lamo/mc-agent-tampering/run/sets/lamo_b.token"
+  },
+  "liveevalSet": null,
+  "pid": 3527375,
+  "pidStart": "45294379",
+  "containers": "84f09b5323d7d60a",
+  "controlSession": "ef33e72a-28a1-4dea-8d28-0c53e32da075"
+}

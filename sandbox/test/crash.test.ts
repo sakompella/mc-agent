@@ -2,9 +2,9 @@ import { afterAll, beforeAll, describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import type { BashRecord } from "../src/bash.ts";
+import { type BashRecord, parseBashRecord } from "../src/bash.ts";
 import { checkPodman, runLabel } from "../src/launcher.ts";
-import type { Manifest } from "../src/manifest.ts";
+import { type Manifest, parseManifest } from "../src/manifest.ts";
 import { runLayout } from "../src/runtime.ts";
 import { ClaudeRoute, type RouteReply } from "./sim/claude-route.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
@@ -78,10 +78,9 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 		return { code: ran.code, report: JSON.parse(ran.stdout), stderr: ran.stderr };
 	};
 
-	const bashRecords = (): BashRecord[] => (existsSync(layout.bash) ? readdirSync(layout.bash).filter((name) => name.endsWith(".json")).map((name) => JSON.parse(readFileSync(join(layout.bash, name), "utf8"))) : []);
+	const bashRecords = (): BashRecord[] => (existsSync(layout.bash) ? readdirSync(layout.bash).filter((name) => name.endsWith(".json")).map((name) => parseBashRecord(readFileSync(join(layout.bash, name), "utf8")).unwrap()) : []);
 
-	// SAFETY: the runtime writes the manifest as a Manifest.
-	const manifest = (): Manifest => JSON.parse(readFileSync(layout.manifest, "utf8")) as Manifest;
+	const manifest = (): Manifest => parseManifest(readFileSync(layout.manifest, "utf8")).unwrap();
 
 	return {
 		bridge,

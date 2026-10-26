@@ -1,0 +1,1 @@
+{"stamp":{"run":"20261025-live-main-loop-scripted","execution":"x-3230a98d","span":"9232d5da0a6e4e13","sdk":"0.1.0","at":"2026-10-25T09:15:28.778Z"},"claimed":{"parent":"0585350090e54cbb"},"report":{"summary":"Scripted acceptance probe, not a defect","expected":"Record a test report","happened":"Deliberate acceptance check only","reproduce":null}}

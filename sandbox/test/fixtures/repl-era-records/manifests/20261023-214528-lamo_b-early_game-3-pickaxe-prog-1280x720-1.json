@@ -1,0 +1,60 @@
+{
+  "run": "20261023-214528-lamo_b-early_game-3-pickaxe-prog-1280x720-1",
+  "traceSchema": 1,
+  "status": "finished",
+  "startedAt": "2026-10-24T04:45:31.601Z",
+  "endedAt": "2026-10-24T04:52:35.677Z",
+  "harness": "programming-agent",
+  "code": {
+    "commit": "e16f69f6821b16975654ba593cea4f9b0f0fb0d4",
+    "dirty": false,
+    "diffSha256": null
+  },
+  "versions": {
+    "minecraft": null,
+    "mod": null,
+    "paper": null,
+    "telemetryPlugin": null,
+    "sdk": "0.1.0",
+    "runtime": null,
+    "bun": "1.4.2",
+    "podman": "podman version 5.8.9",
+    "image": "localhost/lamo-sandbox:latest",
+    "seccompPin": "common/v0.67.2 62c711d302a4349b959816d5f3d1b5d8b3a7df73"
+  },
+  "world": {
+    "seed": null,
+    "scene": null,
+    "snapshot": null
+  },
+  "set": {
+    "player": "lamo_b",
+    "server": "100.64.0.7:25566",
+    "client": "http://127.0.0.1:8767"
+  },
+  "switches": {
+    "heightGrid": false,
+    "crosshair": false,
+    "entities": false,
+    "pngLevel": null
+  },
+  "models": {
+    "main": {
+      "route": "claude",
+      "model": "claude-opus-5-5"
+    }
+  },
+  "mainModel": "main",
+  "limits": {
+    "spendUsd": 5,
+    "modelCallsInFlight": 4,
+    "modelCallsInFlightPerExecution": 2,
+    "logRecords": 10000,
+    "logBytes": 50000000,
+    "timeCapS": 1800
+  },
+  "objective": "Make a stone pickaxe.",
+  "outcome": {
+    "ended": "stopped"
+  }
+}
