@@ -309,7 +309,9 @@ object Lamo : ClientModInitializer {
         val mc = Minecraft.getInstance()
         val screen = mc.screen
         val open = screens.observe(screen)
-        val press = GuiClick.decide(click, open.takeIf { screen != null }, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
+        val kind = screen?.let { ScreenReader.kindOf(it.javaClass) } ?: ScreenKind.OTHER
+        if (screen != null && !kind.takesClicks) LOG.info("Click refused: the {} screen takes no clicks", kind.wire)
+        val press = GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
             screen?.let { ContainerSlots.center(it, index) }
         }
         if (screen == null || press == null) return false

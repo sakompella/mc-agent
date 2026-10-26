@@ -10,15 +10,16 @@ internal object GuiClick {
     /** GLFW_MOD_SHIFT, which is what `InputWithModifiers.hasShiftDown` tests. */
     const val MOD_SHIFT = 1
 
-    /** Resolves a target only after checking the open screen's identity. */
+    /** Resolves a target only after checking the open screen's identity and that its [kind] takes clicks. */
     fun decide(
         click: ClickRequest,
         openScreen: Long?,
+        kind: ScreenKind,
         guiWidth: Int,
         guiHeight: Int,
         slotCenter: (Int) -> GuiPoint? = { null },
     ): GuiPress? {
-        if (openScreen == null || openScreen != click.screen) return null
+        if (openScreen == null || openScreen != click.screen || !kind.takesClicks) return null
         val point = when (val target = click.target) {
             is ClickTarget.Point -> GuiPoint(target.x * guiWidth, target.y * guiHeight)
             is ClickTarget.Slot -> slotCenter(target.index) ?: return null

@@ -14,15 +14,16 @@ class GuiClickTest {
     private val sizes = integers().min(1).max(4000)
 
     @HegelTest
-    fun aClickIsAppliedOnlyWhenAScreenIsOpenAndItIsTheScreenTheClickNames(tc: TestCase) {
+    fun aClickIsAppliedOnlyWhenAScreenIsOpenItIsTheScreenTheClickNamesAndItsKindTakesClicks(tc: TestCase) {
         val click = tc.draw(clicks, "click")
+        val kind = tc.draw(sampledFrom(ScreenKind.entries), "kind")
         val open: Long? = when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
             "none" -> null
             "same" -> click.screen
             else -> click.screen + tc.draw(longs().min(1).max(1000), "other")
         }
-        val press = GuiClick.decide(click, open, tc.draw(sizes, "width"), tc.draw(sizes, "height"))
-        assertEquals(open != null && open == click.screen, press != null)
+        val press = GuiClick.decide(click, open, kind, tc.draw(sizes, "width"), tc.draw(sizes, "height"))
+        assertEquals(open != null && open == click.screen && kind.takesClicks, press != null)
     }
 
     @HegelTest
@@ -30,7 +31,7 @@ class GuiClickTest {
         val click = tc.draw(clicks, "click")
         val width = tc.draw(sizes, "width")
         val height = tc.draw(sizes, "height")
-        val press = checkNotNull(GuiClick.decide(click, click.screen, width, height))
+        val press = checkNotNull(GuiClick.decide(click, click.screen, ScreenKind.INVENTORY, width, height))
         assertTrue(press.x in 0.0..width.toDouble() && press.y in 0.0..height.toDouble())
         assertEquals(click.button.glfw, press.button)
         assertEquals(if (click.shift) GuiClick.MOD_SHIFT else 0, press.modifiers)
@@ -47,7 +48,7 @@ class GuiClickTest {
         val available = tc.draw(dev.hegel.Generators.booleans(), "available")
         val point = GuiPoint(tc.draw(fractions) * 400, tc.draw(fractions) * 240)
         val resolved = mutableListOf<Int>()
-        val press = GuiClick.decide(click, open, 400, 240) { index ->
+        val press = GuiClick.decide(click, open, ScreenKind.CONTAINER, 400, 240) { index ->
             resolved += index
             point.takeIf { available }
         }
@@ -71,8 +72,8 @@ class GuiClickTest {
         val center = checkNotNull(ContainerSlots.center(left, top, x - left, y - top, width, height))
         assertEquals(GuiPoint(x + 8.0, y + 8.0), center)
         val point = click.copy(target = ClickTarget.Point(center.x / width, center.y / height))
-        val slotPress = checkNotNull(GuiClick.decide(click, click.screen, width, height) { center })
-        val pointPress = checkNotNull(GuiClick.decide(point, point.screen, width, height))
+        val slotPress = checkNotNull(GuiClick.decide(click, click.screen, ScreenKind.CRAFTING, width, height) { center })
+        val pointPress = checkNotNull(GuiClick.decide(point, point.screen, ScreenKind.CRAFTING, width, height))
         assertEquals(pointPress.x, slotPress.x, 1e-9)
         assertEquals(pointPress.y, slotPress.y, 1e-9)
         assertEquals(pointPress.button, slotPress.button)
@@ -94,9 +95,15 @@ class GuiClickTest {
     }
 
     @Test
+    fun onlyTheItemMenusTakeClicks() {
+        val itemMenus = setOf(ScreenKind.INVENTORY, ScreenKind.CONTAINER, ScreenKind.CRAFTING, ScreenKind.FURNACE)
+        assertEquals(itemMenus, ScreenKind.entries.filter { it.takesClicks }.toSet())
+    }
+
+    @Test
     fun aFractionIsMultipliedByTheGuiScaledSize() {
-        val press = GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.RIGHT, shift = true, screen = 3), 3, 400, 240)
+        val press = GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.RIGHT, shift = true, screen = 3), 3, ScreenKind.FURNACE, 400, 240)
         assertEquals(GuiPress(200.0, 60.0, button = 1, modifiers = 1), press)
-        assertNull(GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.LEFT, shift = false, screen = 3), 4, 400, 240))
+        assertNull(GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.LEFT, shift = false, screen = 3), 4, ScreenKind.FURNACE, 400, 240))
     }
 }

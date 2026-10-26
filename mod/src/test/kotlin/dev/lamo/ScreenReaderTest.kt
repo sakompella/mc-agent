@@ -35,6 +35,18 @@ class ScreenReaderTest {
     }
 
     @Test
+    fun theScreensThatLeaveTheGameOrChangeItsSettingsTakeNoClicks() {
+        val closed = listOf(
+            TitleScreen::class.java, OptionsScreen::class.java, SoundOptionsScreen::class.java, SelectWorldScreen::class.java,
+            JoinMultiplayerScreen::class.java, DisconnectedScreen::class.java, PauseScreen::class.java, DeathScreen::class.java,
+            ChatScreen::class.java, SignEditScreen::class.java,
+        )
+        for (type in closed) assertFalse(ScreenReader.kindOf(type).takesClicks, type.simpleName)
+        val open = listOf(InventoryScreen::class.java, CraftingScreen::class.java, FurnaceScreen::class.java, ContainerScreen::class.java, AnvilScreen::class.java)
+        for (type in open) assertTrue(ScreenReader.kindOf(type).takesClicks, type.simpleName)
+    }
+
+    @Test
     fun inventoryScreens() = assertKind(ScreenKind.INVENTORY, InventoryScreen::class.java, CreativeModeInventoryScreen::class.java)
 
     @Test
