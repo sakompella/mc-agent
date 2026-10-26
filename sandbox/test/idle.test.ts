@@ -7,6 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
 import { runAgent } from "../src/agent.ts";
 import { imageRef } from "../src/launcher.ts";
+import { RUN_STARTED } from "../src/main-loop.ts";
 import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { GameSim } from "./sim/game-sim.ts";
@@ -44,7 +45,7 @@ const userTexts = (body: string): string[] =>
 		.messages.filter((message) => message.role === "user")
 		.flatMap((message) => (Array.isArray(message.content) ? message.content.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : [])) : [message.content]));
 
-test("property: a run ends idle once neither a turn nor a bash command has run for its idle limit, and its outcome has the idle time and the time of the last turn", async () => {
+test("property: a run ends idle once neither a turn nor a bash command has run for its idle limit, and its outcome has the idle time and the time of the last turn; the objective is in the system prompt and the first message is the start of the run", async () => {
 	await hegel.testAsync(async (tc) => {
 		const replyMs = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }));
 		const sleepS = tc.draw(gs.sampledFrom([null, 0.2, 1.6]));
@@ -76,8 +77,8 @@ test("property: a run ends idle once neither a turn nor a bash command has run f
 			expect(outcome.idleS).toBeGreaterThanOrEqual(IDLE_MS / 1000 - 0.1);
 			expect(outcome.lastTurnS).toBeGreaterThanOrEqual(busyS - 0.1);
 			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
-			expect(userTexts(bodies[0] ?? "{}")).toEqual(["Objective: wait"]);
-			expect(bodies.flatMap(userTexts).some((text) => text.startsWith("User message"))).toBe(false);
+			expect(userTexts(bodies[0] ?? "{}")).toEqual([RUN_STARTED]);
+			expect(bodies[0]).toContain("Objective: wait");
 		} finally {
 			sim.stop();
 			await service.stop(true);

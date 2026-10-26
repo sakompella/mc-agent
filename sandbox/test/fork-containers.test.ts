@@ -9,7 +9,7 @@ import type { ContainerExecutionEnv } from "../src/container-env.ts";
 import { checkPodman, imageRef, unshare } from "../src/launcher.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
-import { rawExecution, readTrace, simRuntime, statePodman } from "./support.ts";
+import { rawExecution, readTrace, simRuntime, statePodman, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = `${sandboxImage.name}:${sandboxImage.tag}`;
@@ -160,7 +160,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-container", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: ["edit"], startEnv: async () => mainEnv, startForkEnv: () => start(run.runtime.layout.forkSocket) });
 
 	try {
-		await loop.deliver({ kind: "user", text: "hello" });
+		await loop.deliver(testerSays("hello"));
 		const sdk = connect(run.runtime.layout.socket);
 
 		expect(await sdk.core.takeControl()).toMatchObject({ status: "ok" });

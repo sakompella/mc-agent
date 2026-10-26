@@ -4,7 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
+import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
@@ -44,12 +44,12 @@ const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finis
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
 /**
- * `agent`: starts a runtime and the main loop, gives the main loop the objective as its first message, and stops both at the time cap, on `finish` or `stop`,
+ * `agent`: starts a runtime and the main loop, with the objective in its system prompt, starts its first turn with the start of the run, and stops both at the time cap, on `finish` or `stop`,
  * when the run's rate-limit pause is given up on, or once nothing has run in it for `idleMs`. After the time cap, `finish` or the idle limit the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
  * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
- * `onStarted` gets the main loop's `deliver`, for user messages, `finish` and `stop`.
+ * `onStarted` gets `finish` and `stop`.
  */
-export const runAgent = async (options: AgentRun, onStarted: (control: { deliver: MainLoop["deliver"]; finish: () => void; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
+export const runAgent = async (options: AgentRun, onStarted: (control: { finish: () => void; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
 	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome["ended"]>();
 	const stopping = new AbortController();
 	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
@@ -84,7 +84,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 			models: ai.models,
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
-			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, seconds: options.seconds, idleS: idleMs / 1000 }),
+			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds, idleS: idleMs / 1000 }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
@@ -94,14 +94,13 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { deliver
 		opened.push({ name: "main loop", run: loop.stop });
 		limit.start();
 		onStarted({
-			deliver: loop.deliver,
 			finish: () => end("finished"),
 			stop: () => {
 				end("stopped");
 				stopping.abort();
 			},
 		});
-		await loop.deliver({ kind: "objective", text: options.objective });
+		await loop.deliver({ kind: "run-started" });
 		starting();
 		const why = await ended;
 		const lastTurnAt = loop.lastTurnAt();

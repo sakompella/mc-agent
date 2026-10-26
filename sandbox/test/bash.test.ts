@@ -15,7 +15,7 @@ import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnde
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import type { Runtime } from "../src/runtime.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
-import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman } from "./support.ts";
+import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -75,10 +75,10 @@ const ended = (model: ReturnType<typeof scriptedModel>, id: number): string[] =>
 describe("bash in the main loop, on a host environment", () => {
 	test("a command that ends within the wait answers with its exit code and output, and is recorded and traced under its call", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const model = scriptedModel((heard) => (heard === "User message: go" ? [fauxToolCall("bash", { command: "echo hi; echo oops >&2; exit 3" })] : []));
+		const model = scriptedModel((heard) => (heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "echo hi; echo oops >&2; exit 3" })] : []));
 		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace), 5_000);
 
-		await loop.deliver({ kind: "user", text: "go" });
+		await loop.deliver(testerSays("go"));
 		await until(() => model.results.length === 1);
 		await loop.stop();
 		const log = join(t.runtime.layout.workspace, ".bash", "1.log");
@@ -99,13 +99,13 @@ describe("bash in the main loop, on a host environment", () => {
 	test("a killed program's bash end event preserves its pending SDK call", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		t.write("waiting.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); await mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 30000 });');
-		const model = scriptedModel((heard) => heard === "User message: go" ? [fauxToolCall("bash", { command: "bun run waiting.ts", async: true })] : heard === "User message: kill" ? [fauxToolCall("bash", { command: "pkill -f '^bun run waiting.ts$'" })] : []);
+		const model = scriptedModel((heard) => heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "bun run waiting.ts", async: true })] : heard === "Chat from tester: kill" ? [fauxToolCall("bash", { command: "pkill -f '^bun run waiting.ts$'" })] : []);
 		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), 5_000);
 
 		try {
-			await loop.deliver({ kind: "user", text: "go" });
+			await loop.deliver(testerSays("go"));
 			await until(() => t.sim.heldKeys.includes("forward"));
-			await loop.deliver({ kind: "user", text: "kill" });
+			await loop.deliver(testerSays("kill"));
 			await until(() => ended(model, 1).length === 1);
 			expect(ended(model, 1)[0]).toContain("Last in-flight call: move");
 			expect(records(t)[0]?.end?.lastInFlight).toMatchObject({ kind: "move", request: expect.any(String), execution: expect.stringMatching(/^x-/), start: expect.any(String), span: expect.any(String) });
@@ -119,7 +119,7 @@ describe("bash in the main loop, on a host environment", () => {
 	test("property: a command answers ended or running, and each that answered running has its end arrive once, with its record", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		let pending: Call[] = [];
-		const model = scriptedModel((heard) => (heard.startsWith("User message:") ? pending : []));
+		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester:") ? pending : []));
 		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace), 300);
 		let cases = 0;
 		let first = 1;
@@ -134,7 +134,7 @@ describe("bash in the main loop, on a host environment", () => {
 					pending = commands.map(([tenths, async], i) => fauxToolCall("bash", { command: `sleep 0.${tenths}; echo done ${ids[i]}`, async }));
 					const before = model.results.length;
 
-					await loop.deliver({ kind: "user", text: `case ${++cases}` });
+					await loop.deliver(testerSays(`case ${++cases}`));
 					await until(() => model.results.length === before + commands.length);
 					const answers = model.results.slice(before);
 					const running = ids.filter((_, i) => answers[i]?.text.startsWith(`running, id ${ids[i]}.`));
@@ -165,13 +165,13 @@ describe("bash in the main loop, on a host environment", () => {
 
 	test("a timeout ends a command; stopping the loop aborts a command still in its wait and ends one that answered running", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const model = scriptedModel((heard) => (heard === "User message: timeout" ? [fauxToolCall("bash", { command: "sleep 30", timeout: 0.3, async: true })] : heard === "User message: long" ? [fauxToolCall("bash", { command: "sleep 30", async: true }), fauxToolCall("bash", { command: "sleep 30" })] : []));
+		const model = scriptedModel((heard) => (heard === "Chat from tester: timeout" ? [fauxToolCall("bash", { command: "sleep 30", timeout: 0.3, async: true })] : heard === "Chat from tester: long" ? [fauxToolCall("bash", { command: "sleep 30", async: true }), fauxToolCall("bash", { command: "sleep 30" })] : []));
 		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace), 20_000);
 
-		await loop.deliver({ kind: "user", text: "timeout" });
+		await loop.deliver(testerSays("timeout"));
 		await until(() => ended(model, 1).length === 1);
 		expect(ended(model, 1)[0]).toStartWith("bash 1 ended: timed out after 0.3 s.");
-		await loop.deliver({ kind: "user", text: "long" });
+		await loop.deliver(testerSays("long"));
 		await until(() => records(t).length === 3);
 		await Bun.sleep(200);
 		await loop.stop();
@@ -316,9 +316,9 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 	test("past the wait a command answers running and its end arrives once; async answers at once; a kill from bash ends a command by its signal", async () =>
 		withContainer(async (t, envs, _broker, start) => {
 			const model = scriptedModel((heard) => {
-				if (heard === "User message: go") return [fauxToolCall("bash", { command: "sleep 0.2; echo quick" }), fauxToolCall("bash", { command: "sleep 2; echo slow" }), fauxToolCall("bash", { command: "echo $MCSDK_PARENT; exec sleep 300", async: true })];
+				if (heard === "Chat from tester: go") return [fauxToolCall("bash", { command: "sleep 0.2; echo quick" }), fauxToolCall("bash", { command: "sleep 2; echo slow" }), fauxToolCall("bash", { command: "echo $MCSDK_PARENT; exec sleep 300", async: true })];
 
-				if (heard === "User message: kill") return [fauxToolCall("bash", { command: "pkill -x sleep" })];
+				if (heard === "Chat from tester: kill") return [fauxToolCall("bash", { command: "pkill -x sleep" })];
 
 				return [];
 			});
@@ -326,7 +326,7 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			const loop = await start(model, 1_000);
 			const started = performance.now();
 
-			await loop.deliver({ kind: "user", text: "go" });
+			await loop.deliver(testerSays("go"));
 			await until(() => model.results.length === 3);
 
 			expect(performance.now() - started).toBeLessThan(10_000);
@@ -338,7 +338,7 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await until(() => ended(model, 2).length === 1);
 			expect(ended(model, 2)).toEqual(["bash 2 ended: exit code 0. Output (tail of /work/.bash/2.log):\nslow\n"]);
 			expect(await output(newest(envs), "cat /work/.bash/3.log")).toBe(`${records(t)[2]?.span}\n`);
-			await loop.deliver({ kind: "user", text: "kill" });
+			await loop.deliver(testerSays("kill"));
 			await until(() => ended(model, 3).length === 1);
 			await Bun.sleep(300);
 			await loop.stop();
@@ -357,17 +357,17 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 		withContainer(async (t, envs, broker, start) => {
 			const detach = `bun -e 'require("node:child_process").spawn("sleep", ["301"], { detached: true, stdio: "ignore" }).unref()'`;
 			const connect = `bun -e 'require("node:net").createConnection("/run/broker.sock", () => Bun.write("connected", "")); setInterval(() => {}, 1000)'`;
-			const model = scriptedModel((heard) => (heard === "User message: leave" ? [fauxToolCall("bash", { command: `${connect} & ${detach}; while [ ! -e connected ]; do sleep 0.1; done; echo left` })] : heard === "User message: wait" ? [fauxToolCall("bash", { command: `${detach.replace("301", "302")}; sleep 303` })] : []));
+			const model = scriptedModel((heard) => (heard === "Chat from tester: leave" ? [fauxToolCall("bash", { command: `${connect} & ${detach}; while [ ! -e connected ]; do sleep 0.1; done; echo left` })] : heard === "Chat from tester: wait" ? [fauxToolCall("bash", { command: `${detach.replace("301", "302")}; sleep 303` })] : []));
 			const loop = await start(model, 20_000);
 
-			await loop.deliver({ kind: "user", text: "leave" });
+			await loop.deliver(testerSays("leave"));
 			await until(() => model.results.length === 1);
 
 			expect(model.results[0]?.text).toContain("left");
 			expect(broker.accepted).toBe(1);
 			await until(() => broker.open.size === 0, 5_000);
 			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("0\n");
-			await loop.deliver({ kind: "user", text: "wait" });
+			await loop.deliver(testerSays("wait"));
 
 			for (let tries = 0; tries < 100 && (await output(newest(envs), "pgrep -c -x sleep || true")) !== "2\n"; tries++) await Bun.sleep(50);
 
@@ -380,22 +380,22 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 	test("a crash of the environment mid-command ends the command once, as failed; the next call starts a fresh container, the conversation is told once, and /work is kept", async () =>
 		withContainer(async (t, envs, _broker, start) => {
 			const model = scriptedModel((heard) => {
-				if (heard === "User message: go") return [fauxToolCall("bash", { command: "echo kept > kept; cat /proc/sys/kernel/hostname" }), fauxToolCall("bash", { command: "sleep 300", async: true })];
+				if (heard === "Chat from tester: go") return [fauxToolCall("bash", { command: "echo kept > kept; cat /proc/sys/kernel/hostname" }), fauxToolCall("bash", { command: "sleep 300", async: true })];
 
-				if (heard === "User message: again") return [fauxToolCall("bash", { command: "cat kept; cat /proc/sys/kernel/hostname" }), fauxToolCall("bash", { command: "echo second" })];
+				if (heard === "Chat from tester: again") return [fauxToolCall("bash", { command: "cat kept; cat /proc/sys/kernel/hostname" }), fauxToolCall("bash", { command: "echo second" })];
 
 				return [];
 			});
 
 			const loop = await start(model, 5_000);
 
-			await loop.deliver({ kind: "user", text: "go" });
+			await loop.deliver(testerSays("go"));
 			await until(() => model.results.length === 2);
 			const name = model.results[0]?.text.split("\n")[1] ?? "";
 
 			expect((await statePodman(["kill", "--signal", "KILL", name])).code).toBe(0);
 			await until(() => ended(model, 2).length === 1);
-			await loop.deliver({ kind: "user", text: "again" });
+			await loop.deliver(testerSays("again"));
 			await until(() => model.results.length === 4);
 			await Bun.sleep(300);
 			await loop.stop();

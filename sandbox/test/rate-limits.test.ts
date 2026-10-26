@@ -15,7 +15,7 @@ import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { type PauseLine, runRateLimits } from "../src/rate-limits.ts";
 import { connect } from "../../mcsdk/src/client.ts";
-import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, tempRun } from "./support.ts";
+import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, tempRun, testerSays } from "./support.ts";
 
 /** One Anthropic messages stream answering `text` and ending the turn. */
 const answer = (text: string): Response =>
@@ -101,7 +101,7 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 		service.script.refusals = 1;
 		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
 
-		await loop.deliver({ kind: "user", text: "go" });
+		await loop.deliver(testerSays("go"));
 		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
 		await until(() => printed().includes("NoControl"));
 		const whilePaused = pauseLines(runtime.layout.rateLimits);

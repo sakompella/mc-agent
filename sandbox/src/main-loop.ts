@@ -32,23 +32,21 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
-/** What reaches the main conversation as an event while it works: the objective, a message from the user, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
-export type MainLoopEvent = { kind: "objective"; text: string } | { kind: "user"; text: string } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
+/** What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+export type MainLoopEvent = { kind: "run-started" } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
 
-	const pressed = respawn === null ? "Auto-respawn is off: the death screen stays until your code presses respawn." : respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
+	const pressed = respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
 
 	return `${seen} ${pressed}`;
 };
 
 const eventText = (event: MainLoopEvent): string => {
 	switch (event.kind) {
-		case "objective":
-			return `Objective: ${event.text}`;
-		case "user":
-			return `User message: ${event.text}`;
+		case "run-started":
+			return RUN_STARTED;
 		case "chat":
 			return event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`;
 		case "bash-ended":
@@ -65,6 +63,9 @@ export type PostRunLimits = { ms: number; outputTokens: number };
 
 export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_000 };
 
+/** The first event of a run, which starts its first turn. */
+export const RUN_STARTED = "The run has started.";
+
 /** The one event of the post-run turn. */
 export const RUN_OVER = "The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with `papercut`, one report per problem. Then end your turn.";
 
@@ -72,7 +73,7 @@ export const RUN_OVER = "The run is over, and game input is closed. If the SDK, 
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent, n: number): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : event.kind === "objective" ? "objective" : `user-${n}`);
+const requestIdOf = (event: MainLoopEvent): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : "run-started");
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -98,22 +99,23 @@ const duration = (seconds: number): string => (seconds === 60 ? "1 minute" : sec
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
- * documentation is; the tools describe themselves. It states the run: its objective, its time limit of `seconds` of play, that no one answers during it, and its ends, at the
+ * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it, and its ends, at the
  * time limit, when the objective is done, or after `idleS` with nothing running. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
  */
-export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; seconds: number; idleS: number }): string => {
+export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number; idleS: number }): string => {
 	const aliases = Object.entries(options.aliases);
 	const named = (kind: "llm" | "decision") => aliases.filter(([, alias]) => alias.kind === kind).map(([name]) => name).join(", ") || "none";
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		`This is a run with one objective, which is the first message. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, when the objective is done, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running.`,
+		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, when the objective is done, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running.`,
+		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		"Messages arrive while you work. Each says what it is: `Objective:` the objective, `User message:` a message from the user, `Chat from NAME:` chat from another player, `Server message:` a line from the server, `bash N ended:` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.",
+		`Messages arrive while you work. Each says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");
 };
@@ -174,7 +176,7 @@ export class MainLoopNotOpened extends TaggedError("MainLoopNotOpened")<{ messag
 
 /**
  * The programming agent's main loop (ADR-0042): one durable pi-durable conversation whose tools act in its sandbox environment.
- * User messages, chat from the game, the ends of bash commands and deaths are put into it as events while it works. A before-tool hook applies the conversation's tool policy.
+ * The start of the run, chat from the game, the ends of bash commands and deaths are put into it as events. A before-tool hook applies the conversation's tool policy.
  * Every reply is a `turn` line of the trace and every tool call a `tool-call` line under it; a bash command hangs under the call that started it.
  */
 export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> => {
@@ -194,7 +196,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const forkTurns = new Map<ConversationId, string>();
 	const forkEnvs = new Map<ConversationId, SandboxEnv>();
 	const bashConversations = new Map<string, ConversationId>();
-	let delivered = 0;
 	const forkTasks = new Map<ConversationId, ForkTask>();
 	const activeForks = new Set<Promise<void>>();
 	const forkConversations = new Set<Awaited<ReturnType<Harness["root"]>>>();
@@ -247,7 +248,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
 	const submit = async (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return false;
-		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event, ++delivered) }, context);
+		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
 		return true;
 	};
