@@ -22,7 +22,7 @@ Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gra
 
 ## Config
 
-The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes each instance's port, a `token_file` pointing to the checkout's `run/bridge-token`, and the loopback allowlist `["127.0.0.0/8", "::1"]`. The bind stays on loopback. Remote access needs an explicit bind and a real remote allowlist; the example's placeholders are not copied. An instance set up before the rename from clef-bridge still has `config/clef-bridge.json`: the first launch moves it to `lamo.json` and logs a warning.
+The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes each instance's port, a `token_file` pointing to the checkout's `run/bridge-token`, and the loopback allowlist `["127.0.0.0/8", "::1"]`. The bind stays on loopback. Remote access needs an explicit bind and a real remote allowlist; the example's placeholders are not copied.
 
 ```json
 {"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
@@ -51,9 +51,10 @@ The current API exposes what the player's screen shows, within the fair-play cap
 - `GET /entities?frame=N`: the entities in view of that frame, the largest first, by kind and the box of the frame each covers, as JSON, with the same `X-Frame-Id`. Read-only and optional. See "Entities in view" below. 503 while there is none for that frame; 400 without `frame`.
 - `GET /chat?after=N`: the chat messages the client received in this boot after sequence number `N` (0 or missing: all held), oldest first, as JSON. Read-only; a read removes nothing. See "Chat" below.
 - `POST /chat`: sends one chat message as the player, with no chat screen. See "Chat" below.
-- `POST /input`: validates the whole request before queueing it. Returns 202 on admission with `{"ok":true,"seq":N}` and the headers `X-Received-At-Ms` (when the request arrived, epoch milliseconds) and `Server-Timing: serve;dur=...`, 400 for invalid JSON/names/types or a body over 8192 bytes, 409 for `no-session` while a control session is held (see "Control session"), 415 unless the `Content-Type` is `application/json` (every POST), 429 if the bounded input queue (128 inputs) is full. 202 means queued, not applied: the request applies at the next client tick. `N` numbers the accepted inputs 1, 2, 3, ... in the order they were queued.
-- `GET /input`: how far the client tick has got: `{"applied_seq":N,"applied_at_ms":T,"received_at_ms":R,"now_ms":M,"refused_seqs":[...]}`. `R` is when the bridge received input `N` (0 before the first), so `T - R` is how long it waited for the tick. Every input whose `seq` is at most `N` has been taken by the tick, and none after it; `N` is 0 before the first. `T` is the tick that took input `N` and `M` is the answer's time, both in epoch milliseconds, so `M - T` is how long ago it was taken. The tick takes the queue in order and records `N` after each input. `refused_seqs` holds the numbers of the newest 64 inputs the tick took and refused, oldest first: a number at most `N` that is listed there was not applied (a click can be refused, or input can expire or be revoked by control-session fencing); every other number at most `N` was applied. Only the newest 64 are kept, so a reader must poll `GET /input` before more than 64 refusals pile up, or it will take an older unapplied input for applied.
+- `POST /input`: one input inside a control-session envelope (see "Control session"). The mod validates the whole request before queueing it. 202 on admission, 409 when the session check refuses it, 400 for invalid JSON, names or types or a body over 8192 bytes, 415 unless the `Content-Type` is `application/json` (every POST). 202 means queued, not applied: the input applies at the next client tick, and `GET /control/status` says how its command ended.
 - `GET /stats`: frame interval, capture, and limiter sleep statistics since reset. `POST /stats/reset` clears them.
+
+The input, the envelope's `input` field:
 
 ```json
 {"hold":["forward"],"hold_ms":250,"release":[],"tap":["jump"],"release_all":false,"look":{"yaw_deg":30.0,"pitch_deg":-10.0}}
@@ -65,9 +66,9 @@ A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optio
 
 ## Control session
 
-The broker can fence input with a control session (#78). Observations need no session.
-All routes keep the bridge token and source allowlist checks. Responses carry
-`X-Control-Boot` and `X-Control-Now-Ms`, including legacy reads.
+Input goes through a control session; observations need none.
+All routes keep the bridge token and source allowlist checks. Every response carries
+`X-Control-Boot` and `X-Control-Now-Ms`.
 
 - `POST /control/acquire` with `{}` or `{"leaseMs":1000}` replaces any session and returns
   `{session,generation,lease:{id,expiresAtMs},boot,nowMs}`. Lease length is 1..5000 ms.
@@ -84,9 +85,9 @@ All routes keep the bridge token and source allowlist checks. Responses carry
   `commands` contains the newest 256 records, each with `receipt`, `state`, `reason`,
   `appliedAtMs` and `endedAtMs`. Absent times and reasons are omitted. States are
   `queued`, `applied`, `expired`, `revoked` and `rejected`. A refused click reports
-  `stale-screen`; other fields in that input still run first, as with legacy clicks.
+  `stale-screen`; other fields in that input still run first.
 
-Session input uses `POST /input` with an envelope:
+`POST /input` takes the input in an envelope:
 
 ```json
 {"session":"SESSION","generation":1,"sequence":1,"commandId":"command-1","deadlineMs":1900000000000,"input":{"hold":["forward"],"hold_ms":250}}
@@ -111,19 +112,12 @@ expiry are logged. Deadlines and times are epoch milliseconds on the mod's clock
 A boot change requires acquiring again. Queued commands whose deadline passes
 before the tick become `expired` without applying.
 
-Without a session, legacy input works unchanged. While a session is held, legacy
-input gets `no-session`. After lease expiry, legacy input resumes once the tick
-has ended the session. `GET /input` remains the legacy progress read; its refused
-numbers also include expired and revoked commands. Use `/control/status` to
-distinguish these states. Acquire and release can advance that progress read by
-discarding queued input before the next tick.
-
 ## Click
 
 `POST /input` also takes `"click": {"x": 0.5, "y": 0.4, "button": "left", "shift": false, "screen": 12}` or `"click": {"slot": 36, "button": "right", "shift": false, "screen": 12}`. Both make a mouse press and release on the open screen. A point can target a slot, an empty crafting-grid cell or a button. A slot target names the current menu index from `/screen`, including an empty slot, and resolves to that slot's GUI center.
 
 - Fields. Name exactly one target: both `x` and `y`, finite fractions 0..1 of the frame's width and height from its top left, or `slot`, an integer 0..999. Combining `slot` with either coordinate is invalid. `screen` is the `X-Screen-Id` of the frame the click was chosen on, a positive integer. `button` is `left` by default, or `right`. `shift` is a boolean, false by default, held for that click. Unknown or duplicate fields, wrong types, an incomplete target, a missing `screen`, and values out of range are 400.
-- Applied on the client tick, last in the request, in the queue's order. The tick checks screen identity before resolving a slot. It refuses the click when no screen is open or the screen differs from `screen`, including a reopened screen of the same kind. Slot targets are also refused if that index is missing, inactive, outside the visible GUI window, covered by the narrow-window recipe book, or on an unsupported screen. Creative inventory is unsupported for slot targets and reports no slots, because creative tabs can hide or rearrange active slots. Point clicks still work there. A refused click still takes its place in the order: `applied_seq` passes it and `GET /input` lists its number in `refused_seqs`. A 202 never says whether the click was applied. As before, other fields of the request run before the click.
+- Applied on the client tick, last in the request, in the queue's order. The tick checks screen identity before resolving a slot. It refuses the click when no screen is open or the screen differs from `screen`, including a reopened screen of the same kind. Slot targets are also refused if that index is missing, inactive, outside the visible GUI window, covered by the narrow-window recipe book, or on an unsupported screen. Creative inventory is unsupported for slot targets and reports no slots, because creative tabs can hide or rearrange active slots. Point clicks still work there. A refused click still takes its place in the order, and its command ends `rejected` with `stale-screen` in `/control/status`. A 202 never says whether the click was applied. As before, other fields of the request run before the click.
 - How it is applied. `x` and `y` become coordinates of the GUI-scaled window, the fraction times `guiScaledWidth` or `guiScaledHeight`. A slot target becomes the menu slot's top-left position plus the screen's current GUI origin and 8 pixels on each axis. Both then use the same path: the screen's `mouseClicked` and then `mouseReleased` get a `MouseButtonEvent` with the button (left 0, right 1) and the shift modifier (GLFW's bit 1) in the same tick. The release goes to the screen only if the press left the same screen open. Container screens choose the slot from the event's coordinates, and read shift from its modifiers (`hasShiftDown`): left is a pickup, shift a quick move, right a split, as for a player. A click that throws is logged and refused.
 - Slot resolution never mutates inventory or sends a direct slot-click packet. The screen handles the mouse event as for a player. It sends nothing the player does not see, and `X-Screen-Id` is a counter.
 
@@ -274,17 +268,17 @@ pauseOnLostFocus:false
 inactivityFpsLimit:"minimized"
 ```
 
-The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. Outside hidden mode, the bridge does not pretend the window is focused. Hidden mode uses virtual game focus and a minimal-coalescing macOS frame timer; see RENDERERS.md. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
+The minimized setting disables the AFK/unfocused reduction, but a truly minimized window can still be limited by vanilla, the renderer, or the window system. Keep the window non-minimized and attached to the isolated GUI session. Occlusion or session disconnect behavior on macOS must be tested there. Outside hidden mode, the bridge does not pretend the window is focused. Hidden mode uses virtual game focus and a minimal-coalescing macOS frame timer; see the 2026-10-07 renderer timing. Avoid Dynamic FPS and other background-throttling mods during tests. For benchmarks, also set `enableVsync:false` and choose a fixed `maxFps`, window size, and render/simulation distance.
 
 ## Verification
 
-`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `PYTHONPATH=python python3 tests/verify_bridge.py --output examples` performs live pixel/input/timing checks using the stdlib client at `python/minecraft_control/bridge.py`. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" test` checks strict input parsing and statistics. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
-Measurements and renderer results are in `RENDERERS.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
+Measurements and renderer results are in `../docs/results/2026-10-07-hidden-renderer-timing.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 
 ## Hidden window
 
-Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dlamo.hidden=true`, and optionally `-Dlamo.handshake=PATH`. The old `-Dclef.hidden` property halts the JVM with status 86, so a launcher from before the rename cannot start a visible window. In hidden mode:
+Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dlamo.hidden=true`, and optionally `-Dlamo.handshake=PATH`. In hidden mode:
 
 - Right before `glfwInit` (in `GLX._initGlfw`), the bridge sets `GLFW_COCOA_MENUBAR=false` and the NSApplication Accessory activation policy, and checks the policy took. Any failure halts the JVM with status 86.
 - Right before `glfwCreateWindow`, it sets `VISIBLE`, `FOCUSED`, `FOCUS_ON_SHOW`, `AUTO_ICONIFY` and `COCOA_RETINA_FRAMEBUFFER` to false and forces monitor 0.
@@ -292,7 +286,7 @@ Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the co
 - It cancels `setMode`, `toggleFullScreen`, `updateFullscreen`, `changeFullscreenVideoMode`, `setIcon`, `selectCursor`, raw mouse input and `InputConstants.grabOrReleaseMouse` (no OS cursor warp or capture), forces swap interval 0, and sends every `tinyfd_messageBox` dialog to stderr.
 - `Minecraft.isWindowActive()` returns true (virtual focus), so the game does not pause or throttle for lost focus.
 
-Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. Mixin targets are checked in `MIXIN_TARGETS.md`.
+Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. `./gradlew offlineMixinProbe` (part of `check`) checks the mixin targets.
 
 The macOS parts (Accessory policy, menu bar hint, NSWindow checks, the critical frame timer) run only on macOS (`IS_MAC` in `HiddenMode.kt`). On Linux the same GLFW hints apply and the limiter sleeps with `parkNanos`. The guard is a macOS tool. The client test on the server host ran under `cage`, a headless Wayland compositor, without the guard (`../RUNBOOK.md`).
 

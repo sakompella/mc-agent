@@ -58,8 +58,6 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
     data class Record(val receipt: Receipt, var state: CommandState, var reason: Refusal? = null,
                       var appliedAtMs: Long? = null, var endedAtMs: Long? = null)
-    data class Applied(val seq: Long, val atMs: Long, val refused: List<Long> = emptyList(), val receivedAtMs: Long = 0)
-    private data class Pending(val seq: Long, val input: InputRequest, val received: Long, val command: ControlCommand?)
 
     val boot: String = UUID.randomUUID().toString()
     private var grant: Grant? = null
@@ -69,11 +67,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private var releasePending = false
     private var lastReleaseAtMs: Long? = null
     private var held = emptyList<String>()
-    private val queue = ArrayDeque<Pending>()
+    private val queue = ArrayDeque<ControlCommand>()
     private val records = linkedMapOf<String, Record>()
     private val receipts = hashMapOf<String, Receipt>()
-    @Volatile var applied = Applied(0, 0)
-        private set
 
     @Synchronized
     fun acquire(now: Long, leaseMs: Long = 1000): Grant {
@@ -87,9 +83,8 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     private fun lease(now: Long, length: Long) = Lease(UUID.randomUUID().toString(), now + length)
-    private fun refusal(session: String?, now: Long): Refusal? {
-        val live = grant ?: return if (session == null) null else Refusal.NO_SESSION
-        if (session == null) return Refusal.NO_SESSION
+    private fun refusal(session: String, now: Long): Refusal? {
+        val live = grant ?: return Refusal.NO_SESSION
         if (session != live.session) return Refusal.FOREIGN_SESSION
         if (now >= live.lease.expiresAtMs) return Refusal.LEASE_EXPIRED
         return null
@@ -140,9 +135,8 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         }
         val receipt = if (reason == null) {
             lastSequence = command.sequence
-            val seq = ++accepted
-            queue.addLast(Pending(seq, command.input, now, command))
-            Receipt.Admitted(command.commandId, boot, false, now, seq)
+            queue.addLast(command)
+            Receipt.Admitted(command.commandId, boot, false, now, ++accepted)
         } else {
             log(reason.wire)
             Receipt.Rejected(command.commandId, boot, false, now, reason)
@@ -156,24 +150,13 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         return receipt
     }
 
-    @Synchronized
-    fun legacy(input: InputRequest, now: Long): Pair<Long?, Refusal?> {
-        refusal(null, now)?.let { log(it.wire); return null to it }
-        if (queue.size >= capacity) { log(Refusal.QUEUE_FULL.wire); return null to Refusal.QUEUE_FULL }
-        val seq = ++accepted
-        queue.addLast(Pending(seq, input, now, null))
-        return seq to null
-    }
-
-    private fun end(pending: Pending, state: CommandState, now: Long, reason: Refusal? = null) {
+    private fun end(command: ControlCommand, state: CommandState, now: Long, reason: Refusal? = null) {
         if (state == CommandState.REJECTED || state == CommandState.EXPIRED) log(reason?.wire ?: state.name.lowercase())
-        pending.command?.let { command -> records[command.commandId]?.let {
+        records[command.commandId]?.let {
             it.state = state
             it.reason = reason
             if (state == CommandState.APPLIED) it.appliedAtMs = now else it.endedAtMs = now
-        } }
-        val refused = if (state == CommandState.APPLIED) applied.refused else (applied.refused + pending.seq).takeLast(64)
-        applied = Applied(pending.seq, now, refused, pending.received)
+        }
     }
 
     private fun revoke(now: Long) {
@@ -195,16 +178,15 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             releasePending = false
         }
         while (queue.isNotEmpty()) {
-            val pending = queue.removeFirst()
-            val command = pending.command
+            val command = queue.removeFirst()
             when {
-                command != null && (command.session != grant?.session || command.generation != generation) -> end(pending, CommandState.REVOKED, now)
-                command != null && command.deadlineMs <= now -> end(pending, CommandState.EXPIRED, now, Refusal.EXPIRED)
-                apply(pending.input) -> {
-                    if (pending.input.releaseAll) lastReleaseAtMs = now
-                    end(pending, CommandState.APPLIED, now)
+                command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
+                command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
+                apply(command.input) -> {
+                    if (command.input.releaseAll) lastReleaseAtMs = now
+                    end(command, CommandState.APPLIED, now)
                 }
-                else -> end(pending, CommandState.REJECTED, now, Refusal.STALE_SCREEN)
+                else -> end(command, CommandState.REJECTED, now, Refusal.STALE_SCREEN)
             }
         }
         val currentKeys = heldKeys()

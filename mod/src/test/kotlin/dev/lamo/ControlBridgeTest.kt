@@ -29,10 +29,11 @@ class ControlBridgeTest {
                 val response = client.send(request, HttpResponse.BodyHandlers.ofString())
                 return response.statusCode() to JsonParser.parseString(response.body()).asJsonObject
             }
-            val malformed = post("/input", """{"hold":["flyy"]}""")
+            fun envelope(input: String) = """{"session":"s","generation":1,"sequence":1,"commandId":"c","deadlineMs":1,"input":$input}"""
+            val malformed = post("/input", envelope("""{"hold":["flyy"]}"""))
             assertEquals(400, malformed.first)
             assertEquals("unknown input name in hold: flyy", malformed.second["error"].asString)
-            val overflow = post("/input", """{"hold_ms":99999999999999999999}""")
+            val overflow = post("/input", envelope("""{"hold_ms":99999999999999999999}"""))
             assertEquals(400, overflow.first)
             assertTrue(overflow.second["error"].asString.startsWith("invalid JSON: Expected a long"))
             fun get(path: String): com.google.gson.JsonObject {
@@ -51,12 +52,8 @@ class ControlBridgeTest {
             val missingLease = post("/control/renew", """{"session":"test"}""")
             assertEquals(400, missingLease.first)
             assertEquals("leaseId is missing", missingLease.second["error"].asString)
-            val legacy = post("/input", """{"hold":["forward"]}""")
-            assertEquals(202, legacy.first)
-            assertEquals(1L, legacy.second["seq"].asLong)
-            assertEquals(0L, get("/input")["applied_seq"].asLong)
-            machine.tick(System.currentTimeMillis(), {}, { assertEquals(listOf(Action.FORWARD), it.hold); true }, { listOf("forward") })
-            assertEquals(1L, get("/input")["applied_seq"].asLong)
+            assertEquals(400, post("/input", """{"hold":["forward"]}""").first)
+            assertEquals("no-session", post("/input", envelope("{}")).second["reason"].asString)
             val (code, grant) = post("/control/acquire", "{}")
             assertEquals(200, code)
             val session = grant["session"].asString
@@ -80,7 +77,6 @@ class ControlBridgeTest {
             assertEquals(200, post("/control/stop", """{"session":"$session"}""").first)
             assertEquals("stale-generation", post("/input", hold(session, "renewal")).second["reason"].asString)
             assertEquals("foreign-session", post("/input", hold("second-sender", "foreign")).second["reason"].asString)
-            assertEquals("no-session", post("/input", """{"hold":["forward"]}""").second["reason"].asString)
             var releases = 0
             machine.tick(System.currentTimeMillis(), { releases++ }, { fail("old hold applied after stop") }, { emptyList() })
             assertEquals(1, releases)
@@ -91,7 +87,7 @@ class ControlBridgeTest {
             machine.tick(System.currentTimeMillis(), {}, { fail("released queue must be empty") }, { emptyList() })
             assertTrue(get("/control/status")["session"] == null)
             assertEquals("no-session", post("/control/stop", """{"session":"$session"}""").second["reason"].asString)
-            assertEquals(202, post("/input", """{"tap":["jump"]}""").first)
+            assertEquals(409, post("/input", hold(session, "after-release")).first)
         } finally {
             server.stop(0)
         }

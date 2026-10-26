@@ -11,7 +11,6 @@ import dev.hegel.Generators.sampledFrom
 import dev.hegel.Generators.text
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
-import org.junit.jupiter.api.Assertions.assertDoesNotThrow
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
@@ -19,7 +18,8 @@ import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
 
 class InputRequestTest {
-    private fun parse(body: String): InputRequest = (ControlWire.input(body) as ControlWire.InputBody.Legacy).input
+    private fun parse(input: String): InputRequest =
+        ControlWire.input("""{"session":"s","generation":1,"sequence":1,"commandId":"c","deadlineMs":1,"input":$input}""").input
 
     private fun rejects(body: String) {
         assertThrows<IllegalArgumentException>(body) { parse(body) }
@@ -146,10 +146,6 @@ class InputRequestTest {
         val ok = List(InputRequest.MAX_NAMES_PER_LIST) { "\"jump\"" }.joinToString(",")
         assertEquals(InputRequest.MAX_NAMES_PER_LIST, parse("""{"tap":[$ok]}""").tap.size)
         rejects("""{"tap":[$ok,"jump"]}""")
-
-        rejects("""{"tap":[]}""" + " ".repeat(InputRequest.MAX_BODY_CHARS))
-        val exactly = "{}" + " ".repeat(InputRequest.MAX_BODY_CHARS - 2)
-        assertDoesNotThrow { parse(exactly) }
     }
 
     @Test

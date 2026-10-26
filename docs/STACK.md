@@ -34,7 +34,7 @@ The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `t
 
 ## Client
 
-A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The instance is `client/sodium-min` (built by `client/setup_instances.py`, not tracked); `vulkan-min` and `sodium-full` are the benchmark instances. The window guard is in `tools/guard/`.
+A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The instance is `client/sodium-min` (built by `client/setup_instances.py`, not tracked). The window guard is in `tools/guard/`.
 
 | Setting | Value | Source |
 | --- | --- | --- |
@@ -49,7 +49,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766`. The config `client/setup_instances.py` writes binds loopback only and needs the token in `run/bridge-token`; a LAN bind also needs an allowlist (`../mod/README.md`, "Config"; `../RUNBOOK.md`).
 
 - `GET /frame` returns the newest frame (PNG by default, zlib level per request, `--png-level`) with frame id, screen id, age and `Server-Timing` headers.
-- `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039). It answers 202 (queued); `GET /input` says which inputs the game thread applied or refused.
+- `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039), inside a control-session envelope (ADR-0013). It answers 202 (queued); `GET /control/status` says which inputs the game thread applied or refused.
   - `hold_ms` (1 to 5000) releases the held keys by itself after that time.
   - `respawn` is a tap that works only on the death screen.
 - `GET /chat` and `POST /chat` read the chat the client received and send the agent's messages (ADR-0024).

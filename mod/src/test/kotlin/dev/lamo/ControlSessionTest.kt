@@ -20,7 +20,6 @@ class ControlSessionTest {
         val machine = ControlSession(capacity = 1)
         val grant = machine.acquire(0)
         val first = command(grant)
-        assertEquals(NO_SESSION, machine.legacy(input, 1).second)
         assertEquals(FOREIGN_SESSION, machine.admit(first.copy(session = "foreign", generation = -1), 1).reason)
         assertEquals(LEASE_EXPIRED, machine.admit(first.copy(generation = -1), 1000).reason)
         assertEquals(STALE_GENERATION, machine.admit(first.copy(generation = -1), 1).reason)
@@ -69,18 +68,17 @@ class ControlSessionTest {
         assertNull(machine.status(150)["session"])
         assertEquals(REVOKED, records(machine).single().state)
         assertTrue("lease-expired" in logs)
-        assertNotNull(machine.legacy(input, 151).first)
     }
 
     @Test
-    fun acquireDropsLegacyQueueAndReleaseDropsSessionQueue() {
+    fun acquireAndReleaseDropTheQueue() {
         val machine = ControlSession()
-        machine.legacy(input, 0)
-        val grant = machine.acquire(1)
-        machine.tick(2, {}, { fail("legacy input must be gone") }, { emptyList() })
-        machine.admit(command(grant), 3)
-        machine.release(grant.session, 4)
-        machine.tick(5, {}, { fail("released input must be gone") }, { emptyList() })
+        machine.admit(command(machine.acquire(0)), 1)
+        val grant = machine.acquire(2)
+        machine.tick(3, {}, { fail("a replaced session's input must be gone") }, { emptyList() })
+        machine.admit(command(grant), 4)
+        machine.release(grant.session, 5)
+        machine.tick(6, {}, { fail("released input must be gone") }, { emptyList() })
         assertEquals(REVOKED, records(machine).single().state)
     }
 
@@ -93,7 +91,6 @@ class ControlSessionTest {
         machine.tick(2, {}, { false }, { emptyList() })
         assertEquals(listOf(ControlSession.CommandState.EXPIRED, REJECTED), records(machine).map { it.state })
         assertEquals(listOf(ControlSession.Refusal.EXPIRED, STALE_SCREEN), records(machine).map { it.reason })
-        assertEquals(listOf(1L, 2L), machine.applied.refused)
     }
 
     @HegelTest

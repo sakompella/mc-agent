@@ -12,7 +12,7 @@ The agent process can stall or crash mid-action.
 
 HTTP on a configured loopback port, with a token and a source allowlist. Reads: `/frame` (scaled, or full size with `size=source`), `/screen`, `/chat` and the optional `/height-grid`, `/crosshair` and `/entities`; `/health` and `/stats` report status. `POST /chat` sends a chat message, and `/input` takes keys, look and clicks (ADR-0039). Held keys expire through `hold_ms`; a 3 s watchdog releases everything if no input arrives; a `respawn` tap works only on the death screen.
 
-The broker holds a control session: `/control/acquire`, `/control/renew`, `/control/stop`, `/control/release` and `/control/status`. A session fences input by lease and generation, and a lapsed lease releases every key, so a dead broker leaves the player still. Without a session, plain `/input` is accepted.
+Input always goes through a control session: `/control/acquire`, `/control/renew`, `/control/stop`, `/control/release` and `/control/status`. `/input` takes one input in an envelope naming the session, generation, sequence, command id and deadline, and refuses anything else. A session fences input by lease and generation, and a lapsed lease releases every key, so a dead broker or script leaves the player still. `/control/status` says how each command ended.
 
 ## Consequences
 
@@ -21,6 +21,10 @@ A stalled agent leaves the player still, not running.
 ## Evidence
 
 `mod/README.md` lists every endpoint, field and refusal; `mod/src/main/kotlin/dev/lamo/BridgeHttp.kt` routes them.
+
+## Amendment (2026-10-26)
+
+The session-less `/input` body and its `GET /input` progress read are gone; scripts take a session like the broker (`tools/bridge_control.py`). Approved by the user, 2026-10-26.
 
 ## Note (2026-10-15)
 

@@ -6,31 +6,19 @@ import com.google.gson.stream.JsonToken
 import java.io.StringReader
 
 internal object ControlWire {
-    sealed interface InputBody {
-        data class Legacy(val input: InputRequest) : InputBody
-        data class Command(val command: ControlCommand) : InputBody
-    }
     private val commandFields = setOf("session", "generation", "sequence", "commandId", "deadlineMs", "input")
 
-    fun input(body: String): InputBody = read(body) { reader ->
-        require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be a JSON object" }
-        reader.beginObject()
-        val first = if (reader.hasNext()) reader.nextName() else null
-        if (first !in commandFields) {
-            require(body.length <= InputRequest.MAX_BODY_CHARS) { "body longer than ${InputRequest.MAX_BODY_CHARS} chars" }
-            InputBody.Legacy(InputRequest.readFields(reader, first))
-        } else {
-            val parsed = readFields(reader, commandFields, first)
-            val f = parsed.fields
-            InputBody.Command(ControlCommand(
-                requireNotNull(f["session"]) { "session is missing" },
-                requireNotNull(f["generation"]) { "generation is missing" }.toLong(),
-                requireNotNull(f["sequence"]) { "sequence is missing" }.toLong(),
-                requireNotNull(f["commandId"]) { "commandId is missing" },
-                requireNotNull(f["deadlineMs"]) { "deadlineMs is missing" }.toLong(),
-                requireNotNull(parsed.input) { "input is missing" },
-            ))
-        }
+    fun input(body: String): ControlCommand {
+        val parsed = fields(body, commandFields)
+        val f = parsed.fields
+        return ControlCommand(
+            requireNotNull(f["session"]) { "session is missing" },
+            requireNotNull(f["generation"]) { "generation is missing" }.toLong(),
+            requireNotNull(f["sequence"]) { "sequence is missing" }.toLong(),
+            requireNotNull(f["commandId"]) { "commandId is missing" },
+            requireNotNull(f["deadlineMs"]) { "deadlineMs is missing" }.toLong(),
+            requireNotNull(parsed.input) { "input is missing" },
+        )
     }
 
     data class Body(val fields: Map<String, String>, val input: InputRequest?)
@@ -40,13 +28,11 @@ internal object ControlWire {
         readFields(reader, allowed)
     }
 
-    private fun readFields(reader: JsonReader, allowed: Set<String>, firstField: String? = null): Body {
+    private fun readFields(reader: JsonReader, allowed: Set<String>): Body {
         val out = linkedMapOf<String, String>()
         var input: InputRequest? = null
-        var nextField = firstField
-        while (nextField != null || reader.hasNext()) {
-            val name = nextField ?: reader.nextName()
-            nextField = null
+        while (reader.hasNext()) {
+            val name = reader.nextName()
             require(name in allowed && name !in out) { "unknown or duplicate field: $name" }
             if (name == "input") {
                 input = InputRequest.readObject(reader)

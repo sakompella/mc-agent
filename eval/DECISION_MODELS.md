@@ -292,7 +292,7 @@ Full text: [`_research/full_review.md`](../_research/full_review.md). The review
 | Label and split issues | Pit depth is not clearly visible in screenshots. Dropped items clutter scenes. All 28 hard images are natural scenes from three locations, and hazard type, target side and time of day share the same `i % 3` cycle. Every scene uses night vision. Hostile mobs have `NoAI:1b` |
 | Scoring | Stop is accepted for all hazards and tall walls. Uniform random is 21.91% exactly (24.3% was one seed). 48 of 216 perception questions are all-no underwater checks |
 | Uncertainty | 95% Wilson intervals are wide (Clef compact 46.7 to 62.8, OpenJev explicit 60.8 to 75.8). One hard action moves the total 4.17 points |
-| Bridge | At the time of the review: no key expiry in `InputRequest` or `tick()`, and `/input` returns 202 on queueing, not on application. Both are fixed since. Every hold carries `hold_ms` and the mod releases it on its own in `tick()`, a 3 s watchdog releases every key, and `GET /input` reports what the tick applied (`../mod/README.md`) |
+| Bridge | At the time of the review: no key expiry in `InputRequest` or `tick()`, and `/input` returns 202 on queueing, not on application. Both are fixed since. Every hold carries `hold_ms` and the mod releases it on its own in `tick()`, a 3 s watchdog releases every key, and `GET /control/status` reports what the tick applied (`../mod/README.md`) |
 | Latency corrections | The brief's 534-token, 770 ms prefill profile and "at least 400 ms network" claim are unsupported. The MLX card's 0.31 s is text on an M5 Max. Client pacing (3 s Cloudflare, 1 s OpenJev) sits outside `latency_s` |
 | Provenance | Fingerprints omit labels. Hosted records did not store the resolved model (the pplx rows now do) |
 

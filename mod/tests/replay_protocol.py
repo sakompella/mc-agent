@@ -19,6 +19,12 @@ README_INPUT = {"hold": ["forward"], "hold_ms": 250, "release": [], "tap": ["jum
                 "look": {"yaw_deg": 30.0, "pitch_deg": -10.0}}
 JSON = {"Content-Type": "application/json"}
 
+
+def envelope(input: bytes) -> bytes:
+    """The input in a session envelope naming no held session, so a valid input is refused and nothing moves."""
+    return b'{"session":"replay","generation":1,"sequence":1,"commandId":"replay","deadlineMs":1,"input":' + input + b"}"
+
+
 CASES: list[tuple[str, str, str, dict[str, str], bytes | None]] = [
     ("health", "GET", "/health", {}, None),
     ("health no token", "GET", "/health", {"Authorization": ""}, None),
@@ -44,29 +50,28 @@ CASES: list[tuple[str, str, str, dict[str, str], bytes | None]] = [
     ("frame option without value", "GET", "/frame?width", {}, None),
     ("frame non-numeric width", "GET", "/frame?width=abc", {}, None),
     ("frame POST", "POST", "/frame", JSON, b"{}"),
-    ("input README example", "POST", "/input", JSON, json.dumps(README_INPUT).encode()),
-    ("input empty", "POST", "/input", JSON, b"{}"),
-    ("input look only", "POST", "/input", JSON, b'{"look":{"yaw_deg":-30.0}}'),
-    ("input release_all", "POST", "/input", JSON, b'{"release_all":true}'),
-    ("input GET", "GET", "/input", {}, None),
-    ("input text/plain", "POST", "/input", {"Content-Type": "text/plain"}, b"{}"),
-    ("input unknown name", "POST", "/input", JSON, b'{"hold":["fly"]}'),
-    ("input wrong case", "POST", "/input", JSON, b'{"hold":["Forward"]}'),
-    ("input hold_ms 0", "POST", "/input", JSON, b'{"hold_ms":0}'),
-    ("input hold_ms 5001", "POST", "/input", JSON, b'{"hold_ms":5001}'),
-    ("input hold_ms fraction", "POST", "/input", JSON, b'{"hold_ms":2.5}'),
-    ("input unknown field", "POST", "/input", JSON, b'{"foo":1}'),
-    ("input duplicate field", "POST", "/input", JSON, b'{"hold":[],"hold":[]}'),
-    ("input null list", "POST", "/input", JSON, b'{"hold":null}'),
-    ("input release_all string", "POST", "/input", JSON, b'{"release_all":"true"}'),
-    ("input look NaN", "POST", "/input", JSON, b'{"look":{"yaw_deg":NaN}}'),
-    ("input look overflow", "POST", "/input", JSON, b'{"look":{"pitch_deg":1e999}}'),
-    ("input look unknown field", "POST", "/input", JSON, b'{"look":{"roll_deg":1}}'),
-    ("input not an object", "POST", "/input", JSON, b"[]"),
-    ("input malformed", "POST", "/input", JSON, b'{"hold":[}'),
-    ("input trailing content", "POST", "/input", JSON, b"{} {}"),
-    ("input 33 names", "POST", "/input", JSON, json.dumps({"tap": ["jump"] * 33}).encode()),
-    ("input 4097 chars", "POST", "/input", JSON, b"{}" + b" " * 4095),
+    ("input without an envelope", "POST", "/input", JSON, json.dumps(README_INPUT).encode()),
+    ("input README example", "POST", "/input", JSON, envelope(json.dumps(README_INPUT).encode())),
+    ("input empty", "POST", "/input", JSON, envelope(b"{}")),
+    ("input look only", "POST", "/input", JSON, envelope(b'{"look":{"yaw_deg":-30.0}}')),
+    ("input release_all", "POST", "/input", JSON, envelope(b'{"release_all":true}')),
+    ("input text/plain", "POST", "/input", {"Content-Type": "text/plain"}, envelope(b"{}")),
+    ("input unknown name", "POST", "/input", JSON, envelope(b'{"hold":["fly"]}')),
+    ("input wrong case", "POST", "/input", JSON, envelope(b'{"hold":["Forward"]}')),
+    ("input hold_ms 0", "POST", "/input", JSON, envelope(b'{"hold_ms":0}')),
+    ("input hold_ms 5001", "POST", "/input", JSON, envelope(b'{"hold_ms":5001}')),
+    ("input hold_ms fraction", "POST", "/input", JSON, envelope(b'{"hold_ms":2.5}')),
+    ("input unknown field", "POST", "/input", JSON, envelope(b'{"foo":1}')),
+    ("input duplicate field", "POST", "/input", JSON, envelope(b'{"hold":[],"hold":[]}')),
+    ("input null list", "POST", "/input", JSON, envelope(b'{"hold":null}')),
+    ("input release_all string", "POST", "/input", JSON, envelope(b'{"release_all":"true"}')),
+    ("input look NaN", "POST", "/input", JSON, envelope(b'{"look":{"yaw_deg":NaN}}')),
+    ("input look overflow", "POST", "/input", JSON, envelope(b'{"look":{"pitch_deg":1e999}}')),
+    ("input look unknown field", "POST", "/input", JSON, envelope(b'{"look":{"roll_deg":1}}')),
+    ("input not an object", "POST", "/input", JSON, envelope(b"[]")),
+    ("input malformed", "POST", "/input", JSON, envelope(b'{"hold":[}')),
+    ("input trailing content", "POST", "/input", JSON, envelope(b"{} {}")),
+    ("input 33 names", "POST", "/input", JSON, envelope(json.dumps({"tap": ["jump"] * 33}).encode())),
     ("input 8193 bytes", "POST", "/input", JSON, b"{}" + b" " * 8191),
 ]
 
