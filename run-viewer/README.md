@@ -8,6 +8,7 @@ A read-only page per programming-agent run, built from the run's records (`docs/
 - **Client** (beside it, purple, dashed): the hidden client's own screen as the evaluator recorded it, about once a second (`client-frames/` in `docs/LOGS.md`), with the inventory, crafting and chat screens the agent's frames may not show. Evaluator data: the agent never saw it. A purple dashed strip on the timeline marks where these frames exist. A run without them has no client view.
 - **Words**: user messages and events, the model's text and thinking, and a chip for each tool call, look, execution, model call from code and (older runs) job. The calls a `parallel` call made are listed under it, each with its own arguments and result. Agent logs show their severity, event, execution and fields. Click a time or a chip to jump there.
 - **Header**: the run, its objective, model, set and frame size; turns, model calls from code, tokens and spend up to the playhead.
+- **Papercuts** (left, fourth tab): the reports filed in this run, each with its time (which jumps there), what it expected, what happened, how to reproduce it and its decision ("Papercuts" below).
 - **Evaluator** (footer, purple, dashed): the evaluator's score from `logs/runs/<run id>/result.json` and its milestones, also drawn on the timeline. This is privileged data and kept apart from what the agent saw.
 - **Path** (right column, purple, dashed, only when the evaluator recorded positions): the player's feet from above on a grid of block coordinates (x east to the right, z south down), bright up to the playhead and faint after it, with the start, the end, deaths, milestones and the player now. Click it to jump to the nearest moment the player stood there. Evaluator data, like the band below.
 - **Timeline**: grey ticks are turns, blue ticks code, amber ticks looks. Drag to scrub, space to play, the select sets the speed.
@@ -20,6 +21,14 @@ The server asks the set's bridge for frames (`/frame`, JPEG at the source size) 
 
 `?run=<run id>&t=<seconds>` opens a run at a time. Without `run` the page lists the runs, newest first, with task, set, frame size and result.
 
+## Papercuts
+
+A run's reports are the lines of its `records/papercut.jsonl` (`sandbox/README.md`, "The papercut command"). A report's id is the first 12 hex digits of the sha256 of its `stamp`, as compact JSON with sorted keys; a log from before the stamp (flat lines) is stamped by the line's `run`, `execution`, `span`, `sdk` and `at`. A report's time is its stamp's `at`.
+
+`/papercuts` (the header's **papercuts** button) lists the reports of every run under `--runs-root`, newest first, with the decision on each, and a **decision** select to show only one kind: `fixed`, `rejected`, `not-a-bug`, `waiting` or `undecided` (the filter goes in the URL). A report's time opens its run at that moment. **decide** on a report opens a small form: the decision, its reason and evidence, and the commit for a fix. The viewer checks it and appends it to the decision log. `/api/papercuts` answers with every report and its decision (`?run=<run id>` for one run's).
+
+The decision log is `--decisions` (default `logs/papercuts/decisions.jsonl`), outside every run's directory so the agent never sees it (ADR-0042). It only grows: a line is `{report, decision, reason, evidence, commit, at}`, and the latest line for a report is its decision. A decision needs a known report, one of the four decisions, a reason and evidence; it has a commit if and only if it is `fixed`. Whoever fixes a report (a person or an agent) records it here after the fix is committed, naming the commit.
+
 ## Heatmap
 
 `/heatmap` (the header's **heatmap** button) adds up the player's positions over every run in `--evals-root` the evaluator recorded positions for, chosen by task, scene, agent, frame size and a date range (the run id's date). Each cell is one block column, `floor(x)` by `floor(z)`, height ignored. **Dwell** is the seconds the player's feet were in the column, summed over the chosen runs: each position sample counts for the run's sample period (one server tick, 0.05 s, unless the plugin's `sample-every-ticks` says otherwise). **Visits** is how many times a run came into the column from another one. The colour scale is logarithmic. The filters go in the URL, so a heatmap can be linked.
@@ -31,9 +40,9 @@ nix develop
 python3 run-viewer/server.py --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes only the summaries' cache (below).
+`--runs-root` (default `logs/programming-runs`) and `--evals-root` (default `logs/runs`) point it elsewhere. The server opens the session store read-only and writes only the summaries' cache (below) and the papercut decision log ("Papercuts").
 
-The pages' scripts are strict TypeScript in `src/` (`index.ts` and `heatmap.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
+The pages' scripts are strict TypeScript in `src/` (`index.ts`, `heatmap.ts` and `papercuts.ts`, each a page's entry). The server bundles them with `bun build` when it starts and serves them from memory, so it needs `bun` on its `PATH` (`nix develop` has it) and a restart picks up a change. Nothing built is committed. RUNBOOK.md, "Run viewer", starts it as a service on server-box.
 
 ## Summaries
 
@@ -72,7 +81,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 (cd run-viewer && bun install && bun run check && bun test)
 ```
 
-The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model) and the server, and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds and the code a summary's file opens to.
+The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused), and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to and the papercut filter.
 
 ## Credit
 
