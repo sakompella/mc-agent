@@ -1,5 +1,5 @@
 import { constants } from "node:fs";
-import { access, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, symlink } from "node:fs/promises";
+import { access, cp, lstat, mkdir, mkdtemp, readdir, readFile, rm, stat, symlink, utimes } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option, Schema } from "effect";
@@ -23,13 +23,26 @@ const copyable = async (path: string): Promise<boolean> => {
 	return access(path, found.isDirectory() ? constants.R_OK | constants.X_OK : constants.R_OK).then(() => true, () => false);
 };
 
-/** A directory of links to each entry of `from`, except the `copied` ones, which are copies: reflinks where the filesystem has them. */
+/** Gives each directory copied from `from` to `to` its source's times back, which `cp` keeps only for files. */
+const restoreDirectoryTimes = async (from: string, to: string): Promise<void> => {
+	const found = await lstat(to);
+
+	if (!found.isDirectory()) return;
+
+	for (const name of await readdir(to)) await restoreDirectoryTimes(join(from, name), join(to, name));
+	const source = await stat(from);
+	await utimes(to, source.atimeMs / 1000, source.mtimeMs / 1000);
+};
+
+/** A directory of links to each entry of `from`, except the `copied` ones, which are copies with their times kept (the viewer reads a frame's time from its blob's): reflinks where the filesystem has them. */
 const mirror = async (from: string, to: string, copied: ReadonlySet<string>): Promise<void> => {
 	await mkdir(to, { recursive: true });
 
 	for (const name of await readdir(from).catch(() => [])) {
-		if (copied.has(name)) await cp(join(from, name), join(to, name), { recursive: true, mode: constants.COPYFILE_FICLONE, filter: copyable });
-		else await symlink(join(from, name), join(to, name));
+		if (copied.has(name)) {
+			await cp(join(from, name), join(to, name), { recursive: true, mode: constants.COPYFILE_FICLONE, preserveTimestamps: true, filter: copyable });
+			await restoreDirectoryTimes(join(from, name), join(to, name));
+		} else await symlink(join(from, name), join(to, name));
 	}
 };
 
