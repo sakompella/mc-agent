@@ -45,7 +45,7 @@ def write_session(path: Path, messages: list[dict]) -> None:
 
 
 def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fixture", started: int = START) -> tuple[Path, Path]:
-    """A run from before bash: a `repl_eval` and a `view_image`."""
+    """A run with a failed `bash` command and a `read` of an image."""
     run_dir, eval_dir = root / "programming-runs" / run_id, root / "runs" / run_id
     records_dir, blobs = run_dir / "records", run_dir / "records" / "blobs"
     for directory in (blobs, run_dir / "control", eval_dir):
@@ -72,25 +72,25 @@ def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fix
                 "content": [
                     {"type": "thinking", "thinking": "Look first."},
                     {"type": "text", "text": "Checking the view."},
-                    {"type": "toolCall", "id": "c1", "name": "repl_eval", "arguments": {"code": "await mcsdk.core.observe({})", "takeControl": True}},
-                    {"type": "toolCall", "id": "c2", "name": "view_image", "arguments": {"frame": "b:1"}},
+                    {"type": "toolCall", "id": "c1", "name": "bash", "arguments": {"command": "bun walk.ts"}},
+                    {"type": "toolCall", "id": "c2", "name": "read", "arguments": {"path": "frame.png"}},
                 ],
             },
             {
                 "role": "toolResult",
                 "toolCallId": "c1",
-                "toolName": "repl_eval",
-                "isError": False,
+                "toolName": "bash",
+                "isError": True,
                 "timestamp": started + 4_000,
-                "content": [{"type": "text", "text": json.dumps({"ok": False, "result": None, "logs": ["hi"], "error": "NoControl", "elapsedMs": 900})}],
+                "content": [{"type": "text", "text": "NoControl"}],
             },
             {
                 "role": "toolResult",
                 "toolCallId": "c2",
-                "toolName": "view_image",
+                "toolName": "read",
                 "isError": False,
                 "timestamp": started + 5_000,
-                "content": [{"type": "text", "text": "frame b:1"}, {"type": "image", "mimeType": "image/png", "data": SEEN}],
+                "content": [{"type": "text", "text": "Read image file [image/png]"}, {"type": "image", "mimeType": "image/png", "data": SEEN}],
             },
         ],
     )
@@ -110,11 +110,11 @@ def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fix
         },
         {
             "kind": "model-call",
-            "name": "llm.generate",
+            "name": "ai.generate",
             "start": iso(started + 6_000),
             "end": iso(started + 7_000),
             "status": "ok",
-            "attrs": {"alias": "main", "cost": 0.5, "frameBlobs": [records.blob_name(FRAME)], "answerBlob": records.blob_name(answer)},
+            "attrs": {"alias": "main", "cost": 0.5, "imageBlobs": [records.blob_name(FRAME)], "answerBlob": records.blob_name(answer)},
         },
     ]
     (run_dir / "control" / "trace.jsonl").write_text("".join(json.dumps(span) + "\n" for span in trace))
@@ -157,12 +157,12 @@ class RecordsTest(unittest.TestCase):
         times = [moment["at"] for moment in self.parsed["moments"]]
         self.assertEqual(times, sorted(times))
 
-    def test_a_repl_evaluation_reads_as_a_tool_call_that_failed_when_its_report_says_so(self) -> None:
-        [evaluation] = self.of("tool")
-        self.assertEqual((evaluation["id"], evaluation["name"], evaluation["at"], evaluation["end"]), ("c1", "repl_eval", START + 3_000, START + 4_000))
-        self.assertEqual(evaluation["args"], {"code": "await mcsdk.core.observe({})", "takeControl": True})
-        self.assertFalse(evaluation["ok"])
-        self.assertEqual(json.loads(evaluation["result"])["error"], "NoControl")
+    def test_a_tool_call_fails_when_its_result_is_an_error(self) -> None:
+        bash, read = self.of("tool")
+        self.assertEqual((bash["id"], bash["name"], bash["at"], bash["end"]), ("c1", "bash", START + 3_000, START + 4_000))
+        self.assertEqual(bash["args"], {"command": "bun walk.ts"})
+        self.assertEqual((bash["ok"], bash["result"]), (False, "NoControl"))
+        self.assertTrue(read["ok"])
 
     def test_the_main_conversation_gives_words_and_user_messages_without_forks(self) -> None:
         self.assertEqual([moment["text"] for moment in self.of("user")], ["User message: Make a stone pickaxe."])
@@ -171,7 +171,7 @@ class RecordsTest(unittest.TestCase):
     def test_looks_name_the_frame_blob_the_agent_was_shown(self) -> None:
         looks = self.of("look")
         self.assertEqual(
-            [(look["via"], look["image"]) for look in looks], [("view_image", records.blob_name(SEEN)), ("llm.generate", records.blob_name(FRAME))]
+            [(look["via"], look["image"]) for look in looks], [("read", records.blob_name(SEEN)), ("ai.generate", records.blob_name(FRAME))]
         )
         for look in looks:
             self.assertIn(records.image(self.run_dir / "records", look["image"]), {(PNG, "image/png"), (PNG + b"seen", "image/png")})

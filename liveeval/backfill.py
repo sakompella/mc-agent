@@ -17,7 +17,7 @@ from pathlib import Path
 from liveeval import programming_agent, run, run_record
 
 SCORE = ("task", "objective", "scenario", "family", "seed", "scene_digest", "set", "label", "player", "run_id", "seconds", "run_s", "paused_s", "unresumed_wait", "end", "done", "time_to_done_s", "milestones", "deaths", "region", "left_region", "left_region_s")
-AGENT = ("agent_cmd", "agent_args", "agent_run_dir", "mind_turns", "model_calls", "cost_usd", "inputs_applied", "inputs_refused", "repl_evaluations", "jobs", "papercuts")
+AGENT = ("agent_cmd", "agent_args", "agent_run_dir", "mind_turns", "model_calls", "cost_usd", "inputs_applied", "inputs_refused", "papercuts")
 
 
 def backfilled(run_dir: Path) -> run_record.Scored | str:

@@ -14,7 +14,6 @@ from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
-import legacy
 import tracks
 
 PNG_BASE64 = b"iVBORw0K"  # a blob is a PNG frame when its text is base64 that starts with the PNG signature
@@ -278,10 +277,8 @@ def _tool_moments(call: dict, result: dict) -> list[Moment]:
     text = _text_of(content)
     end = result["timestamp"]
     images = [part for part in content if part["type"] == "image"]
-    if legacy.shown_only(call) and images:
-        return [_image_look(end, images[0], call["name"], text, call["id"])]
     args = call["arguments"]
-    tool: Tool = {"kind": "tool", "id": call["id"], "at": call["at"], "end": end, "name": call["name"], "args": args, "ok": legacy.ok(call, result, text), "result": text}
+    tool: Tool = {"kind": "tool", "id": call["id"], "at": call["at"], "end": end, "name": call["name"], "args": args, "ok": not result["isError"], "result": text}
     if call["name"] == "parallel":
         return [tool, *_batch_moments(call, content, end)]
     return [tool, *(_image_look(end, image, call["name"], str(args.get("path", "")), call["id"]) for image in images)]
@@ -359,7 +356,7 @@ def _blob_text(blobs: Path, name: str | None) -> str | None:
 
 def read_trace(path: Path, blobs: Path) -> list[Moment]:
     """The main loop's turns, the executions, their logs and the model calls agent code made, with the images those calls sent.
-    An execution is one of a program bun ran (a fork's or an older run's REPL connection names none), known from its `hello` line while it
+    An execution is one of a program bun ran (a fork's connection names none), known from its `hello` line while it
     is open, and from its `execution` span, with its source, once it ended."""
     moments: list[Moment] = []
     executions: dict[str, Execution] = {}
@@ -415,7 +412,7 @@ def read_trace(path: Path, blobs: Path) -> list[Moment]:
                 }
             )
         elif span["kind"] == "model-call":
-            images = legacy.image_blobs(attrs)
+            images = attrs.get("imageBlobs", [])
             at = ms(span["start"])
             moments.append(
                 {
