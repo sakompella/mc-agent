@@ -18,6 +18,7 @@
 {"tick":4242,"ms":0,"player":"Alpha","type":"join","at":{"world":"world","x":10.5,"y":64.0,"z":-3.25},"mode":"SURVIVAL"}
 {"tick":4242,"ms":0,"player":"Alpha","type":"quit","reason":"TIMED_OUT"}
 {"tick":4242,"ms":0,"player":"Alpha","type":"chat","message":"hi \"there\" café 😀"}
+{"tick":4242,"ms":0,"player":"Bravo","type":"chat","message":"an untracked player in a run"}
 {"tick":4242,"ms":0,"player":"Alpha","type":"command","command":"/say \"hi\"\t\\"}
 {"tick":4242,"ms":0,"player":"Alpha","type":"block_break","block":"DIAMOND_ORE","x":-5,"y":0,"z":99}
 {"tick":4242,"ms":0,"player":"Alpha","type":"block_place","block":"STONE","x":1,"y":2,"z":3,"replaced":"WATER"}

@@ -1,11 +1,11 @@
 > /lamo 
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo go
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start ../x
 {"ok":false,"error":"run id must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}"}
 > /lamo run start a/b
@@ -35,17 +35,36 @@
 > /lamo run status
 {"ok":true,"active":false,"run":null,"events":5,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run stop extra
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start golden-3
 {"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","server_ms":0,"tick":4242}
+> /lamo world create bench_t1 -42
+{"ok":true,"world":"bench_t1","seed":"-42"}
+> /lamo world create world 1
+{"ok":false,"error":"world name must match bench_[a-z0-9_]{1,40}"}
+> /lamo world create bench_t1 x
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo world load bench_t1
+{"ok":true,"world":"bench_t1"}
+> /lamo world load bench_busy
+{"ok":false,"error":"world bench_busy is loaded"}
+> /lamo world unload bench_t1 save
+{"ok":true,"world":"bench_t1","saved":true}
+> /lamo world unload bench_t1 discard
+{"ok":true,"world":"bench_t1","saved":false}
+> /lamo world unload bench_t1
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo world drop bench_t1
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > shutdown
 {"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","events":2,"bytes":259,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
-> tab  => {"completions":["run"]}
-> tab r => {"completions":["run"]}
+> tab  => {"completions":["run","world"]}
+> tab r => {"completions":["run","world"]}
 > tab run  => {"completions":["start","stop","status"]}
 > tab run start => {"completions":["start","stop","status"]}
 > tab run start x => {"completions":[]}
 > tab run stop x => {"completions":[]}
+> tab world  => {"completions":["create","load","unload"]}
 = runs/golden-1.jsonl
 {"tick":4242,"ms":0,"player":null,"type":"run_start","run":"golden-1","tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0"}
 {"tick":4242,"ms":0,"player":"alpha","type":"damage","cause":"LAVA","amount":4.0}

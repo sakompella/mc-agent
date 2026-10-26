@@ -215,7 +215,7 @@ class GoldenTest {
                 telemetry.onJoin(PlayerJoinEvent(bravo, Component.text("joined")))
                 telemetry.onQuit(PlayerQuitEvent(alpha, Component.text("left"), PlayerQuitEvent.QuitReason.TIMED_OUT))
                 telemetry.onChat(chat(alpha, "hi \"there\" caf\u00e9 \ud83d\ude00"))
-                telemetry.onChat(chat(bravo, "unseen"))
+                telemetry.onChat(chat(bravo, "an untracked player in a run"))
                 telemetry.onCommand(PlayerCommandPreprocessEvent(alpha, "/say \"hi\"\t\\", emptySet()))
                 telemetry.onBlockBreak(BlockBreakEvent(Fakes.block(intArrayOf(-5, 0, 99)) { Material.DIAMOND_ORE }, alpha))
                 telemetry.onBlockPlace(BlockPlaceEvent(stone, replaced, stone, Fakes.absent(), alpha, true))
@@ -231,7 +231,7 @@ class GoldenTest {
     @Test
     fun theCommandRepliesAreTheLinesTheEvaluatorParses(@TempDir dir: Path) {
         Recorder(dir, 1_000, log).use { recorder ->
-            val command = LamoCommand(recorder, CaptureCost(), TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server")) { Fakes.TICK }
+            val command = LamoCommand(recorder, CaptureCost(), TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server"), ScriptedWorlds) { Fakes.TICK }
             val lamo = object : Command("lamo") {
                 override fun execute(sender: CommandSender, commandLabel: String, args: Array<String>) = false
             }
@@ -261,8 +261,10 @@ class GoldenTest {
             awaitWriter { recorder.runEvents == 4L }
             listOf("run status", "run stop", "run stop", "run start golden-1", "run status", "run stop extra", "run start golden-3")
                 .forEach { transcript.append(type(it)) }
+            listOf("world create bench_t1 -42", "world create world 1", "world create bench_t1 x", "world load bench_t1", "world load bench_busy", "world unload bench_t1 save", "world unload bench_t1 discard", "world unload bench_t1", "world drop bench_t1")
+                .forEach { transcript.append(type(it)) }
             transcript.append("> shutdown\n").append(steady(Json.of(command.stop("shutdown")))).append('\n')
-            for (typed in listOf("", "r", "run ", "run start", "run start x", "run stop x")) {
+            for (typed in listOf("", "r", "run ", "run start", "run start x", "run stop x", "world ")) {
                 val completions = command.onTabComplete(sender, lamo, "lamo", typed.split(" ").toTypedArray())
                 transcript.append("> tab $typed => ").append(Json.of(mapOf("completions" to completions))).append('\n')
             }
@@ -271,6 +273,18 @@ class GoldenTest {
             }
             golden("commands.txt", transcript.toString())
         }
+    }
+
+    /** Answers as [BukkitWorlds] does, without a server: `bench_busy` stands for a world that cannot be loaded. */
+    private object ScriptedWorlds : Worlds {
+        override fun create(name: WorldName, seed: Long) = mapOf("ok" to true, "world" to name.value, "seed" to seed.toString())
+
+        override fun load(name: WorldName): Map<String, Any?> {
+            check(name.value != "bench_busy") { "world ${name.value} is loaded" }
+            return mapOf("ok" to true, "world" to name.value)
+        }
+
+        override fun unload(name: WorldName, save: Boolean) = mapOf("ok" to true, "world" to name.value, "saved" to save)
     }
 
     private companion object {
