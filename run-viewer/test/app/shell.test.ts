@@ -1,0 +1,60 @@
+import { expect, test } from "bun:test";
+import { Option } from "effect";
+import { Scene } from "foldkit/test";
+import { type Model as RunPageModel, init as runPageInit, Message as RunPageMessage, ScrubTimeline, Shown, update as runPageUpdate } from "../../src/app/page/run/main.ts";
+import { Message, type Model, StreamLive, update, view } from "../../src/app/main.ts";
+import { AppRoute } from "../../src/app/route.ts";
+import type { Run, Summaries } from "../../src/wire.ts";
+
+const START = 1_800_000_000_000;
+
+const run: Run = {
+	id: "replay",
+	startedAt: START,
+	endedAt: START + 60_000,
+	status: "finished",
+	objective: "Ring the bell.",
+	model: null,
+	set: "lamo_b",
+	frameSize: null,
+	evaluator: null,
+	moments: [{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" }],
+};
+
+const failing: Summaries = { state: "on", model: "luna", spend: { calls: 1, inputTokens: 900, outputTokens: 0 }, capTokens: 400_000, pending: 7, error: "429 Too Many Requests", calls: [], stories: [] };
+
+const page = [
+	RunPageMessage.LoadedRun({ run, etag: Option.none() }),
+	RunPageMessage.LoadedSummaries({ id: run.id, summaries: failing }),
+].reduce<RunPageModel>((model, message) => runPageUpdate(model, message).model, { ...runPageInit, shown: Shown.Opening({ id: run.id, t: Option.none() }) });
+
+const shell: Model = { route: AppRoute.Run({ run: Option.some(run.id), t: Option.none() }), sets: ["lamo", "lamo_b"], live: [], visible: true, runPage: page };
+
+/** The timeline's scrubber mounts with the page; a press at its left end leaves the playhead at the start. */
+const scrubberMounted = Scene.Mount.resolve(ScrubTimeline, RunPageMessage.ScrubbedTo({ fraction: 0 }));
+
+const textIn = (html: Parameters<typeof Scene.textContent>[0], selector: string): string => Option.match(Scene.find(html, selector), { onNone: () => "", onSome: Scene.textContent });
+
+test("the Story tab says the last summary call failed and how many are still to come", () => {
+	Scene.scene(
+		{ update, view },
+		Scene.given(shell),
+		scrubberMounted,
+		Scene.click(Scene.role("tab", { name: /story/i })),
+		Scene.tap(({ html }) => expect(textIn(html, ".pane")).toContain("The last summary call failed: 429 Too Many Requests. 7 to come.")),
+	);
+});
+
+test("a set's live screen streams only while its button is on", () => {
+	Scene.scene(
+		{ update, view },
+		Scene.given(shell),
+		scrubberMounted,
+		Scene.click(Scene.role("button", { name: "lamo_b" })),
+		Scene.Mount.resolve(StreamLive, Message.CompletedLiveStream()),
+		Scene.tap(({ html }) => expect(textIn(html, ".lives")).toContain("LIVE · lamo_b · NOT SEEN BY THE AGENT")),
+		Scene.click(Scene.role("button", { name: "lamo_b" })),
+		Scene.Mount.expectEnded(StreamLive),
+		Scene.tap(({ html }) => expect(textIn(html, ".lives")).toBe("")),
+	);
+});
