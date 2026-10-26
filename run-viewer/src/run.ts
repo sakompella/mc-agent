@@ -1,4 +1,4 @@
-// What server.py serves: records.py's Run and RunSummary, summaries.py's Summaries, tracks.py's Track and Heatmap. Keep them in step with those TypedDicts.
+// What server.py serves: records.py's Run and RunSummary, summaries.py's Summaries, tracks.py's Track and Heatmap, papercuts.py's Item and Decision. Keep them in step with those TypedDicts.
 
 export type Json = string | number | boolean | null | readonly Json[] | { readonly [key: string]: Json };
 
@@ -264,4 +264,27 @@ export interface Heatmap {
   sampleS: number[];
   cells: Cell[];
   options: Readonly<Record<Choice, string[]>>;
+}
+
+export type Verdict = 'fixed' | 'rejected' | 'not-a-bug' | 'waiting';
+
+export interface Decision {
+  report: string;
+  decision: Verdict;
+  reason: string;
+  evidence: string;
+  commit: string | null;
+  at: string;
+}
+
+export interface Papercut {
+  id: string;
+  run: string;
+  at: number;
+  offsetS: number;
+  summary: string;
+  expected: string;
+  happened: string;
+  reproduce: string | null;
+  decision: Decision | null;
 }

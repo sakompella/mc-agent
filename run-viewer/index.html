@@ -105,6 +105,12 @@
   .sum .path { font:12px var(--mono); color:var(--blue) }
   .sumcode { margin:4px 0; padding:4px 0; background:var(--bg); font:12px/1.5 var(--mono); max-height:320px; overflow:auto }
   .sum .ev:empty { display:none } .sums .none { color:var(--faint); font-size:13px }
+  #papercuts .cut { margin:12px 0; padding-left:10px; border-left:2px solid #2b3b58 } #papercuts h3 { margin:2px 0 4px; font-size:14px }
+  #papercuts .head { display:flex; gap:12px; font:11px var(--mono); color:var(--faint) } #papercuts .tm { cursor:pointer; color:var(--blue) }
+  #papercuts .field { white-space:pre-wrap; overflow-wrap:anywhere; color:var(--soft); margin:2px 0; font-size:13px } #papercuts .lbl { display:inline-block; width:7.5em; color:var(--faint); font-size:10.5px; letter-spacing:.1em; text-transform:uppercase }
+  #papercuts .decision { margin:6px 0; padding:3px 10px; border-radius:7px; border:1px solid var(--line); background:var(--bg); white-space:pre-wrap; overflow-wrap:anywhere; font-size:13px }
+  #papercuts .decision .evidence { color:var(--dim); font-size:12px } #papercuts .commit { font:11.5px var(--mono); color:var(--blue) }
+  #papercuts .decision.fixed b { color:var(--ok) } #papercuts .decision.rejected b, #papercuts .decision.not-a-bug b { color:var(--bad) } #papercuts .decision.waiting b { color:var(--acc) } #papercuts .undecided { color:var(--faint) }
   #story .sum .text { font-size:14.5px; line-height:1.6 }
   a.button { font-size:13px; color:var(--soft); background:var(--panel2); border:1px solid var(--line); border-radius:7px; padding:4px 10px; text-decoration:none }
   a.button:hover { color:var(--fg); border-color:#30303a }
@@ -128,6 +134,7 @@
   <button id="who" title="Pick a run"><span class="t">Pick a run</span><span class="m"></span></button>
   <div id="doing"></div>
   <div id="stats"></div>
+  <a class="button" href="/papercuts" title="Every papercut report, with its decision">papercuts</a>
   <a class="button" href="/heatmap" title="Heatmaps of the player's positions over many runs">heatmap</a>
   <span id="live" hidden>LIVE</span>
   <span id="badge"></span>
@@ -135,11 +142,12 @@
 </header>
 <main>
   <section class="pane" id="left">
-    <h4><span id="tabs"><button data-tab="code" class="on">Code</button><button data-tab="intent">Intent</button><button data-tab="story">Story</button></span><span class="meta" id="codemeta"></span><span class="meta" id="summeta" hidden></span></h4>
+    <h4><span id="tabs"><button data-tab="code" class="on">Code</button><button data-tab="intent">Intent</button><button data-tab="story">Story</button><button data-tab="papercuts">Papercuts</button></span><span class="meta" id="codemeta"></span><span class="meta" id="summeta" hidden></span></h4>
     <div id="code"></div>
     <pre id="out"></pre>
     <div id="intent" class="sums" hidden></div>
     <div id="story" class="sums" hidden></div>
+    <div id="papercuts" class="sums" hidden></div>
   </section>
   <section id="right">
     <div id="views">

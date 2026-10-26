@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, unquote, urlsplit
 
 import live
+import papercuts
 import records
 import summaries
 import tracks
@@ -27,8 +28,10 @@ import site_env  # noqa: E402
 PAGES = {
     "/": ("index.html", "text/html; charset=utf-8"),
     "/heatmap": ("heatmap.html", "text/html; charset=utf-8"),
+    "/papercuts": ("papercuts.html", "text/html; charset=utf-8"),
 }
-SCRIPT_ENTRIES = ("index.ts", "heatmap.ts")
+SCRIPT_ENTRIES = ("index.ts", "heatmap.ts", "papercuts.ts")
+MAX_DECISION_BYTES = 16_000
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")
 SUMMARIES_PATH = re.compile(r"^/api/runs/([^/]+)/summaries$")
 FRAME_PATH = re.compile(r"^/api/runs/([^/]+)/frames/([0-9a-f]{64})$")
@@ -53,7 +56,7 @@ def set_bridges() -> dict[str, live.Bridge]:
     return {s.name: live.Bridge(s.bridge_url, s.bridge_token_file) for s in sets}
 
 
-def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer) -> type[BaseHTTPRequestHandler]:
+def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: summaries.Summarizer, decisions: papercuts.Decisions) -> type[BaseHTTPRequestHandler]:
     def run_dirs(run_id: str) -> tuple[Path, Path] | None:
         run_dir = runs_root / run_id
         if run_id in {".", ".."} or "/" in run_id or not records.is_run(run_dir):
@@ -91,6 +94,8 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: su
                 self.send(HTTPStatus.OK, (HERE / name).read_bytes(), content_type, {"Cache-Control": "no-cache"})
             elif path == "/api/runs":
                 self.json(records.list_runs(runs_root, evals_root))
+            elif path == "/api/papercuts":
+                self.json(papercuts.items(runs_root, decisions, dict(parse_qsl(url.query)).get("run")), {"Cache-Control": "no-cache"})
             elif path == "/api/heatmap":
                 try:
                     filters = tracks.Filters.parse(dict(parse_qsl(url.query)))
@@ -127,6 +132,31 @@ def handler(runs_root: Path, evals_root: Path, feeds: live.Feeds, summarizer: su
             else:
                 self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
 
+        def do_POST(self) -> None:
+            if unquote(urlsplit(self.path).path) != "/api/papercuts/decisions":
+                self.send(HTTPStatus.NOT_FOUND, b"not found", "text/plain")
+                return
+            sender = urlsplit(self.headers.get("Origin") or self.headers.get("Referer") or "").netloc
+            if not sender or sender != self.headers.get("Host"):
+                self.send(HTTPStatus.FORBIDDEN, b"decisions come from the viewer's own page", "text/plain")
+                return
+            if self.headers.get_content_type() != "application/json":
+                self.send(HTTPStatus.UNSUPPORTED_MEDIA_TYPE, b"send application/json", "text/plain")
+                return
+            length = self.headers.get("Content-Length") or ""
+            if not (length.isascii() and length.isdigit()):
+                self.send(HTTPStatus.BAD_REQUEST, b"a decision has a Content-Length", "text/plain")
+                return
+            size = int(length)
+            if size > MAX_DECISION_BYTES:
+                self.send(HTTPStatus.REQUEST_ENTITY_TOO_LARGE, b"decision too large", "text/plain")
+                return
+            try:
+                known = {item["id"] for item in papercuts.items(runs_root, decisions)}
+                self.json(decisions.append(json.loads(self.rfile.read(size)), known))
+            except ValueError as error:
+                self.send(HTTPStatus.BAD_REQUEST, str(error).encode(), "text/plain")
+
         def log_message(self, format: str, *args: object) -> None:
             pass
 
@@ -139,6 +169,7 @@ def main() -> None:
     parser.add_argument("--port", type=int, default=8771)
     parser.add_argument("--runs-root", type=Path, default=REPO / "logs" / "programming-runs")
     parser.add_argument("--evals-root", type=Path, default=REPO / "logs" / "runs")
+    parser.add_argument("--decisions", type=Path, default=REPO / "logs" / "papercuts" / "decisions.jsonl", help="the papercut decision log; the viewer appends to it")
     parser.add_argument("--summaries-root", type=Path, default=REPO / "logs" / "run-summaries", help="where each run's summaries are cached")
     parser.add_argument("--summary-tokens", type=int, default=400_000, help="the most tokens a run's summaries may take")
     parser.add_argument("--env-file", type=Path, default=REPO / ".env", help="the file with OPENAI_BASE_URL and OPENAI_API_KEY, the endpoint for summaries")
@@ -149,7 +180,7 @@ def main() -> None:
     endpoint = site_env.load(args.env_file)
     ask = None if args.no_summaries or not endpoint.get("OPENAI_BASE_URL") else summaries.endpoint(endpoint["OPENAI_BASE_URL"], endpoint.get("OPENAI_API_KEY", ""))
     summarizer = summaries.Summarizer(args.summaries_root, ask, args.summary_tokens)
-    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer)) for host in args.host]
+    servers = [ThreadingHTTPServer((host, args.port), handler(args.runs_root, args.evals_root, feeds, summarizer, papercuts.Decisions(args.decisions))) for host in args.host]
     for server in servers:
         print(f"run viewer on http://{server.server_address[0]}:{server.server_address[1]}/", flush=True)
     threads = [threading.Thread(target=server.serve_forever) for server in servers]
