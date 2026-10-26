@@ -3,7 +3,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type Controlled, Ownership } from "../src/control.ts";
 import type { ActionOutcome } from "../src/protocol.ts";
-import type { EventBody } from "../../mcsdk/src/events.ts";
+import type { EventBody } from "../../mcsdk/src/public.ts";
 
 type Execution = { id: string };
 
