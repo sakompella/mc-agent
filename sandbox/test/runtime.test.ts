@@ -26,7 +26,7 @@ describe("a run's documentation", () => {
 		try {
 			const t = await simRuntime();
 
-			expect(readdirSync(join(t.runtime.layout.docs, "api"))).toContain("index.d.ts");
+			expect(readdirSync(join(t.runtime.layout.docs, "api"))).toEqual(["public.d.ts"]);
 			await t.stop();
 		} finally {
 			process.chdir(from);
@@ -37,11 +37,23 @@ describe("a run's documentation", () => {
 		const t = await simRuntime();
 
 		try {
-			const documented = [...readFileSync(join(SDK_SOURCE, "src", "types.ts"), "utf8").matchAll(/^\/\*\* .+ \*\/(?=\nexport type )/gm)].map((match) => match[0]);
-			const declared = readFileSync(join(t.runtime.layout.docs, "api", "types.d.ts"), "utf8");
+			const documented = [...readFileSync(join(SDK_SOURCE, "src", "public.ts"), "utf8").matchAll(/^\/\*\* .+ \*\/(?=\nexport type )/gm)].map((match) => match[0]);
+			const declared = readFileSync(join(t.runtime.layout.docs, "api", "public.d.ts"), "utf8");
 
 			expect(documented.length).toBeGreaterThan(0);
 			expect(documented.filter((comment) => !declared.includes(comment))).toEqual([]);
+			const consumer = join(t.runtime.layout.workspace, "api-check.ts");
+
+			writeFileSync(consumer, `import { mcsdk, type Mind, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
+const mind: Mind = mcsdk.mind;
+const reflex: Reflex = mcsdk.reflex;
+void mind.fork({ task: "look" });
+void reflex.run({ instruction: "walk", maxMs: 1 });
+`);
+			const checked = Bun.spawnSync([join(import.meta.dir, "..", "node_modules", ".bin", "tsrs"), "--ignoreConfig", "--noEmit", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", consumer]);
+
+			expect(checked.stdout.toString() + checked.stderr.toString()).toBe("");
+			expect(checked.exitCode).toBe(0);
 		} finally {
 			await t.stop();
 		}

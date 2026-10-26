@@ -1,0 +1,204 @@
+/** The bridge's name for one input the SDK sent: a move, a look, a chat line or a stop. */
+export type CommandId = string;
+
+/** The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended. */
+export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped" };
+
+/** A helper read of the mod. Every one is off in the base environment. */
+export type HelperRead = "heightGrid" | "crosshair" | "entities";
+
+export type PlumbingError =
+	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
+	| { kind: "ReadOff"; phase: "validation"; read: HelperRead }
+	| { kind: "NoControl"; phase: "ownership" }
+	| { kind: "StaleCommand"; phase: "ownership" }
+	| { kind: "StaleScreen"; phase: "application" }
+	| { kind: "Busy"; phase: "dispatch" }
+	| { kind: "ClientGone"; phase: "dispatch" }
+	| { kind: "ApplicationUnknown"; phase: "application"; command: CommandId }
+	| { kind: "Cancelled"; phase: "ownership"; reason: "preempted" | "control-lost" };
+
+/** What every call resolves to. An expected failure is a value, never an exception. */
+export type Outcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
+
+/** -1, 0 or 1: back, none or forward; left, none or right. */
+export type Axis = -1 | 0 | 1;
+
+export type Gait = "walk" | "sprint" | "sneak";
+
+/** Keys held for `durationMs` (1 to 30 000). A newer move replaces a running one. Sprint needs `forward` 1. */
+export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolean; durationMs: number };
+
+/** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
+export type LookArgs = { yaw: number; pitch: number };
+
+/** `pixels: true` adds the frame's decoded `pixels` to the observation. */
+export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
+
+/** A frame's pixels: `rgba` holds 4 bytes per pixel (red, green, blue, alpha), row by row from the top left, so pixel (x, y) starts at byte `4 * (y * width + x)`. */
+export type Pixels = { width: number; height: number; rgba: Uint8Array };
+
+/** What `observe(args)` resolves to: an `Observation`, with `pixels` when `args` asked for them. */
+export type ObservationFor<A extends ObserveArgs> = A extends { pixels: true } ? Observation & { pixels: Pixels } : Observation;
+
+/** Whether this execution holds control, and so may send game input. An execution takes control with `takeControl()`; another can take it at any time. */
+export type ControlStatus = { held: boolean };
+
+export type ScreenKind = "game" | "inventory" | "container" | "crafting" | "chat" | "death" | "disconnect" | "menu" | "other";
+
+export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
+
+/** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
+export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";
+
+/** What a stack shows: its name as displayed and its size. */
+export type Stack = { name: string; count: number };
+
+/** One visible slot of the open menu: its group, its index in the group, and its stack, or null when it is empty. */
+export type Slot = { group: SlotGroup; index: number; item: Stack | null };
+
+/**
+ * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64.
+ * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
+ * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
+ */
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null };
+
+export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
+
+/**
+ * Why the broker refused an image file: its path is not below the workspace, it or a directory on its way is a symlink, it does not exist,
+ * it is not a regular file, it is not a PNG or JPEG, it is larger than 3 MiB, or the broker could not read it.
+ */
+export type ImageProblem = "outside-workspace" | "symlink" | "missing" | "not-a-file" | "not-an-image" | "too-large" | "unreadable";
+
+export type AiError = { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string } | { kind: "BadImage"; reason: ImageProblem; message: string };
+
+/** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
+export type ModelImage = string | { path: string };
+
+export type AiOutcome<T> = { ok: true; value: T } | { ok: false; error: AiError };
+
+export type GenerateArgs = { model: string; prompt: string; images?: readonly ModelImage[]; schema?: object };
+
+export type DecisionArgs<C extends Record<string, string> = Record<string, string>> = { model: string; prompt: string; images?: readonly ModelImage[]; choices: C };
+
+export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
+
+export type EventBody =
+	| { kind: "chat"; sender: string | null; own: boolean; text: string }
+	| { kind: "chat.gap"; lost: number | null }
+	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
+	| { kind: "hud.changed"; hud: Hud | null }
+	| { kind: "death" }
+	| { kind: "control.granted"; execution: string }
+	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
+	| { kind: "gap"; from: number; to: number };
+
+export type GameEvent = EventBody & { seq: number; time: string };
+
+export type EventsArgs = { cursor: number | null; waitMs?: number };
+
+export type EventsBatch = { cursor: number; events: GameEvent[] };
+
+export type Events = {
+	read(args: EventsArgs): Promise<Outcome<EventsBatch>>;
+	stream(args?: { cursor?: number }): AsyncGenerator<Outcome<GameEvent>>;
+};
+
+export type WaitInput = { kind: "event"; event: GameEvent } | { kind: "observation"; observation: Observation };
+
+export type WaitFor = (predicate: (input: WaitInput) => boolean | Promise<boolean>, options: { timeoutMs: number }) => Promise<Outcome<{ held: boolean }>>;
+
+/** A mouse button of the game: `attack` (left) or `use` (right). */
+export type Button = "attack" | "use";
+
+/** A key pressed once. `hotbar-N` selects hotbar slot N. */
+export type Key = "inventory" | "close-screen" | "drop" | "respawn" | "hotbar-1" | "hotbar-2" | "hotbar-3" | "hotbar-4" | "hotbar-5" | "hotbar-6" | "hotbar-7" | "hotbar-8" | "hotbar-9";
+
+/** A button clicked once, a button held for `durationMs` (1 to 10 000), or one key pressed. */
+export type InteractInput = { click: Button } | { hold: Button; durationMs: number } | { key: Key };
+
+/** A slot of the open menu by its group and index there, or a point of the frame in fractions 0 to 1 from its top left. */
+export type GuiTarget = { group: SlotGroup; index: number } | { x: number; y: number };
+
+/** `screen` is the `screen.id` of the observation the click was chosen on. `button` is `left` by default; `shift` holds shift for the click. */
+export type ClickArgs = { target: GuiTarget; button?: "left" | "right"; shift?: boolean; screen: number };
+
+export type InteractCore = {
+	/** Clicks or holds a button, or presses one key. A click or a key resolves when the client applied it; a hold replaces the running hold or move and resolves when it ends, with how it ended. */
+	interact(input: InteractInput): Promise<Outcome<Applied>>;
+	readonly gui: {
+		/** Clicks a slot or a point of the open screen as a mouse does, and resolves when the client applied the click. A click on a screen other than `screen` is `StaleScreen`. */
+		click(args: ClickArgs): Promise<Outcome<Applied>>;
+	};
+};
+
+export type LogFields = Readonly<Record<string, string | number | boolean | null>>;
+
+export type LogLevel = "info" | "warn" | "error";
+
+export type LogOutcome = { ok: true; value: { span: string } } | { ok: false; error: PlumbingError | { kind: "Quota" | "TraceFailed"; message: string } };
+
+/** An event name, optional scalar fields, and the broker's trace span or refusal. */
+export type Log = Readonly<Record<LogLevel, (event: string, fields?: LogFields) => Promise<LogOutcome>>>;
+
+export type ForkArgs = { task: string; tools?: readonly string[] };
+
+export type ReflexArgs = { instruction: string; model?: string; maxMs: number; signal?: AbortSignal };
+
+export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "expired" } | { ended: "cancelled" };
+
+export type ReflexOutcome = { ok: true; value: ReflexEnd } | { ok: false; error: PlumbingError | AiError };
+
+export type Core = InteractCore & {
+	readonly events: Events;
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
+	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
+	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
+	move(args: MoveArgs): Promise<Outcome<Applied>>;
+	/** Turns the camera by relative degrees and resolves when the client applied the turn. */
+	look(args: LookArgs): Promise<Outcome<Applied>>;
+	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
+	say(text: string): Promise<Outcome<Applied>>;
+	/** Ends this program's hold and look at once, and resolves when the keys are released. */
+	stop(): Promise<Outcome<Applied>>;
+	/** Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends. */
+	takeControl(): Promise<Outcome<ControlStatus>>;
+	/** Lets go of control, if this program holds it: its input in flight ends and its keys are released, and no one holds control. Ending the program does the same. */
+	releaseControl(): Promise<Outcome<ControlStatus>>;
+	readonly control: {
+		/** Whether this program holds control. Only the holder's game actions are sent; the others are `NoControl`. */
+		status(): Promise<Outcome<ControlStatus>>;
+	};
+};
+
+export type Llm = {
+	generate<S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
+};
+
+export type Decisions = {
+	query<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
+};
+
+export type Reflex = {
+	run(args: ReflexArgs): Promise<ReflexOutcome>;
+};
+
+export type Mind = {
+	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer. */
+	fork(args: ForkArgs): Promise<AiOutcome<string>>;
+};
+
+export type Mcsdk = {
+	readonly core: Core;
+	readonly log: Log;
+	readonly waitFor: WaitFor;
+	readonly llm: Llm;
+	readonly decision: Decisions;
+	readonly reflex: Reflex;
+	readonly mind: Mind;
+};
+
+/** The whole SDK as one object. */
+export declare const mcsdk: Mcsdk;
