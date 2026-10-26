@@ -41,7 +41,7 @@ class PapercutsTest(unittest.TestCase):
         self.log = self.root / "papercuts" / "decisions.jsonl"
         self.server = ThreadingHTTPServer(
             ("127.0.0.1", 0),
-            server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict), summaries.Summarizer(self.root / "summaries", None, 1_000), papercuts.Decisions(self.log)),
+            server.handler(self.root / "programming-runs", self.root / "runs", live.Feeds(dict), summaries.Summarizer(self.root / "summaries", None, 1_000), papercuts.Decisions(self.log), {}),
         )
         threading.Thread(target=self.server.serve_forever, daemon=True).start()
         self.addCleanup(self.server.server_close)

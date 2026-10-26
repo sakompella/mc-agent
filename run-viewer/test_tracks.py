@@ -88,6 +88,18 @@ class CellsTest(unittest.TestCase):
                 self.assertEqual(visits, apart[key][1])
 
 
+class PathTest(unittest.TestCase):
+    def test_a_path_starts_and_ends_with_the_run_and_enters_each_column_once_per_visit(self) -> None:
+        rng = random.Random(5)
+        for _ in range(300):
+            run = random_track(rng)
+            points, samples = tracks.path(run), run["samples"]
+            visits = sum(c["visits"] for c in tracks.cells([run]))
+            self.assertEqual((points[0], points[-1]), ((samples[0]["x"], samples[0]["z"]), (samples[-1]["x"], samples[-1]["z"])))
+            self.assertIn(len(points), (visits, visits + 1))
+            self.assertTrue(all(any(p == (s["x"], s["z"]) for s in samples) for p in points))
+
+
 class HeatmapTest(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -103,7 +115,7 @@ class HeatmapTest(unittest.TestCase):
 
     def test_filters_choose_the_runs_and_unrecorded_runs_are_left_out(self) -> None:
         def ids(**query: str) -> list[str]:
-            return [run["id"][:8] for run in tracks.heatmap(self.runs, tracks.Filters.parse(query))["runs"]]
+            return [run["id"][:8] for run in tracks.heatmap(self.runs, tracks.Filters.parse(query), lambda _: False)["runs"]]
 
         self.assertEqual(ids(), ["20270115", "20270117"])
         self.assertEqual(ids(frame="1920x1080"), ["20270117"])
@@ -111,10 +123,13 @@ class HeatmapTest(unittest.TestCase):
         self.assertEqual(ids(until="2027-01-15"), ["20270115"])
         self.assertEqual(ids(task="table"), [])
 
-    def test_the_cells_sum_the_chosen_runs_and_the_options_list_every_recorded_run(self) -> None:
-        heat = tracks.heatmap(self.runs, tracks.Filters())
-        self.assertEqual([(c["x"], c["z"], c["dwellS"], c["visits"]) for c in heat["cells"]], [(900, 101, 0.15, 2), (901, 101, 0.05, 1)])
-        self.assertEqual((heat["sampleS"], heat["options"]["frame"], heat["options"]["agent"]), ([0.05], ["1920x1080", "854x480"], ["programming"]))
+    def test_each_run_carries_its_cells_path_and_ending_and_the_options_list_every_recorded_run(self) -> None:
+        heat = tracks.heatmap(self.runs, tracks.Filters(), lambda run_id: run_id.endswith("-a"))
+        small, large = heat["runs"]
+        self.assertEqual([(c["x"], c["z"], c["dwellS"], c["visits"]) for c in small["cells"]], [(900, 101, 0.1, 1), (901, 101, 0.05, 1)])
+        self.assertEqual((small["path"], large["path"]), ([(900.5, 101.5), (901.5, 101.5)], [(900.5, 101.5)]))
+        self.assertEqual((small["replay"], large["replay"], small["sampleS"], small["set"]), (True, False, 0.05, "lamo"))
+        self.assertEqual((heat["options"]["frame"], heat["options"]["agent"]), (["1920x1080", "854x480"], ["programming"]))
 
     def test_a_dates_bounds_are_parsed_or_refused(self) -> None:
         self.assertEqual(tracks.Filters.parse({"since": "2027-01-16", "task": ""}), tracks.Filters(since=date(2027, 1, 16)))
@@ -137,19 +152,43 @@ class RunTrackTest(unittest.TestCase):
         self.assertEqual(evaluator["region"], [872, 52, 82, 928, 92, 148])
         self.assertNotEqual(records.version(self.run_dir, self.eval_dir), before)
 
-    def test_the_server_answers_a_heatmap_and_refuses_a_bad_date(self) -> None:
-        record(self.eval_dir, [(900.5, 101.5)])
-        httpd = ThreadingHTTPServer(("127.0.0.1", 0), server.handler(self.run_dir.parent, self.eval_dir.parent, live.Feeds(dict), summaries.Summarizer(self.run_dir.parent / "summaries", None, 1_000), papercuts.Decisions(self.run_dir.parent / "decisions.jsonl")))
+    def serve(self, maps: dict[str, Path]) -> str:
+        httpd = ThreadingHTTPServer(
+            ("127.0.0.1", 0),
+            server.handler(self.run_dir.parent, self.eval_dir.parent, live.Feeds(dict), summaries.Summarizer(self.run_dir.parent / "summaries", None, 1_000), papercuts.Decisions(self.run_dir.parent / "decisions.jsonl"), maps),
+        )
         threading.Thread(target=httpd.serve_forever, daemon=True).start()
         self.addCleanup(httpd.server_close)
         self.addCleanup(httpd.shutdown)
-        base = f"http://127.0.0.1:{httpd.server_address[1]}"
+        return f"http://127.0.0.1:{httpd.server_address[1]}"
+
+    def test_the_server_answers_a_heatmap_and_refuses_a_bad_date(self) -> None:
+        record(self.eval_dir, [(900.5, 101.5)])
+        base = self.serve({})
         with urllib.request.urlopen(f"{base}/api/heatmap?scene=early_game-3") as response:
-            self.assertEqual(len(json.loads(response.read())["cells"]), 1)
+            (run,) = json.loads(response.read())["runs"]
+            self.assertEqual((len(run["cells"]), run["replay"]), (1, True))
         with self.assertRaises(urllib.error.HTTPError) as refused:
             urllib.request.urlopen(f"{base}/api/heatmap?since=soon")
         refused.exception.close()
         self.assertEqual(refused.exception.code, 400)
+
+    def test_the_server_serves_a_sets_bluemap_settings_and_low_res_tiles_and_nothing_else(self) -> None:
+        arena = self.run_dir.parent / "bluemap" / "maps" / "arena"
+        (arena / "tiles" / "1" / "x-1").mkdir(parents=True)
+        (arena / "settings.json").write_text('{"lowres": {"tileSize": [500, 500]}}')
+        (arena / "tiles" / "1" / "x-1" / "z2.png").write_bytes(b"tile")
+        (arena / "textures.json.gz").write_bytes(b"other")
+        base = self.serve({"lamo_b": arena})
+        with urllib.request.urlopen(f"{base}/api/sets/lamo_b/map/settings.json") as response:
+            self.assertEqual(json.loads(response.read())["lowres"]["tileSize"], [500, 500])
+        with urllib.request.urlopen(f"{base}/api/sets/lamo_b/map/tiles/1/x-1/z2.png") as response:
+            self.assertEqual((response.read(), response.headers["Content-Type"]), (b"tile", "image/png"))
+        for missing in ("lamo/map/settings.json", "lamo_b/map/tiles/1/x0/z0.png", "lamo_b/map/textures.json.gz", "lamo_b/map/tiles/1/x-1/../x-1/z2.png"):
+            with self.subTest(missing), self.assertRaises(urllib.error.HTTPError) as refused:
+                urllib.request.urlopen(f"{base}/api/sets/{missing}")
+            refused.exception.close()
+            self.assertEqual(refused.exception.code, 404)
 
 
 if __name__ == "__main__":
