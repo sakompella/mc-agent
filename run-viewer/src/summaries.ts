@@ -1,43 +1,9 @@
-import { codeHTML, esc } from './code-display.ts';
-import type { Json, Run, Summaries, Summary, Tool } from './run.ts';
+import { esc } from './code-display.ts';
+import { clockText } from './step-view.ts';
+import type { Run, Story, Summaries } from './run.ts';
 
-const clock = (ms: number): string => {
-  const s = Math.max(0, Math.floor(ms / 1000));
-
-  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`;
-};
-
-const isRecord = (value: Json | undefined): value is { readonly [key: string]: Json } => value instanceof Object && !Array.isArray(value);
-
-const field = (value: Json | undefined, name: string): Json | undefined => isRecord(value) ? value[name] : undefined;
-
-const isFileTool = (path: string) => (m: Run['moments'][number]): m is Tool => m.kind === 'tool' && (m.name === 'write' || m.name === 'edit') && field(m.args, 'path') === path;
-
-function editText(args: Json): string {
-  const edits = field(args, 'edits');
-  const list = Array.isArray(edits) ? edits : [args];
-
-  return list.map(edit => `- ${String(field(edit, 'oldText') ?? '')}\n+ ${String(field(edit, 'newText') ?? '')}`).join('\n\n');
-}
-
-/** What the agent last wrote to `path` in a window: the file it wrote, marked against the version before, or the edit it made. */
-export function writtenCode(r: Run, path: string, start: number, end: number): { text: string; previous: string | undefined } | null {
-  const writes = r.moments.filter(isFileTool(path));
-  const index = writes.findLastIndex(m => m.end > start && m.end <= end);
-  const last = writes[index];
-
-  if (last === undefined) return null;
-
-  if (last.name === 'edit') return { text: editText(last.args), previous: undefined };
-  const before = writes.slice(0, index).findLast(m => m.name === 'write');
-
-  return { text: String(field(last.args, 'content') ?? ''), previous: before === undefined ? undefined : String(field(before.args, 'content') ?? '') };
-}
-
-const baseName = (path: string): string => path.split('/').at(-1) ?? path;
-
-/** The raw evidence a summary links to, as chips that jump to each moment. */
-function evidenceHTML(r: Run, s: Summary): string {
+/** The raw evidence a story paragraph links to, as chips that jump to each moment. */
+function evidenceHTML(r: Run, s: Story): string {
   const at = (pick: (m: Run['moments'][number]) => boolean): number | undefined => r.moments.find(pick)?.at;
   const chip = (when: number | undefined, text: string): string => when === undefined ? '' : `<span class="chip" data-at="${when}">${esc(text)}</span>`;
   const looks = r.moments.filter(m => m.kind === 'look' && m.at > s.start && m.at <= s.end && s.links.frames.includes(m.image));
@@ -49,20 +15,11 @@ function evidenceHTML(r: Run, s: Summary): string {
   ].join('');
 }
 
-function filesHTML(r: Run, s: Summary): string {
-  return s.files.map(file => {
-    const code = writtenCode(r, file.path, s.start, s.end);
-    const body = code ? `<div class="sumcode">${codeHTML(code.text, code.previous)}</div>` : '';
+/** One story paragraph: its time span, which jumps to its start, its text and its evidence. */
+export function storyHTML(r: Run, s: Story): string {
+  const span = `<span class="tm" data-at="${s.start}">${clockText(s.start - r.startedAt)}–${clockText(s.end - r.startedAt)}</span>`;
 
-    return `<details class="file"><summary><span class="path" title="${esc(file.path)}">${esc(baseName(file.path))}</span> ${esc(file.intent)}</summary>${body}</details>`;
-  }).join('');
-}
-
-/** One summary: its time span, which jumps to its start, its text, the files it names with their code on click, and its evidence. */
-export function summaryHTML(r: Run, s: Summary): string {
-  const span = `<span class="tm" data-at="${s.start}">${clock(s.start - r.startedAt)}–${clock(s.end - r.startedAt)}</span>`;
-
-  return `<div class="sum" data-start="${s.start}" data-end="${s.end}">${span}<div class="text">${esc(s.text)}</div>${filesHTML(r, s)}<div class="ev">${evidenceHTML(r, s)}</div></div>`;
+  return `<div class="sum" data-start="${s.start}" data-end="${s.end}">${span}<div class="text">${esc(s.text)}</div><div class="ev">${evidenceHTML(r, s)}</div></div>`;
 }
 
 /** The line that says the text is a model's summary, with the run's summary spend and what is still to come. */
