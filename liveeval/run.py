@@ -489,7 +489,7 @@ def main() -> None:
     parser.add_argument("--human", metavar="PLAYER", help="a person plays the task as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")
     parser.add_argument("--message-at", action="append", default=[], metavar="SECONDS:TEXT", help="send the agent TEXT as a user message after SECONDS of play (repeatable; see liveeval/interventions.py)")
     parser.add_argument("--kill-at", type=float, metavar="SECONDS", help="SIGKILL the agent after SECONDS of play, then reconcile its run: the run ends as killed")
-    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool parallel"')
+    parser.add_argument("--agent-args", default="", help='extra agent flags, e.g. "--disable-tool edit"')
     parser.add_argument("--retry-rate-limited", type=int, default=0, metavar="N", help="run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)")
     args = parser.parse_args()
     if args.scene == "restore":
