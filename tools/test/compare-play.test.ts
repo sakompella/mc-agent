@@ -1,7 +1,12 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
 import { score, scoringOf } from "@lamo/liveeval/bench-scoring";
 import { Effect } from "effect";
-import { type Poll, replay, replayDeltas, type World } from "../src/compare/play.ts";
+import { writeRuns } from "../../liveeval/test/fixtures.ts";
+import { type Poll, playable, recordsUnder, replay, replayDeltas, type World } from "../src/compare/play.ts";
 
 const counted = score("minecraft.custom:minecraft.bell_ring", 3, true);
 
@@ -28,4 +33,21 @@ test("two replays that fail alike still fail the stage, and two that score alike
 
 	expect(replayDeltas("run", broken, broken)).toEqual([expect.objectContaining({ path: "replay#/error", old: expect.anything(), new: expect.anything() })]);
 	expect(replayDeltas("run", python, python)).toEqual([]);
+});
+
+test("free play is skipped and counted, and bench and scene runs are kept", async () => {
+	const logs = await mkdtemp(join(tmpdir(), "compare-play-"));
+
+	try {
+		writeRuns(join(logs, "runs"), [
+			{ runId: "20261026-freeplay-long", family: "freeplay", task: "freeplay" },
+			{ runId: "20261026-early", family: "early_game", task: "table" },
+			{ runId: "20261026-bench", family: "bench", task: "T9a" },
+		]);
+		const sorted = playable(await Effect.runPromise(recordsUnder(logs).pipe(Effect.provide(BunServices.layer))));
+
+		expect([sorted.bench.map(({ record }) => record.trial.run_id), sorted.scenes.map(({ record }) => record.trial.run_id), [...sorted.skipped]]).toEqual([["20261026-bench"], ["20261026-early"], [["freeplay", 1]]]);
+	} finally {
+		await rm(logs, { recursive: true, force: true });
+	}
 });

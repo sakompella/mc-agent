@@ -41,7 +41,7 @@ A run that both sides refuse is no difference, whatever the error is called.
 
 ## Stage `play`
 
-Runs the Python tasks, scenes and verifiers, from a `git archive` of the `python-draws` tag (`--python CHECKOUT` takes another checkout), and the TypeScript ones in `liveeval/src/` on the runs the roots hold:
+Runs the Python tasks, scenes and verifiers, from a `git archive` of the `python-draws` tag (`--python CHECKOUT` takes another checkout), and the TypeScript ones in `liveeval/src/` on the bench and scene-family runs the roots hold. Other runs, as free play, have neither a task nor a scene; the tally counts them as skipped, by family.
 
 - The bench tasks as data (`tasks#`): cap, revision, rules and criteria; and the verifier ids of the early-game tasks, the reach task at each stall bound seen and every bench task (`verifier ids#`).
 - Each bench run's draw, as Python wrote it, read through the `Draw` Schema and written back (`draw#`); a fixed task's TypeScript draw for that seed (`fixed draw#`), and the commands that set up its rules and its draw at the start (`setup#`). A drawing task's TypeScript draw is not compared: it is drawn by draw-random v1 at the next revision (`liveeval/DRAW_RANDOM.md`).

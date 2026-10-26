@@ -7,7 +7,7 @@ import { milestones, VERIFIER } from "@lamo/liveeval/early-game";
 import { reach, reachTask, verifierOf } from "@lamo/liveeval/reach";
 import type { RunRecord } from "@lamo/liveeval/run-record";
 import { RECORD_FILE, readRecord } from "@lamo/liveeval/run-records";
-import { commands, digest, groundY, isTargetless, pathLength, problems, Scene, target } from "@lamo/liveeval/scene";
+import { commands, digest, FAMILIES, groundY, isTargetless, pathLength, problems, Scene, target } from "@lamo/liveeval/scene";
 import type { Scoring } from "@lamo/liveeval/scoring";
 import { MILESTONES, TASKS as EARLY_GAME_TASKS } from "@lamo/liveeval/tasks";
 import { Effect, FileSystem, Option, Schema } from "effect";
@@ -321,7 +321,22 @@ export const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat)
 		);
 	});
 
-const recordsUnder = (logs: string) =>
+/** Bench runs and runs of a scene family; the rest, as free play, have no task or scene to compare, and are counted by family. */
+export const playable = <Run extends { readonly record: RunRecord }>(runs: ReadonlyArray<Run>) => {
+	const isScene = (family: string): boolean => FAMILIES.some((known) => known === family);
+	const others = runs.flatMap(({ record }) => (record.task.family === "bench" || isScene(record.task.family) ? [] : [record.task.family]));
+
+	return {
+		bench: runs.filter(({ record }) => record.task.family === "bench"),
+		scenes: runs.filter(({ record }) => isScene(record.task.family)),
+		skipped: new Map(others.map((family) => [family, others.filter((other) => other === family).length])),
+	};
+};
+
+const skippedNote = (skipped: ReadonlyMap<string, number>): string =>
+	skipped.size === 0 ? "" : `, skipped ${[...skipped].map(([family, count]) => `${count} ${family}`).join(", ")} (no bench task or scene family to replay)`;
+
+export const recordsUnder = (logs: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const runsDir = join(logs, "runs");
@@ -372,8 +387,7 @@ const compareRoot = (logs: string, checkout: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const runs = yield* recordsUnder(logs);
-		const bench = runs.filter(({ record }) => record.task.family === "bench");
-		const families = runs.filter(({ record }) => record.task.family !== "bench");
+		const { bench, scenes: families, skipped } = playable(runs);
 		const draws = [...new Set(bench.map(({ record }) => `${record.task.name}:${seedOf(record)}`))].map((key) => key.split(":").map((part, index) => (index === 1 ? Number(part) : part)));
 		const scenes = [...new Set(families.map(({ record }) => `${record.task.family}:${seedOf(record)}`))].map((key) => key.split(":").map((part, index) => (index === 1 ? Number(part) : part)));
 		const stalls = [...new Set([60, ...families.flatMap(({ record }) => (record.outcome === "scored" && record.verifier.reach ? [record.verifier.reach.stall_s] : []))])];
@@ -435,7 +449,7 @@ const compareRoot = (logs: string, checkout: string) =>
 
 		const jobs: Array<Replayed> = [];
 
-		for (const { dir, record } of runs) {
+		for (const { dir, record } of [...bench, ...families]) {
 			if (record.outcome !== "scored") continue;
 			const player = record.trial.player;
 			const telemetry = telemetryOf(yield* fs.readFileString(join(dir, "server.jsonl")).pipe(Effect.orElseSucceed(() => "")), player);
@@ -481,7 +495,7 @@ const compareRoot = (logs: string, checkout: string) =>
 		return {
 			root: logs,
 			requests: TASKS.length + draws.length * 3 + scenes.length + jobs.length,
-			statuses: `${runs.length} records, ${draws.length} bench draws, ${scenes.length} scenes, ${jobs.length} verifier replays`,
+			statuses: `${runs.length} records, ${draws.length} bench draws, ${scenes.length} scenes, ${jobs.length} verifier replays${skippedNote(skipped)}`,
 			differences,
 		} satisfies Findings;
 	});
