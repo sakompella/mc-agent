@@ -87,7 +87,7 @@ Both calls return a `Result` whose error is `{ kind, message }`. Error kinds are
 
 An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ span }` or an `Err` with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
 
-The default model aliases for `ai.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
+The default model aliases for `ai.generate` are `haiku`, `sonnet` and `opus`, the Claude 5.5 models. `main` also names Opus. A run may supply a different alias table.
 
 ## Libraries
 

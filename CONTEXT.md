@@ -21,7 +21,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **frame age**: how old a frame is when it's used.
 - **client frame**: a frame of the hidden client's screen that the evaluator records about once a second during an agent run, for the user and the run viewer. Evaluator data; the agent never sees it.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
-- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Decision models (`ai.decide`, `reflex.run`) go through OpenRouter instead (ADR-0019) and are paid.
+- **route**: the API a model alias is called through (ADR-0007): `anthropic` (Claude), `openai` (GPT) or `typesafeai` (decision models for `ai.decide` and `reflex.run`). Each has an endpoint, a base URL and key pair in the untracked root `.env`; code and tracked config name no service behind it. `typesafeai` calls are paid and count against the spend cap.
 
 ## The agent
 

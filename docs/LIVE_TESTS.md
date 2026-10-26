@@ -112,7 +112,7 @@ The server's telemetry for the run (`server.jsonl`, `docs/LOGS.md`) is kept next
 
 ### The agent
 
-The contestant is the programming agent (`liveeval/programming_agent.py`): `bun --env-file=../.env src/cli.ts agent` from `sandbox/`, on the selected set's bridge, player and server, with the task's objective and cap. Its main loop's model is the alias `main`, `claude-opus-5-5` on `claude`; the table is written to `ai-config.json` in the evaluator's run directory. There is no preflight.
+The contestant is the programming agent (`liveeval/programming_agent.py`): `bun --env-file=../.env src/cli.ts agent` from `sandbox/`, on the selected set's bridge, player and server, with the task's objective and cap. Its main loop's model is the alias `main`, `claude-opus-5-5` on `anthropic`; the table is written to `ai-config.json` in the evaluator's run directory. There is no preflight.
 
 The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its bash commands and saves its workspace within the same 10 s grace before it is killed. The result's counts come from the agent's trace and records (the table above).
 
