@@ -4,10 +4,12 @@
   "type": "module",
   "exports": {
     "./bridge": "./src/bridge.ts",
+    "./rcon": "./src/rcon.ts",
     "./site": "./src/site.ts",
     "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
     "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts",
-    "./testing/fixture-set": "./src/testing/fixture-set.ts"
+    "./testing/fixture-set": "./src/testing/fixture-set.ts",
+    "./testing/scripted-rcon": "./src/testing/scripted-rcon.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",
