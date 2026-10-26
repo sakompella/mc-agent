@@ -1,7 +1,7 @@
 import { closeSync, constants, fstatSync, openSync, readSync } from "node:fs";
 import { posix } from "node:path";
 import { Result } from "better-result";
-import type { ImageProblem } from "../../mcsdk/src/ai.ts";
+import type { ImageProblem } from "../../mcsdk/src/public.ts";
 import { WORKSPACE_MOUNT } from "./launcher.ts";
 
 /** The largest image file an AI call or the main loop takes from the workspace. */

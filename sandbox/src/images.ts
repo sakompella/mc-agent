@@ -1,8 +1,7 @@
 import { Result } from "better-result";
 import { Value } from "typebox/value";
 import { ImageFileRef } from "./ai-protocol.ts";
-import type { ImageProblem, ModelImage } from "../../mcsdk/src/ai.ts";
-import type { Observation } from "../../mcsdk/src/types.ts";
+import type { ImageProblem, ModelImage, Observation } from "../../mcsdk/src/public.ts";
 import type { Refusal } from "./protocol.ts";
 import { type Image, type ImageRead, MAX_IMAGE_BYTES, type WorkspaceImagePath, workspaceImagePath } from "./workspace-image.ts";
 

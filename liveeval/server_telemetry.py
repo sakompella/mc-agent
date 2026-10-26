@@ -104,7 +104,7 @@ def fetch_events(run_id: str) -> str:
 
 
 def parse_events(text: str) -> list[dict]:
-    return [json.loads(line) for line in text.splitlines() if line.strip()]
+    return [json.loads(line) for line in text.split("\n") if line.strip()]
 
 
 def wall_time(event: dict, clock: ClockOffset) -> float:

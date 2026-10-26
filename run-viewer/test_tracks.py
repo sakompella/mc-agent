@@ -50,6 +50,11 @@ def random_track(rng: random.Random) -> tracks.Track:
 
 
 class ReadTrackTest(unittest.TestCase):
+    def test_chat_unicode_separators_do_not_break_the_track(self) -> None:
+        text = telemetry([(900.5, 101.5)])
+        chat = {"type": "chat", "message": "one\u2028two\u2029three\u0085four"}
+        self.assertEqual(tracks.read_track(text + json.dumps(chat, ensure_ascii=False) + "\n", "lamo", OFFSET_S), tracks.read_track(text, "lamo", OFFSET_S))
+
     def test_samples_are_the_players_own_on_the_evaluators_clock_at_the_runs_sample_rate(self) -> None:
         track = tracks.read_track(telemetry([(900.5, 101.5), (901.25, 102.0)], every_ticks=5, deaths=(1,)), "lamo", OFFSET_S)
         self.assertEqual(track["sampleS"], 0.25)

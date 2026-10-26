@@ -1,12 +1,4 @@
-import type { AiError, AiOutcome, Decision } from "./ai.ts";
-import type { Core, Mcsdk } from "./client.ts";
-import type { MoveArgs, PlumbingError } from "./types.ts";
-
-export type ReflexArgs = { instruction: string; model?: string; maxMs: number; signal?: AbortSignal };
-
-export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "expired" } | { ended: "cancelled" };
-
-export type ReflexOutcome = { ok: true; value: ReflexEnd } | { ok: false; error: PlumbingError | AiError };
+import type { Core, Mcsdk, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome, AiOutcome, Decision, MoveArgs, PlumbingError } from "./public.ts";
 
 type Movement = { failure: PlumbingError | null };
 
@@ -41,7 +33,7 @@ const choices = {
 } satisfies Record<keyof typeof actions, string>;
 
 /** Instinct on the same calls as agent code. It never takes control or retries a failed call. */
-export const reflexMember = (core: Core, decision: Mcsdk["decision"]) => ({
+export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex => ({
 	run: async ({ instruction, model = "decision", maxMs, signal }: ReflexArgs): Promise<ReflexOutcome> => {
 		if (instruction.trim() === "" || !Number.isSafeInteger(maxMs) || maxMs < 0) return { ok: false, error: { kind: "BadArgument", message: "instruction must not be blank and maxMs must be a nonnegative safe integer" } };
 		const deadline = performance.now() + maxMs;

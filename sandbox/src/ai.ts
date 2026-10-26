@@ -2,7 +2,7 @@ import { join } from "node:path";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
 import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, Usage } from "@earendil-works/pi-ai";
-import type { Observation } from "../../mcsdk/src/types.ts";
+import type { Observation } from "../../mcsdk/src/public.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import { writeBlob } from "./blobs.ts";
 import type { Images } from "./images.ts";

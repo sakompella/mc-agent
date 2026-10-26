@@ -81,7 +81,7 @@ def agent_env() -> dict[str, str]:
 
 
 def json_lines(path: Path) -> list[dict]:
-    return [json.loads(line) for line in path.read_text().splitlines() if line.strip()] if path.exists() else []
+    return [json.loads(line) for line in path.read_text().split("\n") if line.strip()] if path.exists() else []
 
 
 @dataclass

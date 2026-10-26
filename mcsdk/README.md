@@ -84,7 +84,7 @@ Both calls return `{ ok: true, value }` or `{ ok: false, error: { kind, message 
 
 `log.info(event, fields?)`, `log.warn(event, fields?)` and `log.error(event, fields?)` write structured events through the broker. They require no game control. Each event is traced with its execution and appears in the run viewer.
 
-An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
+An event name matches `[a-z][a-z0-9_.-]{0,63}`. Fields contain at most 32 keys of at most 64 characters, with string, finite number, boolean or null values. `level` is reserved for the severity in the trace. Calls return `{ ok: true, value: { span } }` or an error outcome with `BadArgument`, `Quota`, `TraceFailed`, `Busy`, `ClientGone` or `Cancelled`. Logs share the run's 10,000-record and 50 MB quota with runtime-submitted spans.
 
 The default model aliases for `llm.generate` are `haiku`, `sonnet` and `opus`, on the Claude 5.5 routes. `main` also names Opus. A run may supply a different alias table.
 

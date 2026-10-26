@@ -238,7 +238,7 @@ def read_jsonl(path: Path) -> list[dict]:
         text = path.read_text()
     except FileNotFoundError:
         return []
-    return [json.loads(line) for line in text.splitlines() if line.strip()]  # a live writer can leave a half line; it is never mid-file
+    return [json.loads(line) for line in text.split("\n") if line.strip()]  # a live writer can leave a half line; it is never mid-file
 
 
 def is_run(run_dir: Path) -> bool:
@@ -616,9 +616,14 @@ def version(run_dir: Path, eval_dir: Path) -> str:
     return hashlib.sha256("|".join(stamps).encode()).hexdigest()[:16]
 
 
-@cache
+_session_image_cache: dict[Path, tuple[tuple[int, ...], dict[str, tuple[str, str]]]] = {}
+
+
 def _session_images(session: Path, stamp: tuple[int, ...]) -> dict[str, tuple[str, str]]:
     """Every image in the main conversation by its name (`blob_name`), as base64 with its MIME type. `stamp` names the store's state."""
+    cached = _session_image_cache.get(session)
+    if cached is not None and cached[0] == stamp:
+        return cached[1]
     db = sqlite3.connect(f"file:{session}?mode=ro", uri=True)
     try:
         rows = db.execute("SELECT record FROM entries").fetchall()
@@ -630,6 +635,7 @@ def _session_images(session: Path, stamp: tuple[int, ...]) -> dict[str, tuple[st
             for part in message["content"] if isinstance(message.get("content"), list) else []:
                 if part["type"] == "image":
                     images[blob_name(part["data"])] = (part["data"], part["mimeType"])
+    _session_image_cache[session] = (stamp, images)
     return images
 
 

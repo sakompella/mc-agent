@@ -75,7 +75,7 @@ class Heatmap(TypedDict):
 
 
 def read_track(text: str, player: str, clock_offset_s: float) -> Track:
-    events = [json.loads(line) for line in text.splitlines() if line.strip()]
+    events = [json.loads(line) for line in text.split("\n") if line.strip()]
     start = next(event for event in events if event["type"] == "run_start")
     offset_ms = clock_offset_s * 1000
     mine = [event for event in events if event.get("player") == player]

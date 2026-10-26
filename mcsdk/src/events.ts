@@ -1,29 +1,4 @@
-import type { Hud, Observation, Outcome, ScreenKind } from "./types.ts";
-
-export type EventBody =
-	| { kind: "chat"; sender: string | null; own: boolean; text: string }
-	| { kind: "chat.gap"; lost: number | null }
-	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
-	| { kind: "hud.changed"; hud: Hud | null }
-	| { kind: "death" }
-	| { kind: "control.granted"; execution: string }
-	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
-	| { kind: "gap"; from: number; to: number };
-
-export type GameEvent = EventBody & { seq: number; time: string };
-
-export type EventsArgs = { cursor: number | null; waitMs?: number };
-
-export type EventsBatch = { cursor: number; events: GameEvent[] };
-
-export type Events = {
-	read(args: EventsArgs): Promise<Outcome<EventsBatch>>;
-	stream(args?: { cursor?: number }): AsyncGenerator<Outcome<GameEvent>>;
-};
-
-export type WaitInput = { kind: "event"; event: GameEvent } | { kind: "observation"; observation: Observation };
-
-export type WaitFor = (predicate: (input: WaitInput) => boolean | Promise<boolean>, options: { timeoutMs: number }) => Promise<Outcome<{ held: boolean }>>;
+import type { Observation, WaitFor, EventsArgs, EventsBatch, Events, Outcome } from "./public.ts";
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<{ ok: true; result: unknown } | { ok: false; error: Extract<Outcome<never>, { ok: false }>["error"] }>;
 

@@ -79,3 +79,20 @@ test("SDK logs preserve scalar fields, severity and execution without control", 
 		await run.stop();
 	}
 });
+
+
+test("a trace write failure is a typed SDK log refusal", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = connect(run.layout.socket);
+
+		await sdk.core.observe();
+		run.trace.close();
+		expect(await sdk.log.info("agent.check")).toMatchObject({ ok: false, error: { kind: "TraceFailed" } });
+	} finally {
+		await run.broker.stop();
+		run.sim.stop();
+		run.remove();
+	}
+});

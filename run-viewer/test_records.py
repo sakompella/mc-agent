@@ -295,6 +295,15 @@ def make_bash_run(root: Path) -> tuple[Path, Path]:
     return run_dir, eval_dir
 
 
+class JsonLinesTest(unittest.TestCase):
+    def test_unicode_separators_in_trace_fields_are_not_record_boundaries(self) -> None:
+        event = {"kind": "log", "fields": {"message": "one\u2028two\u2029three\u0085four"}}
+        with tempfile.TemporaryDirectory() as directory:
+            path = Path(directory) / "trace.jsonl"
+            path.write_text(json.dumps(event, ensure_ascii=False) + "\n")
+            self.assertEqual(records.read_jsonl(path), [event])
+
+
 class BashRunTest(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
@@ -325,6 +334,23 @@ class BashRunTest(unittest.TestCase):
         self.assertEqual([(look["via"], look["label"]) for look in looks], [("read", "crop.jpg"), ("read", "crop.jpg")])
         self.assertEqual(records.image(self.run_dir / "records", looks[0]["image"]), (CROP, "image/jpeg"))
         self.assertIsNone(records.image(self.run_dir / "records", records.blob_name("nothing")))
+
+    def test_image_cache_replaces_each_runs_previous_snapshot(self) -> None:
+        directory = self.run_dir / "records"
+        session = directory / "session.sqlite"
+        name = records.blob_name(base64.b64encode(CROP).decode())
+        self.assertEqual(records.image(directory, name), (CROP, "image/jpeg"))
+        before = records._session_image_cache[session]
+        self.assertEqual(records.image(directory, name), (CROP, "image/jpeg"))
+        self.assertIs(records._session_image_cache[session], before)
+        db = sqlite3.connect(session)
+        try:
+            db.execute("INSERT INTO entries (record) SELECT record FROM entries LIMIT 1")
+            db.commit()
+        finally:
+            db.close()
+        records.image(directory, name)
+        self.assertIsNot(records._session_image_cache[session], before)
 
     def test_bash_commands_carry_their_status_and_whole_saved_log_and_one_left_running_was_interrupted(self) -> None:
         commands = [(c["id"], c["status"], c["output"], c["tail"], c["end"]) for c in self.of("bash")]

@@ -97,11 +97,11 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/index.ts`. */
+/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/public.ts`. */
 const writeDocs = (to: string): void => {
 	mkdirSync(to);
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(to, "README.md"));
-	const emitted = Bun.spawnSync([TSRS, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "index.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
+	const emitted = Bun.spawnSync([TSRS, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "public.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
 
 	if (!emitted.success) throw new Error(`tsrs could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
 	openToAll(to);

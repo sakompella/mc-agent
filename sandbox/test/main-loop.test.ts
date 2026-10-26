@@ -145,7 +145,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK.replace("walked", "walked far"));
 		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call bash] {"command":"${process.execPath} run walk.ts","async":true}`);
-		expect(readdirSync(join(layout.docs, "api"))).toContain("index.d.ts");
+		expect(readdirSync(join(layout.docs, "api"))).toEqual(["public.d.ts"]);
 		t.remove();
 	}, 60_000);
 

@@ -3,7 +3,7 @@ import { readFileSync } from "node:fs";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { connect } from "../../mcsdk/src/client.ts";
-import type { Observation } from "../../mcsdk/src/types.ts";
+import type { Observation } from "../../mcsdk/src/public.ts";
 import { createImages, KEPT_DEATH_FRAMES, KEPT_FRAMES } from "../src/images.ts";
 import { type Death, RESPAWN_DELAY_MS } from "../src/respawn.ts";
 import { World } from "./sim/world.ts";

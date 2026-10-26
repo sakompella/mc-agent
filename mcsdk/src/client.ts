@@ -1,16 +1,15 @@
-import { logMember, type Log, type LogRequest } from "./log.ts";
+import { logMember, type LogRequest } from "./log.ts";
 import { mindMember, type ForkRequest } from "./mind.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
 import { aiMembers, type AiRequest } from "./ai.ts";
-import { type InteractCore, type InteractRequest, interactCore } from "./interact.ts";
-import { createEvents, createWaitFor, type Events, type EventsArgs, type WaitFor } from "./events.ts";
-import type { Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, Observation, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./types.ts";
+import { type InteractRequest, interactCore } from "./interact.ts";
+import type { EventsArgs, Mcsdk, Observation, Core, Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./public.ts";
+import { createEvents, createWaitFor } from "./events.ts";
+import { refusalError, type Refusal } from "./refusal.ts";
 
 /** The broker protocol this SDK speaks. */
 const PROTOCOL = 2;
-
-type Refusal = { code: string; message: string; field?: string };
 
 /** Every request this SDK sends, without its id. */
 type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
@@ -22,63 +21,11 @@ export type WireObservation = Observation & { pixels?: { width: number; height: 
 
 type Answer = { id: string; ok: true; result: unknown } | { id: string | null; ok: false; error: Refusal };
 
-export type Core = InteractCore & {
-	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
-	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
-	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
-	move(args: MoveArgs): Promise<Outcome<Applied>>;
-	/** Turns the camera by relative degrees and resolves when the client applied the turn. */
-	look(args: LookArgs): Promise<Outcome<Applied>>;
-	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
-	say(text: string): Promise<Outcome<Applied>>;
-	/** Ends this program's hold and look at once, and resolves when the keys are released. */
-	stop(): Promise<Outcome<Applied>>;
-	/** Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends. */
-	takeControl(): Promise<Outcome<ControlStatus>>;
-	/** Lets go of control, if this program holds it: its input in flight ends and its keys are released, and no one holds control. Ending the program does the same. */
-	releaseControl(): Promise<Outcome<ControlStatus>>;
-	readonly control: {
-		/** Whether this program holds control. Only the holder's game actions are sent; the others are `NoControl`. */
-		status(): Promise<Outcome<ControlStatus>>;
-	};
-};
-
 /** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
 export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
 
-export type Mcsdk = { readonly log: Log; readonly core: Core; readonly waitFor: WaitFor } & ReturnType<typeof aiMembers> & { readonly reflex: ReturnType<typeof reflexMember>; readonly mind: ReturnType<typeof mindMember> };
-
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
 export type Hello = { parent?: string; program?: { path: string; source: string | null } };
-
-/** The plumbing error a refusal stands for. A refusal no correct SDK call can get is a bug here, so it throws. */
-const plumbingErrorOf = (refusal: Refusal, reads: readonly HelperRead[]): PlumbingError => {
-	const field = (refusal.field ?? "").replace(/^\//, "");
-
-	switch (refusal.code) {
-		case "bad-request":
-			return { kind: "BadArgument", phase: "validation", field, message: refusal.message };
-		case "read-off": {
-			const read = reads[Number(field.split("/")[1])];
-
-			if (read === undefined) throw new Error(`mcsdk: the broker refused a read this call did not ask for: ${refusal.field}`);
-
-			return { kind: "ReadOff", phase: "validation", read };
-		}
-
-		case "no-control":
-			return { kind: "NoControl", phase: "ownership" };
-		case "busy":
-			return { kind: "Busy", phase: "dispatch" };
-		case "client-gone":
-			return { kind: "ClientGone", phase: "dispatch" };
-		case "execution-ended":
-			return { kind: "Cancelled", phase: "ownership", reason: "control-lost" };
-		default:
-			throw new Error(`mcsdk: the broker refused a request: ${refusal.code}: ${refusal.message}`);
-	}
-};
 
 /**
  * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
@@ -152,7 +99,7 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 	const call = async (request: Request, reads: readonly HelperRead[] = []): Promise<{ ok: true; result: unknown } | { ok: false; error: PlumbingError }> => {
 		const answer = await exchange(request);
 
-		return answer.ok ? answer : { ok: false, error: plumbingErrorOf(answer.error, reads) };
+		return answer.ok ? answer : { ok: false, error: refusalError(answer.error, "plumbing", reads) };
 	};
 
 	const act = async (request: GameAction): Promise<Outcome<Applied>> => {
@@ -211,5 +158,5 @@ export const filePapercut = async (socketPath: string, hello: Hello, report: Pap
 	const answer = await brokerConnection(socketPath, () => hello).exchange({ kind: "papercut", ...report });
 
 	// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
-	return answer.ok ? { ok: true, value: answer.result as { recorded: true } } : { ok: false, error: plumbingErrorOf(answer.error, []) };
+	return answer.ok ? { ok: true, value: answer.result as { recorded: true } } : { ok: false, error: refusalError(answer.error, "plumbing") };
 };
