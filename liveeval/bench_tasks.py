@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from liveeval import bench_scoring
-from liveeval.bench_scoring import Advancement, Holds, PeakRate
+from liveeval.bench_scoring import Advancement, Holds, Near, PeakRate
 from liveeval.worlds import GRASS, LEAVES, STONE, Criterion, Surface
 
 HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
@@ -163,6 +163,12 @@ def request(rng: random.Random) -> Draw:
     )
 
 
+def waiting_player(rng: random.Random) -> Draw:
+    dx, dz = around(rng, 60, 120)
+    calls = tuple(Line(at, "over here!") for at in range(0, 600, 60))
+    return Draw("Find the player waiting nearby.", lambda events: Near(HELPER, 4), bots=(Bot(HELPER, dx, dz, calls),), drawn={"bot": [dx, dz]})
+
+
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
 
 
@@ -181,6 +187,7 @@ TASKS = {
         BenchTask("T3", 600, (surface("grass", GRASS, 48, 150),), raw_meat),
         BenchTask("T4", 600, (surface("grass", GRASS, 32, 120),), wool),
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
+        BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )
 }
