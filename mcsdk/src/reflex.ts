@@ -33,7 +33,7 @@ const choices = {
 } satisfies Record<keyof typeof actions, string>;
 
 /** Instinct on the same calls as agent code. It never takes control or retries a failed call. */
-export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex => ({
+export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Reflex => ({
 	run: async ({ instruction, model = "decision", maxMs, signal }: ReflexArgs): Promise<ReflexOutcome> => {
 		if (instruction.trim() === "" || !Number.isSafeInteger(maxMs) || maxMs < 0) return { ok: false, error: { kind: "BadArgument", message: "instruction must not be blank and maxMs must be a nonnegative safe integer" } };
 		const deadline = performance.now() + maxMs;
@@ -94,7 +94,7 @@ export const reflexMember = (core: Core, decision: Mcsdk["decision"]): Reflex =>
 				const { screen, hud, frame } = observation.value;
 
 				if (screen?.kind !== "game") return { ok: true, value: { ended: "handed-back", reason: `the ${screen?.kind ?? "unknown"} screen is open` } };
-				const answer: AiOutcome<Decision<typeof choices>> | ReflexEnd = await bounded(decision.query({ model, prompt: `Which control best follows the instruction in this picture?\nInstruction: ${instruction}\nScreen: ${screen.kind}\nHUD: ${JSON.stringify(hud)}\nHeld drive: ${JSON.stringify(drive)}`, images: [frame], choices }));
+				const answer: AiOutcome<Decision<typeof choices>> | ReflexEnd = await bounded(ai.decide({ model, prompt: `Which control best follows the instruction in this picture?\nInstruction: ${instruction}\nScreen: ${screen.kind}\nHUD: ${JSON.stringify(hud)}\nHeld drive: ${JSON.stringify(drive)}`, images: [frame], choices }));
 
 				if ("ended" in answer) return { ok: true, value: answer };
 

@@ -1,18 +1,17 @@
 import { logMember, type LogRequest } from "./log.ts";
-import { mindMember, type ForkRequest } from "./mind.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
-import { aiMembers, type AiRequest } from "./ai.ts";
+import { aiMember, type AiRequest } from "./ai.ts";
 import { type InteractRequest, interactCore } from "./interact.ts";
 import type { EventsArgs, Mcsdk, Observation, Core, Applied, ControlStatus, HelperRead, LookArgs, MoveArgs, ObservationFor, ObserveArgs, Outcome, PlumbingError } from "./public.ts";
 import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 2;
+const PROTOCOL = 3;
 
 /** Every request this SDK sends, without its id. */
-type Request = LogRequest | ForkRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
+type Request = LogRequest | AiRequest | ({ kind: "events.read" } & EventsArgs) | ({ kind: "hello"; protocol: number } & Hello) | ({ kind: "observe" } & ObserveArgs) | ({ kind: "move" } & MoveArgs) | ({ kind: "look" } & LookArgs) | { kind: "say"; text: string } | ({ kind: "papercut" } & Papercut) | { kind: "stop" } | InteractRequest | { kind: "control.status" | "control.take" | "control.release" };
 
 type GameAction = Extract<Request, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -141,15 +140,14 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		control: Object.freeze({ status: () => controlCall("control.status") }),
 	};
 
-	const ai = aiMembers(exchange);
+	const ai = aiMember(exchange);
 
 	return Object.freeze({
 		core: Object.freeze(core),
 		log: logMember(exchange),
 		waitFor: createWaitFor(events, core.observe),
-		...ai,
-		reflex: Object.freeze(reflexMember(core, ai.decision)),
-		mind: mindMember(exchange),
+		ai,
+		reflex: Object.freeze(reflexMember(core, ai)),
 	});
 };
 

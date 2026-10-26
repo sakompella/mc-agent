@@ -182,31 +182,26 @@ export type Core = InteractCore & {
 	};
 };
 
-export type Llm = {
+/** The three AI APIs (ADR-0043), each answered as an `AiOutcome`. */
+export type Ai = {
+	/** One clean-context model call: text, or JSON checked against `schema`. */
 	generate<S extends object = never>(args: Omit<GenerateArgs, "schema"> & { schema?: S }): Promise<AiOutcome<[S] extends [never] ? string : AiJson>>;
-};
-
-export type Decisions = {
-	query<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
+	/** A typed decision among `choices`: the chosen id and a probability for each. */
+	decide<C extends Record<string, string>>(args: DecisionArgs<C>): Promise<AiOutcome<Decision<C>>>;
+	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer. */
+	fork(args: ForkArgs): Promise<AiOutcome<string>>;
 };
 
 export type Reflex = {
 	run(args: ReflexArgs): Promise<ReflexOutcome>;
 };
 
-export type Mind = {
-	/** A separate conversation from the main conversation's committed history. Resolves when it calls fork_answer. */
-	fork(args: ForkArgs): Promise<AiOutcome<string>>;
-};
-
 export type Mcsdk = {
 	readonly core: Core;
 	readonly log: Log;
 	readonly waitFor: WaitFor;
-	readonly llm: Llm;
-	readonly decision: Decisions;
+	readonly ai: Ai;
 	readonly reflex: Reflex;
-	readonly mind: Mind;
 };
 
 /** The whole SDK as one object. */

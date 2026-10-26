@@ -79,7 +79,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
-		`Model aliases for mcsdk.llm.generate: ${named("llm")}. For mcsdk.decision.query: ${named("decision")}.`,
+		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
 		"While you work, events arrive as user messages: messages from the user, chat messages from the game, the end of each bash command that answered running, a restart of the sandbox environment, and each death.",
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 	].join("\n\n");

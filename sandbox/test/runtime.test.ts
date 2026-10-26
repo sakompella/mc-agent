@@ -44,10 +44,10 @@ describe("a run's documentation", () => {
 			expect(documented.filter((comment) => !declared.includes(comment))).toEqual([]);
 			const consumer = join(t.runtime.layout.workspace, "api-check.ts");
 
-			writeFileSync(consumer, `import { mcsdk, type Mind, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
-const mind: Mind = mcsdk.mind;
+			writeFileSync(consumer, `import { mcsdk, type Ai, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
+const ai: Ai = mcsdk.ai;
 const reflex: Reflex = mcsdk.reflex;
-void mind.fork({ task: "look" });
+void ai.fork({ task: "look" });
 void reflex.run({ instruction: "walk", maxMs: 1 });
 `);
 			const checked = Bun.spawnSync([join(import.meta.dir, "..", "node_modules", ".bin", "tsrs"), "--ignoreConfig", "--noEmit", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", consumer]);
@@ -101,7 +101,7 @@ describe("an execution's spend", () => {
 		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts", source: null } }));
 		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts", source: null } }));
 		const choices = { left: "go left", right: "go right" };
-		const answers = [await paid.decision.query({ model: "fast", prompt: "well formed", choices }), await paid.decision.query({ model: "fast", prompt: "malformed", choices })];
+		const answers = [await paid.ai.decide({ model: "fast", prompt: "well formed", choices }), await paid.ai.decide({ model: "fast", prompt: "malformed", choices })];
 
 		await idle.core.observe();
 		await t.runtime.stop();

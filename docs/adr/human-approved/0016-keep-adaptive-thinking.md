@@ -12,7 +12,7 @@ Measured on the one-model agent of v0.1 (`docs/history/v0-1.md`, tag `v0.1`). Of
 
 Keep adaptive thinking at medium effort. Live, thinking off entered lava in 10 of 10 runs, against 2 of 10 for adaptive.
 
-This covers the programming agent's main loop (`thinkingLevel: "medium"` in `sandbox/src/main-loop.ts`). Decision models (`decision.query`, ADR-0043) have no thinking setting. Turning thinking off or down for a model that moves the player needs a live test first.
+This covers the programming agent's main loop (`thinkingLevel: "medium"` in `sandbox/src/main-loop.ts`). Decision models (`ai.decide`, ADR-0043) have no thinking setting. Turning thinking off or down for a model that moves the player needs a live test first.
 
 ## Consequences
 

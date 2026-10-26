@@ -34,11 +34,11 @@ test("reflex asks the default decision alias when the caller names no model", as
 		const sdk = await run.control();
 		const asked: string[] = [];
 
-		const reflex = reflexMember(sdk.core, { query: async (args) => {
+		const reflex = reflexMember(sdk.core, { decide: async (args) => {
 			asked.push(args.model);
 
 			// SAFETY: ask-main is one of the supplied choices; the cast only satisfies the generic return type.
-			return { ok: true, value: { choice: "ask-main", probabilities: {} } } as Awaited<ReturnType<typeof sdk.decision.query<typeof args.choices>>>;
+			return { ok: true, value: { choice: "ask-main", probabilities: {} } } as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
 		} });
 
 		await reflex.run({ instruction: "walk", maxMs: 1000 });

@@ -21,7 +21,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **frame age**: how old a frame is when it's used.
 - **client frame**: a frame of the hidden client's screen that the evaluator records about once a second during an agent run, for the user and the run viewer. Evaluator data; the agent never sees it.
 - **telemetry**: server-side event logs about tracked players, written by the plugin in `server-plugin/`. Evaluator data only.
-- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Decision models (`decision.query`, `reflex.run`) go through OpenRouter instead (ADR-0019) and are paid.
+- **model endpoint**: the Anthropic- or OpenAI-compatible service that model calls go to (ADR-0007). Code knows only its endpoints in the root `.env`: `ANTHROPIC_BASE_URL` and `ANTHROPIC_API_KEY` (Anthropic-compatible) and `OPENAI_BASE_URL` and `OPENAI_API_KEY` (OpenAI-compatible), never the service behind them. Decision models (`ai.decide`, `reflex.run`) go through OpenRouter instead (ADR-0019) and are paid.
 
 ## The agent
 
@@ -56,7 +56,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **broker**: the process outside the sandbox that holds the bridge token, the model keys and control of the player, and carries out game actions and AI calls for agent code. It answers game actions and AI calls and writes trace records.
 - **execution**: one connection to the broker from the sandbox: a process the agent started. It begins with `hello`; every request on it is the execution's, and only the execution holding **control** may send game actions. An execution takes control with an SDK call, and the newest taker holds it.
 - **control**: the right to send game actions. One execution holds it: the newest to take it, with `mcsdk.core.takeControl()`. It passes when another execution takes it, and ends when the holder releases it, hangs up or ends, or while a model rate limit pauses the run.
-- **fork**: a separate conversation that `mcsdk.mind.fork` starts from the main loop's latest entry (ADR-0043), in its own container on the same workspace. Its broker socket refuses control and chat.
+- **fork**: a separate conversation that `mcsdk.ai.fork` starts from the main loop's latest entry (ADR-0043), in its own container on the same workspace. Its broker socket refuses control and chat.
 - **trace**: the run's one JSONL file of spans and events, each with run, execution, span and parent ids, written only by the broker.
 - **slot group**: a part of an open menu as the game's menu structure names it (`hotbar`, `inventory`, `armor`, `offhand`, `crafting`, `result`, `container`), the same in every menu of a kind. The SDK names a slot by its group and its index in the group, never by scene.
 - **waitFor**: a supplied porcelain command that waits until a predicate over events and observations holds or a timeout passes, and reports only which of the two happened.

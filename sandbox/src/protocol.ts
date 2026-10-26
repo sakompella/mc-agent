@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 2;
+export const PROTOCOL_VERSION = 3;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -120,7 +120,7 @@ export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "stop
 export type ActionOutcome = sdk.Outcome<sdk.Applied>;
 
 export type SandboxResults = AiResults & {
-	"mind.fork": string;
+	"ai.fork": string;
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: WireObservation;

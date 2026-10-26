@@ -249,17 +249,17 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind)) return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
 
 		switch (request.kind) {
-			case "mind.fork": {
+			case "ai.fork": {
 				const slot = options.ai?.reserveFork(execution.id);
 
 				if (slot?.isErr()) return refused(id, slot.error, request.kind);
 				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools }).finally(() => { if (slot?.isOk()) slot.value(); });
 
-				return { response: answered.isOk() ? ok<"mind.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
+				return { response: answered.isOk() ? ok<"ai.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
 			}
 
-			case "llm.generate":
-			case "decision.query": {
+			case "ai.generate":
+			case "ai.decide": {
 				if (options.ai === undefined) return { ...refused<SandboxResults>(id, { code: "unknown-alias", message: "no model aliases are configured for this run" }, request.kind), kind: "model-call" };
 				const calling = options.ai.call(request, execution.id);
 
