@@ -26,9 +26,9 @@ export type FakeFrameAnswer = readonly [status: number, frame: number];
 
 /**
  * The bridge's `/health` and `/frame` as the evaluator meets them. Frame answers come from `answers`, one per frame request and the last
- * repeated once they run out. A 200 carries `jpeg of frame N` and the headers the mod sends; `stall` makes every request hang.
+ * repeated once they run out. A 200 carries `jpeg of frame N` and the headers the mod sends; `stall` makes every request hang, or, as "body", answers 200 with the start of a body that never ends.
  */
-export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall = false): Effect.Effect<FakeBridge, never, Scope.Scope> =>
+export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boolean | "body" = false): Effect.Effect<FakeBridge, never, Scope.Scope> =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			const requests: Array<FakeBridgeRequest> = [];
@@ -41,6 +41,10 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall = fals
 					const url = new URL(request.url);
 
 					requests.push({ path: url.pathname + url.search, authorization: request.headers.get("Authorization") });
+
+					if (stall === "body") {
+						return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("{")) }), { headers: { "X-Frame-Id": "1", "X-Screen-Id": "0", "X-Captured-At-Ms": "1", "X-Encode-Ms": "1" } });
+					}
 
 					if (stall) await new Promise(() => undefined);
 

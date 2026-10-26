@@ -69,7 +69,7 @@ export class Bridge extends Context.Service<
 		frame(query: FrameQuery): Effect.Effect<Frame, BridgeUnavailable | BridgeBusy>;
 	}
 >()("lamo/tools/Bridge") {
-	/** The bridge of `set`, with the token from the set's token file. Each request gives up after `timeout`. */
+	/** The bridge of `set`, with the token from the set's token file. Each call, body included, gives up after `timeout`. */
 	static readonly layer = (set: GameSet, timeout: Duration.Input = DEFAULT_TIMEOUT): Layer.Layer<Bridge, BridgeUnavailable, FileSystem.FileSystem | HttpClient.HttpClient> =>
 		Layer.effect(
 			Bridge,
@@ -86,10 +86,10 @@ export class Bridge extends Context.Service<
 				const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest((request) => HttpClientRequest.bearerToken(request, token)));
 
 				const get = (path: string): Effect.Effect<HttpClientResponse.HttpClientResponse, BridgeUnavailable> =>
-					client.get(`${url}${path}`).pipe(
-						Effect.mapError((error) => unavailable(error.message)),
-						Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }),
-					);
+					client.get(`${url}${path}`).pipe(Effect.mapError((error) => unavailable(error.message)));
+
+				const withinTimeout = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E | BridgeUnavailable> =>
+					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
 
 				const answered = Effect.fn("Bridge.answered")(function* (path: string) {
 					const response = yield* get(path);
@@ -105,9 +105,14 @@ export class Bridge extends Context.Service<
 					Effect.flatMap(HttpClientResponse.schemaBodyJson(Health)),
 					Effect.catchTag(["HttpClientError", "SchemaError"], (error) => Effect.fail(unavailable(error.message))),
 					Effect.catchTag("BridgeBusy", () => Effect.fail(unavailable("HTTP 429"))),
+					withinTimeout,
 				);
 
 				const frame = Effect.fn("Bridge.frame")(function* (query: FrameQuery) {
+					return yield* readFrame(query).pipe(withinTimeout);
+				});
+
+				const readFrame = Effect.fn("Bridge.readFrame")(function* (query: FrameQuery) {
 					const size = query.size === "source" ? "size=source" : `width=${query.size.width}&height=${query.size.height}`;
 					const quality = query.quality === undefined ? "" : `&quality=${query.quality}`;
 					const response = yield* answered(`/frame?format=${query.format}&${size}${quality}`);

@@ -24,7 +24,7 @@ const against = <A, E>(bridge: FakeBridge, program: Effect.Effect<A, E, Bridge>,
 		Effect.runPromise,
 	);
 
-const withFake = <A>(answers: ReadonlyArray<FakeFrameAnswer>, use: (bridge: FakeBridge) => Promise<A>, stall = false): Promise<A> =>
+const withFake = <A>(answers: ReadonlyArray<FakeFrameAnswer>, use: (bridge: FakeBridge) => Promise<A>, stall: boolean | "body" = false): Promise<A> =>
 	Effect.gen(function* () {
 		const bridge = yield* fakeBridge(answers, stall);
 
@@ -93,6 +93,26 @@ test("a bridge that stops answering is BridgeUnavailable after the timeout", asy
 			expect(failure).toMatchObject({ reason: "timed out" });
 		},
 		true,
+	);
+});
+
+test("a body that stops after its headers is BridgeUnavailable after the timeout, for health and for a frame", async () => {
+	await withFake(
+		[],
+		async (bridge) => {
+			const failures = await against(
+				bridge,
+				Effect.gen(function* () {
+					const client = yield* Bridge;
+
+					return [yield* Effect.flip(client.health), yield* Effect.flip(client.frame(SOURCE))];
+				}),
+				Duration.millis(80),
+			);
+
+			for (const failure of failures) expect(failure).toMatchObject({ reason: "timed out" });
+		},
+		"body",
 	);
 });
 
