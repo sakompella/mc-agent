@@ -14,7 +14,7 @@ Use offline eval results only to compare models on perception and as a sanity ch
 
 ## Consequences
 
-The eval set and its generators were removed from the tree and are at tag `eval-final`. `eval/perception-v2.jsonl` there is the fixed question set for perception: the same questions and a neutral objective on every image. The original manifest still asks per-scene questions.
+The eval set and its generators are at tag `eval-final`, not in the tree. Its `eval/perception-v2.jsonl` is the fixed question set for perception: the same questions and a neutral objective on every image. The original manifest still asks per-scene questions.
 
 ## Evidence
 

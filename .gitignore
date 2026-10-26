@@ -216,8 +216,6 @@ run/*
 # Site-specific bridge config (copy client/lamo.example.json).
 client/*/config/lamo.json
 
-# Eval set
-
 # Paper generates these on first start, in any server directory
 server/cache/
 server/bukkit.yml
