@@ -10,6 +10,9 @@ export interface FakeMod {
 	readonly sessions: () => number;
 	/** What the next renewal is answered with, instead of a fresh lease. */
 	renewWith(answer: Json | undefined): void;
+	/** What `GET /stats` answers, and how many times `POST /stats/reset` was sent. */
+	statsAre(stats: Json): void;
+	resets(): number;
 	/** The state the tick gives each input from now on. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
 }
@@ -29,6 +32,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 			let sessions = 0;
 			let renewAnswer: Json | undefined;
 			let tick: "applied" | "queued" | "rejected" = "applied";
+			let stats: Json = {};
 			const stamp = { boot: "b", nowMs: 1000 };
 
 			const server = Bun.serve({
@@ -37,7 +41,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 				async fetch(request) {
 					const path = new URL(request.url).pathname;
 
-					if (request.method === "GET") return Response.json({ ...stamp, commands });
+					if (request.method === "GET") return new URL(request.url).pathname === "/stats" ? Response.json(stats) : Response.json({ ...stamp, commands });
 
 					const text = await request.text();
 					const body = Schema.decodeUnknownSync(Schema.fromJsonString(Body))(text);
@@ -73,6 +77,8 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					sessions: () => sessions,
 					renewWith: (answer: Json | undefined) => void (renewAnswer = answer),
 					tickGives: (state: "applied" | "queued" | "rejected") => void (tick = state),
+					statsAre: (answer: Json) => void (stats = answer),
+					resets: () => calls.filter((call) => call.path === "/stats/reset").length,
 				} satisfies FakeMod,
 			};
 		}),
