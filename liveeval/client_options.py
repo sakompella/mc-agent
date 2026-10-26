@@ -1,15 +1,18 @@
-"""The hidden client's options.txt as the evaluator guards it (#163). Field of view, render distance, GUI scale and key binds change what the agent
+"""The hidden client's options.txt as the evaluator guards it (#163). Field of view, brightness (`gamma`), render distance, GUI scale and key binds change what the agent
 sees or how its input lands, so a run in which one differs from the template, or from the client's baseline, is not comparable with the others.
 The game rewrites the whole file when a setting changes, so only these keys are compared, as the text the game wrote."""
 
 from __future__ import annotations
 
+import shlex
+import subprocess
+from collections.abc import Mapping
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "client" / "options.template.txt"
 INSTANCES = ROOT / "run" / "client"
-GUARDED = ("fov", "renderDistance", "guiScale")
+GUARDED = ("fov", "gamma", "renderDistance", "guiScale")
 KEY_BIND_PREFIX = "key_"
 STATUS = "options-changed"
 
@@ -39,11 +42,30 @@ def read(path: Path) -> dict[str, str] | None:
     return guarded(path.read_text()) if path.exists() else None
 
 
-def expected(set_name: str) -> dict[str, str] | None:
+def fetch(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
+    """The guarded settings of the set's client: from its host over ssh where the set names `MC_CLIENT_SSH`, else from this host's instance.
+    None where the file cannot be had."""
+    if not (ssh := settings.get("MC_CLIENT_SSH")):
+        return read(options_path(set_name))
+    remote = f"{settings['MC_CLIENT_DIR']}/run/client/{set_name}/instance/options.txt"
+    try:
+        shown = subprocess.run([*shlex.split(ssh), "cat", shlex.quote(remote)], capture_output=True, text=True, timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
+    return guarded(shown.stdout) if shown.returncode == 0 else None
+
+
+def changed_by_run(set_name: str, settings: Mapping[str, str], before: dict[str, str] | None) -> list[str]:
+    """`changed` for the client's options after a run. A remote file that cannot be read is unknown, not changed: the run's options are then not checked."""
+    after = fetch(set_name, settings)
+    return [] if after is None and settings.get("MC_CLIENT_SSH") else changed(before, after)
+
+
+def expected(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
     """The guarded settings the set's client should have: those it had when first seen standard, kept in `baseline_path`, so a run that
     changed one is not taken for the new normal by the next. The first run on a client that agrees with the template stores them. None where
     the client's file is not on this host."""
-    current = read(options_path(set_name))
+    current = fetch(set_name, settings)
     stored = baseline_path(set_name)
     if current is None:
         return None

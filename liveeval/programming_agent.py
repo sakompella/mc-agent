@@ -133,6 +133,7 @@ class ProgrammingAgent:
             renderer=health.get("renderer"),
             frame=cast(run_record.Frame | None, self.source_frame_size),
             fov=health.get("fov"),
+            gamma=health.get("gamma"),
         )
 
     def start(self, task: Task, seconds: float, run_dir: Path) -> None:

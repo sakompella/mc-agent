@@ -186,6 +186,7 @@ class Client(TypedDict):
     renderer: str | None
     frame: Frame | None  # the source frame size, as the agent's frames come
     fov: int | None
+    gamma: float | None  # brightness; 1.0 is 'Bright'
 
 
 class AgentSettings(TypedDict):
@@ -242,7 +243,7 @@ class Described(TypedDict):
 
 
 UNKNOWN_SERVER = Server(paper=None, telemetry_plugin=None, telemetry_plugin_sha256=None)
-UNKNOWN_CLIENT = Client(machine=None, minecraft=None, mod=None, mod_sha256=None, renderer=None, frame=None, fov=None)
+UNKNOWN_CLIENT = Client(machine=None, minecraft=None, mod=None, mod_sha256=None, renderer=None, frame=None, fov=None, gamma=None)
 
 
 class Failure(TypedDict):
