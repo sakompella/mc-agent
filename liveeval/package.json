@@ -1,0 +1,17 @@
+{
+  "name": "@lamo/liveeval",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "check": "tsrs --noEmit -p .",
+    "test": "bun test"
+  },
+  "dependencies": {
+    "@effect/platform-bun": "catalog:",
+    "effect": "catalog:"
+  },
+  "devDependencies": {
+    "@types/bun": "catalog:",
+    "tsrs": "catalog:"
+  }
+}

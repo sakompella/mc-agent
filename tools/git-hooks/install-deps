@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 root=$(git rev-parse --show-toplevel) || exit 0
 cd "$root" || exit 0
-for dir in . sandbox mcsdk run-viewer testbots viewer; do
+for dir in . sandbox mcsdk testbots viewer; do
     [[ -f "$dir/package.json" ]] || continue
     git diff --quiet "$1" "$2" -- "$dir/package.json" "$dir/bun.lock" && continue
     printf 'git hooks: bun install in %s\n' "$dir"

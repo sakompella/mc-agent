@@ -81,7 +81,7 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 
 ```sh
 (cd run-viewer && python3 -m unittest)
-(cd run-viewer && bun install && bun run check && bun test)
+bun install && (cd run-viewer && bun run check && bun test)   # bun install at the repo root: run-viewer is a workspace package
 ```
 
 The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused, a set's BlueMap files served and others refused), and stream from a fake bridge through `live.py`. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles.

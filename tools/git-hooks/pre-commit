@@ -13,6 +13,9 @@ while IFS= read -r -d '' file; do
     case "$file" in
         sandbox/*.ts|sandbox/*.tsx|mcsdk/*.ts|mcsdk/*.tsx) typecheck+=(sandbox) ;;
         run-viewer/*.ts|run-viewer/*.tsx) typecheck+=(run-viewer) ;;
+        liveeval/*.ts) typecheck+=(liveeval) ;;
+        tools/oxlint/*) ;;
+        tools/*.ts) typecheck+=(tools) ;;
         testbots/*.ts|testbots/*.tsx) typecheck+=(testbots) ;;
         viewer/*.ts|viewer/*.tsx|viewer/*.svelte) typecheck+=(viewer) ;;
     esac
@@ -38,10 +41,11 @@ find_tool() {
 }
 
 if (( ${#ts[@]} )); then
+    git ls-files -z -- .oxlintrc.json tools/oxlint | git checkout-index -f -z --stdin --prefix="$snapshot/"
     if [[ -x node_modules/.bin/oxlint ]]; then
-        "$PWD/node_modules/.bin/oxlint" -c "$PWD/.oxlintrc.json" "${ts[@]}"
+        "$PWD/node_modules/.bin/oxlint" -c "$snapshot/.oxlintrc.json" "${ts[@]}"
     elif lint=$(find_tool oxlint); then
-        "$lint" -c "$PWD/.oxlintrc.json" "${ts[@]}"
+        "$lint" -c "$snapshot/.oxlintrc.json" "${ts[@]}"
     else
         printf 'git hooks: Oxlint unavailable; skipping TypeScript lint\n' >&2
     fi
