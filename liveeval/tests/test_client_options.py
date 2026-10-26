@@ -1,3 +1,4 @@
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
@@ -79,6 +80,19 @@ class Remote(unittest.TestCase):
             with mock.patch.object(client_options.subprocess, "run", return_value=mock.Mock(returncode=1, stdout="")):
                 self.assertIsNone(client_options.fetch("set", self.SETTINGS))
                 self.assertIsNone(client_options.expected("set", self.SETTINGS))
+
+
+class Stalled(unittest.TestCase):
+    def test_an_ssh_that_stalls_or_cannot_start_leaves_the_options_unknown_and_the_run_unchanged(self):
+        settings = Remote.SETTINGS
+        for failure in (subprocess.TimeoutExpired("ssh", 30), FileNotFoundError("ssh")):
+            with mock.patch.object(client_options.subprocess, "run", side_effect=failure):
+                self.assertIsNone(client_options.fetch("set", settings))
+                self.assertEqual(client_options.changed_by_run("set", settings, client_options.guarded(FILE)), [])
+
+    def test_a_local_file_that_vanished_is_still_a_change(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            self.assertEqual(client_options.changed_by_run("set", {}, client_options.guarded(FILE)), ["options.txt"])
 
 
 class Changed(unittest.TestCase):

@@ -345,7 +345,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
                     watched = early_game.watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, interventions.Interventions(None, ()), region=None)
                 with run.Rcon() as counting:
                     deaths = run.death_count(counting, player)
-                options_changed = client_options.changed(options_before, client_options.fetch(run.SET.name, run.SET.settings))
+                options_changed = client_options.changed_by_run(run.SET.name, run.SET.settings, options_before)
                 unresumed = pauses.unresumed()  # before the post-run turn, whose rate limits do not count against the run
                 if watched.end not in early_game.UNFINISHED_ENDS:
                     contestant.finish()

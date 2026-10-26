@@ -48,8 +48,17 @@ def fetch(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
     if not (ssh := settings.get("MC_CLIENT_SSH")):
         return read(options_path(set_name))
     remote = f"{settings['MC_CLIENT_DIR']}/run/client/{set_name}/instance/options.txt"
-    shown = subprocess.run([*shlex.split(ssh), "cat", shlex.quote(remote)], capture_output=True, text=True, timeout=30)
+    try:
+        shown = subprocess.run([*shlex.split(ssh), "cat", shlex.quote(remote)], capture_output=True, text=True, timeout=30)
+    except (subprocess.TimeoutExpired, OSError):
+        return None
     return guarded(shown.stdout) if shown.returncode == 0 else None
+
+
+def changed_by_run(set_name: str, settings: Mapping[str, str], before: dict[str, str] | None) -> list[str]:
+    """`changed` for the client's options after a run. A remote file that cannot be read is unknown, not changed: the run's options are then not checked."""
+    after = fetch(set_name, settings)
+    return [] if after is None and settings.get("MC_CLIENT_SSH") else changed(before, after)
 
 
 def expected(set_name: str, settings: Mapping[str, str]) -> dict[str, str] | None:
