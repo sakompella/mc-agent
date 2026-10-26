@@ -1,4 +1,4 @@
-"""The hidden client's options.txt as the evaluator guards it (#163). Field of view, render distance, GUI scale and key binds change what the agent
+"""The hidden client's options.txt as the evaluator guards it (#163). Field of view, brightness (`gamma`), render distance, GUI scale and key binds change what the agent
 sees or how its input lands, so a run in which one differs from the template, or from the client's baseline, is not comparable with the others.
 The game rewrites the whole file when a setting changes, so only these keys are compared, as the text the game wrote."""
 
@@ -9,7 +9,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 TEMPLATE = ROOT / "client" / "options.template.txt"
 INSTANCES = ROOT / "run" / "client"
-GUARDED = ("fov", "renderDistance", "guiScale")
+GUARDED = ("fov", "gamma", "renderDistance", "guiScale")
 KEY_BIND_PREFIX = "key_"
 STATUS = "options-changed"
 
@@ -37,6 +37,12 @@ def guarded(text: str) -> dict[str, str]:
 def read(path: Path) -> dict[str, str] | None:
     """The guarded settings in the file at `path`, or None where the client's instance is not on this host."""
     return guarded(path.read_text()) if path.exists() else None
+
+
+def gamma(set_name: str) -> float | None:
+    """The brightness the set's client has, `gamma` in its options.txt (1.0 is 'Bright'); None where the file is not on this host."""
+    value = (read(options_path(set_name)) or {}).get("gamma")
+    return None if value is None else float(value)
 
 
 def expected(set_name: str) -> dict[str, str] | None:

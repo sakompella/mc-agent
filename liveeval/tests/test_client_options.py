@@ -5,20 +5,31 @@ from unittest import mock
 
 from liveeval import client_options
 
-FILE = "version:4671\nmaxFps:30\nfov:0.5\nrenderDistance:6\nguiScale:0\nkey_key.use:key.mouse.right\nkey_key.jump:key.keyboard.space\n"
+FILE = "version:4671\nmaxFps:30\nfov:0.5\ngamma:1.0\nrenderDistance:6\nguiScale:0\nkey_key.use:key.mouse.right\nkey_key.jump:key.keyboard.space\n"
 
 
 class Guarded(unittest.TestCase):
-    def test_only_fov_render_distance_gui_scale_and_key_binds_are_read(self):
-        self.assertEqual(client_options.guarded(FILE), {"fov": "0.5", "renderDistance": "6", "guiScale": "0", "key_key.use": "key.mouse.right", "key_key.jump": "key.keyboard.space"})
+    def test_only_fov_gamma_render_distance_gui_scale_and_key_binds_are_read(self):
+        self.assertEqual(client_options.guarded(FILE), {"fov": "0.5", "gamma": "1.0", "renderDistance": "6", "guiScale": "0", "key_key.use": "key.mouse.right", "key_key.jump": "key.keyboard.space"})
 
-    def test_the_template_pins_the_field_of_view_and_the_render_distance(self):
+    def test_the_template_pins_the_field_of_view_the_brightness_and_the_render_distance(self):
         pinned = client_options.guarded(client_options.TEMPLATE.read_text())
         self.assertTrue({"fov", "renderDistance"} <= pinned.keys())
+        self.assertEqual(pinned["gamma"], "1.0")
 
     def test_a_missing_file_is_unknown(self):
         with tempfile.TemporaryDirectory() as directory:
             self.assertIsNone(client_options.read(Path(directory) / "options.txt"))
+
+
+class Gamma(unittest.TestCase):
+    def test_a_clients_brightness_is_read_from_its_options_and_unknown_without_them(self):
+        with tempfile.TemporaryDirectory() as directory, mock.patch.object(client_options, "INSTANCES", Path(directory)):
+            self.assertIsNone(client_options.gamma("set"))
+            path = client_options.options_path("set")
+            path.parent.mkdir(parents=True)
+            path.write_text(FILE)
+            self.assertEqual(client_options.gamma("set"), 1.0)
 
 
 class Expected(unittest.TestCase):

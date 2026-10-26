@@ -272,7 +272,7 @@ class ClientOptions(Sandbox):
     def write_options(self, **settings: str) -> Path:
         path = client_options.options_path(run.SET.name)
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text("version:4671\nmaxFps:30\nfov:0.5\nrenderDistance:6\nguiScale:0\nkey_key.use:key.mouse.right\n" + "".join(f"{name}:{value}\n" for name, value in settings.items()))
+        path.write_text("version:4671\nmaxFps:30\nfov:0.5\ngamma:1.0\nrenderDistance:6\nguiScale:0\nkey_key.use:key.mouse.right\n" + "".join(f"{name}:{value}\n" for name, value in settings.items()))
         return path
 
     def play_changing(self, path: Path, text: str):

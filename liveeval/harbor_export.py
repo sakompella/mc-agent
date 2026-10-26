@@ -130,7 +130,7 @@ def exported(record: RunRecord, raw: bool = False) -> dict[str, Any]:
         projection["description"] = {
             "set": description["set"],
             "server": pick(description["server"], "paper", "telemetry_plugin", "telemetry_plugin_sha256"),
-            "client": pick(client, "minecraft", "mod", "mod_sha256", "renderer", "fov") | {"frame": scalars(client["frame"])},
+            "client": pick(client, "minecraft", "mod", "mod_sha256", "renderer", "fov", "gamma") | {"frame": scalars(client["frame"])},
             "agent": None
             if settings is None
             else pick(settings, "image_id", "main_model")
