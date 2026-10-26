@@ -23,8 +23,8 @@ export const PYTHON_DRAWS = "python-draws";
 
 /**
  * The Python of `sys.argv[1]` (a checkout), reading set settings from `sys.argv[2]`, answering the request on stdin as JSON: the bench
- * tasks, verifier ids, draws, setup commands, scenes, and verifiers replayed over the polls the TypeScript side made. An error is
- * `{"error": its class, "message": ...}`.
+ * tasks, verifier ids, draws, setup commands, scenes, and verifiers replayed over the polls the TypeScript side made. A failed draw,
+ * setup or scene is `{"error": its class, "message": ...}`; a failed replay keeps the polls before it and adds `"error": {"name", "message"}`.
  */
 const PYTHON = String.raw`
 import json, sys
@@ -72,6 +72,14 @@ def setup(name, seed):
     return [command for command in rcon.sent if " forceload add " not in command and " if loaded " not in command]
 
 def replay(job):
+    out = {"prepare": [], "polls": []}
+    try:
+        played(job, out)
+    except Exception as error:
+        out = {"prepare": out["prepare"], "polls": out["polls"], "error": {"name": type(error).__name__, "message": str(error)}}
+    return out
+
+def played(job, out):
     rcon, player, chat = Answers({}), job["player"], []
     events = lambda: [{"type": "chat", **line} for line in chat]
     verifier = None
@@ -86,7 +94,7 @@ def replay(job):
     rcon.table = job["prepare"]
     if verifier is not None:
         verifier.prepare(rcon, player)
-    out = {"prepare": rcon.sent, "polls": []}
+    out["prepare"] = rcon.sent
     for poll in job["polls"]:
         rcon.table, rcon.sent, chat[:] = poll["replies"], [], poll["chat"]
         score.poll(rcon, player, poll["at"], tuple(poll["position"]))
@@ -99,7 +107,6 @@ def replay(job):
     if verifier is not None:
         verifier.clear(rcon)
     out["clear"] = rcon.sent
-    return out
 
 print(json.dumps({
     "tasks": {name: task_data(task) for name, task in bench_tasks.TASKS.items()},
@@ -107,7 +114,7 @@ print(json.dumps({
     "draws": {f"{name}:{seed}": guarded(lambda: python_draws.draw(name, seed)) for name, seed in request["draws"]},
     "setups": {f"{name}:{seed}": guarded(lambda: setup(name, seed)) for name, seed in request["setups"]},
     "scenes": {f"{family}:{seed}": guarded(lambda: scene(family, seed)) for family, seed in request["scenes"]},
-    "replays": {job["run"]: guarded(lambda: replay(job)) for job in request["replays"]},
+    "replays": {job["run"]: replay(job) for job in request["replays"]},
 }))
 `;
 
@@ -175,7 +182,7 @@ const telemetryOf = (text: string, player: string): Telemetry | undefined => {
 	return started === undefined || ticks.length === 0 ? undefined : { startMs: started.ms, ticks, chat };
 };
 
-interface Poll {
+export interface Poll {
 	readonly at: number;
 	readonly position: readonly [number, number, number];
 	readonly chat: ReadonlyArray<{ readonly player: string; readonly message: string }>;
@@ -200,7 +207,7 @@ const pollsOf = (telemetry: Telemetry, pollS: number, runS: number): ReadonlyArr
  * counted climbs to the verifier's goal and past it, an advancement comes at half time, a one-life run's player dies at 0.3. Positions
  * and chat are the recorded ones; these are what the telemetry does not hold. Both sides get the same answers.
  */
-interface World {
+export interface World {
 	readonly count: (item: string, f: number) => number;
 	readonly advanced: (advancement: string, f: number) => boolean;
 	readonly score: (objective: string, f: number) => number | undefined;
@@ -259,11 +266,13 @@ interface Replayed {
 	readonly result: Json;
 }
 
+const replayed = (job: Json, result: Json): Replayed => ({ job, result });
+
 /**
  * Plays the verifier `build` makes over the run's polls, as `watch` does, until a poll ends it. Every command is answered from `world`;
  * each poll's commands and their answers go to Python with the poll, so both sides see the same game.
  */
-const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat) => Scoring, spec: VerifierSpec | undefined, world: World, player: string, pollsAt: (pollS: number) => ReadonlyArray<Poll>) =>
+export const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat) => Scoring, spec: VerifierSpec | undefined, world: World, player: string, pollsAt: (pollS: number) => ReadonlyArray<Poll>) =>
 	Effect.gen(function* () {
 		let heard: ReadonlyArray<ChatLine> = [];
 		const scoring = build(Effect.sync(() => heard));
@@ -282,11 +291,22 @@ const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat) => Sco
 			const rcon = scriptedRcon(reply);
 
 			heard = poll.chat;
-			score = yield* Effect.provide(score.poll(player, poll.at, poll.position), rcon.layer);
+
+			const polled = yield* Effect.provide(score.poll(player, poll.at, poll.position), rcon.layer).pipe(
+				Effect.map((next) => ({ next })),
+				Effect.catch((error) => Effect.succeed({ error: { name: error._tag, message: error.message } })),
+			);
+
+			asked.push({ at: poll.at, position: [...poll.position], chat: poll.chat.map(({ player: who, message }) => ({ player: who, message })), replies: tabled(rcon, reply) });
+
+			if ("error" in polled) {
+				return replayed({ run, player, ...kind, prepare: tabled(setup, answer(world, 0)), clear: {}, polls: asked }, { prepare: [...setup.commands], polls: played, error: polled.error });
+			}
+
+			score = polled.next;
 			const end = score.end(poll.at) ?? null;
 
 			played.push({ commands: [...rcon.commands], end });
-			asked.push({ at: poll.at, position: [...poll.position], chat: poll.chat.map(({ player: who, message }) => ({ player: who, message })), replies: tabled(rcon, reply) });
 
 			if (end !== null) break;
 		}
@@ -295,11 +315,11 @@ const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat) => Sco
 
 		if (spec !== undefined) yield* Effect.provide(clear(spec), after.layer);
 
-		return {
-			job: { run, player, ...kind, prepare: tabled(setup, answer(world, 0)), clear: tabled(after, answer(world, 1)), polls: asked },
-			result: { prepare: [...setup.commands], polls: played, fields: jsonOf(score.fields), clear: [...after.commands] },
-		} satisfies Replayed;
-	}).pipe(Effect.catch((error) => Effect.succeed({ job: { run, player, ...kind, prepare: {}, clear: {}, polls: [] }, result: { error: error._tag } } satisfies Replayed)));
+		return replayed(
+			{ run, player, ...kind, prepare: tabled(setup, answer(world, 0)), clear: tabled(after, answer(world, 1)), polls: asked },
+			{ prepare: [...setup.commands], polls: played, fields: jsonOf(score.fields), clear: [...after.commands] },
+		);
+	});
 
 const recordsUnder = (logs: string) =>
 	Effect.gen(function* () {
@@ -319,11 +339,15 @@ const recordsUnder = (logs: string) =>
 
 const entryOf = (fields: Json, key: string): Json => (isFields(fields) ? (fields[key] ?? null) : null);
 
-const failed = (value: Json): boolean => isFields(value) && "error" in value;
+const deltas = (run: string, prefix: string, old: Json, now: Json): ReadonlyArray<Difference> => diff(old, now, prefix, false).map((delta) => ({ ...delta, run }));
 
-/** Both sides failing is no difference, whatever the failure is called: the TypeScript tags and the Python classes differ by name. */
-const deltas = (run: string, prefix: string, old: Json, now: Json): ReadonlyArray<Difference> =>
-	failed(old) && failed(now) ? [] : diff(old, now, prefix, false).map((delta) => ({ ...delta, run }));
+/** A replay that fails on either side is a difference however alike the failures are; `known.json` can list it, with the reason it is right. */
+export const replayDeltas = (run: string, old: Json, now: Json): ReadonlyArray<Difference> => {
+	const failure = [old, now].map((side) => entryOf(side, "error"));
+	const failed = failure.some((error) => error !== null) ? [{ run, path: "replay#/error", old: Option.some(failure[0] ?? null), new: Option.some(failure[1] ?? null) }] : [];
+
+	return [...failed, ...deltas(run, "replay#", old, now).filter((delta) => !delta.path.startsWith("replay#/error"))];
+};
 
 const jsonOf = <Value>(value: Value): Json => JSON.parse(JSON.stringify(value ?? null));
 
@@ -451,7 +475,7 @@ const compareRoot = (logs: string, checkout: string) =>
 		for (const { job, result } of jobs) {
 			const run = String(entryOf(job, "run"));
 
-			differences.push(...deltas(run, "replay#", entryOf(entryOf(second, "replays"), run), result));
+			differences.push(...replayDeltas(run, entryOf(entryOf(second, "replays"), run), result));
 		}
 
 		return {
