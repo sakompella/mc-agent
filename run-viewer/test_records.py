@@ -45,10 +45,10 @@ def write_session(path: Path, messages: list[dict]) -> None:
 
 
 def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fixture", started: int = START) -> tuple[Path, Path]:
-    """A run from before bash: a `repl_eval`, a `view_image` and a job."""
+    """A run from before bash: a `repl_eval` and a `view_image`."""
     run_dir, eval_dir = root / "programming-runs" / run_id, root / "runs" / run_id
     records_dir, blobs = run_dir / "records", run_dir / "records" / "blobs"
-    for directory in (blobs, records_dir / "jobs", run_dir / "control", eval_dir):
+    for directory in (blobs, run_dir / "control", eval_dir):
         directory.mkdir(parents=True)
     manifest = {
         "run": run_id,
@@ -119,16 +119,6 @@ def make_run(root: Path, run_id: str = "20270115-120000-early_game-3-pickaxe-fix
     ]
     (run_dir / "control" / "trace.jsonl").write_text("".join(json.dumps(span) + "\n" for span in trace))
     (blobs / records.blob_name(SOURCE)).write_text(SOURCE)
-    job = {
-        "job": "x-1",
-        "program": "chop.ts",
-        "sourceHash": records.blob_name(SOURCE),
-        "state": "done",
-        "startedAt": iso(started + 8_000),
-        "endedAt": iso(started + 9_000),
-        "stdout": {"sha256": records.blob_name(SOURCE)},
-    }
-    (records_dir / "jobs" / "x-1.json").write_text(json.dumps(job))
     result = {
         "task": "pickaxe",
         "set": "lamo",
@@ -167,12 +157,12 @@ class RecordsTest(unittest.TestCase):
         times = [moment["at"] for moment in self.parsed["moments"]]
         self.assertEqual(times, sorted(times))
 
-    def test_a_repl_evaluation_joins_its_code_to_its_report(self) -> None:
-        [evaluation] = self.of("eval")
-        self.assertEqual((evaluation["at"], evaluation["end"]), (START + 3_000, START + 4_000))
-        self.assertEqual(evaluation["code"], "await mcsdk.core.observe({})")
-        self.assertTrue(evaluation["takeControl"])
-        self.assertEqual((evaluation["ok"], evaluation["logs"], evaluation["error"]), (False, ["hi"], "NoControl"))
+    def test_a_repl_evaluation_reads_as_a_tool_call_that_failed_when_its_report_says_so(self) -> None:
+        [evaluation] = self.of("tool")
+        self.assertEqual((evaluation["id"], evaluation["name"], evaluation["at"], evaluation["end"]), ("c1", "repl_eval", START + 3_000, START + 4_000))
+        self.assertEqual(evaluation["args"], {"code": "await mcsdk.core.observe({})", "takeControl": True})
+        self.assertFalse(evaluation["ok"])
+        self.assertEqual(json.loads(evaluation["result"])["error"], "NoControl")
 
     def test_the_main_conversation_gives_words_and_user_messages_without_forks(self) -> None:
         self.assertEqual([moment["text"] for moment in self.of("user")], ["User message: Make a stone pickaxe."])
@@ -195,10 +185,9 @@ class RecordsTest(unittest.TestCase):
         self.assertEqual([(m["at"], m["image"]) for m in self.of("client")], [(START + 2_000, f"{START + 2_000}.jpg"), (START + 3_000, f"{START + 3_000}.jpg")])
         self.assertEqual(records.client_frame(self.eval_dir, f"{START + 2_000}.jpg"), JPEG)
 
-    def test_model_calls_jobs_and_turns_carry_their_text_and_spend(self) -> None:
-        [call], [job], [turn] = self.of("llm"), self.of("job"), self.of("turn")
+    def test_model_calls_and_turns_carry_their_text_and_spend(self) -> None:
+        [call], [turn] = self.of("llm"), self.of("turn")
         self.assertEqual((call["answer"], call["cost"]), ("a tree, left of the crosshair", 0.5))
-        self.assertEqual((job["program"], job["source"], job["stdout"], job["stderr"]), ("chop.ts", SOURCE, SOURCE, None))
         self.assertEqual((turn["cost"], turn["tokens"]), (0.25, {"input": 10, "output": 5}))
 
     def test_milestones_are_placed_at_seconds_of_play_from_the_start(self) -> None:
@@ -221,7 +210,13 @@ class RecordsTest(unittest.TestCase):
         (self.run_dir / "records" / "session.sqlite").unlink()
         run = records.read_run(self.run_dir, self.eval_dir)
         self.assertIsNone(run["evaluator"])
-        self.assertFalse([moment for moment in run["moments"] if moment["kind"] in {"eval", "words", "user"}])
+        self.assertFalse([moment for moment in run["moments"] if moment["kind"] in {"tool", "words", "user"}])
+
+    def test_an_interrupted_run_ends_when_it_was_reconciled(self) -> None:
+        manifest_path = self.run_dir / "records" / "manifest.json"
+        manifest = json.loads(manifest_path.read_text())
+        manifest_path.write_text(json.dumps({**manifest, "status": "interrupted", "endedAt": None, "outcome": {"interrupted": {"reconciledAt": iso(START + 31_000)}}}))
+        self.assertEqual(records.read_run(self.run_dir, self.eval_dir)["endedAt"], START + 31_000)
 
 
 CROP = b"\xff\xd8\xff\xe0a crop the agent saved"
@@ -242,7 +237,7 @@ def make_bash_run(root: Path) -> tuple[Path, Path]:
     batch = [
         {"recipient_name": "bash", "parameters": {"command": "exit 3"}},
         {"recipient_name": "read", "parameters": {"path": "crop.jpg"}},
-        {"recipient_name": "write", "parameters": {"path": "note.txt", "content": "x"}},
+        {"recipient_name": "write", "parameters": {"path": "note.txt", "content": "one\ntwo\nthree\nfour"}},
     ]
     write_session(
         records_dir / "session.sqlite",
@@ -327,11 +322,21 @@ class BashRunTest(unittest.TestCase):
                 ("write", "p1", 2, True, "Successfully wrote 1 bytes to note.txt"),
             ],
         )
-        self.assertEqual(self.of("tool")[3]["args"], {"command": "exit 3"})
+        self.assertEqual((self.of("tool")[3]["id"], self.of("tool")[3]["args"]), ("p1.0", {"command": "exit 3"}))
+
+    def test_a_bash_call_names_the_command_it_started(self) -> None:
+        self.assertEqual([(t["id"], t.get("bash")) for t in self.of("tool") if t["name"] == "bash"], [("b1", 1), ("p1.0", None)])
+
+    def test_a_parallel_call_whose_uses_came_as_a_string_reads_as_the_call_alone(self) -> None:
+        session = self.run_dir / "other.sqlite"
+        call = {"type": "toolCall", "id": "p2", "name": "parallel", "arguments": {"tool_uses": '[{"recipient_name": "read"}]'}}
+        result = {"role": "toolResult", "toolCallId": "p2", "toolName": "parallel", "isError": True, "timestamp": START + 10, "content": [{"type": "text", "text": "tool_uses must be an array"}]}
+        write_session(session, [{"role": "assistant", "timestamp": START, "content": [call]}, result])
+        self.assertEqual([(m["kind"], m["ok"]) for m in records.read_session(session)], [("tool", False)])
 
     def test_images_read_are_looks_served_from_the_conversation_with_their_type(self) -> None:
         looks = self.of("look")
-        self.assertEqual([(look["via"], look["label"]) for look in looks], [("read", "crop.jpg"), ("read", "crop.jpg")])
+        self.assertEqual([(look["via"], look["label"], look["call"]) for look in looks], [("read", "crop.jpg", "r1"), ("read", "crop.jpg", "p1.1")])
         self.assertEqual(records.image(self.run_dir / "records", looks[0]["image"]), (CROP, "image/jpeg"))
         self.assertIsNone(records.image(self.run_dir / "records", records.blob_name("nothing")))
 
