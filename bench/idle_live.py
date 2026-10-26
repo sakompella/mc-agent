@@ -6,13 +6,15 @@ With MC_SERVER_SSH in run/site.env, the server's pid, RSS and CPU are read on th
 and the result gets the TCP round-trip time from this Mac to the game port.
 Writes bench/results/<variant>-idle-<timestamp>.json.
 """
-import argparse, json, re, shlex, socket, statistics, subprocess, time
+import argparse, json, re, shlex, socket, statistics, subprocess, sys, time
 from datetime import datetime
 from pathlib import Path
 
-import site_env
-from rcon import Rcon
 ROOT = Path(__file__).resolve().parent.parent
+sys.path.insert(0, str(ROOT / "tools"))
+import site_env  # noqa: E402
+from rcon import Rcon  # noqa: E402
+
 SERVER = ROOT / "server"
 RESULTS = ROOT / "bench" / "results"
 WINDOW_S = 5

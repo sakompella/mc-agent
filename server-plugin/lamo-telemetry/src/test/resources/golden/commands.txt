@@ -15,25 +15,25 @@
 > /lamo run start xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx
 {"ok":true,"run":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","file":"runs/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jsonl","server_ms":0,"tick":4242}
 > /lamo run stop
-{"ok":true,"run":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","file":"runs/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jsonl","events":2,"bytes":399,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+{"ok":true,"run":"xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx","file":"runs/xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx.jsonl","events":2,"bytes":399,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"server_ms":0,"tick":4242}
 > /lamo run status
-{"ok":true,"active":false,"run":null,"events":2,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
+{"ok":true,"active":false,"run":null,"events":2,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run start golden-1
 {"ok":true,"run":"golden-1","file":"runs/golden-1.jsonl","server_ms":0,"tick":4242}
 > /lamo run start golden-2
 {"ok":false,"error":"run golden-1 is already active"}
 > /lamo run status
-{"ok":true,"active":true,"run":"golden-1","events":1,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
+{"ok":true,"active":true,"run":"golden-1","events":1,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run status
-{"ok":true,"active":true,"run":"golden-1","events":4,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
+{"ok":true,"active":true,"run":"golden-1","events":4,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run stop
-{"ok":true,"run":"golden-1","file":"runs/golden-1.jsonl","events":5,"bytes":488,"by_type":{"damage":2,"run_start":1,"run_stop":1,"tick":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+{"ok":true,"run":"golden-1","file":"runs/golden-1.jsonl","events":5,"bytes":488,"by_type":{"damage":2,"run_start":1,"run_stop":1,"tick":1},"dropped":0,"io_errors":0,"server_ms":0,"tick":4242}
 > /lamo run stop
 {"ok":false,"error":"no run is active"}
 > /lamo run start golden-1
 {"ok":false,"error":"run id golden-1 was used before"}
 > /lamo run status
-{"ok":true,"active":false,"run":null,"events":5,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
+{"ok":true,"active":false,"run":null,"events":5,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run stop extra
 {"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start golden-3
@@ -57,7 +57,7 @@
 > /lamo world drop bench_t1
 {"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > shutdown
-{"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","events":2,"bytes":259,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"capture":{"calls":0,"mean_us":0.0,"max_us":0.0},"server_ms":0,"tick":4242}
+{"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","events":2,"bytes":259,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"server_ms":0,"tick":4242}
 > tab  => {"completions":["run","world"]}
 > tab r => {"completions":["run","world"]}
 > tab run  => {"completions":["start","stop","status"]}

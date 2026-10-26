@@ -36,7 +36,7 @@ Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHM
 
 Some live tests need another player: chat, or the agent around people. A scripted bot (`testbots/`, ADR-0026) plays that part the same way every time. It is a separate TypeScript package of mineflayer bots, not part of the agent or of `liveeval`.
 
-- A bot's name starts with `tb_`. Add it to the whitelist before it joins: `python3 bench/rcon.py "whitelist add tb_alpha"`.
+- A bot's name starts with `tb_`. Add it to the whitelist before it joins: `python3 tools/rcon.py "whitelist add tb_alpha"`.
 - A bot may read any game state it needs. None of that reaches the agent's models. The agent sees a bot only as it appears on screen and in chat.
 - `liveeval` never scores a bot as `lamo`: it matches the player name exactly, so `tb_lamo` is not `lamo`. `tools/mc.sh` does the same when it waits for the player to come online.
 - Mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167), so the package carries a small patch. A test that expects a bot to be pushed needs it. `testbots/README.md` says when to drop it.
@@ -87,7 +87,7 @@ Once a second the evaluator asks the server, over RCON and never visible to the 
 
 A task is done when its goal item is carried or its advancement is true. Each milestone's time is the first poll that saw it, in seconds after the contestant started, so it is late by up to a second and a little more. A milestone made and used up between two polls (a log turned into planks) is missed; the three with an advancement are not, because the advancement stays true.
 
-The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The scoring after the run, the cleanup and the whitelist removal each use a new RCON connection, so an interrupted or failed one never carries over; `bench/rcon.py` also keeps the part of a reply it has read, so Ctrl-C in the middle of one does not shift the next. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts), `stopped` (Ctrl-C; the score so far is kept), and for the reach task `stalled` and for a planned kill `killed` (sections above).
+The agent is stopped when the task is done (SIGTERM, then SIGKILL after 10 s if it is still running), so its counts run up to that moment, and the arena is put back even when stopping it fails. The scoring after the run, the cleanup and the whitelist removal each use a new RCON connection, so an interrupted or failed one never carries over; `tools/rcon.py` also keeps the part of a reply it has read, so Ctrl-C in the middle of one does not shift the next. The run ends at the first of: `done`, `time` (the cap), `contestant-ended` (the agent exited by itself; one last poll counts), `stopped` (Ctrl-C; the score so far is kept), and for the reach task `stalled` and for a planned kill `killed` (sections above).
 
 | Field of `result.json` | Meaning |
 | --- | --- |

@@ -21,4 +21,4 @@ Offline-mode UUIDs come from the name, so renaming makes a new player. Several s
 
 ## Evidence
 
-client/player_name.txt, run/set.env.example, bench/site_env.py
+client/player_name.txt, run/set.env.example, tools/site_env.py

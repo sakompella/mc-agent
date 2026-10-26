@@ -22,7 +22,7 @@ It never returns distance moved, position, facing, whether a target was reached,
 - Code the agent writes may keep its own record of what it sent, such as "held forward 2 s, turned right 90". That is its own memory and stays allowed (ADR-0030 already permits estimates built only from its own inputs). The SDK neither supplies nor blocks it.
 - "Applied" means the client tick took the input. A hold sent while a screen is open counts as applied without a press (`mod/src/main/kotlin/dev/lamo/Lamo.kt`); the next observation shows it.
 - `waitFor` (ADR-0042) reports only whether the agent's own predicate held before the timeout, or the timeout passed. Its predicate sees only what the agent could observe (fair observations and events, ADR-0030), so it adds no game outcome. `reflex.run` reports only how it ended (ADR-0043).
-- The evaluator-only reach announcement (`liveeval session --announce-reach`) stays an experiment, reported under its own label.
+- The evaluator-only reach announcement was a controller-agent experiment, retired with it (tag `controller-agent-final`).
 
 ## Evidence
 

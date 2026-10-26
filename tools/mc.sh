@@ -8,13 +8,13 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
-RCON="python3 $ROOT/bench/rcon.py"
+RCON="python3 $ROOT/tools/rcon.py"
 if [[ ${1:-} == --set ]]; then
   [[ -n ${2:-} ]] || { echo "--set needs a set name" >&2; exit 2; }
   LAMO_SET=$2
   shift 2
 fi
-export LAMO_SET=${LAMO_SET:-lamo}  # bench/site_env.py and client/linux/run.sh read the same set
+export LAMO_SET=${LAMO_SET:-lamo}  # tools/site_env.py and client/linux/run.sh read the same set
 [[ $LAMO_SET =~ ^[A-Za-z0-9_]{1,16}$ ]] || { echo "a set name is 1 to 16 letters, digits or _: $LAMO_SET" >&2; exit 2; }
 SITE_FILE=$RUN/site.env
 if [[ $LAMO_SET != lamo ]]; then
@@ -253,7 +253,7 @@ install_plugin() {
 # with the set's MC_PLAYER for the whitelist.
 export_to_server() {
   local dir; dir=$(quoted "$MC_SERVER_DIR")
-  git -C "$ROOT" ls-files -z server bench/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
+  git -C "$ROOT" ls-files -z server tools/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
     on_server "mkdir -p $dir && tar -xf - -C $dir"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER|BLUEMAP_PORT)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"

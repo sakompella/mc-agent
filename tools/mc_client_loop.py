@@ -21,9 +21,9 @@ import threading
 import time
 from pathlib import Path
 
+import site_env
+
 ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "bench"))
-import site_env  # noqa: E402
 
 SET = site_env.selected()
 RUN = ROOT / "run" / (f"client/{SET.player}" if not SET.is_default else "")

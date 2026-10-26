@@ -23,7 +23,7 @@ from collections.abc import Iterable, Mapping
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-sys.path.insert(0, str(HERE.parent / "bench"))
+sys.path.insert(0, str(HERE.parent / "tools"))
 import site_env  # noqa: E402
 
 
@@ -98,7 +98,7 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
     whitelist = server_dir / "whitelist.json"
     entries = json.loads(whitelist.read_text()) if whitelist.exists() else []
     names = [line.strip() for line in (HERE / "whitelist.txt").read_text().splitlines() if line.strip()]
-    if "MC_PLAYER" in values:  # a named set's player (bench/site_env.py)
+    if "MC_PLAYER" in values:  # a named set's player (tools/site_env.py)
         names.append(values["MC_PLAYER"])
     put("whitelist.json", json.dumps(with_players(entries, names), indent=2).encode())
     for src, relative in tracked_copies():

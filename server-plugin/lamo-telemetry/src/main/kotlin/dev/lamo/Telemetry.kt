@@ -32,7 +32,6 @@ import org.bukkit.event.player.PlayerTeleportEvent
 internal class Telemetry(
     private val recorder: Recorder,
     private val tracked: TrackedPlayers,
-    private val cost: CaptureCost,
 ) : Listener {
     private fun trackedPlayer(entity: Any?): Player? = (entity as? Player)?.takeIf { tracked.has(it.name) }
 
@@ -43,25 +42,21 @@ internal class Telemetry(
     /** Runs on the main thread every sample period. */
     fun sample() {
         if (recorder.activeRun == null) return
-        val started = cost.start()
         for (player in Bukkit.getOnlinePlayers()) {
             trackedPlayer(player)?.let { emit(it, Recorder.TICK_SAMPLE, snapshot(it)) }
         }
-        cost.stop(started)
     }
 
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onMove(event: PlayerMoveEvent) {
         if (!event.hasChangedBlock() || recorder.activeRun == null) return
         val player = trackedPlayer(event.player) ?: return
-        val started = cost.start()
         val from = event.from
         val to = event.to
         emit(
             player, "move_block",
             mapOf("from" to from.blockCoordinates(), "to" to to.blockCoordinates(), "to_block" to to.world.getBlockAt(to).type),
         )
-        cost.stop(started)
     }
 
     @EventHandler(priority = EventPriority.MONITOR)

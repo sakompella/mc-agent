@@ -4,16 +4,15 @@
 import argparse
 import json
 import re
-import sys
 import time
 import urllib.request
 from pathlib import Path
 
+from bridge_control import ControlSession
+from rcon import Rcon
+
 ROOT = Path(__file__).resolve().parents[1]
 PLAYER = (ROOT / "client/player_name.txt").read_text().strip()
-sys.path.insert(0, str(ROOT / "bench"))
-from rcon import Rcon  # noqa: E402 (the standalone script uses the project RCON client)
-from bridge_control import ControlSession  # noqa: E402
 
 ACTIONS = {
     "forward": "Continue straight forward",

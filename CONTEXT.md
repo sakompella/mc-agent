@@ -69,7 +69,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **run**: from the agent's start until its memory is cleared. In live eval, each attempt clears memory first, so each attempt is one run. A run whose runtime died is **interrupted**: `reconcile` settles what it left (`sandbox/README.md`, "Stop and reconcile"), and starting again is a new run, not a resume.
 - **objective**: the task given to the agent, such as "Make a crafting table.". It reaches the agent as its first user message.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/scene.py`). `Scene.from_seed(family, seed)` is deterministic.
-- **family**: a kind of scene. `early_game` and `cliff_ledge` are played live. The others (`gold`, `lava`, `lava_side`, `two_pools`, `cliff`, `search`, `wall`, `doorway`, `step_beside`) were the controller agent's scenes; they stay to label the saved frames of its runs for the spatial probe.
+- **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").
 - **intervention**: a user message or a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Messages and kills mid-run").
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.

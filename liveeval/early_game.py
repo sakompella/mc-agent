@@ -38,14 +38,14 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 
+import site_env
+
 from liveeval import interventions, pause, programming_agent, reach, run, run_record, server_telemetry
 from liveeval.interventions import Interventions
 from liveeval.reach import ReachTask
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import ARENA_BOX, TARGETLESS, Scene
 from liveeval.tasks import MILESTONES, TASKS, Milestone, Task
-
-import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 POLL_S = 1.0
 DEPTH_BELOW_FLOOR = 24  # blocks under the floor row. A guess, not measured: more than a 30-minute pickaxe run should dig (docs/LIVE_TESTS.md says why)
@@ -176,7 +176,7 @@ class Contestant(Protocol):
         """Held for the whole run, before the player is touched: lets the contestant onto the server and has it there."""
         ...
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None: ...
+    def start(self, task: Task, seconds: float, run_dir: Path) -> None: ...
 
     def pause_events(self, run_dir: Path) -> Path:
         """The file its `rate-limit-wait` and `rate-limit-resume` lines go to (`pause.py`)."""
@@ -274,7 +274,7 @@ class Human:
                 except OSError as error:
                     print(f"whitelist remove failed, {self.player} is still whitelisted: {error}", file=sys.stderr, flush=True)
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+    def start(self, task: Task, seconds: float, run_dir: Path) -> None:
         print(f"{self.player}: {task.objective}  ({seconds:g} s; Ctrl-C ends it early)", file=sys.stderr, flush=True)
 
     def pause_events(self, run_dir: Path) -> Path:
@@ -394,7 +394,7 @@ def put_back(contestant: Contestant, pauses: pause.Pauses | None) -> None:
                         rcon.command(command)
 
 
-def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, context: dict | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, plan: tuple[interventions.Step, ...] = ()) -> dict:
+def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, seconds: float | None = None, run_id: str | None = None, clock: Callable[[], float] = time.monotonic, sleep: Callable[[float], None] = time.sleep, plan: tuple[interventions.Step, ...] = ()) -> dict:
     """Builds the scene, puts the player on its start with nothing, starts the contestant, scores until the task is done or stalled, the time is
     up or the contestant ends, and puts the arena back. Writes the run record and the result row of it, and returns the row (`run_record`).
     Raises RunFailed when an agent leaves no score and StartNotClean when the clear did not take; an attempt that fails once its run
@@ -407,7 +407,6 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
     run_id = run_id or run.make_run_id(scene, f"{task.name}-{contestant.label}")
     run_dir = run.RUNS_DIR / run_id
     scene_fields = {"scenario": run.scene_id(scene), "family": scene.family, "seed": scene.seed, "scene_digest": scene.digest}
-    context = {"label": contestant.label, **scene_fields, "task": task.name, **(context or {})}
     pauses = None
     started_at = None
     server_facts, client_facts = run_record.UNKNOWN_SERVER, run_record.UNKNOWN_CLIENT
@@ -438,7 +437,7 @@ def run_task(scene: Scene, task: Task | ReachTask, contestant: Contestant, secon
                 sleep(SETTLE_S)
                 pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(run.CHANGES, frozen), clock)
                 with server_recording(rcon, run_dir) as server:
-                    contestant.start(task, seconds, run_dir, context)
+                    contestant.start(task, seconds, run_dir)
                     write_description()
                     watched = watch(rcon, score, player, seconds, contestant.ended, pauses, sleep, steps)
                 with run.Rcon() as counting:  # not the polling connection, which Ctrl-C may have cut mid-reply

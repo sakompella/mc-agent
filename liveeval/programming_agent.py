@@ -26,11 +26,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import cast
 
+import site_env
+
 from liveeval import client_frames, run, run_record
 from liveeval.run import PLAYER, ROOT, RunFailed
 from liveeval.tasks import Task
-
-import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 COMMAND = ("bun", "--env-file=../.env", "src/cli.ts", "agent")  # run from sandbox/, as its README says; ROOT's .env holds the endpoint
 RECONCILE_COMMAND = ("bun", "src/cli.ts", "reconcile")  # from sandbox/ too, after a planned kill (`kill`)
@@ -131,7 +131,7 @@ class ProgrammingAgent:
             fov=health.get("fov"),
         )
 
-    def start(self, task: Task, seconds: float, run_dir: Path, context: dict) -> None:
+    def start(self, task: Task, seconds: float, run_dir: Path) -> None:
         if self.source_frame_size is None:
             raise RunFailed("client did not report its source frame size")
         token = run.SET.bridge_token_file.read_text().strip()

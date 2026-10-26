@@ -15,7 +15,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-sys.path[:0] = [str(ROOT), str(ROOT / "bench")]
+sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
 from rcon import Rcon  # noqa: E402
 
 from liveeval import programming_agent, run as live_eval, server_telemetry  # noqa: E402
@@ -25,7 +25,7 @@ from tick_query import WINDOW  # noqa: E402
 
 WINDOW_S = 5
 BLOCK_WINDOWS = 2
-WALK = "walk around in wide circles on the stone floor and never stop"
+WALK = "walk around in wide circles and never stop"
 
 
 def windows(rcon, seconds: float, agent: programming_agent.ProgrammingAgent | None) -> list[tuple[str, tuple[float, ...]]]:
@@ -72,20 +72,18 @@ def main() -> None:
         try:
             if mode == "moving":
                 live_eval.save_world(rcon)
-                for command in Scene.from_seed("gold", 0).commands():
-                    rcon.command(command)
-                rcon.command(f"tp {live_eval.PLAYER} 900.5 77 101.5 0 5")
+                live_eval.build_scene(rcon, Scene.from_seed("early_game", 0))
                 time.sleep(1)
                 run_dir = live_eval.RUNS_DIR / f"{live_eval.run_stamp()}-plugin-overhead"
                 run_dir.mkdir(parents=True)
                 agent = programming_agent.ProgrammingAgent()
-                agent.start(Task("walk", WALK, LOG, int(seconds)), seconds, run_dir, {})
+                agent.start(Task("walk", WALK, LOG, int(seconds)), seconds, run_dir)
             rows = windows(rcon, seconds, agent)
         finally:
             if agent:
                 agent.stop()
             if mode == "moving":
-                rcon.command(f"tp {live_eval.PLAYER} 900.5 77 101.5 0 5")
+                rcon.command(f"tp {live_eval.PLAYER} {live_eval.SPAWN_POSE}")
                 live_eval.restore_world(rcon)
     print(json.dumps({"mode": mode, **summarize(rows)}))
 

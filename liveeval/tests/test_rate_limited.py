@@ -47,7 +47,7 @@ class CommandLine(unittest.TestCase):
         self.main("early_game:1", "--task", "table", run_task=runner)
         self.assertEqual(runner.call_count, 1)
 
-    def test_only_early_game_scenes_are_played(self):
+    def test_a_family_that_is_not_played_is_refused(self):
         for scene in ("gold", "lava:3", "search"):
             with self.assertRaises(SystemExit, msg=scene):
                 self.main(scene, run_task=results(0))

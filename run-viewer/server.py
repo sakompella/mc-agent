@@ -22,7 +22,7 @@ import tracks
 
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
-sys.path.insert(0, str(REPO / "bench"))
+sys.path.insert(0, str(REPO / "tools"))
 import site_env  # noqa: E402
 
 PAGES = {

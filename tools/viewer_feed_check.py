@@ -156,7 +156,7 @@ def block_change(viewer, x, y, z):
     for block in ("minecraft:stone", "minecraft:air"):
         at = time.monotonic()
         reply = subprocess.run(
-            [sys.executable, str(ROOT / "bench/rcon.py"), f"setblock {x} {y} {z} {block}"], capture_output=True, text=True, check=True
+            [sys.executable, str(ROOT / "tools/rcon.py"), f"setblock {x} {y} {z} {block}"], capture_output=True, text=True, check=True
         ).stdout.strip()
         time.sleep(2)
         after = [(kind, round(when - at, 3)) for kind, when in viewer.section_updates.get(key, []) if when >= at]

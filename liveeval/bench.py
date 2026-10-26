@@ -32,14 +32,14 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import NamedTuple, Protocol, cast
 
+import site_env
+
 from liveeval import early_game, interventions, pause, programming_agent, run, run_record, server_telemetry, worlds
 from liveeval.bench_scoring import Verifier
 from liveeval.bench_tasks import TASKS, BenchTask, Bot, Draw, Place
 from liveeval.early_game import Contestant, Human
 from liveeval.run import WORLD_SETTINGS
 from liveeval.scene import Pose
-
-import site_env  # noqa: E402  (bench/ is on the path since `run` was imported)
 
 WORLD_RECORD = run.LOG_DIR / "bench_world.json"  # a run's task world is up; the next run or `bench restore` takes it down
 VERIFIER_REVISION = 1  # bump when how bench verifiers poll changes; a task's own changes bump its `revision`
@@ -285,7 +285,6 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
     score = Travelled(OneLife(verifier) if task.rules.one_life else verifier, (template.start[0] + 0.5, template.start[1] + 0.5))
     score_id = verifier_id(task)
     attempted = task_section(task, draw, run_seed, template, seconds)
-    context = {"label": contestant.label, "task": task.name, "scenario": attempted["scenario"], "seed": run_seed}
     bots: list[TestBot] = []
     pauses = None
     started_at = None
@@ -320,7 +319,7 @@ def run_bench(task: BenchTask, run_seed: int, contestant: Contestant, template: 
                 sleep(SETTLE_S)
                 pauses = pause.Pauses(contestant.pause_events(run_dir), lambda frozen: run.mark_frozen(WORLD_RECORD, frozen), clock)
                 with early_game.server_recording(rcon, run_dir) as recording:
-                    contestant.start(briefing, seconds, run_dir, context)
+                    contestant.start(briefing, seconds, run_dir)
                     for bot in bots:
                         bot.go()
                     write_description()

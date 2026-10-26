@@ -18,12 +18,12 @@ bun test             # offline tests against a local protocol server, no game ne
 A live check joins the real server as a bot, says one line, waits to receive a chat line (its own echo or another player's), and leaves.
 
 ```sh
-python3 bench/rcon.py "whitelist add tb_alpha"        # once per bot name, from the repo root; RCON host and port come from run/site.env
+python3 tools/rcon.py "whitelist add tb_alpha"        # once per bot name, from the repo root; RCON host and port come from run/site.env
 cd testbots && bun run live-check --name tb_alpha     # --logs DIR changes where the run directory goes
-python3 bench/rcon.py "whitelist remove tb_alpha"     # when the test is over
+python3 tools/rcon.py "whitelist remove tb_alpha"     # when the test is over
 ```
 
-The command connects to the server of the set `LAMO_SET` names (the default set without it), read by `bench/site_env.py address`, so it agrees with liveeval on which server a set is: `LAMO_SET=lamo_b bun run live-check` checks set `lamo_b`. `MC_SERVER_HOST` and `MC_SERVER_PORT` in the environment override the set's file. It prints only the host and the port. It needs `python3` (from `nix develop`) and the set's settings file, which is not in git, so run it from a checkout that has `run/`.
+The command connects to the server of the set `LAMO_SET` names (the default set without it), read by `tools/site_env.py address`, so it agrees with liveeval on which server a set is: `LAMO_SET=lamo_b bun run live-check` checks set `lamo_b`. `MC_SERVER_HOST` and `MC_SERVER_PORT` in the environment override the set's file. It prints only the host and the port. It needs `python3` (from `nix develop`) and the set's settings file, which is not in git, so run it from a checkout that has `run/`.
 
 Every check writes `logs/testbots/<UTC timestamp>-<name>/` at the repo root, whether it passes or not:
 
@@ -114,7 +114,7 @@ The knockback test fails without the patch and passes with it. If it still fails
 
 ## Tests
 
-The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, a bench bot's script, the set's server from `bench/site_env.py`, and the live check against the local server.
+The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, a bench bot's script, the set's server from `tools/site_env.py`, and the live check against the local server.
 
 mineflayer fires `spawn` only on the first `update_health` packet, so the local server sends one after the position, as a real server does.
 

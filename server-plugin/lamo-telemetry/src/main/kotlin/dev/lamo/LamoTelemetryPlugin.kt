@@ -13,22 +13,19 @@ class LamoTelemetryPlugin : JavaPlugin() {
     private var running: Running? = null
 
     override fun onEnable() {
-        saveDefaultConfig()
         val dataDir = dataFolder.toPath()
         try {
-            val tracked = TrackedPlayers.load(config.getStringList("players"), dataDir.resolve("player_name.txt"))
-            val sampleEvery = maxOf(1, config.getInt("sample-every-ticks", 1))
-            val recorder = Recorder(dataDir, maxOf(1_000, config.getInt("queue-capacity", 200_000)), logger)
-            val cost = CaptureCost()
-            val telemetry = Telemetry(recorder, tracked, cost)
-            val command = LamoCommand(recorder, cost, tracked, sampleEvery, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), BukkitWorlds(server), Bukkit::getCurrentTick)
+            val tracked = TrackedPlayers.load(dataDir.resolve("player_name.txt"))
+            val recorder = Recorder(dataDir, QUEUE_CAPACITY, logger)
+            val telemetry = Telemetry(recorder, tracked)
+            val command = LamoCommand(recorder, tracked, SAMPLE_EVERY_TICKS, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), BukkitWorlds(server), Bukkit::getCurrentTick)
             running = Running(recorder, command)
             val lamo = requireNotNull(getCommand("lamo"))
             lamo.setExecutor(command)
             lamo.tabCompleter = command
             server.pluginManager.registerEvents(telemetry, this)
-            server.scheduler.runTaskTimer(this, Runnable { telemetry.sample() }, 1L, sampleEvery.toLong())
-            logger.info("tracking ${tracked.names}, sampling every $sampleEvery tick(s), data in $dataDir")
+            server.scheduler.runTaskTimer(this, Runnable { telemetry.sample() }, 1L, SAMPLE_EVERY_TICKS.toLong())
+            logger.info("tracking ${tracked.names}, data in $dataDir")
         } catch (e: IOException) {
             logger.severe("telemetry disabled: $e")
             server.pluginManager.disablePlugin(this)
@@ -46,5 +43,10 @@ class LamoTelemetryPlugin : JavaPlugin() {
             logger.warning("could not close the open run: $e")
         }
         session.recorder.close()
+    }
+
+    private companion object {
+        const val SAMPLE_EVERY_TICKS = 1
+        const val QUEUE_CAPACITY = 200_000 // records waiting for the writer thread; past this, new ones are dropped and counted, never blocking the server
     }
 }
