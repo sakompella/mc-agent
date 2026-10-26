@@ -5,7 +5,7 @@ named NAME keeps them in run/sets/NAME.env. LAMO_SET in the environment names th
 reaches every program they start. The files are also sourced by bash, so only plain `KEY=value` lines count here. Shell functions and
 anything else are ignored. Values may be single- or double-quoted. The environment overrides the file.
 
-`python3 tools/site_env.py address` prints the selected set's game server as JSON, for programs in other languages (testbots/).
+`python3 tools/site_env.py address` prints the selected set's game server as JSON. The TypeScript reader is tools/src/site.ts, which prints the same with `bun tools/src/site.ts address`.
 """
 from __future__ import annotations
 
