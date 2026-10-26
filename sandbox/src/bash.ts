@@ -132,13 +132,20 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();
 
-		const release = options.activity?.begin();
-
 		options.started?.(record);
 		write(record);
 		const script = `mkdir -p ${quoted(dir)} && exec >${quoted(record.log)} 2>&1\n${args.command}`;
+		const release = options.activity?.begin();
+		let exec: ReturnType<typeof env.exec>;
 
-		const done = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT)).then(async (result): Promise<void> => {
+		try {
+			exec = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+		} catch (error) {
+			release?.();
+			throw error;
+		}
+
+		const done = exec.then(async (result): Promise<void> => {
 			const at = new Date().toISOString();
 			const status = statusOf(result, controller.signal);
 			const lastInFlight = options.lastInFlight?.(record.span) ?? null;

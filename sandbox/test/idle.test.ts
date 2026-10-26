@@ -86,3 +86,24 @@ test("property: a run ends idle once neither a turn nor a bash command has run f
 		}
 	}, { testCases: 5 });
 }, 120_000);
+
+test("a run whose bash command could not start, as its environment threw, still ends idle", async () => {
+	let requests = 0;
+	const service = Bun.serve({ port: 0, idleTimeout: 30, fetch: () => (++requests === 1 ? reply({ type: "tool_use", name: "bash", input: { command: "true", async: false } }) : reply({ type: "text", text: "ok" })) });
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "idle-test-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+
+	void sim.start();
+
+	try {
+		const throwing = async (workspace: string) => Object.assign(await hostEnv(workspace), { exec: () => { throw new Error("the environment's channel closed"); } });
+		const ran = await runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } }, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" }, unshare: hostUnshare, objective: "wait", model: "main", seconds: 30, set: SIM_SET, disabled: [], idleMs: IDLE_MS, startEnv: (layout) => throwing(layout.workspace) });
+
+		expect(requests).toBeGreaterThanOrEqual(2);
+		expect(ran.unwrap().outcome.ended).toBe("idle");
+	} finally {
+		sim.stop();
+		await service.stop(true);
+		rmSync(root, { recursive: true, force: true });
+	}
+}, 60_000);
