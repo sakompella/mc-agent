@@ -2,6 +2,9 @@
   "name": "@lamo/liveeval",
   "private": true,
   "type": "module",
+  "exports": {
+    "./run-record": "./src/run-record.ts"
+  },
   "scripts": {
     "check": "tsrs --noEmit -p .",
     "test": "bun test"
