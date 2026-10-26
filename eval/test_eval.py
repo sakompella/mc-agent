@@ -1543,7 +1543,13 @@ class ComparisonWriteUpTests(unittest.TestCase):
                 self.assertEqual(sum(cell["correct"] for cell in report["choices"]["hazard"]["recall"].values()), row["hazard_class_accuracy"])
 
     def test_sam_in_tables_a_b_and_c(self):
-        logs = Path(subprocess.check_output(["git", "rev-parse", "--git-common-dir"], cwd=self.folder, text=True).strip()).resolve().parent / "logs"
+        try:
+            common_dir = subprocess.check_output(
+                ["git", "rev-parse", "--git-common-dir"], cwd=self.folder, text=True, stderr=subprocess.DEVNULL
+            )
+        except subprocess.CalledProcessError:
+            self.skipTest("not inside a git checkout")
+        logs = Path(common_dir.strip()).resolve().parent / "logs"
         paths = {
             "vocab1": logs / "sam3/merged-20261018/sam3.1-mps.jsonl",
             "vocab2": logs / "sam3/m4-vocab2-eval-20261017-131829/sam3.1-vocab2-mps.jsonl",
