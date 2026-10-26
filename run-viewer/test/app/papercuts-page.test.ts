@@ -97,14 +97,32 @@ test("a decision the server refuses stays in the form with the reason, and a sav
 		Story.message(Message.TypedCommit({ text: "abc1234" })),
 		Story.message(Message.SubmittedDraft()),
 		Story.Command.expectExact(SaveDecision({ body: { report: "a", decision: "fixed", reason: "retry", evidence: "test passes", commit: "abc1234" } })),
-		Story.Command.resolve(SaveDecision, Message.FailedDecision({ error: "a fixed report names its commit" })),
+		Story.Command.resolve(SaveDecision, Message.FailedDecision({ report: "a", error: "a fixed report names its commit" })),
 		Story.model((model) => expect(Option.map(model.draft, (draft) => [draft.saving, draft.error, draft.reason])).toEqual(Option.some([false, Option.some("a fixed report names its commit"), "retry"]))),
 		Story.message(Message.SubmittedDraft()),
-		Story.Command.resolve(SaveDecision, Message.SavedDecision()),
+		Story.Command.resolve(SaveDecision, Message.SavedDecision({ report: "a" })),
 		Story.Command.expectExact(LoadReports()),
 		Story.Command.resolve(LoadReports, Message.LoadedReports({ reports: [papercut("a", "fixed")] })),
 		Story.model((model) => expect(Option.isNone(model.draft)).toBe(true)),
 	);
+});
+
+test("a late answer for one report does not touch the form open on another", () => {
+	const typing: ReadonlyArray<Message> = [
+		Message.OpenedDraft({ report: "a" }),
+		Message.TypedReason({ text: "r" }),
+		Message.TypedEvidence({ text: "e" }),
+		Message.SubmittedDraft(),
+		Message.OpenedDraft({ report: "b" }),
+		Message.TypedReason({ text: "unsaved" }),
+	];
+
+	const open = typing.reduce((model, message) => update(model, message).model, loaded([papercut("a", null), papercut("b", null)]));
+	const failed = update(open, Message.FailedDecision({ report: "a", error: "late" })).model;
+	const saved = update(open, Message.SavedDecision({ report: "a" })).model;
+
+	expect(Option.map(failed.draft, (draft) => [draft.report, draft.reason, draft.error])).toEqual(Option.some(["b", "unsaved", Option.none()]));
+	expect(Option.map(saved.draft, (draft) => [draft.report, draft.reason])).toEqual(Option.some(["b", "unsaved"]));
 });
 
 const shell = (page: Model): AppModel => ({
@@ -128,7 +146,7 @@ test("the page lists the reports, links each time to its run at that moment and 
 		Scene.type(Scene.placeholder("reason"), "not reproducible"),
 		Scene.type(Scene.placeholder("evidence"), "ran it twice"),
 		Scene.submit(Scene.role("form")),
-		Scene.Command.resolve(SaveDecision, Message.SavedDecision()),
+		Scene.Command.resolve(SaveDecision, Message.SavedDecision({ report: "a" })),
 		Scene.Command.resolve(LoadReports, Message.LoadedReports({ reports: [papercut("a", "waiting")] })),
 		Scene.tap(({ html }) => expect(Scene.textContent(Option.getOrThrow(Scene.find(html, ".cutlist")))).toContain("waiting")),
 	);

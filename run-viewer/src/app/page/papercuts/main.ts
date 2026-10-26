@@ -67,8 +67,8 @@ export const Message = defineMessageUnion({
 	TypedEvidence: { text: Schema.String },
 	TypedCommit: { text: Schema.String },
 	SubmittedDraft: {},
-	SavedDecision: {},
-	FailedDecision: { error: Schema.String },
+	SavedDecision: { report: Schema.String },
+	FailedDecision: { report: Schema.String, error: Schema.String },
 });
 
 export type Message = typeof Message.Type;
@@ -104,8 +104,8 @@ export const SaveDecision = Command.define("SaveDecision", {
 	messages: [Message.SavedDecision, Message.FailedDecision],
 	execute: ({ body }) =>
 		exchange("/api/papercuts/decisions", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) }).pipe(
-			Effect.map(({ ok, text }) => (ok ? Message.SavedDecision() : Message.FailedDecision({ error: text }))),
-			Effect.catch((error) => Effect.succeed(Message.FailedDecision({ error: error.reason }))),
+			Effect.map(({ ok, text }) => (ok ? Message.SavedDecision({ report: body.report }) : Message.FailedDecision({ report: body.report, error: text }))),
+			Effect.catch((error) => Effect.succeed(Message.FailedDecision({ report: body.report, error: error.reason }))),
 		),
 });
 
@@ -152,8 +152,8 @@ export const update = (model: Model, message: Message): Return =>
 				onNone: () => ({ model }),
 				onSome: (draft) => ({ model: modifyFields(model, { draft: () => Option.some({ ...draft, saving: true, error: Option.none() }) }), commands: [SaveDecision({ body: bodyOf(draft) })] }),
 			}),
-		SavedDecision: () => reload(modifyFields(model, { draft: () => Option.none() })),
-		FailedDecision: ({ error }) => drafted(model, (draft) => ({ ...draft, saving: false, error: Option.some(error) })),
+		SavedDecision: ({ report }) => reload(modifyFields(model, { draft: (draft) => (Option.exists(draft, (open) => open.report === report) ? Option.none() : draft) })),
+		FailedDecision: ({ report, error }) => drafted(model, (draft) => (draft.report === report ? { ...draft, saving: false, error: Option.some(error) } : draft)),
 	});
 
 export const init: Model = { reports: Reports.Idle(), choice: Option.none(), draft: Option.none() };
