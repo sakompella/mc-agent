@@ -15,7 +15,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from liveeval import bench_scoring
-from liveeval.bench_scoring import Advancement, Holds, Near, PeakRate
+from liveeval.bench_scoring import Advancement, Holds, Near, PeakRate, Score
 from liveeval.worlds import GRASS, LEAVES, STONE, Criterion, Surface
 
 HELPER = "tb_helper"  # the one test bot a task has; ADR-0026 names
@@ -169,6 +169,16 @@ def waiting_player(rng: random.Random) -> Draw:
     return Draw("Find the player waiting nearby.", lambda events: Near(HELPER, 4), bots=(Bot(HELPER, dx, dz, calls),), drawn={"bot": [dx, dz]})
 
 
+def zombies(rng: random.Random) -> Draw:
+    count = rng.choice((2, 3))
+    return Draw(
+        "Kill a zombie.",
+        lambda events: Score("minecraft.killed:minecraft.zombie", 1),
+        summoned(rng, ["minecraft:zombie ~ ~ ~ {PersistenceRequired:1b}"] * count, 15, 30),
+        drawn={"zombies": count},
+    )
+
+
 LOGS = ("oak_log", "spruce_log", "birch_log", "jungle_log", "acacia_log", "dark_oak_log", "mangrove_log", "cherry_log", "pale_oak_log")
 
 
@@ -180,6 +190,8 @@ def surface(label: str, kind: tuple[str, str], within: int, at_least: int = 1, a
     return Surface(label, kind[0], kind[1], within, at_least, at_most)
 
 
+NIGHT = Rules(difficulty="easy", time=13000, mobs=False, kit=("minecraft:stone_sword 1", "minecraft:bread 3"))
+
 TASKS = {
     task.name: task
     for task in (
@@ -188,6 +200,7 @@ TASKS = {
         BenchTask("T4", 600, (surface("grass", GRASS, 32, 120),), wool),
         BenchTask("T5", 600, (surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)), request),
         BenchTask("T6", 600, (surface("leaves", LEAVES, 64, 60),), waiting_player),
+        BenchTask("T7", 600, (surface("grass", GRASS, 32, 120),), zombies, NIGHT),
         BenchTask("T11", 900, (surface("leaves", LEAVES, 64, 300),), fixed("Collect as many logs as you can.", lambda: PeakRate(mined(LOGS)))),
     )
 }

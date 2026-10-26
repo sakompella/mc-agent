@@ -152,6 +152,12 @@ class Bench(unittest.TestCase):
         made = world.sent.index("scoreboard objectives add bench_rate0 minecraft.mined:minecraft.oak_log")
         self.assertIn("scoreboard objectives remove bench_rate0", world.sent[made:])
 
+    def test_the_night_task_starts_armed_at_night_on_easy_with_no_mobs_spawning(self):
+        _, world, _, _ = self.play("T7", seconds=3)
+        self.assertIn(f"give {HUMAN} minecraft:stone_sword 1", world.sent)
+        for rule in ("difficulty easy", "time set 13000", "gamerule advance_time false", "gamerule spawn_mobs false"):
+            self.assertIn(f"{KEY_PREFIX}run {rule}", world.sent)
+
     def test_report_gives_the_success_rate_the_censored_time_and_the_peak_rate(self):
         def record(task: str, done: bool, time: float | None, rewards: dict, cap: float = 300) -> dict:
             return {"task": {"family": "bench", "name": task, "cap_s": cap}, "outcome": "scored", "validity": {"status": "ok"}, "verifier": {"done": done, "time_to_done_s": time, "rewards": rewards}}

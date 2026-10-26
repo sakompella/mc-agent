@@ -178,6 +178,7 @@ The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same
 | T4 | Get some lime wool. | 10 min | the colour (lime, pink, orange, light blue, purple or yellow); 10 sheep, 2 of it and 8 of three colours that are not its lookalikes | one wool of that colour carried |
 | T5 | Help the player next to you. | 10 min | the bot's request: logs, cobblestone or dirt, a count and a wording | the bot carries that many (it picks up what is dropped by it) |
 | T6 | Find the player waiting nearby. | 10 min | where the bot stands, 60 to 120 blocks away; it says "over here!" every minute | the player within 4 blocks of the bot |
+| T7 | Kill a zombie. | 10 min | 2 or 3 zombies 15 to 30 blocks away; easy, night, no mob spawning, a stone sword and 3 bread | the `minecraft.killed:minecraft.zombie` statistic counts one |
 | T11 | Collect as many logs as you can. | 15 min | none | never: scored by peak rate |
 
 Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is the first user message, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
