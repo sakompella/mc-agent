@@ -18,9 +18,9 @@ bun test             # offline tests against a local protocol server, no game ne
 A live check joins the real server as a bot, says one line, waits to receive a chat line (its own echo or another player's), and leaves.
 
 ```sh
-python3 tools/rcon.py "whitelist add tb_alpha"        # once per bot name, from the repo root; RCON host and port come from run/site.env
+bun tools/src/rcon.ts "whitelist add tb_alpha"     # once per bot name, from the repo root; RCON host and port come from run/site.env
 cd testbots && bun run live-check --name tb_alpha     # --logs DIR changes where the run directory goes
-python3 tools/rcon.py "whitelist remove tb_alpha"     # when the test is over
+bun tools/src/rcon.ts "whitelist remove tb_alpha"  # when the test is over
 ```
 
 The command connects to the server of the set `LAMO_SET` names (the default set without it), read by `bun tools/src/site.ts address`, so it agrees with liveeval on which server a set is: `LAMO_SET=lamo_b bun run live-check` checks set `lamo_b`. `MC_SERVER_HOST` and `MC_SERVER_PORT` in the environment override the set's file. It prints only the host and the port. It needs the root `bun install` (`tools/` is a workspace package) and the set's settings file, which is not in git, so run it from a checkout that has `run/`.
@@ -34,7 +34,7 @@ The exit code is 0 for `ok` and 1 for `failed`.
 
 ### Bench bots
 
-A bench task that has another player in it (`liveeval/bench_tasks.py`) runs one bot per player with `src/bench-bot.ts`. The evaluator starts it, so a person never needs to:
+A bench task that has another player in it (`liveeval/src/bench-tasks.ts`) runs one bot per player with `src/bench-bot.ts`. The evaluator starts it, so a person never needs to:
 
 ```sh
 bun run bench-bot --name tb_helper --host H --port P --logs DIR --script '{"lines": [{"at_s": 20, "text": "how many cows are in the pen?"}]}'

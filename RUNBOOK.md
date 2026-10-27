@@ -23,9 +23,9 @@ The second line makes `git blame` skip the formatter commits listed in `.git-bla
 
 The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/` with one `bun.lock`, so the root install covers all four; its `catalog` pins the versions they share. `sandbox/`, `mcsdk/` and `testbots/` sit outside it with their own lockfiles. After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/`, `mcsdk/` and `testbots/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
 
-Pre-commit runs `tools/verify.sh --staged`, the checks of the merge gate without its tests (AGENTS.md, "Checks"). It checks staged whitespace and lints staged contents in one batch per language: `.ts` and `.tsx` with Oxlint and the Oxfmt format check, using the staged `.oxlintrc.json`, `.oxfmtrc.json` and `tools/oxlint/`, `.kt` and `.kts` with the ktfmt format check (Kotlin style, the staged `.editorconfig`), Python files under `liveeval/`, `tools/`, `bench/`, `client/` and `server/` with Ruff, and `.sh` files and the tracked hooks with ShellCheck. A staged lint or format config, or a staged root `package.json` or `bun.lock`, checks every tracked `.ts` and `.tsx` file. Files are copied from the index to a temporary directory under `.scratch/`, then removed. Unstaged edits are not linted. Ruff uses the staged root `ruff.toml` with F and E9 rules. Python formatting is not enforced because the Python tree does not pass `ruff format --check`. ShellCheck checks error-severity findings; the tree has existing lower-severity findings.
+Pre-commit runs `tools/verify.sh --staged`, the checks of the merge gate without its tests (AGENTS.md, "Checks"). It checks staged whitespace and lints staged contents in one batch per language: `.ts` and `.tsx` with Oxlint and the Oxfmt format check, using the staged `.oxlintrc.json`, `.oxfmtrc.json` and `tools/oxlint/`, `.kt` and `.kts` with the ktfmt format check (Kotlin style, the staged `.editorconfig`), and `.sh` files and the tracked hooks with ShellCheck. A staged lint or format config, or a staged root `package.json` or `bun.lock`, checks every tracked `.ts` and `.tsx` file. Files are copied from the index to a temporary directory under `.scratch/`, then removed. Unstaged edits are not linted. ShellCheck checks error-severity findings; the tree has existing lower-severity findings.
 
-Tools come from the root `node_modules/.bin`, then PATH, then `nix develop`. In the hook an unavailable tool prints one skip line; in the merge gate it fails the step. The dev shell supplies Ruff, ShellCheck and ktfmt. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. The hook also runs `bun run check` (the `tsrs` type check) once in each TS package with a staged `.ts`, `.tsx`, `package.json`, `bun.lock` or `tsconfig*.json`: `sandbox/` (also for `mcsdk/`, which it type-checks), `core/`, `liveeval/`, `run-viewer/`, `testbots/` and `tools/` (not `tools/oxlint/`); a root `package.json` or `bun.lock` checks the four workspace packages. A type check needs the whole package, so it reads the working tree, not the index, and needs the package's `bun install`. Tests run in the merge gate, not the fast pre-commit hook. No pre-push hook is installed.
+Tools come from the root `node_modules/.bin`, then PATH, then `nix develop`. In the hook an unavailable tool prints one skip line; in the merge gate it fails the step. The dev shell supplies ShellCheck and ktfmt. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. The hook also runs `bun run check` (the `tsrs` type check) once in each TS package with a staged `.ts`, `.tsx`, `package.json`, `bun.lock` or `tsconfig*.json`: `sandbox/` (also for `mcsdk/`, which it type-checks), `core/`, `liveeval/`, `run-viewer/`, `testbots/` and `tools/` (not `tools/oxlint/`); a root `package.json` or `bun.lock` checks the four workspace packages. A type check needs the whole package, so it reads the working tree, not the index, and needs the package's `bun install`. Tests run in the merge gate, not the fast pre-commit hook. No pre-push hook is installed.
 
 Run `(cd tools && bun test test/git-hooks.test.ts)` inside `nix develop` to test the hooks against scratch Git repositories.
 
@@ -50,10 +50,10 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 `up` does not install the client mod. After the mod changes (`mod/`), rebuild it and the instances, then restart:
 
 ```sh
-(cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build) && python3 client/setup_instances.py && tools/mc.sh down && tools/mc.sh up
+(cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build) && bun tools/src/setup-instances.ts && tools/mc.sh down && tools/mc.sh up
 ```
 
-`setup_instances.py` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`.
+`setup-instances` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`.
 
 ## Score the agent live
 
@@ -64,7 +64,7 @@ bun run liveeval bench T3:7 [--human human_a]   # a bench task on natural terrai
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
 
-It needs the stack up (`tools/mc.sh up`) and nothing but the standard library on the Python side. The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
+It needs the stack up (`tools/mc.sh up`). The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
 The model endpoints are pairs in the repo root `.env`, as `.env.example` lists them (ADR-0007): `ANTHROPIC_*` for Claude, `OPENAI_*` for GPT and `TYPESAFEAI_*` for `ai.decide`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export these variables in the shell.
 
@@ -92,9 +92,9 @@ Scripted mineflayer bots that act as other players in live tests (ADR-0026). The
 
 ```sh
 (cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
-python3 tools/rcon.py "whitelist add tb_alpha"               # a bot must be whitelisted; names start with tb_
+bun tools/src/rcon.ts "whitelist add tb_alpha"            # a bot must be whitelisted; names start with tb_
 (cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves (LAMO_SET=lamo_b for that set's server)
-python3 tools/rcon.py "whitelist remove tb_alpha"            # when the test is over
+bun tools/src/rcon.ts "whitelist remove tb_alpha"         # when the test is over
 ```
 
 The live check takes the server of the set `LAMO_SET` names from `tools/src/site.ts` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
@@ -136,23 +136,23 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/tools/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
-| Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes the port, `token_file` (`run/bridge-token`) and a loopback-only `allow`, so the bridge binds loopback and needs the token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
+| Bridge config | `client/sodium-min/config/lamo.json`, not in git. `tools/src/setup-instances.ts` writes the port, `token_file` (`run/bridge-token`) and a loopback-only `allow`, so the bridge binds loopback and needs the token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
-The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup_instances.py` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it, `/health` included, gets 401.
+The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup-instances` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it, `/health` included, gets 401.
 
 Call the bridge: `curl http://127.0.0.1:8766/health` on the M4. API: see `mod/README.md`.
 
-To reach it from another machine, give `lamo.json` a non-loopback `bind`, a `token_file` (needed for any non-loopback bind) and an `allow` list, as in `client/lamo.example.json`, then restart the client. `setup_instances.py` rewrites the file, so redo it after each run of that script.
+To reach it from another machine, give `lamo.json` a non-loopback `bind`, a `token_file` (needed for any non-loopback bind) and an `allow` list, as in `client/lamo.example.json`, then restart the client. `setup-instances` rewrites the file, so redo it after each run of that tool.
 
 ## Rotate the token
 
-The bridge config from `setup_instances.py` reads this file, so a new token needs the restart below.
+The bridge config from `setup-instances` reads this file, so a new token needs the restart below.
 
 ```sh
 tools/mc.sh down
-python3 -c 'import secrets; print(secrets.token_urlsafe(32))' > run/bridge-token && chmod 600 run/bridge-token
+(umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > run/bridge-token)
 tools/mc.sh up
 ```
 
@@ -193,7 +193,7 @@ restart only Paper, since it also stops the hidden client.
 
 ## Client on server-box
 
-`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. On a host with a systemd user manager both start their process in a scope of that manager (`systemd-run --user --scope`), so a game started from a service, such as an agent session under T3 Code, does not die when that service stops or is killed for memory. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 by default with the 30 FPS cap from `client/options.template.txt`. The instance is built by `client/setup_instances.py` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
+`client/linux/run.sh` runs one hidden client on a Linux host with NixOS's system Mesa (server-box), detached like `server/run.sh start`: `setsid`, a pid file, logs. On a host with a systemd user manager both start their process in a scope of that manager (`systemd-run --user --scope`), so a game started from a service, such as an agent session under T3 Code, does not die when that service stops or is killed for memory. The client runs under `cage` (a headless Wayland compositor with XWayland) on a chosen render node, at 854x480 by default with the 30 FPS cap from `client/options.template.txt`. The instance is built by `tools/src/setup-instances.ts` (the `sodium-min` mods, `config/lamo.json`, `options.txt`), rebuilt on every start.
 
 A set is one client: its own player name, bridge port, token and render node. Its files are in `run/client/<name>/`: `instance/` (the game directory), `bridge-token` (made on the first start, mode 600; the default set's is `run/bridge-token` instead, the file every program reads without flags), `run.pid`, `client.log`, `cage.log`. The bridge listens on `127.0.0.1:<port>` and needs that set's token.
 
@@ -212,7 +212,7 @@ client/linux/run.sh stop --name lamo       # ends everything the set started; le
 
 `start --resolution WIDTHxHEIGHT` overrides `MC_CLIENT_RESOLUTION` in a set's env file; without either the size stays 854x480. FOV stays 90. Programming-agent liveeval results record `source_frame_size` from the mod's `X-Source-Width` and `X-Source-Height` headers before the agent starts, not from the requested window size.
 
-The tools (cage, wlr-randr, xdotool, curl, python3, portablemc, the X and GL libraries, the JDK) come from one pinned nixpkgs, with the GC root `~/lamo/gcroots/lamo-client`. The JDK must be built against the glibc of the system Mesa in `/run/opengl-driver` (2.44 today); a JDK on an older glibc cannot load it. When a system update moves that glibc, move `NIXPKGS` in `client/linux/run.sh`. XWayland keeps its socket in `/tmp/.X11-unix`, the one thing the launcher puts outside `~/lamo`.
+The tools (cage, wlr-randr, xdotool, curl, bun, portablemc, the X and GL libraries, the JDK) come from one pinned nixpkgs, with the GC root `~/lamo/gcroots/lamo-client`. The JDK must be built against the glibc of the system Mesa in `/run/opengl-driver` (2.44 today); a JDK on an older glibc cannot load it. When a system update moves that glibc, move `NIXPKGS` in `client/linux/run.sh`. XWayland keeps its socket in `/tmp/.X11-unix`, the one thing the launcher puts outside `~/lamo`.
 
 Drive it from the M4 with `tools/mc.sh` by adding to the M4's `run/site.env` (`run/site.env.example` has the comments):
 
@@ -228,7 +228,7 @@ MC_CLIENT_PORT=8766
 
 Checked on server-box on 2026-10-22, in a singleplayer world, without joining the game server: the client started on `renderD128` (`OpenGL / NVE7 / Mesa / 4.3 (Core Profile) Mesa 26.2.5`), `/health` answered on loopback with the token (401 without it), the frame was 854x480, and over 60 s of walking the bridge's `/stats` read a mean of 29.76 FPS (p99 frame time 33.7 ms) at the 30 FPS cap. Two sets at once, one per card, each held 29.8 FPS. `stop` left no process.
 
-Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window mode of `HiddenMode.kt`; cage's output is the hidden screen here), the LaunchAgent plists, `run/logs/client-rss.log`, and `tools/run_hidden_client.py`. `mc.sh status` leaves the guard and memory sections out when the client is remote.
+Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window mode of `HiddenMode.kt`; cage's output is the hidden screen here), the LaunchAgent plists, `run/logs/client-rss.log`, and `tools/src/hidden-client.ts`. `mc.sh status` leaves the guard and memory sections out when the client is remote.
 
 ## Several sets on one host
 
@@ -240,7 +240,7 @@ client/linux/run.sh status --set lamo_b                                 # the se
 bun run liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
-`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/site_env.py` and `client/linux/run.sh` read, so `tools/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes. `bun tools/src/compare/sets.ts [CHECKOUT...]` reads every set of a checkout (this one without arguments) with `tools/site_env.py` and `tools/src/site.ts`, with and without environment overrides, and exits 1 on any difference, naming the set and the field but never a password or token.
+`--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/src/site.ts` and `client/linux/run.sh` read, so `rcon`, `setup-server`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
 
 The sets use the main server-box checkout's `run/`:
 
@@ -252,7 +252,7 @@ The sets use the main server-box checkout's `run/`:
 
 Make a new set (here `lamo_c`):
 
-1. Write `run/sets/lamo_c.env` from `run/set.env.example`, mode 600: free game and RCON ports, a new `MC_SERVER_DIR`, a player name, a free bridge port, a token file and a render node. Make the RCON password and the token with `python3 -c 'import secrets; print(secrets.token_urlsafe(32))'` straight into the files, so they are never printed.
+1. Write `run/sets/lamo_c.env` from `run/set.env.example`, mode 600: free game and RCON ports, a new `MC_SERVER_DIR`, a player name, a free bridge port, a token file and a render node. Make the RCON password and the token with `head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '='` straight into the files, so they are never printed.
 2. `tools/mc.sh --set lamo_c up`. It builds the server directory from git (`sync-server`: jar, config, whitelist with the set's player, the telemetry plugin tracking that player), starts Paper, which makes the world from seed 424242, then starts the client and places the player.
 
 Each set's world, logs and arena are its own. A set's client files are in `run/client/<player>/` of the checkout whose `client/linux/run.sh` started it.
@@ -317,13 +317,13 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Guard signal exits: no relaunch, since the game may still be running. Check and stop an orphan as above.
-- Other client crashes: relaunched by `tools/mc_client_loop.py`, at most 3 times, 10 s apart.
+- Other client crashes: relaunched by `tools/src/client-loop.ts`, at most 3 times, 10 s apart.
 - Server: on server-box and the M4 nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
 
 ## Long runs
 
 - Server `player-idle-timeout=0`: no idle kick. The client has no AFK limiter: the bridge forces the frame limit to NONE (`throttle_reason` in `/health`).
-- Client heap is `-Xms500M -Xmx2560M` (`EXTRA_JVM` in `client/make_launch_cmd.py`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
+- Client heap is `-Xms500M -Xmx2560M` (`EXTRA_JVM` in `tools/src/make-launch-cmd.ts`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
 - Paper rotates its own logs in the server directory (`logs/`).
 
 ## Reset
@@ -332,7 +332,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 
 ## Set up a server
 
-One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, python3, curl and perl. The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
+One command makes a server directory from git plus `run/site.env`, on a Mac or a Linux host. The machine that holds the server needs Java 21, bun, curl and perl (on Linux with Nix, `run.sh` builds Java and Bun itself). The machine that runs `tools/mc.sh` needs git, tar and a JDK for the plugin's Gradle build.
 
 ```sh
 tools/mc.sh sync-server          # server/ (or $MC_SERVER_DIR/server); tools/mc.sh up runs it first when the server is not running
@@ -343,8 +343,8 @@ tools/mc.sh --set lamo_b sync-server   # the server directory of a set, from run
 
 What it does, in order (all safe to repeat):
 
-1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `tools/site_env.py`), and the four `run/site.env` keys the server needs (mode 600).
-2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper and CoreProtect CE 24.1 jars and checks their sha256 hashes, then `server/setup_server.py` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats on, CoreProtect using SQLite).
+1. Over ssh only: copies the tracked server files to `~/$MC_SERVER_DIR` there (`server/` and `tools/src/setup-server.js`, `setup-server` bundled by `bun build` into one file that needs no `node_modules`), and the four `run/site.env` keys the server needs (mode 600).
+2. Runs `server/run.sh setup` in the target (through ssh on a remote host): downloads the pinned Paper and CoreProtect CE 24.1 jars and checks their sha256 hashes, then `setup-server` writes `server.properties` from `server/server.properties.template` plus `MC_SERVER_HOST`, `MC_SERVER_PORT`, `MC_RCON_PORT` and `MC_RCON_PASSWORD` (a missing key stops it by name), adds the names in `server/whitelist.txt` to `whitelist.json` (names added later, for example over RCON, stay), and copies the tracked config: `server/config/`, `server/spigot.yml`, `server/eula.txt`, and `server/plugin-config/<plugin>/` into `plugins/<plugin>/` (spark profiler off, bStats on, CoreProtect using SQLite).
 3. Builds the `lamo-telemetry` jar (`server-plugin/lamo-telemetry`, reproducible, same sha256 everywhere), then copies it and `client/player_name.txt` into `plugins/`, checking the sha256 on the server side.
 
 CoreProtect CE 24.1 supports Paper 1.21.11, as listed by the [Modrinth release](https://modrinth.com/plugin/coreprotect/version/3sehX6Sg). `server/run.sh` pins its URL and sha256. Its SQLite database is `plugins/CoreProtect/database.db` inside each set's server directory. It is evaluator-only and never enters agent inputs, as required by ADR-0030.
@@ -381,7 +381,7 @@ Early-game runs (`bun run liveeval ...`) do not need the old world files. They r
 
 The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=lamo/server`, `MC_SERVER_ENV=lamo/env.sh`. `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/lamo/server/server` there, over ssh: `up` runs `run.sh start` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/lamo/server/server/logs/console-paper.log` there. Every one of those ssh commands sources `~/lamo/env.sh` first. liveeval pulls the telemetry run file over the same ssh command.
 
-- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
+- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`, for `liveeval harbor-check`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
 
   ```sh
   export LAMO="$HOME/lamo" XDG_CACHE_HOME="$HOME/lamo/cache" XDG_DATA_HOME="$HOME/lamo/share" TMPDIR="$HOME/lamo/tmp"
@@ -394,7 +394,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 
   Paper picks up `JAVA_TOOL_OPTIONS` too: its console log starts with a "Picked up JAVA_TOOL_OPTIONS" line, and `-XX:+PerfDisableSharedMem` appears twice. Both are harmless.
 
-- Tools: on a Linux host with Nix, `run.sh` takes Java 21 (`jdk21_headless`) and `python3` from the nixpkgs revision pinned in `server/run.sh` (`NIXPKGS`), built with `nix build --out-link` into `.nix/` in the server directory; those links are the GC roots, so `nix-collect-garbage` keeps them. The first start fetches that nixpkgs source (about 30 s). Nothing is installed in a Nix profile. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
+- Tools: on a Linux host with Nix, `run.sh` takes Java 21 (`jdk21_headless`) and `bun` from the nixpkgs revision pinned in `server/run.sh` (`NIXPKGS`), built with `nix build --out-link` into `.nix/` in the server directory; those links are the GC roots, so `nix-collect-garbage` keeps them. The first start fetches that nixpkgs source (about 30 s). Nothing is installed in a Nix profile. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
 - No unit and no linger. The server lives in the ssh session's scope after the session ends (logind `KillUserProcesses=false` there). After a reboot of server-box it is not running; `tools/mc.sh up` starts it.
 - `server-ip` is the Tailscale IP only, so game port and RCON listen on it only; the whitelist is on. Check from the M4: `nc -z 100.64.0.7 25565` and `nc -z 100.64.0.7 25575`. The host firewall already lets tailnet traffic reach both ports.
 - The world was made fresh from seed 424242 on the first start; the scenes rebuild their arenas, so no world was copied.
@@ -405,7 +405,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
   tools/mc.sh down                                              # stops the client and the old server (Paper saves the worlds)
   ssh server-box 'mkdir -p ~/lamo && mv ~/mc-server ~/lamo/server'   # world, logs and config move as they are
   # in run/site.env: MC_SERVER_DIR=lamo/server and MC_SERVER_ENV=lamo/env.sh (~/lamo/env.sh must exist there first)
-  tools/mc.sh up                                                # syncs, builds java and python3 into .nix/, starts the server and the client
+  tools/mc.sh up                                                # syncs, builds java and bun into .nix/, starts the server and the client
   ssh server-box 'readlink /proc/$(cat lamo/server/server/run.pid)/exe'   # a /nix/store path, the pinned OpenJDK
   ssh server-box nix profile remove jdk21_headless python3      # the old profile installs, once the server runs without them
   ```
@@ -413,11 +413,9 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 - Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). The tracked launcher (`client/linux/run.sh`, "Client on server-box") replaces that wrapper. The agent and its clients now run on server-box.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
-## TypeScript host tools
+## Host tools
 
-The host tools of `tools/`, `client/` and `server/` also exist as TypeScript in `tools/src/`, beside the Python ones, which stay what `mc.sh` and `run.sh` run until the callers switch. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET` as the Python ones do, and their output matches theirs (checked on real instances for `setup-server` and `check-mods`). `frame-soak` and the control session need a bridge, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
-
-`inventory-check`, `idle-live` and `plugin-overhead` (`bun tools/src/NAME.ts`) replace `tools/inventory_check.py`, `bench/idle_live.py` and `bench/plugin_overhead.py` with the same flags and output. All three need the live game, so the comparison stage `tools` does not run them; a live check takes the set lock.
+The host tools are TypeScript in `tools/src/`; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them, and a client host's checkout needs `bun install` for that. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET`. `frame-soak`, `inventory-check`, `idle-live`, `plugin-overhead` and the control session need the live game, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`. The Python versions are at tag `python-final`.
 
 ## Sandbox on server-box
 
@@ -427,7 +425,7 @@ Agent-written code runs in a rootless podman container behind a broker (`sandbox
 source ~/lamo/env.sh
 export XDG_CONFIG_HOME=$LAMO/config XDG_RUNTIME_DIR=$LAMO/tmp/sbx/run    # private Podman runtime files
 mkdir -p "$XDG_RUNTIME_DIR" && chmod 700 "$XDG_RUNTIME_DIR"
-nix develop    # from the repo root; pinned Bun, Python and Hegel's libstdc++
+nix develop    # from the repo root; pinned Bun, ktfmt, ShellCheck and Hegel's libstdc++
 (cd mcsdk && bun install --frozen-lockfile) && (cd sandbox && bun install)
 nix build .#sandbox-image --out-link "$LAMO/tmp/sandbox-runtime"
 nix build .#sandbox-probe-image --out-link "$LAMO/tmp/sandbox-probe"
@@ -463,7 +461,7 @@ Run `down` before replacing `run/site.env`: `down` stops the server that the cur
 | `MC_SERVER_DIR` | `lamo/server` in the remote home | absolute path of the checkout whose `server/` holds the world |
 | `MC_SERVER_ENV` | `lamo/env.sh` | not set |
 
-The server runs in offline mode with the whitelist enforced. The tracked names are in `server/whitelist.txt`. Add a player for one test with `python3 tools/rcon.py "whitelist add <name>"`; a spectator needs this too.
+The server runs in offline mode with the whitelist enforced. The tracked names are in `server/whitelist.txt`. Add a player for one test with `bun tools/src/rcon.ts "whitelist add <name>"`; a spectator needs this too.
 
 ## Server on the M4
 
@@ -471,10 +469,10 @@ When server-box is off or unreachable, the server can run on the M4. The client 
 
 The `run/site.env` keys for each host are in the table in "Switch the server host".
 
-Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `bench/plugin_overhead.py` (`tools/src/plugin-overhead.ts`) reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
+Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `tools/src/plugin-overhead.ts` reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
 
 Switch to or from the M4 as in "Switch the server host" (`run/site.env.m4` holds the M4 settings).
 
 Stop the M4 server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only).
 
-`bench/idle_live.py` (`tools/src/idle-live.ts`) samples MSPT, RSS and CPU on the ssh host such as server-box and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.
+`tools/src/idle-live.ts` samples MSPT, RSS and CPU on the ssh host such as server-box and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.

@@ -103,4 +103,4 @@ The docs list these, but the generated files do not have them. Nothing was inven
 
 - Paper's `max-tnt-per-tick` vanilla value is `-1` (docs). The gist says `0`. Docs value used.
 - `entity-activation-range.*: 0` follows the docs vanilla value.
-- Config files are not gitignored, so they are committed in place (`server/config/*.yml`, `server/spigot.yml`). Paper rewrites them on start (with the same content, checked for issue #38). `setup_server.py` copies them into any other server directory.
+- Config files are not gitignored, so they are committed in place (`server/config/*.yml`, `server/spigot.yml`). Paper rewrites them on start (with the same content, checked for issue #38). `tools/src/setup-server.ts` copies them into any other server directory.

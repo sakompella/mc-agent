@@ -16,7 +16,7 @@ On a screen 760 px wide or less (a phone) the page is one column: the frame, the
 
 ## Live
 
-The header has a toggle per set (`tools/site_env.py`: the default set and each `run/sets/NAME.env`), off when the page opens. While one is on, a purple dashed box streams that set's client screen as it is now, above the run list or beside the frame, and in front of the run picker, as MJPEG from `/api/sets/<set>/live`. It is not part of any run: nothing is written, and the agent never sees it.
+The header has a toggle per set (`tools/src/site.ts`: the default set and each `run/sets/NAME.env`), off when the page opens. While one is on, a purple dashed box streams that set's client screen as it is now, above the run list or beside the frame, and in front of the run picker, as MJPEG from `/api/sets/<set>/live`. It is not part of any run: nothing is written, and the agent never sees it.
 
 The server asks the set's bridge for frames (`/frame`, JPEG at the source size) only while a page shows the stream, and stops when the last one closes it, closes the tab or hides it. All pages watching a set share one poller, so the stream holds at most one of the bridge's two encoder slots and never takes both from the agent. The poller asks again one capture period after its last request, about one request per new frame. The bridge captures at most every other rendered frame (one readback in flight), so a client at 30 FPS streams at about 15.
 
@@ -45,7 +45,7 @@ nix develop
 bun run-viewer/src/server/main.ts --host 127.0.0.1 --host "$(tailscale ip -4)"   # http://<address>:8771/
 ```
 
-The server in `src/server/` is Effect on Bun. `server.py` and the Python readers beside it serve the API only, as the reference `bun tools/src/compare/cli.ts viewer` checks the TypeScript server against (`tools/src/compare/README.md`); they serve no page, and go when that stage of the comparison is retired.
+The server in `src/server/` is Effect on Bun.
 
 It reads records through the sandbox's parsers (`sandbox/src/records.ts`) and evaluator rows through `@lamo/liveeval/run-record`. A run from before the REPL was removed is not listed and answers 404 naming the tag `repl-era-readers-final`, whose readers open it; an evaluator row those parsers refuse is left out of the heatmap.
 
@@ -78,7 +78,7 @@ Each answer is cached by the hash of its request in `--summaries-root` (default 
 | client frames | `logs/runs/<run id>/client-frames/index.jsonl`, at the client's capture time |
 | positions, deaths (path and heatmap) | the evaluator's `server.jsonl` (`docs/LOGS.md`): the plugin's tick samples and death events for the run's player, put on the run's clock with `result.json`'s `server.clock_offset_s` |
 
-`server.py` still loads runs from before the REPL was removed (2026-10-24) but reads them wrong (the TypeScript server refuses them, under "Run it"): a `repl_eval` shows as an unknown tool call and a `view_image` as a plain call. Check out the tag `repl-era-readers-final` to view them.
+The server refuses runs from before the REPL was removed (2026-10-24; under "Run it"). Check out the tag `repl-era-readers-final` to view them.
 
 The trace names an observation's frame but not its blob, so a frame's time is its blob's modification time. The broker writes the blob as it observes the frame, and writes it again when the frame is shown to a model, so a frame later looked at appears only at the look. A copy of the records that does not keep modification times loses the observed frames' times.
 
@@ -87,11 +87,10 @@ Milestones are placed at the run's start plus their seconds of play. A run pause
 ## Tests
 
 ```sh
-(cd run-viewer && python3 -m unittest)
 bun install && (cd run-viewer && bun run check && bun test)   # bun install at the repo root: run-viewer is a workspace package
 ```
 
-The Python tests build a small run in a temporary directory and read it through `records.py`, `tracks.py`, `summaries.py` (with a fake model), `papercuts.py` and the server (reports of both log shapes, decisions posted and refused, a set's BlueMap files served and others refused), and stream from a fake bridge through `live.py`. `test/server/` starts the TypeScript server on a fixture run and a REPL-era one, checks its Python-compatible text (rounding, `json.dumps`, `splitlines`, `strip`, `difflib.unified_diff`, `date.fromisoformat`) against Python on generated input, streams the live feed from a fake bridge, and runs the summary worker against a fake model. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the timeline's window, a drag's places sent once a frame and ending where it lifts, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles. `test/app/` drives the Foldkit app through its update and view: a run link parses back to the same run and time and a papercuts link to the same cut, the papercuts page's cuts keep every report once, a decision the viewer refuses stays in its form and a saved one reloads the list, playing and scrubbing keep the playhead in the run, the timeline's window stays inside the run at the zoom's length and holds the playhead unless it was scrolled away, a window scrolled away from a live run stays put through ticks and new records until follow live, a live run follows its end and polls for its records, the Story tab shows a failing summary call, and a live screen streams only while its toggle is on.
+`test/server/` starts the server on a fixture run and a REPL-era one, checks its Python-compatible dates and diffs (`date.fromisoformat`, `difflib.unified_diff`) against Python's answers frozen in `test/server/vectors/`, streams the live feed from a fake bridge, and runs the summary worker against a fake model. `bun run check` type-checks `src/` and `test/`; `bun test` holds property tests of the code highlighting, the timeline's window, a drag's places sent once a frame and ending where it lifts, the map bounds, the code a summary's file opens to, the papercut filter, the heat added up over the runs shown and the map read from BlueMap's tiles. `test/app/` drives the Foldkit app through its update and view: a run link parses back to the same run and time and a papercuts link to the same cut, the papercuts page's cuts keep every report once, a decision the viewer refuses stays in its form and a saved one reloads the list, playing and scrubbing keep the playhead in the run, the timeline's window stays inside the run at the zoom's length and holds the playhead unless it was scrolled away, a window scrolled away from a live run stays put through ticks and new records until follow live, a live run follows its end and polls for its records, the Story tab shows a failing summary call, and a live screen streams only while its toggle is on.
 
 ## Credit
 

@@ -10,21 +10,21 @@ Port 8766 is the default set's bridge; other sets take their own (`../RUNBOOK.md
 
 The lamo mod is written in Kotlin and needs Fabric Language Kotlin. Sodium bundles the Fabric API modules it needs. The instance also installs Fabric API for spark's command API dependency; Lithium does not need it.
 
-`sodium-min` is the default Mac instance (`tools/mc_client_loop.py`). Named Mac sets use an isolated `run/client/<player>/instance/` with their own port, token and player. `tools/mc.sh --set NAME start-client` and `stop-client` control only that client. See the third-set instructions in `../RUNBOOK.md`. `python3 client/setup_instances.py` builds it. Its mods, config and `options.txt` are git-ignored, so a fresh checkout has no tracked `sodium-min` directory. Each instance's `config/lamo.json` includes its port, an absolute `token_file` pointing to the repository's `run/bridge-token`, and an `allow` list of `127.0.0.0/8` and `::1`. The bridge keeps its loopback bind default and requires the token. Setup neither reads nor creates the token file; it must exist before the client starts. `lamo.example.json` shows the extra bind and allowlist settings for a bridge that other machines reach; setup does not copy its placeholder addresses.
+`sodium-min` is the default Mac instance (`tools/src/client-loop.ts`). Named Mac sets use an isolated `run/client/<player>/instance/` with their own port, token and player. `tools/mc.sh --set NAME start-client` and `stop-client` control only that client. See the third-set instructions in `../RUNBOOK.md`. `bun tools/src/setup-instances.ts` builds it. Its mods, config and `options.txt` are git-ignored, so a fresh checkout has no tracked `sodium-min` directory. Each instance's `config/lamo.json` includes its port, an absolute `token_file` pointing to the repository's `run/bridge-token`, and an `allow` list of `127.0.0.0/8` and `::1`. The bridge keeps its loopback bind default and requires the token. Setup neither reads nor creates the token file; it must exist before the client starts. `lamo.example.json` shows the extra bind and allowlist settings for a bridge that other machines reach; setup does not copy its placeholder addresses.
 
 ## Layout
 - `main/` shared game dir (versions, libraries, assets). Installed with `portablemc start --dry`. Git-ignored.
 - `<instance>/` work dir: `mods/`, `config/`, `options.txt`. Mods are git-ignored.
-- `mods.json` mod URLs and sha512. `setup_instances.py` downloads, verifies and builds the instance.
+- `mods.json` mod URLs and sha512. `tools/src/setup-instances.ts` downloads, verifies and builds the instance.
 - `options.template.txt` shared options (854x480, FOV 90, brightness 'Bright', 30 FPS, no AFK throttle, low render settings, sound 0).
-- `make_launch_cmd.py` builds the java command from the version JSONs. Running it without arguments generates the ignored `launch_cmd.txt` template.
-- `check_mods.py` checks `depends`, `breaks` and `conflicts`, including nested jars.
+- `tools/src/make-launch-cmd.ts` builds the java command from the version JSONs. Running it without arguments generates the ignored `launch_cmd.txt` template.
+- `tools/src/check-mods.ts` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
 ## Launch
 
 Both launchers use `-Xms500M -Xmx2560M`. These are Java heap bounds, not a process RSS floor or cap. Native libraries, graphics buffers and thread stacks use memory outside the heap. Render and simulation distance stay 6. The multiplayer server controls simulation.
 
-`tools/mc.sh up` starts the client. To see the java command, run `python3 client/make_launch_cmd.py sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/run_hidden_client.py`, which wraps it in the guard. Named launchd client loops run at niceness 10; the default Mac client keeps its original priority. Shutdown signals the guard and its own game process group, never a name-matched process.
+`tools/mc.sh up` starts the client. To see the java command, run `bun tools/src/make-launch-cmd.ts sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/src/hidden-client.ts`, which wraps it in the guard. Named launchd client loops run at niceness 10; the default Mac client keeps its original priority. Shutdown signals the guard and its own game process group, never a name-matched process.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.
 
 ## Visible human client on macOS
@@ -32,7 +32,7 @@ Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_
 With `client/main/` installed, launch a separate offline player:
 
 ```sh
-python3 client/human.py --server HOST:PORT
+bun tools/src/human-client.ts --server HOST:PORT
 ```
 
 The default name is `human_a`. `--username` changes it and `--instance` changes
@@ -53,9 +53,9 @@ The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep th
 
 `linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, and stops it again. It takes the player name, bridge port, token file and render node per set, so several clients can run side by side, one per card: `run.sh start --name lamo_a --port 8767 --node 129 --server HOST:PORT`. `--world NAME` joins a singleplayer world instead. Other commands: `setup`, `build-mod`, `stop`, `status`, `health`. `RUNBOOK.md` ("Client on server-box") has the setup, the pinned nixpkgs, and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
-- Each set gets its own instance in `run/client/<name>/instance/`, built by `setup_instances.py --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start; for the default set (the player in `client/player_name.txt`) it is `run/bridge-token`.
+- Each set gets its own instance in `run/client/<name>/instance/`, built by `setup-instances.ts --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start; for the default set (the player in `client/player_name.txt`) it is `run/bridge-token`.
 - `client/main/` is shared, and holds Linux natives on the Linux host. `in_cage.sh` is what runs inside cage: it sets the output to 854x480, points the JVM at the system Mesa and focuses the game window, which XWayland input needs.
-- Not on Linux: the guard and `-Dlamo.hidden` (macOS only). `make_launch_cmd.py` is the M4's command (macOS JDK path and natives); the Linux client is launched through portablemc.
+- Not on Linux: the guard and `-Dlamo.hidden` (macOS only). `make-launch-cmd` is the M4's command (macOS JDK path and natives); the Linux client is launched through portablemc.
 
 ## Notes
 - `graphicsPreset` is `custom`, with each fast setting written out. 1.21.11 has no `graphicsMode` key.

@@ -24,7 +24,7 @@ A stalled agent leaves the player still, not running.
 
 ## Amendment (2026-10-26)
 
-The session-less `/input` body and its `GET /input` progress read are gone; scripts take a session like the broker (`tools/bridge_control.py`). Approved by the user, 2026-10-26.
+The session-less `/input` body and its `GET /input` progress read are gone; scripts take a session like the broker (`tools/src/bridge-control.ts`). Approved by the user, 2026-10-26.
 
 ## Note (2026-10-15)
 

@@ -19,7 +19,7 @@ The tree holds one agent. An agent that is replaced is removed, and a tag keeps 
 
 ## Consequences
 
-The Python agent is also removed and remains at tag `v0.1`; `liveeval/` is the Python evaluator, not an agent. The programming agent's live entry point is `sandbox/src/cli.ts agent`. Historical baselines come from the tags, not from a second agent in this tree.
+The Python agent is also removed and remains at tag `v0.1`; `liveeval/` is the evaluator, not an agent. The programming agent's live entry point is `sandbox/src/cli.ts agent`. Historical baselines come from the tags, not from a second agent in this tree.
 
 ## Evidence
 
