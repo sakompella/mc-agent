@@ -11,7 +11,7 @@ import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
-import { arenaStage, attemptAll, runTrial, type Site, Stop } from "../src/runner.ts";
+import { arenaStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
 import { drawScene } from "../src/scene.ts";
 import { TASKS } from "../src/tasks.ts";
 import { Telemetry } from "../src/telemetry.ts";
@@ -223,4 +223,19 @@ test("attemptAll runs every step and names each that failed or died", async () =
 	expect(ran).toEqual(["a", "b", "c", "d"]);
 	expect(failures.map(({ step: name }) => name)).toEqual(["b", "c"]);
 	expect(failures[1]?.reason).toBe("boom");
+});
+
+
+test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
+	const { site, game, services } = rig();
+
+	await Effect.runPromise(takeDownTaskWorld(site.places, false).pipe(Effect.provide(game.layer), Effect.provide(services)));
+	const unload = game.commands.indexOf("lamo world unload bench_task discard");
+
+	for (const world of ["bench_task", "bench_task_nether", "bench_task_the_end"]) {
+		const evacuation = game.commands.findIndex((command) => command.startsWith(`execute in minecraft:${world} positioned`));
+
+		expect(evacuation).toBeGreaterThanOrEqual(0);
+		expect(evacuation).toBeLessThan(unload);
+	}
 });
