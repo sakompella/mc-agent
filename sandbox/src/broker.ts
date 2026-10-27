@@ -441,10 +441,22 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		}
 	};
 
+	/** The executions that have ended but whose span is not written yet; the broker stops only once they are. */
+	const endings = new Set<Promise<void>>();
+
 	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with request and byte counters and what its paid model calls cost. */
-	const end = async (execution: Execution): Promise<void> => {
-		if (execution.ended) return;
+	const end = (execution: Execution): Promise<void> => {
+		if (execution.ended) return Promise.resolve();
 		execution.ended = true;
+		const ending = endExecution(execution);
+
+		endings.add(ending);
+		void ending.finally(() => endings.delete(ending));
+
+		return ending;
+	};
+
+	const endExecution = async (execution: Execution): Promise<void> => {
 		const pending = [...execution.inFlight.values()].at(-1) ?? null;
 		const parent = execution.claimedParent;
 
@@ -591,6 +603,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 					},
 				},
 				...[...executions.values()].map((execution) => ({ name: `execution ${execution.id}`, run: () => end(execution) })),
+				{ name: "ended executions", run: async () => void (await Promise.all(endings)) },
 				{ name: "game", run: () => game.close() },
 				...[sandbox.value, fork.value, runtime.value].map((server) => ({ name: "socket server", run: () => void server.close() })),
 				...[options.socketPath, forkSocketPath, options.runtimeSocketPath].map((path) => ({ name: `socket ${path}`, run: () => rmSync(path, { force: true }) })),

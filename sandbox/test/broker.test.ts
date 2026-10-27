@@ -674,6 +674,24 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(spans.size).toBe(lines.length);
 	});
 
+	test("a broker stopped while an action waits for its first frame still traces the action and its execution", async () => {
+		const isolated = await simRun();
+		const program = await rawExecution(isolated.layout.socket);
+
+		await program.send({ id: "take", kind: "control.take" });
+		isolated.sim.faults.stallMode = "frozen";
+		isolated.sim.faults.stallFramesUntil = Number.POSITIVE_INFINITY;
+		expect(await program.send({ id: "look", kind: "look", yaw: 5, pitch: 0 })).toMatchObject({ ok: true });
+		program.socket.end();
+		await program.closed;
+		await isolated.broker.stop();
+		const lines = isolated.lines();
+
+		expect(lines.find((line) => line.kind === "game-action" && line.name === "look")?.attrs["latency"]).toMatchObject({ firstFrame: null });
+		expect(lines.some((line) => line.kind === "execution" && line.execution === program.execution)).toBe(true);
+		await isolated.stop();
+	});
+
 	test("an action's trace line has when it went through each stage, in order, and an observation's when its frame was captured", async () => {
 		const sdk = await run.control();
 		const ms = (stamp: string) => Date.parse(stamp);
