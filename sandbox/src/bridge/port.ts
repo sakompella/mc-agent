@@ -2,7 +2,7 @@ import { Result, TaggedError } from "better-result";
 import type { ChatRead } from "./chat.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
-import type { Camera } from "../../../mcsdk/src/public.ts";
+import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
@@ -12,9 +12,9 @@ import type { ScreenState } from "./screen.ts";
 
 export type BridgeKey = "forward" | "back" | "left" | "right" | "jump" | "sneak" | "sprint" | "attack" | "use";
 
-/** One bounded input. A `hold` replaces the held state; it is not queued behind earlier holds. */
+/** One bounded input. A `hold` replaces the held state; it is not queued behind earlier holds. A `measure`d hold starts one whose displacement the bridge reports. */
 export type BridgeInput =
-	| { kind: "hold"; keys: readonly BridgeKey[] }
+	| { kind: "hold"; keys: readonly BridgeKey[]; measure?: boolean }
 	| { kind: "release" }
 	| { kind: "look"; yaw: number; pitch: number; overMs: number }
 	| { kind: "tap"; key: TapKey }
@@ -26,7 +26,7 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
  * The mod reports the screen state beside the frame. It is null when the mod does not report one. `camera` is null with no world, and from an
- * older mod. `heightGrid`, `crosshair` and `entities`
+ * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair` and `entities`
  * are the mod's height grid, crosshair target and entities in view of the same moment, each only on runs that switch it on; null
  * otherwise, and whenever the mod has none.
  */
@@ -39,6 +39,7 @@ export type BridgeFrame = {
 	capturedAtUtc: string;
 	screen: ScreenState | null;
 	camera: Camera | null;
+	inBlock: InBlock | null;
 	heightGrid: HeightGrid | null;
 	crosshair: Crosshair | null;
 	entities: Entities | null;
@@ -64,8 +65,11 @@ export type StopReceipt = { generation: number; installedAt: BridgeInstant };
 /** A turn of the camera in degrees: positive yaw turns right, positive pitch looks down. */
 export type Turn = { yaw: number; pitch: number };
 
-/** `reason` is why a `rejected` command was, when the bridge knows. `turn` is the turn an applied look made, which the client's pitch clamp can make smaller than asked. */
-export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn };
+/**
+ * `reason` is why a `rejected` command was, when the bridge knows. `turn` is the turn an applied look made, which the client's pitch clamp can make smaller than asked.
+ * `moved` is how far the player moved over the hold a measured command started, once that hold has ended.
+ */
+export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn; moved?: Displacement };
 
 export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null };
 

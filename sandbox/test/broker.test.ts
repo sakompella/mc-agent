@@ -378,6 +378,60 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(after.yaw).toBeCloseTo(withinOneTurn(before.yaw + 340));
 	});
 
+	test("property: the moves' summed displacements and the in-block parts of two observations recover where the player went, to a hundredth", async () => {
+		const sdk = await run.control();
+		const hundredths = (blocks: number) => Math.round(blocks * 100);
+
+		const settled = async () => {
+			await Bun.sleep(120);
+			const seen = (await sdk.core.observe()).unwrap("observe").inBlock;
+
+			if (seen === null) throw new Error("the observation has no in-block position");
+
+			return { inBlock: seen, feet: run.world.feet };
+		};
+
+		const recovered = (summed: number, from: number, to: number) => {
+			const part = hundredths(to) - hundredths(from);
+
+			return Math.round((hundredths(summed) - part) / 100) * 100 + part;
+		};
+
+		await hegel.testAsync(async (tc) => {
+			const start = await settled();
+			const moved = { dx: 0, dy: 0, dz: 0 };
+
+			const add = (outcome: Awaited<ReturnType<typeof sdk.core.move>>) => {
+				const step = outcome.unwrap("move").moved;
+
+				if (step === undefined) throw new Error("the move reported no displacement");
+				moved.dx += step.dx;
+				moved.dz += step.dz;
+				moved.dy += step.dy;
+			};
+
+			for (let i = tc.draw(gs.integers({ minValue: 1, maxValue: 3 })); i > 0; i--) {
+				await sdk.core.look({ yaw: tc.draw(gs.integers({ minValue: -180, maxValue: 180 })), pitch: 0 });
+				const move = { forward: tc.draw(gs.sampledFrom([-1, 0, 1] as const)), strafe: tc.draw(gs.sampledFrom([-1, 0, 1] as const)), durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 400 })) };
+
+				if (tc.draw(gs.booleans())) {
+					const replaced = sdk.core.move({ ...move, durationMs: 5000 });
+
+					await Bun.sleep(move.durationMs);
+					const next = sdk.core.move(move);
+
+					add(await replaced);
+					add(await next);
+				} else add(await sdk.core.move(move));
+			}
+
+			const end = await settled();
+			expect(recovered(moved.dx, start.inBlock.x, end.inBlock.x)).toBe(hundredths(end.feet.x) - hundredths(start.feet.x));
+			expect(recovered(moved.dy, start.inBlock.y, end.inBlock.y)).toBe(hundredths(end.feet.y) - hundredths(start.feet.y));
+			expect(recovered(moved.dz, start.inBlock.z, end.inBlock.z)).toBe(hundredths(end.feet.z) - hundredths(start.feet.z));
+		}, { testCases: 6 });
+	}, 90_000);
+
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
 		const sdk = await run.control();
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;

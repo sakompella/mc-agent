@@ -81,6 +81,8 @@ export class GameSim implements GamePort {
 	private receipts = new Map<CommandId, AdmissionReceipt>();
 	private statuses = new Map<CommandId, CommandStatus>();
 	private held: { keys: readonly BridgeKey[]; until: number; commandId: CommandId; interval: HoldInterval } | null = null;
+	/** The measured hold running now, as the mod keeps it: the command that started it, where the feet were then, and when it ends. */
+	private span: { commandId: CommandId; from: { x: number; y: number; z: number }; until: number } | null = null;
 	private lastInputAt = 0;
 	private releasedAt: number | null = null;
 	private releaseNeeded = false;
@@ -136,11 +138,16 @@ export class GameSim implements GamePort {
 		const { clock, world } = this.options;
 		const now = this.nowBridge();
 
-		if (this.releaseNeeded) this.release(now);
+		if (this.releaseNeeded) {
+			this.release(now);
+			this.endSpan();
+		}
 
 		for (const p of this.pending.splice(0)) this.apply(p, now);
 
 		if (this.held !== null && (this.held.until <= now || now - this.lastInputAt > WATCHDOG_MS)) this.release(now);
+
+		if (this.span !== null && this.span.until <= now) this.endSpan();
 		world.step(this.tick, clock.now(), new Set(this.held?.keys ?? []));
 
 		for (const message of world.takeSystemMessages()) this.chat.arrive(null, message);
@@ -155,7 +162,7 @@ export class GameSim implements GamePort {
 		const clockNow = this.options.clock.now();
 		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
-		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, screenId: this.options.world.screenId, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, camera: this.options.world.camera(), heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
+		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, screenId: this.options.world.screenId, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.epoch + clockNow).toISOString(), screen, camera: this.options.world.camera(), inBlock: this.options.world.inBlock(), heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
 		this.capturedAt = clockNow;
 	}
 	private capturedAt = 0;
@@ -200,11 +207,17 @@ export class GameSim implements GamePort {
 				const interval: HoldInterval = { commandId: p.commandId, boot: this.boot, from: now, to: null, deadline: p.deadline, fromClock: clock.now(), toClock: null };
 				this.holds.push(interval);
 				this.held = { keys: input.keys, until: p.deadline, commandId: p.commandId, interval };
+
+				if (input.measure === true) {
+					this.endSpan();
+					this.span = { commandId: p.commandId, from: world.feet, until: p.deadline };
+				} else if (this.span !== null) this.span.until = Math.max(this.span.until, p.deadline);
 				break;
 			}
 
 			case "release":
 				this.release(now);
+				this.endSpan();
 				break;
 			case "look":
 				this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now), turn: world.look(clock.now(), input) });
@@ -216,6 +229,18 @@ export class GameSim implements GamePort {
 				world.click({ ...input, screen: world.screenId });
 				break;
 		}
+	}
+
+	/** Ends the measured hold, if one runs, and reports how far the feet moved over it on the command that started it, to a tenth of a block. */
+	private endSpan(): void {
+		if (this.span === null) return;
+		const { commandId, from } = this.span;
+		const to = this.options.world.feet;
+		const tenths = (blocks: number): number => Math.round(blocks * 10) / 10;
+		const status = this.statuses.get(commandId);
+		this.span = null;
+
+		if (status !== undefined) this.statuses.set(commandId, { ...status, moved: { dx: tenths(to.x - from.x), dy: tenths(to.y - from.y), dz: tenths(to.z - from.z) } });
 	}
 
 	private release(now: number): void {
@@ -402,6 +427,7 @@ export class GameSim implements GamePort {
 		this.receipts.clear();
 		this.statuses.clear();
 		this.held = null;
+		this.span = null;
 		this.releaseNeeded = false;
 		this.releasedAt = null;
 		this.lastSequence = 0;
