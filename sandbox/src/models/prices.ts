@@ -16,6 +16,7 @@ const LIST_PRICES = new Map<string, Price>([
 	["claude-opus-5-5-long", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
 	["claude-sonnet-5-5", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
 	["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }],
+	["gpt-6.1-terra", { input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 }],
 	["gpt-6.1-sol", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 0 }],
 	["gpt-6-luna", { input: 0.2, output: 1, cacheRead: 0.02, cacheWrite: 0 }],
 	["gpt-6-astra", { input: 10, output: 50, cacheRead: 1, cacheWrite: 0 }],

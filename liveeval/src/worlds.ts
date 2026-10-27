@@ -11,6 +11,9 @@ import { lamo } from "./telemetry.ts";
 /** A second world on the set's server beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it. */
 export const WORLD = "bench_task";
 
+/** A task's dimensions are one lifecycle: the plugin creates, loads and unloads the trio together. */
+export const TASK_DIMENSIONS = [WORLD, `${WORLD}_nether`, `${WORLD}_the_end`] as const;
+
 /** The server's lock, and the world's id, which the server makes anew when it is missing. */
 const SKIPPED = new Set(["session.lock", "uid.dat"]);
 
@@ -125,12 +128,15 @@ export const unload = lamo(`world unload ${WORLD} discard`);
  */
 export const reset = (template: Template, templates: string, server: string) =>
 	Effect.gen(function* () {
-		yield* unload;
+		const fs = yield* FileSystem.FileSystem;
 		const world = `${templates}/${template.name}/world`;
 		const found = yield* treeSha256(world);
 
 		if (found !== template.sha256) return yield* new TemplateChanged({ name: template.name, found, recorded: template.sha256 });
+		yield* unload;
 		yield* copyWorld(world, `${server}/${WORLD}`);
+
+		for (const sibling of TASK_DIMENSIONS.slice(1)) yield* fs.remove(`${server}/${sibling}`, { recursive: true, force: true });
 		yield* lamo(`world load ${WORLD}`);
 	});
 

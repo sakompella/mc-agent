@@ -38,7 +38,7 @@ import {
 	WORLD_SETTINGS,
 	writeAtomic,
 } from "./world-backup.ts";
-import { forceload, release, reset, type Template, type TemplateChanged, unload, WORLD } from "./worlds.ts";
+import { forceload, release, reset, TASK_DIMENSIONS, type Template, type TemplateChanged, unload, WORLD } from "./worlds.ts";
 
 /** How long the client gets after the build, so it has the blocks before the contestant starts. */
 const SETTLE = { arena: "1 second", bench: "2 seconds" } as const;
@@ -223,7 +223,7 @@ export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 
 		const failures = yield* attemptAll<Rcon>([
 			...(record.frozen === true ? [["unfreeze", send(UNFREEZE)] as const] : []),
-			["evacuate", send(`execute in ${WORLD_KEY} positioned 0 0 0 as @a[distance=0..] in ${OVERWORLD} run tp @s ${SPAWN_POSE}`)],
+			...TASK_DIMENSIONS.map((world): Step<Rcon> => [`evacuate ${world}`, send(`execute in minecraft:${world} positioned 0 0 0 as @a[distance=0..] in ${OVERWORLD} run tp @s ${SPAWN_POSE}`)]),
 			["unload", unload],
 		]);
 
