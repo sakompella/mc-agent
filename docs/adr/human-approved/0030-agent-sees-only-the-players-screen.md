@@ -30,7 +30,7 @@ Allowed examples:
 - the crosshair target: the name of the block or entity under the crosshair, and its distance up to 12 blocks; past 12 blocks, the name only (the user, 2026-10-11);
 - entities in view, by kind and the box of the frame each one's visible part covers, which also gives its apparent size; no distance or direction in the world (the user, 2026-10-11; boxes under rule 2 of "Structured reads", 2026-10-25).
 
-These two, like the height grid, are optional and switched per run with `agent --reads entities,crosshair,heightGrid`, off by default. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to 48 blocks internally and at least 4 source-frame pixels in each visible box dimension, with at most 8 boxes, largest first. The distance is never reported. The caps omit tiny or far entities rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
+These two, like the height grid, are optional and switched per run with `agent --reads entities,crosshair,heightGrid`, off by default. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 
 Not allowed:
 
