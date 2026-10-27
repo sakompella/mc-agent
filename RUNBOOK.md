@@ -14,11 +14,12 @@ Enable the tracked hooks once per clone from the repo root:
 
 ```sh
 git config core.hooksPath tools/git-hooks
+git config blame.ignoreRevsFile .git-blame-ignore-revs
 nix develop -c bun install
 for dir in sandbox mcsdk testbots; do nix develop -c bun install --cwd $dir; done
 ```
 
-This sets clone-local config, not global or system config. Linked worktrees share that config. To disable the hooks, run `git config --unset core.hooksPath`.
+The second line makes `git blame` skip the formatter commits listed in `.git-blame-ignore-revs`. Both set clone-local config, not global or system config. Linked worktrees share that config. To disable the hooks, run `git config --unset core.hooksPath`.
 
 The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/` with one `bun.lock`, so the root install covers all four; its `catalog` pins the versions they share. `sandbox/`, `mcsdk/` and `testbots/` sit outside it with their own lockfiles. After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/`, `mcsdk/` and `testbots/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
 
