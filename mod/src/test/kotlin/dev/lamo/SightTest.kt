@@ -344,23 +344,25 @@ class SightTest {
     }
 
     @HegelTest
-    fun entitiesPastTheDistanceCapAreDroppedEvenWhenTheFrameDrawsThem(tc: TestCase) {
+    fun anEntityIsReportedAtAnyDistanceTheFrameDrawsAndNotBeyond(tc: TestCase) {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
-        val distance = tc.draw(range(48.001, 95.0), "distance")
-        fun at(depth: Double) = Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("Cow", rig.at(depth, 0.0, 0.0))), 100.0, 4000, 4000).entities
-        assertTrue(at(distance).isEmpty())
-        assertEquals(1, at(48.0).size)
+        val drawn = tc.draw(range(20.0, 200.0), "drawn range")
+        val inside = tc.draw(range(1.0, drawn - 0.001), "inside")
+        val outside = tc.draw(range(drawn + 0.001, drawn + 50.0), "outside")
+        fun at(depth: Double) = Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("Cow", rig.at(depth, 0.0, 0.0))), drawn, 100000, 100000).entities
+        assertEquals(1, at(inside).size)
+        assertTrue(at(outside).isEmpty())
     }
 
     @HegelTest
-    fun everyReportedVisibleBoxMeetsThePixelCapAtTheSourceResolution(tc: TestCase) {
+    fun aBoxIsReportedOnlyWhenItsSmallerSideIsAtLeastEightSourcePixels(tc: TestCase) {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
-        val candidate = mob("Cow", rig.at(tc.draw(range(2.0, 47.0)), 0.0, 0.0))
+        val candidate = mob("Cow", rig.at(tc.draw(range(2.0, 95.0)), 0.0, 0.0))
         val width = tc.draw(integers().min(16).max(2000))
         val height = tc.draw(integers().min(16).max(1200))
         val reference = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, 10000, 10000).entities.single().box
         val got = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, width, height).entities
-        val largeEnough = (reference.right - reference.left) * width >= 4 && (reference.bottom - reference.top) * height >= 4
+        val largeEnough = minOf((reference.right - reference.left) * width, (reference.bottom - reference.top) * height) >= 8
         assertEquals(largeEnough, got.isNotEmpty())
     }
 
