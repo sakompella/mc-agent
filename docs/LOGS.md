@@ -48,7 +48,7 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 ## The run record
 
-Every early-game run leaves `run.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`bun run liveeval history`, `LIVE_TESTS.md`). It is the evaluator's record of the run; `result.json` is written from it, for the readers that take the flat row. The evaluator writes it with the types in `liveeval/run_record.py`, and the readers decode `run.json`, `result.json` and `description.json` with the Schemas of `@lamo/liveeval/run-record` (`liveeval/src/run-record.ts`). Its sections follow Harbor's trial result, and "Harbor export" below maps them:
+Every early-game run leaves `run.json`: one record in a versioned shape that stays stable as the agent changes, so runs of one task can be compared across versions of the agent (`bun run liveeval history`, `LIVE_TESTS.md`). It is the evaluator's record of the run; `result.json` is written from it, for the readers that take the flat row. The evaluator writes `run.json`, `result.json` and `description.json`, and the readers decode them, with the Schemas of `@lamo/liveeval/run-record` (`liveeval/src/run-record.ts`). Its sections follow Harbor's trial result, and "Harbor export" below maps them:
 
 | Section | Holds |
 |---|---|

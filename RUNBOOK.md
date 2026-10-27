@@ -1,6 +1,6 @@
 # Runbook: Minecraft server on server-box, hidden client on the M4
 
-To check the stack, run a short live eval (`python -m liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
+To check the stack, run a short live eval (`bun run liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
 
 Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (measurements: `docs/results/2026-10-19-hp-client-test.md`).
 
@@ -57,9 +57,9 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 ## Score the agent live
 
 ```sh
-python -m liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
-python -m liveeval restore               # put the arena back after a run that was cut short
-python -m liveeval bench T3:7 [--human human_a]   # a bench task on natural terrain; `bench template T3` makes its world first (docs/LIVE_TESTS.md, "Bench tasks")
+bun run liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
+bun run liveeval restore               # put the arena back after a run that was cut short
+bun run liveeval bench T3:7 [--human human_a]   # a bench task on natural terrain; `bench template T3` makes its world first (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
 
@@ -83,7 +83,7 @@ The check takes the evaluator's arena lock, saves the arena through its normal c
 
 Every run creates a new directory under `logs/runs/` with `frames/`, screen snapshots, `actions.jsonl`, `checks.jsonl`, evaluator-only `fixture.jsonl` and `saved-player.json`, plus `summary.json`. `--out` must name a directory that does not exist. Credentials come from `run/bridge-token` and `run/site.env`; `--bridge` and `--token-file` can override the bridge connection. Do not run from a separate worktree with its own runtime files, because the lock and recovery records must be shared.
 
-Cleanup runs on ordinary failure and Ctrl-C. If the process is killed or the server/client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both fixture barrels intact, then run `--restore` when the stack is healthy. Restore is repeatable after a partial item copy. The generic `python -m liveeval restore` and new arena runs refuse to restore while the inventory recovery record exists, because restoring the arena first would remove the barrels that hold the inventory copies. Run the inventory check's `--restore` first. The script refuses to start over any unrestored arena, inventory or respawn record. It does not recover unrelated live-eval records. Never delete the run logs to reset a failed check.
+Cleanup runs on ordinary failure and Ctrl-C. If the process is killed or the server/client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both fixture barrels intact, then run `--restore` when the stack is healthy. Restore is repeatable after a partial item copy. The generic `bun run liveeval restore` and new arena runs refuse to restore while the inventory recovery record exists, because restoring the arena first would remove the barrels that hold the inventory copies. Run the inventory check's `--restore` first. The script refuses to start over any unrestored arena, inventory or respawn record. It does not recover unrelated live-eval records. Never delete the run logs to reset a failed check.
 
 ## Test bots
 
@@ -236,7 +236,7 @@ A set is one Paper server with its own world, ports, RCON password and arena, an
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
 client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
-python -m liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
+bun run liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/site_env.py` and `client/linux/run.sh` read, so `tools/rcon.py`, `server/setup_server.py`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes. `bun tools/src/compare/sets.ts [CHECKOUT...]` reads every set of a checkout (this one without arguments) with `tools/site_env.py` and `tools/src/site.ts`, with and without environment overrides, and exits 1 on any difference, naming the set and the field but never a password or token.
@@ -374,7 +374,7 @@ tools/mc.sh up                               # sets up the server directory, sta
 
 On the M4 that is all: the client reads the same `run/site.env`. For a server that another machine's client joins, start only the server (`tools/mc.sh sync-server`, then `server/run.sh start`) and point that machine's `run/site.env` at it. Give the overrides to `server/run.sh`, not to `tools/mc.sh`: `mc.sh` sources `run/site.env` after it reads your environment, so it would win. `run.sh` lets the environment win over `run/site.env`. Start that second server with the same variables: `SERVER_DIR=/tmp/s MC_SERVER_PORT=25566 MC_RCON_PORT=25576 MC_RCON_PASSWORD=<other> server/run.sh start`, and stop it with `SERVER_DIR=/tmp/s server/run.sh stop` (SIGTERM to the pid in that directory's `run.pid`; Paper saves the worlds). A new world is a new world: nothing syncs worlds. To carry the old one, copy `server/world*` into the new server directory before the first start, with Paper stopped.
 
-Early-game runs (`python -m liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `save_world` and `restore_world` clone the region that is there, whatever it holds.
+Early-game runs (`bun run liveeval ...`) do not need the old world files. They rebuild the whole arena box, and `saveWorld` and `restoreWorld` clone the region that is there, whatever it holds.
 
 ## Server on server-box
 

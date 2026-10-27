@@ -72,7 +72,7 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 	if (host.pidStart !== null && processStart(host.pid) === host.pidStart) return Result.err({ running: host.pid });
 	const at = new Date().toISOString();
 
-	const done: Reconciled = { fence: null, containers: [], bash: [], executions: [], manifest: null, restore: host.liveevalSet === null ? null : `python -m liveeval --set ${host.liveevalSet} restore`, failures: [] };
+	const done: Reconciled = { fence: null, containers: [], bash: [], executions: [], manifest: null, restore: host.liveevalSet === null ? null : `bun run liveeval --set ${host.liveevalSet} restore`, failures: [] };
 
 	done.failures = await runSteps([
 		{

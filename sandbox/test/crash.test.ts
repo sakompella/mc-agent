@@ -105,7 +105,7 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 /** What every crash must come to after `reconcile`: no container of the run left, no bash command without an end, the keys released, a second reconcile finding nothing to do and changing nothing. */
 const settledTwice = async (t: ReturnType<typeof cliRun>, first: { code: number; report: Report; stderr: string }) => {
 	expect(first.code).toBe(0);
-	expect(first.stderr).toContain("python -m liveeval --set crash_set restore");
+	expect(first.stderr).toContain("bun run liveeval --set crash_set restore");
 	expect(await t.labelled()).toEqual([]);
 	expect(t.bashRecords().every((record) => record.end !== null)).toBe(true);
 	expect(t.bridge.held).toEqual([]);

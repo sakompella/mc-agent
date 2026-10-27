@@ -358,7 +358,7 @@ const bench = Command.make(
 
 const root = liveeval.pipe(Command.withSubcommands([restore, bench, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
 
-/** `--set NAME` comes first and becomes LAMO_SET before any settings are read, as in `python -m liveeval`. */
+/** `--set NAME` comes first and becomes LAMO_SET before any settings are read, as the Python runner took it. */
 const afterSet = process.argv[2] === "--set" ? [...process.argv.slice(0, 2), ...process.argv.slice(4)] : process.argv;
 
 /** `--agent-args "--model haiku"` is joined into one word, or the parser takes the value's `--model` for a flag of its own. */

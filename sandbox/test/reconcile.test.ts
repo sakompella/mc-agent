@@ -76,7 +76,7 @@ test("property: reconcile ends the dead run's control session only if it still h
 					await deadRun(run.layout, bridge, session, bash, executions);
 					const first = (await reconcile(run.layout, fakeContainers(running))).unwrap();
 
-					expect(first).toEqual({ fence: replaced ? "not-held" : "released", containers, bash: bash.flatMap((ended, i) => (ended ? [] : [i + 1])), executions: executions.flatMap((ended, i) => (ended ? [] : [`x${i}`])), manifest: "running", restore: "python -m liveeval --set lamo_b restore", failures: [] });
+					expect(first).toEqual({ fence: replaced ? "not-held" : "released", containers, bash: bash.flatMap((ended, i) => (ended ? [] : [i + 1])), executions: executions.flatMap((ended, i) => (ended ? [] : [`x${i}`])), manifest: "running", restore: "bun run liveeval --set lamo_b restore", failures: [] });
 					expect(bridge.session).toBe(newer);
 					expect(bridge.held).toEqual(replaced ? ["back"] : []);
 					expect(running.get("another-run")).toEqual(["theirs"]);
