@@ -1,6 +1,6 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { GameSet } from "@lamo/tools/site";
-import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, type PlatformError, Ref, Result, Schema, type Types } from "effect";
+import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, type PlatformError, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { arenaLock } from "./arena-lock.ts";
 import { benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, verifierId } from "./bench-scoring.ts";
 import { at, type BenchTask, type Bot, type Draw, placed, rulesCommands, WORLD_KEY } from "./bench-tasks.ts";
@@ -18,7 +18,7 @@ import { type Description, digest, taskVersion } from "./run-record.ts";
 import { type Ending, type Record as RunRecordValue, recordOf, resultRow, type Scored, type Task as TaskSection, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, type Verifier, writeDescription, writeRecord, writeResult } from "./run-files.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";
-import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
+import { serverEvents, serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { Task } from "./tasks.ts";
 import { TestBots, type TestBot } from "./test-bots.ts";
 import {
@@ -249,14 +249,9 @@ export const benchStage = (
 
 		const chat = telemetry.events(serverRunId(runId)).pipe(
 			Effect.map((text) =>
-				text
-					.split("\n")
-					.filter((line) => line.trim() !== "")
-					.flatMap((line): ChatLine[] => {
-						const event = JSON.parse(line);
-
-						return event.type === "chat" ? [{ player: String(event.player), message: String(event.message) }] : [];
-					}),
+				serverEvents(text).flatMap((event): ChatLine[] =>
+					event.type === "chat" && event.player !== null && Predicate.isString(event["message"]) ? [{ player: event.player, message: event["message"] }] : [],
+				),
 			),
 			Effect.orElseSucceed((): ReadonlyArray<ChatLine> => []),
 		);

@@ -98,6 +98,21 @@ export const serverVersions = lamo("run status").pipe(
 	Effect.catchTag("TelemetryUnavailable", () => Effect.succeed({ paper: null, telemetry_plugin: null, telemetry_plugin_sha256: null })),
 );
 
+/**
+ * One line of a run's `server.jsonl`, as the telemetry plugin writes it (server-plugin/lamo-telemetry, `Json.line`): the tick, the server's
+ * epoch milliseconds, the player (null for the run's own events) and the type, then that type's fields.
+ */
+export const ServerEvent = Schema.StructWithRest(Schema.Struct({ tick: Schema.Number, ms: Schema.Number, player: Schema.NullOr(Schema.String), type: Schema.String }), [
+	Schema.Record(Schema.String, Schema.Json),
+]);
+
+export type ServerEvent = typeof ServerEvent.Type;
+
+const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(ServerEvent));
+
+/** The events of a `server.jsonl` text; a line that is not one (a write cut short by a crash) is left out. */
+export const serverEvents = (text: string): ReadonlyArray<ServerEvent> => text.split("\n").flatMap((line) => Option.toArray(decodeLine(line)));
+
 /** The server's recorded runs: the plugin writes one file per run on the server host. */
 export class Telemetry extends Context.Service<Telemetry, { events(serverRun: string): Effect.Effect<string, TelemetryUnavailable> }>()("lamo/liveeval/Telemetry") {
 	/** Read on the set's server host, under `MC_SERVER_DIR` (this checkout for a local server, `clef-server` over ssh, as tools/mc.sh lays them out). */
