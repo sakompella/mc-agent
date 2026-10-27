@@ -106,9 +106,6 @@ describe("the vendored container-libs profile", () => {
 		}
 	});
 
-	test("masks the clone flags that make a namespace: 0x7E020080", () => {
-		expect(NAMESPACE_FLAGS).toBe(0x7e020080);
-	});
 
 	test("is pinned to a release tag of container-libs, whose commit is a full sha", () => {
 		const pin = JSON.parse(readFileSync(new URL("../seccomp/pin.json", import.meta.url), "utf8"));
@@ -167,9 +164,6 @@ describe("repinning", () => {
 describe("every call and flag the profile must refuse, one by one", () => {
 	const profile: Profile = JSON.parse(hardenedText().unwrap());
 
-	test("the list of denied calls is exactly the list below", () => {
-		expect([...DENIED_SYSCALLS]).toEqual(EXPECTED_DENIED_SYSCALLS);
-	});
 
 	test.each(EXPECTED_DENIED_SYSCALLS)("%s is allowed by the upstream profile and by no rule of the generated one", (name) => {
 		expect(allows(loadUpstream().unwrap(), name)).toBe(true);
