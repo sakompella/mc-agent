@@ -44,7 +44,8 @@ data class ClickRequest(val target: ClickTarget, val button: ClickButton, val sh
  * `hold` are released that long after the request is applied (missing means held until released).
  * `click` is an object with either `x` and `y` (finite numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the
  * `X-Screen-Id` of the frame the click was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default
- * false). Unknown or duplicate fields, in the body, in `look` or in `click`, are rejected.
+ * false). `measure` (boolean) makes the request start a measured hold: the control status reports how far the player moved over it
+ * ([ControlSession]). Unknown or duplicate fields, in the body, in `look` or in `click`, are rejected.
  */
 data class InputRequest(
     val hold: List<Action> = emptyList(),
@@ -55,6 +56,7 @@ data class InputRequest(
     /** 0 means no expiry. */
     val holdMs: Long = 0,
     val click: ClickRequest? = null,
+    val measure: Boolean = false,
 ) {
     init {
         require(holdMs in 0..MAX_HOLD_MS) { "holdMs must be 0..$MAX_HOLD_MS" }
@@ -77,6 +79,7 @@ data class InputRequest(
             var look: Turn? = null
             var holdMs = 0L
             var click: ClickRequest? = null
+            var measure = false
             val seen = HashSet<String>()
             while (reader.hasNext()) {
                 val field = reader.nextName()
@@ -96,6 +99,10 @@ data class InputRequest(
                         require(holdMs in 1..MAX_HOLD_MS) { "hold_ms must be 1..$MAX_HOLD_MS" }
                     }
                     "click" -> click = readClick(reader)
+                    "measure" -> {
+                        require(reader.peek() == JsonToken.BOOLEAN) { "measure must be a boolean" }
+                        measure = reader.nextBoolean()
+                    }
                     else -> throw IllegalArgumentException("unknown field: $field")
                 }
             }
@@ -103,7 +110,7 @@ data class InputRequest(
             // Names are checked after the whole object is read: a syntax or field fault anywhere wins.
             return InputRequest(
                 actions("hold", hold), actions("release", release), actions("tap", tap),
-                releaseAll, look, holdMs, click,
+                releaseAll, look, holdMs, click, measure,
             )
         }
 

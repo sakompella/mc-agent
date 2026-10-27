@@ -31,7 +31,7 @@ class ControlSessionTest {
         assertEquals(ControlSession.Refusal.EXPIRED, machine.admit(command(grant, 2, 1), 2).reason)
         assertEquals(QUEUE_FULL, machine.admit(command(grant, 3), 2).reason)
         var applications = 0
-        machine.tick(3, {}, { applications++; Applied() }, { emptyList() })
+        machine.tick(3, {}, { applications++; Applied() }, { emptyList() }, null)
         assertEquals(1, applications)
         assertEquals(APPLIED, records(machine).first().state)
         assertEquals(3, records(machine).first().appliedAtMs)
@@ -41,14 +41,14 @@ class ControlSessionTest {
     fun stopFencesQueuedOneShotsAndLateRenewalsBeforeApplyingNewGeneration() {
         val machine = ControlSession()
         val grant = machine.acquire(0)
-        machine.tick(1, {}, { fail("empty queue") }, { emptyList() })
+        machine.tick(1, {}, { fail("empty queue") }, { emptyList() }, null)
         machine.admit(command(grant).copy(input = InputRequest(tap = listOf(Action.JUMP), look = Turn(10.0, 0.0))), 2)
         val stopped = machine.stop(grant.session, 3) as ControlSession.Answer.Stopped
         assertEquals(STALE_GENERATION, machine.admit(command(grant, 2), 4).reason)
         val next = command(grant, 3).copy(generation = stopped.generation)
         machine.admit(next, 4)
         val events = mutableListOf<String>()
-        machine.tick(5, { events += "release" }, { events += "apply"; Applied() }, { listOf("forward") })
+        machine.tick(5, { events += "release" }, { events += "apply"; Applied() }, { listOf("forward") }, null)
         assertEquals(listOf("release", "apply"), events)
         assertEquals(listOf(REVOKED, APPLIED), records(machine).map { it.state })
         assertEquals(5L, machine.status(5)["lastReleaseAtMs"])
@@ -64,7 +64,7 @@ class ControlSessionTest {
         assertNotEquals(grant.lease.id, renewal.lease.id)
         machine.admit(command(grant), 100)
         var released = false
-        machine.tick(150, { released = true }, { fail("expired input") }, { emptyList() })
+        machine.tick(150, { released = true }, { fail("expired input") }, { emptyList() }, null)
         assertTrue(released)
         assertNull(machine.status(150)["session"])
         assertEquals(REVOKED, records(machine).single().state)
@@ -76,10 +76,10 @@ class ControlSessionTest {
         val machine = ControlSession()
         machine.admit(command(machine.acquire(0)), 1)
         val grant = machine.acquire(2)
-        machine.tick(3, {}, { fail("a replaced session's input must be gone") }, { emptyList() })
+        machine.tick(3, {}, { fail("a replaced session's input must be gone") }, { emptyList() }, null)
         machine.admit(command(grant), 4)
         machine.release(grant.session, 5)
-        machine.tick(6, {}, { fail("released input must be gone") }, { emptyList() })
+        machine.tick(6, {}, { fail("released input must be gone") }, { emptyList() }, null)
         assertEquals(REVOKED, records(machine).single().state)
     }
 
@@ -97,7 +97,7 @@ class ControlSessionTest {
         val grant = machine.acquire(0)
         machine.admit(command(grant, 1, 2), 1)
         machine.admit(command(grant, 2), 1)
-        machine.tick(2, {}, { Refused(SCREEN_NOT_CLICKABLE) }, { emptyList() })
+        machine.tick(2, {}, { Refused(SCREEN_NOT_CLICKABLE) }, { emptyList() }, null)
         assertEquals(listOf(ControlSession.CommandState.EXPIRED, REJECTED), records(machine).map { it.state })
         assertEquals(listOf(ControlSession.Refusal.EXPIRED, ControlSession.Refusal.SCREEN_NOT_CLICKABLE), records(machine).map { it.reason })
     }
@@ -124,7 +124,7 @@ class ControlSessionTest {
                 assertTrue(cmd.deadlineMs > now)
                 assertTrue(applied.add(cmd.sequence), "command applied twice")
                 Applied(Turn(-input.look!!.yawDeg, input.look!!.pitchDeg / 2))
-            }, { emptyList() })
+            }, { emptyList() }, null)
             if (expired) live = null
         }
         for (op in operations) {
@@ -216,9 +216,9 @@ class ControlSessionTest {
         val grant = machine.acquire(0, length)
         val keys = mutableSetOf<String>()
         machine.admit(command(grant, deadline = 10000), 0)
-        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; Applied() }, { keys.toList() })
+        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; Applied() }, { keys.toList() }, null)
         assertEquals(setOf("forward"), keys)
-        machine.tick(length + offset, { keys.clear() }, { fail("nothing queued") }, { keys.toList() })
+        machine.tick(length + offset, { keys.clear() }, { fail("nothing queued") }, { keys.toList() }, null)
         assertTrue(keys.isEmpty())
         assertEquals(emptyList<String>(), machine.status(length + offset)["heldKeys"])
         assertEquals(length + offset, machine.status(length + offset)["lastReleaseAtMs"])
@@ -229,13 +229,45 @@ class ControlSessionTest {
         val machine = ControlSession()
         val grant = machine.acquire(0)
         val first = machine.admit(command(grant), 1)
-        machine.tick(2, {}, { Applied() }, { emptyList() })
+        machine.tick(2, {}, { Applied() }, { emptyList() }, null)
         for (sequence in 2L..300L) {
             machine.admit(command(grant, sequence), 3)
-            machine.tick(4, {}, { Applied() }, { emptyList() })
+            machine.tick(4, {}, { Applied() }, { emptyList() }, null)
         }
         assertEquals(256, records(machine).size)
         assertReceipt(first, machine.admit(command(grant), 5), duplicate = true)
+    }
+
+    private fun measured(grant: ControlSession.Grant, n: Long, measure: Boolean) =
+        command(grant, n, deadline = 10_000).copy(input = InputRequest(hold = listOf(Action.FORWARD), holdMs = 250, measure = measure))
+
+    private fun moved(machine: ControlSession) = records(machine).map { it.moved }
+
+    @Test
+    fun aMeasuredHoldReportsHowFarTheFeetMovedOnceItsLastHoldMsRunsOut() {
+        val machine = ControlSession()
+        val grant = machine.acquire(0, 5000)
+        machine.admit(measured(grant, 1, measure = true), 0)
+        machine.tick(1, {}, { Applied() }, { listOf("forward") }, Feet(0.5, 64.0, 0.5))
+        machine.admit(measured(grant, 2, measure = false), 100)
+        machine.tick(101, {}, { Applied() }, { listOf("forward") }, Feet(0.5, 64.0, 1.5))
+        machine.tick(300, {}, { fail("nothing queued") }, { listOf("forward") }, Feet(0.5, 64.0, 2.5))
+        assertEquals(listOf(null, null), moved(machine))
+        machine.tick(351, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.5, 65.0, 3.24))
+        assertEquals(listOf(Displacement(0.0, 1.0, 2.7), null), moved(machine))
+    }
+
+    @Test
+    fun theNextMeasuredHoldEndsTheLastAtItsOwnTickAndAStopEndsIt() {
+        val machine = ControlSession()
+        val grant = machine.acquire(0, 5000)
+        machine.admit(measured(grant, 1, measure = true), 0)
+        machine.tick(1, {}, { Applied() }, { listOf("forward") }, Feet(0.0, 64.0, 0.0))
+        machine.admit(measured(grant, 2, measure = true), 50)
+        machine.tick(51, {}, { Applied() }, { listOf("forward") }, Feet(-1.0, 64.0, 0.0))
+        machine.stop(grant.session, 60)
+        machine.tick(61, {}, { fail("nothing queued") }, { emptyList() }, Feet(-1.0, 64.0, 0.46))
+        assertEquals(listOf(Displacement(-1.0, 0.0, 0.0), Displacement(0.0, 0.0, 0.5)), moved(machine))
     }
 
     private fun assertReceipt(expected: ControlSession.Receipt, actual: ControlSession.Receipt, duplicate: Boolean = false) {

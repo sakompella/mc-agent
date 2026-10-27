@@ -31,9 +31,10 @@ class SourceFrameTest {
                 HttpResponse.BodyHandlers.ofByteArray()
             )
             for ((width, height, camera) in listOf(Triple(854, 480, null), Triple(913, 517, CameraAngles.of(-12.34f, 450f)))) {
+                val inBlock = camera?.let { InBlock.of(Feet(-0.3, 64.0, 12.996)) }
                 val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
                 image.setRGB(width - 1, height - 1, 0x123456)
-                Lamo.newest = Lamo.Frame(42, System.currentTimeMillis(), 0.0, 0.0, image, 9, camera)
+                Lamo.newest = Lamo.Frame(42, System.currentTimeMillis(), 0.0, 0.0, image, 9, camera, inBlock)
                 val source = get("&size=source")
                 assertEquals(200, source.statusCode())
                 val decoded = ImageIO.read(ByteArrayInputStream(source.body()))
@@ -44,6 +45,7 @@ class SourceFrameTest {
                 assertEquals("9", source.headers().firstValue("X-Screen-Id").orElseThrow())
                 assertEquals(camera?.let { "-12.3" }, source.headers().firstValue("X-Camera-Pitch").orElse(null))
                 assertEquals(camera?.let { "90.0" }, source.headers().firstValue("X-Camera-Yaw").orElse(null))
+                assertEquals(inBlock?.let { "0.7,0.0,0.0" }, source.headers().firstValue("X-In-Block").orElse(null))
                 assertEquals(width.toString(), source.headers().firstValue("X-Frame-Width").orElseThrow())
                 assertEquals(height.toString(), source.headers().firstValue("X-Source-Height").orElseThrow())
                 val default = ImageIO.read(ByteArrayInputStream(get("").body()))
