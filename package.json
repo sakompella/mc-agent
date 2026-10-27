@@ -1,10 +1,11 @@
 {
   "name": "mc-agent-tampering",
   "private": true,
-  "description": "The Bun workspace (liveeval, run-viewer, tools) and the lint tooling.",
+  "description": "The Bun workspace (core, liveeval, run-viewer, tools) and the lint tooling.",
   "type": "module",
   "workspaces": {
     "packages": [
+      "core",
       "liveeval",
       "run-viewer",
       "tools"
@@ -23,7 +24,7 @@
   },
   "scripts": {
     "liveeval": "bun liveeval/src/cli.ts",
-    "lint": "oxlint liveeval tools run-viewer sandbox mcsdk testbots",
+    "lint": "oxlint core liveeval tools run-viewer sandbox mcsdk testbots",
     "check": "bun run --workspaces check",
     "test": "bun run --workspaces test"
   },
