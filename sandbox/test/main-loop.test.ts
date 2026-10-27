@@ -465,12 +465,13 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 	}, 120_000);
 });
 
-describe("the agent's own docs folder", () => {
+describe("the agent's own docs and code folders", () => {
 	const seedDir = (): string => {
 		const dir = mkdtempSync(join(tmpdir(), "knowledge-seed-"));
 
-		mkdirSync(join(dir, "docs", "craft"), { recursive: true });
-		writeFileSync(join(dir, "docs", "craft", "walk.ts"), WALK);
+		mkdirSync(join(dir, "docs"));
+		mkdirSync(join(dir, "code", "moves"), { recursive: true });
+		writeFileSync(join(dir, "code", "moves", "walk.ts"), WALK);
 		writeFileSync(join(dir, "docs", "doors.md"), "doors open with use\n");
 		writeFileSync(join(dir, "notes.txt"), "outside the folder\n");
 
@@ -479,7 +480,7 @@ describe("the agent's own docs folder", () => {
 
 	const play = async (more: { knowledgeSeed?: string }) => {
 		const t = await simRuntime({ about: ABOUT, ...more });
-		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester") ? [fauxToolCall("bash", { command: "ls -AR docs; echo learned > docs/new.md" })] : []));
+		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester") ? [fauxToolCall("bash", { command: "ls -AR docs code; echo learned > docs/new.md" })] : []));
 		const loop = await open(t, model);
 
 		await loop.deliver(testerSays("look"));
@@ -490,11 +491,11 @@ describe("the agent's own docs folder", () => {
 		return { t, listing: model.results.find((result) => result.tool === "bash")?.text ?? "", manifest: JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")) };
 	};
 
-	test("starts with the SDK's readme alone in a run, which the manifest records, and what the agent writes there is kept with the workspace", async () => {
+	test("start with the SDK's readme and the example program in a run, which the manifest records, and what the agent writes there is kept with the workspace", async () => {
 		const { t, listing, manifest } = await play({});
 
 		try {
-			expect(listing).toEndWith("docs:\nREADME.md\n");
+			expect(listing).toEndWith("code:\nmain.ts\npackage.json\ntsconfig.json\n\ndocs:\nREADME.md\n");
 			expect(manifest.knowledge).toEqual({ seedSha256: null });
 			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "docs", "new.md"), "utf8")).toBe("learned\n");
 		} finally {
@@ -502,7 +503,7 @@ describe("the agent's own docs folder", () => {
 		}
 	}, 60_000);
 
-	test("holds the seed's docs folder and the SDK's readme when the run was seeded, with the hash of what was seeded in the manifest, and leaves the seed as it was", async () => {
+	test("hold the seed's docs and code, the SDK's readme and no example program when the run was seeded, with the hash of what was seeded in the manifest, and leave the seed as it was", async () => {
 		const seed = seedDir();
 		const { t, listing, manifest } = await play({ knowledgeSeed: seed });
 
@@ -512,7 +513,8 @@ describe("the agent's own docs folder", () => {
 			expect(listing).not.toContain("notes.txt");
 			expect(manifest.knowledge.seedSha256).toMatch(/^[0-9a-f]{64}$/);
 			expect(listing).toContain("README.md");
-			expect(readdirSync(join(seed, "docs")).sort()).toEqual(["craft", "doors.md"]);
+			expect(listing).not.toContain("main.ts");
+			expect(readdirSync(join(seed, "docs"))).toEqual(["doors.md"]);
 		} finally {
 			t.remove();
 			rmSync(seed, { recursive: true });

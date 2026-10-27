@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { checkPodman, unshare } from "../src/launcher.ts";
-import { KNOWLEDGE_DIR, prepareKnowledge } from "../src/knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "../src/knowledge.ts";
 import { simRuntime } from "./support.ts";
 
 type Files = Record<string, string>;
@@ -31,9 +31,9 @@ const scratch = (): string => mkdtempSync(join(tmpdir(), "knowledge-"));
 const trees = (paths: readonly string[], minSize: number) =>
 	gs.arrays(gs.tuples(gs.sampledFrom(paths), gs.text({ maxSize: 40 })), { minSize, maxSize: 5 }).map((pairs): Files => Object.fromEntries(pairs));
 
-const seeds = trees(["docs/a.ts", "docs/b/c.ts", "docs/a.md", "docs/d/e/f.md", "docs/g"], 0);
+const seeds = trees(["docs/a.md", "docs/d/e/f.md", "docs/g", "code/a.ts", "code/b/c.ts", "code/tsconfig.json"], 0);
 
-test("a seed's docs files reach the workspace as they were, whatever the seed holds beside them, and the hash names them alone", () => {
+test("a seed's docs and code files reach the workspace as they were, whatever the seed holds beside them, and the hash names them alone", () => {
 	hegel.test(
 		(tc) => {
 			const files = tc.draw(seeds);
@@ -46,7 +46,7 @@ test("a seed's docs files reach the workspace as they were, whatever the seed ho
 				place(seedWithMore, { ...files, "outside.txt": beside });
 				const hash = prepareKnowledge(workspace, seed);
 
-				expect(readdirSync(workspace)).toEqual([KNOWLEDGE_DIR]);
+				expect(readdirSync(workspace).sort()).toEqual(Object.keys(files).some((path) => path.startsWith(`${CODE_DIR}/`)) ? [CODE_DIR, KNOWLEDGE_DIR] : [KNOWLEDGE_DIR]);
 				expect(tree(workspace)).toEqual(files);
 				expect(prepareKnowledge(workspaceWithMore, seedWithMore)).toBe(hash);
 				expect(prepareKnowledge(empty, null)).toBeNull();
@@ -62,7 +62,7 @@ test("a seed's docs files reach the workspace as they were, whatever the seed ho
 test("a seed with any one file changed, added or removed has another hash", () => {
 	hegel.test(
 		(tc) => {
-			const files = tc.draw(trees(["docs/a.ts", "docs/b/c.ts", "docs/a.md", "docs/d/e/f.md"], 1));
+			const files = tc.draw(trees(["docs/a.md", "docs/d/e/f.md", "code/a.ts", "code/b/c.ts"], 1));
 			const path = tc.draw(gs.sampledFrom(Object.keys(files)));
 			const edit = tc.draw(gs.sampledFrom(["change", "add", "remove"]));
 			const changed = { ...files };

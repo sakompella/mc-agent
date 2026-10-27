@@ -18,7 +18,7 @@ import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
-import { KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
 import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
@@ -205,10 +205,11 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace beside its knowledge folder: the SDK's readme in that folder, over any a seed had, and the example program in `code`. */
+/** Fills the workspace after seeding: the SDK's readme in `docs`, over any a seed had, and the example program in `code` unless a seed gave one. */
 const fillWorkspace = (workspace: string): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
-	cpSync(CODE_TEMPLATE, join(workspace, "code"), { recursive: true });
+
+	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
 
 export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: string }> {}
@@ -223,7 +224,7 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
- * `knowledgeSeed` names a directory whose `docs` folder fills the workspace's own, copied as root of the containers' user namespace; without it that folder starts with the SDK's readme alone.
+ * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example program.
  * `reads` is the run's helper allow-list, empty by default, recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
@@ -302,7 +303,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			? Result.try(() => prepareKnowledge(layout.workspace, null))
 			: (await unshareCommand([process.execPath, KNOWLEDGE, resolve(options.knowledgeSeed), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
 
-	if (seeded.isErr()) return fail(`cannot make the knowledge folder ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
+	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
 	const filled = Result.try(() => fillWorkspace(layout.workspace));
 
