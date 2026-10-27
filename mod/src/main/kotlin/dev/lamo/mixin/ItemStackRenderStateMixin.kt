@@ -14,7 +14,6 @@ class ItemStackRenderStateMixin {
     @Inject(require = 1, method = ["submit"], at = [At("HEAD")])
     private fun `lamo$itemBounds`(pose: PoseStack, collector: SubmitNodeCollector, light: Int, overlay: Int, outline: Int, ci: CallbackInfo) {
         // Mixin merges this handler into ItemStackRenderState, so `this` is one at runtime.
-        @Suppress("CAST_NEVER_SUCCEEDS")
-        HeightGridReader.handItemDrawn(this as ItemStackRenderState, pose)
+        HeightGridReader.handItemDrawn(this as Any as ItemStackRenderState, pose)
     }
 }

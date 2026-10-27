@@ -29,7 +29,6 @@ import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
 import { type Json, openTraceFile, spanId } from "./trace.ts";
 
-/** The SDK's own directory, copied into each run. */
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 
 /** Where under the runs root the SDK library bundles are kept, shared by the runs. */
@@ -254,7 +253,6 @@ export type Runtime = {
 	stop(outcome?: Json, failures?: readonly StepFailure[]): Promise<StepFailure[]>;
 };
 
-/** One request on the runtime socket. */
 const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, request: Extract<RuntimeRequest, { kind: K }>): Promise<Result<RuntimeResults[K], RuntimeFailed>> =>
 	new Promise((answered) => {
 		const socket = createConnection(socketPath);

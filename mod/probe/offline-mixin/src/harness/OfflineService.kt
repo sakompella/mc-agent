@@ -61,7 +61,7 @@ class OfflineService : MixinServiceAbstract(), IClassProvider, IClassBytecodePro
     override fun getResourceAsStream(name: String): InputStream? =
         OfflineWorld.resources[name]?.let(::ByteArrayInputStream) ?: OfflineService::class.java.classLoader.getResourceAsStream(name)
 
-    @Suppress("OVERRIDE_DEPRECATION")
+    @Suppress("OVERRIDE_DEPRECATION") // IMixinService.getClassPath is deprecated but abstract
     override fun getClassPath(): Array<URL> = emptyArray()
     override fun findClass(name: String): Class<*> = Class.forName(name)
     override fun findClass(name: String, initialize: Boolean): Class<*> = Class.forName(name, initialize, OfflineService::class.java.classLoader)

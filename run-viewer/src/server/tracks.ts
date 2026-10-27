@@ -159,7 +159,6 @@ const DAY_MS = 86_400_000;
 
 const isLeap = (year: number): boolean => year % 4 === 0 && (year % 100 !== 0 || year % 400 === 0);
 
-/** The `count` ASCII digits at `at`, or undefined. */
 const digits = (text: string, at: number, count: number): number | undefined => {
 	const part = text.slice(at, at + count);
 

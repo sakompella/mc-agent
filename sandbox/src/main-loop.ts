@@ -135,7 +135,6 @@ export type MainLoopOptions = {
 	storage: Storage;
 	models: Models;
 	model: ModelRef;
-	/** The alias the model was chosen by, for the trace. */
 	alias: string;
 	instructions: string;
 	/** The tools disabled in the main conversation. */

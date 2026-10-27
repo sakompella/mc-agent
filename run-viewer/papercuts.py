@@ -14,8 +14,8 @@ from typing import Literal, TypedDict
 
 import records
 
-VERDICTS = ("fixed", "rejected", "not-a-bug", "waiting")
 Verdict = Literal["fixed", "rejected", "not-a-bug", "waiting"]
+VERDICTS: tuple[Verdict, ...] = ("fixed", "rejected", "not-a-bug", "waiting")
 FIELDS = ("summary", "expected", "happened", "reproduce")
 STAMP_KEYS = ("run", "execution", "span", "sdk", "at")  # runs from before 2026-10-25 kept the stamp's fields beside the report's
 
@@ -83,16 +83,17 @@ def _parse(entry: object, known: set[str], now: datetime) -> Decision:
     text = {name: str(value).strip() for name, value in given.items()}
     if text["report"] not in known:
         raise ValueError(f"no report {text['report']!r}")
-    if text["decision"] not in VERDICTS:
+    verdict = next((v for v in VERDICTS if v == text["decision"]), None)
+    if verdict is None:
         raise ValueError(f"decision is one of {', '.join(VERDICTS)}")
     for name in ("reason", "evidence"):
         if not text[name]:
             raise ValueError(f"{name} is needed")
-    if (text["decision"] == "fixed") != bool(text["commit"]):
+    if (verdict == "fixed") != bool(text["commit"]):
         raise ValueError("a fixed report names its commit, and no other decision does")
     return {
         "report": text["report"],
-        "decision": text["decision"],  # type: ignore[typeddict-item]
+        "decision": verdict,
         "reason": text["reason"],
         "evidence": text["evidence"],
         "commit": text["commit"] or None,

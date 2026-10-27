@@ -18,9 +18,7 @@ export interface Scale {
   /** The bar's length in shown time: real time with each fold counted as `FOLD_MS`. */
   length: number;
   folds: Fold[];
-  /** A time's place on the bar, 0 at the start and 1 at the end. */
   pos(at: number): number;
-  /** The time at a place on the bar. */
   at(pos: number): number;
 }
 
@@ -76,5 +74,4 @@ export function windowOf(bar: Scale, from: number, span: number): Scale {
   };
 }
 
-/** Where a window `span` long starts when `at` is in its middle. */
 export const centredOn = (bar: Scale, at: number, span: number): number => bar.at(bar.pos(at) - span / bar.length / 2);

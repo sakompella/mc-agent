@@ -14,8 +14,8 @@ from pathlib import Path
 # Direct execution must import this checkout, not the caller's liveeval package.
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from liveeval import bench_scoring, bench_tasks  # noqa: E402
-from liveeval.scene import FAMILIES, Scene  # noqa: E402
+from liveeval import bench_scoring, bench_tasks
+from liveeval.scene import FAMILIES, Scene
 
 
 def verifier_data(verifier: bench_scoring.Verifier) -> dict:

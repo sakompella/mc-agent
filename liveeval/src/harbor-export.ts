@@ -502,7 +502,6 @@ interface Trial {
 	readonly source: Fields;
 }
 
-/** Writes one trial's directory and returns its Harbor result. */
 const writeTrial = (trial: Trial, jobDir: string, jobId: string, includeRaw: boolean, scrub: (text: string) => string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;

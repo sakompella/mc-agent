@@ -72,7 +72,6 @@ export const buildInstance = (root: string, name: InstanceName, placement: Place
 		);
 	});
 
-/** The command line of the tool, building under the checkout at `root`. */
 export const setupInstances = (root: string) =>
 	Command.make(
 		"setup-instances",

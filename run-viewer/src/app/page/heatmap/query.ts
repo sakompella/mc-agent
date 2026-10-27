@@ -62,5 +62,4 @@ export const HeatmapQuery = Schema.Struct({
 
 export type HeatmapView = typeof HeatmapView.Type;
 
-/** The heatmap with nothing in its query. */
 export const firstView: HeatmapView = Schema.decodeSync(HeatmapQuery)({});

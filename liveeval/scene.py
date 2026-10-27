@@ -90,7 +90,6 @@ class Block:
 
     @property
     def trunk(self) -> tuple[int, int]:
-        """The cell of a tree's trunk."""
         return self.rect.x0 + TREE_SPAN // 2, self.rect.z0 + TREE_SPAN // 2
 
 
@@ -287,7 +286,6 @@ class Scene:
         return math.degrees(math.acos(max(-1.0, min(1.0, (fx * dx + fz * dz) / math.hypot(dx, dz)))))
 
     def target_in_view(self) -> bool:
-        """Whether the gold is inside the starting view."""
         return self.angle_to(*self.target) <= VIEW_HALF_ANGLE
 
 

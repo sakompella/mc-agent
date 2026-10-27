@@ -196,7 +196,6 @@ export class Game {
 		return this.send(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
 	}
 
-	/** Says `text` in chat once under `id`; a repeated id sends nothing. */
 	async say(id: string, text: string): Promise<Outcome> {
 		const sent = await this.port.sendChat(chatSendId(id), text);
 

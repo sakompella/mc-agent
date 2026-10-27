@@ -13,7 +13,6 @@ export const ModTable = Schema.Record(Schema.String, Mod);
 
 export const sha512 = (data: Uint8Array): string => createHash("sha512").update(data).digest("hex");
 
-/** client/mods.json: the mods by key. */
 export const readMods = (client: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;

@@ -16,7 +16,6 @@ export type DeathWatch = {
 	observe: () => Promise<Observation | null>;
 	/** Keeps the death screen's frame viewable however many frames are observed after it, until `KEPT_DEATH_FRAMES` newer deaths. */
 	keep: (observation: Observation) => void;
-	/** Presses respawn. */
 	respawn: () => Promise<ActionOutcome>;
 	/** Hears each death once it is handled, after the press. */
 	onDeath: (death: Death) => void;

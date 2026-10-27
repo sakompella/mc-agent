@@ -86,7 +86,6 @@ export function gridLines(map: Placement, from: number, to: number): { at: numbe
 
 const LABEL_FONT = '10px ui-monospace, Menlo, monospace';
 
-/** The grid as canvas shapes: the box's ground, its lines and their coordinates. */
 export const grid = (map: Placement) => {
   const { box } = map;
 

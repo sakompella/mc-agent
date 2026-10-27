@@ -20,7 +20,7 @@ import tracks
 HERE = Path(__file__).resolve().parent
 REPO = HERE.parent
 sys.path.insert(0, str(REPO / "tools"))
-import site_env  # noqa: E402
+import site_env
 
 MAX_DECISION_BYTES = 16_000
 RUN_PATH = re.compile(r"^/api/runs/([^/]+)$")

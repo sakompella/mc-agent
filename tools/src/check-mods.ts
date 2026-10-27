@@ -185,7 +185,6 @@ export interface Report {
 	readonly problems: ReadonlyArray<string>;
 }
 
-/** Every jar in `instance`/mods, read as Fabric Loader would. */
 export const checkInstance = (instance: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;

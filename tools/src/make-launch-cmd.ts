@@ -86,7 +86,6 @@ const libraryPaths = (main: string, libraries: FabricManifest["libraries"]): Rea
 		});
 
 export interface LaunchInputs {
-	/** The launcher's directory: versions, libraries, assets. */
 	readonly main: string;
 	readonly java: string;
 	readonly vanilla: VanillaManifest;

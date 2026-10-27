@@ -6,7 +6,6 @@ import { Predicate } from "effect";
  * Request keys and report ids are hashes of that text, so a cached summary or a decision stays found.
  */
 
-/** A JSON value as `JSON.parse` gives it. */
 export type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
 
 const ROUNDING_DIGITS = 100;

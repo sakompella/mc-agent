@@ -12,8 +12,8 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools"))
-import site_env  # noqa: E402
-from rcon import Rcon  # noqa: E402
+import site_env
+from rcon import Rcon
 
 SERVER = ROOT / "server"
 RESULTS = ROOT / "bench" / "results"

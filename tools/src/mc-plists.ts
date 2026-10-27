@@ -36,7 +36,6 @@ export const clientAgent = (root: string, name: string, player: string, bun: str
 	return { path: join(root, "run/launchd", `${label}.client.plist`), logs, plist: plist(agent) };
 };
 
-/** Writes the selected set's LaunchAgent plist into run/launchd/ and prints its path. */
 export const writePlists = (root: string, bun: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;

@@ -5,7 +5,6 @@ import type { ImageProblem, ModelImage, Observation } from "../../mcsdk/src/publ
 import type { Refusal } from "./protocol.ts";
 import { type Image, type ImageRead, MAX_IMAGE_BYTES, type WorkspaceImagePath, workspaceImagePath } from "./workspace-image.ts";
 
-/** How many of the run's newest frames a model call or the main loop may name. */
 export const KEPT_FRAMES = 128;
 
 /** How many of the run's newest death screens' frames stay nameable however many frames are observed after them. */

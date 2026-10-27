@@ -214,7 +214,6 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    /** The key mapping an action drives, or null for the actions that are not keys. */
     private fun keyFor(action: Action): KeyMapping? {
         val o = Minecraft.getInstance().options
         return when (action) {

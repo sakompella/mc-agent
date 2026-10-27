@@ -173,7 +173,6 @@ const frameView = (h: H, watch: Watch): Html => {
 	});
 };
 
-/** The step the playhead is at, as one line under the frame on a phone. */
 const nowStepView = (h: H, run: Run, reached: number): Html => {
 	const moment = Option.fromUndefinedOr(
 		run.moments.findLast((candidate): candidate is Extract<Run["moments"][number], { readonly kind: "tool" | "words" | "event" }> => candidate.at <= reached && (candidate.kind === "tool" || candidate.kind === "words" || candidate.kind === "event")),

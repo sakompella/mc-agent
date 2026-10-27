@@ -45,7 +45,6 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	}
 }
 
-/** Where the set `name` keeps its settings under the checkout at `root`. */
 export const settingsFile = (root: string, name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(root, "run", "sets", `${name}.env`));
 
 export interface ServerAddress {
