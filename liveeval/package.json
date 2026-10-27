@@ -8,6 +8,7 @@
     "./bench-scoring": "./src/bench-scoring.ts",
     "./bench-tasks": "./src/bench-tasks.ts",
     "./code-metrics": "./src/code-metrics.ts",
+    "./contestant": "./src/contestant.ts",
     "./draw-revision": "./src/draw-revision.ts",
     "./early-game": "./src/early-game.ts",
     "./game": "./src/game.ts",
