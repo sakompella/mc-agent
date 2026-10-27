@@ -8,14 +8,14 @@ export type Turn = { yaw: number; pitch: number };
 
 /**
  * How far the player's feet moved, in blocks to a tenth, along the world's axes: `dx` east, `dy` up, `dz` south (a camera yaw of 0 faces south,
- * 90 west). Movement outside a hold, such as sliding to a stop after it, is in no displacement; `Observation.inBlock` corrects that.
+ * 90 west). The slide to a stop after the release is in it; movement outside a hold, such as a fall of more than a second after it, is in no displacement, and `Observation.inBlock` corrects that.
  */
 export type Displacement = { dx: number; dy: number; dz: number };
 
 /**
  * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
  * `turn` is the turn a look made, to a hundredth of a degree: less than asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
- * `moved` is how far a move or a held button moved the player, from the client tick that applied it to the tick its hold ended. It is absent when the client did not report it.
+ * `moved` is how far a move or a held button moved the player, from the client tick that applied it until the player was at rest after its hold ended. It is absent when the client did not report it.
  */
 export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement };
 

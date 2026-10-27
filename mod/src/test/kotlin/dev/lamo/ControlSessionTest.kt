@@ -1,5 +1,6 @@
 package dev.lamo
 
+import dev.hegel.Generators.doubles
 import dev.hegel.Generators.integers
 import dev.hegel.Generators.lists
 import dev.hegel.HegelTest
@@ -253,8 +254,47 @@ class ControlSessionTest {
         machine.tick(101, {}, { Applied() }, { listOf("forward") }, Feet(0.5, 64.0, 1.5))
         machine.tick(300, {}, { fail("nothing queued") }, { listOf("forward") }, Feet(0.5, 64.0, 2.5))
         assertEquals(listOf(null, null), moved(machine))
-        machine.tick(351, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.5, 65.0, 3.24))
+        machine.tick(351, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.5, 65.0, 3.0))
+        machine.tick(401, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.5, 65.0, 3.24))
+        assertEquals(listOf(null, null), moved(machine))
+        machine.tick(451, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.5, 65.0, 3.24))
         assertEquals(listOf(Displacement(0.0, 1.0, 2.7), null), moved(machine))
+    }
+
+    /** The player's feet at each tick of a hold of [holdTicks] ticks at [speed] blocks a tick along x, then sliding to rest on ground as vanilla does. */
+    private fun slideTrajectory(holdTicks: Int, speed: Double): List<Feet> {
+        val feet = mutableListOf(Feet(0.0, 64.0, 0.0))
+        var velocity = speed
+        repeat(holdTicks + 100) { tick ->
+            if (tick >= holdTicks) velocity = (velocity * 0.546).takeIf { it >= 0.003 } ?: 0.0
+            feet += feet.last().let { Feet(it.x + velocity, it.y, it.z) }
+        }
+        return feet
+    }
+
+    @HegelTest
+    fun aMeasuredHoldReportsTheSlideAfterItsReleaseToATenth(tc: TestCase) {
+        val holdTicks = tc.draw(integers().min(1).max(40), "holdTicks")
+        val speed = tc.draw(doubles().min(0.02).max(0.28), "speed")
+        val path = slideTrajectory(holdTicks, speed)
+        val machine = ControlSession()
+        val grant = machine.acquire(0, 5000)
+        machine.admit(measured(grant, 1, measure = true).copy(input = InputRequest(hold = listOf(Action.FORWARD), holdMs = 50L * holdTicks, measure = true)), 0)
+        path.forEachIndexed { tick, feet -> machine.tick(50L * tick, {}, { Applied() }, { if (tick < holdTicks) listOf("forward") else emptyList() }, feet) }
+        assertEquals(path.last().x, moved(machine).single()!!.dx, 0.1, "slid from ${path[holdTicks].x} to ${path.last().x}")
+    }
+
+    @Test
+    fun aMeasurementEndsOneSecondAfterTheReleaseWhereThePlayerHasNotComeToRest() {
+        val machine = ControlSession()
+        val grant = machine.acquire(0, 5000)
+        machine.admit(measured(grant, 1, measure = true), 0)
+        machine.tick(0, {}, { Applied() }, { listOf("forward") }, Feet(0.0, 64.0, 0.0))
+        machine.tick(250, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.0, 74.0, 0.0))
+        for (now in 300L..1200L step 50) machine.tick(now, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.0, 74.0 - now, 0.0))
+        assertEquals(listOf(null), moved(machine))
+        machine.tick(1250, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.0, 0.0, 0.0))
+        assertEquals(listOf(Displacement(0.0, -64.0, 0.0)), moved(machine))
     }
 
     @Test
@@ -266,7 +306,9 @@ class ControlSessionTest {
         machine.admit(measured(grant, 2, measure = true), 50)
         machine.tick(51, {}, { Applied() }, { listOf("forward") }, Feet(-1.0, 64.0, 0.0))
         machine.stop(grant.session, 60)
-        machine.tick(61, {}, { fail("nothing queued") }, { emptyList() }, Feet(-1.0, 64.0, 0.46))
+        machine.tick(61, {}, { fail("nothing queued") }, { emptyList() }, Feet(-1.0, 64.0, 0.4))
+        machine.tick(81, {}, { fail("nothing queued") }, { emptyList() }, Feet(-1.0, 64.0, 0.46))
+        machine.tick(101, {}, { fail("nothing queued") }, { emptyList() }, Feet(-1.0, 64.0, 0.46))
         assertEquals(listOf(Displacement(-1.0, 0.0, 0.0), Displacement(0.0, 0.0, 0.5)), moved(machine))
     }
 

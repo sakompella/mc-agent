@@ -67,7 +67,7 @@ export type Turn = { yaw: number; pitch: number };
 
 /**
  * `reason` is why a `rejected` command was, when the bridge knows. `turn` is the turn an applied look made, which the client's pitch clamp can make smaller than asked.
- * `moved` is how far the player moved over the hold a measured command started, once that hold has ended.
+ * `moved` is how far the player moved over the hold a measured command started and the slide after it, once the player is at rest.
  */
 export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn; moved?: Displacement };
 

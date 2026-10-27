@@ -68,8 +68,8 @@ export const ONE_SHOT_MS = 1000;
 /** How long `stop` waits to see the release applied. */
 const RELEASE_WAIT_MS = 1000;
 
-/** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker. */
-const MOVED_WAIT_MS = 500;
+/** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker, and measures on until the player is at rest, at most one second. */
+const MOVED_WAIT_MS = 1500;
 
 type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
