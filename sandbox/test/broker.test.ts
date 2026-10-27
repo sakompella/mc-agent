@@ -287,6 +287,17 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(run.sim.heldKeys).toEqual([]);
 	});
 
+	test("a move with jump and no direction holds jump alone", async () => {
+		const sdk = await run.control();
+		const moved = sdk.core.move({ forward: 0, strafe: 0, jump: true, durationMs: 400 });
+
+		await Bun.sleep(200);
+		expect(run.sim.heldKeys).toEqual(["jump"]);
+		expect(await moved).toMatchObject({ status: "ok", value: { ended: "duration" } });
+		await Bun.sleep(100);
+		expect(run.sim.heldKeys).toEqual([]);
+	});
+
 	test("bad arguments come back as BadArgument at their field", async () => {
 		const sdk = await run.control();
 
