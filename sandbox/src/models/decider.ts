@@ -16,6 +16,7 @@ import {
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
+import { retryAfterMs } from "./rate-limit.ts";
 import { abortableSleep, BadReply, choiceIds, dataUrl, guarded, HttpError, noteService, OptionalCount, parseReply, readJson, requestSignal, type Sleep, tokenCount, topOf, usageOf } from "./wire.ts";
 
 const DECIDER_API = "typesafeai-decisions";
@@ -176,16 +177,7 @@ function parseAnswers(context: ClassifierContext, answers: DeciderBody["answers"
 	return Result.ok(parsed);
 }
 
-/** Seconds, or an HTTP date, as a wait in ms. */
-const retryWaitMs = (headers: Headers): number => {
-	const raw = headers.get("retry-after");
-
-	if (raw === null) return DEFAULT_RETRY_WAIT_MS;
-	const seconds = Number(raw);
-	const ms = Number.isFinite(seconds) ? seconds * 1000 : Date.parse(raw) - Date.now();
-
-	return Number.isFinite(ms) ? Math.max(0, ms) : DEFAULT_RETRY_WAIT_MS;
-};
+const retryWaitMs = (headers: Headers): number => retryAfterMs(headers) ?? DEFAULT_RETRY_WAIT_MS;
 
 export function deciderProvider(options: DeciderOptions): Provider {
 	const { endpoint, fetch: send = globalThis.fetch, sleep = abortableSleep } = options;
