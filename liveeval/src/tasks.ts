@@ -8,7 +8,7 @@ export interface Milestone {
 	readonly advancement: string | null;
 }
 
-const LOG: Milestone = { name: "log", item: "#minecraft:logs", advancement: null };
+export const LOG: Milestone = { name: "log", item: "#minecraft:logs", advancement: null };
 
 const PLANKS: Milestone = { name: "planks", item: "#minecraft:planks", advancement: null };
 
