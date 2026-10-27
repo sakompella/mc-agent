@@ -1,7 +1,8 @@
 import { Option, Predicate } from "effect";
-import type { Html, HtmlBuilder } from "foldkit/html";
+import { createKeyedLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { codeHTML } from "../../../view/code-display.ts";
 import { jsonHTML, outputHTML } from "../../../view/json-view.ts";
+import { memo } from "../../../view/memo.ts";
 import { type CallStep, type MomentOf, type Program, pathOf, type Step, stepKey, steps } from "../../../view/steps.ts";
 import type { Run } from "../../../wire.ts";
 import { KeepInView, Message } from "./main.ts";
@@ -70,10 +71,10 @@ const programView = (h: H, run: Run, { execution, previous }: Program, command =
 	);
 };
 
-/** What a step's row shows besides itself: where the playhead is, what is unfolded and the summary lines by call. */
-export interface StepState {
-	readonly reached: number;
-	readonly now: Option.Option<string>;
+/** What a step's row shows besides itself: whether it is after the playhead or the step the playhead is at, what is unfolded and the summary lines by call. */
+interface StepState {
+	readonly future: boolean;
+	readonly now: boolean;
 	readonly open: ReadonlySet<string>;
 	readonly gists: ReadonlyMap<string, string>;
 	readonly by: string;
@@ -82,10 +83,9 @@ export interface StepState {
 const head = (h: H, run: Run, at: Option.Option<number>, name: string, line: string, extra: ReadonlyArray<Html>): Html =>
 	h.div([h.Class("head")], [...Option.toArray(Option.map(at, (time) => timeView(h, run, time))), h.span([h.Class("name")], [name]), h.span([h.Class("line")], [line]), ...extra]);
 
-const rowClass = (base: string, step: Step, state: StepState): string =>
-	[base, step.at > state.reached ? "future" : "", Option.contains(state.now, stepKey(step)) ? "now" : ""].filter((name) => name !== "").join(" ");
+const rowClass = (base: string, state: StepState): string => [base, state.future ? "future" : "", state.now ? "now" : ""].filter((name) => name !== "").join(" ");
 
-const marker = (h: H, step: Step, state: StepState): ReadonlyArray<Html> => (Option.contains(state.now, stepKey(step)) ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []);
+const marker = (h: H, state: StepState): ReadonlyArray<Html> => (state.now ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []);
 
 /** A row that folds: its line, and its body only while it is unfolded. */
 const folded = (h: H, key: string, attributes: ReadonlyArray<ReturnType<H["Class"]>>, summary: ReadonlyArray<Html>, body: () => ReadonlyArray<Html>, state: StepState): Html => {
@@ -99,13 +99,14 @@ const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState
 	const key = stepKey(step);
 	const at = top ? Option.some(step.at) : Option.none();
 	const name = tool.index === undefined ? tool.name : `[${tool.index}] ${tool.name}`;
-	const rowAttributes = top ? [h.Class(rowClass("step call", step, state))] : [h.Class("step call")];
+	const rowAttributes = top ? [h.Class(rowClass("step call", state))] : [h.Class("step call")];
+	const inner = { ...state, future: false, now: false };
 
 	if (step.nested.length > 0) {
 		return h.keyed("div")(key, rowAttributes, [
-			...marker(h, step, state),
+			...marker(h, state),
 			head(h, run, at, name, `${step.nested.length} calls`, tool.ok ? [] : [statusView(h, { text: "failed", tone: "bad" })]),
-			h.div([h.Class("nested")], step.nested.map((nested) => callView(h, run, nested, false, state))),
+			h.div([h.Class("nested")], step.nested.map((nested) => callView(h, run, nested, false, inner))),
 		]);
 	}
 
@@ -123,7 +124,7 @@ const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState
 	const gist = Option.fromUndefinedOr(state.gists.get(tool.id));
 
 	const summary = [
-		...marker(h, step, state),
+		...marker(h, state),
 		head(h, run, at, name, line, extra),
 		...(step.looks.length > 0 ? [h.div([h.Class("chips")], step.looks.map((look) => lookChip(h, look)))] : []),
 		...Option.toArray(Option.map(gist, (text) => h.div([h.Class("gist")], [text, h.span([h.Class("by")], [` · ${state.by}`])]))),
@@ -150,13 +151,13 @@ const promptOf = (request: string | null): string => {
 };
 
 const foldedStep = (h: H, run: Run, step: Step, state: StepState, name: string, line: string, status: Option.Option<Status>, body: () => ReadonlyArray<Html>): Html =>
-	folded(h, stepKey(step), [h.Class(rowClass("step call", step, state))], [...marker(h, step, state), head(h, run, Option.some(step.at), name, line, Option.toArray(Option.map(status, (shown) => statusView(h, shown))))], body, state);
+	folded(h, stepKey(step), [h.Class(rowClass("step call", state))], [...marker(h, state), head(h, run, Option.some(step.at), name, line, Option.toArray(Option.map(status, (shown) => statusView(h, shown))))], body, state);
 
 const row = (h: H, run: Run, step: Step, state: StepState, base: string, children: ReadonlyArray<Html>): Html =>
-	h.keyed("div")(stepKey(step), [h.Class(rowClass(base, step, state))], [...marker(h, step, state), timeView(h, run, step.at), ...children]);
+	h.keyed("div")(stepKey(step), [h.Class(rowClass(base, state))], [...marker(h, state), timeView(h, run, step.at), ...children]);
 
 /** One row of the step list: a thought, an event, a tool call folded to one line with its summary under it, a look chip, or what code did on its own. */
-export const stepView = (h: H, run: Run, step: Step, state: StepState): Html => {
+const stepView = (h: H, run: Run, step: Step, state: StepState): Html => {
 	switch (step.kind) {
 		case "call":
 			return callView(h, run, step, true, state);
@@ -184,11 +185,27 @@ export const stepView = (h: H, run: Run, step: Step, state: StepState): Html => 
 	}
 };
 
-/** The step list up to and past the playhead: steps after it are dimmed, and the one it is at is marked and kept in view. */
-export const stepsView = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, gists: ReadonlyMap<string, string>, by: string): Html => {
-	const list = steps(run);
-	const now = Option.fromUndefinedOr(list.findLast((step) => step.at <= reached)).pipe(Option.map(stepKey));
-	const state: StepState = { reached, now, open: new Set(open), gists, by };
+const stepLists = new WeakMap<Run, ReadonlyArray<Step>>();
 
-	return h.div([h.Class("pane"), h.Id("steps")], list.length > 0 ? list.map((step) => stepView(h, run, step, state)) : [h.p([h.Class("none")], ["No steps yet."])]);
+const stepsOf = (run: Run): ReadonlyArray<Step> => memo(stepLists, run, steps);
+
+const rows = createKeyedLazy();
+
+const rowOf = (h: H, run: Run, step: Step, future: boolean, now: boolean, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html => stepView(h, run, step, { future, now, open, gists, by });
+
+/** The step list up to and past the playhead: steps after it are dimmed, and the one it is at is marked and kept in view. A row is drawn again only when its run, its place against the playhead or what is unfolded changes. */
+export const stepsView = (h: H, run: Run, reached: number, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html => {
+	const list = stepsOf(run);
+	const now = Option.fromUndefinedOr(list.findLast((step) => step.at <= reached)).pipe(Option.map(stepKey));
+
+	return h.div(
+		[h.Class("pane"), h.Id("steps")],
+		list.length > 0
+			? list.map((step) => {
+					const key = stepKey(step);
+
+					return rows(key, rowOf, [h, run, step, step.at > reached, Option.contains(now, key), open, gists, by]);
+				})
+			: [h.p([h.Class("none")], ["No steps yet."])],
+	);
 };

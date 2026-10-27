@@ -3,6 +3,7 @@ import { AsyncData } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
+import { memo } from "../../../view/memo.ts";
 import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
 import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
@@ -48,9 +49,14 @@ const tokenCount = (tokens: Schema.Json, key: keyof typeof TokenCounts.Type): nu
 		() => 0,
 	);
 
+const spent = new WeakMap<Run, ReadonlyArray<Extract<Run["moments"][number], { readonly kind: "turn" | "llm" }>>>();
+
+/** The run's turns and model calls from code, the moments that spend tokens. */
+const spentOf = (run: Run) => memo(spent, run, ({ moments }) => moments.flatMap((moment) => (moment.kind === "turn" || moment.kind === "llm" ? [moment] : [])));
+
 /** Turns, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown. */
 const statsView = (h: H, run: Run, reached: number): Html => {
-	const counted = run.moments.filter((moment) => moment.at <= reached).flatMap((moment) => (moment.kind === "turn" || moment.kind === "llm" ? [moment] : []));
+	const counted = spentOf(run).filter((moment) => moment.at <= reached);
 	const sum = (pick: (moment: (typeof counted)[number]) => number): number => counted.reduce((total, moment) => total + pick(moment), 0);
 	const turns = counted.filter((moment) => moment.kind === "turn").length;
 	const cost = sum((moment) => moment.cost);
@@ -285,13 +291,24 @@ export const summaryStatus = (summaries: Summaries): string => {
 
 const stepList = createLazy();
 
+const openSets = new WeakMap<ReadonlyArray<string>, ReadonlySet<string>>();
+
+const gistMaps = new WeakMap<Summaries, ReadonlyMap<string, string>>();
+
+const NO_GISTS: ReadonlyMap<string, string> = new Map();
+
+/** The unfolded steps and the summary lines by call, the same objects for as long as `open` and the summaries are, so the step rows can tell they did not change. */
+const openSet = (open: ReadonlyArray<string>): ReadonlySet<string> => memo(openSets, open, (keys) => new Set(keys));
+
+const gistsOf = (summaries: Summaries): ReadonlyMap<string, string> => memo(gistMaps, summaries, (shown) => new Map(shown.calls.map((line) => [line.call, line.text] as const)));
+
 const stepListOf = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, summaries: Option.Option<Summaries>): Html =>
 	stepsView(
 		h,
 		run,
 		reached,
-		open,
-		new Map(Option.match(summaries, { onNone: () => [], onSome: (shown) => shown.calls.map((line) => [line.call, line.text] as const) })),
+		openSet(open),
+		Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }),
 		Option.match(summaries, { onNone: () => "", onSome: (shown) => shown.model }),
 	);
 
