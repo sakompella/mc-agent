@@ -4,6 +4,7 @@
   "type": "module",
   "exports": {
     "./json": "./src/json.ts",
+    "./lines": "./src/lines.ts",
     "./python-json": "./src/python-json.ts",
     "./python-numbers": "./src/python-numbers.ts",
     "./python-text": "./src/python-text.ts"

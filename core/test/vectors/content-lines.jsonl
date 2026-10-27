@@ -1,0 +1,200 @@
+{"case":"","python":[]}
+{"case":"ß","python":["ß"]}
+{"case":"😀\u0017\u0014","python":["😀\u0017\u0014"]}
+{"case":"\u0000𐀀","python":["\u0000𐀀"]}
+{"case":"\t'a￿0éJ\u0005﻿ ","python":["\t'a￿0éJ\u0005﻿ "]}
+{"case":"","python":[]}
+{"case":"ggg\\¼¼¼","python":["ggg\\¼¼¼"]}
+{"case":"퟿ \n Õâ","python":["퟿ "," Õâ"]}
+{"case":"\f\u001f \t\ta","python":["\f\u001f \t\ta"]}
+{"case":" 😀","python":[" 😀"]}
+{"case":"😀😀","python":["😀😀"]}
+{"case":"  ","python":[]}
+{"case":"\t􈾄\u001bÎa\u001f￿","python":["\t􈾄\u001bÎa\u001f￿"]}
+{"case":"\t􈾄\u001bÎ1é11","python":["\t􈾄\u001bÎ1é11"]}
+{"case":"\t􈾄\u001bÎa\u001f11/0\\😀","python":["\t􈾄\u001bÎa\u001f11/0\\😀"]}
+{"case":"\t􈾄\u001bÎ􈾄\u001bÎa\u001f￿","python":["\t􈾄\u001bÎ􈾄\u001bÎa\u001f￿"]}
+{"case":"\t􈾄\u001bÎa\u001f","python":["\t􈾄\u001bÎa\u001f"]}
+{"case":"aNIL\r\u001fé\u001eINF😀\t","python":["aNIL\r\u001fé\u001eINF😀\t"]}
+{"case":"aNIL\r\u001fé\u001eINF1+Ï","python":["aNIL\r\u001fé\u001eINF1+Ï"]}
+{"case":"aINF\r\u001fé\u001eINF😀\t","python":["aINF\r\u001fé\u001eINF😀\t"]}
+{"case":" \u0000\u00163ÆÆ\"\r퟿","python":[" \u0000\u00163ÆÆ\"\r퟿"]}
+{"case":" \u0000\u0000\u00163ÆÆ\"\r퟿","python":[" \u0000\u0000\u00163ÆÆ\"\r퟿"]}
+{"case":"é ","python":["é "]}
+{"case":"11éò \u0000'é00กา🇺🇸NUL","python":["11éò \u0000'é00กา🇺🇸NUL"]}
+{"case":"é11éaNIL","python":["é11éaNIL"]}
+{"case":"é11😀 \u001f\r\r","python":["é11😀 \u001f\r\r"]}
+{"case":"\\\\\u001f","python":["\\\\\u001f"]}
+{"case":"111","python":["111"]}
+{"case":"z 😀","python":["z 😀"]}
+{"case":"111r''>\u001f\u001f\f","python":["111r''>\u001f\u001f\f"]}
+{"case":"a󮒦\u001d","python":["a󮒦\u001d"]}
+{"case":"a󮒦a","python":["a󮒦a"]}
+{"case":"a\u001d","python":["a\u001d"]}
+{"case":"aa\u001d","python":["aa\u001d"]}
+{"case":"𘚢nil ","python":["𘚢nil "]}
+{"case":"𘚢nil𘚢","python":["𘚢nil𘚢"]}
+{"case":"𘚢1z😀\\😀👍🏻a\u001e\n\r\u001f","python":["𘚢1z😀\\😀👍🏻a\u001e"]}
+{"case":"𘚢𘚢 ","python":["𘚢𘚢 "]}
+{"case":"𘚢  ","python":["𘚢  "]}
+{"case":"\u000b/","python":["\u000b/"]}
+{"case":"/","python":["/"]}
+{"case":"\u000b","python":[]}
+{"case":"\u000b//","python":["\u000b//"]}
+{"case":"//","python":["//"]}
+{"case":"¤\u0003*\u001feee","python":["¤\u0003*\u001feee"]}
+{"case":"eee\u001feee","python":["eee\u001feee"]}
+{"case":"\t\f\u0014𛕥🏻\u000e  \u001ca\r\\","python":["\t\f\u0014𛕥🏻\u000e  \u001ca\r\\"]}
+{"case":"\t\f11111","python":["\t\f11111"]}
+{"case":"\t\f\u0014𛕥🏻\u000e  \u001c\t","python":["\t\f\u0014𛕥🏻\u000e  \u001c\t"]}
+{"case":"\t\f\u000e🏻\u000e  \u001ca\r\\","python":["\t\f\u000e🏻\u000e  \u001ca\r\\"]}
+{"case":"\t\f\u0014𛕥🏻🏻  \u001ca\r\\","python":["\t\f\u0014𛕥🏻🏻  \u001ca\r\\"]}
+{"case":"\r\n\u001c\u000b'\\\n\t","python":["\u001c\u000b'\\"]}
+{"case":"\r\n\u001c\u000b\t","python":[]}
+{"case":"\r\n\u001c\u000b'\\\n\t'\\\n","python":["\u001c\u000b'\\","\t'\\"]}
+{"case":"\r\n\u001c\u000b'\\\n\r\n","python":["\u001c\u000b'\\"]}
+{"case":" \n🏻 |򥜅?","python":[" ","🏻 |򥜅?"]}
+{"case":" \n|򥜅? |򥜅?","python":[" ","|򥜅? |򥜅?"]}
+{"case":"\u001e\u001dB😀","python":["\u001e\u001dB😀"]}
+{"case":"\u001e\u001d😀","python":["\u001e\u001d😀"]}
+{"case":"\u001e\u001dB1:::\f󋜜ðð ","python":["\u001e\u001dB1:::\f󋜜ðð "]}
+{"case":"\u001e\u001dBB","python":["\u001e\u001dBB"]}
+{"case":"é😀a\u0012a;ÑE󂋨","python":["é😀a\u0012a;ÑE󂋨"]}
+{"case":"é😀aE󂋨a;ÑE󂋨","python":["é😀aE󂋨a;ÑE󂋨"]}
+{"case":"é\u0012a;ÑE󂋨","python":["é\u0012a;ÑE󂋨"]}
+{"case":"😀a😀a\u0012a;ÑE󂋨","python":["😀a😀a\u0012a;ÑE󂋨"]}
+{"case":"a😀a\u0012a;ÑE󂋨","python":["a😀a\u0012a;ÑE󂋨"]}
+{"case":"\u001ezȾa\u001c","python":["\u001ezȾa\u001c"]}
+{"case":"ȾzȾa\u001c","python":["ȾzȾa\u001c"]}
+{"case":"\u001c ","python":[]}
+{"case":"\u001c  ","python":[]}
+{"case":"\u001c1","python":["\u001c1"]}
+{"case":" ","python":[]}
+{"case":"\rz퟿\"","python":["\rz퟿\""]}
+{"case":"\rzz","python":["\rzz"]}
+{"case":"\r퟿\"","python":["\r퟿\""]}
+{"case":"\ra1é1","python":["\ra1é1"]}
+{"case":"é11퟿\"","python":["é11퟿\""]}
+{"case":"\n\u001e \\a😀\"\f","python":["\u001e \\a😀\"\f"]}
+{"case":"\n\u001e \\a😀\u001e\"\f","python":["\u001e \\a😀\u001e\"\f"]}
+{"case":"\n\u001e \\a😀\"\"","python":["\u001e \\a😀\"\""]}
+{"case":"\n\u001e \\a\u001e😀\"\f","python":["\u001e \\a\u001e😀\"\f"]}
+{"case":"","python":[]}
+{"case":"\r\"￿\taé\u000b\u0013\u0013\nº\u000bé\nz","python":["\r\"￿\taé\u000b\u0013\u0013","º\u000bé","z"]}
+{"case":"\r\"￿\r\"￿é\u000b\u0013\u0013\nº\u000bé\nz","python":["\r\"￿\r\"￿é\u000b\u0013\u0013","º\u000bé","z"]}
+{"case":"\r\"￿\taé\u000bº\nº\u000bé\nz","python":["\r\"￿\taé\u000bº","º\u000bé","z"]}
+{"case":"\r\t￿\taé\u000b\u0013\u0013\nº\u000bé\nz","python":["\r\t￿\taé\u000b\u0013\u0013","º\u000bé","z"]}
+{"case":"\r\"￿\taé\u000b\u0013\u0013\nº\u000bé1","python":["\r\"￿\taé\u000b\u0013\u0013","º\u000bé1"]}
+{"case":"","python":[]}
+{"case":"","python":[]}
+{"case":"zé\r \râ򌔱򌔱 \u001d\u001c ","python":["zé\r \râ򌔱򌔱 \u001d\u001c "]}
+{"case":"a1111z￿a ","python":["a1111z￿a "]}
+{"case":"\u001eãõ😍é\"﻿  \r\u0000\n","python":["\u001eãõ😍é\"﻿  \r\u0000"]}
+{"case":"\u001eãõ😍😍\"﻿  \r\u0000\n","python":["\u001eãõ😍😍\"﻿  \r\u0000"]}
+{"case":"\u001eãõ😍é\"ãõ  \r\u0000\n","python":["\u001eãõ😍é\"ãõ  \r\u0000"]}
+{"case":"\u001eãõ1za\"1﻿  \r\u0000\n","python":["\u001eãõ1za\"1﻿  \r\u0000"]}
+{"case":"","python":[]}
+{"case":"ÿ𤘒å𤘒z\n\t￿é\n","python":["ÿ𤘒å𤘒z","\t￿é"]}
+{"case":"ÿÿz\n\t￿é\n","python":["ÿÿz","\t￿é"]}
+{"case":"ÿ𤘒å𤘒z\n\t￿é","python":["ÿ𤘒å𤘒z","\t￿é"]}
+{"case":"ÿ𤘒å𤘒11111\n","python":["ÿ𤘒å𤘒11111"]}
+{"case":"ifIII¨\rNaNNUL","python":["ifIII¨\rNaNNUL"]}
+{"case":"ifIIINUL\rNaNNUL","python":["ifIIINUL\rNaNNUL"]}
+{"case":"ifIII¨\rNaNif","python":["ifIII¨\rNaNif"]}
+{"case":"ifIII¨\r11","python":["ifIII¨\r11"]}
+{"case":"","python":[]}
+{"case":"a","python":["a"]}
+{"case":"1","python":["1"]}
+{"case":"1","python":["1"]}
+{"case":"1","python":["1"]}
+{"case":"1","python":["1"]}
+{"case":"","python":[]}
+{"case":" z \n","python":[" z "]}
+{"case":"\nz \n","python":["z "]}
+{"case":"\u001e\u001f\u0000\u000b%â%\u0000 \\\u001f&e&","python":["\u001e\u001f\u0000\u000b%â%\u0000 \\\u001f&e&"]}
+{"case":"\u001e\u001f\u0000\u000b%â%\u0000 \\\u001f%â%","python":["\u001e\u001f\u0000\u000b%â%\u0000 \\\u001f%â%"]}
+{"case":"\u001e\u001f\u0000\u000b%â%\u001f\u001f&e&","python":["\u001e\u001f\u0000\u000b%â%\u001f\u001f&e&"]}
+{"case":"\u001e\u001f\u0000\u000b&e&\u0000 \\\u001f&e&","python":["\u001e\u001f\u0000\u000b&e&\u0000 \\\u001f&e&"]}
+{"case":"\u001e\u001f\u0000\u000bza\u00001\u001f&e&","python":["\u001e\u001f\u0000\u000bza\u00001\u001f&e&"]}
+{"case":"","python":[]}
+{"case":"\"\\  😀'","python":["\"\\  😀'"]}
+{"case":"\"\\  z\"😀a𐀀z\"\t\u001f\t￿","python":["\"\\  z\"😀a𐀀z\"\t\u001f\t￿"]}
+{"case":"\"\\  \"\\","python":["\"\\  \"\\"]}
+{"case":"\"\\ 😀'","python":["\"\\ 😀'"]}
+{"case":"\"\\  😀''","python":["\"\\  😀''"]}
+{"case":"X𰾗𰾗\u000båå\u001c\né\t\u001d\ta","python":["X𰾗𰾗\u000båå\u001c","é\t\u001d\ta"]}
+{"case":"åå\u000båå\u001c\né\t\u001d\ta","python":["åå\u000båå\u001c","é\t\u001d\ta"]}
+{"case":"X𰾗𰾗\u000båå\u001c\né\t111","python":["X𰾗𰾗\u000båå\u001c","é\t111"]}
+{"case":"1zzz1111zzzØ","python":["1zzz1111zzzØ"]}
+{"case":"í񑷘½󄦮😀😀 ","python":["í񑷘½󄦮😀😀 "]}
+{"case":"í񑷘½í񑷘½😀😀 ","python":["í񑷘½í񑷘½😀😀 "]}
+{"case":"󄦮󄦮😀😀 ","python":["󄦮󄦮😀😀 "]}
+{"case":"í񑷘½zzzz'\u001d\u001f/\u001d/","python":["í񑷘½zzzz'\u001d\u001f/\u001d/"]}
+{"case":"😀","python":["😀"]}
+{"case":"","python":[]}
+{"case":"1z","python":["1z"]}
+{"case":"😀\u000b \u001f\r\n\u000b","python":["😀\u000b \u001f\r"]}
+{"case":"😀\u000b \u000b\r\n\u000b","python":["😀\u000b \u000b\r"]}
+{"case":"😀\u000b \u001f\r\n ","python":["😀\u000b \u001f\r"]}
+{"case":"😀\u000b \u001f\u000b\u000b","python":["😀\u000b \u001f\u000b\u000b"]}
+{"case":"😀\u000b\u000b \u001f\r\n\u000b","python":["😀\u000b\u000b \u001f\r"]}
+{"case":"","python":[]}
+{"case":"﻿é\t\n𐀀\u001fa\u001e\u000b","python":["﻿é\t","𐀀\u001fa\u001e\u000b"]}
+{"case":"﻿é\t\n𐀀\t\n𐀀\u001e\u000b","python":["﻿é\t","𐀀\t","𐀀\u001e\u000b"]}
+{"case":"﻿é\t\n𐀀\u001fa\t\n𐀀\u000b","python":["﻿é\t","𐀀\u001fa\t","𐀀\u000b"]}
+{"case":"﻿é\u000b\u001fa\u001e\u000b","python":["﻿é\u000b\u001fa\u001e\u000b"]}
+{"case":"﻿é\n\n𐀀\u001fa\u001e\u000b","python":["﻿é","𐀀\u001fa\u001e\u000b"]}
+{"case":"﻿é\t\n𐀀\u001fa\u001e1\u001d \t","python":["﻿é\t","𐀀\u001fa\u001e1\u001d \t"]}
+{"case":"\\3Õ\r\n\u001e\t»»»","python":["\\3Õ\r","\u001e\t»»»"]}
+{"case":"\\3Õ\r\n\u001e\\3Õ»»»","python":["\\3Õ\r","\u001e\\3Õ»»»"]}
+{"case":"\\3Õ\r\n\u001e\t\\3Õ","python":["\\3Õ\r","\u001e\t\\3Õ"]}
+{"case":"\\3Õ\r\n\u001e\u001e»»»","python":["\\3Õ\r","\u001e\u001e»»»"]}
+{"case":"»»»\r\n\u001e\t»»»","python":["»»»\r","\u001e\t»»»"]}
+{"case":"","python":[]}
+{"case":" 😀","python":[" 😀"]}
+{"case":" 11","python":[" 11"]}
+{"case":"  ","python":[]}
+{"case":"","python":[]}
+{"case":"","python":[]}
+{"case":"z","python":["z"]}
+{"case":"11z\t﻿\u001c\fÆ","python":["11z\t﻿\u001c\fÆ"]}
+{"case":"11￿a\u001f😀\u001eNIL\r","python":["11￿a\u001f😀\u001eNIL\r"]}
+{"case":"퟿z\r\u001f\u001e","python":["퟿z\r\u001f\u001e"]}
+{"case":"퟿zz\u001f\u001e","python":["퟿zz\u001f\u001e"]}
+{"case":"퟿z\u001f\u001f\u001e","python":["퟿z\u001f\u001f\u001e"]}
+{"case":"z\r\u001fz\r\u001f\u001e","python":["z\r\u001fz\r\u001f\u001e"]}
+{"case":"퟿z퟿\u001f\u001e","python":["퟿z퟿\u001f\u001e"]}
+{"case":"퟿\u001e\u001e","python":["퟿\u001e\u001e"]}
+{"case":"È!󹘙'\\","python":["È!󹘙'\\"]}
+{"case":"È!󹘙11","python":["È!󹘙11"]}
+{"case":"111","python":["111"]}
+{"case":"😀","python":["😀"]}
+{"case":"\u0007\"\"\n\u001fz 󿮿xPå5.𐀀 ","python":["\u0007\"\"","\u001fz 󿮿xPå5.𐀀 "]}
+{"case":"\u0007\"\"\n\u001fz \u0007å5.𐀀 ","python":["\u0007\"\"","\u001fz \u0007å5.𐀀 "]}
+{"case":"\u0007\"\"\n\u001fz å5.å5.𐀀 ","python":["\u0007\"\"","\u001fz å5.å5.𐀀 "]}
+{"case":" \u0010\fé\u001e\u001cÇz\u001f\r\n\u001d","python":[" \u0010\fé\u001e\u001cÇz\u001f\r"]}
+{"case":" \u0010\fé\u001e1111é","python":[" \u0010\fé\u001e1111é"]}
+{"case":" \u0010\fé\u001e\u0010z\u001f\r\n\u001d","python":[" \u0010\fé\u001e\u0010z\u001f\r"]}
+{"case":" \u0010\fé\u001e\u001cÇ\u001f\r\n\u001d","python":[" \u0010\fé\u001e\u001cÇ\u001f\r"]}
+{"case":" \u0010\fé\u001e\u001cÇz\u001f\r\n\f","python":[" \u0010\fé\u001e\u001cÇz\u001f\r"]}
+{"case":"\u000b:::\t\u001dNaN\t  😀\f","python":["\u000b:::\t\u001dNaN\t  😀\f"]}
+{"case":"\u000b😀\t\u001dNaN\t  😀\f","python":["\u000b😀\t\u001dNaN\t  😀\f"]}
+{"case":"\u000b:::\tNaNNaN\t  😀\f","python":["\u000b:::\tNaNNaN\t  😀\f"]}
+{"case":"\u000b:::\t\u001dNaN\t😀 😀\f","python":["\u000b:::\t\u001dNaN\t😀 😀\f"]}
+{"case":"\u000b\t\t\u001dNaN\t  😀\f","python":["\u000b\t\t\u001dNaN\t  😀\f"]}
+{"case":"\u000b:::\t\u001d:::\t  😀\f","python":["\u000b:::\t\u001d:::\t  😀\f"]}
+{"case":"00a\"򇕌\u001fé","python":["00a\"򇕌\u001fé"]}
+{"case":"00é\"򇕌\u001fé","python":["00é\"򇕌\u001fé"]}
+{"case":"00a\"򇕌a\"","python":["00a\"򇕌a\""]}
+{"case":"00a\"00\u001fé","python":["00a\"00\u001fé"]}
+{"case":"\f😀jÐÐ\t񇜛 \r\n","python":["\f😀jÐÐ\t񇜛 \r"]}
+{"case":"\f😀jÐÐ\t1z\r","python":["\f😀jÐÐ\t1z\r"]}
+{"case":"\f😀1111z\u001f","python":["\f😀1111z\u001f"]}
+{"case":"\f😀jÐÐ\r\n񇜛 \r\n","python":["\f😀jÐÐ\r","񇜛 \r"]}
+{"case":"é😀jÐÐ\t񇜛 \r\n","python":["é😀jÐÐ\t񇜛 \r"]}
+{"case":"\f😀񇜛\t񇜛 \r\n","python":["\f😀񇜛\t񇜛 \r"]}
+{"case":"\u001e퟿z\f","python":["\u001e퟿z\f"]}
+{"case":"\u001e\u001e\f","python":[]}
+{"case":"é\r\n","python":["é\r"]}
+{"case":"éé","python":["éé"]}
+{"case":"\r\n\r\n","python":[]}

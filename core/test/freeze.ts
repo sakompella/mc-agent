@@ -3,7 +3,9 @@ import { writeVectors } from "./vectors.ts";
 
 const CASES = 200;
 
-for (const property of PROPERTIES) {
+const named = process.argv.slice(2);
+
+for (const property of PROPERTIES.filter((each) => named.length === 0 || named.includes(each.name))) {
 	const cases = drawCases(property, CASES);
 	const answers = askPython(property, cases);
 

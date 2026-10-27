@@ -2,6 +2,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type Json, PythonFloat, type PythonJson } from "../src/json.ts";
 import { parsePython, pythonDumps } from "../src/python-json.ts";
+import { contentLines } from "../src/lines.ts";
 import { fixed, fmean, fsum, general, median, pythonFloat, round, sum } from "../src/python-numbers.ts";
 import { byCodePoint, pythonLength, pythonRepr, pythonSlice, pythonStr, pythonStrip, splitLines } from "../src/python-text.ts";
 
@@ -105,6 +106,12 @@ export const PROPERTIES: ReadonlyArray<Property> = [
 
 			return [splitLines(line), splitLines(line, { keepEnds: true }), pythonStrip(line), pythonLength(line), pythonSlice(line, 1, -1)];
 		},
+	},
+	{
+		name: "content-lines",
+		python: '[line for line in case.split("\\n") if line.strip()]',
+		draw: lines,
+		ours: (value) => [...contentLines(String(value))],
 	},
 	{
 		name: "numbers",
