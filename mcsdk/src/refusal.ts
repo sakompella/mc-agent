@@ -38,7 +38,7 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 		case "ReadOff": {
 			const read = reads[Number(field.split("/")[1])];
 
-			if (read !== undefined) return { kind, phase: "validation", read };
+			if (read !== undefined) return { kind, phase: "validation", read, message: refusal.message };
 			break;
 		}
 

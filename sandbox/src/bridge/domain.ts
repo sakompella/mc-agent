@@ -1,5 +1,5 @@
 import type { ActionId, Brand, CommandId, ControlFence, Instant, ObservationId, BridgeInstant } from "./ids.ts";
-import type { BridgeKey } from "./port.ts";
+import type { BridgeKey, Turn } from "./port.ts";
 
 // Time is the process clock of one boot (`Instant`), or UTC text on records.
 
@@ -50,7 +50,7 @@ export type ActionOutcome =
 
 export type ActionState =
 	| { kind: "admitted"; action: AcceptedAction; command: CommandId }
-	| { kind: "running"; action: AcceptedAction; command: CommandId; appliedAt: BridgeInstant; appliedLocal: Instant }
+	| { kind: "running"; action: AcceptedAction; command: CommandId; appliedAt: BridgeInstant; appliedLocal: Instant; turn: Turn | null }
 	| { kind: "terminal"; id: ActionId; action: AcceptedAction; outcome: ActionOutcome };
 
 /** Where an action runs. A hold holds keys; a pulse is one-shot: a look, a tap or a click. A pulse runs alongside the hold, and a new action replaces the one in its own slot. */

@@ -268,8 +268,9 @@ describe("per-run helper reads", () => {
 
 						if (answer.isOk()) expect(answer.value).toHaveProperty(read);
 					} else {
-						expect(answer).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
-						expect(await fork.core.observe({ reads: [read] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read }));
+						const readOff = Result.err({ kind: "ReadOff" as const, phase: "validation" as const, read, message: expect.stringMatching(new RegExp(`fixed when the run starts.*On in this run: ${reads.join(", ") || "none"}$`)) });
+						expect(answer).toEqual(readOff);
+						expect(await fork.core.observe({ reads: [read] })).toEqual(readOff);
 					}
 				}
 
@@ -281,7 +282,7 @@ describe("per-run helper reads", () => {
 
 				const [enabled] = reads;
 
-				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off }));
+				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off, message: expect.any(String) }));
 			} finally {
 				await t.stop();
 			}

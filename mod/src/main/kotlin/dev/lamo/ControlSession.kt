@@ -57,8 +57,13 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             val result = "rejected"
         }
     }
+    /** What applying a command did: it was applied, with the turn the player made if it had a look, or its click was refused. */
+    sealed interface Application {
+        data class Applied(val turn: Turn? = null) : Application
+        data class Refused(val reason: Refusal) : Application
+    }
     data class Record(val receipt: Receipt, var state: CommandState, var reason: Refusal? = null,
-                      var appliedAtMs: Long? = null, var endedAtMs: Long? = null)
+                      var appliedAtMs: Long? = null, var endedAtMs: Long? = null, var turn: Turn? = null)
 
     val boot: String = UUID.randomUUID().toString()
     private var grant: Grant? = null
@@ -151,11 +156,12 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         return receipt
     }
 
-    private fun end(command: ControlCommand, state: CommandState, now: Long, reason: Refusal? = null) {
+    private fun end(command: ControlCommand, state: CommandState, now: Long, reason: Refusal? = null, turn: Turn? = null) {
         if (state == CommandState.REJECTED || state == CommandState.EXPIRED) log(reason?.wire ?: state.name.lowercase())
         records[command.commandId]?.let {
             it.state = state
             it.reason = reason
+            it.turn = turn
             if (state == CommandState.APPLIED) it.appliedAtMs = now else it.endedAtMs = now
         }
     }
@@ -165,9 +171,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         releasePending = true
     }
 
-    /** Callbacks run under the session lock; `apply` answers null when the input was applied, else the reason its click was refused; heldKeys may expire holds and release their keys. */
+    /** Callbacks run under the session lock; `apply` answers what applying the input did; heldKeys may expire holds and release their keys. */
     @Synchronized
-    fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Refusal?, heldKeys: () -> List<String>) {
+    fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Application, heldKeys: () -> List<String>) {
         if (grant?.let { now >= it.lease.expiresAtMs } == true) {
             log(Refusal.LEASE_EXPIRED.wire)
             revoke(now)
@@ -183,13 +189,11 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             when {
                 command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
                 command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
-                else -> {
-                    val refusal = apply(command.input)
-                    if (refusal != null) {
-                        end(command, CommandState.REJECTED, now, refusal)
-                    } else {
+                else -> when (val application = apply(command.input)) {
+                    is Application.Refused -> end(command, CommandState.REJECTED, now, application.reason)
+                    is Application.Applied -> {
                         if (command.input.releaseAll) lastReleaseAtMs = now
-                        end(command, CommandState.APPLIED, now)
+                        end(command, CommandState.APPLIED, now, turn = application.turn)
                     }
                 }
             }

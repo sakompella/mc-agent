@@ -3,7 +3,7 @@ import type { Clock } from "./clock.ts";
 import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf } from "./domain.ts";
 import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant } from "./ids.ts";
-import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal } from "./port.ts";
+import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal, Turn } from "./port.ts";
 
 type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
@@ -241,7 +241,7 @@ export class InputController {
 			const applied = await this.awaitApplied(entry, command, action.validUntil);
 
 			if (applied === null) return;
-			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, appliedAt: applied, appliedLocal: instant(this.deps.clock.now()) } });
+			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn } });
 			await this.terminal(action, { kind: "expired" });
 		};
 	}
@@ -275,10 +275,10 @@ export class InputController {
 				if (!reported) {
 					reported = true;
 					settled({ kind: "admitted", action, command: sent.receipt.commandId });
-					const appliedAt = await this.awaitApplied(entry, sent.receipt.commandId, lease);
+					const applied = await this.awaitApplied(entry, sent.receipt.commandId, lease);
 
-					if (appliedAt === null) return;
-					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, appliedAt, appliedLocal: instant(clock.now()) } });
+					if (applied === null) return;
+					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn } });
 				}
 
 				if (abort.signal.aborted) return;
@@ -307,8 +307,8 @@ export class InputController {
 		});
 	}
 
-	/** Polls the bridge's status until the command shows as applied. A command that expired, was rejected (for the reason the bridge gives) or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
-	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<BridgeInstant | null> {
+	/** Polls the bridge's status until the command shows as applied, and answers when and, for a look, the turn it made. A command that expired, was rejected (for the reason the bridge gives) or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
+	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<{ at: BridgeInstant; turn: Turn | null } | null> {
 		const { clock, port } = this.deps;
 		const { action, abort } = entry;
 		const control = this.control;
@@ -332,7 +332,7 @@ export class InputController {
 
 			const mine = status.value.commands.find((c) => c.commandId === command);
 
-			if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return mine.appliedAt;
+			if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return { at: mine.appliedAt, turn: mine.turn ?? null };
 
 			if (mine?.state === "expired" || mine?.state === "rejected") {
 				await this.terminal(action, { kind: "rejected", reason: mine.state === "rejected" && mine.reason !== undefined ? REFUSAL[mine.reason] : "expired" });

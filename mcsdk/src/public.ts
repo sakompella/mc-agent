@@ -3,15 +3,21 @@ import type { Result } from "better-result";
 /** The bridge's name for one input the SDK sent: a move, a look, a chat line or a stop. */
 export type CommandId = string;
 
-/** The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended. */
-export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped" };
+/** A turn of the camera in degrees: positive yaw turns right, positive pitch looks down. */
+export type Turn = { yaw: number; pitch: number };
+
+/**
+ * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
+ * `turn` is the turn a look made, to a hundredth of a degree: less than asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
+ */
+export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn };
 
 /** A helper read of the mod. Every one is off in the base environment. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities";
 
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
-	| { kind: "ReadOff"; phase: "validation"; read: HelperRead }
+	| { kind: "ReadOff"; phase: "validation"; read: HelperRead; message: string }
 	| { kind: "NoControl"; phase: "ownership" }
 	| { kind: "StaleCommand"; phase: "ownership" }
 	| { kind: "StaleScreen"; phase: "application" }
@@ -33,7 +39,7 @@ export type Gait = "walk" | "sprint" | "sneak";
 export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolean; durationMs: number };
 
 /** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
-export type LookArgs = { yaw: number; pitch: number };
+export type LookArgs = Turn;
 
 /** `pixels: true` adds the frame's decoded `pixels` to the observation. */
 export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
@@ -216,11 +222,11 @@ export type Core = InteractCore & {
 	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
 	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
-	/** Turns the camera by relative degrees and resolves when the client applied the turn. */
+	/** Turns the camera by relative degrees and resolves when the client applied the turn, with the turn it made as `turn`. */
 	look(args: LookArgs): Promise<Outcome<Applied>>;
 	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
 	say(text: string): Promise<Outcome<Applied>>;

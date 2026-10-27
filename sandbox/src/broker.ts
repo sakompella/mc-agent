@@ -35,6 +35,9 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
 
+const readOffMessage = (off: HelperRead, on: readonly HelperRead[]): string =>
+	`the helper read ${off} is off in this run. A run's helper reads are fixed when the run starts, and nothing inside the run can turn one on. On in this run: ${on.length === 0 ? "none" : on.join(", ")}`;
+
 export const InFlightCall = Type.Object({ execution: Type.String(), request: Type.String(), kind: Type.String(), span: Type.String(), start: Type.String() });
 
 export type InFlightCall = Static<typeof InFlightCall>;
@@ -296,7 +299,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const offIndex = (request.reads ?? []).findIndex((read) => !options.reads?.includes(read));
 				const off = request.reads?.[offIndex];
 
-				if (off !== undefined) return refused(id, { code: "read-off", message: `the helper read ${off} is off in this run`, field: `/reads/${offIndex}` }, "observe");
+				if (off !== undefined) return refused(id, { code: "read-off", message: readOffMessage(off, options.reads ?? []), field: `/reads/${offIndex}` }, "observe");
 				const observation = await game.observe(request.reads);
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
