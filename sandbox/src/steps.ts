@@ -1,6 +1,5 @@
 import { type Static, Type } from "typebox";
 
-/** A cleanup step that failed, by its name, and why. */
 export const StepFailure = Type.Object({ step: Type.String(), message: Type.String() });
 
 export type StepFailure = Static<typeof StepFailure>;

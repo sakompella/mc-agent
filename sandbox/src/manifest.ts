@@ -91,7 +91,6 @@ export type RecordedManifest = Manifest | HistoricalManifest;
 
 export class ManifestInvalid extends TaggedError("ManifestInvalid")<{ message: string }> {}
 
-/** A manifest of this version, as the runtime writes it now. */
 export const parseManifest = recordParser(Manifest, ManifestInvalid);
 
 /** A manifest of any run since the REPL was removed. A REPL-era manifest is the one without `tools`. */

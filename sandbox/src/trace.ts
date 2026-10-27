@@ -39,7 +39,6 @@ export type Trace = { write: (line: TraceLine) => Result<void, TraceNotWritten> 
 
 export type TraceFile = Trace & { close: () => void };
 
-/** A new span id, unique within the run. */
 export const spanId = (): string => crypto.randomUUID().replaceAll("-", "").slice(0, 16);
 
 const APPEND_NOFOLLOW = constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_NOFOLLOW;
@@ -67,7 +66,6 @@ export const openTraceFile = (path: string, workspace: string): Result<TraceFile
 	});
 };
 
-/** The lines of a trace file, in the order they were written. */
 export const readTraceFile = (path: string): TraceLine[] =>
 	readFileSync(path, "utf8")
 		.split("\n")

@@ -11,7 +11,6 @@ export const ForkSchema = Type.Object({ id, kind: Type.Literal("ai.fork"), task:
 
 export const ForkAnswerSchema = Type.Object({ id, kind: Type.Literal("fork.answer"), fork: id, answer: Type.Union([Type.Object({ ok: Type.Literal(true), value: Type.Unknown() }, { additionalProperties: false }), Type.Object({ ok: Type.Literal(false), error: Type.String({ maxLength: 1000 }) }, { additionalProperties: false })]) }, { additionalProperties: false });
 
-/** A fork to run: `schema`, when given, is what its answer must fit. */
 export type ForkTask = { fork: string; execution: string; parent: string; signal: AbortSignal; task: string; tools?: Static<typeof ForkSchema>["tools"]; schema?: JsonSchema };
 
 type Pending = { task: ForkTask; settle: (answer: Result<AiJson, Refusal>) => void; abort: AbortController };
