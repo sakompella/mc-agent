@@ -137,6 +137,7 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 | `ai_calls` | `ai.generate`, `ai.decide` and `ai.fork` lines, including refused ones |
 | `first_input_s`, `first_revision_s` | Seconds from the first trace line to the first game action, and to the first run of a path with a source other than the one it ran last; `null` with none |
 | `papercuts` | `papercut` lines in play and after the post-run phase starts |
+| `latency` | Per stage of the game actions and observations, `{count, p50, p90, p99}` at nearest rank, in milliseconds (`fps` in frames per second); a stage with no samples is left out ([LOGS.md](LOGS.md), "Latency"). Absent in records from before it |
 
 `bench report` adds, per condition, the mean of `executions`, `distinct_programs`, `reruns`, `lines_left`, `game_requests`, `program_s`, `turn_s` and `idle_s` over its runs that have `code`.
 

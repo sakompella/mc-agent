@@ -1,10 +1,10 @@
 import { join, sep } from "node:path";
-import { Effect, FileSystem, Option, Predicate } from "effect";
+import { Effect, FileSystem, Option, Predicate, Schema } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round, sum } from "@lamo/core/python-numbers";
 import { byCodePoint, splitLines } from "@lamo/core/python-text";
 import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
-import type { CodeMetrics } from "./run-record.ts";
+import type { CodeMetrics, Percentiles } from "./run-record.ts";
 import { RecordUnreadable } from "./run-records.ts";
 
 export const LONG_EXECUTION_S = 30;
@@ -78,6 +78,70 @@ const plumbingError = (line: TraceLine): string | undefined => {
 	return GAME_ACTIONS.has(line.name) || (line.name === "request" && code === "bad-request") ? (REFUSAL_KINDS.get(code) ?? code) : undefined;
 };
 
+/** Nearest-rank percentiles of a nonempty list. */
+const percentiles = (samples: ReadonlyArray<number>): Percentiles => {
+	const ordered = samples.toSorted((left, right) => left - right);
+	const rank = (p: number) => round(ordered[Math.ceil((p / 100) * ordered.length) - 1] ?? Number.NaN, 1);
+
+	return { count: ordered.length, p50: rank(50), p90: rank(90), p99: rank(99) };
+};
+
+const Stamps = Schema.Struct({
+	bridgeSentAt: Schema.NullOr(Schema.Number),
+	modReceivedAt: Schema.NullOr(Schema.Number),
+	appliedAt: Schema.NullOr(Schema.Number),
+	firstFrame: Schema.NullOr(Schema.Struct({ frame: Schema.String, at: Schema.Number })),
+	fps: Schema.NullOr(Schema.Number),
+	tickIntervalMs: Schema.NullOr(Schema.Number),
+});
+
+const stampsOf = Schema.decodeUnknownOption(Stamps);
+
+const number = (value: TraceLine["attrs"][string] | undefined): number | undefined => (Predicate.isNumber(value) ? value : undefined);
+
+const between = (start: number | null | undefined, end: number | null | undefined): number | undefined => (start === null || start === undefined || end === null || end === undefined ? undefined : end - start);
+
+/** A click, key or turn, answered when applied; a hold is answered when it ends. */
+const isPulse = (line: TraceLine): boolean => {
+	const input = line.attrs["input"];
+
+	return !("durationMs" in line.attrs) && !(Predicate.isReadonlyObject(input) && "durationMs" in input);
+};
+
+/** Per stage, the percentiles of each game action and observation, from the timestamps the broker puts in its trace line (`docs/LOGS.md`, "Latency"). */
+export const latency = (played: ReadonlyArray<TraceLine>): Record<string, Percentiles> => {
+	const samples = new Map<string, number[]>();
+
+	for (const line of played) {
+		const start = Date.parse(line.start);
+		const end = line.end === null ? undefined : Date.parse(line.end);
+		const sent = number(line.attrs["sentAt"]) ?? start;
+		const stamps = line.kind === "game-action" ? Option.getOrNull(stampsOf(line.attrs["latency"])) : null;
+		const frame = stamps?.firstFrame?.at;
+
+		const stages: ReadonlyArray<readonly [string, number | null | undefined]> =
+			line.kind === "observation"
+				? [["observe", between(sent, end)], ["frame_age", between(number(line.attrs["frameCapturedAt"]), end)]]
+				: stamps === null
+					? []
+					: [
+							["sdk_to_broker", between(sent, start)],
+							["broker_to_bridge", between(start, stamps.bridgeSentAt)],
+							["bridge_to_mod", between(stamps.bridgeSentAt, stamps.modReceivedAt)],
+							["mod_to_tick", between(stamps.modReceivedAt, stamps.appliedAt)],
+							["tick_to_answer", isPulse(line) ? between(stamps.appliedAt, end) : undefined],
+							["tick_to_frame", between(stamps.appliedAt, frame)],
+							["action_to_frame", between(sent, frame)],
+							["fps", stamps.fps],
+							["tick_interval", stamps.tickIntervalMs],
+						];
+
+		for (const [stage, value] of stages) if (value !== undefined && value !== null) samples.set(stage, [...(samples.get(stage) ?? []), value]);
+	}
+
+	return Object.fromEntries([...samples].toSorted(([left], [right]) => byCodePoint(left, right)).map(([stage, values]) => [stage, percentiles(values)]));
+};
+
 /**
  * What the agent's code did, from the run's trace lines in the order written and the lines of the programs left in its workspace (null when none was saved).
  * The played window runs from the first line to the post-run phase, or the last end without one; everything but `papercuts` leaves out what started after it.
@@ -148,6 +212,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 			play: played.filter((line) => line.kind === "papercut").length,
 			post_run: trace.filter((line) => line.kind === "papercut" && seconds(line.start) >= cutoff).length,
 		},
+		latency: latency(played),
 	};
 };
 

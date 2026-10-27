@@ -7,6 +7,7 @@ phase (the end of the trace when there is none), and every count but `papercuts`
 
 from __future__ import annotations
 
+import math
 from collections import Counter
 from datetime import datetime
 from pathlib import Path
@@ -26,6 +27,13 @@ class Papercuts(TypedDict):
     post_run: int
 
 
+class Percentiles(TypedDict):
+    count: int
+    p50: float
+    p90: float
+    p99: float
+
+
 class CodeMetrics(TypedDict):
     executions: int
     distinct_programs: int
@@ -42,6 +50,7 @@ class CodeMetrics(TypedDict):
     first_input_s: float | None  # from the first line to the first game action
     first_revision_s: float | None  # from the first line to the first run of a program path with a source other than its last
     papercuts: Papercuts
+    latency: dict[str, Percentiles]  # per stage with samples, its percentiles in milliseconds (fps per frame second)
 
 
 def seconds(stamp: str) -> float:
@@ -65,6 +74,55 @@ def union(intervals: list[Interval]) -> list[Interval]:
 def covered(intervals: list[Interval], window: Interval) -> float:
     clipped = [(max(start, window[0]), min(end, window[1])) for start, end in intervals]
     return sum(end - start for start, end in union([(start, end) for start, end in clipped if start < end]))
+
+
+def percentiles(samples: list[float]) -> Percentiles:
+    """Nearest-rank percentiles of a nonempty list."""
+    ordered = sorted(samples)
+
+    def rank(p: int) -> float:
+        return round(ordered[math.ceil(p / 100 * len(ordered)) - 1], 1)
+
+    return Percentiles(count=len(ordered), p50=rank(50), p90=rank(90), p99=rank(99))
+
+
+def is_pulse(line: dict) -> bool:
+    """A click, key or turn, answered when applied; a hold is answered when it ends."""
+    return "durationMs" not in line["attrs"] and "durationMs" not in (line["attrs"].get("input") or {})
+
+
+def between(start: float | None, end: float | None) -> float | None:
+    return None if start is None or end is None else end - start
+
+
+def latency(played: list[dict]) -> dict[str, Percentiles]:
+    """The stages of each game action and observation, from the timestamps the broker puts in its trace line (docs/LOGS.md, "Latency")."""
+    samples: dict[str, list[float]] = {}
+    for line in played:
+        attrs = line["attrs"]
+        start, end = seconds(line["start"]) * 1000, None if line["end"] is None else seconds(line["end"]) * 1000
+        sent = attrs.get("sentAt", start)
+        stages: dict[str, float | None] = {}
+        if line["kind"] == "observation":
+            stages = {"observe": between(sent, end), "frame_age": between(attrs.get("frameCapturedAt"), end)}
+        elif line["kind"] == "game-action" and isinstance(attrs.get("latency"), dict):
+            stamps = attrs["latency"]
+            frame = (stamps.get("firstFrame") or {}).get("at")
+            stages = {
+                "sdk_to_broker": between(sent, start),
+                "broker_to_bridge": between(start, stamps.get("bridgeSentAt")),
+                "bridge_to_mod": between(stamps.get("bridgeSentAt"), stamps.get("modReceivedAt")),
+                "mod_to_tick": between(stamps.get("modReceivedAt"), stamps.get("appliedAt")),
+                "tick_to_answer": between(stamps.get("appliedAt"), end) if is_pulse(line) else None,
+                "tick_to_frame": between(stamps.get("appliedAt"), frame),
+                "action_to_frame": between(sent, frame),
+                "fps": stamps.get("fps"),
+                "tick_interval": stamps.get("tickIntervalMs"),
+            }
+        for stage, value in stages.items():
+            if value is not None:
+                samples.setdefault(stage, []).append(value)
+    return {stage: percentiles(values) for stage, values in sorted(samples.items())}
 
 
 def lines_left(workspace: Path) -> int:
@@ -131,4 +189,5 @@ def of_run(trace: list[dict], workspace: Path) -> CodeMetrics:
             play=sum(line["kind"] == "papercut" for line in played),
             post_run=sum(line["kind"] == "papercut" for line in after),
         ),
+        latency=latency(played),
     )
