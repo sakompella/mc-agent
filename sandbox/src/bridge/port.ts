@@ -68,10 +68,15 @@ export type Turn = { yaw: number; pitch: number };
 /**
  * `reason` is why a `rejected` command was, when the bridge knows. `turn` is the turn an applied look made, which the client's pitch clamp can make smaller than asked.
  * `moved` is how far the player moved over the hold a measured command started and the slide after it, once the player is at rest.
+ * `receivedAt` is when the bridge took the command, and `firstFrame` the first frame it captured after applying it.
  */
-export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn; moved?: Displacement };
+export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; receivedAt?: BridgeInstant; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn; moved?: Displacement; firstFrame?: { seq: number; at: BridgeInstant } };
 
-export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null };
+/** How fast the game client runs: frames per second, and the time between its two latest ticks. */
+export type ClientPace = { fps: number; tickIntervalMs: number };
+
+/** `pace` is null when the bridge does not report it. */
+export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null; pace: ClientPace | null };
 
 /** A failed call. It says nothing about whether the bridge saw the request. */
 export class PortError extends TaggedError("PortError")<{ message: string }> {}

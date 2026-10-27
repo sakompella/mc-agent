@@ -50,7 +50,7 @@ export type ActionOutcome =
 
 export type ActionState =
 	| { kind: "admitted"; action: AcceptedAction; command: CommandId }
-	| { kind: "running"; action: AcceptedAction; command: CommandId; appliedAt: BridgeInstant; appliedLocal: Instant; turn: Turn | null }
+	| { kind: "running"; action: AcceptedAction; command: CommandId; sentAt: Instant; appliedAt: BridgeInstant; appliedLocal: Instant; turn: Turn | null }
 	| { kind: "terminal"; id: ActionId; action: AcceptedAction; outcome: ActionOutcome };
 
 /** Where an action runs. A hold holds keys; a pulse is one-shot: a look, a tap or a click. A pulse runs alongside the hold, and a new action replaces the one in its own slot. */

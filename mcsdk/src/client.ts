@@ -45,7 +45,7 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 				if (waiting.size === 0) socket.unref();
 				settle(answer);
 			});
-			socket.write(`${JSON.stringify({ ...request, id })}\n`);
+			socket.write(`${JSON.stringify({ ...request, id, sentAt: Date.now() })}\n`);
 		});
 	};
 

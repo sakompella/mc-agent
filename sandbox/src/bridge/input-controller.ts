@@ -44,7 +44,8 @@ const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput =>
 
 const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen", "screen-not-clickable": "screen-not-clickable" };
 
-type Submitted = { receipt: AdmissionReceipt } | { unknown: CommandId };
+/** `sentAt` is when the first attempt went to the bridge. */
+type Submitted = { receipt: AdmissionReceipt; sentAt: Instant } | { unknown: CommandId };
 
 const SLOTS: readonly InputSlot[] = ["hold", "pulse"];
 
@@ -212,11 +213,12 @@ export class InputController {
 
 		if (control === null || sync === null) return { unknown: commandId };
 		const sequence = ++this.sequence;
+		const sentAt = instant(this.deps.clock.now());
 
 		for (let attempt = 0; attempt < 2; attempt++) {
 			const sent = await this.deps.port.submit({ session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
 
-			if (sent.isOk()) return { receipt: sent.value };
+			if (sent.isOk()) return { receipt: sent.value, sentAt };
 		}
 
 		return { unknown: commandId };
@@ -241,7 +243,7 @@ export class InputController {
 			const applied = await this.awaitApplied(entry, command, action.validUntil);
 
 			if (applied === null) return;
-			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn } });
+			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn } });
 			await this.terminal(action, { kind: "expired" });
 		};
 	}
@@ -278,7 +280,7 @@ export class InputController {
 					const applied = await this.awaitApplied(entry, sent.receipt.commandId, lease);
 
 					if (applied === null) return;
-					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn } });
+					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn } });
 				}
 
 				if (abort.signal.aborted) return;

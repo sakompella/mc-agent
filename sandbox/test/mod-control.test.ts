@@ -209,7 +209,7 @@ test.each(["stale-screen", "screen-not-clickable"])("a click the mod rejected as
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("click"), state: "rejected", reason, endedAt: bridgeInstant(1234) }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("click"), state: "rejected", reason, receivedAt: bridgeInstant(1234), endedAt: bridgeInstant(1234) }]);
 	} finally {
 		await port.close();
 	}
@@ -222,7 +222,7 @@ test("an applied look is read from the status with the turn the mod says it made
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("look"), state: "applied", appliedAt: bridgeInstant(1234), turn: { yaw: 30, pitch: 12.5 } }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("look"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), turn: { yaw: 30, pitch: 12.5 } }]);
 	} finally {
 		await port.close();
 	}
@@ -235,7 +235,7 @@ test("a measured hold that ended is read from the status with how far the mod sa
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("walk"), state: "applied", appliedAt: bridgeInstant(1234), moved: { dx: -1.5, dy: 0, dz: 2.3 } }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("walk"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), moved: { dx: -1.5, dy: 0, dz: 2.3 } }]);
 	} finally {
 		await port.close();
 	}

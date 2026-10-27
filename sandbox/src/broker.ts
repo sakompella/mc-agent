@@ -7,7 +7,8 @@ import { Result, TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
 import { createForks, type Forks } from "./fork.ts";
 import { Ownership } from "./control.ts";
-import type { Game } from "./game.ts";
+import type { ActionLatency, Game } from "./game.ts";
+import { commandId } from "./bridge/ids.ts";
 import type { Ai } from "./ai.ts";
 import type { Images } from "./images.ts";
 import { pixelsOf } from "./pixels.ts";
@@ -27,6 +28,7 @@ import {
 	type Response,
 	type RuntimeRequest,
 	type RuntimeResults,
+	type Received,
 	type SandboxRequest,
 	type SandboxResults,
 } from "./protocol.ts";
@@ -51,7 +53,8 @@ type Execution = { id: string; span: string; claimedParent: string | null; progr
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
-type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run"> };
+/** `latency`, for an applied game input, is how it went through the bridge, which its trace line waits for; the answer does not. */
+type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run">; latency?: Promise<ActionLatency | null> };
 
 export type BrokerOptions = {
 	run: string;
@@ -90,7 +93,8 @@ const outcomeAttrs = (outcome: ActionOutcome): Record<string, Json> => (outcome.
 
 const outcomeStatus = (outcome: ActionOutcome): TraceLine["status"] => (outcome.ok ? "ok" : outcome.error.kind === "ApplicationUnknown" ? "unknown" : "error");
 
-const requestAttrs = ({ id, kind: _kind, ...rest }: GameAction | Extract<SandboxRequest, { kind: "observe" }>) => ({ request: id, ...rest });
+/** A game action's or an observation's arguments in its trace line, with `sentAt`, when the program says it sent it. */
+const requestAttrs = ({ id, kind: _kind, ...rest }: Received<GameAction | Extract<SandboxRequest, { kind: "observe" }>>) => ({ request: id, ...rest });
 
 /** What a socket does with its connections: answers a line, records a line refused as too large, and lets go of a closed connection. */
 type Handlers = { line: (line: string, socket: Socket) => Promise<string>; tooLarge: (socket: Socket) => void; close: (socket: Socket) => void };
@@ -231,7 +235,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	};
 
 	/** The answer to one request of `connection`. `span` is the span its trace line gets. */
-	const answer = async (request: SandboxRequest, connection: Connection, span: string): Promise<Answered<SandboxResults>> => {
+	const answer = async (request: Received<SandboxRequest>, connection: Connection, span: string): Promise<Answered<SandboxResults>> => {
 		const { id } = request;
 		const ok = <K extends keyof SandboxResults>(result: SandboxResults[K]) => ({ id, ok: true as const, result });
 		const { execution, socket } = connection;
@@ -310,7 +314,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				if (pixels === null) return refused(id, { code: "client-gone", message: "the game client's frame is not a PNG the broker can decode" }, "observe");
 
-				return { response: ok<"observe">(pixels === undefined ? observation : { ...observation, pixels }), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame } };
+				const capturedAt = game.fromBridge(Date.parse(observation.capturedAt));
+
+				return { response: ok<"observe">(pixels === undefined ? observation : { ...observation, pixels }), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame, frameCapturedAt: capturedAt } };
 			}
 
 			case "control.status":
@@ -335,7 +341,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "papercut": {
-				const { id: _id, kind: _kind, ...report } = request;
+				const { id: _id, kind: _kind, sentAt: _sentAt, ...report } = request;
 
 				options.papercut(report, { execution: execution.id, span, phase: control.closed ? "post-run" : "play" }, { parent: execution.claimedParent });
 
@@ -350,7 +356,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				if (!control.holds(execution)) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
 				const outcome = await act(request, execution);
 
-				return { response: ok<GameAction["kind"]>(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) } };
+				const answered: Answered<SandboxResults> = { response: ok<GameAction["kind"]>(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) } };
+
+				if (outcome.ok) answered.latency = game.latency(commandId(outcome.value.command));
+
+				return answered;
 			}
 		}
 	};
@@ -390,6 +400,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		}
 
 		const settled = Promise.withResolvers<void>();
+		let traceLater: Promise<void> | null = null;
 
 		before?.calls.add(settled.promise);
 
@@ -397,7 +408,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
 
 			const { execution } = connection;
-			const traced = write({ execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+			const traceLine = { execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs };
+			const { latency } = answered;
+			let traced = true;
+
+			if (latency === undefined) traced = write(traceLine);
+			else traceLater = latency.then((stages) => void write(stages === null ? traceLine : { ...traceLine, attrs: { ...traceLine.attrs, latency: stages } }));
 			const response = traced || answered.kind !== "log" ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
 			const encoded = `${JSON.stringify(response)}\n`;
@@ -416,8 +432,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			return encoded;
 		} finally {
 			before?.inFlight.delete(span);
-			settled.resolve();
-			before?.calls.delete(settled.promise);
+
+			// The execution's line waits for its calls, so it comes after a game action's line that waited for its latency.
+			void (traceLater ?? Promise.resolve()).finally(() => {
+				settled.resolve();
+				before?.calls.delete(settled.promise);
+			});
 		}
 	};
 
