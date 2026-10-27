@@ -205,9 +205,9 @@ export const restoreBox = (places: Places) =>
  * that dies anywhere can be cleaned up. A record already there is an earlier run that died with its scene up: its backup is the real arena,
  * so it goes back first. With `shell`, bedrock walls the backup in on all six faces before the clone, so nothing falls or flows out of it.
  */
-export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell: boolean) =>
+export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell: boolean, inventoryCheck = false) =>
 	Effect.gen(function* () {
-		yield* restoreWorld(places, mainPlayer);
+		yield* restoreWorld(places, mainPlayer, inventoryCheck);
 		const record: Types.Mutable<typeof Changes.Type> = { box: region, backup_dx: BACKUP_DX };
 
 		if (shell) record.shell = true;
@@ -223,12 +223,12 @@ export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell
 		yield* writeAtomic(places.changes, JSON.stringify(record));
 	});
 
-/** The region and then the recorded spawnpoint, the second even when the first fails. Refused while the inventory check needs recovery. */
-export const restoreWorld = (places: Places, mainPlayer: string) =>
+/** The region and then the recorded spawnpoint, the second even when the first fails. Refused while the inventory check needs recovery, unless `inventoryCheck`: that is the check itself. */
+export const restoreWorld = (places: Places, mainPlayer: string, inventoryCheck = false) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
-		if (yield* fs.exists(places.inventoryRecord)) return yield* new RunFailed({ reason: "inventory check needs recovery; run python tools/inventory_check.py --restore first" });
+		if (!inventoryCheck && (yield* fs.exists(places.inventoryRecord))) return yield* new RunFailed({ reason: "inventory check needs recovery; run bun tools/src/inventory-check.ts --restore first" });
 		const box = yield* Effect.exit(restoreBox(places));
 		const respawn = yield* Effect.exit(restoreRespawn(places, mainPlayer, mainPlayer, false));
 

@@ -72,9 +72,9 @@ The model endpoints are pairs in the repo root `.env`, as `.env.example` lists t
 After installing the slot-click bridge mod, run from the shared checkout with the stack already up and no other agent playing:
 
 ```sh
-python tools/inventory_check.py
-python tools/inventory_check.py --out logs/runs/inventory-check-unique-name
-python tools/inventory_check.py --restore  # recover an interrupted inventory check
+bun tools/src/inventory-check.ts
+bun tools/src/inventory-check.ts --out logs/runs/inventory-check-unique-name
+bun tools/src/inventory-check.ts --restore  # recover an interrupted inventory check
 ```
 
 This scripted check makes no model calls and normally takes 10 to 30 seconds. Each state/input wait is capped at 5 seconds. It tests left-click transfers from hotbar to main inventory to a single chest and back, right-click splitting, shift-click merging, stale-screen and absent-slot refusals, and one oak log crafted into four oak planks in the inventory's 2×2 grid. The final result is checked by RCON too. The command exits 0 only on success, including cleanup, and 1 on failure.
@@ -416,7 +416,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 
 The host tools of `tools/`, `client/` and `server/` also exist as TypeScript in `tools/src/`, beside the Python ones, which stay what `mc.sh` and `run.sh` run until the callers switch. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET` as the Python ones do, and their output matches theirs (checked on real instances for `setup-server` and `check-mods`). `frame-soak` and the control session need a bridge, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
 
-Not yet ported: `inventory_check.py` (it needs `liveeval.run`'s arena and world save and restore) and `bench/plugin_overhead.py` and `bench/idle_live.py` (the moving mode needs the programming agent).
+`inventory-check`, `idle-live` and `plugin-overhead` (`bun tools/src/NAME.ts`) replace `tools/inventory_check.py`, `bench/idle_live.py` and `bench/plugin_overhead.py` with the same flags and output. All three need the live game, so the comparison stage `tools` does not run them; a live check takes the set lock.
 
 ## Sandbox on server-box
 
@@ -470,10 +470,10 @@ When server-box is off or unreachable, the server can run on the M4. The client 
 
 The `run/site.env` keys for each host are in the table in "Switch the server host".
 
-Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `bench/plugin_overhead.py` reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
+Without `MC_SERVER_SSH`, `tools/mc.sh` runs this checkout's `server/run.sh` (paper) on the files in `$MC_SERVER_DIR/server`, as on the ssh host. `logs server` and the wait for `Done (` read `server/logs/console-paper.log`. `bench/plugin_overhead.py` (`tools/src/plugin-overhead.ts`) reads the telemetry run file from `$MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/` on disk. Java is found with `JAVA_HOME`, or `/usr/libexec/java_home -F -v 21`; with no JDK 21 `run.sh start` stops instead of taking another JDK.
 
 Switch to or from the M4 as in "Switch the server host" (`run/site.env.m4` holds the M4 settings).
 
 Stop the M4 server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only).
 
-`bench/idle_live.py` samples MSPT, RSS and CPU on the ssh host such as server-box and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.
+`bench/idle_live.py` (`tools/src/idle-live.ts`) samples MSPT, RSS and CPU on the ssh host such as server-box and records the TCP round trip from the M4 to the game port. Results are in `bench/results/`.
