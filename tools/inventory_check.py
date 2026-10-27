@@ -419,7 +419,7 @@ def main() -> int:
             if args.restore:
                 if not RECORD.exists() and run.CHANGES.exists():
                     raise CheckFailed(
-                        "arena record is not this check's; use python -m liveeval restore"
+                        "arena record is not this check's; use bun run liveeval restore"
                     )
                 restore_fixture(rcon, bridge)
             else:

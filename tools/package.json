@@ -5,6 +5,7 @@
   "exports": {
     "./bridge": "./src/bridge.ts",
     "./rcon": "./src/rcon.ts",
+    "./remote": "./src/remote.ts",
     "./site": "./src/site.ts",
     "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
     "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts",

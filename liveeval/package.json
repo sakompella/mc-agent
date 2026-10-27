@@ -19,7 +19,8 @@
     "./run-records": "./src/run-records.ts",
     "./scene": "./src/scene.ts",
     "./scoring": "./src/scoring.ts",
-    "./tasks": "./src/tasks.ts"
+    "./tasks": "./src/tasks.ts",
+    "./telemetry": "./src/telemetry.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

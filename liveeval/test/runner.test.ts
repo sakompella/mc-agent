@@ -1,0 +1,173 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
+import { Bridge } from "@lamo/tools/bridge";
+import { Remote } from "@lamo/tools/remote";
+import { fixtureSet } from "@lamo/tools/testing/fixture-set";
+import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
+import { Deferred, Effect, Exit, Layer } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { type Contestant, human } from "../src/contestant.ts";
+import { GameConnection } from "../src/game.ts";
+import { arenaStage, attemptAll, runTrial, type Site, Stop } from "../src/runner.ts";
+import { drawScene } from "../src/scene.ts";
+import { TASKS } from "../src/tasks.ts";
+import { Telemetry } from "../src/telemetry.ts";
+import { TestBots } from "../src/test-bots.ts";
+import { placesOf } from "../src/world-backup.ts";
+
+const PLAYER = "human_t";
+
+const STARTED = "<contestant started>";
+
+/** A server that has the player on it, carrying nothing, and takes every command; `refuse` names commands it answers with an error. */
+const fakeGame = (refuse: (command: string) => boolean = () => false) => {
+	const game = scriptedRcon((command) => {
+		if (refuse(command)) return "That position is not loaded";
+
+		if (command.startsWith("clone ")) return "Successfully cloned 10 block(s)";
+
+		if (command.startsWith("fill ")) return "Successfully filled 10 block(s)";
+
+		if (command.includes("spawnpoint")) return "Set spawn point to 0, 64, 0";
+
+		if (/^data get entity \S+ respawn\./.test(command)) return "Found no elements matching respawn";
+
+		if (/^data get entity \S+ Pos$/.test(command)) return `${PLAYER} has the following entity data: [0.5d, 64.0d, 0.5d]`;
+
+		if (/^data get entity \S+ Fire$/.test(command)) return `${PLAYER} has the following entity data: -20s`;
+
+		if (/^clear \S+ \S+ 0$/.test(command)) return `No items were found on player ${PLAYER}`;
+
+		if (command.startsWith("execute if entity @a[name=") && command.includes("advancements")) return "Test failed";
+
+		if (command.startsWith("execute if entity @a[name=")) return "Test passed";
+
+		if (command.startsWith("whitelist list")) return `There are 1 whitelisted players: ${PLAYER}`;
+
+		if (command.startsWith("scoreboard players get")) return `${PLAYER} has 2 [deaths]`;
+
+		if (command === "lamo run status") return JSON.stringify({ ok: true, active: false, server_ms: Date.now() });
+
+		if (command.startsWith("lamo ")) return JSON.stringify({ ok: true });
+
+		return "";
+	});
+
+	return game;
+};
+
+const rig = (refuse?: (command: string) => boolean) => {
+	const root = mkdtempSync(join(tmpdir(), "liveeval-runner-"));
+	const tokenFile = join(root, "bridge.token");
+
+	writeFileSync(tokenFile, "token");
+	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeTokenFile: tokenFile });
+	const site: Site = { root, set, places: placesOf(root, set), runsDir: join(root, "logs", "runs"), stamp: Effect.succeed("20261027-120000-lamo_t") };
+	const game = fakeGame(refuse);
+
+	const services = Layer.mergeAll(
+		Layer.succeed(GameConnection, GameConnection.of({ rcon: game.layer })),
+		Layer.succeed(Telemetry, Telemetry.of({ events: () => Effect.succeed("") })),
+		Layer.succeed(TestBots, TestBots.of({ start: () => Effect.die("this test runs no bots") })),
+		Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)),
+		Remote.layer(set),
+	).pipe(Layer.provideMerge(BunServices.layer));
+
+	return { site, game, services };
+};
+
+/** A human contestant that is done once started, so the run ends after one poll, and marks its start among the commands. */
+const contestant = (commands: Array<string>, stop: Effect.Effect<void> = Effect.void) =>
+	Effect.map(human(PLAYER, { host: "127.0.0.1", port: 25565 }), (person): Contestant => {
+		let started = false;
+
+		return {
+			...person,
+			stop,
+			start: () =>
+				Effect.sync(() => {
+					started = true;
+					commands.push(STARTED);
+				}),
+			ended: Effect.sync(() => started),
+		};
+	});
+
+const trial = (refuse?: (command: string) => boolean, stop?: Effect.Effect<void>) => {
+	const { site, game, services } = rig(refuse);
+
+	return Effect.gen(function* () {
+		const scene = yield* drawScene("early_game", 0);
+		// SAFETY: scriptedRcon keeps the commands in this array and only appends to it.
+		const commands = game.commands as Array<string>;
+		const player = yield* contestant(commands, stop);
+		const stage = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
+		const exit = yield* Effect.exit(runTrial(site, stage, player));
+
+		return { exit, commands, runDir: join(site.runsDir, stage.runId), site };
+	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
+};
+
+const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
+
+test("the player's deaths are reset after the set-up and before the contestant starts, and the record counts the run's deaths (#192)", async () => {
+	const { exit, commands, runDir } = await trial();
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	const reset = commands.indexOf(`scoreboard players set ${PLAYER} deaths 0`);
+
+	expect(reset).toBeGreaterThan(commands.indexOf("scoreboard objectives add deaths deathCount"));
+	expect(reset).toBeGreaterThan(commands.findLastIndex((command) => command.startsWith(`tp ${PLAYER} `) && !command.includes("900.5")));
+	expect(reset).toBeLessThan(commands.indexOf(STARTED));
+	expect(recordOf(runDir).verifier.deaths).toBe(2);
+});
+
+test("a scored run puts the arena and the spawnpoint back and drops their recovery records", async () => {
+	const { exit, runDir, site } = await trial();
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(recordOf(runDir).outcome).toBe("scored");
+	expect(existsSync(join(runDir, "result.json"))).toBe(true);
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(existsSync(site.places.respawnRecord(PLAYER, site.set.player))).toBe(false);
+});
+
+test("a failed cleanup step leaves the later steps attempted, the recovery record kept and a failed record (#170)", async () => {
+	const fromBackup = (command: string): boolean => command.startsWith("clone ") && Number(command.split(" ")[1]) > 1500;
+	const { exit, commands, runDir, site } = await trial(fromBackup);
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(String(Exit.isFailure(exit) ? exit.cause : "")).toContain("PartialCleanup");
+	expect(existsSync(site.places.changes)).toBe(true);
+	const restoring = commands.findLastIndex((command) => command.startsWith("clone "));
+
+	expect(commands.slice(restoring).some((command) => command.startsWith("gamerule ") || command.startsWith("time set"))).toBe(true);
+	expect(commands.slice(restoring)).toContain("scoreboard objectives remove deaths");
+	const record = recordOf(runDir);
+
+	expect(record.outcome).toBe("failed");
+	expect(record.failure.type).toBe("PartialCleanup");
+	expect(existsSync(join(runDir, "result.json"))).toBe(false);
+});
+
+test("a contestant whose stop dies still has the world put back over RCON, and the failure is named (#170)", async () => {
+	const { exit, commands, runDir, site } = await trial(undefined, Effect.die(new Error("stop hung")));
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(commands.slice(commands.indexOf(STARTED))).toContain("scoreboard objectives remove deaths");
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(recordOf(runDir).failure.message).toContain("contestant stop: stop hung");
+});
+
+test("attemptAll runs every step and names each that failed or died", async () => {
+	const ran: Array<string> = [];
+	const step = (name: string, effect: Effect.Effect<void, string>) => [name, Effect.andThen(Effect.sync(() => void ran.push(name)), effect)] as const;
+	const failures = await Effect.runPromise(attemptAll([step("a", Effect.void), step("b", Effect.fail("no")), step("c", Effect.die(new Error("boom"))), step("d", Effect.void)]));
+
+	expect(ran).toEqual(["a", "b", "c", "d"]);
+	expect(failures.map(({ step: name }) => name)).toEqual(["b", "c"]);
+	expect(failures[1]?.reason).toBe("boom");
+});
