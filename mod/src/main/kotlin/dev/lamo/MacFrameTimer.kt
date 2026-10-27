@@ -23,13 +23,20 @@ class MacFrameTimer : AutoCloseable {
         MemoryStack.stackPush().use { stack ->
             val change = stack.calloc(EVENT_BYTES)
             val event = stack.calloc(EVENT_BYTES)
-            change.putLong(0, 1L).putShort(8, EVFILT_TIMER).putShort(10, EV_ADD_ONESHOT)
-                .putInt(12, NOTE_NSECONDS_CRITICAL).putLong(16, nanos)
+            change.putLong(0, 1L).putShort(8, EVFILT_TIMER).putShort(10, EV_ADD_ONESHOT).putInt(12, NOTE_NSECONDS_CRITICAL).putLong(16, nanos)
             // JNI has no int,pointer,int,pointer,int,pointer overload. On Darwin's supported
             // 64-bit ABIs, passing the fd in a pointer-sized register preserves its low 32 bits.
             while (true) {
-                val result = JNI.invokePPPPI(descriptor.toLong(), MemoryUtil.memAddress(change), 1,
-                    MemoryUtil.memAddress(event), 1, 0L, kevent)
+                val result =
+                    JNI.invokePPPPI(
+                        descriptor.toLong(),
+                        MemoryUtil.memAddress(change),
+                        1,
+                        MemoryUtil.memAddress(event),
+                        1,
+                        0L,
+                        kevent,
+                    )
                 val errno = if (result < 0) MemoryUtil.memGetInt(JNI.invokeP(error)) else 0
                 if (result < 0 && errno == EINTR) {
                     val remaining = deadline - System.nanoTime()

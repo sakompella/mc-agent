@@ -4,9 +4,9 @@ import kotlin.math.abs
 import kotlin.math.roundToInt
 
 /**
- * What GET /height-grid may say (ADR-0030, height grid and names). This class is its whole allow-list: heights as text and
- * the grid's turn from the view, and only when asked for them, display names of what the rays met; never coordinates, facing as a number
- * or labels. It holds the cells up to [HeightGrid.MAX_AHEAD] blocks ahead; [wire] says as many of them as the request asked for.
+ * What GET /height-grid may say (ADR-0030, height grid and names). This class is its whole allow-list: heights as text and the grid's turn from the view, and
+ * only when asked for them, display names of what the rays met; never coordinates, facing as a number or labels. It holds the cells up to
+ * [HeightGrid.MAX_AHEAD] blocks ahead; [wire] says as many of them as the request asked for.
  */
 class HeightGridReport(
     /** How the grid's rows sit against the view, such as "grid turned 30° right of your view". */
@@ -15,7 +15,9 @@ class HeightGridReport(
     val rows: List<List<String>>,
     /** The display name of what the rays met on top of each cell's column, laid out as [rows]; null where they met none. Sent only with `names=1`. */
     val names: List<List<String?>>,
-    /** The cells whose top is a fluid's surface, laid out as [rows]. With `names=1` such a cell has no height: null in `rows`, its name alone says what it is. */
+    /**
+     * The cells whose top is a fluid's surface, laid out as [rows]. With `names=1` such a cell has no height: null in `rows`, its name alone says what it is.
+     */
     val fluid: List<List<Boolean>>,
     /** First forward rank held internally. The wire adds it only for an own-column request. */
     val from: Int = HeightGrid.DEFAULT_FROM,
@@ -34,8 +36,8 @@ class HeightGridReport(
     }
 
     /**
-     * Ranks [from] through [ahead] of each row. Without [withNames], and at [HeightGrid.DEFAULT_AHEAD], this is exactly the answer from before
-     * names and `ahead` existed: five rows of five, every cell a height text.
+     * Ranks [from] through [ahead] of each row. Without [withNames], and at [HeightGrid.DEFAULT_AHEAD], this is exactly the answer from before names and
+     * `ahead` existed: five rows of five, every cell a height text.
      */
     fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD, from: Int = HeightGrid.DEFAULT_FROM): Map<String, Any> {
         require(from in HeightGrid.FROM && from >= this.from) { "from $from is not held by this grid" }
@@ -43,12 +45,14 @@ class HeightGridReport(
         val end = ahead - this.from + 1
         require(ahead in HeightGrid.ASKABLE && end <= rows[0].size) { "ahead $ahead is not held by this grid" }
         val nearRows = rows.map { it.subList(start, end) }
-        val body = if (!withNames) linkedMapOf<String, Any>("turn" to turn, "rows" to nearRows)
-        else linkedMapOf(
-            "turn" to turn,
-            "rows" to nearRows.mapIndexed { i, row -> row.mapIndexed { j, cell -> cell.takeUnless { fluid[i][j + start] } } },
-            "names" to names.map { it.subList(start, end) },
-        )
+        val body =
+            if (!withNames) linkedMapOf<String, Any>("turn" to turn, "rows" to nearRows)
+            else
+                linkedMapOf(
+                    "turn" to turn,
+                    "rows" to nearRows.mapIndexed { i, row -> row.mapIndexed { j, cell -> cell.takeUnless { fluid[i][j + start] } } },
+                    "names" to names.map { it.subList(start, end) },
+                )
         if (from == 0) body["from"] = 0
         return body
     }
@@ -61,9 +65,17 @@ data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, 
 
         /** 400 (an [IllegalArgumentException]) for any other query. */
         fun parse(query: String?): HeightGridQuery {
-            val match = requireNotNull(shape.matchEntire(query ?: "")) { "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1" }
+            val match =
+                requireNotNull(shape.matchEntire(query ?: "")) {
+                    "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1"
+                }
             val (frame, names, ahead, from) = match.destructured
-            return HeightGridQuery(frame.toLong(), names.isNotEmpty(), ahead.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_AHEAD, from.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_FROM)
+            return HeightGridQuery(
+                frame.toLong(),
+                names.isNotEmpty(),
+                ahead.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_AHEAD,
+                from.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_FROM,
+            )
         }
     }
 }
@@ -121,10 +133,11 @@ object HeightGrid {
         )
     }
 
-    fun turnText(deg: Int): String = when {
-        deg == 0 -> "grid lined up with your view"
-        else -> "grid turned ${abs(deg)}° ${if (deg > 0) "right" else "left"} of your view"
-    }
+    fun turnText(deg: Int): String =
+        when {
+            deg == 0 -> "grid lined up with your view"
+            else -> "grid turned ${abs(deg)}° ${if (deg > 0) "right" else "left"} of your view"
+        }
 
     /** ASCII only. Equal bounds are an exact height; otherwise a trailing `?` marks bounds. */
     fun cellText(heights: ColumnHeights?): String {

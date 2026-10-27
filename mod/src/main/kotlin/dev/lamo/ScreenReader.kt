@@ -27,28 +27,29 @@ import net.minecraft.world.inventory.ResultContainer
 import net.minecraft.world.inventory.Slot
 
 /**
- * Reads what the player's screen shows. Client thread only. The one place that touches Minecraft state for
- * GET /screen; it builds a [ScreenReport] and the report type decides what may leave.
+ * Reads what the player's screen shows. Client thread only. The one place that touches Minecraft state for GET /screen; it builds a [ScreenReport] and the
+ * report type decides what may leave.
  */
 internal object ScreenReader {
     /** First match wins, so a subclass is listed before its superclass. */
-    private val kinds: List<Pair<Class<*>, ScreenKind>> = listOf(
-        DeathScreen::class.java to ScreenKind.DEATH,
-        ChatScreen::class.java to ScreenKind.CHAT,
-        PauseScreen::class.java to ScreenKind.PAUSE,
-        InventoryScreen::class.java to ScreenKind.INVENTORY,
-        CreativeModeInventoryScreen::class.java to ScreenKind.INVENTORY,
-        CraftingScreen::class.java to ScreenKind.CRAFTING,
-        AbstractFurnaceScreen::class.java to ScreenKind.FURNACE,
-        AbstractContainerScreen::class.java to ScreenKind.CONTAINER,
-        TitleScreen::class.java to ScreenKind.MENU,
-        SelectWorldScreen::class.java to ScreenKind.MENU,
-        CreateWorldScreen::class.java to ScreenKind.MENU,
-        JoinMultiplayerScreen::class.java to ScreenKind.MENU,
-        OptionsScreen::class.java to ScreenKind.MENU,
-        OptionsSubScreen::class.java to ScreenKind.MENU,
-        DisconnectedScreen::class.java to ScreenKind.MENU,
-    )
+    private val kinds: List<Pair<Class<*>, ScreenKind>> =
+        listOf(
+            DeathScreen::class.java to ScreenKind.DEATH,
+            ChatScreen::class.java to ScreenKind.CHAT,
+            PauseScreen::class.java to ScreenKind.PAUSE,
+            InventoryScreen::class.java to ScreenKind.INVENTORY,
+            CreativeModeInventoryScreen::class.java to ScreenKind.INVENTORY,
+            CraftingScreen::class.java to ScreenKind.CRAFTING,
+            AbstractFurnaceScreen::class.java to ScreenKind.FURNACE,
+            AbstractContainerScreen::class.java to ScreenKind.CONTAINER,
+            TitleScreen::class.java to ScreenKind.MENU,
+            SelectWorldScreen::class.java to ScreenKind.MENU,
+            CreateWorldScreen::class.java to ScreenKind.MENU,
+            JoinMultiplayerScreen::class.java to ScreenKind.MENU,
+            OptionsScreen::class.java to ScreenKind.MENU,
+            OptionsSubScreen::class.java to ScreenKind.MENU,
+            DisconnectedScreen::class.java to ScreenKind.MENU,
+        )
 
     fun kindOf(screen: Class<*>): ScreenKind = kinds.firstOrNull { (type, _) -> type.isAssignableFrom(screen) }?.second ?: ScreenKind.OTHER
 
@@ -78,31 +79,32 @@ internal object ScreenReader {
         val mountShowsHealth = (player.vehicle as? LivingEntity)?.showVehicleHealth() == true
         val maxAir = player.maxAirSupply
         val air = player.airSupply.coerceIn(0, maxAir)
-        val hud = Hud(
-            health = if (survival) Mth.ceil(player.health) else null,
-            hunger = if (survival && !mountShowsHealth) player.foodData.foodLevel else null,
-            armor = if (survival) player.armorValue.takeIf { it > 0 } else null,
-            air = if (survival && (player.isEyeInFluid(FluidTags.WATER) || air < maxAir)) Mth.ceil(air * 10f / maxAir) else null,
-            experienceLevel = if (mc.gameMode?.hasExperience() == true) player.experienceLevel.takeIf { it > 0 } else null,
-        )
+        val hud =
+            Hud(
+                health = if (survival) Mth.ceil(player.health) else null,
+                hunger = if (survival && !mountShowsHealth) player.foodData.foodLevel else null,
+                armor = if (survival) player.armorValue.takeIf { it > 0 } else null,
+                air = if (survival && (player.isEyeInFluid(FluidTags.WATER) || air < maxAir)) Mth.ceil(air * 10f / maxAir) else null,
+                experienceLevel = if (mc.gameMode?.hasExperience() == true) player.experienceLevel.takeIf { it > 0 } else null,
+            )
         return hud.takeUnless { it.isEmpty() }
     }
 
     private fun slots(screen: Screen): List<SlotItem> {
         return ContainerSlots.visible(screen).map { slot ->
             val place = placeOf(slot)
-            if (slot.hasItem()) SlotItem(slot.index, place, slot.item.hoverName.string, slot.item.count)
-            else SlotItem(slot.index, place, null, 0)
+            if (slot.hasItem()) SlotItem(slot.index, place, slot.item.hoverName.string, slot.item.count) else SlotItem(slot.index, place, null, 0)
         }
     }
 
     /** The menu's own structure names the part: the container behind the slot, never the screen it is shown on. */
-    private fun placeOf(slot: Slot): SlotPlace = when (slot.container) {
-        is Inventory -> SlotPlace.ofPlayerInventory(slot.containerSlot)
-        is ResultContainer -> SlotPlace(SlotGroup.RESULT, slot.containerSlot)
-        is CraftingContainer -> SlotPlace(SlotGroup.CRAFTING, slot.containerSlot)
-        else -> SlotPlace(SlotGroup.CONTAINER, slot.containerSlot)
-    }
+    private fun placeOf(slot: Slot): SlotPlace =
+        when (slot.container) {
+            is Inventory -> SlotPlace.ofPlayerInventory(slot.containerSlot)
+            is ResultContainer -> SlotPlace(SlotGroup.RESULT, slot.containerSlot)
+            is CraftingContainer -> SlotPlace(SlotGroup.CRAFTING, slot.containerSlot)
+            else -> SlotPlace(SlotGroup.CONTAINER, slot.containerSlot)
+        }
 
     private fun carried(screen: Screen): Stack? {
         if (!ContainerSlots.supported(screen.javaClass)) return null

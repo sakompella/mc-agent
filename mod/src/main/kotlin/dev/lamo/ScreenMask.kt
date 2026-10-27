@@ -12,7 +12,6 @@ class ScreenMask(val width: Int, val height: Int, val rectangles: List<ScreenRec
         val y = (1 - point.second) * height / 2.0
         return fullScreen || rectangles.any { it.contains(x, y) }
     }
-
 }
 
 /** Collects one frame's GUI masks. Known translucent tints leave the world readable and do not count as occluders. */
@@ -28,9 +27,17 @@ class ScreenOcclusion {
         fullScreen = false
     }
 
-    fun beginTint() { tintDepth += 1 }
-    fun endTint() { tintDepth = (tintDepth - 1).coerceAtLeast(0) }
-    fun opaqueOverlay() { fullScreen = true }
+    fun beginTint() {
+        tintDepth += 1
+    }
+
+    fun endTint() {
+        tintDepth = (tintDepth - 1).coerceAtLeast(0)
+    }
+
+    fun opaqueOverlay() {
+        fullScreen = true
+    }
 
     fun portal(intensity: Float) {
         // At 0.8 vanilla's transformed overlay alpha exceeds one half. Lower intensities remain a readable tint.
@@ -46,7 +53,13 @@ class ScreenOcclusion {
         }
     }
 
-    fun hand(bounds: ScreenRect) { rectangles.add(bounds) }
-    fun fire(width: Int, height: Int) { rectangles.add(ScreenRect(0.0, height * 0.4, width.toDouble(), height.toDouble())) }
+    fun hand(bounds: ScreenRect) {
+        rectangles.add(bounds)
+    }
+
+    fun fire(width: Int, height: Int) {
+        rectangles.add(ScreenRect(0.0, height * 0.4, width.toDouble(), height.toDouble()))
+    }
+
     fun mask(width: Int, height: Int) = ScreenMask(width, height, rectangles, fullScreen)
 }

@@ -8,11 +8,11 @@ import dev.hegel.Generators.lists
 import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.sqrt
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.math.sqrt
 
 /** What names a grid cell (ADR-0030): the rays' highest end in the column on a block or fluid with a display name. */
 class ColumnNamesTest {
@@ -20,43 +20,48 @@ class ColumnNamesTest {
     private val vocabulary = listOf("Grass Block", "Stone", "Short Grass", "Oak Leaves", "Dirt", null, "Stone 5")
 
     /** Asking for the name of an entity is a failure: entities never name a column. */
-    private fun nameOf(stop: Stop): String? = when (stop) {
-        is Stop.Block -> vocabulary[Math.floorMod(stop.x * 31 + stop.y * 7 + stop.z, vocabulary.size)]
-        is Stop.Fluid -> if (stop.kind == FluidKind.LAVA) "Lava" else "Water"
-        is Stop.Entity -> error("asked for the name of an entity")
-    }
+    private fun nameOf(stop: Stop): String? =
+        when (stop) {
+            is Stop.Block -> vocabulary[Math.floorMod(stop.x * 31 + stop.y * 7 + stop.z, vocabulary.size)]
+            is Stop.Fluid -> if (stop.kind == FluidKind.LAVA) "Lava" else "Water"
+            is Stop.Entity -> error("asked for the name of an entity")
+        }
 
     private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
-    /** A ray of any kind of end in a three by three block area. Its direction only matters for the height where it ended. Level rays make equal heights common. */
-    private val rays = composite<RaySample> { tc: TestCase ->
-        val level = tc.draw(booleans())
-        val dy = if (level) 0.0 else tc.draw(range(-1.0, 1.0))
-        val direction = Vector3(sqrt(1 - dy * dy), dy, 0.0)
-        val eye = Vector3(0.5, tc.draw(integers().min(-2).max(2)).toDouble(), 0.5)
-        val length = tc.draw(range(0.0, 12.0))
-        val x = tc.draw(integers().min(0).max(2))
-        val y = tc.draw(integers().min(0).max(2))
-        val z = tc.draw(integers().min(0).max(2))
-        when (tc.draw(integers().min(0).max(4))) {
-            0 -> RaySample(eye, direction, length, RayEnd.Block(x, y, z, tc.draw(sampledFrom(Face.entries)), null, false), Stop.Block(x, y, z))
-            1 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Fluid(tc.draw(sampledFrom(FluidKind.entries)), x, y, z))
-            2 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Entity(0))
-            3 -> RaySample(eye, direction, length, RayEnd.Clear)
-            else -> RaySample(eye, direction, 0.0, RayEnd.NotGround, Stop.Block(x, y, z))
+    /**
+     * A ray of any kind of end in a three by three block area. Its direction only matters for the height where it ended. Level rays make equal heights common.
+     */
+    private val rays =
+        composite<RaySample> { tc: TestCase ->
+            val level = tc.draw(booleans())
+            val dy = if (level) 0.0 else tc.draw(range(-1.0, 1.0))
+            val direction = Vector3(sqrt(1 - dy * dy), dy, 0.0)
+            val eye = Vector3(0.5, tc.draw(integers().min(-2).max(2)).toDouble(), 0.5)
+            val length = tc.draw(range(0.0, 12.0))
+            val x = tc.draw(integers().min(0).max(2))
+            val y = tc.draw(integers().min(0).max(2))
+            val z = tc.draw(integers().min(0).max(2))
+            when (tc.draw(integers().min(0).max(4))) {
+                0 -> RaySample(eye, direction, length, RayEnd.Block(x, y, z, tc.draw(sampledFrom(Face.entries)), null, false), Stop.Block(x, y, z))
+                1 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Fluid(tc.draw(sampledFrom(FluidKind.entries)), x, y, z))
+                2 -> RaySample(eye, direction, length, RayEnd.NotGround, Stop.Entity(0))
+                3 -> RaySample(eye, direction, length, RayEnd.Clear)
+                else -> RaySample(eye, direction, 0.0, RayEnd.NotGround, Stop.Block(x, y, z))
+            }
         }
-    }
 
     @HegelTest
     fun aColumnIsNamedByTheHighestRayEndOnANamedBlockOrFluid(tc: TestCase) {
         val rays = tc.draw(lists(rays).maxSize(60), "rays")
         val ends = rays.mapNotNull { ray ->
             val stop = ray.stop
-            val column = when {
-                stop is Stop.Block && ray.end is RayEnd.Block && ray.end.face.dy >= 0 -> BlockColumn(stop.x, stop.z)
-                stop is Stop.Fluid -> BlockColumn(stop.x, stop.z)
-                else -> return@mapNotNull null
-            }
+            val column =
+                when {
+                    stop is Stop.Block && ray.end is RayEnd.Block && ray.end.face.dy >= 0 -> BlockColumn(stop.x, stop.z)
+                    stop is Stop.Fluid -> BlockColumn(stop.x, stop.z)
+                    else -> return@mapNotNull null
+                }
             val name = nameOf(stop)?.takeIf(Sight::isName) ?: return@mapNotNull null
             Triple(column, ray.eye.y + ray.direction.y * ray.length, ColumnNames.Top(name, fluid = stop is Stop.Fluid))
         }
@@ -80,7 +85,10 @@ class ColumnNamesTest {
         assertEquals(names, ColumnNames.topNames(shuffled.reversed(), ::nameOf))
     }
 
-    /** Flat grass with a lava pool three blocks ahead of the centre and, two ahead one row over, a block the game does not draw, seen from a standing player's eye. */
+    /**
+     * Flat grass with a lava pool three blocks ahead of the centre and, two ahead one row over, a block the game does not draw, seen from a standing player's
+     * eye.
+     */
     @Test
     fun theRealCasterNamesLavaAndLeavesAnUndrawnBlockUnnamed() {
         val full = HeightColumnsTest.Kind.FULL.view
@@ -108,7 +116,10 @@ class ColumnNamesTest {
         assertEquals(report.rows[2].drop(1).take(5).filterIndexed { i, _ -> i != 2 }, onWire(true).filterIndexed { i, _ -> i != 2 })
     }
 
-    /** A tunnel: a floor with a lava pool three blocks ahead and a ceiling over all of it, seen from low under the ceiling. The rays meet the ceiling from below. */
+    /**
+     * A tunnel: a floor with a lava pool three blocks ahead and a ceiling over all of it, seen from low under the ceiling. The rays meet the ceiling from
+     * below.
+     */
     @Test
     fun aCeilingSeenFromBelowNamesNoColumnAndTheLavaUnderItStillReadsLava() {
         val full = HeightColumnsTest.Kind.FULL.view

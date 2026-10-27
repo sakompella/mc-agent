@@ -22,11 +22,13 @@ internal object ControlWire {
     }
 
     data class Body(val fields: Map<String, String>, val input: InputRequest?)
-    fun fields(body: String, allowed: Set<String>): Body = read(body) { reader ->
-        require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be an object" }
-        reader.beginObject()
-        readFields(reader, allowed)
-    }
+
+    fun fields(body: String, allowed: Set<String>): Body =
+        read(body) { reader ->
+            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "body must be an object" }
+            reader.beginObject()
+            readFields(reader, allowed)
+        }
 
     private fun readFields(reader: JsonReader, allowed: Set<String>): Body {
         val out = linkedMapOf<String, String>()

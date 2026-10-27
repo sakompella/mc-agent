@@ -1,10 +1,10 @@
 package dev.lamo
 
+import java.net.InetAddress
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import java.net.InetAddress
 
 class SourceAllowlistTest {
     private fun SourceAllowlist.allows(ip: String) = allows(InetAddress.getByName(ip))

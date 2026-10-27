@@ -26,8 +26,7 @@ private val fixedKeys = setOf("tick", "ms", "player", "type")
 private val awkwardCharacters = sampledFrom("\"", "\\", "\n", "\r", "\t", "\b", "\u000c", "\u0000", "\u001f", "\u007f", "\u2028", "/", " ")
 
 /** Text with the characters JSON must escape in every case, which uniform Unicode would almost never produce. */
-internal fun escapeHeavyText(maxSize: Int): Generator<String> =
-    lists(oneOf(awkwardCharacters, characters())).maxSize(maxSize).map { it.joinToString("") }
+internal fun escapeHeavyText(maxSize: Int): Generator<String> = lists(oneOf(awkwardCharacters, characters())).maxSize(maxSize).map { it.joinToString("") }
 
 private val key = escapeHeavyText(12)
 
@@ -52,7 +51,10 @@ private val eventType: Generator<String> =
 internal val event: Generator<Event> = composite { tc: TestCase ->
     val keys = tc.draw(lists(fieldKey).maxSize(5)).distinct()
     Event(
-        tc.draw(longs()), tc.draw(longs()), if (tc.draw(booleans())) tc.draw(text().maxSize(16)) else null, tc.draw(eventType),
+        tc.draw(longs()),
+        tc.draw(longs()),
+        if (tc.draw(booleans())) tc.draw(text().maxSize(16)) else null,
+        tc.draw(eventType),
         keys.associateWith { jsonValue(tc) },
     )
 }

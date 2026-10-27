@@ -5,8 +5,7 @@ import com.google.gson.stream.JsonToken
 
 enum class ClickButton(val wire: String, val glfw: Int) {
     LEFT("left", 0),
-    RIGHT("right", 1),
-    ;
+    RIGHT("right", 1);
 
     companion object {
         fun fromWire(name: String): ClickButton? = entries.firstOrNull { it.wire == name }
@@ -38,14 +37,13 @@ data class ClickRequest(val target: ClickTarget, val button: ClickButton, val sh
 /**
  * A validated input request.
  *
- * JSON body: an object with optional fields `hold`, `release`, `tap` (arrays of [Action] names),
- * `release_all` (boolean) and `look`, an object with optional finite numbers `yaw_deg` and
- * `pitch_deg` (missing means 0); [look] is null when the body has none. `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the keys in
- * `hold` are released that long after the request is applied (missing means held until released).
- * `click` is an object with either `x` and `y` (finite numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the
- * `X-Screen-Id` of the frame the click was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default
- * false). `measure` (boolean) makes the request start a measured hold: the control status reports how far the player moved over it
- * ([ControlSession]). Unknown or duplicate fields, in the body, in `look` or in `click`, are rejected.
+ * JSON body: an object with optional fields `hold`, `release`, `tap` (arrays of [Action] names), `release_all` (boolean) and `look`, an object with optional
+ * finite numbers `yaw_deg` and `pitch_deg` (missing means 0); [look] is null when the body has none. `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the
+ * keys in `hold` are released that long after the request is applied (missing means held until released). `click` is an object with either `x` and `y` (finite
+ * numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the `X-Screen-Id` of the frame the click
+ * was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default false). `measure` (boolean) makes the request start a
+ * measured hold: the control status reports how far the player moved over it ([ControlSession]). Unknown or duplicate fields, in the body, in `look` or in
+ * `click`, are rejected.
  */
 data class InputRequest(
     val hold: List<Action> = emptyList(),
@@ -109,13 +107,20 @@ data class InputRequest(
             reader.endObject()
             // Names are checked after the whole object is read: a syntax or field fault anywhere wins.
             return InputRequest(
-                actions("hold", hold), actions("release", release), actions("tap", tap),
-                releaseAll, look, holdMs, click, measure,
+                actions("hold", hold),
+                actions("release", release),
+                actions("tap", tap),
+                releaseAll,
+                look,
+                holdMs,
+                click,
+                measure,
             )
         }
 
-        private fun actions(field: String, names: List<String>): List<Action> =
-            names.map { Action.fromWire(it) ?: throw IllegalArgumentException("unknown input name in $field: $it") }
+        private fun actions(field: String, names: List<String>): List<Action> = names.map {
+            Action.fromWire(it) ?: throw IllegalArgumentException("unknown input name in $field: $it")
+        }
 
         private fun readLook(reader: JsonReader): Turn {
             require(reader.peek() == JsonToken.BEGIN_OBJECT) { "look must be an object" }
@@ -175,12 +180,13 @@ data class InputRequest(
                 }
             }
             reader.endObject()
-            val target = if (slot != null) {
-                require(x == null && y == null) { "click must name either slot or x and y, not both" }
-                ClickTarget.Slot(slot)
-            } else {
-                ClickTarget.Point(requireNotNull(x) { "click.x is missing" }, requireNotNull(y) { "click.y is missing" })
-            }
+            val target =
+                if (slot != null) {
+                    require(x == null && y == null) { "click must name either slot or x and y, not both" }
+                    ClickTarget.Slot(slot)
+                } else {
+                    ClickTarget.Point(requireNotNull(x) { "click.x is missing" }, requireNotNull(y) { "click.y is missing" })
+                }
             return ClickRequest(target, button, shift, requireNotNull(screen) { "click.screen is missing" })
         }
 

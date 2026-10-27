@@ -18,7 +18,15 @@ class LamoTelemetryPlugin : JavaPlugin() {
             val tracked = TrackedPlayers.load(dataDir.resolve("player_name.txt"))
             val recorder = Recorder(dataDir, QUEUE_CAPACITY, logger)
             val telemetry = Telemetry(recorder, tracked)
-            val command = LamoCommand(recorder, tracked, SAMPLE_EVERY_TICKS, Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()), BukkitWorlds(server), Bukkit::getCurrentTick)
+            val command =
+                LamoCommand(
+                    recorder,
+                    tracked,
+                    SAMPLE_EVERY_TICKS,
+                    Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()),
+                    BukkitWorlds(server),
+                    Bukkit::getCurrentTick,
+                )
             running = Running(recorder, command)
             val lamo = requireNotNull(getCommand("lamo"))
             lamo.setExecutor(command)
@@ -33,8 +41,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
         }
     }
 
-    private fun jarSha256(): String? =
-        file.takeIf { it.isFile }?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it.readBytes())) }
+    private fun jarSha256(): String? = file.takeIf { it.isFile }?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(it.readBytes())) }
 
     override fun onDisable() {
         val session = running ?: return

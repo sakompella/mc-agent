@@ -3,11 +3,11 @@ package dev.lamo
 import dev.hegel.Generators.doubles
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.abs
+import kotlin.math.round
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.math.abs
-import kotlin.math.round
 
 class CameraAnglesTest {
     private fun isTenths(degrees: Double) = abs(degrees * 10 - round(degrees * 10)) < 1e-6

@@ -13,8 +13,14 @@ object SleepProbe {
         if (role >= 0) {
             val setpriority = DynamicLinkLoader.dlsym(DynamicLinkLoader.RTLD_DEFAULT, "setpriority")
             val getpriority = DynamicLinkLoader.dlsym(DynamicLinkLoader.RTLD_DEFAULT, "getpriority")
-            println("""{"role_requested":%d,"setpriority_rc":%d,"role_after":%d}""".format(
-                role, JNI.invokeI(6, 0, role, setpriority), JNI.invokeI(6, 0, getpriority)))
+            println(
+                """{"role_requested":%d,"setpriority_rc":%d,"role_after":%d}"""
+                    .format(
+                        role,
+                        JNI.invokeI(6, 0, role, setpriority),
+                        JNI.invokeI(6, 0, getpriority),
+                    )
+            )
         }
         if (System.getProperty("clef.sleepProbe.qos").toBoolean()) {
             val qos = DynamicLinkLoader.dlsym(DynamicLinkLoader.RTLD_DEFAULT, "pthread_set_qos_class_self_np")
@@ -40,9 +46,16 @@ object SleepProbe {
                 }
             }
             times.sort(0, n)
-            println("""{"mode":"%s","requested_ms":5,"calls":%d,"p50_ms":%.3f,"p95_ms":%.3f,"max_ms":%.3f}""".format(
-                if (nativeSleep) "nanosleep" else "parkNanos", n,
-                times[n / 2] / 1e6, times[ceil(n * 0.95).toInt() - 1] / 1e6, times[n - 1] / 1e6))
+            println(
+                """{"mode":"%s","requested_ms":5,"calls":%d,"p50_ms":%.3f,"p95_ms":%.3f,"max_ms":%.3f}"""
+                    .format(
+                        if (nativeSleep) "nanosleep" else "parkNanos",
+                        n,
+                        times[n / 2] / 1e6,
+                        times[ceil(n * 0.95).toInt() - 1] / 1e6,
+                        times[n - 1] / 1e6,
+                    )
+            )
         }
     }
 }

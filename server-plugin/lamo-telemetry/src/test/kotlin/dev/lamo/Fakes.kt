@@ -48,7 +48,7 @@ internal object Fakes {
                     returns.isPrimitive && returns != Void.TYPE -> ReflectArray.get(ReflectArray.newInstance(returns, 1), 0)
                     else -> null
                 }
-            },
+            }
         )
 
     inline fun <reified T : Any> fake(answers: Map<String, Any?> = emptyMap()): T = fake(T::class.java, answers)
@@ -58,17 +58,19 @@ internal object Fakes {
         fake(
             mapOf(
                 "getName" to name,
-                "getBlockAt" to Compute { args ->
-                    val at = args[0]
-                    block(if (at is Location) intArrayOf(at.blockX, at.blockY, at.blockZ) else intArrayOf(at as Int, args[1] as Int, args[2] as Int), typeAt)
-                },
-            ),
+                "getBlockAt" to
+                    Compute { args ->
+                        val at = args[0]
+                        block(
+                            if (at is Location) intArrayOf(at.blockX, at.blockY, at.blockZ) else intArrayOf(at as Int, args[1] as Int, args[2] as Int),
+                            typeAt,
+                        )
+                    },
+            )
         )
 
-    fun block(at: IntArray, typeAt: (IntArray) -> Material): Block =
-        fake(mapOf("getType" to typeAt(at), "getX" to at[0], "getY" to at[1], "getZ" to at[2]))
+    fun block(at: IntArray, typeAt: (IntArray) -> Material): Block = fake(mapOf("getType" to typeAt(at), "getX" to at[0], "getY" to at[1], "getZ" to at[2]))
 
     /** Java annotations make some parameters non-null in Kotlin, though the events accept null. */
-    @Suppress("UNCHECKED_CAST")
-    fun <T> absent(): T = null as T
+    @Suppress("UNCHECKED_CAST") fun <T> absent(): T = null as T
 }

@@ -7,9 +7,9 @@ import java.io.IOException
 import java.io.StringReader
 
 /**
- * A validated `POST /chat` body: `{"id": ..., "text": ...}` and nothing else. The id names the request, so a repeat of it is the same
- * send. The text is at most [MAX_TEXT] characters, the game's own chat limit, which is lower than the agent's 500; it is not blank and
- * holds no character the game does not let a player type (the server disconnects a client that sends one).
+ * A validated `POST /chat` body: `{"id": ..., "text": ...}` and nothing else. The id names the request, so a repeat of it is the same send. The text is at most
+ * [MAX_TEXT] characters, the game's own chat limit, which is lower than the agent's 500; it is not blank and holds no character the game does not let a player
+ * type (the server disconnects a client that sends one).
  */
 data class ChatRequest(val id: String, val text: String) {
     init {
@@ -62,9 +62,8 @@ data class ChatRequest(val id: String, val text: String) {
 class ChatUnavailable(val status: Int, message: String) : RuntimeException(message)
 
 /**
- * Sends chat once per request id. A request whose id was already sent in this boot sends nothing and reports `duplicate`. A send that
- * throws is not remembered, so its retry sends. [transmit] puts the text into the client's connection; it may throw [ChatUnavailable].
- * The newest [capacity] ids are remembered.
+ * Sends chat once per request id. A request whose id was already sent in this boot sends nothing and reports `duplicate`. A send that throws is not remembered,
+ * so its retry sends. [transmit] puts the text into the client's connection; it may throw [ChatUnavailable]. The newest [capacity] ids are remembered.
  */
 class ChatSends(private val transmit: (String) -> Unit, private val capacity: Int = DEFAULT_CAPACITY) {
     private val sent = LinkedHashSet<String>()

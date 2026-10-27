@@ -10,7 +10,8 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 class FrameReadsTest {
-    private fun reads(vararg frames: Pair<Long, Long>) = frames.fold(emptyList<FrameRead<String>>()) { kept, (id, at) -> FrameReads.added(kept, FrameRead(id, at, "read $id")) }
+    private fun reads(vararg frames: Pair<Long, Long>) =
+        frames.fold(emptyList<FrameRead<String>>()) { kept, (id, at) -> FrameReads.added(kept, FrameRead(id, at, "read $id")) }
 
     @Test
     fun aReadIsServedOnlyForItsOwnFrame() {

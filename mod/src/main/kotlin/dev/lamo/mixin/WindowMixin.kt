@@ -12,22 +12,17 @@ import org.spongepowered.asm.mixin.injection.ModifyArg
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /**
- * In hidden mode the GLFW window is created invisible and nothing may show, focus, resize to
- * fullscreen, re-icon or re-cursor it. The main render target still works, so frames render and
- * can be read back. Every injection is require = 1: a wrong target fails at load.
+ * In hidden mode the GLFW window is created invisible and nothing may show, focus, resize to fullscreen, re-icon or re-cursor it. The main render target still
+ * works, so frames render and can be read back. Every injection is require = 1: a wrong target fails at load.
  *
- * Shared by the OpenGL and VulkanMod renderers. VulkanMod @Overwrites setMode, toggleFullScreen,
- * updateVsync, updateDisplay, onResize and onFramebufferResize, and redirects every glfwWindowHint
- * call in the constructor. Priority 1100 makes Mixin apply this class after VulkanMod's (default
- * 1000), so the HEAD injections see the overwritten bodies. Renderer-specific vsync handling lives
- * in [WindowGlSwapIntervalMixin] and [WindowVulkanVsyncMixin]; the static bootCrash redirect is in
- * WindowBootCrashMixin.
+ * Shared by the OpenGL and VulkanMod renderers. VulkanMod @Overwrites setMode, toggleFullScreen, updateVsync, updateDisplay, onResize and onFramebufferResize,
+ * and redirects every glfwWindowHint call in the constructor. Priority 1100 makes Mixin apply this class after VulkanMod's (default 1000), so the HEAD
+ * injections see the overwritten bodies. Renderer-specific vsync handling lives in [WindowGlSwapIntervalMixin] and [WindowVulkanVsyncMixin]; the static
+ * bootCrash redirect is in WindowBootCrashMixin.
  */
 @Mixin(value = [Window::class], priority = 1100)
 abstract class WindowMixin {
-    @Shadow
-    @Final
-    private var handle: Long = 0L
+    @Shadow @Final private var handle: Long = 0L
 
     @Inject(method = ["<init>"], at = [At(value = "INVOKE", target = HiddenMode.GLFW_CREATE_WINDOW)], require = 1)
     private fun `lamo$hiddenHints`(ci: CallbackInfo) {

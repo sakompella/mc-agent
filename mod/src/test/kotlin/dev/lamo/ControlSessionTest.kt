@@ -5,15 +5,18 @@ import dev.hegel.Generators.integers
 import dev.hegel.Generators.lists
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import dev.lamo.ControlSession.Application.*
+import dev.lamo.ControlSession.CommandState.*
+import dev.lamo.ControlSession.Refusal.*
 import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
-import dev.lamo.ControlSession.Refusal.*
-import dev.lamo.ControlSession.CommandState.*
-import dev.lamo.ControlSession.Application.*
 
 class ControlSessionTest {
-    private val ControlSession.Receipt.reason get() = (this as ControlSession.Receipt.Rejected).reason
+    private val ControlSession.Receipt.reason
+        get() = (this as ControlSession.Receipt.Rejected).reason
+
     private val input = InputRequest(hold = listOf(Action.FORWARD), holdMs = 250)
+
     private fun command(grant: ControlSession.Grant, n: Long = 1, deadline: Long = 900) =
         ControlCommand(grant.session, grant.generation, n, "command-$n", deadline, input)
 
@@ -32,7 +35,16 @@ class ControlSessionTest {
         assertEquals(ControlSession.Refusal.EXPIRED, machine.admit(command(grant, 2, 1), 2).reason)
         assertEquals(QUEUE_FULL, machine.admit(command(grant, 3), 2).reason)
         var applications = 0
-        machine.tick(3, {}, { applications++; Applied() }, { emptyList() }, null)
+        machine.tick(
+            3,
+            {},
+            {
+                applications++
+                Applied()
+            },
+            { emptyList() },
+            null,
+        )
         assertEquals(1, applications)
         assertEquals(APPLIED, records(machine).first().state)
         assertEquals(3, records(machine).first().appliedAtMs)
@@ -49,7 +61,16 @@ class ControlSessionTest {
         val next = command(grant, 3).copy(generation = stopped.generation)
         machine.admit(next, 4)
         val events = mutableListOf<String>()
-        machine.tick(5, { events += "release" }, { events += "apply"; Applied() }, { listOf("forward") }, null)
+        machine.tick(
+            5,
+            { events += "release" },
+            {
+                events += "apply"
+                Applied()
+            },
+            { listOf("forward") },
+            null,
+        )
         assertEquals(listOf("release", "apply"), events)
         assertEquals(listOf(REVOKED, APPLIED), records(machine).map { it.state })
         assertEquals(5L, machine.status(5)["lastReleaseAtMs"])
@@ -117,25 +138,39 @@ class ControlSessionTest {
         fun tick() {
             val current = live
             val expired = current != null && now >= current.lease.expiresAtMs
-            machine.tick(now, {}, { input ->
-                val cmd = admitted.getValue(input.look!!.pitchDeg.toLong())
-                assertFalse(expired, "input applied after lease expiry")
-                assertEquals(current?.session, cmd.session)
-                assertEquals(generation, cmd.generation)
-                assertTrue(cmd.deadlineMs > now)
-                assertTrue(applied.add(cmd.sequence), "command applied twice")
-                Applied(Turn(-input.look!!.yawDeg, input.look!!.pitchDeg / 2))
-            }, { emptyList() }, null)
+            machine.tick(
+                now,
+                {},
+                { input ->
+                    val cmd = admitted.getValue(input.look!!.pitchDeg.toLong())
+                    assertFalse(expired, "input applied after lease expiry")
+                    assertEquals(current?.session, cmd.session)
+                    assertEquals(generation, cmd.generation)
+                    assertTrue(cmd.deadlineMs > now)
+                    assertTrue(applied.add(cmd.sequence), "command applied twice")
+                    Applied(Turn(-input.look!!.yawDeg, input.look!!.pitchDeg / 2))
+                },
+                { emptyList() },
+                null,
+            )
             if (expired) live = null
         }
         for (op in operations) {
             now++
             when (op) {
-                0, 1 -> {
+                0,
+                1 -> {
                     sequence++
                     val current = live
-                    val cmd = ControlCommand(current?.session ?: "absent", generation, sequence, "command-$sequence",
-                        now + 50, InputRequest(look = Turn(generation.toDouble(), sequence.toDouble())))
+                    val cmd =
+                        ControlCommand(
+                            current?.session ?: "absent",
+                            generation,
+                            sequence,
+                            "command-$sequence",
+                            now + 50,
+                            InputRequest(look = Turn(generation.toDouble(), sequence.toDouble())),
+                        )
                     val receipt = machine.admit(cmd, now)
                     if (receipt is ControlSession.Receipt.Admitted) admitted[sequence] = cmd
                     if (current != null) receipts[cmd.commandId] = receipt
@@ -145,16 +180,20 @@ class ControlSessionTest {
                         assertTrue(receipt is ControlSession.Receipt.Rejected)
                     }
                 }
-                2 -> live?.let {
-                    val answer = machine.stop(it.session, now)
-                    if (now < it.lease.expiresAtMs) {
-                        generation++
-                        assertEquals(generation, (answer as ControlSession.Answer.Stopped).generation)
-                        live = it.copy(generation = generation)
-                    } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
-                }
-                3 -> assertEquals(if (live == null) NO_SESSION else FOREIGN_SESSION,
-                    machine.admit(ControlCommand("foreign", generation, sequence, "foreign", now + 50, input), now).reason)
+                2 ->
+                    live?.let {
+                        val answer = machine.stop(it.session, now)
+                        if (now < it.lease.expiresAtMs) {
+                            generation++
+                            assertEquals(generation, (answer as ControlSession.Answer.Stopped).generation)
+                            live = it.copy(generation = generation)
+                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                    }
+                3 ->
+                    assertEquals(
+                        if (live == null) NO_SESSION else FOREIGN_SESSION,
+                        machine.admit(ControlCommand("foreign", generation, sequence, "foreign", now + 50, input), now).reason,
+                    )
                 4 -> tick()
                 5 -> {
                     val previous = generation
@@ -163,21 +202,23 @@ class ControlSessionTest {
                     assertEquals(previous + 1, generation)
                     receipts.clear()
                 }
-                6 -> live?.let {
-                    val answer = machine.renew(it.session, it.lease.id, now, 100)
-                    if (now < it.lease.expiresAtMs) {
-                        val renewed = answer as ControlSession.Answer.Renewed
-                        assertEquals(now + 100, renewed.lease.expiresAtMs)
-                        live = it.copy(lease = renewed.lease)
-                    } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
-                }
-                7 -> live?.let {
-                    val answer = machine.release(it.session, now)
-                    if (now < it.lease.expiresAtMs) {
-                        assertTrue(answer is ControlSession.Answer.Released)
-                        live = null
-                    } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
-                }
+                6 ->
+                    live?.let {
+                        val answer = machine.renew(it.session, it.lease.id, now, 100)
+                        if (now < it.lease.expiresAtMs) {
+                            val renewed = answer as ControlSession.Answer.Renewed
+                            assertEquals(now + 100, renewed.lease.expiresAtMs)
+                            live = it.copy(lease = renewed.lease)
+                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                    }
+                7 ->
+                    live?.let {
+                        val answer = machine.release(it.session, now)
+                        if (now < it.lease.expiresAtMs) {
+                            assertTrue(answer is ControlSession.Answer.Released)
+                            live = null
+                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                    }
                 8 -> now += 150
             }
             val status = machine.status(now)
@@ -217,7 +258,16 @@ class ControlSessionTest {
         val grant = machine.acquire(0, length)
         val keys = mutableSetOf<String>()
         machine.admit(command(grant, deadline = 10000), 0)
-        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; Applied() }, { keys.toList() }, null)
+        machine.tick(
+            0,
+            { keys.clear() },
+            {
+                keys += it.hold.map { action -> action.wire }
+                Applied()
+            },
+            { keys.toList() },
+            null,
+        )
         assertEquals(setOf("forward"), keys)
         machine.tick(length + offset, { keys.clear() }, { fail("nothing queued") }, { keys.toList() }, null)
         assertTrue(keys.isEmpty())

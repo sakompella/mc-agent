@@ -91,10 +91,11 @@ class ChatSendsTest {
         val request = ChatRequest("one", "hello")
         val delivered = ArrayList<String>()
         var calls = 0
-        val sends = ChatSends({
-            if (!works[calls++]) throw ChatUnavailable(409, "Not in a world")
-            delivered += it
-        })
+        val sends =
+            ChatSends({
+                if (!works[calls++]) throw ChatUnavailable(409, "Not in a world")
+                delivered += it
+            })
         var remembered = false
         repeat(works.size) {
             val before = calls

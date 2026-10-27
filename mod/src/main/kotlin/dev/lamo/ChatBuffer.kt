@@ -4,17 +4,16 @@ package dev.lamo
 class ChatEvent(val seq: Long, val sender: String?, val own: Boolean, val text: String)
 
 /**
- * What a read of the buffer returns: the events after the cursor, oldest first. [oldest] is the sequence number of the oldest event
- * still held, or [newest] + 1 when none is held. Events from `after + 1` up to [oldest] - 1 were dropped, so a reader whose cursor is
- * `after` has missed some when `oldest > after + 1`.
+ * What a read of the buffer returns: the events after the cursor, oldest first. [oldest] is the sequence number of the oldest event still held, or [newest] + 1
+ * when none is held. Events from `after + 1` up to [oldest] - 1 were dropped, so a reader whose cursor is `after` has missed some when `oldest > after + 1`.
  */
 class ChatRead(val boot: String, val oldest: Long, val newest: Long, val events: List<ChatEvent>) {
     fun droppedAfter(after: Long): Long = maxOf(0L, oldest - 1 - after)
 }
 
 /**
- * The chat messages the client received in this boot, in arrival order, numbered from 1. It keeps the newest [capacity]; a read never
- * removes anything. Sequence numbers restart at 1 with a new [boot], so a reader compares the boot before it trusts a cursor.
+ * The chat messages the client received in this boot, in arrival order, numbered from 1. It keeps the newest [capacity]; a read never removes anything.
+ * Sequence numbers restart at 1 with a new [boot], so a reader compares the boot before it trusts a cursor.
  */
 class ChatBuffer(val boot: String, private val capacity: Int = DEFAULT_CAPACITY) {
     init {

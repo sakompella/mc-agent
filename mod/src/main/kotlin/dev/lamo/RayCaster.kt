@@ -1,12 +1,12 @@
 package dev.lamo
 
-import org.joml.Matrix4dc
-import org.joml.Vector3d
-import org.joml.Vector4d
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import org.joml.Matrix4dc
+import org.joml.Vector3d
+import org.joml.Vector4d
 
 /** An axis-aligned box, in world space or in a block's own space (0 to 1), in blocks. */
 data class Box(val minX: Double, val minY: Double, val minZ: Double, val maxX: Double, val maxY: Double, val maxZ: Double) {
@@ -17,28 +17,38 @@ data class Box(val minX: Double, val minY: Double, val minZ: Double, val maxX: D
     fun inflated(by: Double) = Box(minX - by, minY - by, minZ - by, maxX + by, maxY + by, maxZ + by)
 }
 
-enum class FluidKind { WATER, LAVA }
+enum class FluidKind {
+    WATER,
+    LAVA,
+}
 
 /** A fluid in a block space, whose surface is [surface] above the bottom of the space (0 to 1). */
 class FluidView(val kind: FluidKind, val surface: Double)
 
 /**
- * Drawn and colliding boxes in a block's own space. Only the face at the first drawn hit may supply height evidence. [occludes] is the
- * block state's own canOcclude, which [sightBlocker] reads together with the collision shape.
+ * Drawn and colliding boxes in a block's own space. Only the face at the first drawn hit may supply height evidence. [occludes] is the block state's own
+ * canOcclude, which [sightBlocker] reads together with the collision shape.
  */
 class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: FluidView?, val occludes: Boolean = false) {
-    val collisionTops get() = collision.map { it.maxY }
+    val collisionTops
+        get() = collision.map { it.maxY }
 
     /** Empty-space bounds support full cubes and full-width half-block slabs, not unseen parts of other shapes. */
-    val airBoundsSafe = drawn == collision && drawn.size == 1 && drawn.single().let {
-        it.minX == 0.0 && it.maxX == 1.0 && it.minZ == 0.0 && it.maxZ == 1.0 &&
-            ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
-    }
+    val airBoundsSafe =
+        drawn == collision &&
+            drawn.size == 1 &&
+            drawn.single().let {
+                it.minX == 0.0 &&
+                    it.maxX == 1.0 &&
+                    it.minZ == 0.0 &&
+                    it.maxZ == 1.0 &&
+                    ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
+            }
 
     /**
-     * What this block space is to a line of sight: its drawn shape if the block [occludes] or has a collision shape, nothing otherwise.
-     * The conservative side: canOcclude is a light and face-culling flag, and blocks drawn solid can lack it (doors, trapdoors, cauldrons).
-     * Only blocks with neither, and fluids, let sight through. Glass and leaves have collision, so they hide: an omission is allowed.
+     * What this block space is to a line of sight: its drawn shape if the block [occludes] or has a collision shape, nothing otherwise. The conservative side:
+     * canOcclude is a light and face-culling flag, and blocks drawn solid can lack it (doors, trapdoors, cauldrons). Only blocks with neither, and fluids, let
+     * sight through. Glass and leaves have collision, so they hide: an omission is allowed.
      */
     val sightBlocker: BlockView by lazy { if (occludes || collision.isNotEmpty()) BlockView(drawn, collision, null) else EMPTY }
 
@@ -57,10 +67,11 @@ object ScreenRays {
     const val DOWN = 36
 
     /** Centres of an [ACROSS] by [DOWN] grid spread evenly over the screen, row by row from the top left, in normalized device coordinates. */
-    val POINTS: List<Pair<Double, Double>> = (0 until DOWN).flatMap { row ->
-        val y = 1 - (2 * row + 1.0) / DOWN
-        (0 until ACROSS).map { col -> (2 * col + 1.0) / ACROSS - 1 to y }
-    }
+    val POINTS: List<Pair<Double, Double>> =
+        (0 until DOWN).flatMap { row ->
+            val y = 1 - (2 * row + 1.0) / DOWN
+            (0 until ACROSS).map { col -> (2 * col + 1.0) / ACROSS - 1 to y }
+        }
 
     fun visibleDirections(directions: List<Vector3>, mask: ScreenMask): List<Vector3> {
         require(directions.size == POINTS.size)
@@ -92,9 +103,9 @@ sealed interface Stop {
 }
 
 /**
- * Casts one ray the way the game picks with the crosshair: block by block, it stops at the first drawn block shape or fluid surface it
- * meets, and at the first entity box. A ray that starts inside a fluid passes through that fluid, which the game does not draw from
- * inside, and stops where it leaves it: at its surface or at whatever borders it.
+ * Casts one ray the way the game picks with the crosshair: block by block, it stops at the first drawn block shape or fluid surface it meets, and at the first
+ * entity box. A ray that starts inside a fluid passes through that fluid, which the game does not draw from inside, and stops where it leaves it: at its
+ * surface or at whatever borders it.
  */
 object RayCaster {
     private const val EPS = 1e-9
@@ -126,9 +137,18 @@ object RayCaster {
             if (hit != null && hit.distance <= limit) return RaySample(eye, direction, hit.distance, hit.end, hit.stop)
             entered = leaves
             when (leaves) {
-                nextX -> { x += stepX; nextX += deltaX }
-                nextY -> { y += stepY; nextY += deltaY }
-                else -> { z += stepZ; nextZ += deltaZ }
+                nextX -> {
+                    x += stepX
+                    nextX += deltaX
+                }
+                nextY -> {
+                    y += stepY
+                    nextY += deltaY
+                }
+                else -> {
+                    z += stepZ
+                    nextZ += deltaZ
+                }
             }
         }
         return if (entity != null && entity.first <= length) RaySample(eye, direction, entity.first, RayEnd.NotGround, Stop.Entity(entity.second))
@@ -152,10 +172,11 @@ object RayCaster {
                 offer(0.0, RayEnd.NotGround, Stop.Block(x, y, z))
             } else {
                 // A collision face must coincide with the face actually seen. Fence collision tops above their drawn tops do not.
-                val colliding = view.collision.any {
-                    val collisionHit = entry(it.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
-                    collisionHit != null && collisionHit.second == face && abs(collisionHit.first - t) <= SLACK
-                }
+                val colliding =
+                    view.collision.any {
+                        val collisionHit = entry(it.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
+                        collisionHit != null && collisionHit.second == face && abs(collisionHit.first - t) <= SLACK
+                    }
                 val surface = if (colliding && face != Face.DOWN) eye.y + direction.y * t else null
                 offer(t, RayEnd.Block(x, y, z, face, surface, view.airBoundsSafe), Stop.Block(x, y, z))
             }
@@ -164,20 +185,23 @@ object RayCaster {
         if (own != null) {
             // The ray enters a block space of its own fluid across a shared face, so its entry is on the fluid's surface at most.
             // What is seen where it leaves is its surface, or the other fluid that borders it.
-            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK) offer(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
+            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK)
+                offer(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
             else if (direction.y > 0) {
                 val surface = (y + fluid.surface - eye.y) / direction.y
                 if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
             }
         } else if (fluid != null) {
-            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let { offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z)) }
+            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let {
+                offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z))
+            }
         }
         return best
     }
 
     /**
-     * Where the ray enters [box] and through which face, or null when it misses. A ray that starts inside gets distance 0 and no face.
-     * A ray that only grazes an edge or a face misses.
+     * Where the ray enters [box] and through which face, or null when it misses. A ray that starts inside gets distance 0 and no face. A ray that only grazes
+     * an edge or a face misses.
      */
     internal fun entry(box: Box, eye: Vector3, direction: Vector3): Pair<Double, Face?>? {
         val x = Slab.of(eye.x, direction.x, box.minX, box.maxX, Face.WEST, Face.EAST) ?: return null
@@ -203,9 +227,10 @@ object RayCaster {
 
     private fun delta(v: Double) = if (v == 0.0) Double.POSITIVE_INFINITY else 1 / abs(v)
 
-    private fun first(o: Double, v: Double, cell: Int) = when {
-        v > 0 -> (cell + 1 - o) / v
-        v < 0 -> (o - cell) / -v
-        else -> Double.POSITIVE_INFINITY
-    }
+    private fun first(o: Double, v: Double, cell: Int) =
+        when {
+            v > 0 -> (cell + 1 - o) / v
+            v < 0 -> (o - cell) / -v
+            else -> Double.POSITIVE_INFINITY
+        }
 }

@@ -25,11 +25,14 @@ class SourceFrameTest {
         server.start()
         try {
             val client = HttpClient.newHttpClient()
-            fun get(query: String): HttpResponse<ByteArray> = client.send(
-                HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/frame?format=png$query"))
-                    .header("Authorization", "Bearer test-token").GET().build(),
-                HttpResponse.BodyHandlers.ofByteArray()
-            )
+            fun get(query: String): HttpResponse<ByteArray> =
+                client.send(
+                    HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/frame?format=png$query"))
+                        .header("Authorization", "Bearer test-token")
+                        .GET()
+                        .build(),
+                    HttpResponse.BodyHandlers.ofByteArray(),
+                )
             for ((width, height, camera) in listOf(Triple(854, 480, null), Triple(913, 517, CameraAngles.of(-12.34f, 450f)))) {
                 val inBlock = camera?.let { InBlock.of(Feet(-0.3, 64.0, 12.996)) }
                 val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)

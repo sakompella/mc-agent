@@ -7,6 +7,5 @@ import org.spongepowered.asm.mixin.gen.Invoker
 
 @Mixin(GameRenderer::class)
 interface GameRendererAccessor {
-    @Invoker("getFov")
-    fun `lamo$handFov`(camera: Camera, tick: Float, world: Boolean): Float
+    @Invoker("getFov") fun `lamo$handFov`(camera: Camera, tick: Float, world: Boolean): Float
 }

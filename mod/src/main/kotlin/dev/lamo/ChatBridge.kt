@@ -1,18 +1,17 @@
 package dev.lamo
 
 import com.google.gson.GsonBuilder
-import net.minecraft.client.Minecraft
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.TimeoutException
 import java.util.concurrent.atomic.AtomicInteger
+import net.minecraft.client.Minecraft
 
 /**
- * The glue between the game's chat and the bridge: [ChatListenerMixin] and [ChatComponentMixin] feed [buffer] at the moment the client
- * receives a message, before anything is drawn, and `/chat` reads and sends through [sends]. The pure parts are [ChatBuffer] and
- * [ChatSends].
+ * The glue between the game's chat and the bridge: [ChatListenerMixin] and [ChatComponentMixin] feed [buffer] at the moment the client receives a message,
+ * before anything is drawn, and `/chat` reads and sends through [sends]. The pure parts are [ChatBuffer] and [ChatSends].
  */
 object ChatBridge {
     /** Names this client process. A new boot restarts the sequence numbers at 1. */
@@ -40,8 +39,8 @@ object ChatBridge {
     }
 
     /**
-     * The chat shows a message: the player message being shown, if the text shown holds its content, otherwise a system message. A
-     * player message whose handling threw never reaches [playerMessageEnded], so the text check keeps it from naming the next system message.
+     * The chat shows a message: the player message being shown, if the text shown holds its content, otherwise a system message. A player message whose
+     * handling threw never reaches [playerMessageEnded], so the text check keeps it from naming the next system message.
      */
     @JvmStatic
     fun displayed(text: String) {
@@ -65,8 +64,8 @@ object ChatBridge {
     private const val CANCELLED = 2
 
     /**
-     * Sends [text] as the player's chat message on the client thread, with no chat screen. A send the client thread has not started when
-     * the wait ends is cancelled, so a retry of the same request cannot send twice.
+     * Sends [text] as the player's chat message on the client thread, with no chat screen. A send the client thread has not started when the wait ends is
+     * cancelled, so a retry of the same request cannot send twice.
      */
     private fun transmitOnClientThread(text: String) {
         val minecraft = Minecraft.getInstance()

@@ -8,6 +8,11 @@ import dev.hegel.Generators.lists
 import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.cos
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.sin
+import kotlin.math.tan
 import org.joml.Matrix4d
 import org.joml.Quaterniond
 import org.joml.Vector3d
@@ -15,17 +20,12 @@ import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.math.cos
-import kotlin.math.max
-import kotlin.math.min
-import kotlin.math.sin
-import kotlin.math.tan
 
 private fun shape(vararg boxes: Box) = BlockView(boxes.toList(), boxes.toList(), null)
 
 /**
- * The height grid's rays and ray math against small voxel worlds of their own, made of half blocks, plants, fluids and entity boxes. The
- * caster under test is the one the mod uses; the ground truth is computed straight from the world's collision boxes.
+ * The height grid's rays and ray math against small voxel worlds of their own, made of half blocks, plants, fluids and entity boxes. The caster under test is
+ * the one the mod uses; the ground truth is computed straight from the world's collision boxes.
  */
 class HeightColumnsTest {
     /** What a block space can hold, in its own space: its drawn shape, its collision tops and its fluid. */
@@ -42,8 +42,6 @@ class HeightColumnsTest {
         WATER(BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 0.875))),
         LAVA(BlockView(emptyList(), emptyList(), FluidView(FluidKind.LAVA, 0.875))),
         WET_SLAB(BlockView(LOWER_SLAB.view.drawn, LOWER_SLAB.view.collision, FluidView(FluidKind.WATER, 0.875))),
-        ;
-
     }
 
     /** Where the agent is: on a full block, on a lower slab, or standing in water with its eye under the surface. */
@@ -54,14 +52,14 @@ class HeightColumnsTest {
     }
 
     /**
-     * A world around the agent's column, in coordinates relative to it and to the feet block: block spaces from level [FLOOR] to [TOP]
-     * within [RADIUS] columns, solid below, empty around. [offset] moves it anywhere in the real world, so negative coordinates and high
-     * feet blocks are covered.
+     * A world around the agent's column, in coordinates relative to it and to the feet block: block spaces from level [FLOOR] to [TOP] within [RADIUS] columns,
+     * solid below, empty around. [offset] moves it anywhere in the real world, so negative coordinates and high feet blocks are covered.
      */
     class Scene(val cells: Map<Triple<Int, Int, Int>, Kind>, val entities: List<Box>, val stance: Stance, val offset: Triple<Int, Int, Int>) {
         fun kind(dx: Int, level: Int, dz: Int): Kind = cells[Triple(dx, level, dz)] ?: if (level < FLOOR) Kind.FULL else Kind.AIR
 
-        val feetY get() = offset.second
+        val feetY
+            get() = offset.second
 
         /** As in the game, a fluid under the same fluid fills its whole block space. */
         val world = VoxelWorld { x, y, z ->
@@ -95,11 +93,12 @@ class HeightColumnsTest {
         fun columns(pose: Pose) = HeightColumns.accumulate(rays(pose), feetY, pose.eye.y)
 
         /** What a block or fluid is called in this scene: its kind, so what the rays met can be told from what they did not. */
-        private fun nameOf(stop: Stop): String? = when (stop) {
-            is Stop.Block -> kind(stop.x - offset.first, stop.y - offset.second, stop.z - offset.third).name.replace('_', ' ')
-            is Stop.Fluid -> stop.kind.name
-            is Stop.Entity -> null
-        }
+        private fun nameOf(stop: Stop): String? =
+            when (stop) {
+                is Stop.Block -> kind(stop.x - offset.first, stop.y - offset.second, stop.z - offset.third).name.replace('_', ' ')
+                is Stop.Fluid -> stop.kind.name
+                is Stop.Entity -> null
+            }
 
         fun names(pose: Pose) = ColumnNames.topNames(rays(pose), ::nameOf)
     }
@@ -124,44 +123,48 @@ class HeightColumnsTest {
     private val scenes = scenesWith(complex = false)
     private val complexScenes = scenesWith(complex = true)
 
-    private fun scenesWith(complex: Boolean) = composite<Scene> { tc: TestCase ->
-        val levels = TOP - FLOOR + 1
-        val picks = tc.draw(lists(integers().min(0).max(99)).minSize(SIDE * SIDE * levels).maxSize(SIDE * SIDE * levels))
-        val entity = composite<Box> { t: TestCase ->
-            val x = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
-            val y = t.draw(range(-1.0, 3.0))
-            val z = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
-            val width = t.draw(range(0.2, 1.5))
-            val height = t.draw(range(0.2, 2.0))
-            Box(x, y, z, x + width, y + height, z + width)
+    private fun scenesWith(complex: Boolean) =
+        composite<Scene> { tc: TestCase ->
+            val levels = TOP - FLOOR + 1
+            val picks = tc.draw(lists(integers().min(0).max(99)).minSize(SIDE * SIDE * levels).maxSize(SIDE * SIDE * levels))
+            val entity =
+                composite<Box> { t: TestCase ->
+                    val x = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
+                    val y = t.draw(range(-1.0, 3.0))
+                    val z = t.draw(range(-RADIUS.toDouble(), RADIUS.toDouble()))
+                    val width = t.draw(range(0.2, 1.5))
+                    val height = t.draw(range(0.2, 2.0))
+                    Box(x, y, z, x + width, y + height, z + width)
+                }
+            val entities = tc.draw(lists(entity).maxSize(4))
+            val stance = tc.draw(sampledFrom(Stance.entries))
+            val at = Triple(tc.draw(integers().min(-3000).max(3000)), tc.draw(integers().min(-60).max(300)), tc.draw(integers().min(-3000).max(3000)))
+            val world = HashMap<Triple<Int, Int, Int>, Kind>()
+            for ((i, pick) in picks.withIndex()) {
+                val dx = i % SIDE - RADIUS
+                val dz = i / SIDE % SIDE - RADIUS
+                val level = i / (SIDE * SIDE) + FLOOR
+                world[Triple(dx, level, dz)] = kindOf(pick, level, complex)
+            }
+            for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
+            val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
+            Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
         }
-        val entities = tc.draw(lists(entity).maxSize(4))
-        val stance = tc.draw(sampledFrom(Stance.entries))
-        val at = Triple(tc.draw(integers().min(-3000).max(3000)), tc.draw(integers().min(-60).max(300)), tc.draw(integers().min(-3000).max(3000)))
-        val world = HashMap<Triple<Int, Int, Int>, Kind>()
-        for ((i, pick) in picks.withIndex()) {
-            val dx = i % SIDE - RADIUS
-            val dz = i / SIDE % SIDE - RADIUS
-            val level = i / (SIDE * SIDE) + FLOOR
-            world[Triple(dx, level, dz)] = kindOf(pick, level, complex)
-        }
-        for ((level, kind) in stance.column) world[Triple(0, level, 0)] = kind
-        val eyeSpace = Box(0.0, stance.surface + EYE_HEIGHT - 0.3, 0.0, 1.0, stance.surface + EYE_HEIGHT + 0.3, 1.0)
-        Scene(world, entities.filterNot { overlaps(it, eyeSpace) }, stance, at)
-    }
 
-    private val masks = composite<ScreenMask> { tc: TestCase ->
-        val scale = tc.draw(integers().min(1).max(4))
-        val width = tc.draw(integers().min(320).max(2560)) / scale
-        val height = tc.draw(integers().min(240).max(1440)) / scale
-        val hands = tc.draw(booleans())
-        // GUI-scaled vanilla HUD zones plus both hands. The runtime uses actual submitted GUI bounds.
-        val hud = listOf(
-            ScreenRect(width / 2.0 - 105, height - 65.0, width / 2.0 + 105, height.toDouble()),
-            ScreenRect(width - 80.0, 0.0, width.toDouble(), 60.0),
-        )
-        ScreenMask(width, height, hud + if (hands) listOf(ScreenRect(width * 0.78, height * 0.55, width.toDouble(), height.toDouble())) else emptyList())
-    }
+    private val masks =
+        composite<ScreenMask> { tc: TestCase ->
+            val scale = tc.draw(integers().min(1).max(4))
+            val width = tc.draw(integers().min(320).max(2560)) / scale
+            val height = tc.draw(integers().min(240).max(1440)) / scale
+            val hands = tc.draw(booleans())
+            // GUI-scaled vanilla HUD zones plus both hands. The runtime uses actual submitted GUI bounds.
+            val hud =
+                listOf(
+                    ScreenRect(width / 2.0 - 105, height - 65.0, width / 2.0 + 105, height.toDouble()),
+                    ScreenRect(width - 80.0, 0.0, width.toDouble(), 60.0),
+                )
+            ScreenMask(width, height, hud + if (hands) listOf(ScreenRect(width * 0.78, height * 0.55, width.toDouble(), height.toDouble())) else emptyList())
+        }
 
     @HegelTest(testCases = 75)
     fun maskedComplexScenesNeverInventAVisibleGroundHeight(tc: TestCase) {
@@ -174,9 +177,10 @@ class HeightColumnsTest {
         val rays = scene.rays(pose, mask)
         val columns = HeightColumns.accumulate(rays, scene.feetY, pose.eye.y)
         for ((column, heights) in columns) {
-            val tops = (FLOOR - 1..TOP).flatMap { y ->
-                scene.kind(column.x - scene.offset.first, y, column.z - scene.offset.third).view.collisionTops.map { HalfBlocks.nearest(y + it) }
-            }
+            val tops =
+                (FLOOR - 1..TOP).flatMap { y ->
+                    scene.kind(column.x - scene.offset.first, y, column.z - scene.offset.third).view.collisionTops.map { HalfBlocks.nearest(y + it) }
+                }
             heights.atLeast?.let { lower -> assertTrue(tops.any { it >= lower }, "lower $lower above every surface in $column") }
             heights.exact?.let { assertTrue(it in tops, "exact $it has no real surface in $column") }
             // Only observed complex geometry suppresses air bounds; wholly missed thin shapes remain the accepted sampling limit.
@@ -193,11 +197,15 @@ class HeightColumnsTest {
         assertTrue(directions.size in 1 until ScreenRays.POINTS.size)
         assertTrue(ScreenRays.POINTS.any { !mask.covers(it) && it.second < -0.4 })
         var reads = 0
-        val world = VoxelWorld { _, _, _ -> reads++; BlockView.EMPTY }
-        val covered = ScreenMask(640, 360, listOf(ScreenRect(0.0, 0.0, 640.0, 360.0)))
-        val rays = ScreenRays.visibleDirections(pose.directions(), covered).map {
-            RayCaster.cast(world, emptyList(), pose.eye, it, REACH)
+        val world = VoxelWorld { _, _, _ ->
+            reads++
+            BlockView.EMPTY
         }
+        val covered = ScreenMask(640, 360, listOf(ScreenRect(0.0, 0.0, 640.0, 360.0)))
+        val rays =
+            ScreenRays.visibleDirections(pose.directions(), covered).map {
+                RayCaster.cast(world, emptyList(), pose.eye, it, REACH)
+            }
         assertEquals(0, reads)
         assertTrue(HeightColumns.accumulate(rays, 0, pose.eye.y).isEmpty())
         assertTrue(directions.isNotEmpty(), "the hand mask must not withhold the entire frame")
@@ -253,10 +261,11 @@ class HeightColumnsTest {
     }
 
     /** Where in the feet block the eye is, to the thousandth. */
-    private val poses = composite<Pair<Double, Double>> { tc: TestCase ->
-        val thousandths = integers().min(0).max(999).map { it / 1000.0 }
-        tc.draw(thousandths) to tc.draw(thousandths)
-    }
+    private val poses =
+        composite<Pair<Double, Double>> { tc: TestCase ->
+            val thousandths = integers().min(0).max(999).map { it / 1000.0 }
+            tc.draw(thousandths) to tc.draw(thousandths)
+        }
 
     @HegelTest(testCases = 150)
     fun theGridNeverContradictsTheGround(tc: TestCase) {
@@ -282,9 +291,10 @@ class HeightColumnsTest {
             } else {
                 // Air bounds rule out supported geometry only up to the eye.
                 val ground = scene.ground(column)
-                if (ground != Double.NEGATIVE_INFINITY) heights.atMost?.let {
-                    assertTrue(it >= HalfBlocks.nearest(ground), "upper bound ${it.text()} below true ground $ground in $column")
-                }
+                if (ground != Double.NEGATIVE_INFINITY)
+                    heights.atMost?.let {
+                        assertTrue(it >= HalfBlocks.nearest(ground), "upper bound ${it.text()} below true ground $ground in $column")
+                    }
             }
         }
     }
@@ -327,7 +337,12 @@ class HeightColumnsTest {
     }
 
     private fun flat(vararg changes: Pair<Triple<Int, Int, Int>, Kind>) =
-        Scene((-RADIUS..RADIUS).flatMap { x -> (-RADIUS..RADIUS).map { z -> Triple(x, -1, z) to Kind.FULL } }.toMap() + changes, emptyList(), Stance.STANDING, Triple(0, 0, 0))
+        Scene(
+            (-RADIUS..RADIUS).flatMap { x -> (-RADIUS..RADIUS).map { z -> Triple(x, -1, z) to Kind.FULL } }.toMap() + changes,
+            emptyList(),
+            Stance.STANDING,
+            Triple(0, 0, 0),
+        )
 
     private fun toward(eye: Vector3, x: Double, y: Double, z: Double) = Vector3(x - eye.x, y - eye.y, z - eye.z).normalized()
 
@@ -337,9 +352,10 @@ class HeightColumnsTest {
     fun unseenThinShapesRemainAnAcceptedSparseSamplingLimit() {
         val scene = flat(Triple(0, 0, 2) to Kind.FENCE)
         val eye = scene.eye(0.1, 0.5)
-        val rays = listOf(0.0, -0.1, -0.25, -0.5).map { dy ->
-            RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
-        }
+        val rays =
+            listOf(0.0, -0.1, -0.25, -0.5).map { dy ->
+                RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
+            }
         assertEquals(1.5, scene.ground(BlockColumn(0, 2)))
         // Accepted limit: no ray sees the fence, so this full/slab air inference can miss its +1.5 collision top.
         assertEquals("<=+0.5?", HeightGrid.cellText(HeightColumns.accumulate(rays, 0, eye.y)[BlockColumn(0, 2)]))
@@ -413,9 +429,10 @@ class HeightColumnsTest {
         val eye = Vector3(0.5, 2.62, 0.5)
         val columns = scene.columns(Pose(eye, 0.0, 35.0, 70.0))
         assertTrue((1..5).any { columns[BlockColumn(0, it)]?.exact == level(0) })
-        val over = listOf(0.0, -0.1, -0.25, -0.5, -0.75, -1.0).map { dy ->
-            RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
-        }
+        val over =
+            listOf(0.0, -0.1, -0.25, -0.5, -0.75, -1.0).map { dy ->
+                RayCaster.cast(scene.world, emptyList(), eye, Vector3(0.0, dy, 1.0).normalized(), REACH)
+            }
         val sparse = HeightColumns.accumulate(over, 0, eye.y)
         assertEquals("<=0?", HeightGrid.cellText(sparse[BlockColumn(0, 2)]))
         assertEquals("0", HeightGrid.cellText(sparse[BlockColumn(0, 3)]))
@@ -498,7 +515,10 @@ class HeightColumnsTest {
     @Test
     fun aRayStartingInsideAnEntityStopsImmediatelyWithoutReadingTheWorld() {
         var reads = 0
-        val world = VoxelWorld { _, _, _ -> reads++; Kind.FULL.view }
+        val world = VoxelWorld { _, _, _ ->
+            reads++
+            Kind.FULL.view
+        }
         val eye = Vector3(0.5, 1.62, 0.5)
         val ray = RayCaster.cast(world, listOf(Box(0.0, 0.0, 0.0, 1.0, 2.0, 1.0)), eye, Vector3(0.0, 0.0, 1.0), REACH)
         assertEquals(RayEnd.NotGround, ray.end)
@@ -587,7 +607,15 @@ class HeightColumnsTest {
         var t0 = 0.0
         var t1 = 1.0
         val d = b - a
-        for ((p, q) in listOf(-d.x to a.x - box.minX, d.x to box.maxX - a.x, -d.y to a.y - box.minY, d.y to box.maxY - a.y, -d.z to a.z - box.minZ, d.z to box.maxZ - a.z)) {
+        for ((p, q) in
+            listOf(
+                -d.x to a.x - box.minX,
+                d.x to box.maxX - a.x,
+                -d.y to a.y - box.minY,
+                d.y to box.maxY - a.y,
+                -d.z to a.z - box.minZ,
+                d.z to box.maxZ - a.z,
+            )) {
             if (p == 0.0) {
                 if (q < 0) return false
             } else {
@@ -611,11 +639,37 @@ class HeightColumnsTest {
 
         /** Mostly solid below the feet and mostly empty above, with every other kind mixed in, overhangs included. */
         private fun kindOf(pick: Int, level: Int, complex: Boolean = true): Kind {
-            val weights = if (level < 0) {
-                listOf(Kind.FENCE to 2, Kind.WALL to 2, Kind.STAIR to 2, Kind.TRAPDOOR to 2, Kind.FULL to 54, Kind.LOWER_SLAB to 6, Kind.UPPER_SLAB to 6, Kind.AIR to 12, Kind.WATER to 7, Kind.LAVA to 3, Kind.WET_SLAB to 4)
-            } else {
-                listOf(Kind.FENCE to 2, Kind.WALL to 2, Kind.STAIR to 2, Kind.TRAPDOOR to 2, Kind.AIR to 56, Kind.FULL to 9, Kind.LOWER_SLAB to 5, Kind.UPPER_SLAB to 6, Kind.PLANT to 7, Kind.WATER to 5, Kind.LAVA to 2, Kind.WET_SLAB to 2)
-            }
+            val weights =
+                if (level < 0) {
+                    listOf(
+                        Kind.FENCE to 2,
+                        Kind.WALL to 2,
+                        Kind.STAIR to 2,
+                        Kind.TRAPDOOR to 2,
+                        Kind.FULL to 54,
+                        Kind.LOWER_SLAB to 6,
+                        Kind.UPPER_SLAB to 6,
+                        Kind.AIR to 12,
+                        Kind.WATER to 7,
+                        Kind.LAVA to 3,
+                        Kind.WET_SLAB to 4,
+                    )
+                } else {
+                    listOf(
+                        Kind.FENCE to 2,
+                        Kind.WALL to 2,
+                        Kind.STAIR to 2,
+                        Kind.TRAPDOOR to 2,
+                        Kind.AIR to 56,
+                        Kind.FULL to 9,
+                        Kind.LOWER_SLAB to 5,
+                        Kind.UPPER_SLAB to 6,
+                        Kind.PLANT to 7,
+                        Kind.WATER to 5,
+                        Kind.LAVA to 2,
+                        Kind.WET_SLAB to 2,
+                    )
+                }
             var left = pick
             for ((kind, weight) in weights) {
                 if (left < weight) return if (!complex && kind in listOf(Kind.FENCE, Kind.WALL, Kind.STAIR, Kind.TRAPDOOR)) Kind.AIR else kind

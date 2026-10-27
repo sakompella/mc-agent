@@ -23,17 +23,19 @@ class GuiClickTest {
     fun aClickIsAppliedOnlyWhenAScreenIsOpenItIsTheScreenTheClickNamesAndItsKindTakesIt(tc: TestCase) {
         val click = tc.draw(clicks, "click")
         val kind = tc.draw(sampledFrom(ScreenKind.entries), "kind")
-        val open: Long? = when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
-            "none" -> null
-            "same" -> click.screen
-            else -> click.screen + tc.draw(longs().min(1).max(1000), "other")
-        }
+        val open: Long? =
+            when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
+                "none" -> null
+                "same" -> click.screen
+                else -> click.screen + tc.draw(longs().min(1).max(1000), "other")
+            }
         val decision = GuiClick.decide(click, open, kind, tc.draw(sizes, "width"), tc.draw(sizes, "height"))
-        val expected = when {
-            open == null || open != click.screen -> Decision.Refused(Refusal.STALE_SCREEN)
-            kind in itemMenus -> null
-            else -> Decision.Refused(Refusal.SCREEN_NOT_CLICKABLE)
-        }
+        val expected =
+            when {
+                open == null || open != click.screen -> Decision.Refused(Refusal.STALE_SCREEN)
+                kind in itemMenus -> null
+                else -> Decision.Refused(Refusal.SCREEN_NOT_CLICKABLE)
+            }
         if (expected == null) assertInstanceOf(Decision.Press::class.java, decision) else assertEquals(expected, decision)
     }
 
@@ -51,22 +53,25 @@ class GuiClickTest {
     @HegelTest
     fun slotResolutionHappensOnlyOnTheMatchingScreen(tc: TestCase) {
         val click = tc.draw(slotClicks, "click")
-        val open: Long? = when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
-            "none" -> null
-            "same" -> click.screen
-            else -> click.screen + 1
-        }
+        val open: Long? =
+            when (tc.draw(sampledFrom(listOf("none", "same", "other")), "open")) {
+                "none" -> null
+                "same" -> click.screen
+                else -> click.screen + 1
+            }
         val available = tc.draw(booleans(), "available")
         val point = GuiPoint(tc.draw(fractions) * 400, tc.draw(fractions) * 240)
         val resolved = mutableListOf<Int>()
-        val decision = GuiClick.decide(click, open, ScreenKind.CONTAINER, 400, 240) { index ->
-            resolved += index
-            point.takeIf { available }
-        }
+        val decision =
+            GuiClick.decide(click, open, ScreenKind.CONTAINER, 400, 240) { index ->
+                resolved += index
+                point.takeIf { available }
+            }
         val matches = open == click.screen
         assertEquals(if (matches) listOf((click.target as ClickTarget.Slot).index) else emptyList<Int>(), resolved)
         assertEquals(
-            if (matches && available) Decision.Press(GuiPress(point.x, point.y, click.button.glfw, if (click.shift) 1 else 0)) else Decision.Refused(Refusal.STALE_SCREEN),
+            if (matches && available) Decision.Press(GuiPress(point.x, point.y, click.button.glfw, if (click.shift) 1 else 0))
+            else Decision.Refused(Refusal.STALE_SCREEN),
             decision,
         )
     }
@@ -114,6 +119,9 @@ class GuiClickTest {
     fun aFractionIsMultipliedByTheGuiScaledSize() {
         val decision = GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.RIGHT, shift = true, screen = 3), 3, ScreenKind.FURNACE, 400, 240)
         assertEquals(Decision.Press(GuiPress(200.0, 60.0, button = 1, modifiers = 1)), decision)
-        assertEquals(Decision.Refused(Refusal.STALE_SCREEN), GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.LEFT, shift = false, screen = 3), 4, ScreenKind.FURNACE, 400, 240))
+        assertEquals(
+            Decision.Refused(Refusal.STALE_SCREEN),
+            GuiClick.decide(ClickRequest(ClickTarget.Point(0.5, 0.25), ClickButton.LEFT, shift = false, screen = 3), 4, ScreenKind.FURNACE, 400, 240),
+        )
     }
 }

@@ -30,14 +30,15 @@ internal class BridgeConfig(
 
         /** Reads [path], or writes the defaults there first. Throws on any invalid setting. */
         fun load(path: Path, json: Gson): BridgeConfig {
-            val stored = if (Files.exists(path)) {
-                json.fromJson(Files.readString(path), Stored::class.java)
-            } else {
-                Stored().also {
-                    Files.createDirectories(path.parent)
-                    Files.writeString(path, json.toJson(it))
+            val stored =
+                if (Files.exists(path)) {
+                    json.fromJson(Files.readString(path), Stored::class.java)
+                } else {
+                    Stored().also {
+                        Files.createDirectories(path.parent)
+                        Files.writeString(path, json.toJson(it))
+                    }
                 }
-            }
             requireNotNull(stored) { "Invalid bridge config" }
             val tokenFile = stored.tokenFile
             val token = if (!tokenFile.isNullOrBlank() && stored.token.isNullOrBlank()) Files.readString(Path.of(tokenFile)).trim() else stored.token.orEmpty()

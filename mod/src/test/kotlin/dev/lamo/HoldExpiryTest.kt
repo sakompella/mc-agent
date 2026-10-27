@@ -1,7 +1,5 @@
 package dev.lamo
 
-import dev.lamo.Action.FORWARD
-import dev.lamo.Action.JUMP
 import dev.hegel.Generators.booleans
 import dev.hegel.Generators.longs
 import dev.hegel.Generators.maps
@@ -9,6 +7,8 @@ import dev.hegel.Generators.sampledFrom
 import dev.hegel.Generators.sets
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import dev.lamo.Action.FORWARD
+import dev.lamo.Action.JUMP
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue

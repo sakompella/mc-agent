@@ -3,11 +3,11 @@ package dev.lamo
 import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import net.kyori.adventure.util.TriState
 import org.bukkit.Bukkit
+import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.WorldCreator
-import org.bukkit.Server
-import net.kyori.adventure.util.TriState
 
 /** The three worlds of a trio and the suffix each adds to the base world's name. */
 internal enum class Dimension(val suffix: String, val environment: World.Environment) {
@@ -17,8 +17,8 @@ internal enum class Dimension(val suffix: String, val environment: World.Environ
 }
 
 /**
- * The name of a base world the evaluator may create, load and unload. It comes as a trio: the base world and, named after it, its Nether and End from the same seed.
- * The prefix keeps the server's own worlds out of reach, and a base never ends as a sibling does, so a world belongs to at most one trio.
+ * The name of a base world the evaluator may create, load and unload. It comes as a trio: the base world and, named after it, its Nether and End from the same
+ * seed. The prefix keeps the server's own worlds out of reach, and a base never ends as a sibling does, so a world belongs to at most one trio.
  */
 @JvmInline
 internal value class WorldName(val value: String) {
@@ -48,7 +48,10 @@ internal data class TrioWorld(val base: WorldName, val dimension: Dimension) {
     }
 }
 
-/** Task worlds beside the main world (`liveeval/src/worlds.ts`), each command acting on the whole trio. Each call answers with the reply fields, or throws IllegalStateException. */
+/**
+ * Task worlds beside the main world (`liveeval/src/worlds.ts`), each command acting on the whole trio. Each call answers with the reply fields, or throws
+ * IllegalStateException.
+ */
 internal interface Worlds {
     /** Deletes the trio's folders, then makes its three worlds from `seed` and saves them, so the folders can be loaded again. */
     fun create(name: WorldName, seed: Long): Map<String, Any?>

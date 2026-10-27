@@ -66,34 +66,34 @@ sealed interface RayEnd {
 
     /** The face actually seen; [surfaceY] is null unless that drawn face coincides with a collision face. */
     class Block(val x: Int, val y: Int, val z: Int, val face: Face, val surfaceY: Double?, val airBoundsSafe: Boolean) : RayEnd
-
 }
 
 /**
- * One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end], which is
- * [stop]: null when the ray ended clear.
+ * One ray from the eye. It crossed empty space for [length] blocks along [direction] (a unit vector) and then met [end], which is [stop]: null when the ray
+ * ended clear.
  */
 class RaySample(val eye: Vector3, val direction: Vector3, val length: Double, val end: RayEnd, val stop: Stop? = null)
 
 /**
- * What the rays prove about the ground of one column (see [HeightColumns]), to the nearest half block: the ground is at least [atLeast]
- * and at most [atMost]. Null where nothing is proven. Equal bounds are an exact height.
+ * What the rays prove about the ground of one column (see [HeightColumns]), to the nearest half block: the ground is at least [atLeast] and at most [atMost].
+ * Null where nothing is proven. Equal bounds are an exact height.
  */
 data class ColumnHeights(val atLeast: HalfBlocks?, val atMost: HalfBlocks?) {
     init {
         require(atLeast == null || atMost == null || atLeast <= atMost) { "bounds $atLeast..$atMost contradict each other" }
     }
 
-    val exact: HalfBlocks? get() = atLeast?.takeIf { it == atMost }
+    val exact: HalfBlocks?
+        get() = atLeast?.takeIf { it == atMost }
 }
 
 /**
- * Turns rays into per-column ground heights (ADR-0030, height grid). Each ray tells only about the columns it crossed before its end and
- * the block it ended on, so nothing behind the first thing it met can reach the result.
+ * Turns rays into per-column ground heights (ADR-0030, height grid). Each ray tells only about the columns it crossed before its end and the block it ended on,
+ * so nothing behind the first thing it met can reach the result.
  *
- * A visible colliding top measures that surface exactly. A visible colliding side proves only the height of its hit point as a lower
- * bound. Neither reveals other collision tops in the same block. Empty-space upper bounds assume full-width half-block geometry;
- * any complex shape hit disables those bounds for the entire column. Completely missed narrow/thin shapes remain a sampling limit.
+ * A visible colliding top measures that surface exactly. A visible colliding side proves only the height of its hit point as a lower bound. Neither reveals
+ * other collision tops in the same block. Empty-space upper bounds assume full-width half-block geometry; any complex shape hit disables those bounds for the
+ * entire column. Completely missed narrow/thin shapes remain a sampling limit.
  */
 object HeightColumns {
     /** The thinnest collision box empty space can rule out: half a block, the grid's resolution. */
@@ -117,8 +117,7 @@ object HeightColumns {
         val ruledOut = ArrayList<RuledOut>()
 
         fun hit(face: Face, y: Double) {
-            if (face == Face.UP) highestTop = max(highestTop ?: y, y)
-            else if (face.dy == 0) highestSide = max(highestSide ?: y, y)
+            if (face == Face.UP) highestTop = max(highestTop ?: y, y) else if (face.dy == 0) highestSide = max(highestSide ?: y, y)
         }
 
         /** A ray crossed empty space from [low] to [high]: any box of at least [MIN_THICKNESS] with a top in between would have stopped it. */

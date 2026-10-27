@@ -8,8 +8,8 @@ import net.minecraft.world.level.block.state.BlockState
 import net.minecraft.world.phys.shapes.CollisionContext
 
 /**
- * The level as the caster sees it, each block space read once per read. With [onlyDrawn], a block whose render shape is invisible and that
- * has no block entity (which draws chests and the like) has no drawn boxes, as the frame shows nothing there: barriers, structure voids.
+ * The level as the caster sees it, each block space read once per read. With [onlyDrawn], a block whose render shape is invisible and that has no block entity
+ * (which draws chests and the like) has no drawn boxes, as the frame shows nothing there: barriers, structure voids.
  */
 internal class LevelVoxels(private val level: Level, private val context: CollisionContext, private val onlyDrawn: Boolean = false) : VoxelWorld {
     private val cache = HashMap<Long, BlockView>()
@@ -23,13 +23,15 @@ internal class LevelVoxels(private val level: Level, private val context: Collis
         val fluidState = level.getFluidState(pos)
         if (state.isAir && fluidState.isEmpty) return BlockView.EMPTY
         val undrawn = onlyDrawn && !isDrawn(state)
-        val drawn = if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
+        val drawn =
+            if (undrawn) emptyList() else state.getShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
         val collision = state.getCollisionShape(level, pos, context).toAabbs().map { Box(it.minX, it.minY, it.minZ, it.maxX, it.maxY, it.maxZ) }
-        val kind = when {
-            fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
-            fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
-            else -> null
-        }
+        val kind =
+            when {
+                fluidState.`is`(FluidTags.WATER) -> FluidKind.WATER
+                fluidState.`is`(FluidTags.LAVA) -> FluidKind.LAVA
+                else -> null
+            }
         return BlockView(drawn, collision, kind?.let { FluidView(it, fluidState.getHeight(level, pos).toDouble()) }, state.canOcclude())
     }
 }

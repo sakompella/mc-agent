@@ -3,10 +3,6 @@ package dev.lamo
 import dev.hegel.Generators.integers
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import java.awt.image.BufferedImage
 import java.io.ByteArrayInputStream
 import java.io.ByteArrayOutputStream
@@ -14,6 +10,10 @@ import java.io.DataInputStream
 import java.util.zip.CRC32
 import javax.imageio.ImageIO
 import kotlin.random.Random
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class PngEncoderTest {
     private fun pixelsOf(png: ByteArray): IntArray {

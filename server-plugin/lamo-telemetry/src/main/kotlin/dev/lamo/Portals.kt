@@ -30,7 +30,10 @@ internal sealed interface PortalExit {
     }
 }
 
-/** The world a player leaving [from] (by death, or by the End's exit portal) respawns in instead of [vanilla]: the trio's overworld, unless [vanilla] is in the trio already, as a bed or anchor there is. Null to keep [vanilla]. */
+/**
+ * The world a player leaving [from] (by death, or by the End's exit portal) respawns in instead of [vanilla]: the trio's overworld, unless [vanilla] is in the
+ * trio already, as a bed or anchor there is. Null to keep [vanilla].
+ */
 internal fun respawnWorld(from: String, vanilla: String): String? {
     val trio = TrioWorld.of(from)?.base ?: return null
     return if (TrioWorld.of(vanilla)?.base == trio) null else trio.of(Dimension.OVERWORLD)

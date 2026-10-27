@@ -3,10 +3,9 @@ package dev.lamo
 /**
  * What GET /screen may say about the player's screen (ADR-0030).
  *
- * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [SlotItem], [SlotPlace] or [Stack]
- * and not written by their `wire` functions cannot reach the wire, so coordinates, facing, the targeted block
- * or entity, entity data, debug-screen data and server data have no place to go. A field that is on screen only
- * sometimes is null or absent the rest of the time.
+ * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [SlotItem], [SlotPlace] or [Stack] and not written by their
+ * `wire` functions cannot reach the wire, so coordinates, facing, the targeted block or entity, entity data, debug-screen data and server data have no place to
+ * go. A field that is on screen only sometimes is null or absent the rest of the time.
  */
 enum class ScreenKind(
     val wire: String,
@@ -74,12 +73,13 @@ data class SlotPlace(val group: SlotGroup, val index: Int) {
 
     companion object {
         /** A slot of the player's own inventory, by its index there: the hotbar first, then the rest of the inventory, the armor and the off hand. */
-        fun ofPlayerInventory(containerSlot: Int): SlotPlace = when {
-            containerSlot < HOTBAR_SIZE -> SlotPlace(SlotGroup.HOTBAR, containerSlot)
-            containerSlot < ARMOR_START -> SlotPlace(SlotGroup.INVENTORY, containerSlot - HOTBAR_SIZE)
-            containerSlot == OFFHAND_SLOT -> SlotPlace(SlotGroup.OFFHAND, 0)
-            else -> SlotPlace(SlotGroup.ARMOR, containerSlot - ARMOR_START)
-        }
+        fun ofPlayerInventory(containerSlot: Int): SlotPlace =
+            when {
+                containerSlot < HOTBAR_SIZE -> SlotPlace(SlotGroup.HOTBAR, containerSlot)
+                containerSlot < ARMOR_START -> SlotPlace(SlotGroup.INVENTORY, containerSlot - HOTBAR_SIZE)
+                containerSlot == OFFHAND_SLOT -> SlotPlace(SlotGroup.OFFHAND, 0)
+                else -> SlotPlace(SlotGroup.ARMOR, containerSlot - ARMOR_START)
+            }
 
         private const val HOTBAR_SIZE = 9
         private const val ARMOR_START = 36
@@ -102,10 +102,11 @@ class SlotItem(val index: Int, val place: SlotPlace, val name: String?, val coun
         require(count >= 0 && ((name == null) == (count == 0))) { "an empty slot has count 0 and no name" }
     }
 
-    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("index" to index, "group" to place.group.wire, "group_index" to place.index).also { out ->
-        name?.let { out["name"] = it }
-        out["count"] = count
-    }
+    fun wire(): Map<String, Any> =
+        linkedMapOf<String, Any>("index" to index, "group" to place.group.wire, "group_index" to place.index).also { out ->
+            name?.let { out["name"] = it }
+            out["count"] = count
+        }
 }
 
 /** One snapshot of the screen. The init block holds each field to the kinds that may show it. */
@@ -128,10 +129,11 @@ class ScreenReport(
         require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
     }
 
-    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("screen" to kind.wire, "screen_id" to screenId).also { out ->
-        title?.let { out["title"] = it }
-        hud?.let { out["hud"] = it.wire() }
-        slots?.let { out["slots"] = it.map(SlotItem::wire) }
-        carried?.let { out["carried"] = it.wire() }
-    }
+    fun wire(): Map<String, Any> =
+        linkedMapOf<String, Any>("screen" to kind.wire, "screen_id" to screenId).also { out ->
+            title?.let { out["title"] = it }
+            hud?.let { out["hud"] = it.wire() }
+            slots?.let { out["slots"] = it.map(SlotItem::wire) }
+            carried?.let { out["carried"] = it.wire() }
+        }
 }

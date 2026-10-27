@@ -18,7 +18,8 @@ data class Displacement(val dx: Double, val dy: Double, val dz: Double) {
 @ConsistentCopyVisibility
 data class InBlock private constructor(val x: Double, val y: Double, val z: Double) {
     /** The `X-In-Block` header: x, y and z, comma-separated. */
-    val header: String get() = "$x,$y,$z"
+    val header: String
+        get() = "$x,$y,$z"
 
     companion object {
         internal fun of(feet: Feet) = InBlock(part(feet.x), part(feet.y), part(feet.z))

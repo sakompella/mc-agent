@@ -12,6 +12,7 @@ internal object GuiClick {
 
     sealed interface Decision {
         data class Press(val press: GuiPress) : Decision
+
         data class Refused(val reason: ControlSession.Refusal) : Decision
     }
 
@@ -26,10 +27,11 @@ internal object GuiClick {
     ): Decision {
         if (openScreen == null || openScreen != click.screen) return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
         if (!kind.takesClicks) return Decision.Refused(ControlSession.Refusal.SCREEN_NOT_CLICKABLE)
-        val point = when (val target = click.target) {
-            is ClickTarget.Point -> GuiPoint(target.x * guiWidth, target.y * guiHeight)
-            is ClickTarget.Slot -> slotCenter(target.index) ?: return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
-        }
+        val point =
+            when (val target = click.target) {
+                is ClickTarget.Point -> GuiPoint(target.x * guiWidth, target.y * guiHeight)
+                is ClickTarget.Slot -> slotCenter(target.index) ?: return Decision.Refused(ControlSession.Refusal.STALE_SCREEN)
+            }
         return Decision.Press(GuiPress(point.x, point.y, click.button.glfw, if (click.shift) MOD_SHIFT else 0))
     }
 }

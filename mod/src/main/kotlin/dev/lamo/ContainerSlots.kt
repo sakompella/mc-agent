@@ -21,9 +21,15 @@ internal object ContainerSlots {
         }
         val origin = screen as ContainerScreenAccessor
         return screen.menu.slots.filter { slot ->
-            slot.isActive && center(
-                origin.lamoLeftPos(), origin.lamoTopPos(), slot.x, slot.y, screen.width, screen.height,
-            ) != null
+            slot.isActive &&
+                center(
+                    origin.lamoLeftPos(),
+                    origin.lamoTopPos(),
+                    slot.x,
+                    slot.y,
+                    screen.width,
+                    screen.height,
+                ) != null
         }
     }
 

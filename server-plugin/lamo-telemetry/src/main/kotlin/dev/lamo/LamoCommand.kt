@@ -9,8 +9,8 @@ import org.bukkit.command.TabExecutor
 internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
 
 /**
- * `/lamo run start <id>`, `run stop`, `run status`, and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok` field, so the
- * evaluator can parse what comes back over RCON.
+ * `/lamo run start <id>`, `run stop`, `run status`, and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok`
+ * field, so the evaluator can parse what comes back over RCON.
  */
 internal class LamoCommand(
     private val recorder: Recorder,
@@ -90,9 +90,12 @@ internal class LamoCommand(
         val now = System.currentTimeMillis()
         recorder.emit(
             Event(
-                currentTick().toLong(), now, null, "run_start",
+                currentTick().toLong(),
+                now,
+                null,
+                "run_start",
                 mapOf("run" to id.value, "tracked" to tracked.names.sorted(), "sample_every_ticks" to sampleEveryTicks, "plugin_version" to build.plugin),
-            ),
+            )
         )
         return mapOf("ok" to true, "run" to id.value, "file" to "runs/${id.value}.jsonl", "server_ms" to now, "tick" to currentTick())
     }
@@ -138,18 +141,20 @@ internal class LamoCommand(
 
         private fun parseWorld(args: List<String>): Parsed {
             val (verb, rest) = (args.firstOrNull() ?: return Parsed.Invalid(USAGE)) to args.drop(1)
-            val shape = when (verb) {
-                "create" -> rest.size == 2 && rest[1].toLongOrNull() != null
-                "load" -> rest.size == 1
-                "unload" -> rest.size == 2 && rest[1] in setOf("save", "discard")
-                else -> false
-            }
+            val shape =
+                when (verb) {
+                    "create" -> rest.size == 2 && rest[1].toLongOrNull() != null
+                    "load" -> rest.size == 1
+                    "unload" -> rest.size == 2 && rest[1] in setOf("save", "discard")
+                    else -> false
+                }
             if (!shape) return Parsed.Invalid(USAGE)
-            val name = try {
-                WorldName(rest[0])
-            } catch (e: IllegalArgumentException) {
-                return Parsed.Invalid(e.message.orEmpty())
-            }
+            val name =
+                try {
+                    WorldName(rest[0])
+                } catch (e: IllegalArgumentException) {
+                    return Parsed.Invalid(e.message.orEmpty())
+                }
             return when (verb) {
                 "create" -> Parsed.CreateWorld(name, rest[1].toLong())
                 "load" -> Parsed.LoadWorld(name)

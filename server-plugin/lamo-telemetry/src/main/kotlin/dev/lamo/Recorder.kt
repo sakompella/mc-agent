@@ -20,9 +20,8 @@ import java.util.concurrent.atomic.AtomicLong
 import java.util.logging.Logger
 
 /**
- * Buffered, asynchronous JSONL output. Callers only enqueue events. One writer thread formats and writes them.
- * While a run is open, every event goes to `runs/<id>.jsonl`. Otherwise only discrete events (not tick
- * samples) go to `idle.jsonl`, which rolls over at [IDLE_MAX_BYTES].
+ * Buffered, asynchronous JSONL output. Callers only enqueue events. One writer thread formats and writes them. While a run is open, every event goes to
+ * `runs/<id>.jsonl`. Otherwise only discrete events (not tick samples) go to `idle.jsonl`, which rolls over at [IDLE_MAX_BYTES].
  */
 internal class Recorder(dataDir: Path, private val capacity: Int, private val log: Logger) : AutoCloseable {
     data class RunSummary(val file: Path, val events: Long, val bytes: Long, val byType: Map<String, Long>)
@@ -63,17 +62,25 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
     var activeRun: RunId? = null
         private set
 
-    val queued: Long get() = queue.size.toLong()
-    val dropped: Long get() = droppedRecords.get()
-    val ioErrors: Long get() = ioErrorCount.get()
-    val runEvents: Long get() = runEventCount.get()
+    val queued: Long
+        get() = queue.size.toLong()
+
+    val dropped: Long
+        get() = droppedRecords.get()
+
+    val ioErrors: Long
+        get() = ioErrorCount.get()
+
+    val runEvents: Long
+        get() = runEventCount.get()
 
     init {
         Files.createDirectories(runsDir)
-        writer = Thread(::writeLoop, "lamo-telemetry-writer").apply {
-            isDaemon = true
-            start()
-        }
+        writer =
+            Thread(::writeLoop, "lamo-telemetry-writer").apply {
+                isDaemon = true
+                start()
+            }
     }
 
     fun runFile(id: RunId): Path = runsDir.resolve("${id.value}.jsonl")
@@ -184,10 +191,12 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
     }
 
     private fun writeIdle(sinks: Sinks, line: String) {
-        val idle = sinks.idle ?: run {
-            sinks.idleBytes = if (Files.exists(idleFile)) Files.size(idleFile) else 0
-            Files.newBufferedWriter(idleFile, UTF_8, CREATE, APPEND).also { sinks.idle = it }
-        }
+        val idle =
+            sinks.idle
+                ?: run {
+                    sinks.idleBytes = if (Files.exists(idleFile)) Files.size(idleFile) else 0
+                    Files.newBufferedWriter(idleFile, UTF_8, CREATE, APPEND).also { sinks.idle = it }
+                }
         idle.write(line)
         idle.write('\n'.code)
         sinks.idleBytes += line.length + 1
@@ -234,8 +243,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
     private fun BufferedWriter?.closeQuietly() {
         try {
             this?.close()
-        } catch (_: IOException) {
-        }
+        } catch (_: IOException) {}
     }
 
     companion object {

@@ -1,9 +1,8 @@
 package dev.lamo
 
 /**
- * Where a frame's camera points, in degrees to a tenth, with Minecraft's signs: [pitch] from -90 (straight up) to 90 (straight down),
- * [yaw] from -180 up to but not including 180, 0 facing south and positive turning right, so 90 faces west. ADR-0030 allows these two
- * numbers and no other facing.
+ * Where a frame's camera points, in degrees to a tenth, with Minecraft's signs: [pitch] from -90 (straight up) to 90 (straight down), [yaw] from -180 up to but
+ * not including 180, 0 facing south and positive turning right, so 90 faces west. ADR-0030 allows these two numbers and no other facing.
  */
 @ConsistentCopyVisibility
 data class CameraAngles private constructor(val pitch: Double, val yaw: Double) {

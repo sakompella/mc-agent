@@ -10,7 +10,10 @@ import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
-/** Every message the chat shows, player or system, is added here when the client receives it, before any line is drawn. The one-argument addMessage calls this one. */
+/**
+ * Every message the chat shows, player or system, is added here when the client receives it, before any line is drawn. The one-argument addMessage calls this
+ * one.
+ */
 @Mixin(ChatComponent::class)
 abstract class ChatComponentMixin {
     @Inject(

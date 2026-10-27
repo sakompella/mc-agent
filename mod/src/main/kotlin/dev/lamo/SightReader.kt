@@ -11,10 +11,10 @@ import net.minecraft.world.phys.shapes.CollisionContext
 
 /**
  * The crosshair and entities reads of the frame the game just drew, from the same view, fog range and screen masks as the height grid
- * ([HeightGridReader.drawnFrame]). Render thread only. An entity counts only if the player is shown it: not the first-person camera
- * entity, not invisible to the player, and with a renderer that draws something. Entities are placed where the frame drew them, at the
- * frame's partial tick. The crosshair's ray ignores screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at
- * entities that can be picked, which it looks for only near the ray. The math is in `Sight.kt` and `RayCaster.kt`.
+ * ([HeightGridReader.drawnFrame]). Render thread only. An entity counts only if the player is shown it: not the first-person camera entity, not invisible to
+ * the player, and with a renderer that draws something. Entities are placed where the frame drew them, at the frame's partial tick. The crosshair's ray ignores
+ * screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at entities that can be picked, which it looks for only near the ray. The
+ * math is in `Sight.kt` and `RayCaster.kt`.
  */
 internal object SightReader {
     private val crosshairTimer = ReadTimer("Crosshair")
@@ -33,17 +33,26 @@ internal object SightReader {
     }
 
     /** The display name of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */
-    fun surfaceName(level: Level, stop: Stop): String? = when (stop) {
-        is Stop.Block -> level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).takeIf(::isDrawn)?.block?.name?.string
-        is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
-        is Stop.Entity -> null
-    }
+    fun surfaceName(level: Level, stop: Stop): String? =
+        when (stop) {
+            is Stop.Block -> level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).takeIf(::isDrawn)?.block?.name?.string
+            is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
+            is Stop.Entity -> null
+        }
 
     /** The entities in view of the frame, the largest box first. */
     fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
         val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }
-        Sight.entities(frame.view, LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), frame.mask, candidates, frame.range, mc.mainRenderTarget.width, mc.mainRenderTarget.height)
+        Sight.entities(
+            frame.view,
+            LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true),
+            frame.mask,
+            candidates,
+            frame.range,
+            mc.mainRenderTarget.width,
+            mc.mainRenderTarget.height,
+        )
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {

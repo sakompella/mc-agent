@@ -12,8 +12,8 @@ internal object FramePixels {
         val rgb = IntArray(width * height)
         for (y in 0 until height) for (x in 0 until width) {
             val offset = (x + y * width) * 4
-            rgb[x + (height - 1 - y) * width] = (pixels[offset].toInt() and 255 shl 16) or
-                (pixels[offset + 1].toInt() and 255 shl 8) or (pixels[offset + 2].toInt() and 255)
+            rgb[x + (height - 1 - y) * width] =
+                (pixels[offset].toInt() and 255 shl 16) or (pixels[offset + 1].toInt() and 255 shl 8) or (pixels[offset + 2].toInt() and 255)
         }
         return rgb
     }
@@ -21,9 +21,9 @@ internal object FramePixels {
     private val rgbMasks = intArrayOf(0xff0000, 0xff00, 0xff)
 
     /**
-     * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. Any alpha in the top byte is
-     * cleared in place, so the array holds what `setRGB` would have stored. `setRGB` would copy every pixel through the
-     * colour model, which took 6 ms per 854x480 frame on server-box for the same pixels.
+     * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. Any alpha in the top byte is cleared in place, so the array
+     * holds what `setRGB` would have stored. `setRGB` would copy every pixel through the colour model, which took 6 ms per 854x480 frame on server-box for the
+     * same pixels.
      */
     fun image(rgb: IntArray, width: Int, height: Int): BufferedImage {
         require(width >= 1 && height >= 1 && rgb.size == width * height) { "Invalid RGB image dimensions" }

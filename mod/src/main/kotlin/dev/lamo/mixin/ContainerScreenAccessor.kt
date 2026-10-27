@@ -6,9 +6,7 @@ import org.spongepowered.asm.mixin.gen.Accessor
 
 @Mixin(AbstractContainerScreen::class)
 interface ContainerScreenAccessor {
-    @Accessor("leftPos")
-    fun lamoLeftPos(): Int
+    @Accessor("leftPos") fun lamoLeftPos(): Int
 
-    @Accessor("topPos")
-    fun lamoTopPos(): Int
+    @Accessor("topPos") fun lamoTopPos(): Int
 }

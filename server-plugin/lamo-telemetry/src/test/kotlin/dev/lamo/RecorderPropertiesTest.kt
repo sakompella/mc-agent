@@ -13,8 +13,7 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.io.TempDir
 
 class RecorderPropertiesTest {
-    @TempDir
-    lateinit var dir: Path
+    @TempDir lateinit var dir: Path
     private val cases = AtomicInteger()
 
     /** A fresh data folder for each generated case. */
