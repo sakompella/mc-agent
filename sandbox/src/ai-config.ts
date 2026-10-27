@@ -41,6 +41,19 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 	streamSimple: (model, context, options) => provider.streamSimple(model, context, options?.fetch === undefined ? { ...options, fetch: send, timeoutMs: NO_CALL_DEADLINE_MS } : options),
 });
 
+/**
+ * The context window and the longest answer of each GPT model, in tokens, as OpenAI's model pages give them on 2026-10-28
+ * (developers.openai.com/api/docs/models/MODEL). A model not listed gets a 200k window, so its conversation compacts early rather than overflows.
+ */
+const OPENAI_LIMITS = new Map<string, { contextWindow: number; maxTokens: number }>([
+	["gpt-6.1-terra", { contextWindow: 1_050_000, maxTokens: 128_000 }],
+	["gpt-6.1-sol", { contextWindow: 1_050_000, maxTokens: 128_000 }],
+	["gpt-6-luna", { contextWindow: 1_050_000, maxTokens: 128_000 }],
+	["gpt-6-astra", { contextWindow: 1_050_000, maxTokens: 128_000 }],
+]);
+
+const UNLISTED_OPENAI_LIMITS = { contextWindow: 200_000, maxTokens: 32_768 };
+
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
 
@@ -111,8 +124,7 @@ export const configuredAiOptions = (
 				reasoning: true,
 				input: ["text", "image"],
 				cost: price("openai", alias.model),
-				contextWindow: 200000,
-				maxTokens: 32768,
+				...(OPENAI_LIMITS.get(alias.model) ?? UNLISTED_OPENAI_LIMITS),
 			};
 
 			const previous = models.getModels("openai");
