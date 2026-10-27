@@ -47,7 +47,15 @@ const CANON_CONFIG = path("/h/podman");
 // SAFETY: only formatted into the command line.
 const CANON_NAME = "lamo-sandbox-0123456789abcdef" as ContainerName;
 
-const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
+const drawSegments = (tc: hegel.TestCase): string =>
+	tc
+		.draw(
+			gs.arrays(
+				gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."),
+				{ minSize: 1, maxSize: 5 },
+			),
+		)
+		.join("/");
 
 describe("the podman command line", () => {
 	test("puts the command after the image, so no command argument is read as a podman option", () => {
@@ -95,7 +103,13 @@ describe("podman's configuration", () => {
 describe("host paths and image references", () => {
 	test("a host path is absolute, normalised and free of what --mount splits on, or it is refused", () => {
 		hegel.test((tc) => {
-			const raw = tc.draw(gs.oneOf(gs.text(), gs.text().map((s) => `/${s}/./${s}//..`)));
+			const raw = tc.draw(
+				gs.oneOf(
+					gs.text(),
+					gs.text().map((s) => `/${s}/./${s}//..`),
+				),
+			);
+
 			const parsed = hostPath(raw);
 
 			if (parsed.isOk()) {
@@ -249,7 +263,11 @@ describe("the user namespace podman runs the container in", () => {
 	const PODMAN_MADE = "         0       1000          1\n         1     100000      65536\n";
 
 	test("names the host user from the password database even with no USER in the environment", () => {
-		const probe = Bun.spawnSync([process.execPath, "-e", `import { hostUser } from ${JSON.stringify(resolve(import.meta.dir, "../src/launcher.ts"))}; console.log(JSON.stringify(hostUser().unwrap()))`], { env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" } });
+		const probe = Bun.spawnSync(
+			[process.execPath, "-e", `import { hostUser } from ${JSON.stringify(resolve(import.meta.dir, "../src/launcher.ts"))}; console.log(JSON.stringify(hostUser().unwrap()))`],
+			{ env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" } },
+		);
+
 		const expected = Bun.spawnSync(["id", "-un"]).stdout.toString().trim();
 
 		expect(JSON.parse(probe.stdout.toString())).toMatchObject({ name: expected });

@@ -32,7 +32,11 @@ export type Run = {
 };
 
 /** `20261015T080102Z`, safe in a file name. */
-const stamp = (at: Date) => at.toISOString().replace(/[-:]/g, "").replace(/\.\d+Z$/, "Z");
+const stamp = (at: Date) =>
+	at
+		.toISOString()
+		.replace(/[-:]/g, "")
+		.replace(/\.\d+Z$/, "Z");
 
 /** Creates `<logsRoot>/<UTC timestamp>-<name>/`. Events go to `events.jsonl` as they happen, the summary to `summary.json` at the end. */
 export function startRun(logsRoot: string, name: BotName, at: Date): Run {

@@ -323,7 +323,15 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 			expect(await env.readTextLines("large.txt", undefined, ctx)).toMatchObject({ ok: false, error: { code: "invalid" } });
 			expect(await env.exists("large.txt", ctx)).toMatchObject({ ok: true, value: true });
 			let peak = "";
-			await env.exec("cat /sys/fs/cgroup/memory.peak", { onOutput: (text) => { peak += text; } }, ctx);
+			await env.exec(
+				"cat /sys/fs/cgroup/memory.peak",
+				{
+					onOutput: (text) => {
+						peak += text;
+					},
+				},
+				ctx,
+			);
 			expect(Number(peak.trim())).toBeLessThan(256 * 1024 * 1024);
 			const reader = await env.openBinaryReader("large.txt", undefined, ctx);
 
@@ -367,27 +375,33 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 });
 
 describe.skipIf(!available)("container resource limits", () => {
-	test.each(Array.from({ length: 10 }, (_, batch) => batch + 1))("four concurrent short programs complete without a launch failure, batch %i", async () =>
-		withLaunchSpec(async (spec) => {
-			await Promise.all(Array.from({ length: 4 }, async () => {
-				const launched = await launch({ ...spec, interactive: false, command: ["bash", "-c", "printf completed"] }, "pipe");
+	test.each(Array.from({ length: 10 }, (_, batch) => batch + 1))(
+		"four concurrent short programs complete without a launch failure, batch %i",
+		async () =>
+			withLaunchSpec(async (spec) => {
+				await Promise.all(
+					Array.from({ length: 4 }, async () => {
+						const launched = await launch({ ...spec, interactive: false, command: ["bash", "-c", "printf completed"] }, "pipe");
 
-				expect(launched.isOk()).toBe(true);
+						expect(launched.isOk()).toBe(true);
 
-				if (launched.isErr()) throw launched.error;
-				const container = launched.value;
+						if (launched.isErr()) throw launched.error;
+						const container = launched.value;
 
-				try {
-					const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+						try {
+							const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
 
-					expect(code).toBe(0);
-					expect(stdout).toBe("completed");
-				} finally {
-					await container.kill();
-					await container.infrastructure;
-				}
-			}));
-		}), 60_000);
+							expect(code).toBe(0);
+							expect(stdout).toBe("completed");
+						} finally {
+							await container.kill();
+							await container.infrastructure;
+						}
+					}),
+				);
+			}),
+		60_000,
+	);
 
 	test("a missing user bus refuses the launcher before container startup", async () => {
 		const result = await requireSystemd("podman", { PATH: process.env.PATH ?? "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/does-not-exist/bus" });
@@ -431,7 +445,17 @@ describe.skipIf(!available)("container resource limits", () => {
 	test("cgroups enforce memory and process limits before adversarial workloads", async () =>
 		withEnv(async (env) => {
 			let output = "";
-			const result = await env.exec("cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max", { onOutput: (text) => { output += text; } }, BACKGROUND_CONTEXT);
+
+			const result = await env.exec(
+				"cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max",
+				{
+					onOutput: (text) => {
+						output += text;
+					},
+				},
+				BACKGROUND_CONTEXT,
+			);
+
 			expect(result).toMatchObject({ ok: true, value: { exitCode: 0 } });
 			expect(output.trim().split("\n")).toEqual(["536870912", "0", "128"]);
 		}));

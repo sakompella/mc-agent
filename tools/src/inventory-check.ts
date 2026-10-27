@@ -48,10 +48,14 @@ export class CheckFailed extends Schema.TaggedError<CheckFailed>()("CheckFailed"
 
 const failed = (reason: string) => new CheckFailed({ reason });
 
-const Slot = Schema.StructWithRest(Schema.Struct({ index: Schema.Int, count: Schema.optionalKey(Schema.Number), name: Schema.optionalKey(Schema.String) }), [Schema.Record(Schema.String, Schema.Unknown)]);
+const Slot = Schema.StructWithRest(Schema.Struct({ index: Schema.Int, count: Schema.optionalKey(Schema.Number), name: Schema.optionalKey(Schema.String) }), [
+	Schema.Record(Schema.String, Schema.Unknown),
+]);
 
 /** What `GET /screen` says: the open screen and, on a menu, every slot, the empty ones too. */
-export const Screen = Schema.StructWithRest(Schema.Struct({ screen: Schema.optionalKey(Schema.String), slots: Schema.optionalKey(Schema.Array(Slot)) }), [Schema.Record(Schema.String, Schema.Unknown)]);
+export const Screen = Schema.StructWithRest(Schema.Struct({ screen: Schema.optionalKey(Schema.String), slots: Schema.optionalKey(Schema.Array(Slot)) }), [
+	Schema.Record(Schema.String, Schema.Unknown),
+]);
 
 export type Screen = typeof Screen.Type;
 
@@ -150,9 +154,7 @@ export const loggedRcon = (file: string): Layer.Layer<Rcon, never, Rcon | FileSy
 
 			return Rcon.of({
 				command: (text) =>
-					Effect.tap(inner.command(text), (reply) =>
-						Effect.flatMap(seconds, (at) => fs.writeFileString(file, `${JSON.stringify({ at, command: text, reply })}\n`, { flag: "a" })).pipe(Effect.orDie),
-					),
+					Effect.tap(inner.command(text), (reply) => Effect.flatMap(seconds, (at) => fs.writeFileString(file, `${JSON.stringify({ at, command: text, reply })}\n`, { flag: "a" })).pipe(Effect.orDie)),
 			});
 		}),
 	);
@@ -567,15 +569,27 @@ if (import.meta.main) {
 			Effect.gen(function* () {
 				const set = yield* (yield* Sets).selected;
 				const target = yield* rconTarget(set, CHECKOUT);
-				const bridged = new GameSet({ ...set, bridgeUrl: Option.getOrElse(flags.bridge, () => set.bridgeUrl), bridgeTokenFile: Option.match(flags.tokenFile, { onNone: () => set.bridgeTokenFile, onSome: (file) => resolve(file) }) });
-				const stamp = new Date().toISOString().replace(/[-:]/g, "").replace(/\.(\d{3})Z$/, "-$1000").replace("T", "-");
-				const out = Option.getOrElse(Option.orElse(flags.out, () => flags.runDir), () => join(CHECKOUT, "logs", "runs", `${stamp}-inventory`));
+
+				const bridged = new GameSet({
+					...set,
+					bridgeUrl: Option.getOrElse(flags.bridge, () => set.bridgeUrl),
+					bridgeTokenFile: Option.match(flags.tokenFile, { onNone: () => set.bridgeTokenFile, onSome: (file) => resolve(file) }),
+				});
+
+				const stamp = new Date()
+					.toISOString()
+					.replace(/[-:]/g, "")
+					.replace(/\.(\d{3})Z$/, "-$1000")
+					.replace("T", "-");
+
+				const out = Option.getOrElse(
+					Option.orElse(flags.out, () => flags.runDir),
+					() => join(CHECKOUT, "logs", "runs", `${stamp}-inventory`),
+				);
+
 				const site = { out, places: placesOf(CHECKOUT, set), player: set.player };
 
-				const services = Layer.mergeAll(
-					Layer.succeed(GameConnection, GameConnection.of({ rcon: Rcon.layer(target) })),
-					Bridge.layer(bridged).pipe(Layer.provide(FetchHttpClient.layer)),
-				);
+				const services = Layer.mergeAll(Layer.succeed(GameConnection, GameConnection.of({ rcon: Rcon.layer(target) })), Bridge.layer(bridged).pipe(Layer.provide(FetchHttpClient.layer)));
 
 				const summary = yield* recorded(site, (noted) => inventoryCheck({ site, summary: noted, restore: flags.restore }).pipe(Effect.provide(services)));
 

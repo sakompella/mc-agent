@@ -1,7 +1,22 @@
 import { Result } from "better-result";
 import type { Clock } from "../../src/bridge/clock.ts";
 import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../../src/bridge/ids.ts";
-import type { AdmissionReceipt, BridgeCapabilities, BridgeFrame, BridgeInput, BridgeKey, BridgeScreen, CommandStatus, ControlSession, GamePort, InputStatus, PortResult, StopReceipt, SubmitCommand, SubmitRefusal } from "../../src/bridge/port.ts";
+import type {
+	AdmissionReceipt,
+	BridgeCapabilities,
+	BridgeFrame,
+	BridgeInput,
+	BridgeKey,
+	BridgeScreen,
+	CommandStatus,
+	ControlSession,
+	GamePort,
+	InputStatus,
+	PortResult,
+	StopReceipt,
+	SubmitCommand,
+	SubmitRefusal,
+} from "../../src/bridge/port.ts";
 import { PortError } from "../../src/bridge/port.ts";
 import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
@@ -41,7 +56,18 @@ export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUn
 type Pending = { commandId: CommandId; generation: number; sequence: number; input: BridgeInput; deadline: number; admittedAt: number; screen: number | null };
 
 /** What the bridge applied, for the gates to check from outside the simulator's own logic. */
-export type AppliedRecord = { commandId: CommandId; boot: BootId; generation: number; acceptedGenerationAtApply: number; sequence: number; kind: BridgeInput["kind"]; deadline: number; appliedAt: number; appliedClock: number; revokesInstalled: number };
+export type AppliedRecord = {
+	commandId: CommandId;
+	boot: BootId;
+	generation: number;
+	acceptedGenerationAtApply: number;
+	sequence: number;
+	kind: BridgeInput["kind"];
+	deadline: number;
+	appliedAt: number;
+	appliedClock: number;
+	revokesInstalled: number;
+};
 
 export type RevokeRecord = { boot: BootId; generation: number; installedAt: number };
 
@@ -167,7 +193,19 @@ export class GameSim implements GamePort {
 		const clockNow = this.options.clock.now();
 		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
-		this.frame = { ref: { boot: this.boot, seq: this.frameSeq }, screenId: this.options.world.screenId, png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq), ageMsAtFetch: 0, capturedAtUtc: new Date(this.nowBridge()).toISOString(), screen, camera: this.options.world.camera(), inBlock: this.options.world.inBlock(), heightGrid: inGame ? (this.options.heightGrid ?? null) : null, crosshair: inGame ? (this.options.crosshair ?? null) : null, entities: inGame ? (this.options.entities ?? null) : null };
+		this.frame = {
+			ref: { boot: this.boot, seq: this.frameSeq },
+			screenId: this.options.world.screenId,
+			png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq),
+			ageMsAtFetch: 0,
+			capturedAtUtc: new Date(this.nowBridge()).toISOString(),
+			screen,
+			camera: this.options.world.camera(),
+			inBlock: this.options.world.inBlock(),
+			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
+			crosshair: inGame ? (this.options.crosshair ?? null) : null,
+			entities: inGame ? (this.options.entities ?? null) : null,
+		};
 		this.capturedAt = clockNow;
 	}
 	private capturedAt = 0;
@@ -202,7 +240,18 @@ export class GameSim implements GamePort {
 		}
 
 		this.lastInputAt = now;
-		this.applied.push({ commandId: p.commandId, boot: this.boot, generation: p.generation, acceptedGenerationAtApply: this.generation, sequence: p.sequence, kind: p.input.kind, deadline: p.deadline, appliedAt: now, appliedClock: clock.now(), revokesInstalled: this.revokes.length });
+		this.applied.push({
+			commandId: p.commandId,
+			boot: this.boot,
+			generation: p.generation,
+			acceptedGenerationAtApply: this.generation,
+			sequence: p.sequence,
+			kind: p.input.kind,
+			deadline: p.deadline,
+			appliedAt: now,
+			appliedClock: clock.now(),
+			revokesInstalled: this.revokes.length,
+		});
 		this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now) });
 		this.unframed.push(p.commandId);
 		const { input } = p;
@@ -355,7 +404,15 @@ export class GameSim implements GamePort {
 
 		if (this.pending.length >= this.queueMax) return refuse("queue-full");
 		this.lastSequence = args.sequence;
-		this.pending.push({ commandId: args.commandId, generation: args.generation, sequence: args.sequence, input: args.input, deadline: args.deadline, admittedAt: now, screen: this.frameScreens.get(args.sourceFrame.seq) ?? null });
+		this.pending.push({
+			commandId: args.commandId,
+			generation: args.generation,
+			sequence: args.sequence,
+			input: args.input,
+			deadline: args.deadline,
+			admittedAt: now,
+			screen: this.frameScreens.get(args.sourceFrame.seq) ?? null,
+		});
 		const receipt: AdmissionReceipt = { commandId: args.commandId, boot: this.boot, duplicate: false, result: "admitted", admittedAt: bridgeInstant(now) };
 		this.receipts.set(args.commandId, receipt);
 		this.statuses.set(args.commandId, { commandId: args.commandId, state: "queued", receivedAt: bridgeInstant(now) });
@@ -391,7 +448,14 @@ export class GameSim implements GamePort {
 	async status(_session: ControlSessionId): PortResult<InputStatus> {
 		await this.latency();
 
-		return Result.ok({ boot: this.boot, generation: this.generation, commands: [...this.statuses.values()].slice(-64), held: this.held?.keys ?? [], releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt), pace: { fps: 1000 / this.tick, tickIntervalMs: this.tick } });
+		return Result.ok({
+			boot: this.boot,
+			generation: this.generation,
+			commands: [...this.statuses.values()].slice(-64),
+			held: this.held?.keys ?? [],
+			releasedAt: this.releasedAt === null ? null : bridgeInstant(this.releasedAt),
+			pace: { fps: 1000 / this.tick, tickIntervalMs: this.tick },
+		});
 	}
 
 	async readChat(after: number): PortResult<ChatRead> {

@@ -26,8 +26,8 @@ import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 
 /**
- * Captures events for the tracked players. Handlers only read values and enqueue them; formatting and file
- * writes happen on the writer thread. Tick samples and block-crossing moves are recorded only while a run is open.
+ * Captures events for the tracked players. Handlers only read values and enqueue them; formatting and file writes happen on the writer thread. Tick samples and
+ * block-crossing moves are recorded only while a run is open.
  */
 internal class Telemetry(
     private val recorder: Recorder,
@@ -54,7 +54,8 @@ internal class Telemetry(
         val from = event.from
         val to = event.to
         emit(
-            player, "move_block",
+            player,
+            "move_block",
             mapOf("from" to from.blockCoordinates(), "to" to to.blockCoordinates(), "to_block" to to.world.getBlockAt(to).type),
         )
     }
@@ -70,7 +71,8 @@ internal class Telemetry(
     fun onDeath(event: PlayerDeathEvent) {
         val player = trackedPlayer(event.entity) ?: return
         emit(
-            player, "death",
+            player,
+            "death",
             mapOf(
                 "cause" to player.lastDamageCause?.cause,
                 "message" to plain(event.deathMessage()),
@@ -84,7 +86,8 @@ internal class Telemetry(
     fun onRespawn(event: PlayerRespawnEvent) {
         val player = trackedPlayer(event.player) ?: return
         emit(
-            player, "respawn",
+            player,
+            "respawn",
             mapOf("reason" to event.respawnReason, "bed" to event.isBedSpawn, "anchor" to event.isAnchorSpawn, "at" to event.respawnLocation.position()),
         )
     }
@@ -125,7 +128,10 @@ internal class Telemetry(
         emit(player, "quit", mapOf("reason" to event.reason))
     }
 
-    /** Fires off the main thread. Only reads the event and enqueues. During a run every player's chat is kept, so a scored answer can be put after the line it answers. */
+    /**
+     * Fires off the main thread. Only reads the event and enqueues. During a run every player's chat is kept, so a scored answer can be put after the line it
+     * answers.
+     */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     fun onChat(event: AsyncChatEvent) {
         val player = event.player
@@ -151,7 +157,8 @@ internal class Telemetry(
         val player = trackedPlayer(event.player) ?: return
         val block = event.blockPlaced
         emit(
-            player, "block_place",
+            player,
+            "block_place",
             mapOf("block" to block.type, "x" to block.x, "y" to block.y, "z" to block.z, "replaced" to event.blockReplacedState.type),
         )
     }
@@ -171,8 +178,11 @@ internal class Telemetry(
             val below = world.getBlockAt(at.blockX, at.blockY - 1, at.blockZ).type
             return mapOf(
                 "world" to world.name,
-                "x" to at.x, "y" to at.y, "z" to at.z,
-                "yaw" to at.yaw, "pitch" to at.pitch,
+                "x" to at.x,
+                "y" to at.y,
+                "z" to at.z,
+                "yaw" to at.yaw,
+                "pitch" to at.pitch,
                 "on_ground" to player.isOnGround,
                 "sprinting" to player.isSprinting,
                 "sneaking" to player.isSneaking,

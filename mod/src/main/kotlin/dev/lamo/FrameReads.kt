@@ -25,11 +25,12 @@ internal object FrameReads {
 }
 
 /**
- * One kind of read (the height grid, the crosshair, the entities in view) with its own lease. The render thread adds reads while a
- * client has asked for this kind lately and lets them go otherwise, so it costs nothing while nobody asks; HTTP threads only ask.
+ * One kind of read (the height grid, the crosshair, the entities in view) with its own lease. The render thread adds reads while a client has asked for this
+ * kind lately and lets them go otherwise, so it costs nothing while nobody asks; HTTP threads only ask.
  */
 internal class ReadLease<T>(val name: String, now: Long = System.nanoTime()) {
-    @Volatile var kept: List<FrameRead<T>> = emptyList()
+    @Volatile
+    var kept: List<FrameRead<T>> = emptyList()
         private set
 
     private val wantedUntil = AtomicLong(now)
@@ -39,9 +40,13 @@ internal class ReadLease<T>(val name: String, now: Long = System.nanoTime()) {
 
     fun wanted(now: Long) = now - wantedUntil.get() <= 0
 
-    fun add(read: FrameRead<T>) { kept = FrameReads.added(kept, read) }
+    fun add(read: FrameRead<T>) {
+        kept = FrameReads.added(kept, read)
+    }
 
-    fun lapse() { kept = emptyList() }
+    fun lapse() {
+        kept = emptyList()
+    }
 
     /** A request for the read of [frame]: pushes the lease out and returns that frame's read, or null while there is none. */
     fun request(frame: Long, now: Long): FrameRead<T>? {

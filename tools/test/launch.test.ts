@@ -20,8 +20,11 @@ const INPUTS = { main: "/m", java: "/jdk/bin/java", vanilla, fabric, workDir: "/
 
 const after = (command: ReadonlyArray<string>, flag: string): string | undefined => command[command.indexOf(flag) + 1];
 
-const withServices = <A, E>(root: string, environment: Readonly<Record<string, string>>, program: Effect.Effect<A, E, Sets | BunServices.BunServices | import("effect/http").HttpClient.HttpClient>): Promise<A> =>
-	program.pipe(Effect.provide(Sets.layer(root, environment)), Effect.provide(FetchHttpClient.layer), Effect.provide(BunServices.layer), Effect.runPromise);
+const withServices = <A, E>(
+	root: string,
+	environment: Readonly<Record<string, string>>,
+	program: Effect.Effect<A, E, Sets | BunServices.BunServices | import("effect/http").HttpClient.HttpClient>,
+): Promise<A> => program.pipe(Effect.provide(Sets.layer(root, environment)), Effect.provide(FetchHttpClient.layer), Effect.provide(BunServices.layer), Effect.runPromise);
 
 test("the last rule that matches decides, a rule that names another OS or feature does not match, and no rules allow", () => {
 	expect(rulesAllow(undefined, {})).toBe(true);
@@ -163,7 +166,10 @@ test("Sodium is downloaded when missing, and a jar that does not match its check
 	try {
 		const [root, tampered] = [humanRoot(), humanRoot()];
 
-		for (const [where, port] of [[root, server.port], [tampered, wrong.port]] as const) {
+		for (const [where, port] of [
+			[root, server.port],
+			[tampered, wrong.port],
+		] as const) {
 			writeFileSync(join(where, "client/mods.json"), JSON.stringify({ sodium: { file: "sodium.jar", url: `http://127.0.0.1:${port}/s.jar`, sha512: sha512("sodium") } }));
 		}
 

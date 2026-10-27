@@ -32,8 +32,27 @@ class InputRequestTest {
     fun namesAreExactlyTheSupportedSet() {
         assertEquals(22, Action.entries.size)
         assertEquals(22, wireNames.toSet().size)
-        assertTrue(wireNames.containsAll(listOf("forward", "back", "left", "right", "jump", "sneak",
-            "sprint", "attack", "use", "inventory", "drop", "hotbar_1", "hotbar_9", "close_screen", "respawn")))
+        assertTrue(
+            wireNames.containsAll(
+                listOf(
+                    "forward",
+                    "back",
+                    "left",
+                    "right",
+                    "jump",
+                    "sneak",
+                    "sprint",
+                    "attack",
+                    "use",
+                    "inventory",
+                    "drop",
+                    "hotbar_1",
+                    "hotbar_9",
+                    "close_screen",
+                    "respawn",
+                )
+            )
+        )
         assertTrue((1..9).all { Action.fromWire("hotbar_$it") != null })
     }
 
@@ -73,35 +92,80 @@ class InputRequestTest {
 
     @Test
     fun rejectsBadJsonAndWrongTopLevel() {
-        for (body in listOf("", "   ", "{", """{"hold":[}""", "[]", "\"hold\"", "null", "42", "true", "{} {}", "{}x",
-            "{hold:[]}", "{'hold':[]}", """{"hold":[],}""")) {
+        for (body in
+            listOf(
+                "",
+                "   ",
+                "{",
+                """{"hold":[}""",
+                "[]",
+                "\"hold\"",
+                "null",
+                "42",
+                "true",
+                "{} {}",
+                "{}x",
+                "{hold:[]}",
+                "{'hold':[]}",
+                """{"hold":[],}""",
+            )) {
             rejects(body)
         }
     }
 
     @Test
     fun rejectsWrongFieldTypes() {
-        for (body in listOf("""{"hold":"forward"}""", """{"hold":null}""", """{"hold":{}}""", """{"hold":5}""",
-            """{"hold":[1]}""", """{"hold":[null]}""", """{"hold":[true]}""", """{"hold":[["forward"]]}""",
-            """{"hold":[{}]}""", """{"tap":1.5}""", """{"release":false}""", """{"release_all":"true"}""",
-            """{"release_all":1}""", """{"release_all":null}""", """{"release_all":[]}""")) {
+        for (body in
+            listOf(
+                """{"hold":"forward"}""",
+                """{"hold":null}""",
+                """{"hold":{}}""",
+                """{"hold":5}""",
+                """{"hold":[1]}""",
+                """{"hold":[null]}""",
+                """{"hold":[true]}""",
+                """{"hold":[["forward"]]}""",
+                """{"hold":[{}]}""",
+                """{"tap":1.5}""",
+                """{"release":false}""",
+                """{"release_all":"true"}""",
+                """{"release_all":1}""",
+                """{"release_all":null}""",
+                """{"release_all":[]}""",
+            )) {
             rejects(body)
         }
     }
 
     @Test
     fun rejectsUnknownNamesAndCase() {
-        for (body in listOf("""{"hold":["fly"]}""", """{"hold":["Forward"]}""", """{"tap":[""]}""",
-            """{"tap":["hotbar_0"]}""", """{"tap":["hotbar_10"]}""", """{"release":[" jump"]}""")) {
+        for (body in
+            listOf(
+                """{"hold":["fly"]}""",
+                """{"hold":["Forward"]}""",
+                """{"tap":[""]}""",
+                """{"tap":["hotbar_0"]}""",
+                """{"tap":["hotbar_10"]}""",
+                """{"release":[" jump"]}""",
+            )) {
             rejects(body)
         }
     }
 
     @Test
     fun rejectsUnknownAndDuplicateFields() {
-        for (body in listOf("""{"foo":1}""", """{"yaw":10}""", """{"pitch":10}""", """{"yawDeg":10}""",
-            """{"pitchDeg":10}""", """{"yaw_deg":1,"pitch_deg":2}""", """{"look":{"yaw":1}}""", """{"Hold":[]}""",
-            """{"hold":[],"hold":[]}""")) {
+        for (body in
+            listOf(
+                """{"foo":1}""",
+                """{"yaw":10}""",
+                """{"pitch":10}""",
+                """{"yawDeg":10}""",
+                """{"pitchDeg":10}""",
+                """{"yaw_deg":1,"pitch_deg":2}""",
+                """{"look":{"yaw":1}}""",
+                """{"Hold":[]}""",
+                """{"hold":[],"hold":[]}""",
+            )) {
             rejects(body)
         }
     }
@@ -118,11 +182,25 @@ class InputRequestTest {
 
     @Test
     fun rejectsBadLook() {
-        for (body in listOf("""{"look":null}""", """{"look":5}""", """{"look":[]}""", """{"look":"x"}""",
-            """{"look":{"yaw_deg":"1"}}""", """{"look":{"yaw_deg":null}}""", """{"look":{"pitch_deg":true}}""",
-            """{"look":{"pitch_deg":[1]}}""", """{"look":{"yaw_deg":NaN}}""", """{"look":{"yaw_deg":Infinity}}""",
-            """{"look":{"pitch_deg":-Infinity}}""", """{"look":{"pitch_deg":1e999}}""", """{"look":{"yaw":1}}""",
-            """{"look":{"yawDeg":1}}""", """{"look":{"roll_deg":1}}""", """{"look":{"yaw_deg":1,"yaw_deg":2}}""")) {
+        for (body in
+            listOf(
+                """{"look":null}""",
+                """{"look":5}""",
+                """{"look":[]}""",
+                """{"look":"x"}""",
+                """{"look":{"yaw_deg":"1"}}""",
+                """{"look":{"yaw_deg":null}}""",
+                """{"look":{"pitch_deg":true}}""",
+                """{"look":{"pitch_deg":[1]}}""",
+                """{"look":{"yaw_deg":NaN}}""",
+                """{"look":{"yaw_deg":Infinity}}""",
+                """{"look":{"pitch_deg":-Infinity}}""",
+                """{"look":{"pitch_deg":1e999}}""",
+                """{"look":{"yaw":1}}""",
+                """{"look":{"yawDeg":1}}""",
+                """{"look":{"roll_deg":1}}""",
+                """{"look":{"yaw_deg":1,"yaw_deg":2}}""",
+            )) {
             rejects(body)
         }
     }
@@ -156,14 +234,19 @@ class InputRequestTest {
         assertEquals("unknown field: foo", error.message)
     }
 
-    private val requests = composite<InputRequest> { tc: TestCase ->
-        val actions = lists(sampledFrom(Action.entries)).maxSize(InputRequest.MAX_NAMES_PER_LIST)
-        val angles = doubles().min(-1e6).max(1e6)
-        InputRequest(
-            tc.draw(actions), tc.draw(actions), tc.draw(actions), tc.draw(booleans()),
-            if (tc.draw(booleans())) Turn(tc.draw(angles), tc.draw(angles)) else null, tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
-        )
-    }
+    private val requests =
+        composite<InputRequest> { tc: TestCase ->
+            val actions = lists(sampledFrom(Action.entries)).maxSize(InputRequest.MAX_NAMES_PER_LIST)
+            val angles = doubles().min(-1e6).max(1e6)
+            InputRequest(
+                tc.draw(actions),
+                tc.draw(actions),
+                tc.draw(actions),
+                tc.draw(booleans()),
+                if (tc.draw(booleans())) Turn(tc.draw(angles), tc.draw(angles)) else null,
+                tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
+            )
+        }
 
     /** The fields a client would send for [request], leaving out every field at its default. */
     private fun fields(request: InputRequest): Map<String, Any> = buildMap {
@@ -197,10 +280,11 @@ class InputRequestTest {
     }
 
     private fun clickFields(click: ClickRequest): Map<String, Any> {
-        val target = when (val target = click.target) {
-            is ClickTarget.Point -> mapOf("x" to target.x, "y" to target.y)
-            is ClickTarget.Slot -> mapOf("slot" to target.index)
-        }
+        val target =
+            when (val target = click.target) {
+                is ClickTarget.Point -> mapOf("x" to target.x, "y" to target.y)
+                is ClickTarget.Slot -> mapOf("slot" to target.index)
+            }
         return target + mapOf("button" to click.button.wire, "shift" to click.shift, "screen" to click.screen)
     }
 
@@ -241,7 +325,9 @@ class InputRequestTest {
         tc.assume(outside < 0.0 || outside > 1.0)
         val axis = tc.draw(sampledFrom(listOf("x", "y")), "axis")
         rejects(clickBody(clickFields(click) + (axis to outside)))
-        assertThrows<IllegalArgumentException> { ClickRequest(ClickTarget.Point(outside, (click.target as ClickTarget.Point).y), click.button, click.shift, click.screen) }
+        assertThrows<IllegalArgumentException> {
+            ClickRequest(ClickTarget.Point(outside, (click.target as ClickTarget.Point).y), click.button, click.shift, click.screen)
+        }
     }
 
     @HegelTest
@@ -265,16 +351,34 @@ class InputRequestTest {
         val minimal = parse("""{"click":{"x":0.5,"y":1,"screen":7}}""")
         assertEquals(ClickRequest(ClickTarget.Point(0.5, 1.0), ClickButton.LEFT, shift = false, screen = 7), minimal.click)
         assertEquals(null, parse("{}").click)
-        for (body in listOf("""{"click":{"slot":null,"screen":1}}""", """{"click":{"slot":"1","screen":1}}""",
-            """{"click":{"slot":0.5,"screen":1}}""", """{"click":{"slot":0,"slot":1,"screen":1}}""",
-            """{"click":{"slot":0}}""", """{"click":{"slot":true,"screen":1}}""", """{"click":null}""", """{"click":5}""", """{"click":[]}""", """{"click":{}}""",
-            """{"click":{"x":0.5,"y":0.5}}""", """{"click":{"x":0.5,"screen":1}}""", """{"click":{"y":0.5,"screen":1}}""",
-            """{"click":{"x":0.5,"y":0.5,"screen":0}}""", """{"click":{"x":0.5,"y":0.5,"screen":-1}}""",
-            """{"click":{"x":0.5,"y":0.5,"screen":1.5}}""", """{"click":{"x":0.5,"y":0.5,"screen":"1"}}""",
-            """{"click":{"x":"0.5","y":0.5,"screen":1}}""", """{"click":{"x":NaN,"y":0.5,"screen":1}}""",
-            """{"click":{"x":1e999,"y":0.5,"screen":1}}""", """{"click":{"x":0.5,"y":0.5,"screen":1,"shift":1}}""",
-            """{"click":{"x":0.5,"y":0.5,"screen":1,"button":null}}""", """{"click":{"x":0.5,"y":0.5,"screen":1,"button":"middle"}}""",
-            """{"click":{"x":0.5,"x":0.5,"y":0.5,"screen":1}}""", """{"click":{"x":0.5,"y":0.5,"screen":1},"click":{"x":0.5,"y":0.5,"screen":1}}""")) {
+        for (body in
+            listOf(
+                """{"click":{"slot":null,"screen":1}}""",
+                """{"click":{"slot":"1","screen":1}}""",
+                """{"click":{"slot":0.5,"screen":1}}""",
+                """{"click":{"slot":0,"slot":1,"screen":1}}""",
+                """{"click":{"slot":0}}""",
+                """{"click":{"slot":true,"screen":1}}""",
+                """{"click":null}""",
+                """{"click":5}""",
+                """{"click":[]}""",
+                """{"click":{}}""",
+                """{"click":{"x":0.5,"y":0.5}}""",
+                """{"click":{"x":0.5,"screen":1}}""",
+                """{"click":{"y":0.5,"screen":1}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":0}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":-1}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":1.5}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":"1"}}""",
+                """{"click":{"x":"0.5","y":0.5,"screen":1}}""",
+                """{"click":{"x":NaN,"y":0.5,"screen":1}}""",
+                """{"click":{"x":1e999,"y":0.5,"screen":1}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":1,"shift":1}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":1,"button":null}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":1,"button":"middle"}}""",
+                """{"click":{"x":0.5,"x":0.5,"y":0.5,"screen":1}}""",
+                """{"click":{"x":0.5,"y":0.5,"screen":1},"click":{"x":0.5,"y":0.5,"screen":1}}""",
+            )) {
             rejects(body)
         }
     }

@@ -89,7 +89,9 @@ const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.sdk ?? "").andThen((sdk) =>
 			hostPath(values.libraries ?? "").andThen((libraries) =>
-				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) => imageRef(values.image ?? "").map((image) => ({ workspace, sdk, libraries, brokerSocket, interactive: false, image, command: rest }))),
+				brokerSocketAt(values.socket ?? "").andThen((brokerSocket) =>
+					imageRef(values.image ?? "").map((image) => ({ workspace, sdk, libraries, brokerSocket, interactive: false, image, command: rest })),
+				),
 			),
 		),
 	);
@@ -127,9 +129,22 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = programmingBridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
-	const ran = await runProgram({ runsRoot: realpathSync(runsRoot), run, program, image: image.value, port, clock: systemClock, set: { player: values.player ?? null, server: values.server ?? null, client: bridge }, host: hostOf(bridge, tokenFile), aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")) }, (kill) => {
-		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, kill);
-	});
+	const ran = await runProgram(
+		{
+			runsRoot: realpathSync(runsRoot),
+			run,
+			program,
+			image: image.value,
+			port,
+			clock: systemClock,
+			set: { player: values.player ?? null, server: values.server ?? null, client: bridge },
+			host: hostOf(bridge, tokenFile),
+			aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")),
+		},
+		(kill) => {
+			for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, kill);
+		},
+	);
 
 	if (ran.isErr()) return failed(ran.error.message);
 	const { layout, code, infrastructure, failures } = ran.value;
@@ -162,15 +177,42 @@ const runAgentCommand = async (): Promise<number> => {
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
-	const port = programmingBridgePort({ ...helperReadOptions(reads.value), baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
+
+	const port = programmingBridgePort({
+		...helperReadOptions(reads.value),
+		baseUrl: bridge,
+		token: token.value,
+		clock: systemClock,
+		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
+	});
+
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 
-	const ran = await runAgent({ reads: reads.value, runsRoot: realpathSync(runsRoot), run, image: image.value, port, clock: systemClock, aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")), objective, model: values.model, seconds, rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 }, knowledgeSeed: values["seed-knowledge"], set, host: hostOf(bridge, tokenFile), disabled: disabled.filter((name): name is ToolName => name !== undefined) }, ({ finish, stop }) => {
-		process.on("SIGUSR1", finish);
+	const ran = await runAgent(
+		{
+			reads: reads.value,
+			runsRoot: realpathSync(runsRoot),
+			run,
+			image: image.value,
+			port,
+			clock: systemClock,
+			aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")),
+			objective,
+			model: values.model,
+			seconds,
+			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 },
+			knowledgeSeed: values["seed-knowledge"],
+			set,
+			host: hostOf(bridge, tokenFile),
+			disabled: disabled.filter((name): name is ToolName => name !== undefined),
+		},
+		({ finish, stop }) => {
+			process.on("SIGUSR1", finish);
 
-		for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
-	});
+			for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
+		},
+	);
 
 	if (ran.isErr()) return failed(ran.error.message);
 	console.error(`run ${run}: ${ran.value.layout.dir}; ended: ${ran.value.outcome.ended}; trace ${ran.value.layout.trace}`);

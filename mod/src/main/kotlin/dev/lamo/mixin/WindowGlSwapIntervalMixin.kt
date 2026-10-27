@@ -6,10 +6,7 @@ import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.ModifyArg
 
-/**
- * OpenGL only (see LamoMixinPlugin). VulkanMod @Overwrites updateVsync without any glfwSwapInterval
- * call, so this injection would fail require = 1 there.
- */
+/** OpenGL only (see LamoMixinPlugin). VulkanMod @Overwrites updateVsync without any glfwSwapInterval call, so this injection would fail require = 1 there. */
 @Mixin(value = [Window::class], priority = 1100)
 abstract class WindowGlSwapIntervalMixin {
     // vsync waits on a display the hidden window is not on; always swap without waiting.

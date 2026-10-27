@@ -40,22 +40,26 @@ test("programming observe requests the source frame; the controller keeps its de
 
 	const png = PNG.sync.write(image);
 
-	const bridge = Bun.serve({ hostname: "127.0.0.1", port: 0, fetch: (request) => {
-		const url = new URL(request.url);
+	const bridge = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		fetch: (request) => {
+			const url = new URL(request.url);
 
-		if (url.pathname === "/control/status") return Response.json({ boot: "mod-boot", nowMs: Date.now() });
+			if (url.pathname === "/control/status") return Response.json({ boot: "mod-boot", nowMs: Date.now() });
 
-		if (url.pathname !== "/frame") return new Response("", { status: 404 });
-		queries.push(url.searchParams);
+			if (url.pathname !== "/frame") return new Response("", { status: 404 });
+			queries.push(url.searchParams);
 
-		return new Response(png, { headers: { "X-Frame-Id": "73", "X-Captured-At-Ms": String(Date.now()), "X-Age-Ms": "0" } });
-	} });
+			return new Response(png, { headers: { "X-Frame-Id": "73", "X-Captured-At-Ms": String(Date.now()), "X-Age-Ms": "0" } });
+		},
+	});
 
 	const options = { baseUrl: bridge.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock };
 	const run = tempRun("source-frame-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const game = new Game(programmingBridgePort(options), systemClock);
-	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined })).unwrap();
+	const broker = (await startBroker({ run: "source-frame", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: () => undefined })).unwrap();
 
 	try {
 		const sdk = connect(run.layout.socket);
@@ -85,7 +89,9 @@ test("programming observe requests the source frame; the controller keeps its de
 });
 
 const drawFields = (tc: hegel.TestCase): Record<string, string | number | boolean | null> =>
-	Object.fromEntries(tc.draw(gs.arrays(gs.tuples(gs.text({ maxSize: 64 }), gs.oneOf<string | number | boolean | null>(gs.text({ maxSize: 40 }), gs.integers(), gs.booleans(), gs.just(null))), { maxSize: 8 })));
+	Object.fromEntries(
+		tc.draw(gs.arrays(gs.tuples(gs.text({ maxSize: 64 }), gs.oneOf<string | number | boolean | null>(gs.text({ maxSize: 40 }), gs.integers(), gs.booleans(), gs.just(null))), { maxSize: 8 })),
+	);
 
 describe("the closed request set", () => {
 	test("a request of any kind outside the closed set is refused as unknown, whatever else it carries", () => {
@@ -191,7 +197,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await sdk.core.releaseControl();
 
 		for (let i = 0; i < 32; i++) expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 })).toMatchObject({ status: "error", error: { kind: "NoControl" } });
-		const call = () => kind === "log" ? sdk.log.info("probe.capped") : sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 });
+		const call = () => (kind === "log" ? sdk.log.info("probe.capped") : sdk.core.move({ forward: 1, strafe: 0, durationMs: 1 }));
 
 		expect(await call()).toEqual(Result.err({ kind: "Busy", phase: "dispatch" }));
 		expect(await call()).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
@@ -265,7 +271,12 @@ describe("the broker on real sockets, against the game simulator", () => {
 		connection.socket.end();
 		await connection.closed;
 		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === execution));
-		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)?.attrs).toMatchObject({ requests: 3, refusals: 1, requestBytes: messages.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)) + 1, 0), responseBytes });
+		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)?.attrs).toMatchObject({
+			requests: 3,
+			refusals: 1,
+			requestBytes: messages.reduce((bytes, message) => bytes + Buffer.byteLength(JSON.stringify(message)) + 1, 0),
+			responseBytes,
+		});
 	});
 
 	test("observe gives the newest frame and the screen; a helper read is off", async () => {
@@ -274,7 +285,9 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
 		expect(seen.isOk() && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
-		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair", message: expect.stringMatching(/fixed when the run starts.*On in this run: none$/) }));
+		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(
+			Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair", message: expect.stringMatching(/fixed when the run starts.*On in this run: none$/) }),
+		);
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
@@ -397,39 +410,47 @@ describe("the broker on real sockets, against the game simulator", () => {
 			return Math.round((hundredths(summed) - part) / 100) * 100 + part;
 		};
 
-		await hegel.testAsync(async (tc) => {
-			const start = await settled();
-			const moved = { dx: 0, dy: 0, dz: 0 };
+		await hegel.testAsync(
+			async (tc) => {
+				const start = await settled();
+				const moved = { dx: 0, dy: 0, dz: 0 };
 
-			const add = (outcome: Awaited<ReturnType<typeof sdk.core.move>>) => {
-				const step = outcome.unwrap("move").moved;
+				const add = (outcome: Awaited<ReturnType<typeof sdk.core.move>>) => {
+					const step = outcome.unwrap("move").moved;
 
-				if (step === undefined) throw new Error("the move reported no displacement");
-				moved.dx += step.dx;
-				moved.dz += step.dz;
-				moved.dy += step.dy;
-			};
+					if (step === undefined) throw new Error("the move reported no displacement");
+					moved.dx += step.dx;
+					moved.dz += step.dz;
+					moved.dy += step.dy;
+				};
 
-			for (let i = tc.draw(gs.integers({ minValue: 1, maxValue: 3 })); i > 0; i--) {
-				await sdk.core.look({ yaw: tc.draw(gs.integers({ minValue: -180, maxValue: 180 })), pitch: 0 });
-				const move = { forward: tc.draw(gs.sampledFrom([-1, 0, 1] as const)), strafe: tc.draw(gs.sampledFrom([-1, 0, 1] as const)), durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 400 })) };
+				for (let i = tc.draw(gs.integers({ minValue: 1, maxValue: 3 })); i > 0; i--) {
+					await sdk.core.look({ yaw: tc.draw(gs.integers({ minValue: -180, maxValue: 180 })), pitch: 0 });
 
-				if (tc.draw(gs.booleans())) {
-					const replaced = sdk.core.move({ ...move, durationMs: 5000 });
+					const move = {
+						forward: tc.draw(gs.sampledFrom([-1, 0, 1] as const)),
+						strafe: tc.draw(gs.sampledFrom([-1, 0, 1] as const)),
+						durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 400 })),
+					};
 
-					await Bun.sleep(move.durationMs);
-					const next = sdk.core.move(move);
+					if (tc.draw(gs.booleans())) {
+						const replaced = sdk.core.move({ ...move, durationMs: 5000 });
 
-					add(await replaced);
-					add(await next);
-				} else add(await sdk.core.move(move));
-			}
+						await Bun.sleep(move.durationMs);
+						const next = sdk.core.move(move);
 
-			const end = await settled();
-			expect(recovered(moved.dx, start.inBlock.x, end.inBlock.x)).toBe(hundredths(end.feet.x) - hundredths(start.feet.x));
-			expect(recovered(moved.dy, start.inBlock.y, end.inBlock.y)).toBe(hundredths(end.feet.y) - hundredths(start.feet.y));
-			expect(recovered(moved.dz, start.inBlock.z, end.inBlock.z)).toBe(hundredths(end.feet.z) - hundredths(start.feet.z));
-		}, { testCases: 6 });
+						add(await replaced);
+						add(await next);
+					} else add(await sdk.core.move(move));
+				}
+
+				const end = await settled();
+				expect(recovered(moved.dx, start.inBlock.x, end.inBlock.x)).toBe(hundredths(end.feet.x) - hundredths(start.feet.x));
+				expect(recovered(moved.dy, start.inBlock.y, end.inBlock.y)).toBe(hundredths(end.feet.y) - hundredths(start.feet.y));
+				expect(recovered(moved.dz, start.inBlock.z, end.inBlock.z)).toBe(hundredths(end.feet.z) - hundredths(start.feet.z));
+			},
+			{ testCases: 6 },
+		);
 	}, 90_000);
 
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
@@ -489,20 +510,28 @@ describe("the broker on real sockets, against the game simulator", () => {
 	test("property: a papercut's stamp is the broker's, whatever parent its execution claims; the claim is recorded apart, needs no control, and a report out of its bounds is BadArgument", async () => {
 		const report = { summary: "walk has no way to say how far", expected: "a distance", happened: "only Applied" };
 
-		await hegel.testAsync(async (tc) => {
-			const claimed = tc.draw(gs.optional(gs.text({ alphabet: "abcdef-0123456789", minSize: 1, maxSize: 64 })));
-			const before = run.papercuts.length;
+		await hegel.testAsync(
+			async (tc) => {
+				const claimed = tc.draw(gs.optional(gs.text({ alphabet: "abcdef-0123456789", minSize: 1, maxSize: 64 })));
+				const before = run.papercuts.length;
 
-			expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual(Result.ok({ recorded: true }));
-			const filed = run.papercuts.at(-1);
-			const traced = run.lines().filter((line) => line.kind === "papercut").at(-1);
-			const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
+				expect(await filePapercut(run.layout.socket, claimed === null ? {} : { parent: claimed }, report)).toEqual(Result.ok({ recorded: true }));
+				const filed = run.papercuts.at(-1);
 
-			expect(run.papercuts.length).toBe(before + 1);
-			expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "", phase: "play" }, claimed: { parent: claimed ?? null } });
-			expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
-			expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
-		}, { testCases: 20 });
+				const traced = run
+					.lines()
+					.filter((line) => line.kind === "papercut")
+					.at(-1);
+
+				const execution = run.lines().find((line) => line.name === "hello" && line.execution === filed?.stamp.execution);
+
+				expect(run.papercuts.length).toBe(before + 1);
+				expect(filed).toEqual({ report, stamp: { execution: expect.stringMatching(/^x-/), span: traced?.span ?? "", phase: "play" }, claimed: { parent: claimed ?? null } });
+				expect(traced).toMatchObject({ execution: filed?.stamp.execution, parent: execution?.parent, status: "ok", attrs: { summary: report.summary } });
+				expect(execution?.attrs.claimedParent).toBe(claimed ?? null);
+			},
+			{ testCases: 20 },
+		);
 		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "summary" } });
 	});
 
@@ -557,7 +586,10 @@ describe("the broker on real sockets, against the game simulator", () => {
 	test("property: for any takes, releases, hang-ups and moves in flight, the newest taker still connected holds control, and no input of an execution applies after it lost control", async () => {
 		type Step = { kind: "take" | "release" | "hang-up" | "move"; who: number; gapMs: number };
 
-		const step = gs.tuples(gs.sampledFrom<Step["kind"]>(["take", "take", "release", "hang-up", "move", "move"]), gs.integers({ minValue: 0, maxValue: 2 }), gs.integers({ minValue: 0, maxValue: 40 })).map(([kind, who, gapMs]): Step => ({ kind, who, gapMs }));
+		const step = gs
+			.tuples(gs.sampledFrom<Step["kind"]>(["take", "take", "release", "hang-up", "move", "move"]), gs.integers({ minValue: 0, maxValue: 2 }), gs.integers({ minValue: 0, maxValue: 40 }))
+			.map(([kind, who, gapMs]): Step => ({ kind, who, gapMs }));
+
 		let asked = 0;
 
 		await hegel.testAsync(
@@ -603,7 +635,16 @@ describe("the broker on real sockets, against the game simulator", () => {
 				for (const { execution } of programs) {
 					const at = (line: TraceLine) => Date.parse(line.end ?? line.start);
 					const gained = lines.filter((line) => line.name === "control.take" && line.execution === execution).map((line) => Date.parse(line.start));
-					const lost = lines.filter((line) => (line.name === "control.take" && line.attrs.previous === execution && line.execution !== execution) || (line.name === "control.release" && line.execution === execution && line.attrs.released === true) || (line.kind === "execution" && line.execution === execution)).map(at);
+
+					const lost = lines
+						.filter(
+							(line) =>
+								(line.name === "control.take" && line.attrs.previous === execution && line.execution !== execution) ||
+								(line.name === "control.release" && line.execution === execution && line.attrs.released === true) ||
+								(line.kind === "execution" && line.execution === execution),
+						)
+						.map(at);
+
 					const applied = run.sim.applied.filter((input) => input.commandId.startsWith(`${execution}.`)).map((input) => performance.timeOrigin + input.appliedClock);
 
 					for (const loss of lost) {
@@ -626,7 +667,10 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 	test("a broker that refuses hello speaks another protocol, and every call throws", async () => {
 		const path = join(run.root, "other-protocol.sock");
-		const other = createServer((socket) => socket.on("data", () => socket.write(`${JSON.stringify({ id: "r1", ok: false, error: { code: "bad-request", message: "this broker speaks protocol 9" } })}\n`)));
+
+		const other = createServer((socket) =>
+			socket.on("data", () => socket.write(`${JSON.stringify({ id: "r1", ok: false, error: { code: "bad-request", message: "this broker speaks protocol 9" } })}\n`)),
+		);
 
 		await new Promise<void>((listening) => other.listen(path, listening));
 		await expect(connect(path).core.observe()).rejects.toThrow("protocol 9");
@@ -642,16 +686,28 @@ describe("the broker on real sockets, against the game simulator", () => {
 				const calls = tc.draw(
 					gs.arrays(
 						gs.oneOf(
-							gs.tuples(axis, axis, gs.sampledFrom<"walk" | "sprint" | "sneak">(["walk", "sprint", "sneak"]), gs.booleans(), gs.integers({ minValue: 1, maxValue: 300 })).map(([forward, strafe, gait, jump, durationMs]) => () => sdk.core.move({ forward, strafe, gait, jump, durationMs })),
-							gs.tuples(gs.floats({ minValue: -180, maxValue: 180 }), gs.floats({ minValue: -90, maxValue: 90 })).map(([yaw, pitch]) => () => sdk.core.look({ yaw, pitch })),
-							gs.text({ alphabet: "abc xyz", minSize: 1, maxSize: 20 }).filter((text) => text.trim() !== "").map((text) => () => sdk.core.say(text)),
+							gs.tuples(axis, axis, gs.sampledFrom<"walk" | "sprint" | "sneak">(["walk", "sprint", "sneak"]), gs.booleans(), gs.integers({ minValue: 1, maxValue: 300 })).map(
+								([forward, strafe, gait, jump, durationMs]) =>
+									() =>
+										sdk.core.move({ forward, strafe, gait, jump, durationMs }),
+							),
+							gs.tuples(gs.floats({ minValue: -180, maxValue: 180 }), gs.floats({ minValue: -90, maxValue: 90 })).map(
+								([yaw, pitch]) =>
+									() =>
+										sdk.core.look({ yaw, pitch }),
+							),
+							gs
+								.text({ alphabet: "abc xyz", minSize: 1, maxSize: 20 })
+								.filter((text) => text.trim() !== "")
+								.map((text) => () => sdk.core.say(text)),
 							gs.just(() => sdk.core.stop()),
 						),
 						{ minSize: 1, maxSize: 4 },
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call())))
+					expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
 			},
 			{ testCases: 15 },
 		);
@@ -706,8 +762,13 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		for (const line of [move, look]) {
 			if (line === undefined) throw new Error("no trace line of the action");
+
 			// SAFETY: an applied action's line carries the request's sentAt and the stages, all known against the simulator.
-			const { sentAt, latency } = line.attrs as { sentAt: number; latency: { bridgeSentAt: number; modReceivedAt: number; appliedAt: number; firstFrame: { frame: string; at: number }; fps: number; tickIntervalMs: number } };
+			const { sentAt, latency } = line.attrs as {
+				sentAt: number;
+				latency: { bridgeSentAt: number; modReceivedAt: number; appliedAt: number; firstFrame: { frame: string; at: number }; fps: number; tickIntervalMs: number };
+			};
+
 			const stages = [sentAt, ms(line.start), latency.bridgeSentAt, latency.modReceivedAt, latency.appliedAt, latency.firstFrame.at];
 
 			expect(stages.every((at, i) => i === 0 || at >= (stages[i - 1] ?? 0) - CLOCK_SLACK_MS)).toBe(true);
@@ -749,7 +810,7 @@ describe("the broker's sockets", () => {
 		chmodSync(open, 0o755);
 		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 		const game = new Game(new GameSim({ clock: systemClock, world: new World() }), systemClock);
-		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined });
+		const started = await startBroker({ run: "r", socketPath: join(open, "broker.sock"), runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: () => undefined });
 
 		expect(started.isErr()).toBe(true);
 		trace.close();
@@ -769,12 +830,14 @@ describe("per-run log quotas", () => {
 			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
 
 			for (let batch = 0; batch < 100; batch += 1) {
-				const answers = await Promise.all(Array.from({ length: 100 }, (_, offset) => {
-					const index = batch * 100 + offset;
-					const id = `record${index}`;
+				const answers = await Promise.all(
+					Array.from({ length: 100 }, (_, offset) => {
+						const index = batch * 100 + offset;
+						const id = `record${index}`;
 
-					return index % 2 === 0 ? runtime.send({ id, kind: "trace.write", line }) : (index % 4 === 1 ? first : second).send({ id, kind: "log", event: "quota.record" });
-				}));
+						return index % 2 === 0 ? runtime.send({ id, kind: "trace.write", line }) : (index % 4 === 1 ? first : second).send({ id, kind: "log", event: "quota.record" });
+					}),
+				);
 
 				expect(answers.every((answer) => answer.ok)).toBe(true);
 			}
@@ -783,7 +846,12 @@ describe("per-run log quotas", () => {
 			expect(await runtime.send({ id: "over-span", kind: "trace.write", line })).toMatchObject({ ok: false, error: { code: "quota" } });
 			expect(await second.send({ id: "ping", kind: "ping" })).toMatchObject({ ok: true });
 			expect(run.lines().filter((entry) => entry.kind === "log" || entry.kind === "tool-call")).toHaveLength(10_000);
-			expect(run.lines().filter((entry) => entry.status === "refused").map((entry) => entry.attrs.code)).toEqual(["quota", "quota"]);
+			expect(
+				run
+					.lines()
+					.filter((entry) => entry.status === "refused")
+					.map((entry) => entry.attrs.code),
+			).toEqual(["quota", "quota"]);
 		} finally {
 			for (const connection of [first, second, runtime]) connection.socket.destroy();
 			await run.stop();
@@ -893,7 +961,9 @@ test("a flood stops dispatch at sixteen requests until answers complete", async 
 	const client = createConnection(run.layout.socket);
 	client.setEncoding("utf8");
 	let received = "";
-	client.on("data", (chunk) => { received += chunk; });
+	client.on("data", (chunk) => {
+		received += chunk;
+	});
 
 	try {
 		await new Promise<void>((resolve) => client.once("connect", resolve));
@@ -919,16 +989,33 @@ test("a flood stops dispatch at sixteen requests until answers complete", async 
 	}
 });
 
-
 test("the SDK gets only requested helpers from the observed frame, on either sandbox socket", async () => {
 	const run = tempRun("helper-frame-");
-	const helpers = { heightGrid: { turn: "grid lined up with your view", rows: [["0"]] }, crosshair: { kind: "target", name: "Stone", blocks: 3 } as const, entities: [{ kind: "Pig", box: { left: 10, top: 20, right: 30, bottom: 40 } }] };
+
+	const helpers = {
+		heightGrid: { turn: "grid lined up with your view", rows: [["0"]] },
+		crosshair: { kind: "target", name: "Stone", blocks: 3 } as const,
+		entities: [{ kind: "Pig", box: { left: 10, top: 20, right: 30, bottom: 40 } }],
+	};
+
 	const sim = new GameSim({ clock: systemClock, world: new World(), ...helpers });
 
 	void sim.start();
 	const game = new Game(sim, systemClock);
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
-	const broker = (await startBroker({ run: "helpers", socketPath: run.layout.socket, forkSocketPath: run.layout.forkSocket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, reads: ["heightGrid", "crosshair", "entities"], papercut: () => undefined })).unwrap();
+
+	const broker = (
+		await startBroker({
+			run: "helpers",
+			socketPath: run.layout.socket,
+			forkSocketPath: run.layout.forkSocket,
+			runtimeSocketPath: run.layout.runtimeSocket,
+			trace,
+			game,
+			reads: ["heightGrid", "crosshair", "entities"],
+			papercut: () => undefined,
+		})
+	).unwrap();
 
 	try {
 		for (const socket of [run.layout.socket, run.layout.forkSocket]) {
@@ -964,14 +1051,26 @@ test("property: once the runtime closes game input, the holder's keys are releas
 		await waitUntil(() => run.sim.heldKeys.length === 0);
 		await run.runtime({ kind: "control.resume" });
 		const chats = run.sim.chat.sent.length;
-		const requests = [{ kind: "control.take" }, { kind: "say", text: "after the end" }, { kind: "move", forward: 1, strafe: 0, durationMs: 100 }, { kind: "look", yaw: 10, pitch: 0 }, { kind: "stop" }, { kind: "interact", input: { click: "attack" } }, { kind: "gui.click", target: { x: 0.5, y: 0.5 }, screen: 1 }] as const;
 
-		await hegel.testAsync(async (tc) => {
-			const request = tc.draw(gs.sampledFrom([...requests]));
-			const sdk = tc.draw(gs.booleans()) ? holder : connect(run.layout.socket);
+		const requests = [
+			{ kind: "control.take" },
+			{ kind: "say", text: "after the end" },
+			{ kind: "move", forward: 1, strafe: 0, durationMs: 100 },
+			{ kind: "look", yaw: 10, pitch: 0 },
+			{ kind: "stop" },
+			{ kind: "interact", input: { click: "attack" } },
+			{ kind: "gui.click", target: { x: 0.5, y: 0.5 }, screen: 1 },
+		] as const;
 
-			expect(await sdk.core.send(request)).toMatchObject({ status: "error", error: { code: "no-control" } });
-		}, { testCases: 30 });
+		await hegel.testAsync(
+			async (tc) => {
+				const request = tc.draw(gs.sampledFrom([...requests]));
+				const sdk = tc.draw(gs.booleans()) ? holder : connect(run.layout.socket);
+
+				expect(await sdk.core.send(request)).toMatchObject({ status: "error", error: { code: "no-control" } });
+			},
+			{ testCases: 30 },
+		);
 		expect(run.sim.heldKeys).toEqual([]);
 		expect(run.sim.chat.sent.length).toBe(chats);
 		expect(await holder.core.control.status()).toEqual(Result.ok({ held: false }));

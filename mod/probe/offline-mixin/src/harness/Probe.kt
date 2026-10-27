@@ -23,29 +23,35 @@ private const val MIXIN_ANNOTATION = "Lorg/spongepowered/asm/mixin/Mixin;"
 private fun isLamoMember(name: String) = "lamo$" in name || name.startsWith("lamo")
 
 private fun targetsOf(mixin: AnnotationNode): Set<String> =
-    mixin.values.chunked(2).filter { (key, _) -> key == "value" || key == "targets" }
+    mixin.values
+        .chunked(2)
+        .filter { (key, _) -> key == "value" || key == "targets" }
         .flatMap { (_, list) -> (list as List<*>).map { if (it is Type) it.internalName else (it as String).replace('.', '/') } }
         .toSet()
 
 /** Every class in the jar's mixin package: its simple name, and the classes it targets (null if it is not a mixin). */
-private fun mixinPackage(jarPath: String): Map<String, Set<String>?> = ZipFile(jarPath).use { jar ->
-    jar.entries().asSequence()
-        .filter { it.name.startsWith(MIXIN_DIR) && it.name.endsWith(".class") }
-        .associate { entry ->
-            val node = ClassNode().also { ClassReader(jar.getInputStream(entry)).accept(it, ClassReader.SKIP_CODE) }
-            val mixin = node.invisibleAnnotations?.firstOrNull { it.desc == MIXIN_ANNOTATION }
-            entry.name.removePrefix(MIXIN_DIR).removeSuffix(".class") to mixin?.let(::targetsOf)
-        }
-}
+private fun mixinPackage(jarPath: String): Map<String, Set<String>?> =
+    ZipFile(jarPath).use { jar ->
+        jar.entries()
+            .asSequence()
+            .filter { it.name.startsWith(MIXIN_DIR) && it.name.endsWith(".class") }
+            .associate { entry ->
+                val node = ClassNode().also { ClassReader(jar.getInputStream(entry)).accept(it, ClassReader.SKIP_CODE) }
+                val mixin = node.invisibleAnnotations?.firstOrNull { it.desc == MIXIN_ANNOTATION }
+                entry.name.removePrefix(MIXIN_DIR).removeSuffix(".class") to mixin?.let(::targetsOf)
+            }
+    }
 
 /** The mixin names the jar's own lamo.mixins.json lists. */
-private fun listedMixins(jarPath: String): Set<String> = ZipFile(jarPath).use { jar ->
-    val config = jar.getInputStream(jar.getEntry("lamo.mixins.json")).reader().use { JsonParser.parseReader(it).asJsonObject }
-    config.getAsJsonArray("client").map { it.asString }.toSet()
-}
+private fun listedMixins(jarPath: String): Set<String> =
+    ZipFile(jarPath).use { jar ->
+        val config = jar.getInputStream(jar.getEntry("lamo.mixins.json")).reader().use { JsonParser.parseReader(it).asJsonObject }
+        config.getAsJsonArray("client").map { it.asString }.toSet()
+    }
 
 private fun startMixin(mixinNames: Set<String>): MixinEnvironment {
-    val config = """{"required":true,"package":"dev.lamo.mixin","compatibilityLevel":"JAVA_21","client":[${mixinNames.joinToString(",") { "\"$it\"" }}],"injectors":{"defaultRequire":1}}"""
+    val config =
+        """{"required":true,"package":"dev.lamo.mixin","compatibilityLevel":"JAVA_21","client":[${mixinNames.joinToString(",") { "\"$it\"" }}],"injectors":{"defaultRequire":1}}"""
     OfflineWorld.resources["offline.mixins.json"] = config.toByteArray()
     System.setProperty("mixin.service", OfflineService::class.java.name)
     MixinBootstrap.init()
@@ -58,20 +64,28 @@ private fun startMixin(mixinNames: Set<String>): MixinEnvironment {
     return MixinEnvironment.getCurrentEnvironment()
 }
 
-/** Handlers that cancel their method at its head, so the original body never runs: the method calling it must return before calling anything of its own class's world. */
+/**
+ * Handlers that cancel their method at its head, so the original body never runs: the method calling it must return before calling anything of its own class's
+ * world.
+ */
 private val HEAD_CANCELS = setOf("lamo\$noButtons")
 
-private fun callsHeadCancel(node: ClassNode) = node.methods.count { method -> method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) } }
+private fun callsHeadCancel(node: ClassNode) =
+    node.methods.count { method -> method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) } }
 
 private const val CALLBACK_INFO = "org/spongepowered/asm/mixin/injection/callback/CallbackInfo"
 
 /** Names the methods that call a head-cancelling handler but reach a call to something else before their first return. */
-private fun cancelsNotAtHead(node: ClassNode): List<String> = node.methods.filter { method ->
-    method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) }
-}.filter { method ->
-    val beforeReturn = method.instructions.takeWhile { it.opcode !in Opcodes.IRETURN..Opcodes.RETURN }
-    beforeReturn.any { it is MethodInsnNode && it.owner != node.name && it.owner != CALLBACK_INFO }
-}.map { it.name }
+private fun cancelsNotAtHead(node: ClassNode): List<String> =
+    node.methods
+        .filter { method ->
+            method.instructions.any { it is MethodInsnNode && HEAD_CANCELS.any(it.name::endsWith) }
+        }
+        .filter { method ->
+            val beforeReturn = method.instructions.takeWhile { it.opcode !in Opcodes.IRETURN..Opcodes.RETURN }
+            beforeReturn.any { it is MethodInsnNode && it.owner != node.name && it.owner != CALLBACK_INFO }
+        }
+        .map { it.name }
 
 /** Prints what Mixin did to one target. Returns whether it counts as a failure. */
 private fun applyTo(env: MixinEnvironment, target: String): Boolean {
@@ -88,15 +102,18 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
         val unresolved = linkedSetOf<String>()
         for (method in added) {
             for (insn in method.instructions) {
-                val (owner, name, desc) = when (insn) {
-                    is MethodInsnNode -> Triple(insn.owner, insn.name, insn.desc)
-                    is FieldInsnNode -> Triple(insn.owner, insn.name, insn.desc)
-                    is TypeInsnNode -> Triple(insn.desc, null, null)
-                    else -> continue
-                }
+                val (owner, name, desc) =
+                    when (insn) {
+                        is MethodInsnNode -> Triple(insn.owner, insn.name, insn.desc)
+                        is FieldInsnNode -> Triple(insn.owner, insn.name, insn.desc)
+                        is TypeInsnNode -> Triple(insn.desc, null, null)
+                        else -> continue
+                    }
                 if (owner.startsWith(MIXIN_DIR)) mixinRefs += "${method.name} -> $owner" + (name?.let { ".$it" } ?: "")
                 if (owner != target || name == null) continue
-                val found = if (insn is MethodInsnNode) node.methods.any { it.name == name && it.desc == desc } else node.fields.any { it.name == name && it.desc == desc }
+                val found =
+                    if (insn is MethodInsnNode) node.methods.any { it.name == name && it.desc == desc }
+                    else node.fields.any { it.name == name && it.desc == desc }
                 if (!found) unresolved += "${method.name} -> $owner.$name"
             }
         }
@@ -105,7 +122,7 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
         println(
             "TARGET $target: ${if (unchanged) "FAILED UNCHANGED" else "TRANSFORMED"}" +
                 " interfaces=${node.interfaces.filter { it.startsWith("dev/lamo") }}" +
-                " addedMethods=${added.map { it.name }} headCancelCalls=${callsHeadCancel(node)} headCancelsNotAtHead=$notAtHead\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved",
+                " addedMethods=${added.map { it.name }} headCancelCalls=${callsHeadCancel(node)} headCancelsNotAtHead=$notAtHead\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved"
         )
         unchanged || mixinRefs.isNotEmpty() || unresolved.isNotEmpty() || notAtHead.isNotEmpty()
     } catch (t: Throwable) {
@@ -116,8 +133,8 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
 }
 
 /**
- * usage: Probe lamo.jar minecraft-intermediary.jar [excludedMixinSimpleName...]
- * Applies every mixin in the lamo jar's mixin package to its target class bytes and reports what Mixin did.
+ * usage: Probe lamo.jar minecraft-intermediary.jar [excludedMixinSimpleName]... Applies every mixin in the lamo jar's mixin package to its target class bytes
+ * and reports what Mixin did.
  */
 fun main(args: Array<String>) {
     OfflineWorld.jars = listOf(ZipFile(args[0]), ZipFile(args[1]))

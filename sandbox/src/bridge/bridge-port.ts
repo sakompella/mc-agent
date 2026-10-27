@@ -194,7 +194,12 @@ export class BridgePort implements GamePort {
 						? this.get(path)
 						: Result.tryPromise({
 								try: () =>
-									this.send(`${this.options.baseUrl}${path}`, { method: "POST", headers: { ...this.auth, "Content-Type": "application/json" }, body: JSON.stringify(body), signal: AbortSignal.timeout(this.timeoutMs) }),
+									this.send(`${this.options.baseUrl}${path}`, {
+										method: "POST",
+										headers: { ...this.auth, "Content-Type": "application/json" },
+										body: JSON.stringify(body),
+										signal: AbortSignal.timeout(this.timeoutMs),
+									}),
 								catch: () => new PortError({ message: `POST ${path} failed` }),
 							}),
 				(boot) => {
@@ -331,7 +336,19 @@ export class BridgePort implements GamePort {
 		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
 		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), entitiesRead]);
 
-		return Result.ok({ ref: { boot: this.boot, seq }, screenId, png, ageMsAtFetch: age, capturedAtUtc, screen, camera: cameraOf(response.headers), inBlock: inBlockOf(response.headers), heightGrid, crosshair, entities });
+		return Result.ok({
+			ref: { boot: this.boot, seq },
+			screenId,
+			png,
+			ageMsAtFetch: age,
+			capturedAtUtc,
+			screen,
+			camera: cameraOf(response.headers),
+			inBlock: inBlockOf(response.headers),
+			heightGrid,
+			crosshair,
+			entities,
+		});
 	}
 
 	private noteScreen(seq: number, screen: number | null): void {
@@ -386,7 +403,7 @@ export class BridgePort implements GamePort {
 	private async screen(): Promise<ScreenState | null> {
 		const read = await this.readScreen();
 
-		return read.isOk() ? read.value?.screen ?? null : null;
+		return read.isOk() ? (read.value?.screen ?? null) : null;
 	}
 
 	async readScreen(): PortResult<BridgeScreen | null> {

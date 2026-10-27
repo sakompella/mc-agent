@@ -99,7 +99,9 @@ test("a decision the server refuses stays in the form with the reason, and a sav
 		Story.message(Message.SubmittedDraft()),
 		Story.Command.expectExact(SaveDecision({ body: { report: "a", decision: "fixed", reason: "retry", evidence: "test passes", commit: "abc1234" } })),
 		Story.Command.resolve(SaveDecision, Message.FailedDecision({ report: "a", error: "a fixed report names its commit" })),
-		Story.model((model) => expect(Option.map(model.draft, (draft) => [draft.saving, draft.error, draft.reason])).toEqual(Option.some([false, Option.some("a fixed report names its commit"), "retry"]))),
+		Story.model((model) =>
+			expect(Option.map(model.draft, (draft) => [draft.saving, draft.error, draft.reason])).toEqual(Option.some([false, Option.some("a fixed report names its commit"), "retry"])),
+		),
 		Story.message(Message.SubmittedDraft()),
 		Story.Command.resolve(SaveDecision, Message.SavedDecision({ report: "a" })),
 		Story.Command.expectExact(LoadReports()),

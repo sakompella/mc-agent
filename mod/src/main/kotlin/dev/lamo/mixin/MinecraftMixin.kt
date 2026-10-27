@@ -32,7 +32,14 @@ class MinecraftMixin {
     @Inject(
         require = 1,
         method = ["runTick"],
-        at = [At(value = "INVOKE", target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V", shift = At.Shift.AFTER)],
+        at =
+            [
+                At(
+                    value = "INVOKE",
+                    target = "Lcom/mojang/blaze3d/platform/Window;updateDisplay(Lcom/mojang/blaze3d/TracyFrameCapture;)V",
+                    shift = At.Shift.AFTER,
+                )
+            ],
     )
     private fun `lamo$displayTime`(render: Boolean, ci: CallbackInfo) {
         Lamo.displayMs = (System.nanoTime() - `lamo$displayStart`) / 1e6

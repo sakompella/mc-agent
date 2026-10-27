@@ -18,13 +18,33 @@ import type { Json } from "./trace.ts";
  * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`). `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
  * `idleMs` is how long nothing may run before the run ends idle; `IDLE_MS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; postRun?: PostRunLimits; idleMs?: number; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & {
+	objective: string;
+	model: string;
+	seconds: number;
+	set: Manifest["set"];
+	disabled: readonly ToolName[];
+	postRun?: PostRunLimits;
+	idleMs?: number;
+	startEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
+	startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
+};
 
 /** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run. */
 export const containerEnv =
 	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
-		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) }))))).unwrap());
+		ContainerExecutionEnv.start(
+			workspaceUnder(runsRoot, layout.workspace)
+				.andThen((workspace) =>
+					hostPath(layout.sdk).andThen((sdk) =>
+						hostPath(layout.libraries).andThen((libraries) =>
+							brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) })),
+						),
+					),
+				)
+				.unwrap(),
+		);
 
 /** The AI configuration of an `agent` run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
@@ -49,14 +69,24 @@ const seconds = (ms: number): number => Math.round(ms / 100) / 10;
  * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
  * `onStarted` gets `finish` and `stop`.
  */
-export const runAgent = async (options: AgentRun, onStarted: (control: { finish: () => void; stop: () => void }) => void = () => undefined): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
+export const runAgent = async (
+	options: AgentRun,
+	onStarted: (control: { finish: () => void; stop: () => void }) => void = () => undefined,
+): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
 	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome["ended"]>();
 	const stopping = new AbortController();
 	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
 
 	const runtime = await startRuntime({
 		...options,
-		about: { harness: "programming-agent", objective: options.objective, set: options.set, mainModel: options.model, timeCapS: options.seconds, tools: { available: TOOL_NAMES, disabled: options.disabled } },
+		about: {
+			harness: "programming-agent",
+			objective: options.objective,
+			set: options.set,
+			mainModel: options.model,
+			timeCapS: options.seconds,
+			tools: { available: TOOL_NAMES, disabled: options.disabled },
+		},
 		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
 	});
 

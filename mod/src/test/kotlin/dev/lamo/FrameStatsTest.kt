@@ -24,7 +24,8 @@ class FrameStatsTest {
             val s = stats.snapshot()
             assertEquals(0L, s["frames"])
             assertEquals(0L, s["dropped_samples"])
-            for (key in listOf("wall_seconds", "mean_fps", "frame_time_p50_ms", "frame_time_p95_ms", "frame_time_p99_ms", "frame_time_max_ms", "one_percent_low_fps")) {
+            for (key in
+                listOf("wall_seconds", "mean_fps", "frame_time_p50_ms", "frame_time_p95_ms", "frame_time_p99_ms", "frame_time_max_ms", "one_percent_low_fps")) {
                 assertEquals(0.0, s.double(key), key)
             }
         }

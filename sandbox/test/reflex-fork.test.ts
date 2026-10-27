@@ -26,26 +26,30 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 		const sdk = await run.control();
 		let calls = 0;
 
-		const reflex = reflexMember(sdk.core, { decide: async (args) => {
-			calls++;
+		const reflex = reflexMember(sdk.core, {
+			decide: async (args) => {
+				calls++;
 
-			if (calls === 2) {
-				await Bun.sleep(1300);
-				expect(run.sim.heldKeys).toContain("forward");
-			}
+				if (calls === 2) {
+					await Bun.sleep(1300);
+					expect(run.sim.heldKeys).toContain("forward");
+				}
 
-			const choice = calls === 1 ? "forward-medium" : "ask-main";
+				const choice = calls === 1 ? "forward-medium" : "ask-main";
 
-			if (!(choice in args.choices)) throw new Error("missing choice");
+				if (!(choice in args.choices)) throw new Error("missing choice");
 
-			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
-		} });
+				// SAFETY: the scripted choice is checked against the supplied choices above.
+				return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			},
+		});
 
 		expect(await reflex.run({ instruction: "walk", maxMs: 5000 })).toEqual(Result.ok({ ended: "handed-back", reason: "unsure" }));
 		expect(run.sim.heldKeys).toEqual([]);
 		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: true }));
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("a reflex drive is one unbroken hold, so walking does not stutter between renewals", async () => {
@@ -56,18 +60,22 @@ test("a reflex drive is one unbroken hold, so walking does not stutter between r
 		const moves: number[] = [];
 		const core = { ...sdk.core, move: (args: Parameters<typeof sdk.core.move>[0]) => (moves.push(args.durationMs), sdk.core.move(args)) };
 
-		const reflex = reflexMember(core, { decide: async (args) => {
-			const choice = "forward-medium";
+		const reflex = reflexMember(core, {
+			decide: async (args) => {
+				const choice = "forward-medium";
 
-			if (!(choice in args.choices)) throw new Error("missing choice");
+				if (!(choice in args.choices)) throw new Error("missing choice");
 
-			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
-		} });
+				// SAFETY: the scripted choice is checked against the supplied choices above.
+				return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			},
+		});
 
 		expect(await reflex.run({ instruction: "walk", maxMs: 2500 })).toEqual(Result.ok({ ended: "expired" }));
 		expect(moves).toHaveLength(1);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("losing control during a reflex drive cancels it and releases held input", async () => {
@@ -76,14 +84,16 @@ test("losing control during a reflex drive cancels it and releases held input", 
 	try {
 		const sdk = await run.control();
 
-		const reflex = reflexMember(sdk.core, { decide: async (args) => {
-			const choice = "forward-medium";
+		const reflex = reflexMember(sdk.core, {
+			decide: async (args) => {
+				const choice = "forward-medium";
 
-			if (!(choice in args.choices)) throw new Error("missing choice");
+				if (!(choice in args.choices)) throw new Error("missing choice");
 
-			// SAFETY: the scripted choice is checked against the supplied choices above.
-			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
-		} });
+				// SAFETY: the scripted choice is checked against the supplied choices above.
+				return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			},
+		});
 
 		const running = reflex.run({ instruction: "walk", maxMs: 5000 });
 
@@ -91,7 +101,9 @@ test("losing control during a reflex drive cancels it and releases held input", 
 		await run.control();
 		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		expect(run.sim.heldKeys).toEqual([]);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("unknown fork tools are rejected as BadArgument before a fork starts", async () => {
@@ -102,7 +114,9 @@ test("unknown fork tools are rejected as BadArgument before a fork starts", asyn
 		const result = await sdk.ai.fork({ task: "inspect", tools: ["unknown_tool"] });
 
 		expect(result).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("reflex expiry and cancellation do not dispatch a late model answer", async () => {
@@ -111,11 +125,13 @@ test("reflex expiry and cancellation do not dispatch a late model answer", async
 	try {
 		const sdk = await run.control();
 
-		const reflex = reflexMember(sdk.core, { decide: async () => {
-			await Bun.sleep(300);
+		const reflex = reflexMember(sdk.core, {
+			decide: async () => {
+				await Bun.sleep(300);
 
-			return Result.err({ kind: "ModelError", message: "late" });
-		} });
+				return Result.err({ kind: "ModelError", message: "late" });
+			},
+		});
 
 		expect(await reflex.run({ instruction: "walk", maxMs: 30 })).toEqual(Result.ok({ ended: "expired" }));
 		const abort = new AbortController();
@@ -124,7 +140,9 @@ test("reflex expiry and cancellation do not dispatch a late model answer", async
 		expect(await running).toEqual(Result.ok({ ended: "cancelled" }));
 		await Bun.sleep(350);
 		expect(run.lines().filter((line) => line.name === "move")).toEqual([]);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("SDK ai.fork sees committed main history, returns through fork.answer, and cannot change control", async () => {
@@ -155,7 +173,19 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
+
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		runtime: run.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: { provider: "fork-test", modelId: "faux" },
+		alias: "main",
+		instructions: "Play.",
+		startEnv: () => hostEnv(run.runtime.layout.workspace),
+		startForkEnv: () => hostEnv(run.runtime.layout.workspace),
+		disabled: ["edit"],
+	});
 
 	try {
 		await loop.deliver(testerSays("remember walnut"));
@@ -171,15 +201,23 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 		expect(run.sim.chat.sent).toEqual([]);
 		expect(readTrace(run.runtime.layout.trace).filter((line) => line.name === "control.take").length).toBe(1);
 		expect(readTrace(run.runtime.layout.trace).some((line) => line.name === "fork.answer")).toBe(true);
-	} finally { await loop.stop(); await run.stop(); }
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
 }, 30000);
-
 
 test("a fork with a schema answers JSON that fits it, objects closed: an answer that does not fit is a tool error naming where, and the fork answers again", async () => {
 	const run = await simRuntime();
 	const faux = fauxProvider({ provider: "fork-schema", models: [{ id: "faux", input: ["text"] }] });
 	const models = createModels();
-	const answers: JsonValue[] = [{ logs: 3, at: { x: 1 }, extra: true }, { logs: 3, at: { x: 1, y: 2 } }, { logs: 3, at: { x: 1 } }];
+
+	const answers: JsonValue[] = [
+		{ logs: 3, at: { x: 1 }, extra: true },
+		{ logs: 3, at: { x: 1, y: 2 } },
+		{ logs: 3, at: { x: 1 } },
+	];
+
 	const refusals: string[] = [];
 
 	models.setProvider(faux.provider);
@@ -196,7 +234,20 @@ test("a fork with a schema answers JSON that fits it, objects closed: an answer 
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		runtime: run.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: { provider: "fork-schema", modelId: "faux" },
+		alias: "main",
+		instructions: "Play.",
+		startEnv: () => hostEnv(run.runtime.layout.workspace),
+		startForkEnv: () => hostEnv(run.runtime.layout.workspace),
+		disabled: [],
+	});
+
 	const schema = { type: "object", properties: { logs: { type: "integer" }, at: { type: "object", properties: { x: { type: "integer" } }, required: ["x"] } }, required: ["logs", "at"] };
 
 	try {
@@ -224,7 +275,19 @@ test("a fork whose answers keep missing its schema ends after three with ModelEr
 
 	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
 		faux.appendResponses([respond]);
-		const task = (["never", "late"] as const).find((name) => JSON.stringify(ctx.messages[ctx.messages.length - 1 - ctx.messages.slice().reverse().findIndex((message) => message.role === "user")]).includes(`${name}-task`));
+
+		const task = (["never", "late"] as const).find((name) =>
+			JSON.stringify(
+				ctx.messages[
+					ctx.messages.length -
+						1 -
+						ctx.messages
+							.slice()
+							.reverse()
+							.findIndex((message) => message.role === "user")
+				],
+			).includes(`${name}-task`),
+		);
 
 		if (task === undefined) return fauxAssistantMessage(fauxText("ready"));
 		attempts[task] += 1;
@@ -239,14 +302,28 @@ test("a fork whose answers keep missing its schema ends after three with ModelEr
 		const env = await hostEnv(run.runtime.layout.workspace);
 		const cleanup = env.cleanup.bind(env);
 
-		return Object.assign(env, { cleanup: async (...args: Parameters<typeof cleanup>) => {
-			cleaned += 1;
+		return Object.assign(env, {
+			cleanup: async (...args: Parameters<typeof cleanup>) => {
+				cleaned += 1;
 
-			return cleanup(...args);
-		} });
+				return cleanup(...args);
+			},
+		});
 	};
 
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-retries", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv, disabled: [] });
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		runtime: run.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: { provider: "fork-retries", modelId: "faux" },
+		alias: "main",
+		instructions: "Play.",
+		startEnv: () => hostEnv(run.runtime.layout.workspace),
+		startForkEnv,
+		disabled: [],
+	});
+
 	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
 
 	try {
@@ -290,7 +367,19 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-bash", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		runtime: run.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: { provider: "fork-bash", modelId: "faux" },
+		alias: "main",
+		instructions: "Play.",
+		startEnv: () => hostEnv(run.runtime.layout.workspace),
+		startForkEnv: () => hostEnv(run.runtime.layout.workspace),
+		disabled: [],
+	});
 
 	try {
 		await loop.deliver(testerSays("hello"));
@@ -300,7 +389,10 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 		expect(reply).toEqual(Result.ok("computed"));
 		expect(result).toContain("42");
 		expect(readFileSync(join(run.runtime.layout.workspace, "fork-result"), "utf8")).toBe("42");
-	} finally { await loop.stop(); await run.stop(); }
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
 }, 30000);
 
 test("ending the caller cancels a pending fork and releases its broker slot", async () => {
@@ -309,14 +401,29 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 	const models = createModels();
 
 	models.setProvider(faux.provider);
-	faux.setResponses([fauxAssistantMessage(fauxText("ready")), async (_ctx, options) => {
-		await new Promise<void>((resolve) => {
-			options?.signal?.addEventListener("abort", () => resolve(), { once: true });
-		});
+	faux.setResponses([
+		fauxAssistantMessage(fauxText("ready")),
+		async (_ctx, options) => {
+			await new Promise<void>((resolve) => {
+				options?.signal?.addEventListener("abort", () => resolve(), { once: true });
+			});
 
-		return fauxAssistantMessage(fauxText("aborted"), { stopReason: "aborted" });
-	}]);
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+			return fauxAssistantMessage(fauxText("aborted"), { stopReason: "aborted" });
+		},
+	]);
+
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		runtime: run.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: { provider: "fork-cancel", modelId: "faux" },
+		alias: "main",
+		instructions: "Play.",
+		startEnv: () => hostEnv(run.runtime.layout.workspace),
+		startForkEnv: () => hostEnv(run.runtime.layout.workspace),
+		disabled: [],
+	});
 
 	try {
 		await loop.deliver(testerSays("hello"));
@@ -330,9 +437,11 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 		await until(() => readTrace(run.runtime.layout.trace).some((line) => line.name === "ai.fork"));
 		expect(readTrace(run.runtime.layout.trace).find((line) => line.name === "ai.fork")?.status).toBe("refused");
 		expect(run.sim.heldKeys).toEqual([]);
-	} finally { await loop.stop(); await run.stop(); }
+	} finally {
+		await loop.stop();
+		await run.stop();
+	}
 }, 30000);
-
 
 test("property: an already-cancelled reflex cannot dispatch any move for any valid duration", async () => {
 	const run = await simRun();
@@ -340,61 +449,82 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 	try {
 		const sdk = await run.control();
 
-		await hegel.testAsync(async (tc) => {
-			const maxMs = tc.draw(gs.integers({ minValue: 0, maxValue: 100000 }));
-			const signal = AbortSignal.abort();
+		await hegel.testAsync(
+			async (tc) => {
+				const maxMs = tc.draw(gs.integers({ minValue: 0, maxValue: 100000 }));
+				const signal = AbortSignal.abort();
 
-			expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual(Result.ok({ ended: "cancelled" }));
-		}, { testCases: 10 });
+				expect(await sdk.reflex.run({ instruction: "walk", maxMs, signal })).toEqual(Result.ok({ ended: "cancelled" }));
+			},
+			{ testCases: 10 },
+		);
 		expect(run.lines().some((line) => line.name === "move" || line.name === "ai.decide")).toBe(false);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
-for (const disableRead of [false, true]) test(`fork file tools edit shared files and ${disableRead ? "inherit disabled" : "read"} images`, async () => {
-	const run = await simRuntime();
-	const faux = fauxProvider({ provider: "fork-files", models: [{ id: "faux", input: ["text", "image"] }] });
-	const models = createModels();
-	const results: ToolResultMessage[] = [];
-	const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3foAAAAASUVORK5CYII=", "base64");
+for (const disableRead of [false, true])
+	test(`fork file tools edit shared files and ${disableRead ? "inherit disabled" : "read"} images`, async () => {
+		const run = await simRuntime();
+		const faux = fauxProvider({ provider: "fork-files", models: [{ id: "faux", input: ["text", "image"] }] });
+		const models = createModels();
+		const results: ToolResultMessage[] = [];
+		const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3foAAAAASUVORK5CYII=", "base64");
 
-	models.setProvider(faux.provider);
-	writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
+		models.setProvider(faux.provider);
+		writeFileSync(join(run.runtime.layout.workspace, "crop.png"), png);
 
-	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
-		faux.appendResponses([respond]);
-		const last = ctx.messages.at(-1);
+		const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
+			faux.appendResponses([respond]);
+			const last = ctx.messages.at(-1);
 
-		if (last?.role === "toolResult") {
-			results.push(last);
+			if (last?.role === "toolResult") {
+				results.push(last);
 
-			if (results.length === 1) return fauxAssistantMessage([fauxToolCall("edit", { path: "note", oldText: "walnut", newText: "oak" })], { stopReason: "toolUse" });
+				if (results.length === 1) return fauxAssistantMessage([fauxToolCall("edit", { path: "note", oldText: "walnut", newText: "oak" })], { stopReason: "toolUse" });
 
-			if (results.length === 2) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
+				if (results.length === 2) return fauxAssistantMessage([fauxToolCall("read", { path: "crop.png" })], { stopReason: "toolUse" });
 
-			return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "done" })], { stopReason: "toolUse" });
+				return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "done" })], { stopReason: "toolUse" });
+			}
+
+			if (JSON.stringify(ctx.messages).includes("file-task")) return fauxAssistantMessage([fauxToolCall("write", { path: "note", content: "walnut" })], { stopReason: "toolUse" });
+
+			return fauxAssistantMessage(fauxText("ready"));
+		};
+
+		faux.setResponses([respond]);
+
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime: run.runtime,
+			storage: new MemoryStorage(),
+			models,
+			model: { provider: "fork-files", modelId: "faux" },
+			alias: "main",
+			instructions: "Play.",
+			startEnv: () => hostEnv(run.runtime.layout.workspace),
+			startForkEnv: () => hostEnv(run.runtime.layout.workspace),
+			disabled: disableRead ? ["read"] : [],
+		});
+
+		try {
+			await loop.deliver(testerSays("hello"));
+			const sdk = connect(run.runtime.layout.socket);
+
+			expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual(Result.ok("done"));
+			expect(readFileSync(join(run.runtime.layout.workspace, "note"), "utf8")).toBe("oak");
+			expect(results[0]?.isError).toBe(false);
+			expect(results[1]?.isError).toBe(false);
+			expect(results[2]?.isError).toBe(disableRead);
+
+			if (disableRead) {
+				expect(JSON.stringify(results[2]?.content)).toContain("ToolDisabled");
+				expect(results[2]?.content.some((block) => block.type === "image")).toBe(false);
+			} else expect(results[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
+		} finally {
+			await loop.stop();
+			await run.stop();
 		}
-
-		if (JSON.stringify(ctx.messages).includes("file-task")) return fauxAssistantMessage([fauxToolCall("write", { path: "note", content: "walnut" })], { stopReason: "toolUse" });
-
-		return fauxAssistantMessage(fauxText("ready"));
-	};
-
-	faux.setResponses([respond]);
-	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-files", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: disableRead ? ["read"] : [] });
-
-	try {
-		await loop.deliver(testerSays("hello"));
-		const sdk = connect(run.runtime.layout.socket);
-
-		expect(await sdk.ai.fork({ task: "file-task", tools: ["read", "write", "edit"] })).toEqual(Result.ok("done"));
-		expect(readFileSync(join(run.runtime.layout.workspace, "note"), "utf8")).toBe("oak");
-		expect(results[0]?.isError).toBe(false);
-		expect(results[1]?.isError).toBe(false);
-		expect(results[2]?.isError).toBe(disableRead);
-
-		if (disableRead) {
-			expect(JSON.stringify(results[2]?.content)).toContain("ToolDisabled");
-			expect(results[2]?.content.some((block) => block.type === "image")).toBe(false);
-		} else expect(results[2]?.content).toContainEqual({ type: "image", mimeType: "image/png", data: png.toString("base64") });
-	} finally { await loop.stop(); await run.stop(); }
-}, 30000);
+	}, 30000);

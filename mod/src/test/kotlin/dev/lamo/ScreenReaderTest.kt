@@ -36,18 +36,26 @@ class ScreenReaderTest {
 
     @Test
     fun theScreensThatLeaveTheGameOrChangeItsSettingsTakeNoClicks() {
-        val closed = listOf(
-            TitleScreen::class.java, OptionsScreen::class.java, SoundOptionsScreen::class.java, SelectWorldScreen::class.java,
-            JoinMultiplayerScreen::class.java, DisconnectedScreen::class.java, PauseScreen::class.java, DeathScreen::class.java,
-            ChatScreen::class.java, SignEditScreen::class.java,
-        )
+        val closed =
+            listOf(
+                TitleScreen::class.java,
+                OptionsScreen::class.java,
+                SoundOptionsScreen::class.java,
+                SelectWorldScreen::class.java,
+                JoinMultiplayerScreen::class.java,
+                DisconnectedScreen::class.java,
+                PauseScreen::class.java,
+                DeathScreen::class.java,
+                ChatScreen::class.java,
+                SignEditScreen::class.java,
+            )
         for (type in closed) assertFalse(ScreenReader.kindOf(type).takesClicks, type.simpleName)
-        val open = listOf(InventoryScreen::class.java, CraftingScreen::class.java, FurnaceScreen::class.java, ContainerScreen::class.java, AnvilScreen::class.java)
+        val open =
+            listOf(InventoryScreen::class.java, CraftingScreen::class.java, FurnaceScreen::class.java, ContainerScreen::class.java, AnvilScreen::class.java)
         for (type in open) assertTrue(ScreenReader.kindOf(type).takesClicks, type.simpleName)
     }
 
-    @Test
-    fun inventoryScreens() = assertKind(ScreenKind.INVENTORY, InventoryScreen::class.java, CreativeModeInventoryScreen::class.java)
+    @Test fun inventoryScreens() = assertKind(ScreenKind.INVENTORY, InventoryScreen::class.java, CreativeModeInventoryScreen::class.java)
 
     @Test
     fun namedSlotsExcludeCreativeTabsAndNonContainerScreens() {
@@ -59,20 +67,22 @@ class ScreenReaderTest {
         assertTrue(ContainerSlots.supported(FurnaceScreen::class.java))
     }
 
-    @Test
-    fun craftingIsNotAGenericContainer() = assertKind(ScreenKind.CRAFTING, CraftingScreen::class.java)
+    @Test fun craftingIsNotAGenericContainer() = assertKind(ScreenKind.CRAFTING, CraftingScreen::class.java)
+
+    @Test fun everyFurnaceKind() = assertKind(ScreenKind.FURNACE, FurnaceScreen::class.java, BlastFurnaceScreen::class.java, SmokerScreen::class.java)
 
     @Test
-    fun everyFurnaceKind() = assertKind(ScreenKind.FURNACE, FurnaceScreen::class.java, BlastFurnaceScreen::class.java, SmokerScreen::class.java)
+    fun otherContainers() =
+        assertKind(
+            ScreenKind.CONTAINER,
+            ContainerScreen::class.java,
+            ShulkerBoxScreen::class.java,
+            HopperScreen::class.java,
+            HorseInventoryScreen::class.java,
+            AnvilScreen::class.java,
+        )
 
-    @Test
-    fun otherContainers() = assertKind(
-        ScreenKind.CONTAINER,
-        ContainerScreen::class.java, ShulkerBoxScreen::class.java, HopperScreen::class.java, HorseInventoryScreen::class.java, AnvilScreen::class.java,
-    )
-
-    @Test
-    fun chatIncludingTheBedVariant() = assertKind(ScreenKind.CHAT, ChatScreen::class.java, InBedChatScreen::class.java)
+    @Test fun chatIncludingTheBedVariant() = assertKind(ScreenKind.CHAT, ChatScreen::class.java, InBedChatScreen::class.java)
 
     @Test
     fun deathAndPause() {
@@ -81,12 +91,16 @@ class ScreenReaderTest {
     }
 
     @Test
-    fun menus() = assertKind(
-        ScreenKind.MENU,
-        TitleScreen::class.java, SelectWorldScreen::class.java, JoinMultiplayerScreen::class.java, OptionsScreen::class.java,
-        SoundOptionsScreen::class.java, DisconnectedScreen::class.java,
-    )
+    fun menus() =
+        assertKind(
+            ScreenKind.MENU,
+            TitleScreen::class.java,
+            SelectWorldScreen::class.java,
+            JoinMultiplayerScreen::class.java,
+            OptionsScreen::class.java,
+            SoundOptionsScreen::class.java,
+            DisconnectedScreen::class.java,
+        )
 
-    @Test
-    fun anythingElseIsOther() = assertKind(ScreenKind.OTHER, SignEditScreen::class.java, ConfirmScreen::class.java, LevelLoadingScreen::class.java)
+    @Test fun anythingElseIsOther() = assertKind(ScreenKind.OTHER, SignEditScreen::class.java, ConfirmScreen::class.java, LevelLoadingScreen::class.java)
 }

@@ -53,21 +53,29 @@ const fill = (word: string, values: Readonly<Record<string, string>>): string =>
 /** Starts `template` (words split on spaces; `{port}`, `{runs}`, `{evals}`, `{decisions}`, `{summaries}` and `{repo}` filled in) and waits until it answers. The server and its private copies are removed with the scope, also when it never answers. */
 export const start = (name: string, template: string, roots: Roots, repo: string, attempts = 240) =>
 	Effect.gen(function* () {
-		const copy = yield* Effect.acquireRelease(Effect.promise(() => copyWritable(name, roots)), (made) => Effect.promise(() => rm(join(made.decisions, ".."), { recursive: true, force: true })));
+		const copy = yield* Effect.acquireRelease(
+			Effect.promise(() => copyWritable(name, roots)),
+			(made) => Effect.promise(() => rm(join(made.decisions, ".."), { recursive: true, force: true })),
+		);
+
 		const port = freePort();
 		const argv = template.split(/\s+/).map((word) => fill(word, { ...copy, repo, port: String(port) }));
 
 		const child = yield* Effect.acquireRelease(
 			Effect.sync(() => Bun.spawn(argv, { stdout: "ignore", stderr: "inherit" })),
-			(spawned) => Effect.promise(async () => {
-				spawned.kill();
-				await spawned.exited;
-			}),
+			(spawned) =>
+				Effect.promise(async () => {
+					spawned.kill();
+					await spawned.exited;
+				}),
 		);
 
 		const server: Server = { name, origin: `http://127.0.0.1:${port}`, directory: join(copy.decisions, "..") };
 		const answers = Effect.tryPromise(() => fetch(`${server.origin}/api/sets`)).pipe(Effect.filterOrFail(() => child.exitCode === null));
-		yield* answers.pipe(Effect.retry({ schedule: Schedule.spaced("250 millis"), times: attempts }), Effect.mapError(() => new StartFailed({ server: name, command: argv.join(" ") })));
+		yield* answers.pipe(
+			Effect.retry({ schedule: Schedule.spaced("250 millis"), times: attempts }),
+			Effect.mapError(() => new StartFailed({ server: name, command: argv.join(" ") })),
+		);
 
 		return server;
 	});

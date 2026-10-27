@@ -9,20 +9,21 @@ import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
 /**
- * How far ahead the height grid's cells carry heights, seen through the frame's rays at the client's settings (FOV 90, a 640 by 360 GUI
- * with the hotbar and the crosshair masked) over a world that is flat, or flat with a pit. The world is the same in every direction, so
- * nothing here depends on a scene's radius.
+ * How far ahead the height grid's cells carry heights, seen through the frame's rays at the client's settings (FOV 90, a 640 by 360 GUI with the hotbar and the
+ * crosshair masked) over a world that is flat, or flat with a pit. The world is the same in every direction, so nothing here depends on a scene's radius.
  */
 class HeightGridAheadTest {
     private val width = 640
     private val height = 360
-    private val mask = ScreenMask(
-        width, height,
-        listOf(
-            ScreenRect(width / 2.0 - 106, height - 66.0, width / 2.0 + 106, height.toDouble()),
-            ScreenRect(width / 2.0 - 9, height / 2.0 - 9, width / 2.0 + 9, height / 2.0 + 9),
-        ),
-    )
+    private val mask =
+        ScreenMask(
+            width,
+            height,
+            listOf(
+                ScreenRect(width / 2.0 - 106, height - 66.0, width / 2.0 + 106, height.toDouble()),
+                ScreenRect(width / 2.0 - 9, height / 2.0 - 9, width / 2.0 + 9, height / 2.0 + 9),
+            ),
+        )
     private val ground = HeightColumnsTest.Kind.FULL.view
 
     private fun flat() = VoxelWorld { _, y, _ -> if (y < 0) ground else BlockView.EMPTY }
@@ -39,8 +40,7 @@ class HeightGridAheadTest {
         return HeightColumns.accumulate(rays, 0, eye.y)
     }
 
-    private fun report(columns: Map<BlockColumn, ColumnHeights>, yaw: Double = 0.0) =
-        HeightGrid.report(columns, emptyMap(), BlockColumn(0, 0), yaw)
+    private fun report(columns: Map<BlockColumn, ColumnHeights>, yaw: Double = 0.0) = HeightGrid.report(columns, emptyMap(), BlockColumn(0, 0), yaw)
 
     private val standing = Vector3(0.5, 1.62, 0.5)
 

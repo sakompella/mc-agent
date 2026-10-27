@@ -19,9 +19,7 @@ export interface ViewInputs {
 }
 
 export const worldLabel = (world: World): string =>
-	Match.value(world).pipe(
-		Match.discriminatorsExhaustive("kind")({ arena: () => "arena", template: ({ name, seed }) => `${name} · seed ${seed}`, unrecorded: () => "world not recorded" }),
-	);
+	Match.value(world).pipe(Match.discriminatorsExhaustive("kind")({ arena: () => "arena", template: ({ name, seed }) => `${name} · seed ${seed}`, unrecorded: () => "world not recorded" }));
 
 /** A run id's start, `MM-DD HH:MM`, or only its day when the id has no time (`20261026-freeplay-opus-long`). */
 const startOf = (id: string): string => {
@@ -41,7 +39,16 @@ const facetView = (h: H, view: HeatmapView, heat: Heatmap, facet: "task" | "scen
 	const chosen = view[facet];
 	const values = [...new Set([...heat.options[facet], ...Option.toArray(chosen)])];
 
-	return h.label([], [`${facet} `, h.select([h.OnChange((value) => Message.ChoseFacet({ facet, value }))], [option(h, "", "all", Option.isNone(chosen)), ...values.map((value) => option(h, value, value, Option.contains(chosen, value)))])]);
+	return h.label(
+		[],
+		[
+			`${facet} `,
+			h.select(
+				[h.OnChange((value) => Message.ChoseFacet({ facet, value }))],
+				[option(h, "", "all", Option.isNone(chosen)), ...values.map((value) => option(h, value, value, Option.contains(chosen, value)))],
+			),
+		],
+	);
 };
 
 const dateView = (h: H, view: HeatmapView, facet: Extract<Facet, "since" | "until">, label: string): Html =>
@@ -62,7 +69,14 @@ const controlsView = (h: H, view: HeatmapView, heat: Heatmap): Html => {
 					"world ",
 					h.select(
 						[h.OnChange((world) => Message.ChoseWorld({ world }))],
-						worlds.map((world) => option(h, world.key, `${worldLabel(world.world)} (${world.runs})`, Option.exists(shown, ({ key }) => key === world.key))),
+						worlds.map((world) =>
+							option(
+								h,
+								world.key,
+								`${worldLabel(world.world)} (${world.runs})`,
+								Option.exists(shown, ({ key }) => key === world.key),
+							),
+						),
 					),
 				],
 			),
@@ -88,7 +102,10 @@ const controlsView = (h: H, view: HeatmapView, heat: Heatmap): Html => {
 				[
 					h.input([h.Type("checkbox"), h.Checked(view.map), h.OnClick(Message.ToggledMap())]),
 					" map of ",
-					h.select([h.OnChange((set) => Message.ChoseMapSet({ set }))], sets.map((set) => option(h, set, set, Option.contains(mapSet, set)))),
+					h.select(
+						[h.OnChange((set) => Message.ChoseMapSet({ set }))],
+						sets.map((set) => option(h, set, set, Option.contains(mapSet, set))),
+					),
 				],
 			),
 			h.label([], ["opacity ", h.input([h.Type("range"), h.Min("0"), h.Max("100"), h.Value(String(view.opacity)), h.OnInput((value) => Message.ChoseOpacity({ opacity: Number(value) }))])]),
@@ -100,7 +117,11 @@ const controlsView = (h: H, view: HeatmapView, heat: Heatmap): Html => {
 
 const tipView = (h: H, map: Placement, counted: Tally<HeatRun>, at: { readonly x: number; readonly z: number }): Html => {
 	const cell = counted.cells.get(column(at.x, at.z));
-	const text = cell === undefined ? `x ${at.x} z ${at.z} · never` : `x ${at.x} z ${at.z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / Math.max(1, counted.shown.length)).toFixed(2)} s a run) · visits ${cell.visits}`;
+
+	const text =
+		cell === undefined
+			? `x ${at.x} z ${at.z} · never`
+			: `x ${at.x} z ${at.z} · dwell ${cell.dwellS.toFixed(2)} s (${(cell.dwellS / Math.max(1, counted.shown.length)).toFixed(2)} s a run) · visits ${cell.visits}`;
 
 	return h.div([h.Class("tip"), h.Style({ left: `${map.x(at.x + 1) + 8}px`, top: `${map.z(at.z + 1) + 4}px` })], [text]);
 };
@@ -147,7 +168,13 @@ const mapView = (h: H, model: Model, counted: Tally<HeatRun>): Html => {
 			Canvas.view({ ...size, className: "ground", "shapes": scaled(grid(map)) }, h),
 			...terrainView(h, model, map),
 			Canvas.view(
-				{ ...size, className: "heat", "shapes": scaled(heatDrawing(map, { counted, metric: model.view.metric, alpha: onGround ? 0.8 : 1, paths: model.view.paths, marked })), onPointerMove: pointed, onPointerDown: pointed },
+				{
+					...size,
+					className: "heat",
+					"shapes": scaled(heatDrawing(map, { counted, metric: model.view.metric, alpha: onGround ? 0.8 : 1, paths: model.view.paths, marked })),
+					onPointerMove: pointed,
+					onPointerDown: pointed,
+				},
 				h,
 			),
 			...Option.toArray(Option.map(model.pointer, (at) => tipView(h, map, counted, at))),
@@ -163,7 +190,10 @@ const meaningView = (h: H, model: Model, heat: Heatmap, counted: Tally<HeatRun>)
 
 	const meaning =
 		model.view.metric === "dwellS"
-			? [h.b([], ["Dwell"]), `: seconds the player's feet were in each block column (x, z; height ignored), summed over the ${runs} runs shown. Counted from position samples every ${every} s of server time, each worth that long.`]
+			? [
+					h.b([], ["Dwell"]),
+					`: seconds the player's feet were in each block column (x, z; height ignored), summed over the ${runs} runs shown. Counted from position samples every ${every} s of server time, each worth that long.`,
+				]
 			: [h.b([], ["Visits"]), `: times a run came into each block column (x, z; height ignored) from another one, summed over the ${runs} runs shown, from position samples every ${every} s.`];
 
 	return h.div(
@@ -179,7 +209,9 @@ const meaningView = (h: H, model: Model, heat: Heatmap, counted: Tally<HeatRun>)
 
 /** The template the set's task world was last put back from: the world of the newest run on that set in any template. */
 const lastPutBack = (heat: Heatmap, set: string): Option.Option<HeatWorld> =>
-	Option.fromUndefinedOr(heat.worlds.filter((world) => world.world.kind === "template" && world.newest[set] !== undefined).toSorted((a, b) => ((a.newest[set] ?? "") < (b.newest[set] ?? "") ? 1 : -1))[0]);
+	Option.fromUndefinedOr(
+		heat.worlds.filter((world) => world.world.kind === "template" && world.newest[set] !== undefined).toSorted((a, b) => ((a.newest[set] ?? "") < (b.newest[set] ?? "") ? 1 : -1))[0],
+	);
 
 const groundNote = (model: Model, heat: Heatmap): string => {
 	const ground = groundOf(model.view, heat);
@@ -216,7 +248,13 @@ const runRow = (h: H, model: Model, counted: Tally<HeatRun>, run: HeatRun): Html
 				[h.Class("pick"), h.Title(pinned ? "Stop drawing its path" : "Keep its path drawn"), h.OnClick(Message.ClickedRun({ run: run.id }))],
 				[
 					h.span([h.Class("sw"), h.Style({ background: counted.colours.get(run.id) ?? "" })], []),
-					h.span([h.Class("what")], [h.span([h.Class("task")], [run.task ?? "", " ", h.span([], [run.scene])]), h.span([h.Class("who")], [[run.agent, ...(run.label === null ? [] : [run.label]), run.set, worldLabel(run.world), startOf(run.id)].join(" · ")])]),
+					h.span(
+						[h.Class("what")],
+						[
+							h.span([h.Class("task")], [run.task ?? "", " ", h.span([], [run.scene])]),
+							h.span([h.Class("who")], [[run.agent, ...(run.label === null ? [] : [run.label]), run.set, worldLabel(run.world), startOf(run.id)].join(" · ")]),
+						],
+					),
 					h.span([h.Class(run.done ? "out done" : "out")], [outcome(run)]),
 				],
 			),

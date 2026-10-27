@@ -9,7 +9,11 @@ const name = gs.fromRegex("[A-Za-z][A-Za-z '-]{0,47}");
 
 const blocks = gs.integers({ minValue: 1, maxValue: 12 });
 
-const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number }>(gs.just({ name: null }), name.map((n) => ({ name: n })), gs.record({ name, blocks }));
+const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number }>(
+	gs.just({ name: null }),
+	name.map((n) => ({ name: n })),
+	gs.record({ name, blocks }),
+);
 
 type BoxBody = { left: number; top: number; right: number; bottom: number };
 
@@ -40,7 +44,11 @@ const jsonOf = (depth: number): gs.Generator<JsonValue> => {
 	const inner = jsonOf(depth - 1);
 	const entries = gs.arrays(gs.tuples(gs.oneOf(gs.sampledFrom(KEYS), gs.text({ maxSize: 8 })), inner), { maxSize: 4 });
 
-	return gs.oneOf<JsonValue>(scalar, gs.arrays(inner, { maxSize: 4 }), entries.map((pairs) => Object.fromEntries(pairs)));
+	return gs.oneOf<JsonValue>(
+		scalar,
+		gs.arrays(inner, { maxSize: 4 }),
+		entries.map((pairs) => Object.fromEntries(pairs)),
+	);
 };
 
 const json = jsonOf(3).map(wire);
@@ -54,7 +62,10 @@ const readableOnly = (target: { name: string; blocks: number | null }): void => 
 
 const withDigit = gs.tuples(name, gs.integers({ minValue: 0, maxValue: 60 }), gs.integers({ minValue: 0, maxValue: 9 })).map(([n, at, digit]) => `${n.slice(0, at)}${digit}${n.slice(at)}`);
 
-const extraKey = gs.tuples(gs.text({ minSize: 1 }).filter((k) => !KEYS.includes(k)), json);
+const extraKey = gs.tuples(
+	gs.text({ minSize: 1 }).filter((k) => !KEYS.includes(k)),
+	json,
+);
 
 /** The source frame at the default window size. */
 const FRAME = { width: 854, height: 480 };
@@ -86,7 +97,10 @@ describe("the crosshair target", () => {
 
 	test("the three bodies", () => {
 		const cases: [JsonValue, Crosshair][] = [
-			[{ name: "Stone", blocks: 4 }, { kind: "target", name: "Stone", blocks: 4 }],
+			[
+				{ name: "Stone", blocks: 4 },
+				{ kind: "target", name: "Stone", blocks: 4 },
+			],
 			[{ name: "Zombie" }, { kind: "target", name: "Zombie", blocks: null }],
 			[{ name: null }, { kind: "nothing" }],
 		];

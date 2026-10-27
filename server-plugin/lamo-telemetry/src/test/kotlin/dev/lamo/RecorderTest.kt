@@ -13,8 +13,7 @@ import org.junit.jupiter.api.assertThrows
 import org.junit.jupiter.api.io.TempDir
 
 class RecorderTest {
-    @TempDir
-    lateinit var dir: Path
+    @TempDir lateinit var dir: Path
     private lateinit var recorder: Recorder
 
     @BeforeEach
@@ -22,8 +21,7 @@ class RecorderTest {
         recorder = Recorder(dir, 1_000, Logger.getAnonymousLogger())
     }
 
-    @AfterEach
-    fun shut() = recorder.close()
+    @AfterEach fun shut() = recorder.close()
 
     private fun event(tick: Long, type: String) = Event(tick, 1_000 + tick, "lamo", type, mapOf("n" to tick))
 

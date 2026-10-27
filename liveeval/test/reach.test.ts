@@ -49,7 +49,9 @@ test("one fall is one however often the player jumps in the pit, until back on t
 
 const position = gs.oneOf(
 	gs.just(START),
-	gs.tuples(gs.floats({ minValue: -3, maxValue: 3 }), gs.sampledFrom([GROUND, GROUND + 1, GROUND - 2]), gs.floats({ minValue: -3, maxValue: 3 })).map(([dx, y, dz]): Position => [GOLD_X + dx, y, GOLD_Z + dz]),
+	gs
+		.tuples(gs.floats({ minValue: -3, maxValue: 3 }), gs.sampledFrom([GROUND, GROUND + 1, GROUND - 2]), gs.floats({ minValue: -3, maxValue: 3 }))
+		.map(([dx, y, dz]): Position => [GOLD_X + dx, y, GOLD_Z + dz]),
 	gs.tuples(gs.floats({ minValue: 0, maxValue: 12 }), gs.sampledFrom([GROUND, GROUND - 1, GROUND - 2])).map(([blocks, y]) => towardGold(blocks, y)),
 );
 

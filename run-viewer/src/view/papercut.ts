@@ -17,7 +17,15 @@ export const papercutView = <Message>(h: HtmlBuilder<Message>, item: Papercut, w
 			...field("reproduce", item.reproduce),
 			decision === null
 				? h.div([h.Class("decision undecided")], ["no decision yet"])
-				: h.div([h.Class(`decision ${decision.decision}`)], [h.b([], [decision.decision]), ...(decision.commit === null ? [] : [" ", h.span([h.Class("commit")], [decision.commit])]), ` ${decision.reason}`, h.div([h.Class("evidence")], [decision.evidence])]),
+				: h.div(
+						[h.Class(`decision ${decision.decision}`)],
+						[
+							h.b([], [decision.decision]),
+							...(decision.commit === null ? [] : [" ", h.span([h.Class("commit")], [decision.commit])]),
+							` ${decision.reason}`,
+							h.div([h.Class("evidence")], [decision.evidence]),
+						],
+					),
 			...extra,
 		],
 	);

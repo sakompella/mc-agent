@@ -91,7 +91,9 @@ export const LoadReports = Command.define("LoadReports", {
 	messages: [Message.LoadedReports, Message.FailedReports],
 	execute: exchange("/api/papercuts").pipe(
 		Effect.flatMap(({ ok, text }) =>
-			ok ? Schema.decodeEffect(Schema.fromJsonString(Papercuts))(text).pipe(Effect.mapError((error) => new RequestFailed({ reason: String(error) }))) : Effect.fail(new RequestFailed({ reason: text })),
+			ok
+				? Schema.decodeEffect(Schema.fromJsonString(Papercuts))(text).pipe(Effect.mapError((error) => new RequestFailed({ reason: String(error) })))
+				: Effect.fail(new RequestFailed({ reason: text })),
 		),
 		Effect.map((reports) => Message.LoadedReports({ reports })),
 		Effect.catch((error) => Effect.succeed(Message.FailedReports({ error: error.reason }))),
@@ -128,8 +130,7 @@ const reload = (model: Model): Return =>
 	});
 
 /** Arriving at the page, or at the same page with another cut. */
-export const enter = (model: Model, wanted: Readonly<{ decision: Option.Option<string> }>): Return =>
-	reload(modifyFields(model, { choice: () => choiceOf(wanted.decision) }));
+export const enter = (model: Model, wanted: Readonly<{ decision: Option.Option<string> }>): Return => reload(modifyFields(model, { choice: () => choiceOf(wanted.decision) }));
 
 const drafted = (model: Model, change: (draft: Draft) => Draft): Return => ({ model: modifyFields(model, { draft: (draft) => Option.map(draft, change) }) });
 

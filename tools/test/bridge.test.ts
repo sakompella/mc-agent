@@ -33,7 +33,10 @@ const withFake = <A>(answers: ReadonlyArray<FakeFrameAnswer>, use: (bridge: Fake
 
 test("a frame comes with the ids and times the mod put in its headers, asked for with the token", async () => {
 	await withFake([[200, 42]], async (bridge) => {
-		const frame = await against(bridge, Effect.flatMap(Bridge, (client) => client.frame(SOURCE)));
+		const frame = await against(
+			bridge,
+			Effect.flatMap(Bridge, (client) => client.frame(SOURCE)),
+		);
 
 		expect(new TextDecoder().decode(frame.bytes)).toBe("jpeg of frame 42");
 		expect(frame).toMatchObject({ frameId: 42, screenId: 4, capturedAtMs: 1_700_000_001_386, encodeMs: 7.5 });
@@ -43,7 +46,10 @@ test("a frame comes with the ids and times the mod put in its headers, asked for
 
 test("an explicit size is asked for as width and height", async () => {
 	await withFake([[200, 1]], async (bridge) => {
-		await against(bridge, Effect.flatMap(Bridge, (client) => client.frame({ format: "png", size: { width: 640, height: 360 } })));
+		await against(
+			bridge,
+			Effect.flatMap(Bridge, (client) => client.frame({ format: "png", size: { width: 640, height: 360 } })),
+		);
 
 		expect(bridge.requests.map((request) => request.path)).toEqual(["/frame?format=png&width=640&height=360"]);
 	});
@@ -73,7 +79,10 @@ test("both encoder slots busy is BridgeBusy, and any other refusal is BridgeUnav
 
 test("health is the client's own account of itself", async () => {
 	await withFake([], async (bridge) => {
-		const health = await against(bridge, Effect.flatMap(Bridge, (client) => client.health));
+		const health = await against(
+			bridge,
+			Effect.flatMap(Bridge, (client) => client.health),
+		);
 
 		expect(health).toEqual(FAKE_HEALTH);
 	});

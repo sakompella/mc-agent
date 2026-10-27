@@ -21,7 +21,14 @@ test("a run page link opens the same run at the same time", () => {
 test("a heatmap link opens the same world, filters and view", () => {
 	hegel.test((tc) => {
 		const chosen = () => Option.fromNullOr(tc.draw(gs.optional(gs.text({ minSize: 1 }))));
-		const ids = () => tc.draw(gs.arrays(gs.text({ minSize: 1 }).filter((id) => !id.includes(",")), { maxSize: 4 }));
+
+		const ids = () =>
+			tc.draw(
+				gs.arrays(
+					gs.text({ minSize: 1 }).filter((id) => !id.includes(",")),
+					{ maxSize: 4 },
+				),
+			);
 
 		const view: HeatmapView = {
 			world: chosen(),

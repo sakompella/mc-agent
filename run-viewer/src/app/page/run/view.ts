@@ -116,7 +116,16 @@ const runListView = (h: H, model: Model, current: Option.Option<string>): Html =
 			onRefreshing: (runs) => runs.map((summary) => runRow(h, summary, current)),
 			onFailure: (error) => [h.p([h.Class("err")], [`The runs did not load: ${error}`])],
 			onStale: ({ data }) => data.map((summary) => runRow(h, summary, current)),
-			onSuccess: (runs) => (runs.length > 0 ? [h.div([h.Class("runhead")], ["STARTED", "RUN", "TASK", "SET", "FRAME", "RESULT"].map((name) => h.keyed("span")(name, [], [name])))] : [h.p([h.Class("none")], ["No runs yet."])]).concat(runs.map((summary) => runRow(h, summary, current))),
+			onSuccess: (runs) =>
+				(runs.length > 0
+					? [
+							h.div(
+								[h.Class("runhead")],
+								["STARTED", "RUN", "TASK", "SET", "FRAME", "RESULT"].map((name) => h.keyed("span")(name, [], [name])),
+							),
+						]
+					: [h.p([h.Class("none")], ["No runs yet."])]
+				).concat(runs.map((summary) => runRow(h, summary, current))),
 		}),
 	);
 
@@ -158,7 +167,8 @@ const frameView = (h: H, watch: Watch): Html => {
 						),
 					],
 					onSome: (shown) => {
-						if (shown.kind === "look") return [imageView(h, frameUrl(run, shown.image), "what the agent saw"), h.span([h.Class("cap look")], [`SEEN BY THE AGENT · ${since(shown.at)} · ${shown.via} ${shown.label}`])];
+						if (shown.kind === "look")
+							return [imageView(h, frameUrl(run, shown.image), "what the agent saw"), h.span([h.Class("cap look")], [`SEEN BY THE AGENT · ${since(shown.at)} · ${shown.via} ${shown.label}`])];
 						const look = Option.fromNullOr(shownAt(run, ["look"], playhead, choice));
 
 						return [
@@ -175,7 +185,10 @@ const frameView = (h: H, watch: Watch): Html => {
 
 const nowStepView = (h: H, run: Run, reached: number): Html => {
 	const moment = Option.fromUndefinedOr(
-		run.moments.findLast((candidate): candidate is Extract<Run["moments"][number], { readonly kind: "tool" | "words" | "event" }> => candidate.at <= reached && (candidate.kind === "tool" || candidate.kind === "words" || candidate.kind === "event")),
+		run.moments.findLast(
+			(candidate): candidate is Extract<Run["moments"][number], { readonly kind: "tool" | "words" | "event" }> =>
+				candidate.at <= reached && (candidate.kind === "tool" || candidate.kind === "words" || candidate.kind === "event"),
+		),
 	);
 
 	const text = Option.match(moment, {
@@ -203,9 +216,17 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 	const track = Option.fromNullOr(evaluator?.track ?? null);
 	const still = Option.flatMap(track, stayedAt);
 
-	const facts = evaluator === null
-		? []
-		: [evaluator.task, evaluator.set ?? "", evaluator.deaths === null ? "" : `deaths ${evaluator.deaths}`, evaluator.leftRegionS === null ? "" : `left the region at ${clockText(evaluator.leftRegionS * 1000)}`, evaluator.pausedS ? `paused ${evaluator.pausedS} s` : "", ...Option.toArray(Option.map(still, ({ x, z }) => `Did not move: stayed at x ${Math.floor(x)}, z ${Math.floor(z)}.`))].filter((fact) => fact !== "");
+	const facts =
+		evaluator === null
+			? []
+			: [
+					evaluator.task,
+					evaluator.set ?? "",
+					evaluator.deaths === null ? "" : `deaths ${evaluator.deaths}`,
+					evaluator.leftRegionS === null ? "" : `left the region at ${clockText(evaluator.leftRegionS * 1000)}`,
+					evaluator.pausedS ? `paused ${evaluator.pausedS} s` : "",
+					...Option.toArray(Option.map(still, ({ x, z }) => `Did not move: stayed at x ${Math.floor(x)}, z ${Math.floor(z)}.`)),
+				].filter((fact) => fact !== "");
 
 	const client = FrameSource.match(watch.frame, { Agent: () => false, Client: () => true });
 	const moved = Option.filter(track, (shown) => shown.samples.length > 0 && Option.isNone(still));
@@ -218,7 +239,18 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 					[h.Class("evalfacts")],
 					[
 						h.span([h.Class("tag"), h.Title("Evaluator data: the agent never saw it")], ["EVAL ONLY"]),
-						...(clients ? [h.button([h.Class(client ? "clienttoggle on" : "clienttoggle"), h.Title("Show the client's own screen, which the evaluator recorded and the agent never saw"), h.OnClick(Message.ToggledClientScreen())], ["client screen"])] : []),
+						...(clients
+							? [
+									h.button(
+										[
+											h.Class(client ? "clienttoggle on" : "clienttoggle"),
+											h.Title("Show the client's own screen, which the evaluator recorded and the agent never saw"),
+											h.OnClick(Message.ToggledClientScreen()),
+										],
+										["client screen"],
+									),
+								]
+							: []),
 						...facts.map((fact) => h.keyed("span")(fact, [], [fact])),
 					],
 				),
@@ -302,10 +334,16 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 						SPEEDS.map((speed) => h.keyed("option")(String(speed), [h.Value(String(speed)), h.Selected(speed === model.speed)], [`${speed}×`])),
 					),
 					h.select(
-						[h.Class("zoom"), h.Title("How much of the run the timeline shows; scroll it with the wheel or the arrow keys"), h.OnChange((value) => Message.ChoseZoom({ zoom: Option.getOrElse(Schema.decodeUnknownOption(Zoom)(value === "all" ? value : Number(value)), () => model.zoom) }))],
+						[
+							h.Class("zoom"),
+							h.Title("How much of the run the timeline shows; scroll it with the wheel or the arrow keys"),
+							h.OnChange((value) => Message.ChoseZoom({ zoom: Option.getOrElse(Schema.decodeUnknownOption(Zoom)(value === "all" ? value : Number(value)), () => model.zoom) })),
+						],
 						ZOOMS.map((zoom) => h.keyed("option")(String(zoom), [h.Value(String(zoom)), h.Selected(zoom === model.zoom)], [zoomText(zoom)])),
 					),
-					...(isLiveRun(run) && (!watch.following || watch.scrolledAway) ? [h.button([h.Class("followlive"), h.Title("Go to the live end and follow it"), h.OnClick(Message.ClickedFollowLive())], ["follow live"])] : []),
+					...(isLiveRun(run) && (!watch.following || watch.scrolledAway)
+						? [h.button([h.Class("followlive"), h.Title("Go to the live end and follow it"), h.OnClick(Message.ClickedFollowLive())], ["follow live"])]
+						: []),
 					h.span([h.Class("clock")], [clockText(watch.playhead - run.startedAt), h.small([], [` / ${clockText(end - run.startedAt)}`])]),
 				],
 			),
@@ -329,9 +367,17 @@ export const summaryStatus = (summaries: Summaries): string => {
 	const tokens = `${((summaries.spend.inputTokens + summaries.spend.outputTokens) / 1000).toFixed(1)}k of ${(summaries.capTokens / 1000).toFixed(0)}k tokens`;
 
 	const state =
-		summaries.state === "off" ? "summaries off: no openai endpoint" : summaries.state === "capped" ? `token cap reached, ${summaries.pending} not summarized` : summaries.pending > 0 ? `${summaries.pending} to come` : "";
+		summaries.state === "off"
+			? "summaries off: no openai endpoint"
+			: summaries.state === "capped"
+				? `token cap reached, ${summaries.pending} not summarized`
+				: summaries.pending > 0
+					? `${summaries.pending} to come`
+					: "";
 
-	return [`summaries by ${summaries.model}, not the agent`, `${summaries.spend.calls} calls`, tokens, state, summaries.error === null ? "" : `last call failed: ${summaries.error}`].filter((part) => part !== "").join(" · ");
+	return [`summaries by ${summaries.model}, not the agent`, `${summaries.spend.calls} calls`, tokens, state, summaries.error === null ? "" : `last call failed: ${summaries.error}`]
+		.filter((part) => part !== "")
+		.join(" · ");
 };
 
 const stepList = createLazy();
@@ -348,14 +394,7 @@ const openSet = (open: ReadonlyArray<string>): ReadonlySet<string> => memo(openS
 const gistsOf = (summaries: Summaries): ReadonlyMap<string, string> => memo(gistMaps, summaries, (shown) => new Map(shown.calls.map((line) => [line.call, line.text] as const)));
 
 const stepListOf = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, summaries: Option.Option<Summaries>): Html =>
-	stepsView(
-		h,
-		run,
-		reached,
-		openSet(open),
-		Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }),
-		Option.match(summaries, { onNone: () => "", onSome: (shown) => shown.model }),
-	);
+	stepsView(h, run, reached, openSet(open), Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }), Option.match(summaries, { onNone: () => "", onSome: (shown) => shown.model }));
 
 /** What the Story tab says above its paragraphs, or instead of them: summaries off, the cap reached, the last call failed, or how many are still to come. */
 export const storyNotice = (summaries: Summaries): Option.Option<string> => {
@@ -382,8 +421,20 @@ const evidenceView = (h: H, run: Run, paragraph: Summaries["stories"][number]): 
 	const looks = run.moments.filter((moment) => moment.kind === "look" && moment.at > paragraph.start && moment.at <= paragraph.end && paragraph.links.frames.includes(moment.image));
 
 	return [
-		...paragraph.links.bash.flatMap((id) => chip(`bash:${id}`, firstAt((moment) => moment.kind === "bash" && moment.id === id), `bash ${id}`)),
-		...paragraph.links.executions.flatMap((execution) => chip(`program:${execution}`, firstAt((moment) => moment.kind === "execution" && moment.execution === execution), `program ${execution}`)),
+		...paragraph.links.bash.flatMap((id) =>
+			chip(
+				`bash:${id}`,
+				firstAt((moment) => moment.kind === "bash" && moment.id === id),
+				`bash ${id}`,
+			),
+		),
+		...paragraph.links.executions.flatMap((execution) =>
+			chip(
+				`program:${execution}`,
+				firstAt((moment) => moment.kind === "execution" && moment.execution === execution),
+				`program ${execution}`,
+			),
+		),
 		...looks.flatMap((look, index) => chip(`look:${look.at}:${look.kind === "look" ? look.image : ""}`, Option.some(look.at), `look ${index + 1}`)),
 	];
 };
@@ -399,12 +450,16 @@ const storyOf = (h: H, run: Run, reached: number, summaries: Option.Option<Summa
 					const inside = paragraph.start < reached && reached <= paragraph.end;
 					const tone = paragraph.start >= reached ? "sum future" : inside ? "sum now" : "sum";
 
-					return h.keyed("div")(`story:${paragraph.start}`, [h.Class(tone)], [
-						...(inside ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []),
-						timeView(h, run, paragraph.start, `${clockText(paragraph.start - run.startedAt)}–${clockText(paragraph.end - run.startedAt)}`),
-						h.div([h.Class("text")], [paragraph.text]),
-						h.div([h.Class("ev")], evidenceView(h, run, paragraph)),
-					]);
+					return h.keyed("div")(
+						`story:${paragraph.start}`,
+						[h.Class(tone)],
+						[
+							...(inside ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []),
+							timeView(h, run, paragraph.start, `${clockText(paragraph.start - run.startedAt)}–${clockText(paragraph.end - run.startedAt)}`),
+							h.div([h.Class("text")], [paragraph.text]),
+							h.div([h.Class("ev")], evidenceView(h, run, paragraph)),
+						],
+					);
 				}),
 			],
 		}),
@@ -434,7 +489,12 @@ const looksOf = (h: H, run: Run, reached: number, picked: Option.Option<string>)
 };
 
 const papercutsOf = (h: H, run: Run, papercuts: ReadonlyArray<Papercut>): Html =>
-	h.div([h.Class("pane papercuts")], papercuts.length === 0 ? [h.p([h.Class("none")], ["No papercuts filed in this run."])] : papercuts.toReversed().map((item) => papercutView(h, item, timeView(h, run, run.startedAt + item.offsetS * 1000, clockText(item.offsetS * 1000)))));
+	h.div(
+		[h.Class("pane papercuts")],
+		papercuts.length === 0
+			? [h.p([h.Class("none")], ["No papercuts filed in this run."])]
+			: papercuts.toReversed().map((item) => papercutView(h, item, timeView(h, run, run.startedAt + item.offsetS * 1000, clockText(item.offsetS * 1000)))),
+	);
 
 const tabLabel = (tab: Tab, watch: Watch): string => {
 	const count = Match.value(tab).pipe(
@@ -465,7 +525,12 @@ const sideView = (h: H, model: Model, watch: Watch, reached: number): Html => {
 			h.div(
 				[h.Class("sidehead")],
 				[
-					h.div([h.Class("tabs"), h.Role("tablist")], TABS.map((tab) => h.keyed("button")(tab, [h.Class(tab === model.tab ? "on" : ""), h.Role("tab"), h.AriaSelected(tab === model.tab), h.OnClick(Message.ChoseTab({ tab }))], [tabLabel(tab, watch)]))),
+					h.div(
+						[h.Class("tabs"), h.Role("tablist")],
+						TABS.map((tab) =>
+							h.keyed("button")(tab, [h.Class(tab === model.tab ? "on" : ""), h.Role("tab"), h.AriaSelected(tab === model.tab), h.OnClick(Message.ChoseTab({ tab }))], [tabLabel(tab, watch)]),
+						),
+					),
 					h.span([h.Class("summeta")], [Option.getOrElse(meta, () => "")]),
 				],
 			),
@@ -506,7 +571,15 @@ export const view = defineView<Model, Message, ViewInputs>((model, inputs, h) =>
 		NoRun: () => h.div([h.Class("page list")], [headerView(h, inputs, [whoView(h, "Pick a run", "every programming-agent run, newest first")]), inputs.lives(), runListView(h, model, Option.none())]),
 		Opening: ({ id }) => h.div([h.Class("page list")], [headerView(h, inputs, [whoView(h, id, "loading ▾")]), inputs.lives(), h.p([h.Class("none")], [`Loading ${id}.`])]),
 		Refused: ({ id, error }) =>
-			h.div([h.Class("page list")], [headerView(h, inputs, [whoView(h, id, "not opened ▾")]), inputs.lives(), h.p([h.Class("err")], [`The run did not open: ${error}`]), ...(model.picking ? [runListView(h, model, Option.none())] : [])]),
+			h.div(
+				[h.Class("page list")],
+				[
+					headerView(h, inputs, [whoView(h, id, "not opened ▾")]),
+					inputs.lives(),
+					h.p([h.Class("err")], [`The run did not open: ${error}`]),
+					...(model.picking ? [runListView(h, model, Option.none())] : []),
+				],
+			),
 		Open: ({ watch }) => watchView(h, model, watch, inputs),
 	}),
 );

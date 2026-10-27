@@ -18,9 +18,7 @@ afterEach(async () => {
 test("an entity_velocity packet pushes the bot by the blocks-per-tick value it carries", async () => {
 	const alpha = await joinAs(server, "tb_alpha");
 
-	const velocityOnArrival = new Promise<{ x: number; y: number; z: number }>((resolve) =>
-		alpha.bot._client.once("entity_velocity", () => resolve({ ...alpha.bot.entity.velocity })),
-	);
+	const velocityOnArrival = new Promise<{ x: number; y: number; z: number }>((resolve) => alpha.bot._client.once("entity_velocity", () => resolve({ ...alpha.bot.entity.velocity })));
 
 	const start = alpha.bot.entity.position.clone();
 

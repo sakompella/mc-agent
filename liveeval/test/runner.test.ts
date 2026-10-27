@@ -217,14 +217,22 @@ test("a contestant whose report fails after the run leaves a failed record and n
 
 test("attemptAll runs every step and names each that failed or died", async () => {
 	const ran: Array<string> = [];
-	const step = (name: string, effect: Effect.Effect<void, string>) => [name, Effect.andThen(Effect.sync(() => void ran.push(name)), effect)] as const;
+
+	const step = (name: string, effect: Effect.Effect<void, string>) =>
+		[
+			name,
+			Effect.andThen(
+				Effect.sync(() => void ran.push(name)),
+				effect,
+			),
+		] as const;
+
 	const failures = await Effect.runPromise(attemptAll([step("a", Effect.void), step("b", Effect.fail("no")), step("c", Effect.die(new Error("boom"))), step("d", Effect.void)]));
 
 	expect(ran).toEqual(["a", "b", "c", "d"]);
 	expect(failures.map(({ step: name }) => name)).toEqual(["b", "c"]);
 	expect(failures[1]?.reason).toBe("boom");
 });
-
 
 test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
 	const { site, game, services } = rig();

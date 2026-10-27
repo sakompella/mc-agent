@@ -116,7 +116,13 @@ const surface = (label: string, [tag, heightmap]: readonly [string, string], wit
 	at_most: atMost,
 });
 
-const draw = (objective: string, verifier: VerifierSpec, setup: ReadonlyArray<Setup> = [], bots: ReadonlyArray<Bot> = [], drawn: Draw["drawn"] = {}): Draw => ({ objective, setup, bots, drawn, verifier });
+const draw = (objective: string, verifier: VerifierSpec, setup: ReadonlyArray<Setup> = [], bots: ReadonlyArray<Bot> = [], drawn: Draw["drawn"] = {}): Draw => ({
+	objective,
+	setup,
+	bots,
+	drawn,
+	verifier,
+});
 
 const fixed = (objective: string, verifier: VerifierSpec): Play => ({ kind: "fixed", draw: draw(objective, verifier) });
 
@@ -167,7 +173,8 @@ export const LOOKALIKES = {
 /** None of them a natural sheep colour but pink, which is rare (0.16%). */
 const TARGET_COLOURS = ["lime", "pink", "orange", "light_blue", "purple", "yellow"] as const satisfies ReadonlyArray<keyof typeof LOOKALIKES>;
 
-const sheep = (random: DrawRandom, colour: string, nearest: number, farthest: number): Setup => place(around(random, nearest, farthest), `summon minecraft:sheep ~ ~ ~ {Color:${COLOURS.indexOf(colour)}b}`);
+const sheep = (random: DrawRandom, colour: string, nearest: number, farthest: number): Setup =>
+	place(around(random, nearest, farthest), `summon minecraft:sheep ~ ~ ~ {Color:${COLOURS.indexOf(colour)}b}`);
 
 /** Ten sheep: two of the drawn colour and eight of three other colours, none a lookalike of it. */
 const wool = (random: DrawRandom): Draw => {
@@ -214,7 +221,12 @@ const zombies = (random: DrawRandom): Draw => {
 	return draw(
 		"Kill a zombie.",
 		score("minecraft.killed:minecraft.zombie", 1),
-		summoned(random, Array.from({ length: count }, () => "minecraft:zombie ~ ~ ~ {PersistenceRequired:1b}"), 15, 30),
+		summoned(
+			random,
+			Array.from({ length: count }, () => "minecraft:zombie ~ ~ ~ {PersistenceRequired:1b}"),
+			15,
+			30,
+		),
 		[],
 		{ zombies: count },
 	);
@@ -295,7 +307,14 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 	{ name: "T9b", cap_s: 600, criteria: [], rules: RULES, revision: 2, play: bell },
 	{ name: "T10", cap_s: 900, criteria: [surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)], rules: DUSK, revision: 2, play: drawn(bed) },
 	{ name: "T11", cap_s: 900, criteria: [surface("leaves", LEAVES, 64, 300)], rules: RULES, revision: 2, play: fixed("Collect as many logs as you can.", peakRate(mined(LOGS))) },
-	{ name: "T12", cap_s: 900, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: RULES, revision: 2, play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))) },
+	{
+		name: "T12",
+		cap_s: 900,
+		criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)],
+		rules: RULES,
+		revision: 2,
+		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
+	},
 ];
 
 export const taskNamed = (name: string): BenchTask | undefined => TASKS.find((task) => task.name === name);

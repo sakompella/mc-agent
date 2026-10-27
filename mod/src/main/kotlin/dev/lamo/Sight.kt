@@ -7,8 +7,8 @@ import kotlin.math.max
 private val KEEPING_NULLS = GsonBuilder().serializeNulls().create()
 
 /**
- * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the name of what is drawn under the
- * crosshair, or null for sky and nothing drawn, and its distance in whole blocks only up to [Sight.NEAR].
+ * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the name of what is drawn under the crosshair, or null for sky
+ * and nothing drawn, and its distance in whole blocks only up to [Sight.NEAR].
  */
 class CrosshairReport(val name: String?, val blocks: Int?) {
     init {
@@ -26,8 +26,8 @@ class CrosshairReport(val name: String?, val blocks: Int?) {
 }
 
 /**
- * The part of the frame an entity's seen points span: fractions of the frame's width and height from its top left, as a click names a
- * point. How big it is gives the entity's apparent size.
+ * The part of the frame an entity's seen points span: fractions of the frame's width and height from its top left, as a click names a point. How big it is
+ * gives the entity's apparent size.
  */
 class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom: Double) {
     init {
@@ -59,8 +59,8 @@ class EntitiesReport(val entities: List<SightedEntity>) {
 class Candidate(val kind: String, val box: Box, val drawn: Boolean)
 
 /**
- * The crosshair and entities reads, from what the frame draws and nothing else. The math uses no Minecraft type so it can be tested alone;
- * [SightReader] is the glue.
+ * The crosshair and entities reads, from what the frame draws and nothing else. The math uses no Minecraft type so it can be tested alone; [SightReader] is the
+ * glue.
  */
 object Sight {
     /** Past this many whole blocks the crosshair gives no distance (ADR-0030; about three times a player's build reach). */
@@ -81,8 +81,8 @@ object Sight {
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
 
     /**
-     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, and [nameOf] gives the
-     * display name of what stopped it. Null when that name is not a plain display name (say, in a language with accents): no read.
+     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, and [nameOf] gives the display name of what
+     * stopped it. Null when that name is not a plain display name (say, in a language with accents): no read.
      */
     fun crosshair(sample: RaySample, nameOf: (Stop) -> String?): CrosshairReport? {
         val stop = sample.stop ?: return CrosshairReport(null, null)
@@ -91,34 +91,41 @@ object Sight {
     }
 
     /**
-     * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask],
-     * and in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the
-     * box of another entity the player is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and
-     * entities the player is not shown are left out, as is one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame.
+     * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask], and in line of
+     * sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the box of another entity the player
+     * is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out, as is
+     * one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double, width: Int, height: Int): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
         val drawn = candidates.filter { it.drawn }
-        val seen = drawn.filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }.mapNotNull { candidate ->
-            val others = drawn.filter { it !== candidate }.map { it.box }
-            val shown = samples(candidate.box).mapNotNull { point ->
-                view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
-            }
-            if (shown.isEmpty()) null else {
-                val box = spanning(shown)
-                if (minOf((box.right - box.left) * width, (box.bottom - box.top) * height) >= MIN_ENTITY_PIXELS) SightedEntity(candidate.kind, box) else null
-            }
-        }
+        val seen =
+            drawn
+                .filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }
+                .mapNotNull { candidate ->
+                    val others = drawn.filter { it !== candidate }.map { it.box }
+                    val shown =
+                        samples(candidate.box).mapNotNull { point ->
+                            view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
+                        }
+                    if (shown.isEmpty()) null
+                    else {
+                        val box = spanning(shown)
+                        if (minOf((box.right - box.left) * width, (box.bottom - box.top) * height) >= MIN_ENTITY_PIXELS) SightedEntity(candidate.kind, box)
+                        else null
+                    }
+                }
         return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))
     }
 
     /** The box spanning [points], each in normalized device coordinates (x -1 at the left edge, y 1 at the top). */
-    private fun spanning(points: List<Pair<Double, Double>>) = ScreenBox(
-        (points.minOf { it.first } + 1) / 2,
-        (1 - points.maxOf { it.second }) / 2,
-        (points.maxOf { it.first } + 1) / 2,
-        (1 - points.minOf { it.second }) / 2,
-    )
+    private fun spanning(points: List<Pair<Double, Double>>) =
+        ScreenBox(
+            (points.minOf { it.first } + 1) / 2,
+            (1 - points.maxOf { it.second }) / 2,
+            (points.maxOf { it.first } + 1) / 2,
+            (1 - points.minOf { it.second }) / 2,
+        )
 
     /** Corners, edge middles, face centres and centre of [box]: where an entity is looked for on the screen. */
     private fun samples(box: Box): List<Vector3> {

@@ -22,7 +22,13 @@ export type HostLaunch = Static<typeof HostLaunch>;
  * What finds a run's leftovers once its runtime died, in `control/host.json`, never mounted: the runtime's process (pid and start time, which tell it from a later process with the same pid),
  * the `lamo.run` label of its containers, the bridge's control session it took (null until it took one), and how it was launched.
  */
-export const HostRecord = Type.Object({ ...HostLaunch.properties, pid: Type.Integer(), pidStart: Type.Union([Type.String(), Type.Null()]), containers: Type.String(), controlSession: Type.Union([Type.String(), Type.Null()]) });
+export const HostRecord = Type.Object({
+	...HostLaunch.properties,
+	pid: Type.Integer(),
+	pidStart: Type.Union([Type.String(), Type.Null()]),
+	containers: Type.String(),
+	controlSession: Type.Union([Type.String(), Type.Null()]),
+});
 
 export type HostRecord = Static<typeof HostRecord>;
 
@@ -72,7 +78,15 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 	if (host.pidStart !== null && processStart(host.pid) === host.pidStart) return Result.err({ running: host.pid });
 	const at = new Date().toISOString();
 
-	const done: Reconciled = { fence: null, containers: [], bash: [], executions: [], manifest: null, restore: host.liveevalSet === null ? null : `bun run liveeval --set ${host.liveevalSet} restore`, failures: [] };
+	const done: Reconciled = {
+		fence: null,
+		containers: [],
+		bash: [],
+		executions: [],
+		manifest: null,
+		restore: host.liveevalSet === null ? null : `bun run liveeval --set ${host.liveevalSet} restore`,
+		failures: [],
+	};
 
 	done.failures = await runSteps([
 		{
@@ -114,7 +128,9 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 					const record: BashRecord = JSON.parse(readFileSync(path, "utf8"));
 
 					if (record.end !== null) continue;
-					writeFileSync(`${path}.tmp`, `${JSON.stringify({ ...record, end: { at, status: { kind: "interrupted" }, tail: "", event: false, lastInFlight: null } } satisfies BashRecord)}\n`, { mode: 0o600 });
+					writeFileSync(`${path}.tmp`, `${JSON.stringify({ ...record, end: { at, status: { kind: "interrupted" }, tail: "", event: false, lastInFlight: null } } satisfies BashRecord)}\n`, {
+						mode: 0o600,
+					});
 					renameSync(`${path}.tmp`, path);
 					done.bash.push(record.id);
 				}
@@ -130,7 +146,8 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 				const ended = new Set(lines.flatMap((line) => (line.kind === "execution" && line.execution !== null ? [line.execution] : [])));
 				const open = new Map<string, { span: string; start: string }>();
 
-				for (const line of lines) if (line.execution !== null && !ended.has(line.execution) && !open.has(line.execution)) open.set(line.execution, { span: line.parent ?? spanId(), start: line.start });
+				for (const line of lines)
+					if (line.execution !== null && !ended.has(line.execution) && !open.has(line.execution)) open.set(line.execution, { span: line.parent ?? spanId(), start: line.start });
 
 				if (open.size === 0) return;
 				const trace = openTraceFile(layout.trace, layout.workspace).unwrap();

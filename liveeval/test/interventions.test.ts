@@ -7,7 +7,7 @@ const reconcile = { exit_code: 0, settled: null };
 test("a planned kill is taken at the first poll at or after its time, once", () => {
 	const kill = Schema.decodeUnknownSync(Kill)({ kind: "kill", at_s: 60 });
 	let kills = 0;
-	const agent = Effect.sync(() => (kills += 1, reconcile));
+	const agent = Effect.sync(() => ((kills += 1), reconcile));
 	const early = Effect.runSync(due(plan(kill), 59.9, agent));
 	const taken = Effect.runSync(due(early.interventions, 60.04, agent));
 	const after = Effect.runSync(due(taken.interventions, 61, agent));

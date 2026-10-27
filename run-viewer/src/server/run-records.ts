@@ -169,7 +169,10 @@ const records = (path: string, query: string): ReadonlyArray<EntryRecord> => {
 		if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'entries'").get() === null) return [];
 
 		// SAFETY: pi-durable writes `record` as its own EntryRecord JSON, and this reader runs against the pi-durable version the sandbox pins.
-		return db.query<{ record: string }, []>(query).all().map((row) => JSON.parse(row.record) as EntryRecord);
+		return db
+			.query<{ record: string }, []>(query)
+			.all()
+			.map((row) => JSON.parse(row.record) as EntryRecord);
 	} finally {
 		db.close();
 	}
@@ -237,7 +240,17 @@ const readTrace = (path: string, blobs: string) => {
 		if (span.kind === "event" && span.name === "hello" && span.status === "ok" && span.execution !== null && span.execution !== "" && truthy(attrs["program"])) {
 			const program = attrs["program"];
 			const path = Predicate.isString(program) ? program : textOr(fieldOf(program, "path"));
-			executions.set(span.execution, { kind: "execution", at: isoMs(span.start), end: null, execution: span.execution, program: path, source: null, claimedParent: textOr(attrs["claimedParent"]), bash: null, spendUsd: null });
+			executions.set(span.execution, {
+				kind: "execution",
+				at: isoMs(span.start),
+				end: null,
+				execution: span.execution,
+				program: path,
+				source: null,
+				claimedParent: textOr(attrs["claimedParent"]),
+				bash: null,
+				spendUsd: null,
+			});
 		} else if (span.kind === "execution" && truthy(attrs["program"]) && span.execution !== null) {
 			const started = executions.get(span.execution);
 			executions.set(span.execution, {
@@ -255,7 +268,15 @@ const readTrace = (path: string, blobs: string) => {
 			const fields = Object.fromEntries(Object.entries(attrs).filter(([key]) => key !== "level"));
 			moments.push({ kind: "log", at: isoMs(span.start), execution: span.execution, event: span.name, level: pythonStr(attrs["level"] ?? "info"), fields });
 		} else if (span.kind === "turn") {
-			moments.push({ kind: "turn", at: isoMs(span.start), end, model: textOr(attrs["model"]), tokens: truthy(attrs["tokens"]) ? jsonOr(attrs["tokens"], {}) : {}, cost: orZero(attrs["cost"]), error: attrs["error"] ?? null });
+			moments.push({
+				kind: "turn",
+				at: isoMs(span.start),
+				end,
+				model: textOr(attrs["model"]),
+				tokens: truthy(attrs["tokens"]) ? jsonOr(attrs["tokens"], {}) : {},
+				cost: orZero(attrs["cost"]),
+				error: attrs["error"] ?? null,
+			});
 		} else if (span.kind === "model-call") {
 			const blobsSent = attrs["imageBlobs"];
 			const images = Array.isArray(blobsSent) ? blobsSent.filter(Predicate.isString) : [];
@@ -440,7 +461,12 @@ export const readRun = (runDir: string, evalDir: string, manifest: RecordedManif
 	const traced = readTrace(join(runDir, "control", "trace.jsonl"), blobs);
 	const executions = traced.executions.map((execution) => ({ ...execution, bash: bySpan.get(execution.claimedParent ?? "") ?? null }));
 	const session = readSession(join(recordsDir, "session.sqlite"));
-	const started = joinBash(session.flatMap((moment) => (moment.kind === "tool" ? [moment] : [])), commands);
+
+	const started = joinBash(
+		session.flatMap((moment) => (moment.kind === "tool" ? [moment] : [])),
+		commands,
+	);
+
 	const joined = session.map((moment) => (moment.kind === "tool" && started.has(moment) ? { ...moment, bash: started.get(moment) ?? 0 } : moment));
 	const moments = [...joined, ...traced.moments, ...executions, ...commands, ...readFrames(blobs), ...readClientFrames(join(evalDir, "client-frames"))];
 	const main = manifest.mainModel === null ? undefined : manifest.models[manifest.mainModel];
@@ -542,8 +568,7 @@ export class RunRecords extends Context.Service<
 		isRun(run: string): Effect.Effect<boolean>;
 	}
 >()("run-viewer/RunRecords") {
-	static readonly layer = (roots: Roots): Layer.Layer<RunRecords> =>
-		Layer.succeed(RunRecords, RunRecords.of(recordsAt(roots)));
+	static readonly layer = (roots: Roots): Layer.Layer<RunRecords> => Layer.succeed(RunRecords, RunRecords.of(recordsAt(roots)));
 }
 
 const reading = <A>(path: string, read: () => A): Effect.Effect<A, RecordUnreadable> =>
@@ -576,6 +601,10 @@ const recordsAt = (roots: Roots): RunRecords["Service"] => {
 		image: (run, name) => manifestOf(run).pipe(Effect.flatMap(() => reading(dirs(run).runDir, () => Option.fromUndefinedOr(imageOf(join(dirs(run).runDir, "records"), name))))),
 		clientFrame: (run, name) => manifestOf(run).pipe(Effect.flatMap(() => reading(dirs(run).evalDir, () => Option.fromUndefinedOr(clientFrameOf(dirs(run).evalDir, name))))),
 		runIds: runIds.pipe(Effect.map((runs) => runs.map(({ id, manifest }) => ({ id, startedAt: isoMs(manifest.startedAt) })))),
-		isRun: (run) => manifestOf(run).pipe(Effect.as(true), Effect.orElseSucceed(() => false)),
+		isRun: (run) =>
+			manifestOf(run).pipe(
+				Effect.as(true),
+				Effect.orElseSucceed(() => false),
+			),
 	};
 };

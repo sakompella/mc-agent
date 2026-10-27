@@ -102,7 +102,11 @@ export const treeSha256 = (root: string) =>
 
 		for (const relative of yield* filesBelow(root)) {
 			digest.update(`${relative}\0`);
-			digest.update(createHash("sha256").update(yield* fs.readFile(`${root}/${relative}`)).digest());
+			digest.update(
+				createHash("sha256")
+					.update(yield* fs.readFile(`${root}/${relative}`))
+					.digest(),
+			);
 		}
 
 		return digest.digest("hex");
@@ -234,8 +238,12 @@ const bellDistance = (x: number, z: number, bell: Bell) =>
 		if (far < bell.nearest - VILLAGE_REACH || far > bell.farthest + VILLAGE_REACH) return Option.none<number>();
 		yield* forceload(vx, vz, VILLAGE_REACH);
 
-		const bells = yield* Effect.forEach([[x, z], [vx, vz]] as const, ([px, pz]) =>
-			Effect.flatMap(send(`execute in ${WORLD_KEY} positioned ${px} 64 ${pz} run locate poi minecraft:meeting`), (reply) => located(reply, "bell")),
+		const bells = yield* Effect.forEach(
+			[
+				[x, z],
+				[vx, vz],
+			] as const,
+			([px, pz]) => Effect.flatMap(send(`execute in ${WORLD_KEY} positioned ${px} 64 ${pz} run locate poi minecraft:meeting`), (reply) => located(reply, "bell")),
 		).pipe(Effect.ensuring(Effect.ignore(release)));
 
 		const distances = bells.flatMap((found) => Option.toArray(found)).map(([bx, bz]) => hypot(x - bx, z - bz));
@@ -346,7 +354,9 @@ export const buildTemplate = (options: {
 			let start: readonly [number, number] | undefined;
 			let report: Record<string, number | null> | undefined;
 
-			for (const [cx, cz] of columns(CANDIDATE_RADIUS, CANDIDATE_SPACING).slice(0, options.tries).map(([dx, dz]) => [spawn.x + dx, spawn.z + dz] as const)) {
+			for (const [cx, cz] of columns(CANDIDATE_RADIUS, CANDIDATE_SPACING)
+				.slice(0, options.tries)
+				.map(([dx, dz]) => [spawn.x + dx, spawn.z + dz] as const)) {
 				const found = yield* scan(cx, cz, options.criteria, sightBlocks);
 
 				if (Option.isSome(found)) {

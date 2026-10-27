@@ -41,13 +41,22 @@ const Nullable = <T extends TSchema>(schema: T) => Type.Union([Type.Null(), sche
 const Line = Type.String({ maxLength: 200 });
 
 const HudSchema = Type.Object(
-	{ health: Type.Number({ minimum: 0, maximum: 40 }), hunger: Type.Number({ minimum: 0, maximum: 20 }), armor: Type.Number({ minimum: 0, maximum: 20 }), air: Nullable(Type.Number({ minimum: 0, maximum: 20 })), xpLevel: Type.Number({ minimum: 0, maximum: 100_000 }) },
+	{
+		health: Type.Number({ minimum: 0, maximum: 40 }),
+		hunger: Type.Number({ minimum: 0, maximum: 20 }),
+		armor: Type.Number({ minimum: 0, maximum: 20 }),
+		air: Nullable(Type.Number({ minimum: 0, maximum: 20 })),
+		xpLevel: Type.Number({ minimum: 0, maximum: 100_000 }),
+	},
 	{ additionalProperties: false },
 );
 
 const PlaceSchema = Type.Object({ group: Type.Union(SLOT_GROUPS.map((g) => Type.Literal(g))), index: Type.Integer({ minimum: 0, maximum: 999 }) }, { additionalProperties: false });
 
-const SlotSchema = Type.Object({ slot: Type.Integer({ minimum: 0, maximum: 999 }), place: Nullable(PlaceSchema), item: Nullable(Line), count: Type.Integer({ minimum: 0, maximum: 99 }), tooltip: Nullable(Line) }, { additionalProperties: false });
+const SlotSchema = Type.Object(
+	{ slot: Type.Integer({ minimum: 0, maximum: 999 }), place: Nullable(PlaceSchema), item: Nullable(Line), count: Type.Integer({ minimum: 0, maximum: 99 }), tooltip: Nullable(Line) },
+	{ additionalProperties: false },
+);
 
 const CarriedSchema = Type.Object({ item: Line, count: Type.Integer({ minimum: 1, maximum: 99 }) }, { additionalProperties: false });
 
@@ -67,7 +76,8 @@ const describeFailure = (raw: JsonValue): string => {
 export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenState> {
 	if (!Value.Check(ScreenSchema, raw)) return Result.err(new BadScreenState({ message: describeFailure(raw) }));
 
-	if ((raw.slots.length > 0 || raw.carried !== null) && !SLOT_SCREENS.includes(raw.kind)) return Result.err(new BadScreenState({ message: "slots and a carried stack are shown only while an inventory or container is open" }));
+	if ((raw.slots.length > 0 || raw.carried !== null) && !SLOT_SCREENS.includes(raw.kind))
+		return Result.err(new BadScreenState({ message: "slots and a carried stack are shown only while an inventory or container is open" }));
 
 	return Result.ok(raw);
 }

@@ -74,8 +74,9 @@ internal object GlFrameCapture {
         val pixels = ByteArray(width * height * 4)
         try {
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, pbo)
-            val mapped = GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, pixels.size.toLong(), GL32.GL_MAP_READ_BIT)
-                ?: throw IllegalStateException("Capture PBO mapping failed")
+            val mapped =
+                GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, pixels.size.toLong(), GL32.GL_MAP_READ_BIT)
+                    ?: throw IllegalStateException("Capture PBO mapping failed")
             try {
                 mapped.get(pixels)
             } finally {

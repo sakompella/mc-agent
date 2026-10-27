@@ -26,7 +26,11 @@ interface Status {
 
 /** How a command or program ended; one with no end is running while the run is and was interrupted once it stopped. */
 const ended = (run: Run, status: string | null): Status =>
-	status === null ? (run.status === "running" ? { text: "running", tone: "run" } : { text: "interrupted", tone: "bad" }) : { text: status, tone: status === "exit 0" || status === "ended" ? "ok" : "bad" };
+	status === null
+		? run.status === "running"
+			? { text: "running", tone: "run" }
+			: { text: "interrupted", tone: "bad" }
+		: { text: status, tone: status === "exit 0" || status === "ended" ? "ok" : "bad" };
 
 const statusView = (h: H, status: Status): Html => h.span([h.Class(`status ${status.tone}`)], [status.text]);
 
@@ -43,7 +47,10 @@ export const timeView = (h: H, run: Run, at: number, text = clockText(at - run.s
 	h.span([h.Class("tm"), h.OnClick(Message.ClickedTime({ at }), { defaultAction: "Prevent", propagation: "Stop" })], [text]);
 
 export const lookChip = (h: H, look: MomentOf<"look">): Html =>
-	h.span([h.Class("chip look"), h.Title(look.via), h.OnClick(Message.ClickedLook({ at: look.at, image: look.image }), { defaultAction: "Prevent", propagation: "Stop" })], [`look · ${look.label || look.via}`]);
+	h.span(
+		[h.Class("chip look"), h.Title(look.via), h.OnClick(Message.ClickedLook({ at: look.at, image: look.image }), { defaultAction: "Prevent", propagation: "Stop" })],
+		[`look · ${look.label || look.via}`],
+	);
 
 const commandView = (h: H, run: Run, command: MomentOf<"bash">): ReadonlyArray<Html> => {
 	const log = command.output ?? command.tail;
@@ -54,7 +61,11 @@ const commandView = (h: H, run: Run, command: MomentOf<"bash">): ReadonlyArray<H
 /** A program's source, or a note when the command that ran it already shows it, as a heredoc does. */
 const programView = (h: H, run: Run, { execution, previous }: Program, command = ""): Html => {
 	const missing =
-		execution.end !== null ? "(the source was not recorded)" : run.status === "running" ? "(the source is recorded when the program ends)" : "(the run stopped before the program ended, so its source was not recorded)";
+		execution.end !== null
+			? "(the source was not recorded)"
+			: run.status === "running"
+				? "(the source is recorded when the program ends)"
+				: "(the run stopped before the program ended, so its source was not recorded)";
 
 	const source = execution.source;
 
@@ -91,7 +102,11 @@ const marker = (h: H, state: StepState): ReadonlyArray<Html> => (state.now ? [h.
 const folded = (h: H, key: string, attributes: ReadonlyArray<ReturnType<H["Class"]>>, summary: ReadonlyArray<Html>, body: () => ReadonlyArray<Html>, state: StepState): Html => {
 	const open = state.open.has(key);
 
-	return h.keyed("details")(key, [...attributes, h.Open(open), h.OnToggle((isOpen) => Message.ToggledStep({ key, open: isOpen }))], [h.summary([], summary), ...(open ? [h.div([h.Class("body expanded")], body())] : [])]);
+	return h.keyed("details")(
+		key,
+		[...attributes, h.Open(open), h.OnToggle((isOpen) => Message.ToggledStep({ key, open: isOpen }))],
+		[h.summary([], summary), ...(open ? [h.div([h.Class("body expanded")], body())] : [])],
+	);
 };
 
 const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState): Html => {
@@ -106,7 +121,10 @@ const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState
 		return h.keyed("div")(key, rowAttributes, [
 			...marker(h, state),
 			head(h, run, at, name, `${step.nested.length} calls`, tool.ok ? [] : [statusView(h, { text: "failed", tone: "bad" })]),
-			h.div([h.Class("nested")], step.nested.map((nested) => callView(h, run, nested, false, inner))),
+			h.div(
+				[h.Class("nested")],
+				step.nested.map((nested) => callView(h, run, nested, false, inner)),
+			),
 		]);
 	}
 
@@ -126,7 +144,14 @@ const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState
 	const summary = [
 		...marker(h, state),
 		head(h, run, at, name, line, extra),
-		...(step.looks.length > 0 ? [h.div([h.Class("chips")], step.looks.map((look) => lookChip(h, look)))] : []),
+		...(step.looks.length > 0
+			? [
+					h.div(
+						[h.Class("chips")],
+						step.looks.map((look) => lookChip(h, look)),
+					),
+				]
+			: []),
 		...Option.toArray(Option.map(gist, (text) => h.div([h.Class("gist")], [text, h.span([h.Class("by")], [` · ${state.by}`])]))),
 	];
 
@@ -151,7 +176,14 @@ const promptOf = (request: string | null): string => {
 };
 
 const foldedStep = (h: H, run: Run, step: Step, state: StepState, name: string, line: string, status: Option.Option<Status>, body: () => ReadonlyArray<Html>): Html =>
-	folded(h, stepKey(step), [h.Class(rowClass("step call", state))], [...marker(h, state), head(h, run, Option.some(step.at), name, line, Option.toArray(Option.map(status, (shown) => statusView(h, shown))))], body, state);
+	folded(
+		h,
+		stepKey(step),
+		[h.Class(rowClass("step call", state))],
+		[...marker(h, state), head(h, run, Option.some(step.at), name, line, Option.toArray(Option.map(status, (shown) => statusView(h, shown))))],
+		body,
+		state,
+	);
 
 const row = (h: H, run: Run, step: Step, state: StepState, base: string, children: ReadonlyArray<Html>): Html =>
 	h.keyed("div")(stepKey(step), [h.Class(rowClass(base, state))], [...marker(h, state), timeView(h, run, step.at), ...children]);
@@ -170,12 +202,16 @@ const stepView = (h: H, run: Run, step: Step, state: StepState): Html => {
 		case "look":
 			return row(h, run, step, state, "step row", [lookChip(h, step)]);
 		case "llm":
-			return foldedStep(h, run, step, state, "model call", `${step.alias ?? step.name}: ${firstLine(promptOf(step.prompt))}`, step.status === "ok" ? Option.none() : Option.some({ text: step.status, tone: "bad" }), () => [
-				label(h, "PROMPT"),
-				h.pre([h.Class("plain")], [promptOf(step.prompt)]),
-				label(h, "ANSWER"),
-				output(h, step.answer ?? step.status),
-			]);
+			return foldedStep(
+				h,
+				run,
+				step,
+				state,
+				"model call",
+				`${step.alias ?? step.name}: ${firstLine(promptOf(step.prompt))}`,
+				step.status === "ok" ? Option.none() : Option.some({ text: step.status, tone: "bad" }),
+				() => [label(h, "PROMPT"), h.pre([h.Class("plain")], [promptOf(step.prompt)]), label(h, "ANSWER"), output(h, step.answer ?? step.status)],
+			);
 		case "log":
 			return foldedStep(h, run, step, state, "log", `${step.level} ${step.event}`, step.level === "error" ? Option.some({ text: "error", tone: "bad" }) : Option.none(), () => [json(h, step.fields)]);
 		case "execution":
@@ -191,7 +227,8 @@ const stepsOf = (run: Run): ReadonlyArray<Step> => memo(stepLists, run, steps);
 
 const rows = createKeyedLazy();
 
-const rowOf = (h: H, run: Run, step: Step, future: boolean, now: boolean, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html => stepView(h, run, step, { future, now, open, gists, by });
+const rowOf = (h: H, run: Run, step: Step, future: boolean, now: boolean, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html =>
+	stepView(h, run, step, { future, now, open, gists, by });
 
 /** The step list up to and past the playhead: steps after it are dimmed, and the one it is at is marked and kept in view. A row is drawn again only when its run, its place against the playhead or what is unfolded changes. */
 export const stepsView = (h: H, run: Run, reached: number, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html => {

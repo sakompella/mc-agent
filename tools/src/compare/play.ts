@@ -237,28 +237,30 @@ const benchWorld = (spec: VerifierSpec, oneLifeRun: boolean, other: readonly [nu
 	position: (name) => (spec.kind === "Near" && name === spec.other ? other : undefined),
 });
 
-const answer = (world: World, f: number) => (command: string): string => {
-	const words = command.split(" ");
-	const [verb, first, second, third] = words;
-	const advancement = /^execute if entity @a\[name=(\S+),advancements=\{(\S+)=true\}\]$/.exec(command);
+const answer =
+	(world: World, f: number) =>
+	(command: string): string => {
+		const words = command.split(" ");
+		const [verb, first, second, third] = words;
+		const advancement = /^execute if entity @a\[name=(\S+),advancements=\{(\S+)=true\}\]$/.exec(command);
 
-	if (verb === "clear" && words.length === 4 && first !== undefined && second !== undefined) return `Found ${world.count(second, f)} matching item(s) on player ${first}`;
+		if (verb === "clear" && words.length === 4 && first !== undefined && second !== undefined) return `Found ${world.count(second, f)} matching item(s) on player ${first}`;
 
-	if (advancement?.[2] !== undefined) return world.advanced(advancement[2], f) ? "Test passed" : "Test failed";
+		if (advancement?.[2] !== undefined) return world.advanced(advancement[2], f) ? "Test passed" : "Test failed";
 
-	if (verb === "scoreboard" && first === "players" && third !== undefined) {
-		const objective = words[4] ?? "";
-		const value = world.score(objective, f);
+		if (verb === "scoreboard" && first === "players" && third !== undefined) {
+			const objective = words[4] ?? "";
+			const value = world.score(objective, f);
 
-		return value === undefined ? `Can't get value of ${objective} for ${third}; none is set` : `${third} has ${value} [${objective}]`;
-	}
+			return value === undefined ? `Can't get value of ${objective} for ${third}; none is set` : `${third} has ${value} [${objective}]`;
+		}
 
-	if (verb === "scoreboard" && first === "objectives") return `${second === "add" ? "Created" : "Removed"} objective [${third}]`;
-	const entity = words[3] ?? "";
-	const where = verb === "data" ? world.position(entity) : undefined;
+		if (verb === "scoreboard" && first === "objectives") return `${second === "add" ? "Created" : "Removed"} objective [${third}]`;
+		const entity = words[3] ?? "";
+		const where = verb === "data" ? world.position(entity) : undefined;
 
-	return where === undefined ? `Unknown or incomplete command: ${command}` : `${entity} has the following entity data: [${where.map((n) => `${n.toFixed(3)}d`).join(", ")}]`;
-};
+		return where === undefined ? `Unknown or incomplete command: ${command}` : `${entity} has the following entity data: [${where.map((n) => `${n.toFixed(3)}d`).join(", ")}]`;
+	};
 
 interface Replayed {
 	readonly job: Json;
@@ -271,7 +273,15 @@ const replayed = (job: Json, result: Json): Replayed => ({ job, result });
  * Plays the verifier `build` makes over the run's polls, as `watch` does, until a poll ends it. Every command is answered from `world`;
  * each poll's commands and their answers go to Python with the poll, so both sides see the same game.
  */
-export const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat) => Scoring, spec: VerifierSpec | undefined, world: World, player: string, pollsAt: (pollS: number) => ReadonlyArray<Poll>) =>
+export const replay = (
+	run: string,
+	kind: Schema.JsonObject,
+	build: (chat: Chat) => Scoring,
+	spec: VerifierSpec | undefined,
+	world: World,
+	player: string,
+	pollsAt: (pollS: number) => ReadonlyArray<Poll>,
+) =>
 	Effect.gen(function* () {
 		let heard: ReadonlyArray<ChatLine> = [];
 		const scoring = build(Effect.sync(() => heard));
@@ -450,7 +460,16 @@ const compareRoot = (logs: string, checkout: string) =>
 
 			const s = scene.value;
 			const targeted = !isTargetless(s.family);
-			const nowScene = { commands: commands(s), digest: digest(s), problems: problems(s), ground_y: groundY(s), target: targeted ? [...target(s)] : null, path_length: targeted ? (pathLength(s) ?? null) : null };
+
+			const nowScene = {
+				commands: commands(s),
+				digest: digest(s),
+				problems: problems(s),
+				ground_y: groundY(s),
+				target: targeted ? [...target(s)] : null,
+				path_length: targeted ? (pathLength(s) ?? null) : null,
+			};
+
 			const oldScene = Object.fromEntries(Object.keys(nowScene).map((field) => [field, entryOf(old, field)]));
 
 			differences.push(...deltas(key, "scene#", oldScene, nowScene), ...deltas(key, "scene#/recorded_digest", recordedDigests.get(key) ?? null, digest(s)));
@@ -514,7 +533,10 @@ export const play = Command.make(
 	{
 		roots,
 		known: knownFile,
-		python: Flag.String("python").pipe(Flag.optional, Flag.withDescription(`a checkout with the Python tasks (default: liveeval/, tools/ and sandbox/ of the ${PYTHON_DRAWS} tag, unpacked to a temporary directory)`)),
+		python: Flag.String("python").pipe(
+			Flag.optional,
+			Flag.withDescription(`a checkout with the Python tasks (default: liveeval/, tools/ and sandbox/ of the ${PYTHON_DRAWS} tag, unpacked to a temporary directory)`),
+		),
 	},
 	(flags) =>
 		Effect.scoped(

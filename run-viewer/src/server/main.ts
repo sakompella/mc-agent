@@ -84,10 +84,9 @@ const viewer = Command.make(
 			});
 
 			const listen = (hostname: string) =>
-				Layer.mergeAll(
-					HttpServer.serve(app(site)),
-					Layer.effectDiscard(HttpServer.HttpServer.use(() => Console.log(`run viewer on http://${hostname}:${flags.port}/`))),
-				).pipe(Layer.provide(BunHttpServer.layerServer({ hostname, port: flags.port })));
+				Layer.mergeAll(HttpServer.serve(app(site)), Layer.effectDiscard(HttpServer.HttpServer.use(() => Console.log(`run viewer on http://${hostname}:${flags.port}/`)))).pipe(
+					Layer.provide(BunHttpServer.layerServer({ hostname, port: flags.port })),
+				);
 
 			const [first = "127.0.0.1", ...more] = flags.host;
 

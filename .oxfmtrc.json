@@ -1,0 +1,7 @@
+{
+	"$schema": "./node_modules/oxfmt/configuration_schema.json",
+	"useTabs": true,
+	"printWidth": 200,
+	"quoteProps": "preserve",
+	"ignorePatterns": [".agents/**", "tools/oxlint/anti-slop/**", "docs/results/**", "docs/history/**"]
+}

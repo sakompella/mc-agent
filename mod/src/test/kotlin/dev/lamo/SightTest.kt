@@ -8,6 +8,10 @@ import dev.hegel.Generators.lists
 import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.PI
+import kotlin.math.asin
+import kotlin.math.atan2
+import kotlin.math.tan
 import org.joml.Matrix4d
 import org.joml.Quaterniond
 import org.junit.jupiter.api.Assertions.assertEquals
@@ -16,10 +20,6 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
-import kotlin.math.PI
-import kotlin.math.asin
-import kotlin.math.atan2
-import kotlin.math.tan
 
 /** The crosshair and entities reads against small worlds of their own: the math the mod serves, with no game. */
 class SightTest {
@@ -57,37 +57,43 @@ class SightTest {
 
     private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
-    private val rigs = composite<Rig> { tc: TestCase ->
-        val coordinate = range(-200.0, 200.0)
-        Rig(Vector3(tc.draw(coordinate), tc.draw(coordinate), tc.draw(coordinate)), tc.draw(range(0.0, 360.0)), tc.draw(range(-60.0, 60.0)))
-    }
+    private val rigs =
+        composite<Rig> { tc: TestCase ->
+            val coordinate = range(-200.0, 200.0)
+            Rig(Vector3(tc.draw(coordinate), tc.draw(coordinate), tc.draw(coordinate)), tc.draw(range(0.0, 360.0)), tc.draw(range(-60.0, 60.0)))
+        }
 
-    private val inOpenView = composite<Pair<Rig, Vector3>> { tc: TestCase ->
-        val rig = tc.draw(rigs)
-        rig to rig.at(tc.draw(range(2.0, 18.0)), tc.draw(range(-0.8, 0.8)), tc.draw(range(-0.8, 0.8)))
-    }
+    private val inOpenView =
+        composite<Pair<Rig, Vector3>> { tc: TestCase ->
+            val rig = tc.draw(rigs)
+            rig to rig.at(tc.draw(range(2.0, 18.0)), tc.draw(range(-0.8, 0.8)), tc.draw(range(-0.8, 0.8)))
+        }
 
     /** A wall one block thick across the whole world at block layer [wallZ], an entity on its far side and a camera on its near side looking at it. */
     data class Behind(val wallZ: Int, val rig: Rig, val centre: Vector3)
 
-    /** A line that runs exactly along a block's face or edge only grazes it, which the caster counts as a miss. That has probability zero, so the generator keeps off the block grid. */
+    /**
+     * A line that runs exactly along a block's face or edge only grazes it, which the caster counts as a miss. That has probability zero, so the generator
+     * keeps off the block grid.
+     */
     private fun offGrid(min: Double, max: Double) = integers().min((min * 1000).toInt()).max((max * 1000).toInt()).map { it / 1000.0 + 0.0005 }
 
-    private val behindAWall = composite<Behind> { tc: TestCase ->
-        val wallZ = tc.draw(integers().min(-100).max(100))
-        val x = tc.draw(offGrid(-100.0, 100.0))
-        val y = tc.draw(offGrid(-60.0, 60.0))
-        val nearGap = tc.draw(range(0.5, 10.0))
-        val farGap = tc.draw(range(0.0, 20.0))
-        val dx = tc.draw(range(-15.0, 15.0))
-        val dy = tc.draw(range(-15.0, 15.0))
-        val jitter = tc.draw(lists(range(-0.3, 0.3)).minSize(2).maxSize(2))
-        val eye = Vector3(x, y, wallZ - nearGap)
-        val centre = Vector3(x + dx, y + dy, wallZ + 2.0 + farGap)
-        // Looking a little off the entity, as a player's view is, but with it still on the screen.
-        val reach = (centre - eye).length()
-        Behind(wallZ, Rig.looking(eye, centre + Vector3(jitter[0] * reach, jitter[1] * reach, 0.0)), centre)
-    }
+    private val behindAWall =
+        composite<Behind> { tc: TestCase ->
+            val wallZ = tc.draw(integers().min(-100).max(100))
+            val x = tc.draw(offGrid(-100.0, 100.0))
+            val y = tc.draw(offGrid(-60.0, 60.0))
+            val nearGap = tc.draw(range(0.5, 10.0))
+            val farGap = tc.draw(range(0.0, 20.0))
+            val dx = tc.draw(range(-15.0, 15.0))
+            val dy = tc.draw(range(-15.0, 15.0))
+            val jitter = tc.draw(lists(range(-0.3, 0.3)).minSize(2).maxSize(2))
+            val eye = Vector3(x, y, wallZ - nearGap)
+            val centre = Vector3(x + dx, y + dy, wallZ + 2.0 + farGap)
+            // Looking a little off the entity, as a player's view is, but with it still on the screen.
+            val reach = (centre - eye).length()
+            Behind(wallZ, Rig.looking(eye, centre + Vector3(jitter[0] * reach, jitter[1] * reach, 0.0)), centre)
+        }
 
     private fun wallAt(layer: Int, block: BlockView) = VoxelWorld { _, _, z -> if (z == layer) block else BlockView.EMPTY }
 
@@ -120,7 +126,13 @@ class SightTest {
     fun theCrosshairNamesWhatStoppedTheRay() {
         val eye = Vector3(0.5, 0.5, 0.5)
         val ahead = Vector3(0.0, 0.0, 1.0)
-        val names = { stop: Stop -> when (stop) { is Stop.Block -> "Stone"; is Stop.Fluid -> "Water"; is Stop.Entity -> "Zombie" } }
+        val names = { stop: Stop ->
+            when (stop) {
+                is Stop.Block -> "Stone"
+                is Stop.Fluid -> "Water"
+                is Stop.Entity -> "Zombie"
+            }
+        }
         fun report(world: VoxelWorld, entities: List<Box>) = Sight.crosshair(RayCaster.cast(world, entities, eye, ahead, 100.0), names)!!.wire()
 
         assertEquals(mapOf("name" to "Stone", "blocks" to 5), report(wallAt(5, FULL_BLOCK), emptyList()))
@@ -128,7 +140,10 @@ class SightTest {
         val mobAt3 = Box(0.2, 0.0, 2.7, 0.8, 1.8, 3.3)
         assertEquals(mapOf("name" to "Zombie", "blocks" to 2), report(wallAt(5, FULL_BLOCK), listOf(mobAt3)))
         assertEquals(mapOf("name" to "Stone", "blocks" to 5), report(wallAt(5, FULL_BLOCK), listOf(mobAt3.moved(0.0, 0.0, 9.0))))
-        assertEquals(mapOf("name" to "Water", "blocks" to 2), report(wallAt(2, BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 1.0))), emptyList()))
+        assertEquals(
+            mapOf("name" to "Water", "blocks" to 2),
+            report(wallAt(2, BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 1.0))), emptyList()),
+        )
     }
 
     @Test
@@ -251,7 +266,12 @@ class SightTest {
         val rig = Rig(Vector3(0.5, 64.0, 0.5), tc.draw(sampledFrom(listOf(0.0, 90.0, 180.0, 270.0)), "yaw"), 0.0)
         val front = tc.draw(range(3.0, 6.0), "front")
         val rear = front + tc.draw(range(3.0, 20.0), "behind")
-        val big = Candidate("Iron Golem", boxBetween(rig.at(front, 0.0, 0.0) - Vector3(2.0, 2.0, 2.0), rig.at(front, 0.0, 0.0) + Vector3(2.0, 2.0, 2.0)), drawn = true)
+        val big =
+            Candidate(
+                "Iron Golem",
+                boxBetween(rig.at(front, 0.0, 0.0) - Vector3(2.0, 2.0, 2.0), rig.at(front, 0.0, 0.0) + Vector3(2.0, 2.0, 2.0)),
+                drawn = true,
+            )
         val hidden = mob("Zombie", rig.at(rear, tc.draw(range(-0.03, 0.03), "right"), tc.draw(range(-0.03, 0.03), "up")))
         assertEquals(listOf("Zombie"), listed(rig, OPEN, listOf(hidden)).map { it.kind }, "alone it is in view")
         assertEquals(listOf("Iron Golem"), listed(rig, OPEN, listOf(big, hidden)).map { it.kind })
@@ -371,12 +391,16 @@ class SightTest {
         assertEquals(setOf("entities"), EntitiesReport::class.java.declaredFields.map { it.name }.toSet())
         assertEquals(setOf("kind", "box"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
         assertEquals(setOf("left", "top", "right", "bottom"), ScreenBox::class.java.declaredFields.map { it.name }.toSet())
-        val report = EntitiesReport(listOf(SightedEntity("Iron Golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("Zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))
+        val report =
+            EntitiesReport(listOf(SightedEntity("Iron Golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("Zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))
         assertEquals(
-            mapOf("entities" to listOf(
-                mapOf("kind" to "Iron Golem", "box" to mapOf("left" to 0.5, "top" to 0.25, "right" to 0.75, "bottom" to 1.0)),
-                mapOf("kind" to "Zombie", "box" to mapOf("left" to 0.0, "top" to 0.5, "right" to 0.125, "bottom" to 0.75)),
-            )),
+            mapOf(
+                "entities" to
+                    listOf(
+                        mapOf("kind" to "Iron Golem", "box" to mapOf("left" to 0.5, "top" to 0.25, "right" to 0.75, "bottom" to 1.0)),
+                        mapOf("kind" to "Zombie", "box" to mapOf("left" to 0.0, "top" to 0.5, "right" to 0.125, "bottom" to 0.75)),
+                    )
+            ),
             report.wire(),
         )
         assertThrows(IllegalArgumentException::class.java) { ScreenBox(0.5, 0.0, 0.4, 1.0) }

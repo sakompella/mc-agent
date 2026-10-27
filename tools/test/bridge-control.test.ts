@@ -37,7 +37,10 @@ test("inputs go in order under the session, and control is given back when the s
 
 			const inputs = mod.inputs();
 
-			expect(inputs.map((input) => [input.session, input.generation, input.sequence])).toEqual([["s1", 1, 1], ["s1", 1, 2]]);
+			expect(inputs.map((input) => [input.session, input.generation, input.sequence])).toEqual([
+				["s1", 1, 1],
+				["s1", 1, 2],
+			]);
 			expect(inputs[0]?.input).toEqual({ tap: ["inventory"] });
 			expect(mod.sent("/control/release")).toEqual([{ session: "s1" }]);
 		}),

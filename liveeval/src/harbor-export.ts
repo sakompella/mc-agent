@@ -75,10 +75,7 @@ const PRIVATE: ReadonlyArray<readonly [RegExp, (match: string) => string]> = [
 		(match) => match.replace(/\/+$/, "").split("/").at(-1) ?? "",
 	],
 	[new RegExp(String.raw`${EDGE}(?!127\.)${DIGIT}{1,3}(?:\.${DIGIT}{1,3}){3}${EDGE}`, "gu"), () => "<address>"],
-	[
-		new RegExp(String.raw`(?<![${WORD.slice(1, -1)}:])(?:(?:${HEX}:){7}${HEX}|(?:${HEX}(?::${HEX})*)?::(?:${HEX}(?::${HEX})*)?)(?![${WORD.slice(1, -1)}:])`, "gu"),
-		() => "<address>",
-	],
+	[new RegExp(String.raw`(?<![${WORD.slice(1, -1)}:])(?:(?:${HEX}:){7}${HEX}|(?:${HEX}(?::${HEX})*)?::(?:${HEX}(?::${HEX})*)?)(?![${WORD.slice(1, -1)}:])`, "gu"), () => "<address>"],
 	[new RegExp(String.raw`${EDGE}[${WORD.slice(1, -1)}-]+\.(?:local|lan|ts\.net)${EDGE}`, "gu"), () => "<host>"],
 	[new RegExp(`${EDGE}${escapeRegExp(basename(homedir()))}${EDGE}`, "gu"), () => "<user>"],
 ];
@@ -89,7 +86,12 @@ export const knownHosts = (checkout: string, environment: Environment) =>
 		const fs = yield* FileSystem.FileSystem;
 		const siteEnv = join(checkout, "run", "site.env");
 		const setsDir = join(checkout, "run", "sets");
-		const sets = (yield* fs.readDirectory(setsDir).pipe(Effect.orElseSucceed(() => []))).filter((entry) => entry.endsWith(".env")).toSorted(byCodePoint).map((entry) => join(setsDir, entry));
+
+		const sets = (yield* fs.readDirectory(setsDir).pipe(Effect.orElseSucceed(() => [])))
+			.filter((entry) => entry.endsWith(".env"))
+			.toSorted(byCodePoint)
+			.map((entry) => join(setsDir, entry));
+
 		const files = [...((yield* fs.exists(siteEnv)) ? [siteEnv] : []), ...sets];
 
 		const settings = yield* Effect.forEach(files, (file) =>
@@ -144,7 +146,8 @@ const models = (mapping: PythonJson | undefined): PythonJson =>
 	isFields(mapping) ? Object.fromEntries(Object.entries(mapping).filter(([alias, model]) => NAME.test(alias) && Predicate.isString(model) && MODEL.test(model))) : null;
 
 /** The named fields the section has: a bench run's has no arena region. */
-const pick = (section: PythonJson | undefined, ...keys: ReadonlyArray<string>): PythonFields => (isFields(section) ? Object.fromEntries(keys.flatMap((key) => (key in section ? [[key, section[key] ?? null]] : []))) : {});
+const pick = (section: PythonJson | undefined, ...keys: ReadonlyArray<string>): PythonFields =>
+	isFields(section) ? Object.fromEntries(keys.flatMap((key) => (key in section ? [[key, section[key] ?? null]] : []))) : {};
 
 /** The trial description as the export carries it. */
 const describedPart = (description: PythonFields, raw: boolean): PythonFields => {
@@ -202,7 +205,6 @@ export const exported = (record: RunRecord, source: PythonFields, raw: boolean):
 	const description = source["description"];
 	const projection = isFields(description) ? { ...base, description: describedPart(description, raw) } : base;
 
-
 	if (record.outcome === "failed") {
 		const kind = NAME.test(record.failure.type) ? record.failure.type : "Exception";
 
@@ -214,7 +216,11 @@ export const exported = (record: RunRecord, source: PythonFields, raw: boolean):
 
 	return {
 		...projection,
-		verifier: { ...pick(verifier, "end", "done", "time_to_done_s", "run_s", "deaths", "region", "left_region", "left_region_s"), rewards: scalars(fieldOf(verifier, "rewards")), milestones: scalars(fieldOf(verifier, "milestones")) },
+		verifier: {
+			...pick(verifier, "end", "done", "time_to_done_s", "run_s", "deaths", "region", "left_region", "left_region_s"),
+			rewards: scalars(fieldOf(verifier, "rewards")),
+			milestones: scalars(fieldOf(verifier, "milestones")),
+		},
 		validity: {
 			...pick(validity, "status", "paused_s", "unresumed_wait", "rate_limited_calls"),
 			client_options_changed: names(fieldOf(validity, "client_options_changed") ?? []),
@@ -238,7 +244,8 @@ const number = (value: PythonJson | undefined): number => {
 };
 
 /** Python's `+`: an int unless a float takes part. */
-const plus = (left: PythonJson | undefined, right: PythonJson | undefined): PythonJson => (left instanceof PythonFloat || right instanceof PythonFloat ? new PythonFloat(number(left) + number(right)) : number(left) + number(right));
+const plus = (left: PythonJson | undefined, right: PythonJson | undefined): PythonJson =>
+	left instanceof PythonFloat || right instanceof PythonFloat ? new PythonFloat(number(left) + number(right)) : number(left) + number(right);
 
 /** The agent's main model as "route/model": the alias its description names, else `main`. */
 const mainModel = (shown: PythonFields): PythonJson => {
@@ -319,7 +326,12 @@ const trialConfig = (shown: PythonFields, jobName: string, jobId: string): Pytho
 
 /** RFC 4122 version 5: the SHA-1 of the namespace's bytes and the name. */
 export const uuid5 = (namespace: string, name: string): string => {
-	const bytes = createHash("sha1").update(Buffer.from(namespace.replaceAll("-", ""), "hex")).update(name).digest().subarray(0, 16);
+	const bytes = createHash("sha1")
+		.update(Buffer.from(namespace.replaceAll("-", ""), "hex"))
+		.update(name)
+		.digest()
+		.subarray(0, 16);
+
 	bytes[6] = ((bytes[6] ?? 0) & 0x0f) | 0x50;
 	bytes[8] = ((bytes[8] ?? 0) & 0x3f) | 0x80;
 	const hex = bytes.toString("hex");
@@ -541,7 +553,15 @@ export const exportJob = (runDirs: ReadonlyArray<string>, jobDir: string, includ
 		yield* fs.remove(jobDir, { recursive: true, force: true });
 		yield* fs.makeDirectory(jobDir, { recursive: true });
 		yield* fs.writeFileString(join(jobDir, MARK), "");
-		const jobId = uuid5(IDS, trials.map((trial) => trial.record.trial.run_id).toSorted(byCodePoint).join(" "));
+
+		const jobId = uuid5(
+			IDS,
+			trials
+				.map((trial) => trial.record.trial.run_id)
+				.toSorted(byCodePoint)
+				.join(" "),
+		);
+
 		const results: PythonFields[] = [];
 
 		for (const trial of trials) {

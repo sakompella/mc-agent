@@ -18,7 +18,15 @@ import { AppRoute, heatmapRouter, papercutsRouter, urlToAppRoute } from "./route
 // MODEL
 
 /** The app: where the URL points, the sets whose client screens can stream and those streaming, whether the tab is visible, and the run, papercuts and heatmap pages. */
-export const Model = Schema.Struct({ route: AppRoute, sets: SetNames, live: SetNames, visible: Schema.Boolean, runPage: RunPage.Model, papercutsPage: PapercutsPage.Model, heatmapPage: HeatmapPage.Model });
+export const Model = Schema.Struct({
+	route: AppRoute,
+	sets: SetNames,
+	live: SetNames,
+	visible: Schema.Boolean,
+	runPage: RunPage.Model,
+	papercutsPage: PapercutsPage.Model,
+	heatmapPage: HeatmapPage.Model,
+});
 
 export type Model = typeof Model.Type;
 
@@ -42,9 +50,17 @@ export type Message = typeof Message.Type;
 
 // COMMAND
 
-const Navigate = Command.define("Navigate", { args: { url: Schema.String }, messages: [Message.CompletedNavigation], execute: ({ url }) => pushUrl(url).pipe(Effect.as(Message.CompletedNavigation())) });
+const Navigate = Command.define("Navigate", {
+	args: { url: Schema.String },
+	messages: [Message.CompletedNavigation],
+	execute: ({ url }) => pushUrl(url).pipe(Effect.as(Message.CompletedNavigation())),
+});
 
-const LoadPage = Command.define("LoadPage", { args: { href: Schema.String }, messages: [Message.CompletedNavigation], execute: ({ href }) => load(href).pipe(Effect.as(Message.CompletedNavigation())) });
+const LoadPage = Command.define("LoadPage", {
+	args: { href: Schema.String },
+	messages: [Message.CompletedNavigation],
+	execute: ({ href }) => load(href).pipe(Effect.as(Message.CompletedNavigation())),
+});
 
 export const LoadSets = Command.define("LoadSets", {
 	messages: [Message.LoadedSets, Message.FailedSets],
@@ -152,7 +168,10 @@ export const update = (model: Model, message: Message): Return =>
 // INIT
 
 export const init: Runtime.RoutingApplicationInit<Model, Message> = (url) => {
-	const first = enter({ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, papercutsPage: PapercutsPage.init, heatmapPage: HeatmapPage.init }, urlToAppRoute(url));
+	const first = enter(
+		{ route: AppRoute.NotFound({ path: "" }), sets: [], live: [], visible: true, runPage: RunPage.init, papercutsPage: PapercutsPage.init, heatmapPage: HeatmapPage.init },
+		urlToAppRoute(url),
+	);
 
 	return { model: first.model, commands: [...(first.commands ?? []), LoadSets()] };
 };

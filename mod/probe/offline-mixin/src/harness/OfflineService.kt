@@ -41,6 +41,7 @@ class OfflineService : MixinServiceAbstract(), IClassProvider, IClassBytecodePro
     private val primary = ContainerHandleVirtual("offline")
 
     override fun getName() = "Offline"
+
     override fun isValid() = true
 
     override fun offer(internal: IMixinInternal) {
@@ -49,13 +50,21 @@ class OfflineService : MixinServiceAbstract(), IClassProvider, IClassBytecodePro
     }
 
     override fun getClassProvider(): IClassProvider = this
+
     override fun getBytecodeProvider(): IClassBytecodeProvider = this
+
     override fun getTransformerProvider(): ITransformerProvider? = null
+
     override fun getClassTracker(): IClassTracker = this
+
     override fun getAuditTrail(): IMixinAuditTrail? = null
+
     override fun getFeatureValidator(): IFeatureValidator = IFeatureValidator.ALLOW_ALL
+
     override fun getAdviceProvider(): IAdviceProvider = IAdviceProvider.GENERIC
+
     override fun getPlatformAgents(): Collection<String> = emptyList()
+
     override fun getPrimaryContainer(): IContainerHandle = primary
 
     override fun getResourceAsStream(name: String): InputStream? =
@@ -63,18 +72,25 @@ class OfflineService : MixinServiceAbstract(), IClassProvider, IClassBytecodePro
 
     @Suppress("OVERRIDE_DEPRECATION") // IMixinService.getClassPath is deprecated but abstract
     override fun getClassPath(): Array<URL> = emptyArray()
+
     override fun findClass(name: String): Class<*> = Class.forName(name)
+
     override fun findClass(name: String, initialize: Boolean): Class<*> = Class.forName(name, initialize, OfflineService::class.java.classLoader)
+
     override fun findAgentClass(name: String, initialize: Boolean): Class<*> = findClass(name, initialize)
 
     override fun getClassNode(name: String): ClassNode = getClassNode(name, true, 0)
+
     override fun getClassNode(name: String, runTransformers: Boolean): ClassNode = getClassNode(name, runTransformers, 0)
+
     override fun getClassNode(name: String, runTransformers: Boolean, flags: Int): ClassNode {
         val data = OfflineWorld.bytes(name) ?: throw ClassNotFoundException(name)
         return ClassNode().also { ClassReader(data).accept(it, flags) }
     }
 
     override fun registerInvalidClass(className: String) {}
+
     override fun isClassLoaded(className: String) = false
+
     override fun getClassRestrictions(className: String) = ""
 }

@@ -38,10 +38,20 @@ const ROUTES = ["anthropic", "openai", "typesafeai"] as const;
 test("a table starts when each Anthropic or OpenAI alias has its endpoint pair and is free or listed, prices every alias, and scrubs every key it is given", () => {
 	hegel.test((tc) => {
 		const aliases = tc.draw(gs.arrays(gs.sampledFrom(ROUTES.flatMap((route) => ROUTE_MODELS[route].map((model) => ({ route, model })))), { maxSize: 4 }));
-		const env = Object.fromEntries(Object.values(PREFIXES).flatMap((prefix) => [`${prefix}_BASE_URL`, `${prefix}_API_KEY`, `${prefix}_PRICE_ZERO`].flatMap((name) => (tc.draw(gs.booleans()) ? [[name, name.endsWith("_PRICE_ZERO") ? "1" : `value-${name}`]] : []))));
+
+		const env = Object.fromEntries(
+			Object.values(PREFIXES).flatMap((prefix) =>
+				[`${prefix}_BASE_URL`, `${prefix}_API_KEY`, `${prefix}_PRICE_ZERO`].flatMap((name) => (tc.draw(gs.booleans()) ? [[name, name.endsWith("_PRICE_ZERO") ? "1" : `value-${name}`]] : [])),
+			),
+		);
+
 		const free = (route: (typeof ROUTES)[number]) => `${PREFIXES[route]}_PRICE_ZERO` in env;
 		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(aliases.map((alias, index) => [`a${index}`, alias])) });
-		const starts = aliases.every(({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (free(route) || !model.endsWith("unlisted"))));
+
+		const starts = aliases.every(
+			({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (free(route) || !model.endsWith("unlisted"))),
+		);
+
 		const ai = Result.try(() => configuredAiOptions(raw, "/unused", () => fetch, env));
 
 		expect(ai.isOk()).toBe(starts);
@@ -56,7 +66,11 @@ test("a table starts when each Anthropic or OpenAI alias has its endpoint pair a
 			if (route !== "typesafeai") expect(alias?.target.cost.input === 0).toBe(free(route));
 		}
 
-		expect([...(ai.value.secrets ?? [])].sort()).toEqual(Object.entries(env).flatMap(([name, value]) => (name.endsWith("_API_KEY") ? [value] : [])).sort());
+		expect([...(ai.value.secrets ?? [])].sort()).toEqual(
+			Object.entries(env)
+				.flatMap(([name, value]) => (name.endsWith("_API_KEY") ? [value] : []))
+				.sort(),
+		);
 	});
 });
 
@@ -72,11 +86,14 @@ test("the TypeSafe endpoint is read at each decision, so the default table start
 
 	const asked: string[] = [];
 
-	const service = Bun.serve({ port: 0, fetch: (request) => {
-		asked.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
+	const service = Bun.serve({
+		port: 0,
+		fetch: (request) => {
+			asked.push(`${new URL(request.url).pathname} ${request.headers.get("authorization")}`);
 
-		return Response.json({ answers: { decision: { probabilities: { a: 1, b: 0 } } } });
-	} });
+			return Response.json({ answers: { decision: { probabilities: { a: 1, b: 0 } } } });
+		},
+	});
 
 	try {
 		Object.assign(env, { TYPESAFEAI_BASE_URL: `http://127.0.0.1:${service.port}/v1`, TYPESAFEAI_API_KEY: "decision-key" });
@@ -94,12 +111,14 @@ test("reflex asks the default decision alias when the caller names no model", as
 		const sdk = await run.control();
 		const asked: string[] = [];
 
-		const reflex = reflexMember(sdk.core, { decide: async (args) => {
-			asked.push(args.model);
+		const reflex = reflexMember(sdk.core, {
+			decide: async (args) => {
+				asked.push(args.model);
 
-			// SAFETY: ask-main is one of the supplied choices; the cast only satisfies the generic return type.
-			return Result.ok({ choice: "ask-main", probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
-		} });
+				// SAFETY: ask-main is one of the supplied choices; the cast only satisfies the generic return type.
+				return Result.ok({ choice: "ask-main", probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+			},
+		});
 
 		await reflex.run({ instruction: "walk", maxMs: 1000 });
 		expect(asked.length).toBeGreaterThan(0);
@@ -130,16 +149,27 @@ test("SDK logs preserve scalar fields, severity and execution without control", 
 			expect(answer.isOk()).toBe(true);
 
 			if (answer.isErr()) throw new Error(answer.error.kind);
-			expect(run.lines().find((line) => line.span === answer.value.span)).toMatchObject({ kind: "log", name: "agent.check", execution: expect.stringMatching(/^x-/), attrs: { level, text: "hello", count: 2, flag: false, absent: null } });
+			expect(run.lines().find((line) => line.span === answer.value.span)).toMatchObject({
+				kind: "log",
+				name: "agent.check",
+				execution: expect.stringMatching(/^x-/),
+				attrs: { level, text: "hello", count: 2, flag: false, absent: null },
+			});
 		}
 
 		expect(await sdk.log.info("bad event")).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
-		expect(new Set(run.lines().filter((line) => line.kind === "log").map((line) => line.execution)).size).toBe(1);
+		expect(
+			new Set(
+				run
+					.lines()
+					.filter((line) => line.kind === "log")
+					.map((line) => line.execution),
+			).size,
+		).toBe(1);
 	} finally {
 		await run.stop();
 	}
 });
-
 
 test("a trace write failure is a typed SDK log refusal", async () => {
 	const run = await simRun();

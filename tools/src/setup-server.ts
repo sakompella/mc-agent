@@ -150,7 +150,10 @@ const trackedCopies = (fs: FileSystem.FileSystem, source: string) =>
 			["eula.txt", "eula.txt"],
 		];
 
-		for (const [folder, base] of [["config", "config"], ["plugin-config", "plugins"]] as const) {
+		for (const [folder, base] of [
+			["config", "config"],
+			["plugin-config", "plugins"],
+		] as const) {
 			const found = yield* fs.readDirectory(join(source, folder), { recursive: true });
 			const files = yield* Effect.filter(found.toSorted(byParts), (relative) => Effect.map(fs.stat(join(source, folder, relative)), (info) => info.type === "File"));
 
@@ -166,7 +169,11 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 		const fs = yield* FileSystem.FileSystem;
 		const listener = yield* bluemapListener(values);
 		const wrote: Array<string> = [];
-		const bluemap = new Map([["BLUEMAP_HOST", JSON.stringify(listener.host)], ["BLUEMAP_PORT", String(listener.port)]]);
+
+		const bluemap = new Map([
+			["BLUEMAP_HOST", JSON.stringify(listener.host)],
+			["BLUEMAP_PORT", String(listener.port)],
+		]);
 
 		const put = Effect.fn("setupServer.put")(function* (relative: string, data: Uint8Array, mode?: number) {
 			const changed = yield* writeIfChanged(fs, join(serverDir, relative), data, mode);
@@ -186,7 +193,12 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 
 		const whitelist = join(serverDir, "whitelist.json");
 		const entries = (yield* fs.exists(whitelist)) ? yield* fs.readFileString(whitelist).pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(Schema.Array(WhitelistEntry))))) : [];
-		const listed = (yield* fs.readFileString(join(source, "whitelist.txt"))).split(LINE_BREAK).map((line) => line.trim()).filter((line) => line !== "");
+
+		const listed = (yield* fs.readFileString(join(source, "whitelist.txt")))
+			.split(LINE_BREAK)
+			.map((line) => line.trim())
+			.filter((line) => line !== "");
+
 		const player = values.get("MC_PLAYER");
 
 		yield* put("whitelist.json", Buffer.from(JSON.stringify(withPlayers(entries, player === undefined ? listed : [...listed, player]), null, 2)));

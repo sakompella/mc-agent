@@ -27,11 +27,15 @@ test("native sessions use the mod clock, retry commands, renew the latest lease 
 			paths.push(path);
 
 			if (path === "/control/status")
-
 				return Response.json({ ...stamp(), generation, commands: receipt === null ? [] : [{ receipt, state: "applied", appliedAtMs: Date.now() }], heldKeys: [], lastReleaseAtMs: Date.now() });
 			const body: unknown = await request.json();
 
-			if (!Value.Check(Type.Object({ leaseMs: Type.Optional(Type.Number()), leaseId: Type.Optional(Type.String()), session: Type.Optional(Type.String()), commandId: Type.Optional(Type.String()) }), body))
+			if (
+				!Value.Check(
+					Type.Object({ leaseMs: Type.Optional(Type.Number()), leaseId: Type.Optional(Type.String()), session: Type.Optional(Type.String()), commandId: Type.Optional(Type.String()) }),
+					body,
+				)
+			)
 				return new Response("bad request", { status: 400 });
 
 			if (path === "/control/acquire") return Response.json({ ...stamp(), session: "native-session", generation, lease: { id: lease, expiresAtMs: Date.now() + (body.leaseMs ?? 1000) } });
@@ -170,14 +174,14 @@ test("a lost lease never reacquires control and mod refusals stay refusals", asy
 		await Bun.sleep(750);
 
 		const rejected = await port.submit({
-				session: control.id,
-				generation: 1,
-				sequence: 1,
-				commandId: commandId("expired"),
-				sourceFrame: { boot: control.boot, seq: 1 },
-				deadline: bridgeInstant(Date.now() + 100),
-				input: { kind: "tap", key: "inventory" },
-			});
+			session: control.id,
+			generation: 1,
+			sequence: 1,
+			commandId: commandId("expired"),
+			sourceFrame: { boot: control.boot, seq: 1 },
+			deadline: bridgeInstant(Date.now() + 100),
+			input: { kind: "tap", key: "inventory" },
+		});
 
 		expect(rejected.isErr() && rejected.error.message).toContain("session lost");
 		expect(acquires).toBe(1);
@@ -187,7 +191,6 @@ test("a lost lease never reacquires control and mod refusals stay refusals", asy
 		server.stop(true);
 	}
 });
-
 
 test("status accepts transient tap keys and exposes only held BridgeKeys", async () => {
 	const heldKeys = ["forward", "attack", "hotbar_1", "hotbar_9", "inventory", "close_screen", "respawn"];
@@ -209,7 +212,9 @@ test.each(["stale-screen", "screen-not-clickable"])("a click the mod rejected as
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("click"), state: "rejected", reason, receivedAt: bridgeInstant(1234), endedAt: bridgeInstant(1234) }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([
+			{ commandId: commandId("click"), state: "rejected", reason, receivedAt: bridgeInstant(1234), endedAt: bridgeInstant(1234) },
+		]);
 	} finally {
 		await port.close();
 	}
@@ -222,7 +227,9 @@ test("an applied look is read from the status with the turn the mod says it made
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("look"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), turn: { yaw: 30, pitch: 12.5 } }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([
+			{ commandId: commandId("look"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), turn: { yaw: 30, pitch: 12.5 } },
+		]);
 	} finally {
 		await port.close();
 	}
@@ -235,7 +242,9 @@ test("a measured hold that ended is read from the status with how far the mod sa
 	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
 
 	try {
-		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("walk"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), moved: { dx: -1.5, dy: 0, dz: 2.3 } }]);
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([
+			{ commandId: commandId("walk"), state: "applied", receivedAt: bridgeInstant(1234), appliedAt: bridgeInstant(1234), moved: { dx: -1.5, dy: 0, dz: 2.3 } },
+		]);
 	} finally {
 		await port.close();
 	}
@@ -243,35 +252,44 @@ test("a measured hold that ended is read from the status with how far the mod sa
 
 test("concurrent hold and pulse use one ordered sender without status reads", async () => {
 	let unblock: () => void = () => undefined;
-	const blocked = new Promise<void>((resolve) => { unblock = resolve; });
+
+	const blocked = new Promise<void>((resolve) => {
+		unblock = resolve;
+	});
+
 	const posted: number[] = [];
 	let reads = 0;
 
-	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async (url, options) => {
-		const path = new URL(String(url)).pathname;
-		const stamp = { boot: "boot", nowMs: Date.now() };
+	const port = new BridgePort({
+		baseUrl: "http://mod",
+		token: "test",
+		clock: systemClock,
+		fetch: async (url, options) => {
+			const path = new URL(String(url)).pathname;
+			const stamp = { boot: "boot", nowMs: Date.now() };
 
-		if (path === "/control/status") {
-			reads++;
+			if (path === "/control/status") {
+				reads++;
 
-			return Response.json({ ...stamp, generation: 1, commands: [], heldKeys: [] });
-		}
+				return Response.json({ ...stamp, generation: 1, commands: [], heldKeys: [] });
+			}
 
-		if (path === "/control/acquire") return Response.json({ ...stamp, session: "s", generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } });
+			if (path === "/control/acquire") return Response.json({ ...stamp, session: "s", generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } });
 
-		if (path === "/input") {
-			const body: unknown = JSON.parse(String(options?.body));
+			if (path === "/input") {
+				const body: unknown = JSON.parse(String(options?.body));
 
-			if (!Value.Check(Type.Object({ sequence: Type.Integer(), commandId: Type.String() }), body)) throw new Error("invalid input");
-			posted.push(body.sequence);
+				if (!Value.Check(Type.Object({ sequence: Type.Integer(), commandId: Type.String() }), body)) throw new Error("invalid input");
+				posted.push(body.sequence);
 
-			if (body.sequence === 1) await blocked;
+				if (body.sequence === 1) await blocked;
 
-			return Response.json({ ...stamp, commandId: body.commandId, duplicate: false, result: "admitted" });
-		}
+				return Response.json({ ...stamp, commandId: body.commandId, duplicate: false, result: "admitted" });
+			}
 
-		return Response.json(stamp);
-	} });
+			return Response.json(stamp);
+		},
+	});
 
 	try {
 		const control = (await port.acquire(sessionId("test"))).unwrap();
@@ -292,7 +310,6 @@ test("concurrent hold and pulse use one ordered sender without status reads", as
 	}
 });
 
-
 test.each(["503", "hung"])("renewal retries and reports loss once without reacquiring after %s", async (failure) => {
 	const clock = new VirtualClock();
 	let renewals = 0;
@@ -301,27 +318,32 @@ test.each(["503", "hung"])("renewal retries and reports loss once without reacqu
 	let hang = false;
 	const losses: string[] = [];
 
-	const control = new ModControl(async (path) => {
-		const stamp = { boot: "boot", nowMs: 10000 + clock.now() };
+	const control = new ModControl(
+		async (path) => {
+			const stamp = { boot: "boot", nowMs: 10000 + clock.now() };
 
-		if (path === "/control/acquire") {
-			acquires++;
+			if (path === "/control/acquire") {
+				acquires++;
 
-			return Result.ok(Response.json({ ...stamp, session: "s", generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } }));
-		}
+				return Result.ok(Response.json({ ...stamp, session: "s", generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } }));
+			}
 
-		if (path === "/control/renew") {
-			renewals++;
+			if (path === "/control/renew") {
+				renewals++;
 
-			if (hang) return new Promise(() => undefined);
+				if (hang) return new Promise(() => undefined);
 
-			if (fail) return Result.ok(new Response("temporary", { status: 503 }));
+				if (fail) return Result.ok(new Response("temporary", { status: 503 }));
 
-			return Result.ok(Response.json({ ...stamp, generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } }));
-		}
+				return Result.ok(Response.json({ ...stamp, generation: 1, lease: { id: "l", expiresAtMs: stamp.nowMs + 1000 } }));
+			}
 
-		return Result.ok(Response.json(stamp));
-	}, () => undefined, clock, (session) => losses.push(session));
+			return Result.ok(Response.json(stamp));
+		},
+		() => undefined,
+		clock,
+		(session) => losses.push(session),
+	);
 
 	try {
 		(await control.acquire()).unwrap();
@@ -338,7 +360,20 @@ test.each(["503", "hung"])("renewal retries and reports loss once without reacqu
 		await clock.advance(2000);
 		expect(losses).toEqual(["s"]);
 		expect(acquires).toBe(1);
-		const submitted = await control.submit({ session: controlSessionId("s"), generation: 1, sequence: 1, commandId: commandId("lost"), sourceFrame: { boot: bootId("boot"), seq: 1 }, deadline: bridgeInstant(20000), input: { kind: "release" } }, { release_all: true });
+
+		const submitted = await control.submit(
+			{
+				session: controlSessionId("s"),
+				generation: 1,
+				sequence: 1,
+				commandId: commandId("lost"),
+				sourceFrame: { boot: bootId("boot"), seq: 1 },
+				deadline: bridgeInstant(20000),
+				input: { kind: "release" },
+			},
+			{ release_all: true },
+		);
+
 		expect(submitted.isErr() && submitted.error.message).toContain("session lost");
 	} finally {
 		await control.close();

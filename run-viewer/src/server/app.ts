@@ -90,10 +90,24 @@ const reportsOf = (site: Site, run: Option.Option<string>) =>
 		return runs.filter(({ id }) => Option.isNone(run) || run.value === id).flatMap(({ id, startedAt }) => readReports(join(site.runsRoot, id), id, startedAt));
 	});
 
-const lastQuery = (query: URLSearchParams, name: string): Option.Option<string> => Option.fromUndefinedOr(query.getAll(name).filter((value) => value !== "").at(-1));
+const lastQuery = (query: URLSearchParams, name: string): Option.Option<string> =>
+	Option.fromUndefinedOr(
+		query
+			.getAll(name)
+			.filter((value) => value !== "")
+			.at(-1),
+	);
 
 const GET: ReadonlyArray<Route> = [
-	[/^\/api\/runs$/, () => RunRecords.use((records) => records.list).pipe(Effect.flatMap((runs) => json(RunSummaries, runs)), Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))), some)],
+	[
+		/^\/api\/runs$/,
+		() =>
+			RunRecords.use((records) => records.list).pipe(
+				Effect.flatMap((runs) => json(RunSummaries, runs)),
+				Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))),
+				some,
+			),
+	],
 	[
 		/^\/api\/papercuts$/,
 		(_, query, site) =>
@@ -113,10 +127,23 @@ const GET: ReadonlyArray<Route> = [
 				if (Result.isFailure(chosen)) return text(400, chosen.failure.message);
 				const runs = new Set((yield* (yield* RunRecords).runIds).map(({ id }) => id));
 
-				return yield* json(Heatmap, heatmap(site.evalsRoot, chosen.success, (id) => runs.has(id)));
-			}).pipe(Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))), some),
+				return yield* json(
+					Heatmap,
+					heatmap(site.evalsRoot, chosen.success, (id) => runs.has(id)),
+				);
+			}).pipe(
+				Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))),
+				some,
+			),
 	],
-	[/^\/api\/sets$/, () => Sets.use((sets) => sets.names).pipe(Effect.flatMap((names) => json(SetNames, names)), some)],
+	[
+		/^\/api\/sets$/,
+		() =>
+			Sets.use((sets) => sets.names).pipe(
+				Effect.flatMap((names) => json(SetNames, names)),
+				some,
+			),
+	],
 	[
 		/^\/api\/sets\/([^/]+)\/live$/,
 		(match) =>
@@ -138,15 +165,17 @@ const GET: ReadonlyArray<Route> = [
 	[
 		/^\/api\/runs\/([^/]+)\/frames\/([0-9a-f]{64})$/,
 		(match) =>
-			forRun(RunRecords.use((records) => records.image(match[1] ?? "", match[2] ?? "")), (found) =>
-				Option.match(found, { onNone: () => text(404, "no such frame"), onSome: (image) => send(200, image.bytes, image.type, IMMUTABLE) }),
+			forRun(
+				RunRecords.use((records) => records.image(match[1] ?? "", match[2] ?? "")),
+				(found) => Option.match(found, { onNone: () => text(404, "no such frame"), onSome: (image) => send(200, image.bytes, image.type, IMMUTABLE) }),
 			),
 	],
 	[
 		/^\/api\/runs\/([^/]+)\/client-frames\/([0-9]+\.jpg)$/,
 		(match) =>
-			forRun(RunRecords.use((records) => records.clientFrame(match[1] ?? "", match[2] ?? "")), (found) =>
-				Option.match(found, { onNone: () => text(404, "no such client frame"), onSome: (jpeg) => send(200, jpeg, "image/jpeg", IMMUTABLE) }),
+			forRun(
+				RunRecords.use((records) => records.clientFrame(match[1] ?? "", match[2] ?? "")),
+				(found) => Option.match(found, { onNone: () => text(404, "no such client frame"), onSome: (jpeg) => send(200, jpeg, "image/jpeg", IMMUTABLE) }),
 			),
 	],
 	[

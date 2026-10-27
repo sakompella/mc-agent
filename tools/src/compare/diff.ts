@@ -40,7 +40,7 @@ const sameJson = (left: Json, right: Json): boolean => JSON.stringify(left) === 
 
 /** Every place two JSON values differ, as leaf paths like `/body/moments[3]/at` (`~` in a key is written `~0`, `/` `~1`, `[` `~2`). Object key order and number spelling (`1` or `1.0`) do not count. `maskTimes` hides string values of `at` keys. */
 export const diff = (old: Json, now: Json, prefix: string, maskTimes: boolean): ReadonlyArray<Delta> => {
-	const read = (value: Json) => new Map((maskTimes ? leaves(value, prefix).map(masked) : leaves(value, prefix)));
+	const read = (value: Json) => new Map(maskTimes ? leaves(value, prefix).map(masked) : leaves(value, prefix));
 	const before = read(old);
 	const after = read(now);
 

@@ -117,7 +117,10 @@ test("the report keeps apart what was not played alike, whatever the order of th
 			expect(report.conditions).toHaveLength(3);
 			const main = report.conditions.find((condition) => condition.agent === "aaaaaaaaaaaa" && "T3" in condition.tasks);
 			const capped = Object.entries(main?.tasks ?? {}).flatMap(([name, task]) => (name.startsWith("T1@") ? [[task.rmst_s, task.time_score]] : []));
-			expect(capped.toSorted((left, right) => (left[0] ?? 0) - (right[0] ?? 0))).toEqual([[20, 0], [100, 0.667]]);
+			expect(capped.toSorted((left, right) => (left[0] ?? 0) - (right[0] ?? 0))).toEqual([
+				[20, 0],
+				[100, 0.667],
+			]);
 		},
 		{ testCases: 50 },
 	);

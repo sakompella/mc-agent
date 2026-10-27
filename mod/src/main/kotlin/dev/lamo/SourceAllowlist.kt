@@ -30,11 +30,12 @@ internal class SourceAllowlist private constructor(private val nets: List<Net>) 
         private fun net(entry: String): Net {
             val parts = entry.trim { it <= ' ' }.split("/", limit = 2)
             require(parts[0].matches(ADDRESS_CHARS)) { "Bad allow entry: $entry" }
-            val address = try {
-                InetAddress.getByName(parts[0]).address
-            } catch (e: UnknownHostException) {
-                throw IllegalArgumentException("Bad allow entry: $entry")
-            }
+            val address =
+                try {
+                    InetAddress.getByName(parts[0]).address
+                } catch (e: UnknownHostException) {
+                    throw IllegalArgumentException("Bad allow entry: $entry")
+                }
             val prefix = if (parts.size == 2) parts[1].toIntOrNull() ?: throw IllegalArgumentException("Bad allow entry: $entry") else address.size * 8
             require(prefix in 0..address.size * 8) { "Bad prefix: $entry" }
             return Net(address, prefix)

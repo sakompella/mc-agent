@@ -7,7 +7,8 @@ const available = (await checkPodman(process.env)).isOk() && (await statePodman(
 
 const containers = async (): Promise<string[]> => (await statePodman(["ps", "--all", "--format", "{{.Names}}"])).stdout.split("\n").filter((name) => name !== "");
 
-const leakingSuite = (mode: "fail" | "hang" | "bystander") => Bun.spawn(["bun", "test", "./test/fixtures/leaking-test.ts"], { cwd: SANDBOX_DIR, env: { ...process.env, LEAK_MODE: mode }, stdout: "pipe", stderr: "pipe" });
+const leakingSuite = (mode: "fail" | "hang" | "bystander") =>
+	Bun.spawn(["bun", "test", "./test/fixtures/leaking-test.ts"], { cwd: SANDBOX_DIR, env: { ...process.env, LEAK_MODE: mode }, stdout: "pipe", stderr: "pipe" });
 
 describe.skipIf(!available)("the suite's containers", () => {
 	test("a test that fails after starting a container leaves none", async () => {

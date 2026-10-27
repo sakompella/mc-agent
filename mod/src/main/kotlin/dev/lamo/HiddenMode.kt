@@ -1,17 +1,16 @@
 package dev.lamo
 
-import org.lwjgl.glfw.GLFW
-import org.lwjgl.util.tinyfd.TinyFileDialogs
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import org.lwjgl.glfw.GLFW
+import org.lwjgl.util.tinyfd.TinyFileDialogs
 
 /**
  * Hidden mode: the game runs with an invisible window that never becomes the active app.
  *
- * It is switched on only by the JVM property `-Dlamo.hidden=true`, never by the bridge config, so a
- * broken config or a failed HTTP server can never turn hiding off. Once on, every safety step is
- * fail-closed: if one fails the JVM halts before glfwInit or before the first frame.
+ * It is switched on only by the JVM property `-Dlamo.hidden=true`, never by the bridge config, so a broken config or a failed HTTP server can never turn hiding
+ * off. Once on, every safety step is fail-closed: if one fails the JVM halts before glfwInit or before the first frame.
  */
 object HiddenMode {
     /** Exit status when the safety setup before glfwInit fails. */
@@ -29,15 +28,16 @@ object HiddenMode {
 
     private val ENABLED = parseEnabled(System.getProperty("lamo.hidden"))
 
-    @JvmStatic
-    fun enabled(): Boolean = ENABLED
+    @JvmStatic fun enabled(): Boolean = ENABLED
 
     /** Any value other than "true" or "false" (or absent) is a typo we refuse to guess about. */
-    internal fun parseEnabled(value: String?): Boolean = when (value) {
-        null, "false" -> false
-        "true" -> true
-        else -> halt(EXIT_SETUP_FAILED, "lamo.hidden must be true or false, got '$value'")
-    }
+    internal fun parseEnabled(value: String?): Boolean =
+        when (value) {
+            null,
+            "false" -> false
+            "true" -> true
+            else -> halt(EXIT_SETUP_FAILED, "lamo.hidden must be true or false, got '$value'")
+        }
 
     /** Runs on the main thread immediately before GLFW.glfwInit(). */
     @JvmStatic
@@ -71,8 +71,8 @@ object HiddenMode {
     }
 
     /**
-     * Runs right after the window exists and before any frame. Checks the window is not visible
-     * (GLFW and NSWindow), the app is an Accessory and not active, then writes the handshake file.
+     * Runs right after the window exists and before any frame. Checks the window is not visible (GLFW and NSWindow), the app is an Accessory and not active,
+     * then writes the handshake file.
      */
     @JvmStatic
     fun afterCreateWindow(window: Long) {

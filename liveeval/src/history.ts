@@ -82,7 +82,14 @@ export const history = (taskId: string, records: ReadonlyArray<RunRecord>): stri
 	const rows = [HEADER, ...[...groups.values()].map(groupRow)];
 	const widths = HEADER.map((_, column) => Math.max(...rows.map((row) => width(row[column] ?? ""))));
 
-	return rows.map((row) => row.map((cell, column) => cell + " ".repeat((widths[column] ?? 0) - width(cell))).join("  ").trimEnd()).join("\n");
+	return rows
+		.map((row) =>
+			row
+				.map((cell, column) => cell + " ".repeat((widths[column] ?? 0) - width(cell)))
+				.join("  ")
+				.trimEnd(),
+		)
+		.join("\n");
 };
 
 /** Every task with run records and how many each has. */
@@ -91,5 +98,10 @@ export const tasks = (records: ReadonlyArray<RunRecord>): string => {
 
 	for (const record of records) counts.set(record.task.id, (counts.get(record.task.id) ?? 0) + 1);
 
-	return [...counts].toSorted(([left], [right]) => byCodePoint(left, right)).map(([task, count]) => `${task}  ${count}`).join("\n") || "no run records";
+	return (
+		[...counts]
+			.toSorted(([left], [right]) => byCodePoint(left, right))
+			.map(([task, count]) => `${task}  ${count}`)
+			.join("\n") || "no run records"
+	);
 };

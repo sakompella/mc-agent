@@ -73,32 +73,40 @@ beforeAll(async () => {
 
 afterAll(() => rm(work, { recursive: true, force: true }));
 
-test.skipIf(!Bun.which("python3"))("a server compared with itself shows no difference, and every kind of answer was asked", async () => {
-	const { output, code } = await compare("--old", python(REPO), "--new", python(REPO));
-	expect(output).toContain("0 differences");
-	expect(output).toMatch(/200×\d+/);
-	expect(output).toMatch(/403×\d+/);
-	expect(code).toBe(0);
-}, 60_000);
+test.skipIf(!Bun.which("python3"))(
+	"a server compared with itself shows no difference, and every kind of answer was asked",
+	async () => {
+		const { output, code } = await compare("--old", python(REPO), "--new", python(REPO));
+		expect(output).toContain("0 differences");
+		expect(output).toMatch(/200×\d+/);
+		expect(output).toMatch(/403×\d+/);
+		expect(code).toBe(0);
+	},
+	60_000,
+);
 
-test.skipIf(!Bun.which("python3"))("a changed server is found, and listing the difference with its reason accepts it", async () => {
-	const changed = await compare("--old", python(REPO), "--new", python(altered));
-	expect(changed.output).toContain("/api/papercuts#/body[0]/offsetS");
-	expect(changed.code).toBe(1);
+test.skipIf(!Bun.which("python3"))(
+	"a changed server is found, and listing the difference with its reason accepts it",
+	async () => {
+		const changed = await compare("--old", python(REPO), "--new", python(altered));
+		expect(changed.output).toContain("/api/papercuts#/body[0]/offsetS");
+		expect(changed.code).toBe(1);
 
-	const known = join(work, "known.json");
-	const requests = ["/api/papercuts", "/api/papercuts?run=:run", "/api/papercuts (after decisions)", "/api/papercuts?run=:run (after decisions)"];
-	await writeFile(known, JSON.stringify(requests.map((request) => ({ run: "*", path: `GET ${request}#/body[0]/offsetS`, reason: "a deliberate change", issue: 179 }))));
-	const listed = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
-	expect(listed.output).not.toContain("known entries nothing matched");
-	expect(listed.code).toBe(0);
+		const known = join(work, "known.json");
+		const requests = ["/api/papercuts", "/api/papercuts?run=:run", "/api/papercuts (after decisions)", "/api/papercuts?run=:run (after decisions)"];
+		await writeFile(known, JSON.stringify(requests.map((request) => ({ run: "*", path: `GET ${request}#/body[0]/offsetS`, reason: "a deliberate change", issue: 179 }))));
+		const listed = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
+		expect(listed.output).not.toContain("known entries nothing matched");
+		expect(listed.code).toBe(0);
 
-	const left = { run: "*", path: "discovery#/runs (the root holds 0)", reason: "the root holds no other run", issue: 180 };
-	await writeFile(known, JSON.stringify([{ run: RUN, reason: "a run the new server does not read", issue: 180 }, left]));
-	const wholeRun = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
-	expect(wholeRun.output).toContain("every known entry matched");
-	expect(wholeRun.code).toBe(0);
-}, 120_000);
+		const left = { run: "*", path: "discovery#/runs (the root holds 0)", reason: "the root holds no other run", issue: 180 };
+		await writeFile(known, JSON.stringify([{ run: RUN, reason: "a run the new server does not read", issue: 180 }, left]));
+		const wholeRun = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
+		expect(wholeRun.output).toContain("every known entry matched");
+		expect(wholeRun.code).toBe(0);
+	},
+	120_000,
+);
 
 const FAKE = join(REPO, "tools/test/fake-viewer.ts");
 

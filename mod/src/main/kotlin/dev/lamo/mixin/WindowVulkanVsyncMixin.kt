@@ -7,9 +7,8 @@ import org.spongepowered.asm.mixin.injection.At
 import org.spongepowered.asm.mixin.injection.ModifyVariable
 
 /**
- * VulkanMod only (see LamoMixinPlugin). Its @Overwrite of updateVsync stores the flag and calls
- * Vulkan.setVsync, which picks the swapchain present mode. Forcing the argument to false keeps the
- * swapchain off FIFO, which would otherwise wait on a display the hidden window is not on.
+ * VulkanMod only (see LamoMixinPlugin). Its @Overwrite of updateVsync stores the flag and calls Vulkan.setVsync, which picks the swapchain present mode.
+ * Forcing the argument to false keeps the swapchain off FIFO, which would otherwise wait on a display the hidden window is not on.
  */
 @Mixin(value = [Window::class], priority = 1100)
 abstract class WindowVulkanVsyncMixin {

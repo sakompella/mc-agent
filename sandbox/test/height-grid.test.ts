@@ -85,7 +85,8 @@ describe("the mod's height grid", () => {
 	});
 
 	test("a cell that is not a height, a turn given as facing, a missing row or an extra key is refused", () => {
-		for (const bad of ["lava", "1", "+01", "-0", "0?", ">=2?", "+1 wall", "", "+12345", "0.5", "+0.25", "+1.0", "-0.0", "+1..-1?", "+1..+1?", "-0.5..-1.5?"]) expect(parseHeightGrid(withRow(2, ["0", "0", bad, "0", "0"])).isErr()).toBe(true);
+		for (const bad of ["lava", "1", "+01", "-0", "0?", ">=2?", "+1 wall", "", "+12345", "0.5", "+0.25", "+1.0", "-0.0", "+1..-1?", "+1..+1?", "-0.5..-1.5?"])
+			expect(parseHeightGrid(withRow(2, ["0", "0", bad, "0", "0"])).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, turn: "grid turned 20° left of your view" }).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, turn: "facing north" }).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, rows: GRID.rows.slice(1) }).isErr()).toBe(true);
@@ -173,7 +174,8 @@ describe("the mod's height grid", () => {
 			const base = named ? widenedNamed(LAVA_GRID, ahead) : widened(GRID, ahead);
 
 			const own = {
-				...base, from: 0 as const,
+				...base,
+				from: 0 as const,
 				rows: base.rows.map((row) => [named ? null : "?", ...row]),
 			};
 
@@ -196,5 +198,4 @@ describe("the mod's height grid", () => {
 		expect(parseHeightGrid({ ...own, x: 1 }, true, 5, 0).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, from: 0, rows: across(GRID.rows, 12) }, false, 10, 0).isErr()).toBe(true);
 	});
-
 });

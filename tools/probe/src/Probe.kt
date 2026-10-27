@@ -16,14 +16,13 @@ import org.lwjgl.system.macosx.DynamicLinkLoader
 import org.lwjgl.system.macosx.ObjCRuntime
 
 /**
- * Smallest test of the lamo hidden-window recipe with the same LWJGL 3.3.3 / GLFW 3.4.0
- * natives as Minecraft 1.21.11.
+ * Smallest test of the lamo hidden-window recipe with the same LWJGL 3.3.3 / GLFW 3.4.0 natives as Minecraft 1.21.11.
  *
- *   init: Accessory policy + COCOA_MENUBAR=false, glfwInit, report, glfwTerminate.
- *   fbo:  init, then a hidden 320x240 GL 3.2 core window, FBO clear + glReadPixels, invariants.
+ * init: Accessory policy + COCOA_MENUBAR=false, glfwInit, report, glfwTerminate. fbo: init, then a hidden 320x240 GL 3.2 core window, FBO clear + glReadPixels,
+ * invariants.
  *
- * Exit codes: 0 ok, 2 usage, 86 setup failed, 87 invariant failed, 88 pixel mismatch, 89 self-timeout.
- * Must run with -XstartOnFirstThread -Djava.awt.headless=true. Prints one JSON line on stdout.
+ * Exit codes: 0 ok, 2 usage, 86 setup failed, 87 invariant failed, 88 pixel mismatch, 89 self-timeout. Must run with -XstartOnFirstThread
+ * -Djava.awt.headless=true. Prints one JSON line on stdout.
  */
 object Probe {
     private const val POLICY_ACCESSORY = 1L
@@ -113,11 +112,19 @@ object Probe {
             GL11.glReadPixels(0, 0, 320, 240, GL11.GL_RGBA, GL11.GL_UNSIGNED_BYTE, px)
             val glError = GL11.glGetError()
             ensure(glError == GL11.GL_NO_ERROR, 86, "GL error 0x" + Integer.toHexString(glError))
-            val bad = (0 until 320 * 240).count { i ->
-                (0 until 3).any { c -> abs((px.get(i * 4 + c).toInt() and 0xFF) - CLEAR_RGB[c]) > 1 }
-            }
-            json.append(",\"pixel0\":[").append(px.get(0).toInt() and 0xFF).append(',').append(px.get(1).toInt() and 0xFF)
-                .append(',').append(px.get(2).toInt() and 0xFF).append("],\"bad_pixels\":").append(bad)
+            val bad =
+                (0 until 320 * 240).count { i ->
+                    (0 until 3).any { c -> abs((px.get(i * 4 + c).toInt() and 0xFF) - CLEAR_RGB[c]) > 1 }
+                }
+            json
+                .append(",\"pixel0\":[")
+                .append(px.get(0).toInt() and 0xFF)
+                .append(',')
+                .append(px.get(1).toInt() and 0xFF)
+                .append(',')
+                .append(px.get(2).toInt() and 0xFF)
+                .append("],\"bad_pixels\":")
+                .append(bad)
             ensure(bad == 0, 88, "$bad pixels differ from the clear colour")
         } finally {
             MemoryUtil.memFree(px)
@@ -139,12 +146,27 @@ object Probe {
         val nsKey = bool(JNI.invokePPP(ns, sel("isKeyWindow"), msgSend()))
         val policy = policy()
         val active = appActive()
-        json.append(",\"").append(label).append("\":{\"glfw_visible\":").append(visible)
-            .append(",\"glfw_focused\":").append(focused).append(",\"ns_visible\":").append(nsVisible)
-            .append(",\"ns_key\":").append(nsKey).append(",\"policy\":").append(policy)
-            .append(",\"app_active\":").append(active).append('}')
-        ensure(visible == 0 && focused == 0 && !nsVisible && !nsKey && policy == POLICY_ACCESSORY && !active,
-            87, "window invariants failed at $label")
+        json
+            .append(",\"")
+            .append(label)
+            .append("\":{\"glfw_visible\":")
+            .append(visible)
+            .append(",\"glfw_focused\":")
+            .append(focused)
+            .append(",\"ns_visible\":")
+            .append(nsVisible)
+            .append(",\"ns_key\":")
+            .append(nsKey)
+            .append(",\"policy\":")
+            .append(policy)
+            .append(",\"app_active\":")
+            .append(active)
+            .append('}')
+        ensure(
+            visible == 0 && focused == 0 && !nsVisible && !nsKey && policy == POLICY_ACCESSORY && !active,
+            87,
+            "window invariants failed at $label",
+        )
     }
 
     private fun writeHandshake() {
@@ -163,8 +185,14 @@ object Probe {
     // --- Objective-C, same calls as dev.lamo.MacActivation ---
 
     private fun app(): Long {
-        ensure(DynamicLinkLoader.dlopen("/System/Library/Frameworks/AppKit.framework/AppKit",
-            DynamicLinkLoader.RTLD_LAZY or DynamicLinkLoader.RTLD_GLOBAL) != 0L, 86, "dlopen AppKit failed")
+        ensure(
+            DynamicLinkLoader.dlopen(
+                "/System/Library/Frameworks/AppKit.framework/AppKit",
+                DynamicLinkLoader.RTLD_LAZY or DynamicLinkLoader.RTLD_GLOBAL,
+            ) != 0L,
+            86,
+            "dlopen AppKit failed",
+        )
         val cls = ObjCRuntime.objc_getClass("NSApplication")
         ensure(cls != 0L, 86, "NSApplication class missing")
         val app = JNI.invokePPP(cls, sel("sharedApplication"), msgSend())

@@ -11,7 +11,13 @@ import { fixtureClient, fixtureMods } from "../src/testing/fixture-client.ts";
 const run = <A, E>(program: Effect.Effect<A, E, BunServices.BunServices | HttpClient.HttpClient>): Promise<A> =>
 	program.pipe(Effect.provide(FetchHttpClient.layer), Effect.provide(BunServices.layer), Effect.runPromise);
 
-const options = (path: string): Readonly<Record<string, string>> => Object.fromEntries(readFileSync(path, "utf8").split("\n").filter((line) => line.includes(":")).map((line) => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1)]));
+const options = (path: string): Readonly<Record<string, string>> =>
+	Object.fromEntries(
+		readFileSync(path, "utf8")
+			.split("\n")
+			.filter((line) => line.includes(":"))
+			.map((line) => [line.slice(0, line.indexOf(":")), line.slice(line.indexOf(":") + 1)]),
+	);
 
 const cli = (root: string, args: ReadonlyArray<string>) => run(Command.runWith(setupInstances(root), { version: "0.0.0" })(args));
 
@@ -57,11 +63,27 @@ test("one instance builds elsewhere with its own port and token file", async () 
 test("placement options need an instance, and a port must be a port", async () => {
 	const root = fixtureClient();
 
-	for (const args of [["--dest", "/tmp/x"], ["--port", "8801"], ["--token-file", "/tmp/t"]]) {
-		expect((await cli(root, args).then(() => "built", (error: { message: string }) => error.message)).includes("need --instance")).toBe(true);
+	for (const args of [
+		["--dest", "/tmp/x"],
+		["--port", "8801"],
+		["--token-file", "/tmp/t"],
+	]) {
+		expect(
+			(
+				await cli(root, args).then(
+					() => "built",
+					(error: { message: string }) => error.message,
+				)
+			).includes("need --instance"),
+		).toBe(true);
 	}
 
-	expect(await cli(root, ["--instance", "sodium-min", "--port", "0"]).then(() => "built", (error: { message: string }) => error.message)).toContain("between 1 and 65535");
+	expect(
+		await cli(root, ["--instance", "sodium-min", "--port", "0"]).then(
+			() => "built",
+			(error: { message: string }) => error.message,
+		),
+	).toContain("between 1 and 65535");
 	expect(existsSync(join(root, "client", "sodium-min"))).toBe(false);
 });
 
@@ -73,13 +95,22 @@ test("no arguments builds every instance", async () => {
 	expect(existsSync(join(root, "client", "sodium-min", "mods"))).toBe(true);
 });
 
-const served = (tamper: string | undefined) => Bun.serve({ port: 0, hostname: "127.0.0.1", fetch: (request) => new Response(new URL(request.url).pathname.slice(1).startsWith(tamper ?? "\0") ? "tampered" : `the jar of ${new URL(request.url).pathname.slice(1).replace(/-1\.0\.jar$/, "")}`) });
+const served = (tamper: string | undefined) =>
+	Bun.serve({
+		port: 0,
+		hostname: "127.0.0.1",
+		fetch: (request) =>
+			new Response(new URL(request.url).pathname.slice(1).startsWith(tamper ?? "\0") ? "tampered" : `the jar of ${new URL(request.url).pathname.slice(1).replace(/-1\.0\.jar$/, "")}`),
+	});
 
 test("a missing mod is downloaded into the cache", async () => {
 	const server = served(undefined);
 
 	try {
-		const root = fixtureClient(fixtureMods((file) => `http://127.0.0.1:${server.port}/${file}`), false);
+		const root = fixtureClient(
+			fixtureMods((file) => `http://127.0.0.1:${server.port}/${file}`),
+			false,
+		);
 
 		await run(buildInstance(root, "sodium-min"));
 		expect(readFileSync(join(root, "client", "_mods_cache", "sodium-1.0.jar"), "utf8")).toBe("the jar of sodium");
@@ -93,8 +124,15 @@ test("a jar with the wrong checksum is refused and not kept", async () => {
 	const server = served("spark");
 
 	try {
-		const root = fixtureClient(fixtureMods((file) => `http://127.0.0.1:${server.port}/${file}`), false);
-		const outcome = await run(buildInstance(root, "sodium-min")).then(() => "built", (error: { message: string }) => error.message);
+		const root = fixtureClient(
+			fixtureMods((file) => `http://127.0.0.1:${server.port}/${file}`),
+			false,
+		);
+
+		const outcome = await run(buildInstance(root, "sodium-min")).then(
+			() => "built",
+			(error: { message: string }) => error.message,
+		);
 
 		expect(outcome).toContain("sha512 mismatch for spark-1.0.jar");
 		expect(existsSync(join(root, "client", "_mods_cache", "spark-1.0.jar"))).toBe(false);

@@ -7,9 +7,7 @@ import org.spongepowered.asm.mixin.gen.Accessor
 
 @Mixin(AbstractRecipeBookScreen::class)
 interface RecipeBookScreenAccessor {
-    @Accessor("widthTooNarrow")
-    fun lamoWidthTooNarrow(): Boolean
+    @Accessor("widthTooNarrow") fun lamoWidthTooNarrow(): Boolean
 
-    @Accessor("recipeBookComponent")
-    fun lamoRecipeBook(): RecipeBookComponent<*>
+    @Accessor("recipeBookComponent") fun lamoRecipeBook(): RecipeBookComponent<*>
 }

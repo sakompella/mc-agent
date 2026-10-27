@@ -120,13 +120,25 @@ export const measure = (options: Options) =>
 			then = now;
 		}
 
-		return { variant: "paper", scene: `idle-client-connected${options.tag}`, seed: 424242, mc: "1.21.11", server: options.remote ? "vm" : "local", tcp_rtt_ms: rtt, summary: summarize(samples), samples };
+		return {
+			variant: "paper",
+			scene: `idle-client-connected${options.tag}`,
+			seed: 424242,
+			mc: "1.21.11",
+			server: options.remote ? "vm" : "local",
+			tcp_rtt_ms: rtt,
+			summary: summarize(samples),
+			samples,
+		};
 	});
 
 if (import.meta.main) {
 	const command = Command.make(
 		TOOL,
-		{ duration: Flag.Int("duration").pipe(Flag.withDefault(120), Flag.withDescription("seconds to sample")), tag: Flag.String("tag").pipe(Flag.withDefault(""), Flag.withDescription("appended to the scene's name")) },
+		{
+			duration: Flag.Int("duration").pipe(Flag.withDefault(120), Flag.withDescription("seconds to sample")),
+			tag: Flag.String("tag").pipe(Flag.withDefault(""), Flag.withDescription("appended to the scene's name")),
+		},
 		(flags) =>
 			Effect.gen(function* () {
 				const sets = yield* Sets;
@@ -134,10 +146,13 @@ if (import.meta.main) {
 				const target = yield* rconTarget(set, CHECKOUT);
 				const fs = yield* FileSystem.FileSystem;
 
-				const result = yield* measure({ durationSeconds: flags.duration, tag: flags.tag, address: yield* sets.server(set.name), serverDir: set.serverDir ?? CHECKOUT, remote: set.serverSsh !== undefined }).pipe(
-					Effect.provide(Rcon.layer(target)),
-					Effect.provide(Remote.layer(set)),
-				);
+				const result = yield* measure({
+					durationSeconds: flags.duration,
+					tag: flags.tag,
+					address: yield* sets.server(set.name),
+					serverDir: set.serverDir ?? CHECKOUT,
+					remote: set.serverSsh !== undefined,
+				}).pipe(Effect.provide(Rcon.layer(target)), Effect.provide(Remote.layer(set)));
 
 				const results = join(CHECKOUT, "bench", "results");
 				const out = join(results, `${result.variant}-idle-${stamp(new Date())}.json`);

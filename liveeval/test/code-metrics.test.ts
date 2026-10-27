@@ -10,7 +10,15 @@ import { temporary } from "./fixtures.ts";
 
 const stamp = (seconds: number): string => new Date(Date.UTC(2026, 9, 26, 5) + Math.round(seconds * 1000)).toISOString();
 
-const line = (kind: TraceLine["kind"], name: string, start: number, end: number = start, status: TraceLine["status"] = "ok", execution: string | null = null, attrs: TraceLine["attrs"] = {}): TraceLine => ({
+const line = (
+	kind: TraceLine["kind"],
+	name: string,
+	start: number,
+	end: number = start,
+	status: TraceLine["status"] = "ok",
+	execution: string | null = null,
+	attrs: TraceLine["attrs"] = {},
+): TraceLine => ({
 	run: "x",
 	execution,
 	span: `s${start}`,
@@ -23,60 +31,88 @@ const line = (kind: TraceLine["kind"], name: string, start: number, end: number 
 	attrs,
 });
 
-const execution = (id: string, start: number, end: number, program: string, source: string): TraceLine => line("execution", "execution", start, end, "ok", id, { program, source, socket: "main", fork: null });
+const execution = (id: string, start: number, end: number, program: string, source: string): TraceLine =>
+	line("execution", "execution", start, end, "ok", id, { program, source, socket: "main", fork: null });
 
 const action = (id: string, at: number, status: TraceLine["status"] = "ok", attrs: TraceLine["attrs"] = {}): TraceLine => line("game-action", "move", at, at + 0.1, status, id, attrs);
 
 const refusal = (id: string, name: string, at: number, code: string): TraceLine => line("event", name, at, at, "refused", id, { code });
 
 test("a rerun is a source run again, and a revision a new source at a path", () => {
-	const got = codeMetrics([execution("a", 1, 2, "/work/walk.ts", "h1"), execution("b", 3, 4, "/work/walk.ts", "h1"), execution("c", 5, 6, "/work/walk.ts", "h2"), execution("d", 7, 8, "/work/look.ts", "h3"), execution("e", 9, 10, "/work/look.ts", "h2")], null);
+	const got = codeMetrics(
+		[
+			execution("a", 1, 2, "/work/walk.ts", "h1"),
+			execution("b", 3, 4, "/work/walk.ts", "h1"),
+			execution("c", 5, 6, "/work/walk.ts", "h2"),
+			execution("d", 7, 8, "/work/look.ts", "h3"),
+			execution("e", 9, 10, "/work/look.ts", "h2"),
+		],
+		null,
+	);
+
 	expect([got.executions, got.distinct_programs, got.reruns, got.revisions, got.first_revision_s]).toEqual([5, 3, 2, { "/work/look.ts": 2, "/work/walk.ts": 2 }, 4]);
 });
 
 test("game requests say how many came from executions that lived over thirty seconds", () => {
-	const got = codeMetrics([execution("long", 0, 40, "/work/loop.ts", "h1"), execution("short", 50, 52, "/work/once.ts", "h2"), action("long", 5), action("long", 6), action("long", 7), action("short", 51)], null);
+	const got = codeMetrics(
+		[execution("long", 0, 40, "/work/loop.ts", "h1"), execution("short", 50, 52, "/work/once.ts", "h2"), action("long", 5), action("long", 6), action("long", 7), action("short", 51)],
+		null,
+	);
+
 	expect([got.game_requests, got.long_run_share, got.first_input_s]).toEqual([4, 0.75, 5]);
 	expect(codeMetrics([execution("a", 0, 5, "/work/a.ts", "h1")], null).long_run_share).toBeNull();
 });
 
 test("time is split between programs, the main model and idle, without counting overlap twice", () => {
-	const got = codeMetrics([line("turn", "main", 0, 10), execution("a", 5, 15, "/work/a.ts", "h1"), execution("b", 10, 20, "/work/b.ts", "h2"), line("bash", "bash", 30, 35), line("event", "end", 100)], null);
+	const got = codeMetrics(
+		[line("turn", "main", 0, 10), execution("a", 5, 15, "/work/a.ts", "h1"), execution("b", 10, 20, "/work/b.ts", "h2"), line("bash", "bash", 30, 35), line("event", "end", 100)],
+		null,
+	);
+
 	expect([got.turn_s, got.program_s, got.idle_s]).toEqual([10, 15, 75]);
 });
 
 test("what starts after the post-run phase is left out, but its papercuts count apart", () => {
-	const got = codeMetrics([
-		line("papercut", "papercut", 5),
-		execution("a", 10, 20, "/work/a.ts", "h1"),
-		line("phase", "post-run", 30, 60),
-		execution("b", 40, 50, "/work/b.ts", "h2"),
-		action("b", 41),
-		line("papercut", "papercut", 45),
-		line("papercut", "papercut", 46),
-	], null);
+	const got = codeMetrics(
+		[
+			line("papercut", "papercut", 5),
+			execution("a", 10, 20, "/work/a.ts", "h1"),
+			line("phase", "post-run", 30, 60),
+			execution("b", 40, 50, "/work/b.ts", "h2"),
+			action("b", 41),
+			line("papercut", "papercut", 45),
+			line("papercut", "papercut", 46),
+		],
+		null,
+	);
 
 	expect([got.executions, got.game_requests, got.papercuts, got.program_s]).toEqual([1, 0, { play: 1, post_run: 2 }, 10]);
 });
 
 test("plumbing errors count the executions that met each kind once, whoever answered", () => {
-	const got = codeMetrics([
-		action("a", 1, "error", { error: "NoControl" }),
-		action("a", 2, "error", { error: "NoControl" }),
-		refusal("a", "gui.click", 3, "no-control"),
-		refusal("b", "request", 4, "bad-request"),
-		refusal("c", "request", 5, "bad-request"),
-		refusal("c", "request", 6, "bad-json"),
-		action("b", 7, "unknown", { error: "ApplicationUnknown" }),
-		action("b", 8),
-	], null);
+	const got = codeMetrics(
+		[
+			action("a", 1, "error", { error: "NoControl" }),
+			action("a", 2, "error", { error: "NoControl" }),
+			refusal("a", "gui.click", 3, "no-control"),
+			refusal("b", "request", 4, "bad-request"),
+			refusal("c", "request", 5, "bad-request"),
+			refusal("c", "request", 6, "bad-json"),
+			action("b", 7, "unknown", { error: "ApplicationUnknown" }),
+			action("b", 8),
+		],
+		null,
+	);
 
 	expect(got.plumbing_errors).toEqual({ ApplicationUnknown: 1, BadArgument: 2, NoControl: 1 });
 	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl"]);
 });
 
 test("AI calls are counted by kind, and an empty trace is all zero", () => {
-	expect(codeMetrics([line("model-call", "ai.generate", 5), line("model-call", "ai.generate", 6), line("model-call", "ai.fork", 7), line("model-call", "main", 8)], null).ai_calls).toEqual({ "ai.fork": 1, "ai.generate": 2 });
+	expect(codeMetrics([line("model-call", "ai.generate", 5), line("model-call", "ai.generate", 6), line("model-call", "ai.fork", 7), line("model-call", "main", 8)], null).ai_calls).toEqual({
+		"ai.fork": 1,
+		"ai.generate": 2,
+	});
 	const empty = codeMetrics([], null);
 	expect([empty.executions, empty.program_s, empty.turn_s, empty.idle_s, empty.revisions]).toEqual([0, 0, 0, 0, {}]);
 });
@@ -102,7 +138,18 @@ test("lines left count the programs in the workspace and not its hidden or other
 
 test("a program's lines are counted as Python's splitlines counts them", async () => {
 	const [workspace, remove] = temporary();
-	const counts: ReadonlyArray<readonly [string, number]> = [["", 0], ["a", 1], ["a\n", 1], ["\n\n", 2], ["a\r\nb", 2], ["a\rb\n", 2], ["é\x1c😀\u2028", 2], ["\x1d\x1e\x85\u2029", 4], ["a\v\fb\t", 3]];
+
+	const counts: ReadonlyArray<readonly [string, number]> = [
+		["", 0],
+		["a", 1],
+		["a\n", 1],
+		["\n\n", 2],
+		["a\r\nb", 2],
+		["a\rb\n", 2],
+		["é\x1c😀\u2028", 2],
+		["\x1d\x1e\x85\u2029", 4],
+		["a\v\fb\t", 3],
+	];
 
 	try {
 		const directories = counts.map(([text], index) => {
@@ -143,14 +190,22 @@ test("latency is each stage of the stamped actions and observations, at nearest 
 	const ms = (seconds: number) => Date.parse(stamp(seconds));
 
 	const stamped = (name: string, at: number, end: number, [sent, bridge, mod, applied, frame]: readonly [number, number, number, number, number], attrs: TraceLine["attrs"]) =>
-		line("game-action", name, at, end, "ok", "a", { ...attrs, sentAt: ms(at) + sent, latency: { bridgeSentAt: ms(at) + bridge, modReceivedAt: ms(at) + mod, appliedAt: ms(at) + applied, firstFrame: { frame: "boot:7", at: ms(at) + frame }, fps: 60, tickIntervalMs: 50 } });
+		line("game-action", name, at, end, "ok", "a", {
+			...attrs,
+			sentAt: ms(at) + sent,
+			latency: { bridgeSentAt: ms(at) + bridge, modReceivedAt: ms(at) + mod, appliedAt: ms(at) + applied, firstFrame: { frame: "boot:7", at: ms(at) + frame }, fps: 60, tickIntervalMs: 50 },
+		});
 
-	const got = codeMetrics([
-		stamped("look", 1, 1.03, [-2, 1, 3, 20, 40], { input: { yaw: 5, pitch: 0 } }),
-		stamped("move", 2, 3, [-1, 2, 5, 30, 60], { forward: 1, strafe: 0, durationMs: 1000 }),
-		line("observation", "observe", 4, 4.012, "ok", "a", { sentAt: ms(4) - 1, frameCapturedAt: ms(4) - 10 }),
-		action("a", 5),
-	], null).latency ?? {};
+	const got =
+		codeMetrics(
+			[
+				stamped("look", 1, 1.03, [-2, 1, 3, 20, 40], { input: { yaw: 5, pitch: 0 } }),
+				stamped("move", 2, 3, [-1, 2, 5, 30, 60], { forward: 1, strafe: 0, durationMs: 1000 }),
+				line("observation", "observe", 4, 4.012, "ok", "a", { sentAt: ms(4) - 1, frameCapturedAt: ms(4) - 10 }),
+				action("a", 5),
+			],
+			null,
+		).latency ?? {};
 
 	expect(got["sdk_to_broker"]).toEqual({ count: 2, p50: 1, p90: 2, p99: 2 });
 	expect(got["mod_to_tick"]).toEqual({ count: 2, p50: 17, p90: 25, p99: 25 });

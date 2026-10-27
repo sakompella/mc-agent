@@ -51,27 +51,39 @@ afterEach(() => {
 });
 
 /** A model that answers each request with a line or paragraph naming it, and remembers what it was asked. */
-const fakeModel = (reply: (body: Json, asked: number) => Effect.Effect<Reply, SummaryCallFailed> = (body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 })) => {
+const fakeModel = (
+	reply: (body: Json, asked: number) => Effect.Effect<Reply, SummaryCallFailed> = (body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 }),
+) => {
 	const asked: Array<Json> = [];
 
-	const layer = Layer.succeed(SummaryModel, SummaryModel.of({ ask: (body) => Effect.suspend(() => {
-		asked.push(body);
+	const layer = Layer.succeed(
+		SummaryModel,
+		SummaryModel.of({
+			ask: (body) =>
+				Effect.suspend(() => {
+					asked.push(body);
 
-		return reply(body, asked.length);
-	}) }));
+					return reply(body, asked.length);
+				}),
+		}),
+	);
 
 	return { asked, layer };
 };
 
-const kindOf = (body: Json): string => JSON.stringify(body).includes('"name":"call"') ? "call" : "story";
+const kindOf = (body: Json): string => (JSON.stringify(body).includes('"name":"call"') ? "call" : "story");
 
 const answerTo = (body: Json): Json => (kindOf(body) === "call" ? { line: "It writes a step." } : { paragraph: "The agent wrote its steps." });
 
 const viewWith = <A>(root: string, cap: number, model: Layer.Layer<SummaryModel> | undefined, use: (view: Effect.Effect<Summaries>) => Effect.Effect<A>): Promise<A> =>
-	Summarizer.use((summarizer) => use(summarizer.view(RUN))).pipe(Effect.provide(model === undefined ? Summarizer.layer(root, cap) : Summarizer.layerWithModel(root, cap).pipe(Layer.provide(model))), Effect.runPromise);
+	Summarizer.use((summarizer) => use(summarizer.view(RUN))).pipe(
+		Effect.provide(model === undefined ? Summarizer.layer(root, cap) : Summarizer.layerWithModel(root, cap).pipe(Layer.provide(model))),
+		Effect.runPromise,
+	);
 
 /** Views until nothing is pending, as the page polls. */
-const settled = (view: Effect.Effect<Summaries>) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("20 millis"), until: (summaries) => summaries.pending === 0 }), Effect.timeout("5 seconds"), Effect.orDie);
+const settled = (view: Effect.Effect<Summaries>) =>
+	view.pipe(Effect.repeat({ schedule: Schedule.spaced("20 millis"), until: (summaries) => summaries.pending === 0 }), Effect.timeout("5 seconds"), Effect.orDie);
 
 test("with a model, every call line and story paragraph is made once, even for pages viewing at the same time", async () => {
 	const model = fakeModel();
@@ -110,7 +122,10 @@ test("a run whose cap the next call would pass is capped and asks nothing", asyn
 test("the tokens a call reports count toward the cap, so a run stops being summarized when it is spent", async () => {
 	const cap = 20_000;
 	const model = fakeModel((body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: cap, outputTokens: 0 }));
-	const summaries = await viewWith(cacheRoot(), cap, model.layer, (view) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.state === "capped" }), Effect.timeout("5 seconds"), Effect.orDie));
+
+	const summaries = await viewWith(cacheRoot(), cap, model.layer, (view) =>
+		view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.state === "capped" }), Effect.timeout("5 seconds"), Effect.orDie),
+	);
 
 	expect(model.asked.length).toBe(1);
 	expect(summaries).toMatchObject({ state: "capped", spend: { calls: 1, inputTokens: cap, outputTokens: 0 } });
@@ -118,7 +133,10 @@ test("the tokens a call reports count toward the cap, so a run stops being summa
 
 test("a failed call counts no tokens toward the cap, is shown, and is not retried at once", async () => {
 	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" })));
-	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.error !== null }), Effect.timeout("5 seconds"), Effect.orDie));
+
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) =>
+		view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.error !== null }), Effect.timeout("5 seconds"), Effect.orDie),
+	);
 
 	expect(model.asked.length).toBe(1);
 	expect(summaries).toMatchObject({ state: "on", error: "HttpError: 429", spend: { calls: 1, inputTokens: 0, outputTokens: 0 } });
@@ -140,14 +158,29 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 		...RUN,
 		moments: [
 			...RUN.moments,
-			{ kind: "tool", id: "call-new", at: START + 9 * MINUTE, end: START + 9 * MINUTE + 1000, name: "write", args: { path: "/work/new.ts", content: Array.from({ length: 30 }, (_, line) => `console.log("new line ${line}");`).join("\n") }, ok: true, result: "written" },
+			{
+				kind: "tool",
+				id: "call-new",
+				at: START + 9 * MINUTE,
+				end: START + 9 * MINUTE + 1000,
+				name: "write",
+				args: { path: "/work/new.ts", content: Array.from({ length: 30 }, (_, line) => `console.log("new line ${line}");`).join("\n") },
+				ok: true,
+				result: "written",
+			},
 		],
 	};
 
 	const askedAfter = await Summarizer.use((summarizer) =>
 		Effect.gen(function* () {
 			const asked: Array<number> = [];
-			const step = (wait: Duration.Input) => TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(TestClock.adjust(0)), Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))));
+
+			const step = (wait: Duration.Input) =>
+				TestClock.adjust(wait).pipe(
+					Effect.andThen(summarizer.view(RUN)),
+					Effect.andThen(TestClock.adjust(0)),
+					Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))),
+				);
 
 			yield* step(0);
 			yield* step("29 seconds");

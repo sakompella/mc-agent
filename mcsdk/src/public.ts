@@ -102,7 +102,20 @@ export type InBlock = { x: number; y: number; z: number };
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; camera: Camera | null; inBlock: InBlock | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
+export type Observation = {
+	frame: string;
+	png: string;
+	capturedAt: string;
+	screen: { id: number | null; kind: ScreenKind; title: string | null } | null;
+	hud: Hud | null;
+	slots: Slot[];
+	carried: Stack | null;
+	camera: Camera | null;
+	inBlock: InBlock | null;
+	heightGrid?: HeightGrid | null;
+	crosshair?: Crosshair | null;
+	entities?: readonly SeenEntity[] | null;
+};
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 
@@ -112,7 +125,9 @@ export type AiJson = string | number | boolean | null | readonly AiJson[] | { re
  */
 export type ImageProblem = "outside-workspace" | "symlink" | "missing" | "not-a-file" | "not-an-image" | "too-large" | "unreadable";
 
-export type AiError = { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string } | { kind: "BadImage"; reason: ImageProblem; message: string };
+export type AiError =
+	| { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string }
+	| { kind: "BadImage"; reason: ImageProblem; message: string };
 
 /** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
 export type ModelImage = string | { path: string };
@@ -192,7 +207,24 @@ export type ReflexEnd = { ended: "handed-back"; reason: string } | { ended: "exp
 
 export type ReflexOutcome = Result<ReflexEnd, PlumbingError | AiError>;
 
-export type ErrorCode = "bad-json" | "bad-request" | "unknown-kind" | "too-large" | "not-bound" | "execution-ended" | "no-control" | "read-off" | "client-gone" | "trace-failed" | "unknown-alias" | "unknown-frame" | "spend-cap" | "busy" | "quota" | "model-error" | "bad-image";
+export type ErrorCode =
+	| "bad-json"
+	| "bad-request"
+	| "unknown-kind"
+	| "too-large"
+	| "not-bound"
+	| "execution-ended"
+	| "no-control"
+	| "read-off"
+	| "client-gone"
+	| "trace-failed"
+	| "unknown-alias"
+	| "unknown-frame"
+	| "spend-cap"
+	| "busy"
+	| "quota"
+	| "model-error"
+	| "bad-image";
 
 /** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };

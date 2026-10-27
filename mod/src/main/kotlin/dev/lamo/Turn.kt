@@ -12,8 +12,8 @@ data class Turn(val yawDeg: Double, val pitchDeg: Double) {
         private const val MOUSE_DEGREES = 0.15
 
         /**
-         * Turns [player] by [look] as the mouse would and answers the turn it made, measured from its rotation before and after, so a turn
-         * the game clamps is reported as clamped; no turn without a player.
+         * Turns [player] by [look] as the mouse would and answers the turn it made, measured from its rotation before and after, so a turn the game clamps is
+         * reported as clamped; no turn without a player.
          */
         fun applied(look: Turn, player: Turnable?): Turn {
             if (player == null) return Turn(0.0, 0.0)
@@ -32,5 +32,6 @@ data class Turn(val yawDeg: Double, val pitchDeg: Double) {
 interface Turnable {
     val yaw: Float
     val pitch: Float
+
     fun turn(mouseYaw: Double, mousePitch: Double)
 }

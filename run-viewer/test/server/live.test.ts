@@ -17,12 +17,24 @@ writeFileSync(tokenFile, "the-token\n");
 const FRAMES = Array.from({ length: 200 }, (_, index) => [200, index + 1] as const);
 
 const setsOf = (set: GameSet) =>
-	Layer.succeed(Sets, Sets.of({ selectedName: Effect.succeed(set.name), selected: Effect.succeed(set), named: () => Effect.succeed(set), settings: () => Effect.die("unused"), server: () => Effect.die("unused"), names: Effect.succeed([set.name]) }));
+	Layer.succeed(
+		Sets,
+		Sets.of({
+			selectedName: Effect.succeed(set.name),
+			selected: Effect.succeed(set),
+			named: () => Effect.succeed(set),
+			settings: () => Effect.die("unused"),
+			server: () => Effect.die("unused"),
+			names: Effect.succeed([set.name]),
+		}),
+	);
 
 /** `use` with a live feed over one set, `lamo`, whose bridge is `bridge`. */
 const withFeed = <A>(bridge: FakeBridge, use: (feed: LiveFeed["Service"]) => Effect.Effect<A>) =>
 	LiveFeed.use(use).pipe(
-		Effect.provide(LiveFeed.layer.pipe(Layer.provide(setsOf(fixtureSet({ bridgeUrl: bridge.url, bridgeTokenFile: tokenFile }))), Layer.provide(FetchHttpClient.layer), Layer.provide(BunServices.layer))),
+		Effect.provide(
+			LiveFeed.layer.pipe(Layer.provide(setsOf(fixtureSet({ bridgeUrl: bridge.url, bridgeTokenFile: tokenFile }))), Layer.provide(FetchHttpClient.layer), Layer.provide(BunServices.layer)),
+		),
 	);
 
 const frameRequests = (bridge: FakeBridge): number => bridge.requests.filter((request) => request.path.startsWith("/frame")).length;
@@ -37,7 +49,11 @@ test("a watcher gets MJPEG parts of each new frame, asked for with the token, an
 	await run(
 		Effect.gen(function* () {
 			const bridge = yield* fakeBridge(FRAMES);
-			const [parts, missing] = yield* withFeed(bridge, (feed) => Effect.all([streamOf(feed, "lamo").pipe(Effect.flatMap((frames) => Stream.runCollect(Stream.take(frames, 3)))), feed.watch("lamo_z")]));
+
+			const [parts, missing] = yield* withFeed(bridge, (feed) =>
+				Effect.all([streamOf(feed, "lamo").pipe(Effect.flatMap((frames) => Stream.runCollect(Stream.take(frames, 3)))), feed.watch("lamo_z")]),
+			);
+
 			const ids = parts.map((part) => Number(/jpeg of frame (\d+)/.exec(text(part))?.[1]));
 
 			expect(text(parts[0] ?? new Uint8Array())).toMatch(new RegExp(`^--${BOUNDARY}\r\nContent-Type: image/jpeg\r\nContent-Length: \\d+\r\n\r\njpeg of frame \\d+\r\n$`));

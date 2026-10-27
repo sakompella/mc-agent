@@ -17,7 +17,8 @@ import { workspaceImagePath } from "../src/workspace-image.ts";
 import { tempRun } from "./support.ts";
 
 /** A 3x2 PNG ImageMagick wrote from known RGBA bytes, as 4-bit indexed colour with a transparent palette entry. */
-const KNOWN_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAMAAAACBAMAAABvWnspAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAASUExURQoUHv8AAAD/AAAA/////wAAADSp8AsAAAABdFJOU4CtXltGAAAAAWJLR0QEj2jZUQAAAAd0SU1FB+oKFxY4MaKfhsAAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTAtMjNUMjI6NTY6NDYrMDA6MDD8H7UiAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEwLTIzVDIyOjU2OjQ2KzAwOjAwjUINngAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMC0yM1QyMjo1Njo0OSswMDowMCwfXKgAAAAOSURBVAjXYxAyYHBlAAABqgCIU1PmSAAAAABJRU5ErkJggg==";
+const KNOWN_PNG =
+	"iVBORw0KGgoAAAANSUhEUgAAAAMAAAACBAMAAABvWnspAAAAIGNIUk0AAHomAACAhAAA+gAAAIDoAAB1MAAA6mAAADqYAAAXcJy6UTwAAAASUExURQoUHv8AAAD/AAAA/////wAAADSp8AsAAAABdFJOU4CtXltGAAAAAWJLR0QEj2jZUQAAAAd0SU1FB+oKFxY4MaKfhsAAAAAldEVYdGRhdGU6Y3JlYXRlADIwMjYtMTAtMjNUMjI6NTY6NDYrMDA6MDD8H7UiAAAAJXRFWHRkYXRlOm1vZGlmeQAyMDI2LTEwLTIzVDIyOjU2OjQ2KzAwOjAwjUINngAAACh0RVh0ZGF0ZTp0aW1lc3RhbXAAMjAyNi0xMC0yM1QyMjo1Njo0OSswMDowMCwfXKgAAAAOSURBVAjXYxAyYHBlAAABqgCIU1PmSAAAAABJRU5ErkJggg==";
 
 const KNOWN_RGBA = [255, 0, 0, 255, 0, 255, 0, 255, 0, 0, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255, 10, 20, 30, 128];
 
@@ -76,7 +77,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 
 		(await game.start()).unwrap();
 		trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
-		broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game , papercut: () => undefined })).unwrap();
+		broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: () => undefined })).unwrap();
 		sdk = connect(run.layout.socket);
 	});
 
@@ -97,18 +98,21 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 	});
 
 	test("property: the pixels of any small RGB or RGBA PNG are its bytes, with alpha 255 for RGB", async () => {
-		await hegel.testAsync(async (tc) => {
-			const width = tc.draw(gs.integers({ minValue: 1, maxValue: 9 }));
-			const height = tc.draw(gs.integers({ minValue: 1, maxValue: 9 }));
-			const channels = tc.draw(gs.sampledFrom<3 | 4>([3, 4]));
-			const pixels = tc.draw(gs.binary({ minSize: width * height * channels, maxSize: width * height * channels }));
+		await hegel.testAsync(
+			async (tc) => {
+				const width = tc.draw(gs.integers({ minValue: 1, maxValue: 9 }));
+				const height = tc.draw(gs.integers({ minValue: 1, maxValue: 9 }));
+				const channels = tc.draw(gs.sampledFrom<3 | 4>([3, 4]));
+				const pixels = tc.draw(gs.binary({ minSize: width * height * channels, maxSize: width * height * channels }));
 
-			await serve(encodePng(width, height, channels, pixels));
-			const observed = await sdk.core.observe({ pixels: true });
+				await serve(encodePng(width, height, channels, pixels));
+				const observed = await sdk.core.observe({ pixels: true });
 
-			if (observed.isErr()) throw new Error("no observation");
-			expect({ width: observed.value.pixels.width, height: observed.value.pixels.height, rgba: [...observed.value.pixels.rgba] }).toEqual({ width, height, rgba: rgbaOf(channels, pixels) });
-		}, { testCases: 40 });
+				if (observed.isErr()) throw new Error("no observation");
+				expect({ width: observed.value.pixels.width, height: observed.value.pixels.height, rgba: [...observed.value.pixels.rgba] }).toEqual({ width, height, rgba: rgbaOf(channels, pixels) });
+			},
+			{ testCases: 40 },
+		);
 	}, 60_000);
 
 	test("an observation without pixels has none, and a frame that is not a PNG gives ClientGone only when pixels are asked for", async () => {
@@ -121,17 +125,20 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 });
 
 test("property: a workspace image path never names anything outside the workspace, and /work/P names what P names", () => {
-	hegel.test((tc) => {
-		const segments = tc.draw(gs.arrays(gs.sampledFrom(["a", "b.png", "..", ".", "", "work", "\0"]), { maxSize: 6 }));
-		const raw = (tc.draw(gs.booleans()) ? "/" : "") + segments.join("/");
-		const parsed = workspaceImagePath(raw);
+	hegel.test(
+		(tc) => {
+			const segments = tc.draw(gs.arrays(gs.sampledFrom(["a", "b.png", "..", ".", "", "work", "\0"]), { maxSize: 6 }));
+			const raw = (tc.draw(gs.booleans()) ? "/" : "") + segments.join("/");
+			const parsed = workspaceImagePath(raw);
 
-		if (parsed.isOk()) {
-			expect(isInside("/ws", resolve("/ws", parsed.value)) && resolve("/ws", parsed.value) !== "/ws").toBe(true);
-			expect(parsed.value.includes("\0")).toBe(false);
-		}
+			if (parsed.isOk()) {
+				expect(isInside("/ws", resolve("/ws", parsed.value)) && resolve("/ws", parsed.value) !== "/ws").toBe(true);
+				expect(parsed.value.includes("\0")).toBe(false);
+			}
 
-		if (!raw.startsWith("/")) expect(workspaceImagePath(`/work/${raw}`)).toEqual(parsed);
-		else if (!raw.startsWith("/work/")) expect(parsed.isErr()).toBe(true);
-	}, { testCases: 300 });
+			if (!raw.startsWith("/")) expect(workspaceImagePath(`/work/${raw}`)).toEqual(parsed);
+			else if (!raw.startsWith("/work/")) expect(parsed.isErr()).toBe(true);
+		},
+		{ testCases: 300 },
+	);
 });

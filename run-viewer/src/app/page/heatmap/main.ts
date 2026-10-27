@@ -104,7 +104,11 @@ export const LoadHeat = Command.define("LoadHeat", {
 	execute: ({ asked }) =>
 		fetched(`/api/heatmap?${asked}`).pipe(
 			Effect.flatMap((response) => Effect.tryPromise({ try: () => response.text(), catch: (error) => new RequestFailed({ reason: String(error) }) }).pipe(Effect.map((text) => ({ response, text })))),
-			Effect.flatMap(({ response, text }) => (response.ok ? Schema.decodeEffect(Schema.fromJsonString(Heatmap))(text).pipe(Effect.mapError((error) => new RequestFailed({ reason: String(error) }))) : Effect.fail(new RequestFailed({ reason: `${response.status}: ${text}` })))),
+			Effect.flatMap(({ response, text }) =>
+				response.ok
+					? Schema.decodeEffect(Schema.fromJsonString(Heatmap))(text).pipe(Effect.mapError((error) => new RequestFailed({ reason: String(error) })))
+					: Effect.fail(new RequestFailed({ reason: `${response.status}: ${text}` })),
+			),
 			Effect.map((heat) => Message.LoadedHeat({ asked, heat })),
 			Effect.catch((error) => Effect.succeed(Message.FailedHeat({ asked, error: error.reason }))),
 		),
@@ -160,14 +164,30 @@ export const LoadTerrain = Command.define("LoadTerrain", {
 			);
 
 			const [size] = settings.lowres.tileSize;
-			const found = yield* Effect.forEach(tiles(ground.box, size), (tile) => tilePixels(`${mapUrl(ground)}/tiles/1/x${tile.tx}/z${tile.tz}.png`).pipe(Effect.map((pixels) => [`${tile.tx},${tile.tz}`, pixels] as const)), { concurrency: 8 });
+
+			const found = yield* Effect.forEach(
+				tiles(ground.box, size),
+				(tile) => tilePixels(`${mapUrl(ground)}/tiles/1/x${tile.tx}/z${tile.tz}.png`).pipe(Effect.map((pixels) => [`${tile.tx},${tile.tz}`, pixels] as const)),
+				{ concurrency: 8 },
+			);
+
 			const byTile = new Map(found);
 
-			return Message.LoadedTerrain({ ground, image: pictured(ground.box, compose(ground.box, size, (tile) => byTile.get(`${tile.tx},${tile.tz}`))) });
+			return Message.LoadedTerrain({
+				ground,
+				image: pictured(
+					ground.box,
+					compose(ground.box, size, (tile) => byTile.get(`${tile.tx},${tile.tz}`)),
+				),
+			});
 		}).pipe(Effect.catch(() => Effect.succeed(Message.MissedTerrain({ ground })))),
 });
 
-export const Navigate = Command.define("Navigate", { args: { url: Schema.String }, messages: [Message.CompletedNavigation], execute: ({ url }) => replaceUrl(url).pipe(Effect.as(Message.CompletedNavigation())) });
+export const Navigate = Command.define("Navigate", {
+	args: { url: Schema.String },
+	messages: [Message.CompletedNavigation],
+	execute: ({ url }) => replaceUrl(url).pipe(Effect.as(Message.CompletedNavigation())),
+});
 
 // MOUNT
 
@@ -202,8 +222,7 @@ export const shownWorld = (view: HeatmapView, heat: Heatmap): Option.Option<{ re
 	Option.fromUndefinedOr(heat.worlds.find((candidate) => candidate.key === Option.getOrElse(view.world, () => heat.world ?? "")));
 
 /** The set whose map goes under the heat: the one the view names, else the set the world's newest run played on. */
-export const mapSetOf = (view: HeatmapView, heat: Heatmap): Option.Option<string> =>
-	Option.orElse(view.mapset, () => Option.map(Option.fromUndefinedOr(heat.runs.at(-1)), (run: HeatRun) => run.set));
+export const mapSetOf = (view: HeatmapView, heat: Heatmap): Option.Option<string> => Option.orElse(view.mapset, () => Option.map(Option.fromUndefinedOr(heat.runs.at(-1)), (run: HeatRun) => run.set));
 
 const MAP_OF: Readonly<Record<World["kind"], Option.Option<MapName>>> = { arena: Option.some("arena"), template: Option.some("task"), unrecorded: Option.none() };
 
@@ -256,7 +275,17 @@ export const update = (model: Model, message: Message): Return =>
 		LoadedHeat: ({ asked, heat }) => (asked === model.asked ? withTerrain(modifyFields(model, { heat: () => HeatAnswer.Success({ data: heat }) })) : { model }),
 		FailedHeat: ({ asked, error }) => ({ model: asked === model.asked ? modifyFields(model, { heat: () => HeatAnswer.Failure({ error }) }) : model }),
 		ChoseWorld: ({ world }) =>
-			navigate(model, (view) => ({ ...view, world: Option.some(world), task: Option.none(), scene: Option.none(), agent: Option.none(), frame: Option.none(), mapset: Option.none(), hide: [], pin: [] })),
+			navigate(model, (view) => ({
+				...view,
+				world: Option.some(world),
+				task: Option.none(),
+				scene: Option.none(),
+				agent: Option.none(),
+				frame: Option.none(),
+				mapset: Option.none(),
+				hide: [],
+				pin: [],
+			})),
 		ChoseFacet: ({ facet, value }) => navigate(model, (view) => ({ ...view, [facet]: value === "" ? Option.none() : Option.some(value) })),
 		ChoseMetric: ({ metric }) => navigate(model, (view) => ({ ...view, metric })),
 		ToggledPaths: () => navigate(model, (view) => ({ ...view, paths: !view.paths })),
@@ -271,8 +300,12 @@ export const update = (model: Model, message: Message): Return =>
 		PointedAt: ({ column }) => ({ model: modifyFields(model, { pointer: () => Option.some(column) }) }),
 		LeftMap: () => ({ model: modifyFields(model, { pointer: () => Option.none() }) }),
 		MeasuredMap: ({ room }) => ({ model: modifyFields(model, { room: () => room }) }),
-		LoadedTerrain: ({ ground, image }) => ({ model: Option.exists(groundIn(model.terrain), (held) => sameGround(held, ground)) ? modifyFields(model, { terrain: () => Terrain.Shown({ ground, image }) }) : model }),
-		MissedTerrain: ({ ground }) => ({ model: Option.exists(groundIn(model.terrain), (held) => sameGround(held, ground)) ? modifyFields(model, { terrain: () => Terrain.Missing({ ground }) }) : model }),
+		LoadedTerrain: ({ ground, image }) => ({
+			model: Option.exists(groundIn(model.terrain), (held) => sameGround(held, ground)) ? modifyFields(model, { terrain: () => Terrain.Shown({ ground, image }) }) : model,
+		}),
+		MissedTerrain: ({ ground }) => ({
+			model: Option.exists(groundIn(model.terrain), (held) => sameGround(held, ground)) ? modifyFields(model, { terrain: () => Terrain.Missing({ ground }) }) : model,
+		}),
 		CompletedNavigation: () => ({ model }),
 	});
 

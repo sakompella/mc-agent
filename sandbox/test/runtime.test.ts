@@ -57,7 +57,13 @@ describe("an execution's source", () => {
 		const program = join(t.runtime.layout.workspace, "rewrites.ts");
 
 		writeFileSync(program, REWRITES_ITSELF);
-		const ran = Bun.spawn([process.execPath, "run", program], { cwd: t.runtime.layout.workspace, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "inherit", stderr: "inherit" });
+
+		const ran = Bun.spawn([process.execPath, "run", program], {
+			cwd: t.runtime.layout.workspace,
+			env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket },
+			stdout: "inherit",
+			stderr: "inherit",
+		});
 
 		expect(await ran.exited).toBe(0);
 		await t.runtime.stop();
@@ -80,7 +86,11 @@ describe("an execution's spend", () => {
 			},
 		});
 
-		const t = await simRuntime({ aiConfig: { aliases: { fast: { route: "typesafeai", model: deciderModel().id } } }, env: { TYPESAFEAI_API_KEY: "fake-secret", TYPESAFEAI_BASE_URL: `http://127.0.0.1:${decisions.port}` } });
+		const t = await simRuntime({
+			aiConfig: { aliases: { fast: { route: "typesafeai", model: deciderModel().id } } },
+			env: { TYPESAFEAI_API_KEY: "fake-secret", TYPESAFEAI_BASE_URL: `http://127.0.0.1:${decisions.port}` },
+		});
+
 		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts", source: null } }));
 		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts", source: null } }));
 		const choices = { left: "go left", right: "go right" };
@@ -107,10 +117,28 @@ test("runs under one root share one read-only bundle of the SDK's libraries, nam
 	try {
 		const runs = ["first", "second"];
 
-		for (const run of runs) await (await startRuntime({ runsRoot: root, run, image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap().stop();
+		for (const run of runs)
+			await (
+				await startRuntime({
+					runsRoot: root,
+					run,
+					image: imageRef("unused.test/image:1").unwrap(),
+					port: sim,
+					clock: systemClock,
+					about: SIM_ABOUT,
+					unshare: hostUnshare,
+					inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+				})
+			)
+				.unwrap()
+				.stop();
 		const layouts = runs.map((run) => runLayout(root, run));
 		const bundles = layouts.map((layout) => realpathSync(layout.libraries));
-		const natives = readdirSync(root, { recursive: true, encoding: "utf8" }).filter((path) => /libvips-cpp\.so/.test(path)).map((path) => realpathSync(join(root, path)));
+
+		const natives = readdirSync(root, { recursive: true, encoding: "utf8" })
+			.filter((path) => /libvips-cpp\.so/.test(path))
+			.map((path) => realpathSync(join(root, path)));
+
 		const manifests = layouts.map((layout) => JSON.parse(readFileSync(layout.manifest, "utf8")).versions.sdkLibrariesSha256);
 
 		expect(new Set(bundles).size).toBe(1);
@@ -151,7 +179,19 @@ test("the runtime writes its manifest before it first asks anything of the game"
 	};
 
 	void sim.start();
-	const runtime = (await startRuntime({ runsRoot: root, run: "first", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "first",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+		})
+	).unwrap();
 
 	expect(manifestWhenAsked.length).toBeGreaterThan(0);
 	expect(manifestWhenAsked.every(Boolean)).toBe(true);
@@ -181,7 +221,20 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 	};
 
 	void sim.start();
-	const runtime = (await startRuntime({ runsRoot: root, run: "stopping", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "stopping",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+		})
+	).unwrap();
+
 	const { layout } = runtime;
 	const earlier = [{ step: "main loop", message: "earlier" }];
 	const failures = await runtime.stop({ ended: "stopped" }, earlier);
@@ -200,7 +253,19 @@ describe("a stop on the real bridge port", () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 		const bridge = new ModBridge("stop-test-token");
 		const port = programmingBridgePort({ baseUrl: bridge.url, token: "stop-test-token", clock: systemClock });
-		const runtime = (await startRuntime({ runsRoot: root, run: "stop", image: imageRef("unused.test/image:1").unwrap(), port, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID) })).unwrap();
+
+		const runtime = (
+			await startRuntime({
+				runsRoot: root,
+				run: "stop",
+				image: imageRef("unused.test/image:1").unwrap(),
+				port,
+				clock: systemClock,
+				about: SIM_ABOUT,
+				unshare: hostUnshare,
+				inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			})
+		).unwrap();
 
 		before(bridge);
 		const failures = await runtime.stop();
@@ -213,7 +278,12 @@ describe("a stop on the real bridge port", () => {
 	};
 
 	test("records a release the bridge failed, and one that never reached it, as the game step's failure", async () => {
-		for (const before of [(bridge: ModBridge) => { bridge.failRelease = true; }, (bridge: ModBridge) => bridge.stop()]) {
+		for (const before of [
+			(bridge: ModBridge) => {
+				bridge.failRelease = true;
+			},
+			(bridge: ModBridge) => bridge.stop(),
+		]) {
 			const { failures, manifest } = await stopOn(before);
 
 			expect(failures.map(({ step }) => step)).toEqual(["broker: game"]);
@@ -230,7 +300,6 @@ describe("a stop on the real bridge port", () => {
 	});
 });
 
-
 describe("per-run helper reads", () => {
 	for (let bits = 0; bits < 8; bits++) {
 		const reads = (["heightGrid", "crosshair", "entities"] as const).filter((_, i) => (bits & (1 << i)) !== 0);
@@ -241,7 +310,11 @@ describe("per-run helper reads", () => {
 			const fork = connect(t.runtime.layout.forkSocket);
 
 			try {
-				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject({ heightGrid: reads.includes("heightGrid"), crosshair: reads.includes("crosshair"), entities: reads.includes("entities") });
+				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject({
+					heightGrid: reads.includes("heightGrid"),
+					crosshair: reads.includes("crosshair"),
+					entities: reads.includes("entities"),
+				});
 
 				for (const read of ["heightGrid", "crosshair", "entities"] as const) {
 					const answer = await sdk.core.observe({ reads: [read] });
@@ -251,7 +324,13 @@ describe("per-run helper reads", () => {
 
 						if (answer.isOk()) expect(answer.value).toHaveProperty(read);
 					} else {
-						const readOff = Result.err({ kind: "ReadOff" as const, phase: "validation" as const, read, message: expect.stringMatching(new RegExp(`fixed when the run starts.*On in this run: ${reads.join(", ") || "none"}$`)) });
+						const readOff = Result.err({
+							kind: "ReadOff" as const,
+							phase: "validation" as const,
+							read,
+							message: expect.stringMatching(new RegExp(`fixed when the run starts.*On in this run: ${reads.join(", ") || "none"}$`)),
+						});
+
 						expect(answer).toEqual(readOff);
 						expect(await fork.core.observe({ reads: [read] })).toEqual(readOff);
 					}
@@ -265,7 +344,8 @@ describe("per-run helper reads", () => {
 
 				const [enabled] = reads;
 
-				if (off !== undefined && enabled !== undefined) expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off, message: expect.any(String) }));
+				if (off !== undefined && enabled !== undefined)
+					expect(await sdk.core.observe({ reads: [enabled, off] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: off, message: expect.any(String) }));
 			} finally {
 				await t.stop();
 			}

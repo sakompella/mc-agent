@@ -5,19 +5,6 @@ import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
 import com.sun.net.httpserver.HttpServer
 import dev.lamo.mixin.KeyMappingAccessor
-import net.fabricmc.api.ClientModInitializer
-import net.fabricmc.loader.api.FabricLoader
-import net.fabricmc.loader.api.metadata.ModOrigin
-import net.minecraft.client.KeyMapping
-import net.minecraft.client.Minecraft
-import net.minecraft.client.Screenshot
-import net.minecraft.client.gui.screens.DeathScreen
-import net.minecraft.client.input.MouseButtonEvent
-import net.minecraft.client.input.MouseButtonInfo
-import net.minecraft.client.player.LocalPlayer
-import org.lwjgl.system.SharedLibrary
-import org.slf4j.Logger
-import org.slf4j.LoggerFactory
 import java.awt.image.BufferedImage
 import java.net.InetSocketAddress
 import java.nio.file.Files
@@ -32,6 +19,19 @@ import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
+import net.fabricmc.api.ClientModInitializer
+import net.fabricmc.loader.api.FabricLoader
+import net.fabricmc.loader.api.metadata.ModOrigin
+import net.minecraft.client.KeyMapping
+import net.minecraft.client.Minecraft
+import net.minecraft.client.Screenshot
+import net.minecraft.client.gui.screens.DeathScreen
+import net.minecraft.client.input.MouseButtonEvent
+import net.minecraft.client.input.MouseButtonInfo
+import net.minecraft.client.player.LocalPlayer
+import org.lwjgl.system.SharedLibrary
+import org.slf4j.Logger
+import org.slf4j.LoggerFactory
 
 object Lamo : ClientModInitializer {
     internal val LOG: Logger = LoggerFactory.getLogger("lamo")
@@ -59,7 +59,11 @@ object Lamo : ClientModInitializer {
 
     /** The sha256 of the jar this mod was loaded from; null when it was not loaded from one jar, as in a development run. */
     private val modSha256: String? by lazy {
-        mod.origin.takeIf { it.kind == ModOrigin.Kind.PATH }?.paths?.singleOrNull()?.takeIf { Files.isRegularFile(it) }
+        mod.origin
+            .takeIf { it.kind == ModOrigin.Kind.PATH }
+            ?.paths
+            ?.singleOrNull()
+            ?.takeIf { Files.isRegularFile(it) }
             ?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(it))) }
     }
 
@@ -67,8 +71,8 @@ object Lamo : ClientModInitializer {
     @Volatile internal var screen: ScreenReport? = null
 
     /**
-     * The reads of the newest captured frames, one list and one lease per kind, oldest first. The render thread adds reads of a kind
-     * while a client has asked for that kind lately; HTTP threads only ask, and get a read only for the frame it was computed for.
+     * The reads of the newest captured frames, one list and one lease per kind, oldest first. The render thread adds reads of a kind while a client has asked
+     * for that kind lately; HTTP threads only ask, and get a read only for the frame it was computed for.
      */
     internal val heightGrids = ReadLease<HeightGridReport>("Height grid")
     internal val crosshairs = ReadLease<CrosshairReport>("Crosshair")
@@ -76,10 +80,10 @@ object Lamo : ClientModInitializer {
 
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
     internal fun readsWanted(now: Long) = heightGrids.wanted(now) || crosshairs.wanted(now) || entitiesInView.wanted(now)
+
     @Volatile internal var captureSubmitMs = 0.0
 
-    @JvmField @Volatile
-    var displayMs = 0.0
+    @JvmField @Volatile var displayMs = 0.0
 
     private val holds = HoldExpiry<Action>(System.currentTimeMillis())
     private val taps = HashSet<Action>()
@@ -93,11 +97,20 @@ object Lamo : ClientModInitializer {
     @Volatile private var running: Running? = null
 
     /**
-     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with, [camera] where its camera pointed, null with no
-     * world, and [inBlock] where the player's feet were within their block at the latest client tick, null without a player. [convertMs] is
-     * the time to turn the read pixels into [image].
+     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with, [camera] where its camera pointed, null with no world, and [inBlock]
+     * where the player's feet were within their block at the latest client tick, null without a player. [convertMs] is the time to turn the read pixels into
+     * [image].
      */
-    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val convertMs: Double, val image: BufferedImage, val screenId: Long, val camera: CameraAngles?, val inBlock: InBlock?)
+    internal class Frame(
+        val id: Long,
+        val capturedAt: Long,
+        val readbackMs: Double,
+        val convertMs: Double,
+        val image: BufferedImage,
+        val screenId: Long,
+        val camera: CameraAngles?,
+        val inBlock: InBlock?,
+    )
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -124,7 +137,9 @@ object Lamo : ClientModInitializer {
     }
 
     private fun rendererInfo(): String {
-        rendererDescription?.let { return it }
+        rendererDescription?.let {
+            return it
+        }
         val gpu = RenderSystem.getDevice()
         var description = "${gpu.backendName} / ${gpu.renderer} / ${gpu.vendor} / ${gpu.version}"
         if (VULKAN) {
@@ -162,11 +177,19 @@ object Lamo : ClientModInitializer {
         }
         try {
             val limits = mc.framerateLimitTracker
-            health = mapOf(
-                "ok" to true, "minecraft_version" to "1.21.11", "mod_version" to modVersion, "renderer" to rendererInfo(),
-                "window_width" to mc.window.width, "window_height" to mc.window.height, "fps" to mc.fps,
-                "throttle_reason" to limits.throttleReason.toString(), "fps_limit" to limits.framerateLimit, "display_ms" to displayMs,
-            ) + lookSettings(mc.options.fov().get(), mc.options.gamma().get()) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
+            health =
+                mapOf(
+                    "ok" to true,
+                    "minecraft_version" to "1.21.11",
+                    "mod_version" to modVersion,
+                    "renderer" to rendererInfo(),
+                    "window_width" to mc.window.width,
+                    "window_height" to mc.window.height,
+                    "fps" to mc.fps,
+                    "throttle_reason" to limits.throttleReason.toString(),
+                    "fps_limit" to limits.framerateLimit,
+                    "display_ms" to displayMs,
+                ) + lookSettings(mc.options.fov().get(), mc.options.gamma().get()) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
         } catch (e: Exception) {
             // Renderer startup may not be complete.
         }
@@ -244,7 +267,8 @@ object Lamo : ClientModInitializer {
             Action.HOTBAR_7 -> o.keyHotbarSlots[6]
             Action.HOTBAR_8 -> o.keyHotbarSlots[7]
             Action.HOTBAR_9 -> o.keyHotbarSlots[8]
-            Action.CLOSE_SCREEN, Action.RESPAWN -> null
+            Action.CLOSE_SCREEN,
+            Action.RESPAWN -> null
         }
     }
 
@@ -282,40 +306,50 @@ object Lamo : ClientModInitializer {
         screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
-        INPUT.tick(now, releaseKeys = {
-            for (action in holds.held + taps) down(action, false)
-            holds.releaseAll()
-            taps.clear()
-        }, apply = { request ->
-            holds.noteInput(now)
-            if (request.releaseAll) {
-                for (action in holds.held) down(action, false)
+        INPUT.tick(
+            now,
+            releaseKeys = {
+                for (action in holds.held + taps) down(action, false)
                 holds.releaseAll()
-            }
-            for (action in request.release) {
-                holds.release(action)
-                taps.remove(action)
-                down(action, false)
-            }
-            for (action in request.hold) if (holds.hold(action, now, request.holdMs)) press(action)
-            for (action in request.tap) {
-                press(action)
-                taps.add(action)
-            }
-            val turn = request.look?.let { Turn.applied(it, Minecraft.getInstance().player?.let(::PlayerTurn)) }
-            request.click?.let(::click)?.let(ControlSession.Application::Refused) ?: ControlSession.Application.Applied(turn)
-        }, heldKeys = {
-            for (action in holds.expire(now)) down(action, false)
-            (holds.held + taps).map { it.wire }.sorted()
-        }, feet = Minecraft.getInstance().player?.let { Feet(it.x, it.y, it.z) })
+                taps.clear()
+            },
+            apply = { request ->
+                holds.noteInput(now)
+                if (request.releaseAll) {
+                    for (action in holds.held) down(action, false)
+                    holds.releaseAll()
+                }
+                for (action in request.release) {
+                    holds.release(action)
+                    taps.remove(action)
+                    down(action, false)
+                }
+                for (action in request.hold) if (holds.hold(action, now, request.holdMs)) press(action)
+                for (action in request.tap) {
+                    press(action)
+                    taps.add(action)
+                }
+                val turn = request.look?.let { Turn.applied(it, Minecraft.getInstance().player?.let(::PlayerTurn)) }
+                request.click?.let(::click)?.let(ControlSession.Application::Refused) ?: ControlSession.Application.Applied(turn)
+            },
+            heldKeys = {
+                for (action in holds.expire(now)) down(action, false)
+                (holds.held + taps).map { it.wire }.sorted()
+            },
+            feet = Minecraft.getInstance().player?.let { Feet(it.x, it.y, it.z) },
+        )
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()
     }
 
     private class PlayerTurn(private val player: LocalPlayer) : Turnable {
-        override val yaw get() = player.yRot
-        override val pitch get() = player.xRot
+        override val yaw
+            get() = player.yRot
+
+        override val pitch
+            get() = player.xRot
+
         override fun turn(mouseYaw: Double, mousePitch: Double) = player.turn(mouseYaw, mousePitch)
     }
 
@@ -325,16 +359,18 @@ object Lamo : ClientModInitializer {
         val screen = mc.screen
         val open = screens.observe(screen)
         val kind = screen?.let { ScreenReader.kindOf(it.javaClass) } ?: ScreenKind.OTHER
-        val decision = GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
-            screen?.let { ContainerSlots.center(it, index) }
-        }
-        val press = when (decision) {
-            is GuiClick.Decision.Refused -> {
-                if (decision.reason == ControlSession.Refusal.SCREEN_NOT_CLICKABLE) LOG.info("Click refused: the {} screen takes no clicks", kind.wire)
-                return decision.reason
+        val decision =
+            GuiClick.decide(click, open.takeIf { screen != null }, kind, mc.window.guiScaledWidth, mc.window.guiScaledHeight) { index ->
+                screen?.let { ContainerSlots.center(it, index) }
             }
-            is GuiClick.Decision.Press -> decision.press
-        }
+        val press =
+            when (decision) {
+                is GuiClick.Decision.Refused -> {
+                    if (decision.reason == ControlSession.Refusal.SCREEN_NOT_CLICKABLE) LOG.info("Click refused: the {} screen takes no clicks", kind.wire)
+                    return decision.reason
+                }
+                is GuiClick.Decision.Press -> decision.press
+            }
         if (screen == null) return ControlSession.Refusal.STALE_SCREEN
         val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
         try {

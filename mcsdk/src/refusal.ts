@@ -7,10 +7,23 @@ type LogError = PlumbingError | { kind: "Quota" | "TraceFailed"; message: string
 type Context = "plumbing" | "ai" | "log";
 
 const kinds = {
-	"bad-json": null, "bad-request": "BadArgument", "unknown-kind": null, "too-large": null, "not-bound": null,
-	"execution-ended": "Cancelled", "no-control": "NoControl", "read-off": "ReadOff", "client-gone": "ClientGone",
-	"trace-failed": "TraceFailed", "unknown-alias": "UnknownAlias", "unknown-frame": "UnknownFrame", "spend-cap": "SpendCap",
-	busy: "Busy", quota: "Quota", "model-error": "ModelError", "bad-image": "BadImage",
+	"bad-json": null,
+	"bad-request": "BadArgument",
+	"unknown-kind": null,
+	"too-large": null,
+	"not-bound": null,
+	"execution-ended": "Cancelled",
+	"no-control": "NoControl",
+	"read-off": "ReadOff",
+	"client-gone": "ClientGone",
+	"trace-failed": "TraceFailed",
+	"unknown-alias": "UnknownAlias",
+	"unknown-frame": "UnknownFrame",
+	"spend-cap": "SpendCap",
+	busy: "Busy",
+	quota: "Quota",
+	"model-error": "ModelError",
+	"bad-image": "BadImage",
 } as const satisfies Record<ErrorCode, PlumbingError["kind"] | AiError["kind"] | LogError["kind"] | null>;
 
 export function refusalError(refusal: Refusal, context: "ai"): AiError;
@@ -24,7 +37,14 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 			case "BadImage":
 				if (refusal.reason !== undefined) return { kind, reason: refusal.reason, message: refusal.message };
 				break;
-			case "BadArgument": case "UnknownAlias": case "UnknownFrame": case "SpendCap": case "Busy": case "ModelError": case "ClientGone": case "Cancelled":
+			case "BadArgument":
+			case "UnknownAlias":
+			case "UnknownFrame":
+			case "SpendCap":
+			case "Busy":
+			case "ModelError":
+			case "ClientGone":
+			case "Cancelled":
 				return { kind, message: refusal.message };
 		}
 
@@ -34,7 +54,8 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 	const field = (refusal.field ?? "").replace(/^\//, "");
 
 	switch (kind) {
-		case "BadArgument": return { kind, phase: "validation", field, message: refusal.message };
+		case "BadArgument":
+			return { kind, phase: "validation", field, message: refusal.message };
 		case "ReadOff": {
 			const read = reads[Number(field.split("/")[1])];
 
@@ -42,10 +63,15 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 			break;
 		}
 
-		case "NoControl": return { kind, phase: "ownership" };
-		case "Busy": case "ClientGone": return { kind, phase: "dispatch" };
-		case "Cancelled": return { kind, phase: "ownership", reason: "control-lost" };
-		case "Quota": case "TraceFailed":
+		case "NoControl":
+			return { kind, phase: "ownership" };
+		case "Busy":
+		case "ClientGone":
+			return { kind, phase: "dispatch" };
+		case "Cancelled":
+			return { kind, phase: "ownership", reason: "control-lost" };
+		case "Quota":
+		case "TraceFailed":
 			if (context === "log") return { kind, message: refusal.message };
 	}
 

@@ -21,7 +21,8 @@ class TurnTest {
     fun aLookReportsTheTurnThePlayerMadeWithPitchStoppedAtStraightUpOrDown(tc: TestCase) {
         val yaw = tc.draw(doubles().min(-10_000.0).max(10_000.0), "yaw before").toFloat()
         val pitch = tc.draw(doubles().min(-90.0).max(90.0), "pitch before").toFloat()
-        val asked = Turn(hundredths(tc.draw(doubles().min(-180.0).max(180.0), "yaw asked")), hundredths(tc.draw(doubles().min(-180.0).max(180.0), "pitch asked")))
+        val asked =
+            Turn(hundredths(tc.draw(doubles().min(-180.0).max(180.0), "yaw asked")), hundredths(tc.draw(doubles().min(-180.0).max(180.0), "pitch asked")))
         val turn = Turn.applied(asked, Player(yaw, pitch))
         assertEquals(asked.yawDeg, turn.yawDeg)
         assertEquals(hundredths((pitch + asked.pitchDeg).coerceIn(-90.0, 90.0) - pitch), turn.pitchDeg, 0.011)

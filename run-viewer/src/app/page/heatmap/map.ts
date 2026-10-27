@@ -35,7 +35,8 @@ export const level = (value: number, max: number): number => LOWEST + ((1 - LOWE
 /** The scale bar's gradient, from the least heat to the most. */
 export const ramp = (): string => `linear-gradient(to right, ${Array.from({ length: 9 }, (_, step) => color(LOWEST + ((1 - LOWEST) * step) / 8)).join(", ")})`;
 
-const regionOutline = (map: Placement, [x0, , z0, x1, , z1]: Region) => Canvas.Rect({ x: map.x(x0), y: map.z(z0), width: (x1 + 1 - x0) * map.cell, height: (z1 + 1 - z0) * map.cell, stroke: "#4a3560", lineWidth: 1.5 });
+const regionOutline = (map: Placement, [x0, , z0, x1, , z1]: Region) =>
+	Canvas.Rect({ x: map.x(x0), y: map.z(z0), width: (x1 + 1 - x0) * map.cell, height: (z1 + 1 - z0) * map.cell, stroke: "#4a3560", lineWidth: 1.5 });
 
 /** A run's path in its colour, outlined so it reads over the heat, from a dot at the start to a square at the end; a marked one is drawn bolder. */
 const pathDrawing = (map: Placement, run: HeatRun, stroke: string, strong: boolean): ReadonlyArray<Drawn> => {

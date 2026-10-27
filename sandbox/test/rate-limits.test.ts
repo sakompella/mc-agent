@@ -21,7 +21,10 @@ import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRunt
 const answer = (text: string): Response =>
 	new Response(
 		[
-			{ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+			{
+				type: "message_start",
+				message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } },
+			},
 			{ type: "content_block_start", index: 0, content_block: { type: "text", text: "" } },
 			{ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } },
 			{ type: "content_block_stop", index: 0 },
@@ -37,24 +40,41 @@ const answer = (text: string): Response =>
 const scriptedService = () => {
 	const script = { refusals: 0, status: 429, retryAfter: "1", delayMs: 0, stallBody: false };
 
-	const server = Bun.serve({ port: 0, fetch: async (request) => {
-		await request.text();
-		await Bun.sleep(script.delayMs);
+	const server = Bun.serve({
+		port: 0,
+		fetch: async (request) => {
+			await request.text();
+			await Bun.sleep(script.delayMs);
 
-		if (script.stallBody) return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("event: message_start\ndata: {")); } }), { headers: { "content-type": "text/event-stream" } });
+			if (script.stallBody)
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode("event: message_start\ndata: {"));
+						},
+					}),
+					{ headers: { "content-type": "text/event-stream" } },
+				);
 
-		if (script.refusals <= 0) return answer("ok");
-		script.refusals -= 1;
+			if (script.refusals <= 0) return answer("ok");
+			script.refusals -= 1;
 
-		return new Response("busy", { status: script.status, headers: { "retry-after": script.retryAfter } });
-	} });
+			return new Response("busy", { status: script.status, headers: { "retry-after": script.retryAfter } });
+		},
+	});
 
 	return { script, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${server.port}`, ANTHROPIC_API_KEY: "test-key" }, stop: () => server.stop(true) };
 };
 
 const AI_CONFIG = { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } } satisfies Static<typeof AiConfig>;
 
-const pauseLines = (file: string): PauseLine[] => (existsSync(file) ? readFileSync(file, "utf8").split("\n").filter((line) => line !== "").map((line) => parsePauseLine(line).unwrap()) : []);
+const pauseLines = (file: string): PauseLine[] =>
+	existsSync(file)
+		? readFileSync(file, "utf8")
+				.split("\n")
+				.filter((line) => line !== "")
+				.map((line) => parsePauseLine(line).unwrap())
+		: [];
 
 const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 	const end = performance.now() + ms;
@@ -82,7 +102,14 @@ const walker = (socket: string) => {
 		}
 	})();
 
-	return { moves, printed: () => moves.join("\n"), stop: async () => { walking = false; await walked; } };
+	return {
+		moves,
+		printed: () => moves.join("\n"),
+		stop: async () => {
+			walking = false;
+			await walked;
+		},
+	};
 };
 
 test("a main-loop call answered 429 then 200 pauses the run: the walking execution loses control and its keys until the wait ends, then gets both back, and the pause is written for the evaluator", async () => {
@@ -99,7 +126,18 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 
 		await until(() => t.sim.heldKeys.includes("forward"));
 		service.script.refusals = 1;
-		const loop = await openMainLoop({ playedMs: () => 0, runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
+
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime,
+			storage: new MemoryStorage(),
+			models: ai.models,
+			model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id },
+			alias: "main",
+			instructions: "You play.",
+			startEnv: () => hostEnv(runtime.layout.workspace),
+			disabled: [],
+		});
 
 		await loop.deliver(testerSays("go"));
 		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);
@@ -114,7 +152,11 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 		await walking.stop();
 
 		expect(pauseLines(runtime.layout.rateLimits)[1]).toMatchObject({ kind: "rate-limit-resume", paused_ms: expect.any(Number) });
-		expect(readTrace(runtime.layout.trace).filter((line) => line.kind === "turn").map((line) => [line.status, line.attrs.error])).toEqual([["ok", null]]);
+		expect(
+			readTrace(runtime.layout.trace)
+				.filter((line) => line.kind === "turn")
+				.map((line) => [line.status, line.attrs.error]),
+		).toEqual([["ok", null]]);
 	} finally {
 		await t.stop();
 		service.stop();
@@ -230,7 +272,23 @@ const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: numb
 
 	return {
 		root,
-		ran: runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: AI_CONFIG, env, unshare: hostUnshare, rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs }, objective: "wait", model: "main", seconds, set: SIM_SET, disabled: [], startEnv: (layout) => hostEnv(layout.workspace) }),
+		ran: runAgent({
+			runsRoot: root,
+			run: "run-1",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			aiConfig: AI_CONFIG,
+			env,
+			unshare: hostUnshare,
+			rateLimitPolicy: { firstWaitMs: 100, maxWaitMs: 1000, maxPauseMs },
+			objective: "wait",
+			model: "main",
+			seconds,
+			set: SIM_SET,
+			disabled: [],
+			startEnv: (layout) => hostEnv(layout.workspace),
+		}),
 		remove: () => {
 			sim.stop();
 			rmSync(root, { recursive: true, force: true });
@@ -270,7 +328,10 @@ test("a wait past the pause bound ends the agent's run as rate-limited, with no 
 		const { outcome, layout } = (await run.ran).unwrap();
 
 		expect(outcome).toMatchObject({ ended: "rate-limited" });
-		expect(pauseLines(layout.rateLimits)).toEqual([expect.objectContaining({ kind: "rate-limit-wait", service: "main-loop", status: 529, wait_ms: 300 }), expect.objectContaining({ kind: "rate-limit-give-up", service: "main-loop", status: 529 })]);
+		expect(pauseLines(layout.rateLimits)).toEqual([
+			expect.objectContaining({ kind: "rate-limit-wait", service: "main-loop", status: 529, wait_ms: 300 }),
+			expect.objectContaining({ kind: "rate-limit-give-up", service: "main-loop", status: 529 }),
+		]);
 		expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toMatchObject({ ended: "rate-limited" });
 	} finally {
 		run.remove();
@@ -288,32 +349,44 @@ test("only the last execution that took control and did not release it holds it,
 		let asked = 0;
 		const ask = (who: number, kind: string) => executions[who]?.send({ id: `r${++asked}`, kind });
 
-		await hegel.testAsync(async (tc) => {
-			const steps: Step[] = tc.draw(gs.arrays(gs.oneOf(gs.sampledFrom(["pause", "resume"] as const).map((kind): Step => ({ kind })), gs.tuples(gs.sampledFrom(["take", "release"] as const), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who }))), { maxSize: 12 }));
-			let holder: number | null = null;
-			let paused = false;
+		await hegel.testAsync(
+			async (tc) => {
+				const steps: Step[] = tc.draw(
+					gs.arrays(
+						gs.oneOf(
+							gs.sampledFrom(["pause", "resume"] as const).map((kind): Step => ({ kind })),
+							gs.tuples(gs.sampledFrom(["take", "release"] as const), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who })),
+						),
+						{ maxSize: 12 },
+					),
+				);
 
-			await run.runtime({ kind: "control.resume" });
+				let holder: number | null = null;
+				let paused = false;
 
-			for (const who of [0, 1, 2]) await ask(who, "control.release");
+				await run.runtime({ kind: "control.resume" });
 
-			for (const step of steps) {
-				if ("who" in step) {
-					await ask(step.who, `control.${step.kind}`);
+				for (const who of [0, 1, 2]) await ask(who, "control.release");
 
-					if (step.kind === "take") holder = step.who;
-					else if (holder === step.who) holder = null;
-				} else {
-					await run.runtime({ kind: `control.${step.kind}` });
-					paused = step.kind === "pause";
+				for (const step of steps) {
+					if ("who" in step) {
+						await ask(step.who, `control.${step.kind}`);
+
+						if (step.kind === "take") holder = step.who;
+						else if (holder === step.who) holder = null;
+					} else {
+						await run.runtime({ kind: `control.${step.kind}` });
+						paused = step.kind === "pause";
+					}
+
+					// SAFETY: the broker answers control.status with whether the execution holds control.
+					const held = await Promise.all([0, 1, 2].map(async (who) => ((await ask(who, "control.status"))?.result as { held: boolean } | undefined)?.held));
+
+					expect(held).toEqual([0, 1, 2].map((who) => !paused && holder === who));
 				}
-
-				// SAFETY: the broker answers control.status with whether the execution holds control.
-				const held = await Promise.all([0, 1, 2].map(async (who) => ((await ask(who, "control.status"))?.result as { held: boolean } | undefined)?.held));
-
-				expect(held).toEqual([0, 1, 2].map((who) => !paused && holder === who));
-			}
-		}, { testCases: 40 });
+			},
+			{ testCases: 40 },
+		);
 	} finally {
 		await run.stop();
 	}

@@ -38,7 +38,14 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 		const last = context.messages.at(-1);
 
 		if (last?.role === "toolResult") {
-			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1)) if (message.role === "toolResult") results.push({ tool: message.toolName, text: textOf(message), images: message.content.flatMap((block) => (block.type === "image" ? [{ mimeType: block.mimeType, data: block.data }] : [])), isError: message.isError });
+			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1))
+				if (message.role === "toolResult")
+					results.push({
+						tool: message.toolName,
+						text: textOf(message),
+						images: message.content.flatMap((block) => (block.type === "image" ? [{ mimeType: block.mimeType, data: block.data }] : [])),
+						isError: message.isError,
+					});
 			answers += 1;
 
 			return fauxAssistantMessage(fauxText("ok"));
@@ -81,7 +88,17 @@ console.log("walked");
 `;
 
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
-	openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), disabled });
+	openMainLoop({
+		playedMs: () => 0,
+		runtime: t.runtime,
+		storage: new MemoryStorage(),
+		models: model.models,
+		model: MODEL,
+		alias: "main",
+		instructions: "You play.",
+		startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
+		disabled,
+	});
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
 
@@ -91,7 +108,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		let endAtChat: BashRecord["end"] | "unread" = "unread";
 
 		const model = scriptedModel((heard) => {
-			if (heard.startsWith("Chat from tester: walk")) return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
+			if (heard.startsWith("Chat from tester: walk"))
+				return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
 
 			if (heard.startsWith("Chat from aditya")) {
 				const record: BashRecord = JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8"));
@@ -115,7 +133,11 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await loop.stop();
 		await t.runtime.stop({ ended: "stopped" });
 
-		expect(model.heard).toEqual(["Chat from tester: walk", "Chat from aditya: hello there", expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/)]);
+		expect(model.heard).toEqual([
+			"Chat from tester: walk",
+			"Chat from aditya: hello there",
+			expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/),
+		]);
 		expect(endAtChat).toBeNull();
 		expect(model.results.find((result) => result.tool === "bash")?.text).toStartWith("running, id 1.");
 		expect(model.results.find((result) => result.tool === "read")).toMatchObject({ isError: false, text: 'console.log("walked far");\n' });
@@ -133,13 +155,29 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		]);
 		expect(calls.every((line) => line.parent !== null && turns.has(line.parent))).toBe(true);
 		expect(record).toMatchObject({ id: 1, mode: "async", parent: calls[1]?.span, end: { status: { kind: "exited", code: 0 }, event: true } });
-		expect(trace.find((line) => line.kind === "execution")).toMatchObject({ parent: record.span, attrs: { program: join(t.runtime.layout.workspace, "walk.ts"), source: new Bun.CryptoHasher("sha256").update(WALK).digest("hex") } });
+		expect(trace.find((line) => line.kind === "execution")).toMatchObject({
+			parent: record.span,
+			attrs: { program: join(t.runtime.layout.workspace, "walk.ts"), source: new Bun.CryptoHasher("sha256").update(WALK).digest("hex") },
+		});
 		expect(new Set(trace.map((line) => line.span)).size).toBe(trace.length);
 
 		const { layout } = t.runtime;
 		const manifest = JSON.parse(readFileSync(layout.manifest, "utf8"));
 
-		expect(manifest).toMatchObject({ run: "run-1", status: "finished", harness: "programming-agent", mainModel: "main", objective: "walk", outcome: { ended: "stopped" }, models: {}, limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 }, switches: { heightGrid: false, crosshair: false, entities: false }, versions: { imageId: SIM_IMAGE_ID }, tools: { available: [...TOOL_NAMES], disabled: [] }, pause: RATE_LIMIT_POLICY });
+		expect(manifest).toMatchObject({
+			run: "run-1",
+			status: "finished",
+			harness: "programming-agent",
+			mainModel: "main",
+			objective: "walk",
+			outcome: { ended: "stopped" },
+			models: {},
+			limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 },
+			switches: { heightGrid: false, crosshair: false, entities: false },
+			versions: { imageId: SIM_IMAGE_ID },
+			tools: { available: [...TOOL_NAMES], disabled: [] },
+			pause: RATE_LIMIT_POLICY,
+		});
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK.replace("walked", "walked far"));
 		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call bash] {"command":"${process.execPath} run walk.ts","async":true}`);
@@ -152,7 +190,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.isOk()) await Bun.write("frame.png", Buffer.from(seen.value.png, "base64"));\n`);
 
 		const model = scriptedModel((heard) => {
-			if (heard === "Chat from tester: look") return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
+			if (heard === "Chat from tester: look")
+				return [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "gone.png" })];
 
 			return [];
 		});
@@ -170,7 +209,11 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			{ isError: true, images: 0 },
 		]);
 		expect(read[0]?.images).toEqual([{ mimeType: "image/png", data: Buffer.from(FRAME_PNG).toString("base64") }]);
-		expect(readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call" && line.name === "read").map((line) => line.status)).toEqual(["ok", "error"]);
+		expect(
+			readTrace(t.runtime.layout.trace)
+				.filter((line) => line.kind === "tool-call" && line.name === "read")
+				.map((line) => line.status),
+		).toEqual(["ok", "error"]);
 		await t.stop();
 	}, 60_000);
 
@@ -199,14 +242,28 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			faux.appendResponses([respond]);
 			fresh.push(context.messages.slice(context.messages.findLastIndex((message) => message.role === "assistant") + 1).flatMap((message) => (message.role === "user" ? [textOf(message)] : [])));
 
-			return fresh.length === 1 ? fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 0.2", async: true }), fauxToolCall("bash", { command: "sleep 4" })], { stopReason: "toolUse" }) : fauxAssistantMessage(fauxText("ok"));
+			return fresh.length === 1
+				? fauxAssistantMessage([fauxToolCall("bash", { command: "sleep 0.2", async: true }), fauxToolCall("bash", { command: "sleep 4" })], { stopReason: "toolUse" })
+				: fauxAssistantMessage(fauxText("ok"));
 		};
 
 		faux.setResponses([respond]);
 		const models = createModels();
 
 		models.setProvider(faux.provider);
-		const loop = await openMainLoop({ playedMs: () => 6_515_000, runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
+
+		const loop = await openMainLoop({
+			playedMs: () => 6_515_000,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv: () => hostEnv(t.runtime.layout.workspace),
+			disabled: [],
+		});
+
 		const record = (): BashRecord | null => (existsSync(join(t.runtime.layout.bash, "1.json")) ? JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8")) : null);
 
 		await loop.deliver(testerSays("go"));
@@ -219,7 +276,9 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const [, next = []] = fresh;
 		const stamp = /^\[\d{2}:\d{2}:\d{2}, 1:48:3[0-5] into the run\] /;
 
-		expect(next.map(untimed)).toEqual(expect.arrayContaining([expect.stringMatching(/^bash 1 ended: ran 0\.\d s, exit code 0\./), "Server message: The server restarts in 5 minutes", expect.stringMatching(/^You died\./)]));
+		expect(next.map(untimed)).toEqual(
+			expect.arrayContaining([expect.stringMatching(/^bash 1 ended: ran 0\.\d s, exit code 0\./), "Server message: The server restarts in 5 minutes", expect.stringMatching(/^You died\./)]),
+		);
 		expect(next).toHaveLength(3);
 		expect(next.every((text) => stamp.test(text))).toBe(true);
 		expect(next.find((text) => untimed(text).startsWith("bash 1 ended"))).toStartWith(`[${record()?.end?.at.slice(11, 19)}, `);
@@ -249,7 +308,19 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		faux.setResponses([fauxAssistantMessage([], { stopReason: "error", errorMessage: rateLimited }), fauxAssistantMessage(fauxText("ok"))]);
 		models.setProvider(faux.provider);
-		const loop = await openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
+
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv: () => hostEnv(t.runtime.layout.workspace),
+			disabled: [],
+		});
+
 		const turns = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "turn");
 
 		await loop.deliver(testerSays("walk"));
@@ -266,8 +337,25 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 	test("a tool whose runtime call throws still gets its tool-call span, with status error", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		const model = scriptedModel((heard) => (heard === "Chat from tester: greet" ? [fauxToolCall("bash", { command: "true" })] : []));
-		const failing = async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { exec: () => { throw new Error("the environment's channel closed"); } });
-		const loop = await openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: failing, disabled: [] });
+
+		const failing = async () =>
+			Object.assign(await hostEnv(t.runtime.layout.workspace), {
+				exec: () => {
+					throw new Error("the environment's channel closed");
+				},
+			});
+
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models: model.models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv: failing,
+			disabled: [],
+		});
 
 		await loop.deliver(testerSays("greet"));
 		await until(() => model.results.length > 0);
@@ -295,39 +383,63 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			return Object.assign(env, { openBinaryReader: async (...args: Parameters<typeof openReader>) => (await Bun.sleep(200), openReader(...args)) });
 		};
 
-		const loop = await openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: slowReads, disabled: [] });
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models: model.models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv: slowReads,
+			disabled: [],
+		});
+
 		const log = join(t.runtime.layout.workspace, "order.log");
 		let cases = 0;
 
 		t.write("note.txt", "kept\n");
 
 		try {
-			await hegel.testAsync(async (tc) => {
-				const kinds = tc.draw(gs.arrays(gs.sampledFrom(["read", "write", "bash"] as const), { minSize: 2, maxSize: 5 }));
+			await hegel.testAsync(
+				async (tc) => {
+					const kinds = tc.draw(gs.arrays(gs.sampledFrom(["read", "write", "bash"] as const), { minSize: 2, maxSize: 5 }));
 
-				pending = kinds.map((kind, i) => (kind === "read" ? fauxToolCall("read", { path: "note.txt" }) : kind === "write" ? fauxToolCall("write", { path: "w.txt", content: `${i}` }) : fauxToolCall("bash", { command: `echo "$(cat w.txt 2>/dev/null) ${i}" >> order.log` })));
-				rmSync(log, { force: true });
-				rmSync(join(t.runtime.layout.workspace, "w.txt"), { force: true });
-				const before = { results: model.results.length, trace: readTrace(t.runtime.layout.trace).length };
+					pending = kinds.map((kind, i) =>
+						kind === "read"
+							? fauxToolCall("read", { path: "note.txt" })
+							: kind === "write"
+								? fauxToolCall("write", { path: "w.txt", content: `${i}` })
+								: fauxToolCall("bash", { command: `echo "$(cat w.txt 2>/dev/null) ${i}" >> order.log` }),
+					);
+					rmSync(log, { force: true });
+					rmSync(join(t.runtime.layout.workspace, "w.txt"), { force: true });
+					const before = { results: model.results.length, trace: readTrace(t.runtime.layout.trace).length };
 
-				await loop.deliver(testerSays(`case ${++cases}`));
-				await until(() => model.results.length >= before.results + kinds.length);
-				const spans = readTrace(t.runtime.layout.trace).slice(before.trace).filter((line) => line.kind === "tool-call").map((line) => ({ name: line.name, start: Date.parse(line.start), end: Date.parse(line.end ?? "") }));
+					await loop.deliver(testerSays(`case ${++cases}`));
+					await until(() => model.results.length >= before.results + kinds.length);
 
-				expect(model.results.slice(before.results).map((result) => result.tool)).toEqual(kinds);
+					const spans = readTrace(t.runtime.layout.trace)
+						.slice(before.trace)
+						.filter((line) => line.kind === "tool-call")
+						.map((line) => ({ name: line.name, start: Date.parse(line.start), end: Date.parse(line.end ?? "") }));
 
-				if (kinds.includes("bash")) {
-					const lastWrite = (i: number) => kinds.slice(0, i).lastIndexOf("write");
+					expect(model.results.slice(before.results).map((result) => result.tool)).toEqual(kinds);
 
-					expect(spans.toSorted((a, b) => a.start - b.start).map((span) => span.name)).toEqual(kinds);
-					expect(spans.toSorted((a, b) => a.start - b.start).every((span, i, all) => i === 0 || span.start >= (all[i - 1]?.end ?? Infinity))).toBe(true);
-					expect(readFileSync(log, "utf8")).toBe(kinds.flatMap((kind, i) => (kind === "bash" ? [`${lastWrite(i) === -1 ? "" : lastWrite(i)} ${i}\n`] : [])).join(""));
-				} else {
-					const reads = spans.filter((span) => span.name === "read");
+					if (kinds.includes("bash")) {
+						const lastWrite = (i: number) => kinds.slice(0, i).lastIndexOf("write");
 
-					if (reads.length > 1) expect(Math.max(...reads.map((span) => span.start))).toBeLessThan(Math.min(...reads.map((span) => span.end)));
-				}
-			}, { testCases: 15 });
+						expect(spans.toSorted((a, b) => a.start - b.start).map((span) => span.name)).toEqual(kinds);
+						expect(spans.toSorted((a, b) => a.start - b.start).every((span, i, all) => i === 0 || span.start >= (all[i - 1]?.end ?? Infinity))).toBe(true);
+						expect(readFileSync(log, "utf8")).toBe(kinds.flatMap((kind, i) => (kind === "bash" ? [`${lastWrite(i) === -1 ? "" : lastWrite(i)} ${i}\n`] : [])).join(""));
+					} else {
+						const reads = spans.filter((span) => span.name === "read");
+
+						if (reads.length > 1) expect(Math.max(...reads.map((span) => span.start))).toBeLessThan(Math.min(...reads.map((span) => span.end)));
+					}
+				},
+				{ testCases: 15 },
+			);
 		} finally {
 			await loop.stop();
 			await t.stop();
@@ -389,7 +501,11 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			expect(existsSync(layout.papercuts)).toBe(false);
 			expect(t.sim.chat.sent).toEqual([]);
 			expect(readTrace(layout.trace).filter((line) => line.kind === "game-action" || line.kind === "execution")).toEqual([]);
-			expect(readTrace(layout.trace).filter((line) => line.kind === "tool-call").every((line) => line.status === "refused")).toBe(true);
+			expect(
+				readTrace(layout.trace)
+					.filter((line) => line.kind === "tool-call")
+					.every((line) => line.status === "refused"),
+			).toBe(true);
 		}, 120_000);
 	});
 });
@@ -450,8 +566,17 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 
 			expect(t.sim.heldKeys).toEqual([]);
 			expect(model.heard.filter((heard) => heard === RUN_OVER)).toHaveLength(1);
-			expect(model.results.filter((result) => result.tool === "bash").map((result) => result.text)).toEqual([expect.stringContaining("running, id 1"), expect.stringContaining("take NoControl, move NoControl"), expect.stringContaining("recorded")]);
-			expect(readFileSync(t.runtime.layout.papercuts, "utf8").split("\n").filter((line) => line !== "").map((line) => JSON.parse(line).stamp.phase)).toEqual(["post-run"]);
+			expect(model.results.filter((result) => result.tool === "bash").map((result) => result.text)).toEqual([
+				expect.stringContaining("running, id 1"),
+				expect.stringContaining("take NoControl, move NoControl"),
+				expect.stringContaining("recorded"),
+			]);
+			expect(
+				readFileSync(t.runtime.layout.papercuts, "utf8")
+					.split("\n")
+					.filter((line) => line !== "")
+					.map((line) => JSON.parse(line).stamp.phase),
+			).toEqual(["post-run"]);
 			const [phase, ...more] = phases(t);
 
 			expect(more).toEqual([]);
@@ -467,27 +592,30 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 	}, 60_000);
 
 	test("property: a conversation that never ends its turn is cut at the time limit or at the output token cap, whichever comes first, or when the run is stopped", async () => {
-		await hegel.testAsync(async (tc) => {
-			const bound = tc.draw(gs.sampledFrom(["time", "tokens", "stopped"] as const));
-			const t = await simRuntime({ about: ABOUT });
-			const loop = await open(t, endlessModel());
-			const stopping = new AbortController();
-			const limits = { ms: bound === "time" ? 300 : 60_000, outputTokens: bound === "tokens" ? 1 : 1_000_000 };
+		await hegel.testAsync(
+			async (tc) => {
+				const bound = tc.draw(gs.sampledFrom(["time", "tokens", "stopped"] as const));
+				const t = await simRuntime({ about: ABOUT });
+				const loop = await open(t, endlessModel());
+				const stopping = new AbortController();
+				const limits = { ms: bound === "time" ? 300 : 60_000, outputTokens: bound === "tokens" ? 1 : 1_000_000 };
 
-			try {
-				const started = performance.now();
-				const postRun = loop.postRun(limits, stopping.signal);
+				try {
+					const started = performance.now();
+					const postRun = loop.postRun(limits, stopping.signal);
 
-				if (bound === "stopped") setTimeout(() => stopping.abort(), 300);
-				await postRun;
+					if (bound === "stopped") setTimeout(() => stopping.abort(), 300);
+					await postRun;
 
-				expect(performance.now() - started).toBeLessThan(10_000);
-				expect(phases(t)).toEqual([expect.objectContaining({ name: "post-run", attrs: expect.objectContaining({ ended: bound }) })]);
-			} finally {
-				await loop.stop();
-				await t.stop();
-			}
-		}, { testCases: 6 });
+					expect(performance.now() - started).toBeLessThan(10_000);
+					expect(phases(t)).toEqual([expect.objectContaining({ name: "post-run", attrs: expect.objectContaining({ ended: bound }) })]);
+				} finally {
+					await loop.stop();
+					await t.stop();
+				}
+			},
+			{ testCases: 6 },
+		);
 	}, 120_000);
 });
 
@@ -558,7 +686,17 @@ test("a main loop that fails to open after its environment started cleans the en
 	};
 
 	try {
-		const opening = openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage, models: scriptedModel(() => []).models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv: async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { cleanup: async () => void (cleanups += 1) }) });
+		const opening = openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage,
+			models: scriptedModel(() => []).models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			disabled: [],
+			startEnv: async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { cleanup: async () => void (cleanups += 1) }),
+		});
 
 		await expect(opening).rejects.toThrow("the session store failed");
 		expect(cleanups).toBe(1);
@@ -577,7 +715,22 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 	};
 
 	try {
-		const opening = openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage, models: scriptedModel(() => []).models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv: async () => Object.assign(await hostEnv(t.runtime.layout.workspace), { cleanup: async () => { throw new Error("the environment would not stop"); } }) });
+		const opening = openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage,
+			models: scriptedModel(() => []).models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			disabled: [],
+			startEnv: async () =>
+				Object.assign(await hostEnv(t.runtime.layout.workspace), {
+					cleanup: async () => {
+						throw new Error("the environment would not stop");
+					},
+				}),
+		});
 
 		await expect(opening).rejects.toBeInstanceOf(MainLoopNotOpened);
 		await expect(opening).rejects.toMatchObject({ message: "the session store failed", failures: [{ step: "environment", message: "the environment would not stop" }] });

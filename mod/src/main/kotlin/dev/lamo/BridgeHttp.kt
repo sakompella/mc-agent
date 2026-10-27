@@ -34,7 +34,17 @@ internal object BridgeHttp {
             route(x, config, received, control)
         } catch (e: IllegalArgumentException) {
             Lamo.LOG.warn("Bridge refused: bad-request")
-            json(x, 400, mapOf("error" to (e.message ?: "Invalid request"), "result" to "rejected", "reason" to "bad-request", "boot" to control.boot, "nowMs" to System.currentTimeMillis()))
+            json(
+                x,
+                400,
+                mapOf(
+                    "error" to (e.message ?: "Invalid request"),
+                    "result" to "rejected",
+                    "reason" to "bad-request",
+                    "boot" to control.boot,
+                    "nowMs" to System.currentTimeMillis(),
+                ),
+            )
         } catch (e: Exception) {
             Lamo.LOG.warn("HTTP request failed", e)
             json(x, 500, mapOf("error" to "Bridge error"))
@@ -97,35 +107,47 @@ internal object BridgeHttp {
                 expect(method, "GET")
                 json(x, 200, control.status(System.currentTimeMillis()) + (Lamo.pace ?: emptyMap()))
             }
-            "/control/acquire", "/control/renew", "/control/stop", "/control/release" -> {
+            "/control/acquire",
+            "/control/renew",
+            "/control/stop",
+            "/control/release" -> {
                 expect(method, "POST")
                 val body = x.requestBody.readNBytes(MAX_BODY_BYTES + 1)
                 require(body.size <= MAX_BODY_BYTES) { "Body exceeds $MAX_BODY_BYTES bytes" }
                 val operation = x.requestURI.path.substringAfterLast('/')
-                val allowed = when (operation) {
-                    "acquire" -> setOf("leaseMs")
-                    "renew" -> setOf("session", "leaseId", "leaseMs")
-                    else -> setOf("session")
-                }
+                val allowed =
+                    when (operation) {
+                        "acquire" -> setOf("leaseMs")
+                        "renew" -> setOf("session", "leaseId", "leaseMs")
+                        else -> setOf("session")
+                    }
                 val f = ControlWire.fields(String(body), allowed).fields
                 val now = System.currentTimeMillis()
-                val answer = when (operation) {
-                    "acquire" -> control.acquire(now, f["leaseMs"]?.toLong() ?: 1000)
-                    "renew" -> control.renew(requireNotNull(f["session"]) { "session is missing" }, requireNotNull(f["leaseId"]) { "leaseId is missing" }, now, f["leaseMs"]?.toLong() ?: 1000)
-                    "stop" -> control.stop(requireNotNull(f["session"]) { "session is missing" }, now)
-                    else -> control.release(requireNotNull(f["session"]) { "session is missing" }, now)
-                }
+                val answer =
+                    when (operation) {
+                        "acquire" -> control.acquire(now, f["leaseMs"]?.toLong() ?: 1000)
+                        "renew" ->
+                            control.renew(
+                                requireNotNull(f["session"]) { "session is missing" },
+                                requireNotNull(f["leaseId"]) { "leaseId is missing" },
+                                now,
+                                f["leaseMs"]?.toLong() ?: 1000,
+                            )
+                        "stop" -> control.stop(requireNotNull(f["session"]) { "session is missing" }, now)
+                        else -> control.release(requireNotNull(f["session"]) { "session is missing" }, now)
+                    }
                 json(x, 200, answer)
             }
-            "/chat" -> when (method) {
-                "GET" -> {
-                    val query = x.requestURI.rawQuery.orEmpty()
-                    val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
-                    send(x, 200, ChatBridge.readJson(after))
+            "/chat" ->
+                when (method) {
+                    "GET" -> {
+                        val query = x.requestURI.rawQuery.orEmpty()
+                        val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                        send(x, 200, ChatBridge.readJson(after))
+                    }
+                    "POST" -> chatSend(x)
+                    else -> throw IllegalArgumentException("Expected GET or POST")
                 }
-                "POST" -> chatSend(x)
-                else -> throw IllegalArgumentException("Expected GET or POST")
-            }
             "/screen" -> {
                 expect(method, "GET")
                 val report = Lamo.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
@@ -169,12 +191,14 @@ internal object BridgeHttp {
 
     private fun stats(): Map<String, Any> {
         val calls = Lamo.captureCalls.get()
-        return Lamo.STATS.snapshot() + LimiterStats.snapshot() + mapOf(
-            "capture_submit_ms" to Lamo.captureSubmitMs,
-            "capture_calls" to calls,
-            "capture_submit_mean_ms" to if (calls == 0L) 0.0 else Lamo.captureNanos.get() / 1e6 / calls,
-            "capture_submit_max_ms" to Lamo.captureMaxNanos.get() / 1e6,
-        )
+        return Lamo.STATS.snapshot() +
+            LimiterStats.snapshot() +
+            mapOf(
+                "capture_submit_ms" to Lamo.captureSubmitMs,
+                "capture_calls" to calls,
+                "capture_submit_mean_ms" to if (calls == 0L) 0.0 else Lamo.captureNanos.get() / 1e6 / calls,
+                "capture_submit_max_ms" to Lamo.captureMaxNanos.get() / 1e6,
+            )
     }
 
     /** The frame the request's whole query names; 400 when the query is anything else. */
@@ -268,7 +292,10 @@ internal object BridgeHttp {
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")
             headers.set("X-Readback-Ms", f.readbackMs.toString())
             headers.set("X-Encode-Ms", (scaleMs + encodeMs).toString())
-            headers.set("Server-Timing", serverTiming("readback" to f.readbackMs, "convert" to f.convertMs, "scale" to scaleMs, "encode" to encodeMs, "serve" to msSince(received)))
+            headers.set(
+                "Server-Timing",
+                serverTiming("readback" to f.readbackMs, "convert" to f.convertMs, "scale" to scaleMs, "encode" to encodeMs, "serve" to msSince(received)),
+            )
             x.sendResponseHeaders(200, body.size.toLong())
             x.responseBody.write(body)
         } finally {

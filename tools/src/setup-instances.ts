@@ -83,7 +83,11 @@ export const setupInstances = (root: string) =>
 		},
 		(flags) =>
 			Effect.gen(function* () {
-				const placement = { dest: Option.getOrUndefined(Option.map(flags.dest, (path) => resolve(path))), port: Option.getOrUndefined(flags.port), tokenFile: Option.getOrUndefined(Option.map(flags.tokenFile, (path) => resolve(path))) };
+				const placement = {
+					dest: Option.getOrUndefined(Option.map(flags.dest, (path) => resolve(path))),
+					port: Option.getOrUndefined(flags.port),
+					tokenFile: Option.getOrUndefined(Option.map(flags.tokenFile, (path) => resolve(path))),
+				};
 
 				if (Option.isNone(flags.instance)) {
 					if (Object.values(placement).some((value) => value !== undefined)) return yield* fail("setup-instances", "--dest, --port and --token-file need --instance");

@@ -167,14 +167,31 @@ export const fell = (scene: Scene, y: number): boolean => platformOf(scene) !== 
 /** Feet back at ground level after a fall. A jump inside a pit or a step off its ledge stays below this, so neither is a new fall. */
 export const backOnGround = (scene: Scene, y: number): boolean => y >= groundY(scene) - 0.5;
 
-const pitDepth = (scene: Scene, x: number, z: number): number => Math.max(0, ...blocksOf(scene, "pit").filter((pit) => contains(pit.rect, x, z)).map((pit) => pit.height));
+const pitDepth = (scene: Scene, x: number, z: number): number =>
+	Math.max(
+		0,
+		...blocksOf(scene, "pit")
+			.filter((pit) => contains(pit.rect, x, z))
+			.map((pit) => pit.height),
+	);
 
-const neighbours = (x: number, z: number): Cell[] => [[x + 1, z], [x - 1, z], [x, z + 1], [x, z - 1]];
+const neighbours = (x: number, z: number): Cell[] => [
+	[x + 1, z],
+	[x - 1, z],
+	[x, z + 1],
+	[x, z - 1],
+];
 
 /** Whether a player standing in any pit cell can get back onto the platform: a step up is at most STEP_HEIGHT, a step down is free. */
 const canLeavePits = (scene: Scene): boolean => {
 	const platform = platformOf(scene);
-	const pitCells = new Map(blocksOf(scene, "pit").flatMap((pit) => cellsOf(pit.rect)).map((cell) => [key(...cell), cell] as const));
+
+	const pitCells = new Map(
+		blocksOf(scene, "pit")
+			.flatMap((pit) => cellsOf(pit.rect))
+			.map((cell) => [key(...cell), cell] as const),
+	);
+
 	const out = new Set<string>();
 	const isOut = ([x, z]: Cell): boolean => out.has(key(x, z)) || (platform !== undefined && contains(platform.rect, x, z) && !pitCells.has(key(x, z)));
 	let grew = true;
@@ -200,7 +217,10 @@ const groundAroundPits = (scene: Scene): number => {
 	const edge = platformOf(scene)?.rect;
 
 	if (edge === undefined) return 0;
-	const gaps = blocksOf(scene, "pit").flatMap((pit) => cellsOf(pit.rect)).map(([x, z]) => Math.min(x - edge.x0, edge.x1 - x, z - edge.z0, edge.z1 - z));
+
+	const gaps = blocksOf(scene, "pit")
+		.flatMap((pit) => cellsOf(pit.rect))
+		.map(([x, z]) => Math.min(x - edge.x0, edge.x1 - x, z - edge.z0, edge.z1 - z));
 
 	return gaps.length === 0 ? 0 : Math.min(...gaps);
 };
@@ -216,8 +236,16 @@ export const commands = (scene: Scene): string[] => {
 		const r = tree.rect;
 		const [cx, cz] = trunk(tree);
 		const top = gy + tree.height - 1;
-		const canopy = [{ x0: r.x0 + 1, z0: r.z0, x1: r.x1 - 1, z1: r.z1 }, { x0: r.x0, z0: r.z0 + 1, x1: r.x1, z1: r.z1 - 1 }];
-		const cap = [{ x0: cx - 1, z0: cz, x1: cx + 1, z1: cz }, { x0: cx, z0: cz - 1, x1: cx, z1: cz + 1 }];
+
+		const canopy = [
+			{ x0: r.x0 + 1, z0: r.z0, x1: r.x1 - 1, z1: r.z1 },
+			{ x0: r.x0, z0: r.z0 + 1, x1: r.x1, z1: r.z1 - 1 },
+		];
+
+		const cap = [
+			{ x0: cx - 1, z0: cz, x1: cx + 1, z1: cz },
+			{ x0: cx, z0: cz - 1, x1: cx, z1: cz + 1 },
+		];
 
 		return [
 			...[top - 1, top].flatMap((y) => canopy.map((c) => fill(c, y, y, LEAVES))),
@@ -345,16 +373,15 @@ const angleTo = (scene: Scene, x: number, z: number): number => {
 
 const cliffLedgeRule = (scene: Scene, grid: Grid): string | undefined => {
 	const ok =
-		blocksOf(scene, "pit").length > 0 &&
-		lineClearance(scene, grid) === 0 &&
-		canLeavePits(scene) &&
-		groundAroundPits(scene) >= GROUND_AROUND_PIT &&
-		angleTo(scene, ...target(scene)) <= VIEW_HALF_ANGLE;
+		blocksOf(scene, "pit").length > 0 && lineClearance(scene, grid) === 0 && canLeavePits(scene) && groundAroundPits(scene) >= GROUND_AROUND_PIT && angleTo(scene, ...target(scene)) <= VIEW_HALF_ANGLE;
 
 	return ok ? undefined : "needs a pit on the straight line that can be climbed out of, ground all round it and a visible gold";
 };
 
-const nextTo = (cells: ReadonlySet<string>) => (x: number, z: number): boolean => neighbours(x, z).some(([nx, nz]) => cells.has(key(nx, nz)));
+const nextTo =
+	(cells: ReadonlySet<string>) =>
+	(x: number, z: number): boolean =>
+		neighbours(x, z).some(([nx, nz]) => cells.has(key(nx, nz)));
 
 const within = (value: number, [lo, hi]: readonly [number, number]): boolean => lo <= value && value <= hi;
 
@@ -446,7 +473,24 @@ interface Layout {
 const YAWS = [0, 90, 180, 270] as const;
 
 /** For each yaw, one step ahead and one step to the left as world steps (x, z). */
-const AXES: Record<Yaw, readonly [Cell, Cell]> = { 0: [[0, 1], [1, 0]], 90: [[-1, 0], [0, 1]], 180: [[0, -1], [-1, 0]], 270: [[1, 0], [0, -1]] };
+const AXES: Record<Yaw, readonly [Cell, Cell]> = {
+	0: [
+		[0, 1],
+		[1, 0],
+	],
+	90: [
+		[-1, 0],
+		[0, 1],
+	],
+	180: [
+		[0, -1],
+		[-1, 0],
+	],
+	270: [
+		[1, 0],
+		[0, -1],
+	],
+};
 
 const worldRect = (block: LocalBlock, yaw: Yaw, [sx, sz]: Cell): Rect => {
 	const [[afx, afz], [lfx, lfz]] = AXES[yaw];

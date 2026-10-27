@@ -26,10 +26,11 @@ class DisplacementTest {
         val step = doubles().min(-12.0).max(12.0)
         var feet = Feet(tc.draw(coordinate, "x"), tc.draw(coordinate, "y"), tc.draw(coordinate, "z"))
         val start = feet
-        val moves = List(tc.draw(integers().min(1).max(9), "holds")) {
-            val next = Feet(feet.x + tc.draw(step, "dx"), feet.y + tc.draw(step, "dy"), feet.z + tc.draw(step, "dz"))
-            Displacement.between(feet, next).also { feet = next }
-        }
+        val moves =
+            List(tc.draw(integers().min(1).max(9), "holds")) {
+                val next = Feet(feet.x + tc.draw(step, "dx"), feet.y + tc.draw(step, "dy"), feet.z + tc.draw(step, "dz"))
+                Displacement.between(feet, next).also { feet = next }
+            }
         val from = InBlock.of(start)
         val to = InBlock.of(feet)
         fun recovered(summed: Double, from: Double, to: Double): Long {

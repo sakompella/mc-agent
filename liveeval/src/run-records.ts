@@ -35,7 +35,12 @@ export const recordsIn = (runsDir: string) =>
 		if (!(yield* fs.exists(runsDir).pipe(Effect.orElseSucceed(() => false)))) return [];
 
 		const entries = yield* fs.readDirectory(runsDir).pipe(Effect.mapError((error) => new RecordUnreadable({ path: runsDir, reason: error.message })));
-		const paths = yield* Effect.filter(entries.map((entry) => join(runsDir, entry, RECORD_FILE)), (path) => fs.exists(path).pipe(Effect.orElseSucceed(() => false)));
+
+		const paths = yield* Effect.filter(
+			entries.map((entry) => join(runsDir, entry, RECORD_FILE)),
+			(path) => fs.exists(path).pipe(Effect.orElseSucceed(() => false)),
+		);
+
 		const records = yield* Effect.forEach(paths, readRecord);
 
 		return records.toSorted((left, right) => byCodePoint(left.trial.started_at, right.trial.started_at));

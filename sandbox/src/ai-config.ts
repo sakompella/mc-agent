@@ -15,10 +15,22 @@ type Route = Static<typeof Route>;
 /** A route's endpoint is the pair `<prefix>_BASE_URL` and `<prefix>_API_KEY` of the host environment. */
 const ENV_PREFIX = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESAFEAI" } as const satisfies Record<Route, string>;
 
-export const AiConfig = Type.Object({ aliases: Type.Record(Type.String(), Type.Object({ route: Route, model: Type.String({ minLength: 1 }) }, { additionalProperties: false })), spendUsd: Type.Optional(Type.Number({ minimum: 0 })), callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })), callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })) }, { additionalProperties: false });
+export const AiConfig = Type.Object(
+	{
+		aliases: Type.Record(Type.String(), Type.Object({ route: Route, model: Type.String({ minLength: 1 }) }, { additionalProperties: false })),
+		spendUsd: Type.Optional(Type.Number({ minimum: 0 })),
+		callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })),
+		callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })),
+	},
+	{ additionalProperties: false },
+);
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
-export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({ spendUsd: raw?.spendUsd ?? AI_LIMITS.spendUsd, modelCallsInFlight: raw?.callsPerRun ?? AI_LIMITS.callsPerRun, modelCallsInFlightPerExecution: raw?.callsPerExecution ?? AI_LIMITS.callsPerExecution });
+export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({
+	spendUsd: raw?.spendUsd ?? AI_LIMITS.spendUsd,
+	modelCallsInFlight: raw?.callsPerRun ?? AI_LIMITS.callsPerRun,
+	modelCallsInFlightPerExecution: raw?.callsPerExecution ?? AI_LIMITS.callsPerExecution,
+});
 
 /**
  * `provider` with `send` as the fetch of each request that brings none: the main loop's, since pi-durable passes no fetch. `send` limits
@@ -42,7 +54,13 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
  * Every route is paid unless the machine declares it zero-priced with `<prefix>_PRICE_ZERO=1`. A paid Claude or GPT model is priced at its list price
  * and a paid route whose model has none does not start; a zero-priced route's models cost 0, so its calls never count against the spend cap.
  */
-export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: string, fetchAs: RateLimits["fetchAs"], env: NodeJS.ProcessEnv = process.env, mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS): Omit<AiOptions, "images"> => {
+export const configuredAiOptions = (
+	raw: Static<typeof AiConfig>,
+	records: string,
+	fetchAs: RateLimits["fetchAs"],
+	env: NodeJS.ProcessEnv = process.env,
+	mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS,
+): Omit<AiOptions, "images"> => {
 	const endpoint = (route: Route) => {
 		const required = (name: string): string => {
 			const value = env[name];
@@ -83,9 +101,27 @@ export const configuredAiOptions = (raw: Static<typeof AiConfig>, records: strin
 			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else if (alias.route === "openai") {
 			const { baseUrl, apiKey } = endpoint("openai");
-			const target: Model<"openai-responses"> = { id: alias.model, name: alias.model, provider: "openai", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: price("openai", alias.model), contextWindow: 200000, maxTokens: 32768 };
+
+			const target: Model<"openai-responses"> = {
+				id: alias.model,
+				name: alias.model,
+				provider: "openai",
+				api: "openai-responses",
+				baseUrl,
+				reasoning: true,
+				input: ["text", "image"],
+				cost: price("openai", alias.model),
+				contextWindow: 200000,
+				maxTokens: 32768,
+			};
+
 			const previous = models.getModels("openai");
-			models.setProvider(sendingBy(createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }), mainLoop));
+			models.setProvider(
+				sendingBy(
+					createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
+					mainLoop,
+				),
+			);
 			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });

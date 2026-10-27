@@ -47,7 +47,9 @@ export const matchJson = <Result>(value: PythonJson, cases: JsonCases<Result>): 
 
 	if (value instanceof PythonFloat) return cases.float(value);
 
-	switch (typeof value) { // oxlint-disable-line anti-slop/no-runtime-typeof -- core has no dependencies; this one switch tells JSON's primitives apart for every writer
+	switch (
+		typeof value // oxlint-disable-line anti-slop/no-runtime-typeof -- core has no dependencies; this one switch tells JSON's primitives apart for every writer
+	) {
 		case "boolean":
 			return cases.boolean(value);
 		case "number":

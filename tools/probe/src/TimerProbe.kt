@@ -25,15 +25,30 @@ object TimerProbe {
                     val until = System.nanoTime() + 3_000_000_000L
                     while (System.nanoTime() < until && n < times.size) {
                         val start = System.nanoTime()
-                        val rc = JNI.invokePPPPI(fd.toLong(), MemoryUtil.memAddress(change), 1,
-                            MemoryUtil.memAddress(event), 1, 0L, kevent)
+                        val rc =
+                            JNI.invokePPPPI(
+                                fd.toLong(),
+                                MemoryUtil.memAddress(change),
+                                1,
+                                MemoryUtil.memAddress(event),
+                                1,
+                                0L,
+                                kevent,
+                            )
                         check(rc == 1 && (event.getShort(10).toInt() and 0x4000) == 0) { "kevent rc=$rc error=${event.getLong(16)}" }
                         times[n++] = System.nanoTime() - start
                     }
                     times.sort(0, n)
-                    println("""{"mode":"%s","requested_ms":5,"calls":%d,"p50_ms":%.3f,"p95_ms":%.3f,"max_ms":%.3f}""".format(
-                        if (critical) "kqueue-critical" else "kqueue-normal", n,
-                        times[n / 2] / 1e6, times[ceil(n * 0.95).toInt() - 1] / 1e6, times[n - 1] / 1e6))
+                    println(
+                        """{"mode":"%s","requested_ms":5,"calls":%d,"p50_ms":%.3f,"p95_ms":%.3f,"max_ms":%.3f}"""
+                            .format(
+                                if (critical) "kqueue-critical" else "kqueue-normal",
+                                n,
+                                times[n / 2] / 1e6,
+                                times[ceil(n * 0.95).toInt() - 1] / 1e6,
+                                times[n - 1] / 1e6,
+                            )
+                    )
                 }
             }
         } finally {

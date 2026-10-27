@@ -44,7 +44,9 @@ export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRe
 			if (!Value.Check(ImageFileRef, ref)) {
 				const data = frames.get(ref) ?? kept.get(ref);
 
-				return data === undefined ? Result.err({ code: "unknown-frame", message: "the frame id was not returned by observe in this run or is no longer retained" }) : Result.ok({ mimeType: "image/png", data });
+				return data === undefined
+					? Result.err({ code: "unknown-frame", message: "the frame id was not returned by observe in this run or is no longer retained" })
+					: Result.ok({ mimeType: "image/png", data });
 			}
 
 			const path = workspaceImagePath(ref.path);

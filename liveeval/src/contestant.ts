@@ -81,7 +81,13 @@ export const isOnline = (player: string) =>
 export const whitelistedIn = (reply: string): ReadonlyArray<string> => {
 	const colon = reply.indexOf(":");
 
-	return colon < 0 ? [] : reply.slice(colon + 1).split(",").map((name) => name.trim()).filter((name) => name !== "");
+	return colon < 0
+		? []
+		: reply
+				.slice(colon + 1)
+				.split(",")
+				.map((name) => name.trim())
+				.filter((name) => name !== "");
 };
 
 /** `names` are on the whitelist for the scope, and those it put on come off at its end, over a new connection. */

@@ -1,13 +1,13 @@
 package dev.lamo
 
-import org.junit.jupiter.api.Assertions.assertArrayEquals
-import org.junit.jupiter.api.Assertions.assertEquals
-import org.junit.jupiter.api.Test
-import org.junit.jupiter.api.assertThrows
 import java.awt.RenderingHints
 import java.awt.image.BufferedImage
 import java.awt.image.DataBufferInt
 import kotlin.random.Random
+import org.junit.jupiter.api.Assertions.assertArrayEquals
+import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Test
+import org.junit.jupiter.api.assertThrows
 
 class FramePixelsTest {
     @Test
@@ -30,8 +30,8 @@ class FramePixelsTest {
     }
 
     /**
-     * The bridge scales the frame with Java2D, so the new image must scale to exactly what the `setRGB` copy scaled to. The
-     * pixels carry random alpha, as the Vulkan path's `NativeImage.getPixels` ARGB does; the GL path's have none.
+     * The bridge scales the frame with Java2D, so the new image must scale to exactly what the `setRGB` copy scaled to. The pixels carry random alpha, as the
+     * Vulkan path's `NativeImage.getPixels` ARGB does; the GL path's have none.
      */
     @Test
     fun theImageHoldsScalesAndEncodesLikeASetRgbCopy() {

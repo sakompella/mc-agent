@@ -7,8 +7,8 @@ import org.spongepowered.asm.mixin.injection.Inject
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo
 
 /**
- * Chat lines are drawn nowhere on this client. The HUD overlay and the open chat screen both draw them through this method; the chat
- * screen's input box is drawn by the screen itself and stays. Messages are still received and recorded (ChatComponentMixin).
+ * Chat lines are drawn nowhere on this client. The HUD overlay and the open chat screen both draw them through this method; the chat screen's input box is
+ * drawn by the screen itself and stays. Messages are still received and recorded (ChatComponentMixin).
  */
 @Mixin(ChatComponent::class)
 abstract class ChatDrawMixin {

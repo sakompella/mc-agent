@@ -98,8 +98,7 @@ async function invoke(request: Extract<Request, { kind: "call" }>, context: Cont
 			if (Value.Check(Type.String(), a)) return env.readTextFile(a, context);
 			break;
 		case "readTextLines":
-			if (Value.Check(Type.String(), a) && Value.Check(Type.Union([Type.Null(), Type.Object({ maxLines: Type.Optional(Type.Number()) })]), b))
-				return env.readTextLines(a, b ?? undefined, context);
+			if (Value.Check(Type.String(), a) && Value.Check(Type.Union([Type.Null(), Type.Object({ maxLines: Type.Optional(Type.Number()) })]), b)) return env.readTextLines(a, b ?? undefined, context);
 			break;
 		case "readBinaryFile":
 			if (Value.Check(Type.String(), a)) return env.readBinaryFile(a, context);
@@ -132,8 +131,7 @@ async function invoke(request: Extract<Request, { kind: "call" }>, context: Cont
 			if (Value.Check(Type.String(), a)) return env.exists(a, context);
 			break;
 		case "createDir":
-			if (Value.Check(Type.String(), a) && Value.Check(Type.Union([Type.Null(), Type.Object({ recursive: Type.Optional(Type.Boolean()) })]), b))
-				return env.createDir(a, b ?? undefined, context);
+			if (Value.Check(Type.String(), a) && Value.Check(Type.Union([Type.Null(), Type.Object({ recursive: Type.Optional(Type.Boolean()) })]), b)) return env.createDir(a, b ?? undefined, context);
 			break;
 		case "remove":
 			if (
@@ -255,10 +253,7 @@ await readRequests(process.stdin, (request) => {
 			try {
 				send(process.stdout, { kind: "result", id: request.id, value: value === undefined ? undefined : value });
 			} catch {
-				const error =
-					request.method === "exec"
-						? new ExecutionError("unknown", "Environment result exceeds transport limit")
-						: new FileError("invalid", "Environment result exceeds transport limit");
+				const error = request.method === "exec" ? new ExecutionError("unknown", "Environment result exceeds transport limit") : new FileError("invalid", "Environment result exceeds transport limit");
 
 				send(process.stdout, { kind: "result", id: request.id, value: { ok: false, error } });
 			}

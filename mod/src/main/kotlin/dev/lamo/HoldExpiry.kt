@@ -1,15 +1,15 @@
 package dev.lamo
 
 /**
- * Keys the bridge holds down, each with an optional deadline. Pure bookkeeping, time is passed in.
- * [expire] returns the keys to release: those past their deadline, and all of them when no input
- * request arrived within [WATCHDOG_MS].
+ * Keys the bridge holds down, each with an optional deadline. Pure bookkeeping, time is passed in. [expire] returns the keys to release: those past their
+ * deadline, and all of them when no input request arrived within [WATCHDOG_MS].
  */
 internal class HoldExpiry<K>(nowMs: Long) {
     private val deadlineByKey = HashMap<K, Long>()
     private var lastInputMs = nowMs
 
-    val held: Set<K> get() = deadlineByKey.keys
+    val held: Set<K>
+        get() = deadlineByKey.keys
 
     fun noteInput(nowMs: Long) {
         lastInputMs = nowMs

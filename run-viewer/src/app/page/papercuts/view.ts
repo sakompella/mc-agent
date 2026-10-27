@@ -27,7 +27,10 @@ const formView = (h: H, draft: Draft): Html =>
 	h.form(
 		[h.Class("decide"), h.OnSubmit(Message.SubmittedDraft())],
 		[
-			h.select([h.Name("decision"), h.AriaLabel("decision"), h.OnChange((value) => Message.ChoseVerdict({ decision: VERDICTS.find((verdict) => verdict === value) ?? draft.decision }))], VERDICTS.map((verdict) => h.keyed("option")(verdict, [h.Value(verdict), h.Selected(verdict === draft.decision)], [verdict]))),
+			h.select(
+				[h.Name("decision"), h.AriaLabel("decision"), h.OnChange((value) => Message.ChoseVerdict({ decision: VERDICTS.find((verdict) => verdict === value) ?? draft.decision }))],
+				VERDICTS.map((verdict) => h.keyed("option")(verdict, [h.Value(verdict), h.Selected(verdict === draft.decision)], [verdict])),
+			),
 			...(draft.decision === "fixed" ? [field(h, "commit", "commit", draft.commit, (text) => Message.TypedCommit({ text }))] : []),
 			field(h, "reason", "reason", draft.reason, (text) => Message.TypedReason({ text })),
 			field(h, "evidence", "evidence", draft.evidence, (text) => Message.TypedEvidence({ text })),
@@ -38,10 +41,13 @@ const formView = (h: H, draft: Draft): Html =>
 	);
 
 const decideView = (h: H, model: Model, item: Papercut): ReadonlyArray<Html> =>
-	Option.match(Option.filter(model.draft, (draft) => draft.report === item.id), {
-		onNone: () => [h.button([h.Class("decidebtn"), h.Disabled(saving(model)), h.OnClick(Message.OpenedDraft({ report: item.id }))], ["decide"])],
-		onSome: (draft) => [formView(h, draft)],
-	});
+	Option.match(
+		Option.filter(model.draft, (draft) => draft.report === item.id),
+		{
+			onNone: () => [h.button([h.Class("decidebtn"), h.Disabled(saving(model)), h.OnClick(Message.OpenedDraft({ report: item.id }))], ["decide"])],
+			onSome: (draft) => [formView(h, draft)],
+		},
+	);
 
 const choiceSelect = (h: H, model: Model): Html =>
 	h.label(
@@ -50,7 +56,10 @@ const choiceSelect = (h: H, model: Model): Html =>
 			"decision ",
 			h.select(
 				[h.AriaLabel("decision"), h.OnChange((value) => Message.ChoseDecision({ choice: Option.liftPredicate(value, (text): text is Choice => CHOICES.some((one) => one === text)) }))],
-				[h.keyed("option")("all", [h.Value("all"), h.Selected(Option.isNone(model.choice))], ["all"]), ...CHOICES.map((choice) => h.keyed("option")(choice, [h.Value(choice), h.Selected(Option.contains(model.choice, choice))], [choice]))],
+				[
+					h.keyed("option")("all", [h.Value("all"), h.Selected(Option.isNone(model.choice))], ["all"]),
+					...CHOICES.map((choice) => h.keyed("option")(choice, [h.Value(choice), h.Selected(Option.contains(model.choice, choice))], [choice])),
+				],
 			),
 		],
 	);
@@ -63,7 +72,16 @@ export const view = defineView<Model, Message, ViewInputs>((model, inputs, h) =>
 	return h.div(
 		[h.Class("page list cuts")],
 		[
-			h.header([h.Class("top")], [h.a([h.Class("button"), h.Href(runRouter({ run: Option.none(), t: Option.none() }))], ["Runs"]), h.span([h.Class("who")], [h.span([h.Class("t")], ["Papercuts"])]), choiceSelect(h, model), h.span([h.Class("count")], [`${shown.length} of ${reports.length}`]), inputs.nav()]),
+			h.header(
+				[h.Class("top")],
+				[
+					h.a([h.Class("button"), h.Href(runRouter({ run: Option.none(), t: Option.none() }))], ["Runs"]),
+					h.span([h.Class("who")], [h.span([h.Class("t")], ["Papercuts"])]),
+					choiceSelect(h, model),
+					h.span([h.Class("count")], [`${shown.length} of ${reports.length}`]),
+					inputs.nav(),
+				],
+			),
 			inputs.lives(),
 			h.main(
 				[h.Class("cutlist papercuts")],

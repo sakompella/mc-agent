@@ -2,11 +2,11 @@ package dev.lamo
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
-import java.lang.reflect.Modifier
 import dev.hegel.Generators.integers
 import dev.hegel.Generators.text
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import java.lang.reflect.Modifier
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
@@ -16,13 +16,14 @@ class ScreenReportTest {
     private val fullHud = Hud(health = 18, hunger = 17, armor = 5, air = 7, experienceLevel = 3)
     private val slots = listOf(SlotItem(9, SlotPlace(SlotGroup.INVENTORY, 0), "Oak Log", 12))
 
-    private fun report(kind: ScreenKind) = ScreenReport(
-        kind,
-        title = if (kind == ScreenKind.WORLD) null else "A title",
-        hud = if (kind.showsHud) fullHud else null,
-        slots = if (kind.showsSlots) slots else null,
-        screenId = 42,
-    )
+    private fun report(kind: ScreenKind) =
+        ScreenReport(
+            kind,
+            title = if (kind == ScreenKind.WORLD) null else "A title",
+            hud = if (kind.showsHud) fullHud else null,
+            slots = if (kind.showsSlots) slots else null,
+            screenId = 42,
+        )
 
     private fun json(report: ScreenReport) = Gson().toJsonTree(report.wire()).asJsonObject
 
@@ -100,23 +101,30 @@ class ScreenReportTest {
     }
 
     /** The player's menu as vanilla lays it out: result, the 2x2 grid, armor head to feet, the inventory, the hotbar and the off hand. */
-    private fun playerMenuPlace(menuIndex: Int): SlotPlace = when (menuIndex) {
-        0 -> SlotPlace(SlotGroup.RESULT, 0)
-        in 1..4 -> SlotPlace(SlotGroup.CRAFTING, menuIndex - 1)
-        in 5..8 -> SlotPlace.ofPlayerInventory(39 - (menuIndex - 5))
-        in 9..35 -> SlotPlace.ofPlayerInventory(menuIndex)
-        in 36..44 -> SlotPlace.ofPlayerInventory(menuIndex - 36)
-        else -> SlotPlace.ofPlayerInventory(40)
-    }
+    private fun playerMenuPlace(menuIndex: Int): SlotPlace =
+        when (menuIndex) {
+            0 -> SlotPlace(SlotGroup.RESULT, 0)
+            in 1..4 -> SlotPlace(SlotGroup.CRAFTING, menuIndex - 1)
+            in 5..8 -> SlotPlace.ofPlayerInventory(39 - (menuIndex - 5))
+            in 9..35 -> SlotPlace.ofPlayerInventory(menuIndex)
+            in 36..44 -> SlotPlace.ofPlayerInventory(menuIndex - 36)
+            else -> SlotPlace.ofPlayerInventory(40)
+        }
 
     @Test
     fun thePlayersMenuWhileCraftingMatchesTheSharedFixture() {
-        val stacks = mapOf(SlotPlace(SlotGroup.CRAFTING, 0) to Stack("Oak Log", 1), SlotPlace(SlotGroup.RESULT, 0) to Stack("Oak Planks", 4), SlotPlace(SlotGroup.HOTBAR, 0) to Stack("Oak Log", 1))
-        val slots = (0..45).map { index ->
-            val place = playerMenuPlace(index)
-            val stack = stacks[place]
-            SlotItem(index, place, stack?.name, stack?.count ?: 0)
-        }
+        val stacks =
+            mapOf(
+                SlotPlace(SlotGroup.CRAFTING, 0) to Stack("Oak Log", 1),
+                SlotPlace(SlotGroup.RESULT, 0) to Stack("Oak Planks", 4),
+                SlotPlace(SlotGroup.HOTBAR, 0) to Stack("Oak Log", 1),
+            )
+        val slots =
+            (0..45).map { index ->
+                val place = playerMenuPlace(index)
+                val stack = stacks[place]
+                SlotItem(index, place, stack?.name, stack?.count ?: 0)
+            }
         val report = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1), screenId = 42)
         val fixture = javaClass.getResource("/screen-inventory-crafting.json")!!.readText()
         val expected = Gson().fromJson(fixture, JsonObject::class.java).apply { addProperty("screen_id", 42) }

@@ -12,10 +12,14 @@ for (const property of PROPERTIES) {
 			expect(vectors.map((vector) => property.ours(vector.case))).toEqual(vectors.map((vector) => vector.python));
 		});
 
-		test.skipIf(!hasPython)("answers as Python does on drawn cases", () => {
-			const cases = knownToPython(drawCases(property, 200));
-			expect(cases.map(property.ours)).toEqual(askPython(property, cases) ?? []);
-		}, 60_000);
+		test.skipIf(!hasPython)(
+			"answers as Python does on drawn cases",
+			() => {
+				const cases = knownToPython(drawCases(property, 200));
+				expect(cases.map(property.ours)).toEqual(askPython(property, cases) ?? []);
+			},
+			60_000,
+		);
 	});
 }
 

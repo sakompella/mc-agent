@@ -16,7 +16,14 @@ type InputConfig = {
 
 const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
 
-type InputSnapshot = { fence: ControlFence; generation: number; session: ControlSessionId | null; hold: AcceptedAction | null; pulse: AcceptedAction | null; clock: { offsetMs: number; uncertaintyMs: number } | null };
+type InputSnapshot = {
+	fence: ControlFence;
+	generation: number;
+	session: ControlSessionId | null;
+	hold: AcceptedAction | null;
+	pulse: AcceptedAction | null;
+	clock: { offsetMs: number; uncertaintyMs: number } | null;
+};
 
 type InputDeps = {
 	port: GamePort;
@@ -42,7 +49,16 @@ const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput =>
 	}
 };
 
-const REFUSAL: Record<SubmitRefusal, Rejection> = { expired: "expired", "stale-generation": "stale-fence", "bad-sequence": "unsupported", "boot-mismatch": "stale-frame", "queue-full": "unsupported", unsupported: "unsupported", "stale-screen": "wrong-screen", "screen-not-clickable": "screen-not-clickable" };
+const REFUSAL: Record<SubmitRefusal, Rejection> = {
+	expired: "expired",
+	"stale-generation": "stale-fence",
+	"bad-sequence": "unsupported",
+	"boot-mismatch": "stale-frame",
+	"queue-full": "unsupported",
+	unsupported: "unsupported",
+	"stale-screen": "wrong-screen",
+	"screen-not-clickable": "screen-not-clickable",
+};
 
 /** `sentAt` is when the first attempt went to the bridge. */
 type Submitted = { receipt: AdmissionReceipt; sentAt: Instant } | { unknown: CommandId };
@@ -105,7 +121,14 @@ export class InputController {
 	}
 
 	inspect(): InputSnapshot {
-		return { fence: this.floor, generation: this.generation, session: this.control?.id ?? null, hold: this.slots.hold?.action ?? null, pulse: this.slots.pulse?.action ?? null, clock: this.sync === null ? null : { offsetMs: this.sync.offsetMs, uncertaintyMs: this.sync.uncertaintyMs } };
+		return {
+			fence: this.floor,
+			generation: this.generation,
+			session: this.control?.id ?? null,
+			hold: this.slots.hold?.action ?? null,
+			pulse: this.slots.pulse?.action ?? null,
+			clock: this.sync === null ? null : { offsetMs: this.sync.offsetMs, uncertaintyMs: this.sync.uncertaintyMs },
+		};
 	}
 
 	/** The deadline on the bridge's clock, moved earlier by the clock error so a late key can never outlive the local deadline. */
@@ -243,7 +266,11 @@ export class InputController {
 			const applied = await this.awaitApplied(entry, command, action.validUntil);
 
 			if (applied === null) return;
-			await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn } });
+			await this.deps.emit({
+				kind: "action",
+				action: action.id,
+				state: { kind: "running", action, command, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn },
+			});
 			await this.terminal(action, { kind: "expired" });
 		};
 	}
@@ -280,7 +307,11 @@ export class InputController {
 					const applied = await this.awaitApplied(entry, sent.receipt.commandId, lease);
 
 					if (applied === null) return;
-					await this.deps.emit({ kind: "action", action: action.id, state: { kind: "running", action, command: sent.receipt.commandId, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn } });
+					await this.deps.emit({
+						kind: "action",
+						action: action.id,
+						state: { kind: "running", action, command: sent.receipt.commandId, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn },
+					});
 				}
 
 				if (abort.signal.aborted) return;

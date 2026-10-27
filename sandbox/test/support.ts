@@ -136,7 +136,18 @@ export const simRun = async (world: World = new World()): Promise<SimRun> => {
 	(await game.start()).unwrap();
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const papercuts: PapercutFiled[] = [];
-	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: (report, stamp, claimed) => papercuts.push({ report, stamp, claimed }) })).unwrap();
+
+	const broker = (
+		await startBroker({
+			run: "run-1",
+			socketPath: run.layout.socket,
+			runtimeSocketPath: run.layout.runtimeSocket,
+			trace,
+			game,
+			papercut: (report, stamp, claimed) => papercuts.push({ report, stamp, claimed }),
+		})
+	).unwrap();
+
 	let asked = 0;
 	const runtime = (request: Record<string, Json>) => ask(run.layout.runtimeSocket, JSON.stringify({ id: `rt${++asked}`, ...request }));
 
@@ -188,7 +199,10 @@ export const testerSays = (text: string): MainLoopEvent => ({ kind: "chat", even
 export const untimed = (text: string): string => text.replace(/^\[\d{2}:\d{2}:\d{2}, \d+:\d{2}:\d{2} into the run\] /, "");
 
 export const hostEnv = async (workspace: string, brokerSocket?: string): Promise<NodeExecutionEnv & { closed: false }> =>
-	Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash", shellEnv: brokerSocket === undefined ? undefined : { ...process.env, MCSDK_BROKER: brokerSocket } }), { closed: false as const });
+	Object.assign(
+		new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash", shellEnv: brokerSocket === undefined ? undefined : { ...process.env, MCSDK_BROKER: brokerSocket } }),
+		{ closed: false as const },
+	);
 
 /** What the simulator runtime's image inspection answers. */
 export const SIM_IMAGE_ID = "sim-image-id";
@@ -202,7 +216,11 @@ export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test"
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };
 
 /** A runtime against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
-export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit"  | "knowledgeSeed" | "unshare" | "reads">> = {}, world: World = new World(), framePng?: Uint8Array): Promise<SimRuntime> => {
+export const simRuntime = async (
+	more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads">> = {},
+	world: World = new World(),
+	framePng?: Uint8Array,
+): Promise<SimRuntime> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
 
 	mkdirSync(join(root, "node_modules"));
@@ -210,7 +228,20 @@ export const simRuntime = async (more: Partial<Pick<RuntimeOptions, "aiConfig" |
 	const sim = new GameSim({ clock: systemClock, world, framePng });
 
 	void sim.start();
-	const runtime = (await startRuntime({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, about: SIM_ABOUT, unshare: hostUnshare, inspectImage: async () => Result.ok(SIM_IMAGE_ID), ...more })).unwrap();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "run-1",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			...more,
+		})
+	).unwrap();
 
 	return {
 		root,

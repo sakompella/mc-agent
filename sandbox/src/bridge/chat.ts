@@ -32,7 +32,10 @@ class BadChat extends TaggedError("BadChat")<{ message: string }> {}
 
 const WireEvent = Type.Object({ seq: Type.Integer({ minimum: 1 }), sender: Type.Union([Type.Null(), Type.String()]), own: Type.Boolean(), text: Type.String() }, { additionalProperties: false });
 
-const WireRead = Type.Object({ boot: Type.String({ minLength: 1 }), oldest: Type.Integer({ minimum: 1 }), newest: Type.Integer({ minimum: 0 }), events: Type.Array(WireEvent) }, { additionalProperties: false });
+const WireRead = Type.Object(
+	{ boot: Type.String({ minLength: 1 }), oldest: Type.Integer({ minimum: 1 }), newest: Type.Integer({ minimum: 0 }), events: Type.Array(WireEvent) },
+	{ additionalProperties: false },
+);
 
 const WireSent = Type.Object({ ok: Type.Literal(true), id: Type.String(), duplicate: Type.Boolean() }, { additionalProperties: false });
 

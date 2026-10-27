@@ -8,8 +8,10 @@ import { feed, still } from "./scoring-fixtures.ts";
 
 const noChat = Effect.succeed([]);
 
-const scoreAt = (counts: ReadonlyArray<readonly [number, number]>) => (command: string, at: number): string =>
-	command.startsWith("scoreboard players get") ? `lamo has ${counts.findLast(([from]) => from <= at)?.[1] ?? 0} [bench_score]` : "";
+const scoreAt =
+	(counts: ReadonlyArray<readonly [number, number]>) =>
+	(command: string, at: number): string =>
+		command.startsWith("scoreboard players get") ? `lamo has ${counts.findLast(([from]) => from <= at)?.[1] ?? 0} [bench_score]` : "";
 
 test("a verifier id names the task and its revision, as Python's do", () => {
 	expect(verifierId("T8", 3)).toBe("bench-T8-f68289d09dd5");
@@ -24,9 +26,34 @@ test("numbers are read as digits or as words up to twelve", () => {
 
 test("exactly ends at the count once it stays for the quiet time, and overshooting ends the run", () => {
 	const exactly = score("minecraft.custom:minecraft.bell_ring", 3, true);
-	const settled = feed(scoringOf(exactly, noChat), still(60, 1, [0, 0, 0]), scoreAt([[0, 0], [5, 3]]));
-	const over = feed(scoringOf(exactly, noChat), still(60, 1, [0, 0, 0]), scoreAt([[0, 0], [5, 3], [10, 4]]));
-	const short = feed(scoringOf(exactly, noChat), still(20, 1, [0, 0, 0]), scoreAt([[0, 0], [5, 3]]));
+
+	const settled = feed(
+		scoringOf(exactly, noChat),
+		still(60, 1, [0, 0, 0]),
+		scoreAt([
+			[0, 0],
+			[5, 3],
+		]),
+	);
+
+	const over = feed(
+		scoringOf(exactly, noChat),
+		still(60, 1, [0, 0, 0]),
+		scoreAt([
+			[0, 0],
+			[5, 3],
+			[10, 4],
+		]),
+	);
+
+	const short = feed(
+		scoringOf(exactly, noChat),
+		still(20, 1, [0, 0, 0]),
+		scoreAt([
+			[0, 0],
+			[5, 3],
+		]),
+	);
 
 	expect([settled.end, settled.played, settled.score.fields.time_to_done_s, settled.score.fields.done]).toEqual(["done", 36, 5, true]);
 	expect([over.end, over.score.fields.done]).toEqual(["overshot", false]);
@@ -39,11 +66,7 @@ test("a score's objective is made for the run and removed after", () => {
 
 	Effect.runSync(Effect.provide(Effect.andThen(prepare(spec), clear(spec)), rcon.layer));
 
-	expect(rcon.commands).toEqual([
-		"scoreboard objectives remove bench_score",
-		"scoreboard objectives add bench_score minecraft.killed:minecraft.zombie",
-		"scoreboard objectives remove bench_score",
-	]);
+	expect(rcon.commands).toEqual(["scoreboard objectives remove bench_score", "scoreboard objectives add bench_score minecraft.killed:minecraft.zombie", "scoreboard objectives remove bench_score"]);
 });
 
 const asking = (lines: ReadonlyArray<ChatLine>) => Effect.succeed(lines);
@@ -54,8 +77,18 @@ test("only the player's first line after the question is the answer, and a numbe
 	const asked = (reply: ReadonlyArray<ChatLine>) => feed(scoringOf(spec, asking([{ player: "lamo", message: "4" }, { player: "tb_helper", message: question }, ...reply])), still(3, 1, [0, 0, 0]));
 
 	expect(asked([{ player: "lamo", message: "4" }]).end).toBe("done");
-	expect(asked([{ player: "lamo", message: "I see four" }, { player: "lamo", message: "4" }]).end).toBe("done");
-	expect(asked([{ player: "lamo", message: "3 or 4" }, { player: "lamo", message: "4" }]).end).toBe("answered");
+	expect(
+		asked([
+			{ player: "lamo", message: "I see four" },
+			{ player: "lamo", message: "4" },
+		]).end,
+	).toBe("done");
+	expect(
+		asked([
+			{ player: "lamo", message: "3 or 4" },
+			{ player: "lamo", message: "4" },
+		]).end,
+	).toBe("answered");
 	expect(asked([]).score.fields).toEqual({ done: false, time_to_done_s: null, bench: { asked_s: 1, said: null, answer: 4 } });
 });
 
@@ -64,7 +97,14 @@ test("what is counted before the first poll counts, and peak rate counts every c
 	const fed = feed(scoringOf(spec, noChat), still(20, 5, [0, 0, 0]), (command, at) => `lamo has ${command.endsWith("bench_rate0") ? at : 2} [x]`);
 
 	expect(fed.end).toBeUndefined();
-	expect(fed.score.fields.bench?.["samples"]).toEqual([[0, 0], [0, 2], [5, 7], [10, 12], [15, 17], [20, 22]]);
+	expect(fed.score.fields.bench?.["samples"]).toEqual([
+		[0, 0],
+		[0, 2],
+		[5, 7],
+		[10, 12],
+		[15, 17],
+		[20, 22],
+	]);
 	expect(fed.score.fields.rewards).toEqual({ peak_rate: 4.4 });
 });
 
@@ -92,7 +132,17 @@ test("peak rate never beats the most any window holds, and a burst is not stretc
 
 test("a one-life run ends at the first death, and every bench run reports how far the player got, the last poll included", () => {
 	const reply = (command: string, at: number) => (command.endsWith(" deaths") ? (at >= 3 ? "lamo has 1 [deaths]" : "none is set") : "Test failed");
-	const fed = feed(benchScoring({ kind: "Advancement", poll_s: 1, advancement: "minecraft:story/root" }, noChat, [0, 0], true), [[0, [0, 70, 0]], [1, [3, 70, 4]], [2, [1, 70, 1]], [3, [9, 70, 9]]], reply);
+
+	const fed = feed(
+		benchScoring({ kind: "Advancement", poll_s: 1, advancement: "minecraft:story/root" }, noChat, [0, 0], true),
+		[
+			[0, [0, 70, 0]],
+			[1, [3, 70, 4]],
+			[2, [1, 70, 1]],
+			[3, [9, 70, 9]],
+		],
+		reply,
+	);
 
 	expect(fed.end).toBe("died");
 	expect(fed.score.fields).toEqual({ milestones: {}, done: false, time_to_done_s: null, bench: { max_distance_from_start: 12.7 } });

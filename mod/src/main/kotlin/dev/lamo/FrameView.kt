@@ -1,14 +1,14 @@
 package dev.lamo
 
+import kotlin.math.abs
+import kotlin.math.min
 import org.joml.Matrix4d
 import org.joml.Matrix4dc
 import org.joml.Vector4d
-import kotlin.math.abs
-import kotlin.math.min
 
 /**
- * One frame's own view, as the game drew it: where the camera was and the inverse of its projection times its view (relative to the
- * camera position). Rays and screen points come from that matrix, so view bobbing, hurt tilt and the portal warp are all in them.
+ * One frame's own view, as the game drew it: where the camera was and the inverse of its projection times its view (relative to the camera position). Rays and
+ * screen points come from that matrix, so view bobbing, hurt tilt and the portal warp are all in them.
  */
 class FrameView(val camera: Vector3, private val inverse: Matrix4dc) {
     /** Where rays start: the centre of the projection, which is the camera moved by any translation in it, such as view bobbing's. */

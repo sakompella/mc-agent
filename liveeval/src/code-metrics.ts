@@ -99,7 +99,8 @@ const stampsOf = Schema.decodeUnknownOption(Stamps);
 
 const number = (value: TraceLine["attrs"][string] | undefined): number | undefined => (Predicate.isNumber(value) ? value : undefined);
 
-const between = (start: number | null | undefined, end: number | null | undefined): number | undefined => (start === null || start === undefined || end === null || end === undefined ? undefined : end - start);
+const between = (start: number | null | undefined, end: number | null | undefined): number | undefined =>
+	start === null || start === undefined || end === null || end === undefined ? undefined : end - start;
 
 /** A click, key or turn, answered when applied; a hold is answered when it ends. */
 const isPulse = (line: TraceLine): boolean => {
@@ -121,7 +122,10 @@ export const latency = (played: ReadonlyArray<TraceLine>): Record<string, Percen
 
 		const stages: ReadonlyArray<readonly [string, number | null | undefined]> =
 			line.kind === "observation"
-				? [["observe", between(sent, end)], ["frame_age", between(number(line.attrs["frameCapturedAt"]), end)]]
+				? [
+						["observe", between(sent, end)],
+						["frame_age", between(number(line.attrs["frameCapturedAt"]), end)],
+					]
 				: stamps === null
 					? []
 					: [
@@ -174,21 +178,25 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 
 	const actions = ofKind("game-action");
 
-	const lifetime = new Map(executions.flatMap((line) => {
-		const interval = span(line);
+	const lifetime = new Map(
+		executions.flatMap((line) => {
+			const interval = span(line);
 
-		return interval === undefined ? [] : [[line.execution, interval[1] - interval[0]] as const];
-	}));
+			return interval === undefined ? [] : [[line.execution, interval[1] - interval[0]] as const];
+		}),
+	);
 
 	const longActions = actions.filter((line) => (lifetime.get(line.execution) ?? 0) > LONG_EXECUTION_S).length;
 	const intervalsOf = (kind: TraceLine["kind"]) => spans(ofKind(kind));
 	const busy = [...intervalsOf("execution"), ...intervalsOf("turn"), ...intervalsOf("bash")];
 
-	const plumbing = new Set(played.flatMap((line) => {
-		const kind = plumbingError(line);
+	const plumbing = new Set(
+		played.flatMap((line) => {
+			const kind = plumbingError(line);
 
-		return kind === undefined ? [] : [JSON.stringify([line.execution, kind])];
-	}));
+			return kind === undefined ? [] : [JSON.stringify([line.execution, kind])];
+		}),
+	);
 
 	const distinct = new Set(sources).size;
 	const firstAction = actions[0];
@@ -216,8 +224,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 	};
 };
 
-const isProgram = (relative: string): boolean =>
-	PROGRAM_SUFFIXES.some((suffix) => relative.endsWith(suffix)) && !relative.split(sep).some((part) => part.startsWith(".") || part === "node_modules");
+const isProgram = (relative: string): boolean => PROGRAM_SUFFIXES.some((suffix) => relative.endsWith(suffix)) && !relative.split(sep).some((part) => part.startsWith(".") || part === "node_modules");
 
 /** The lines of the programs (`.ts`, `.js`) left in `workspace`, outside hidden directories and `node_modules`; null when it was not saved. */
 export const linesLeft = (workspace: string) =>
@@ -229,7 +236,10 @@ export const linesLeft = (workspace: string) =>
 		const entries = yield* fs.readDirectory(workspace, { recursive: true });
 
 		const programs = yield* Effect.filter(entries.filter(isProgram), (relative) =>
-			fs.stat(join(workspace, relative)).pipe(Effect.map((found) => found.type === "File"), Effect.orElseSucceed(() => false)),
+			fs.stat(join(workspace, relative)).pipe(
+				Effect.map((found) => found.type === "File"),
+				Effect.orElseSucceed(() => false),
+			),
 		);
 
 		const decoder = new TextDecoder();
@@ -246,18 +256,13 @@ export const readTrace = (path: string) =>
 		if (!(yield* fs.exists(path))) return [];
 		const content = yield* fs.readFileString(path);
 
-		return yield* Effect.forEach(
-			contentLines(content),
-			(line, index) => {
-				const parsed = parseTraceLine(line);
+		return yield* Effect.forEach(contentLines(content), (line, index) => {
+			const parsed = parseTraceLine(line);
 
-				return parsed.isOk() ? Effect.succeed(parsed.value) : Effect.fail(new RecordUnreadable({ path, reason: `line ${index + 1}: ${parsed.error.message}` }));
-			},
-		);
+			return parsed.isOk() ? Effect.succeed(parsed.value) : Effect.fail(new RecordUnreadable({ path, reason: `line ${index + 1}: ${parsed.error.message}` }));
+		});
 	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path, reason: error.message }))));
 
 /** The code metrics of the agent's run directory: its trace and the workspace it saved at the end. */
 export const agentRunMetrics = (agentRunDir: string) =>
-	Effect.all([readTrace(join(agentRunDir, "control", "trace.jsonl")), linesLeft(join(agentRunDir, "records", "workspace"))]).pipe(
-		Effect.map(([trace, lines]) => codeMetrics(trace, lines)),
-	);
+	Effect.all([readTrace(join(agentRunDir, "control", "trace.jsonl")), linesLeft(join(agentRunDir, "records", "workspace"))]).pipe(Effect.map(([trace, lines]) => codeMetrics(trace, lines)));

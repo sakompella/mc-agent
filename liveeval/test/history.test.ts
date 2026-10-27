@@ -7,7 +7,13 @@ import { comparison } from "../src/run-record.ts";
 import { recordsIn, RecordUnreadable } from "../src/run-records.ts";
 import { type Attempt, description, runRecord, temporary, writeRun, writeRuns } from "./fixtures.ts";
 
-const cells = (text: string): string[][] => text.split("\n").map((row) => row.split("  ").map((cell) => cell.trim()).filter((cell) => cell !== ""));
+const cells = (text: string): string[][] =>
+	text.split("\n").map((row) =>
+		row
+			.split("  ")
+			.map((cell) => cell.trim())
+			.filter((cell) => cell !== ""),
+	);
 
 const read = (runs: string) => Effect.runPromise(recordsIn(runs).pipe(Effect.provide(BunServices.layer)));
 
@@ -45,7 +51,10 @@ test("runs of a task are grouped by task and agent version in the order they fir
 			]);
 			expect(new Set(rows.slice(1).map((row) => row[3]))).toEqual(new Set([String(comparison(description()))]));
 			expect(rows[1]?.[4]).toBe("854x480 main=claude/claude-opus-5-5");
-			expect(cells(tasks(records))).toEqual([["early_game-3/pickaxe", "7"], ["early_game-3/table", "1"]]);
+			expect(cells(tasks(records))).toEqual([
+				["early_game-3/pickaxe", "7"],
+				["early_game-3/table", "1"],
+			]);
 			expect(history("early_game-9/table", records)).toBe("no run records of early_game-9/table");
 		},
 	));
@@ -83,7 +92,12 @@ test("descriptions that differ split runs, and reordered maps do not", () => {
 			{ runId: "c", startedAt: "2026-10-24T11:00:00.000Z", description: agent(0, { main: "r/m", decider: "r/d" }) },
 			{ runId: "d", startedAt: "2026-10-24T12:00:00.000Z", description: { ...agent(900000, { main: "r/m" }), set: "lamo_b" } },
 		],
-		async (runs) => expect(cells(history("early_game-3/pickaxe", await read(runs))).slice(1).map((row) => row[5])).toEqual(["2", "1", "1"]),
+		async (runs) =>
+			expect(
+				cells(history("early_game-3/pickaxe", await read(runs)))
+					.slice(1)
+					.map((row) => row[5]),
+			).toEqual(["2", "1", "1"]),
 	);
 });
 

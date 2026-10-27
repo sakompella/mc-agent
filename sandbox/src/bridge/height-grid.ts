@@ -55,7 +55,10 @@ const NameRow = Type.Array(Type.Union([Name, Type.Null()]), { minItems: DEFAULT_
 const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
 /** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys; a null height is allowed only where the cell has a name. */
-const NamedHeightGridSchema = Type.Object({ from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) }, { additionalProperties: false });
+const NamedHeightGridSchema = Type.Object(
+	{ from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) },
+	{ additionalProperties: false },
+);
 
 const INTERVAL = /^([^.]+(?:\.5)?)\.\.(.+)\?$/u;
 
@@ -76,7 +79,8 @@ const reaches = (grid: { rows: readonly (readonly unknown[])[]; names?: readonly
 };
 
 /** A cell without a height says what it is instead. */
-const nullsHaveNames = (grid: { rows: readonly (readonly (string | null)[])[]; names: readonly (readonly (string | null)[])[] }): boolean => grid.rows.every((row, i) => row.every((cell, j) => cell !== null || grid.names[i]?.[j] != null));
+const nullsHaveNames = (grid: { rows: readonly (readonly (string | null)[])[]; names: readonly (readonly (string | null)[])[] }): boolean =>
+	grid.rows.every((row, i) => row.every((cell, j) => cell !== null || grid.names[i]?.[j] != null));
 
 /**
  * The answer to `GET /height-grid`. [withNames] is whether the request asked for names: then the body must carry them, and otherwise it

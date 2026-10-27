@@ -34,7 +34,18 @@ const fakeContainers = (running: Map<string, string[]>): ReconcileDeps => ({
 	},
 });
 
-const bashRecord = (id: number, ended: boolean): BashRecord => ({ schemaVersion: 1, id, command: "sleep 600", mode: "async", span: `b${id}`, parent: "p", log: `/work/.bash/${id}.log`, timeoutS: null, startedAt: "2026-10-25T00:00:00.000Z", end: ended ? { at: "2026-10-25T00:00:01.000Z", status: { kind: "exited", code: 0 }, tail: "", event: true, lastInFlight: null } : null });
+const bashRecord = (id: number, ended: boolean): BashRecord => ({
+	schemaVersion: 1,
+	id,
+	command: "sleep 600",
+	mode: "async",
+	span: `b${id}`,
+	parent: "p",
+	log: `/work/.bash/${id}.log`,
+	timeoutS: null,
+	startedAt: "2026-10-25T00:00:00.000Z",
+	end: ended ? { at: "2026-10-25T00:00:01.000Z", status: { kind: "exited", code: 0 }, tail: "", event: true, lastInFlight: null } : null,
+});
 
 /** A run whose runtime died: its host record names `session` on `bridge`, its manifest says `running`, and it has bash records and executions, some of them never ended. */
 const deadRun = async (layout: RunLayout, bridge: ModBridge, session: string, bash: boolean[], executions: boolean[]) => {
@@ -71,12 +82,24 @@ test("property: reconcile ends the dead run's control session only if it still h
 				try {
 					const session = bridge.acquire(["forward"]);
 					const newer = replaced ? bridge.acquire(["back"]) : null;
-					const running = new Map([[runLabel(run.layout.dir), containers], ["another-run", ["theirs"]]]);
+
+					const running = new Map([
+						[runLabel(run.layout.dir), containers],
+						["another-run", ["theirs"]],
+					]);
 
 					await deadRun(run.layout, bridge, session, bash, executions);
 					const first = (await reconcile(run.layout, fakeContainers(running))).unwrap();
 
-					expect(first).toEqual({ fence: replaced ? "not-held" : "released", containers, bash: bash.flatMap((ended, i) => (ended ? [] : [i + 1])), executions: executions.flatMap((ended, i) => (ended ? [] : [`x${i}`])), manifest: "running", restore: "bun run liveeval --set lamo_b restore", failures: [] });
+					expect(first).toEqual({
+						fence: replaced ? "not-held" : "released",
+						containers,
+						bash: bash.flatMap((ended, i) => (ended ? [] : [i + 1])),
+						executions: executions.flatMap((ended, i) => (ended ? [] : [`x${i}`])),
+						manifest: "running",
+						restore: "bun run liveeval --set lamo_b restore",
+						failures: [],
+					});
 					expect(bridge.session).toBe(newer);
 					expect(bridge.held).toEqual(replaced ? ["back"] : []);
 					expect(running.get("another-run")).toEqual(["theirs"]);

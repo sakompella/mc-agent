@@ -23,7 +23,9 @@ const deferredGame = () => {
 };
 
 test("property: however the old holders' key releases finish, the journal's control lines are in the order the changes happen, so replaying them names the execution that may send, and none may once input is closed", async () => {
-	const step = gs.tuples(gs.sampledFrom<Step["kind"]>(["take", "take", "release", "pause", "resume", "close", "settle", "settle"]), gs.integers({ minValue: 0, maxValue: 2 })).map(([kind, who]): Step => ({ kind, who }));
+	const step = gs
+		.tuples(gs.sampledFrom<Step["kind"]>(["take", "take", "release", "pause", "resume", "close", "settle", "settle"]), gs.integers({ minValue: 0, maxValue: 2 }))
+		.map(([kind, who]): Step => ({ kind, who }));
 
 	await hegel.testAsync(async (tc) => {
 		const { game, pending, journal } = deferredGame();

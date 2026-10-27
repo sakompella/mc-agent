@@ -15,7 +15,7 @@ internal data class TrackedPlayers(val names: Set<String>) {
                     .map { name -> name.trim { Character.isWhitespace(it) } }
                     .filter { it.isNotEmpty() }
                     .map { it.lowercase() }
-                    .toSet(),
+                    .toSet()
             )
 
         /** The name in [file], which `tools/mc.sh sync-server` writes from the set's player; none when it is missing. */

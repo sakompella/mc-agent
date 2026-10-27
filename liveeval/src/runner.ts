@@ -15,7 +15,21 @@ import { followPauses, UNFREEZE } from "./pause.ts";
 import { type ReachTask, reach, verifierOf } from "./reach.ts";
 import { deathCount, PlayerOffline, readPosition, UnexpectedReply } from "./replies.ts";
 import { type Description, digest, taskVersion } from "./run-record.ts";
-import { type Ending, type Record as RunRecordValue, recordOf, resultRow, type Scored, type Task as TaskSection, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, type Verifier, writeDescription, writeRecord, writeResult } from "./run-files.ts";
+import {
+	type Ending,
+	type Record as RunRecordValue,
+	recordOf,
+	resultRow,
+	type Scored,
+	type Task as TaskSection,
+	UNKNOWN_CLIENT,
+	UNKNOWN_SERVER,
+	utc,
+	type Verifier,
+	writeDescription,
+	writeRecord,
+	writeResult,
+} from "./run-files.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";
 import { serverEvents, serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
@@ -128,16 +142,7 @@ const preparePlayer = (player: string) =>
 	});
 
 /** Why setting up or playing a run stopped it. */
-export type TrialError =
-	| RconUnavailable
-	| UnexpectedReply
-	| PlayerOffline
-	| RunFailed
-	| PartialCleanup
-	| StartNotClean
-	| TemplateChanged
-	| TelemetryUnavailable
-	| PlatformError.PlatformError;
+export type TrialError = RconUnavailable | UnexpectedReply | PlayerOffline | RunFailed | PartialCleanup | StartNotClean | TemplateChanged | TelemetryUnavailable | PlatformError.PlatformError;
 
 /** What a run plays, and how it is set up, scored and put back. */
 interface Stage {

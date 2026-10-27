@@ -19,12 +19,9 @@ const UNTOUCHED_FIELDS = { defaultErrnoRet: 38, archMap: [{ architecture: "SCMP_
 const drawProfile = (tc: hegel.TestCase): Profile => ({
 	defaultAction: "SCMP_ACT_ERRNO",
 	...UNTOUCHED_FIELDS,
-	syscalls: tc.draw(
-		gs.arrays(
-			gs.tuples(gs.arrays(gs.sampledFrom(POOL), { minSize: 1, maxSize: 8 }), gs.sampledFrom(["SCMP_ACT_ALLOW", "SCMP_ACT_ERRNO"]), gs.booleans()),
-			{ maxSize: 12 },
-		),
-	).map(([names, action, gated]) => ({ names, action, includes: gated ? { caps: ["CAP_SYS_ADMIN"] } : {} })),
+	syscalls: tc
+		.draw(gs.arrays(gs.tuples(gs.arrays(gs.sampledFrom(POOL), { minSize: 1, maxSize: 8 }), gs.sampledFrom(["SCMP_ACT_ALLOW", "SCMP_ACT_ERRNO"]), gs.booleans()), { maxSize: 12 }))
+		.map(([names, action, gated]) => ({ names, action, includes: gated ? { caps: ["CAP_SYS_ADMIN"] } : {} })),
 });
 
 describe("hardening any seccomp profile", () => {
@@ -106,7 +103,6 @@ describe("the vendored container-libs profile", () => {
 		}
 	});
 
-
 	test("is pinned to a release tag of container-libs, whose commit is a full sha", () => {
 		const pin = JSON.parse(readFileSync(new URL("../seccomp/pin.json", import.meta.url), "utf8"));
 
@@ -163,7 +159,6 @@ describe("repinning", () => {
 
 describe("every call and flag the profile must refuse, one by one", () => {
 	const profile: Profile = JSON.parse(hardenedText().unwrap());
-
 
 	test.each(EXPECTED_DENIED_SYSCALLS)("%s is allowed by the upstream profile and by no rule of the generated one", (name) => {
 		expect(allows(loadUpstream().unwrap(), name)).toBe(true);

@@ -14,7 +14,9 @@ internal data class ControlCommand(
 
 internal class ControlSession(private val capacity: Int = 128, private val log: (String) -> Unit = {}) {
     data class Lease(val id: String, val expiresAtMs: Long)
+
     data class Grant(val session: String, val generation: Long, val lease: Lease, val boot: String, val nowMs: Long)
+
     enum class Refusal {
         @SerializedName("no-session") NO_SESSION,
         @SerializedName("foreign-session") FOREIGN_SESSION,
@@ -27,8 +29,10 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         @SerializedName("stale-screen") STALE_SCREEN,
         @SerializedName("screen-not-clickable") SCREEN_NOT_CLICKABLE;
 
-        val wire: String get() = name.lowercase().replace('_', '-')
+        val wire: String
+            get() = name.lowercase().replace('_', '-')
     }
+
     enum class CommandState {
         @SerializedName("queued") QUEUED,
         @SerializedName("applied") APPLIED,
@@ -36,44 +40,63 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         @SerializedName("revoked") REVOKED,
         @SerializedName("rejected") REJECTED,
     }
+
     sealed class Receipt(val commandId: String, val boot: String, val duplicate: Boolean, val nowMs: Long) {
         abstract fun asDuplicate(): Receipt
-        class Admitted(commandId: String, boot: String, duplicate: Boolean, nowMs: Long, val seq: Long) :
-            Receipt(commandId, boot, duplicate, nowMs) {
+
+        class Admitted(commandId: String, boot: String, duplicate: Boolean, nowMs: Long, val seq: Long) : Receipt(commandId, boot, duplicate, nowMs) {
             val result = "admitted"
+
             override fun asDuplicate() = Admitted(commandId, boot, true, nowMs, seq)
         }
-        class Rejected(commandId: String, boot: String, duplicate: Boolean, nowMs: Long, val reason: Refusal) :
-            Receipt(commandId, boot, duplicate, nowMs) {
+
+        class Rejected(commandId: String, boot: String, duplicate: Boolean, nowMs: Long, val reason: Refusal) : Receipt(commandId, boot, duplicate, nowMs) {
             val result = "rejected"
+
             override fun asDuplicate() = Rejected(commandId, boot, true, nowMs, reason)
         }
     }
+
     sealed interface Answer {
         data class Renewed(val session: String, val generation: Long, val lease: Lease, val boot: String, val nowMs: Long) : Answer
+
         data class Stopped(val generation: Long, val fencedAtMs: Long, val boot: String, val nowMs: Long) : Answer
+
         data class Released(val generation: Long, val boot: String, val nowMs: Long) : Answer
+
         data class Rejected(val reason: Refusal, val boot: String, val nowMs: Long) : Answer {
             val result = "rejected"
         }
     }
+
     /** What applying a command did: it was applied, with the turn the player made if it had a look, or its click was refused. */
     sealed interface Application {
         data class Applied(val turn: Turn? = null) : Application
+
         data class Refused(val reason: Refusal) : Application
     }
+
     /** A frame the mod captured: its `X-Frame-Id` and `X-Captured-At-Ms`. */
     data class FrameStamp(val id: Long, val atMs: Long)
 
-    /** [moved] is how far the player's feet moved over the hold this command started, once that hold has ended.
-     *  [firstFrame] is the first frame captured after the command was applied, which is the first to show it. */
-    data class Record(val receipt: Receipt, var state: CommandState, var reason: Refusal? = null,
-                      var appliedAtMs: Long? = null, var endedAtMs: Long? = null, var turn: Turn? = null, var moved: Displacement? = null,
-                      var firstFrame: FrameStamp? = null)
+    /**
+     * [moved] is how far the player's feet moved over the hold this command started, once that hold has ended. [firstFrame] is the first frame captured after
+     * the command was applied, which is the first to show it.
+     */
+    data class Record(
+        val receipt: Receipt,
+        var state: CommandState,
+        var reason: Refusal? = null,
+        var appliedAtMs: Long? = null,
+        var endedAtMs: Long? = null,
+        var turn: Turn? = null,
+        var moved: Displacement? = null,
+        var firstFrame: FrameStamp? = null,
+    )
 
     /**
-     * The measurement a measured command started: where the feet were then, and when its hold ends unless a later hold moves that.
-     * Once the keys are released ([releasedAtMs]) it runs on until the player is at rest, which [last], the feet at the previous tick, tells.
+     * The measurement a measured command started: where the feet were then, and when its hold ends unless a later hold moves that. Once the keys are released
+     * ([releasedAtMs]) it runs on until the player is at rest, which [last], the feet at the previous tick, tells.
      */
     private class Span(val command: String, val from: Feet?, var endsAtMs: Long) {
         var releasedAtMs: Long? = null
@@ -95,7 +118,10 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private val unframed = mutableListOf<Record>()
 
     companion object {
-        /** Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then is under 0.01. */
+        /**
+         * Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then
+         * is under 0.01.
+         */
         private const val REST_STEP = 0.01
 
         /** The longest a measurement runs on after its keys are released, such as a fall that has not landed. */
@@ -115,6 +141,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     private fun lease(now: Long, length: Long) = Lease(UUID.randomUUID().toString(), now + length)
+
     private fun refusal(session: String, now: Long): Refusal? {
         val live = grant ?: return Refusal.NO_SESSION
         if (session != live.session) return Refusal.FOREIGN_SESSION
@@ -134,7 +161,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
 
     @Synchronized
     fun stop(session: String, now: Long): Answer {
-        refusal(session, now)?.let { return rejected(it, now) }
+        refusal(session, now)?.let {
+            return rejected(it, now)
+        }
         generation++
         grant = grant!!.copy(generation = generation, nowMs = now)
         releasePending = true
@@ -143,7 +172,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
 
     @Synchronized
     fun release(session: String, now: Long): Answer {
-        refusal(session, now)?.let { return rejected(it, now) }
+        refusal(session, now)?.let {
+            return rejected(it, now)
+        }
         revoke(now)
         grant = null
         return Answer.Released(generation, boot, now)
@@ -158,25 +189,32 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     fun admit(command: ControlCommand, now: Long): Receipt {
         var reason = refusal(command.session, now)
         if (reason == null && command.generation != generation) reason = Refusal.STALE_GENERATION
-        if (reason == null) receipts[command.commandId]?.let { return it.asDuplicate() }
-        if (reason == null) reason = when {
-            command.sequence <= lastSequence -> Refusal.BAD_SEQUENCE
-            command.deadlineMs <= now -> Refusal.EXPIRED
-            queue.size >= capacity -> Refusal.QUEUE_FULL
-            else -> null
-        }
-        val receipt = if (reason == null) {
-            lastSequence = command.sequence
-            queue.addLast(command)
-            Receipt.Admitted(command.commandId, boot, false, now, ++accepted)
-        } else {
-            log(reason.wire)
-            Receipt.Rejected(command.commandId, boot, false, now, reason)
-        }
+        if (reason == null)
+            receipts[command.commandId]?.let {
+                return it.asDuplicate()
+            }
+        if (reason == null)
+            reason =
+                when {
+                    command.sequence <= lastSequence -> Refusal.BAD_SEQUENCE
+                    command.deadlineMs <= now -> Refusal.EXPIRED
+                    queue.size >= capacity -> Refusal.QUEUE_FULL
+                    else -> null
+                }
+        val receipt =
+            if (reason == null) {
+                lastSequence = command.sequence
+                queue.addLast(command)
+                Receipt.Admitted(command.commandId, boot, false, now, ++accepted)
+            } else {
+                log(reason.wire)
+                Receipt.Rejected(command.commandId, boot, false, now, reason)
+            }
         // Only this session's commands belong to its retry history.
         if (grant?.session == command.session && command.generation == generation) {
             receipts.putIfAbsent(command.commandId, receipt)
-            records[command.commandId] = Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
+            records[command.commandId] =
+                Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
             while (records.size > 256) records.remove(records.keys.first { it != span?.command })
         }
         return receipt
@@ -211,9 +249,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     /**
-     * A measured hold's keys are released when its last `hold_ms` runs out, as its keys do, or when every key is released. Its measurement
-     * ends when the player is at rest after that, or when the next measured hold starts; its command's record then gets the displacement of the
-     * [feet] between the two ticks, the slide after the release included.
+     * A measured hold's keys are released when its last `hold_ms` runs out, as its keys do, or when every key is released. Its measurement ends when the player
+     * is at rest after that, or when the next measured hold starts; its command's record then gets the displacement of the [feet] between the two ticks, the
+     * slide after the release included.
      */
     private fun measure(input: InputRequest, command: String, now: Long, feet: Feet?) {
         when {
@@ -251,8 +289,8 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     /**
-     * Callbacks run under the session lock; `apply` answers what applying the input did; heldKeys may expire holds and release their keys.
-     * [feet] is where the player's feet are at this tick, null without a player.
+     * Callbacks run under the session lock; `apply` answers what applying the input did; heldKeys may expire holds and release their keys. [feet] is where the
+     * player's feet are at this tick, null without a player.
      */
     @Synchronized
     fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Application, heldKeys: () -> List<String>, feet: Feet?) {
@@ -273,14 +311,15 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             when {
                 command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
                 command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
-                else -> when (val application = apply(command.input)) {
-                    is Application.Refused -> end(command, CommandState.REJECTED, now, application.reason)
-                    is Application.Applied -> {
-                        if (command.input.releaseAll) lastReleaseAtMs = now
-                        end(command, CommandState.APPLIED, now, turn = application.turn)
-                        measure(command.input, command.commandId, now, feet)
+                else ->
+                    when (val application = apply(command.input)) {
+                        is Application.Refused -> end(command, CommandState.REJECTED, now, application.reason)
+                        is Application.Applied -> {
+                            if (command.input.releaseAll) lastReleaseAtMs = now
+                            end(command, CommandState.APPLIED, now, turn = application.turn)
+                            measure(command.input, command.commandId, now, feet)
+                        }
                     }
-                }
             }
         }
         span?.let { if (now >= it.endsAtMs) releaseSpan(now, feet) }
@@ -290,9 +329,15 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     @Synchronized
-    fun status(now: Long): Map<String, Any?> = mapOf(
-        "session" to grant?.session, "generation" to generation, "lease" to grant?.lease,
-        "boot" to boot, "nowMs" to now, "commands" to records.values.map { it.copy() },
-        "heldKeys" to held, "lastReleaseAtMs" to lastReleaseAtMs,
-    )
+    fun status(now: Long): Map<String, Any?> =
+        mapOf(
+            "session" to grant?.session,
+            "generation" to generation,
+            "lease" to grant?.lease,
+            "boot" to boot,
+            "nowMs" to now,
+            "commands" to records.values.map { it.copy() },
+            "heldKeys" to held,
+            "lastReleaseAtMs" to lastReleaseAtMs,
+        )
 }

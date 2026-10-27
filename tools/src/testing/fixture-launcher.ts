@@ -45,9 +45,5 @@ export const FABRIC_MANIFEST = FABRIC;
 /** A fixture checkout whose client/main has a vanilla and a Fabric version JSON, as the launcher leaves them. */
 export const fixtureLauncher = (files: ReadonlyMap<string, string> = new Map()): string =>
 	fixtureCheckout(
-		new Map([
-			["client/main/versions/1.21.11/1.21.11.json", JSON.stringify(VANILLA)],
-			["client/main/versions/fabric-1.21.11-0.19.5/fabric-1.21.11-0.19.5.json", JSON.stringify(FABRIC)],
-			...files,
-		]),
+		new Map([["client/main/versions/1.21.11/1.21.11.json", JSON.stringify(VANILLA)], ["client/main/versions/fabric-1.21.11-0.19.5/fabric-1.21.11-0.19.5.json", JSON.stringify(FABRIC)], ...files]),
 	);

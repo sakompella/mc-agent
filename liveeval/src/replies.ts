@@ -73,5 +73,4 @@ export const readPosition = (player: string): Effect.Effect<Position, ReadFailur
 	});
 
 /** Deaths counted by the run's `deaths` objective; unset until the first death. */
-export const deathCount = (player: string): Effect.Effect<number, RconUnavailable, Rcon> =>
-	Effect.map(ask(`scoreboard players get ${player} deaths`), (reply) => Number(DEATHS.exec(reply)?.[1] ?? 0));
+export const deathCount = (player: string): Effect.Effect<number, RconUnavailable, Rcon> => Effect.map(ask(`scoreboard players get ${player} deaths`), (reply) => Number(DEATHS.exec(reply)?.[1] ?? 0));

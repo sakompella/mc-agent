@@ -6,15 +6,12 @@ import kotlin.math.ceil
 /**
  * Frame timing statistics. Thread safe.
  *
- * Frame count, total elapsed time and max interval always cover every interval since [reset].
- * Percentiles and one_percent_low_fps are exact while at most [MAX_SAMPLES] intervals exist (8 MB of
- * longs). Beyond that, a uniform reservoir sample (fixed seed, so deterministic) of MAX_SAMPLES
- * intervals feeds those figures, so they are estimates, and rare slow frames may be under-represented
- * in one_percent_low_fps. The snapshot key dropped_samples is the number of intervals not held in the
- * reservoir (0 when exact).
+ * Frame count, total elapsed time and max interval always cover every interval since [reset]. Percentiles and one_percent_low_fps are exact while at most
+ * [MAX_SAMPLES] intervals exist (8 MB of longs). Beyond that, a uniform reservoir sample (fixed seed, so deterministic) of MAX_SAMPLES intervals feeds those
+ * figures, so they are estimates, and rare slow frames may be under-represented in one_percent_low_fps. The snapshot key dropped_samples is the number of
+ * intervals not held in the reservoir (0 when exact).
  *
- * The first [record] after a reset only sets the baseline. Each later call adds one interval, so
- * `frames` is the number of intervals.
+ * The first [record] after a reset only sets the baseline. Each later call adds one interval, so `frames` is the number of intervals.
  */
 class FrameStats {
     private var intervals = LongArray(INITIAL_CAPACITY)
@@ -62,15 +59,12 @@ class FrameStats {
     }
 
     /** Number of intervals not held in the percentile sample. */
-    @Synchronized
-    fun droppedSamples(): Long = count - stored
+    @Synchronized fun droppedSamples(): Long = count - stored
 
     /**
-     * Keys: frames (Long); wall_seconds, mean_fps, frame_time_p50_ms, frame_time_p95_ms,
-     * frame_time_p99_ms, frame_time_max_ms, one_percent_low_fps (Double); dropped_samples (Long).
-     * frames, wall_seconds, mean_fps and frame_time_max_ms cover all intervals; see the class doc for
-     * the rest. Percentiles use nearest rank. one_percent_low_fps is 1000 / mean of the slowest
-     * ceil(n * 0.01) frame times in ms. All values are 0 when no interval exists or total time is 0.
+     * Keys: frames (Long); wall_seconds, mean_fps, frame_time_p50_ms, frame_time_p95_ms, frame_time_p99_ms, frame_time_max_ms, one_percent_low_fps (Double);
+     * dropped_samples (Long). frames, wall_seconds, mean_fps and frame_time_max_ms cover all intervals; see the class doc for the rest. Percentiles use nearest
+     * rank. one_percent_low_fps is 1000 / mean of the slowest ceil(n * 0.01) frame times in ms. All values are 0 when no interval exists or total time is 0.
      */
     @Synchronized
     fun snapshot(): Map<String, Any> {

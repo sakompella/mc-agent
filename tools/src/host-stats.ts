@@ -20,7 +20,10 @@ export const processUse = (host: RemoteHost, pid: number): Effect.Effect<{ reado
 
 /** The last garbage-collection pause in the end of a GC log, as its line reads after the decorations. */
 export const lastGcPause = (log: string): string | undefined => {
-	const pause = log.split("\n").slice(-200).findLast((line) => line.includes("Pause"));
+	const pause = log
+		.split("\n")
+		.slice(-200)
+		.findLast((line) => line.includes("Pause"));
 
 	if (pause === undefined) return undefined;
 

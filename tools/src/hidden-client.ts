@@ -29,7 +29,10 @@ export const hiddenCommand = (command: ReadonlyArray<string>, stage: Stage, hand
 		const [java = "", ...rest] = command;
 		const hidden = [java, ...HIDDEN_JVM, `-Dlamo.handshake=${handshake}`, ...rest];
 
-		for (const [flag, size] of [["--width", "320"], ["--height", "240"]] as const) {
+		for (const [flag, size] of [
+			["--width", "320"],
+			["--height", "240"],
+		] as const) {
 			const at = hidden.indexOf(flag);
 
 			if (at < 0) return yield* fail(TOOL, `launch command lacks ${flag}`);
@@ -74,7 +77,11 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 		const jars = (yield* fs.readDirectory(join(target, "mods")).pipe(Effect.orElseSucceed(() => []))).filter((name) => /^lamo.*\.jar$/.test(name));
 		const [only] = jars;
 
-		if (jars.length !== 1 || only === undefined || sha256(yield* fs.readFile(join(target, "mods", only))) !== sha256(yield* fs.readFile(bridgeJar).pipe(Effect.orElseSucceed(() => new Uint8Array())))) {
+		if (
+			jars.length !== 1 ||
+			only === undefined ||
+			sha256(yield* fs.readFile(join(target, "mods", only))) !== sha256(yield* fs.readFile(bridgeJar).pipe(Effect.orElseSucceed(() => new Uint8Array())))
+		) {
 			return yield* fail(TOOL, `${target}/mods must hold exactly one lamo jar equal to ${bridgeJar}`);
 		}
 
@@ -117,7 +124,12 @@ if (import.meta.main) {
 		},
 		(args) =>
 			Effect.gen(function* () {
-				const plan = yield* guardPlan(CHECKOUT, args.instance, args.stage, { deadlineMs: Option.getOrUndefined(args.deadlineMs), sampleMs: Option.getOrUndefined(args.sampleMs), handshakeMs: args.handshakeMs });
+				const plan = yield* guardPlan(CHECKOUT, args.instance, args.stage, {
+					deadlineMs: Option.getOrUndefined(args.deadlineMs),
+					sampleMs: Option.getOrUndefined(args.sampleMs),
+					handshakeMs: args.handshakeMs,
+				});
+
 				const [program = "", ...rest] = plan.argv;
 				const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 				const handle = yield* spawner.spawn(ChildProcess.make(program, rest, { cwd: plan.cwd, stdin: "inherit", stdout: "inherit", stderr: "inherit" }));

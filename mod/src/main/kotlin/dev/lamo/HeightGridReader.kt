@@ -1,6 +1,7 @@
 package dev.lamo
 
 import dev.lamo.mixin.EntityRendererAccessor
+import kotlin.math.min
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.render.state.ScreenArea
@@ -14,18 +15,16 @@ import net.minecraft.world.phys.Vec3
 import net.minecraft.world.phys.shapes.CollisionContext
 import org.joml.Matrix4d
 import org.joml.Matrix4fc
-import kotlin.math.min
 
 /**
  * Casts the height grid's rays through the frame the game just drew. Render thread only (it is the client thread).
  *
- * The rays are those of the frame's own projection and view, which the LevelRenderer mixin stashes: FOV with sprint and effects, view
- * bobbing, hurt tilt, and the portal and nausea warp are all in them. They stop as the crosshair's pick does, at the first block outline
- * or fluid surface, and also at the first entity box. They end where the game's fog hides everything, as the FogRenderer mixin reports it,
- * or at [REACH]. GUI draw bounds mask HUD and screen overlays. Projected bounds of submitted arm parts and held-item models mask each hand
- * only when it is drawn, with a 2% screen margin. Maps and full-screen effects withhold the grid. Chunk-mesh lag after a block change is
- * accepted; frame identity does not synchronize current voxel state with asynchronous mesh rebuild/upload. The same rays name what they met on
- * top of each column ([ColumnNames]); the heights do not depend on the names.
+ * The rays are those of the frame's own projection and view, which the LevelRenderer mixin stashes: FOV with sprint and effects, view bobbing, hurt tilt, and
+ * the portal and nausea warp are all in them. They stop as the crosshair's pick does, at the first block outline or fluid surface, and also at the first entity
+ * box. They end where the game's fog hides everything, as the FogRenderer mixin reports it, or at [REACH]. GUI draw bounds mask HUD and screen overlays.
+ * Projected bounds of submitted arm parts and held-item models mask each hand only when it is drawn, with a 2% screen margin. Maps and full-screen effects
+ * withhold the grid. Chunk-mesh lag after a block change is accepted; frame identity does not synchronize current voxel state with asynchronous mesh
+ * rebuild/upload. The same rays name what they met on top of each column ([ColumnNames]); the heights do not depend on the names.
  */
 internal object HeightGridReader {
     private const val REACH = 12.0
@@ -55,7 +54,11 @@ internal object HeightGridReader {
         if (!masksWanted) return
         val bounds = area.bounds() ?: return
         val window = Minecraft.getInstance().window
-        screenOcclusion.gui(ScreenRect(bounds.left().toDouble(), bounds.top().toDouble(), bounds.right().toDouble(), bounds.bottom().toDouble()), window.guiScaledWidth, window.guiScaledHeight)
+        screenOcclusion.gui(
+            ScreenRect(bounds.left().toDouble(), bounds.top().toDouble(), bounds.right().toDouble(), bounds.bottom().toDouble()),
+            window.guiScaledWidth,
+            window.guiScaledHeight,
+        )
     }
 
     private var handProjection: Matrix4d? = null
@@ -67,12 +70,16 @@ internal object HeightGridReader {
         val window = mc.window
         val fov = (mc.gameRenderer as dev.lamo.mixin.GameRendererAccessor).`lamo$handFov`(mc.gameRenderer.mainCamera, tick, false)
         // GameRenderer uses its HUD projection for hands, not the world FOV. Model-view is still active here.
-        handProjection = Matrix4d().perspective(Math.toRadians(fov.toDouble()), window.width.toDouble() / window.height, 0.05, 1000.0)
-            .mul(Matrix4d(com.mojang.blaze3d.systems.RenderSystem.getModelViewStack()))
+        handProjection =
+            Matrix4d()
+                .perspective(Math.toRadians(fov.toDouble()), window.width.toDouble() / window.height, 0.05, 1000.0)
+                .mul(Matrix4d(com.mojang.blaze3d.systems.RenderSystem.getModelViewStack()))
     }
 
     @JvmStatic
-    fun endHands() { handProjection = null }
+    fun endHands() {
+        handProjection = null
+    }
 
     @JvmStatic
     fun handItemDrawn(item: net.minecraft.client.renderer.item.ItemStackRenderState, pose: com.mojang.blaze3d.vertex.PoseStack) {
@@ -90,9 +97,17 @@ internal object HeightGridReader {
         part.visit(pose) { drawnPose, _, _, cube ->
             val vertices = cube.polygons.flatMap { it.vertices().toList() }
             if (vertices.isNotEmpty()) {
-                addHandBounds(Box(vertices.minOf { it.worldX().toDouble() }, vertices.minOf { it.worldY().toDouble() }, vertices.minOf { it.worldZ().toDouble() },
-                    vertices.maxOf { it.worldX().toDouble() }, vertices.maxOf { it.worldY().toDouble() }, vertices.maxOf { it.worldZ().toDouble() }),
-                    Matrix4d(projection).mul(Matrix4d(drawnPose.pose())))
+                addHandBounds(
+                    Box(
+                        vertices.minOf { it.worldX().toDouble() },
+                        vertices.minOf { it.worldY().toDouble() },
+                        vertices.minOf { it.worldZ().toDouble() },
+                        vertices.maxOf { it.worldX().toDouble() },
+                        vertices.maxOf { it.worldY().toDouble() },
+                        vertices.maxOf { it.worldZ().toDouble() },
+                    ),
+                    Matrix4d(projection).mul(Matrix4d(drawnPose.pose())),
+                )
             }
         }
     }
@@ -112,16 +127,24 @@ internal object HeightGridReader {
     }
 
     @JvmStatic
-    fun beginScreenTint() { if (masksWanted) screenOcclusion.beginTint() }
+    fun beginScreenTint() {
+        if (masksWanted) screenOcclusion.beginTint()
+    }
 
     @JvmStatic
-    fun endScreenTint() { if (masksWanted) screenOcclusion.endTint() }
+    fun endScreenTint() {
+        if (masksWanted) screenOcclusion.endTint()
+    }
 
     @JvmStatic
-    fun portalDrawn(intensity: Float) { if (masksWanted) screenOcclusion.portal(intensity) }
+    fun portalDrawn(intensity: Float) {
+        if (masksWanted) screenOcclusion.portal(intensity)
+    }
 
     @JvmStatic
-    fun fullScreenOverlayDrawn() { if (masksWanted) screenOcclusion.opaqueOverlay() }
+    fun fullScreenOverlayDrawn() {
+        if (masksWanted) screenOcclusion.opaqueOverlay()
+    }
 
     /** From the start of LevelRenderer.renderLevel: the camera, the view (rotation only) and the projection the world is drawn with. */
     @JvmStatic
@@ -130,8 +153,8 @@ internal object HeightGridReader {
     }
 
     /**
-     * From FogRenderer's buffer update: where the fog the world is drawn with is complete. Environmental fog (water, lava, powder snow,
-     * blindness, darkness, the sky's) is spherical from the camera; render-distance fog is cylindrical, so taking it as spherical is cautious.
+     * From FogRenderer's buffer update: where the fog the world is drawn with is complete. Environmental fog (water, lava, powder snow, blindness, darkness,
+     * the sky's) is spherical from the camera; render-distance fog is cylindrical, so taking it as spherical is cautious.
      */
     @JvmStatic
     fun fogSet(environmentalEnd: Float, renderDistanceEnd: Float) {
@@ -140,7 +163,16 @@ internal object HeightGridReader {
     }
 
     /** What the frame drawn since the last [frameStarted] can be read with, for every read built from what the frame draws. */
-    internal class DrawnFrame(val view: FrameView, val partialTick: Float, val yaw: Float, val range: Double, val mask: ScreenMask, val player: Player, val level: Level, val camera: Entity)
+    internal class DrawnFrame(
+        val view: FrameView,
+        val partialTick: Float,
+        val yaw: Float,
+        val range: Double,
+        val mask: ScreenMask,
+        val player: Player,
+        val level: Level,
+        val camera: Entity,
+    )
 
     /** The frame drawn since the last [frameStarted], or null when there is none, the game world is not on screen, or no read is wanted. */
     internal fun drawnFrame(mc: Minecraft): DrawnFrame? {
@@ -151,7 +183,16 @@ internal object HeightGridReader {
         val view = FrameView(Vector3(drawn.camera.x, drawn.camera.y, drawn.camera.z), drawn.inverse)
         val window = mc.window
         val range = DrawnRange.blocks(fogEnd, renderDistanceEnd)
-        return DrawnFrame(view, drawn.partialTick, drawn.yaw, range, screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight), player, level, mc.cameraEntity ?: player)
+        return DrawnFrame(
+            view,
+            drawn.partialTick,
+            drawn.yaw,
+            range,
+            screenOcclusion.mask(window.guiScaledWidth, window.guiScaledHeight),
+            player,
+            level,
+            mc.cameraEntity ?: player,
+        )
     }
 
     /** The grid of the frame drawn since the last [frameStarted], or null when there is none or the game world is not on screen. */
@@ -173,25 +214,27 @@ internal object HeightGridReader {
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */
     private fun entityBoxes(mc: Minecraft, level: Level, camera: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
         val near = AABB(eye.x - length, eye.y - length, eye.z - length, eye.x + length, eye.y + length, eye.z + length).inflate(2.0)
-        return level.getEntities(null, near) {
-            !(mc.options.cameraType.isFirstPerson && it === camera) && it.shouldRender(eye.x, eye.y, eye.z)
-        }.map {
-            val renderer = mc.entityRenderDispatcher.getRenderer(it) as EntityRendererAccessor
-            var bounds = renderer.`lamo$cullingBounds`(it).minmax(it.boundingBox)
-            var extent = 0.0
-            for (pose in Pose.values()) {
-                val dimensions = it.getDimensions(pose)
-                bounds = bounds.minmax(dimensions.makeBoundingBox(it.position()))
-                extent = maxOf(extent, dimensions.width().toDouble(), dimensions.height().toDouble())
+        return level
+            .getEntities(null, near) {
+                !(mc.options.cameraType.isFirstPerson && it === camera) && it.shouldRender(eye.x, eye.y, eye.z)
             }
-            if (it.pose != Pose.STANDING && it.pose != Pose.CROUCHING) {
-                val position = it.position()
-                val rotated = EntityOcclusion.rotatedPose(Vector3(position.x, position.y, position.z), extent)
-                bounds = bounds.minmax(AABB(rotated.minX, rotated.minY, rotated.minZ, rotated.maxX, rotated.maxY, rotated.maxZ))
+            .map {
+                val renderer = mc.entityRenderDispatcher.getRenderer(it) as EntityRendererAccessor
+                var bounds = renderer.`lamo$cullingBounds`(it).minmax(it.boundingBox)
+                var extent = 0.0
+                for (pose in Pose.values()) {
+                    val dimensions = it.getDimensions(pose)
+                    bounds = bounds.minmax(dimensions.makeBoundingBox(it.position()))
+                    extent = maxOf(extent, dimensions.width().toDouble(), dimensions.height().toDouble())
+                }
+                if (it.pose != Pose.STANDING && it.pose != Pose.CROUCHING) {
+                    val position = it.position()
+                    val rotated = EntityOcclusion.rotatedPose(Vector3(position.x, position.y, position.z), extent)
+                    bounds = bounds.minmax(AABB(rotated.minX, rotated.minY, rotated.minZ, rotated.maxX, rotated.maxY, rotated.maxZ))
+                }
+                val drawnAt = it.getPosition(partialTick).subtract(it.position())
+                val box = bounds.move(drawnAt)
+                EntityOcclusion.bounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ))
             }
-            val drawnAt = it.getPosition(partialTick).subtract(it.position())
-            val box = bounds.move(drawnAt)
-            EntityOcclusion.bounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ))
-        }
     }
 }

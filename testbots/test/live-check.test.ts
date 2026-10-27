@@ -21,7 +21,10 @@ afterEach(() => {
 });
 
 const eventsOf = (dir: string): { kind: string; at: string; text?: string }[] =>
-	readFileSync(join(dir, "events.jsonl"), "utf8").trim().split("\n").map((line) => JSON.parse(line));
+	readFileSync(join(dir, "events.jsonl"), "utf8")
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
 
 describe("the live check", () => {
 	test("joins, chats, hears the echo and leaves, leaving a run directory", async () => {
@@ -33,7 +36,17 @@ describe("the live check", () => {
 		expect(eventsOf(dir).map((event) => event.kind)).toEqual(["join", "chat_sent", "chat_received", "end"]);
 		expect(eventsOf(dir).find((event) => event.kind === "chat_received")?.text).toBe("<tb_alpha> live check from tb_alpha");
 		expect(JSON.parse(readFileSync(join(dir, "summary.json"), "utf8"))).toEqual(summary);
-		expect(summary).toMatchObject({ name: "tb_alpha", host: "127.0.0.1", port: server.port, version: "1.21.11", outcome: "ok", failure: null, chat_sent: "live check from tb_alpha", chat_received: "<tb_alpha> live check from tb_alpha", events: 4 });
+		expect(summary).toMatchObject({
+			name: "tb_alpha",
+			host: "127.0.0.1",
+			port: server.port,
+			version: "1.21.11",
+			outcome: "ok",
+			failure: null,
+			chat_sent: "live check from tb_alpha",
+			chat_received: "<tb_alpha> live check from tb_alpha",
+			events: 4,
+		});
 		expect(server.chatReceived).toEqual([{ player: "tb_alpha", message: "live check from tb_alpha" }]);
 		await server.waitFor(() => server.leavers.includes("tb_alpha"));
 	});

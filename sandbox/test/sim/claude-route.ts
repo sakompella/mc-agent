@@ -37,9 +37,27 @@ export class ClaudeRoute {
 					);
 				}
 
-				const blocks = reply === "text" ? [event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }), event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "ok" } }), event("content_block_stop", { index: 0 })] : reply.calls.flatMap(({ name, input }, index) => [event("content_block_start", { index, content_block: { type: "tool_use", id: `toolu_${this.requests}_${index}`, name, input: {} } }), event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } }), event("content_block_stop", { index })]);
+				const blocks =
+					reply === "text"
+						? [
+								event("content_block_start", { index: 0, content_block: { type: "text", text: "" } }),
+								event("content_block_delta", { index: 0, delta: { type: "text_delta", text: "ok" } }),
+								event("content_block_stop", { index: 0 }),
+							]
+						: reply.calls.flatMap(({ name, input }, index) => [
+								event("content_block_start", { index, content_block: { type: "tool_use", id: `toolu_${this.requests}_${index}`, name, input: {} } }),
+								event("content_block_delta", { index, delta: { type: "input_json_delta", partial_json: JSON.stringify(input) } }),
+								event("content_block_stop", { index }),
+							]);
 
-				const body = [event("message_start", { message: { id: `msg_${this.requests}`, type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } }), ...blocks, event("message_delta", { delta: { stop_reason: reply === "text" ? "end_turn" : "tool_use" }, usage: { output_tokens: 5 } }), event("message_stop", {})].join("");
+				const body = [
+					event("message_start", {
+						message: { id: `msg_${this.requests}`, type: "message", role: "assistant", model: "claude-opus-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } },
+					}),
+					...blocks,
+					event("message_delta", { delta: { stop_reason: reply === "text" ? "end_turn" : "tool_use" }, usage: { output_tokens: 5 } }),
+					event("message_stop", {}),
+				].join("");
 
 				return new Response(body, { headers: { "content-type": "text/event-stream" } });
 			},

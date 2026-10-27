@@ -72,7 +72,9 @@ const fakeClient = (options: { readonly tick?: (input: Json | undefined) => "app
 			call: (path, schema, body) => {
 				if (path === "/input") posts += 1;
 
-				return options.lost === true && path === "/input" ? Effect.fail(new BridgeUnavailable({ url: "fake", reason: "lost acknowledgment" })) : Effect.orDie(Schema.decodeUnknownEffect(schema)(answer(path, body)));
+				return options.lost === true && path === "/input"
+					? Effect.fail(new BridgeUnavailable({ url: "fake", reason: "lost acknowledgment" }))
+					: Effect.orDie(Schema.decodeUnknownEffect(schema)(answer(path, body)));
 			},
 		}),
 	);
@@ -85,7 +87,8 @@ const fakeGame = (values: Readonly<Record<string, string>> = {}) =>
 	scriptedRcon((command) => {
 		const field = /^data get entity lamo (.+)$/.exec(command)?.[1];
 
-		if (field !== undefined) return `lamo ${DATA}${values[field] ?? { Pos: "[900.5d, 77.0d, 101.5d]", Rotation: "[0.0f, 5.0f]", Dimension: '"minecraft:overworld"', playerGameType: "0", SelectedItemSlot: "0" }[field] ?? "0"}`;
+		if (field !== undefined)
+			return `lamo ${DATA}${values[field] ?? { Pos: "[900.5d, 77.0d, 101.5d]", Rotation: "[0.0f, 5.0f]", Dimension: '"minecraft:overworld"', playerGameType: "0", SelectedItemSlot: "0" }[field] ?? "0"}`;
 
 		if (command.startsWith("execute if items")) return "Test failed";
 
@@ -243,7 +246,10 @@ test("the hotbar slot is restored in survival before the saved mode, and read ba
 	const site = siteIn(root);
 	const order: Array<string> = [];
 
-	writeFileSync(site.places.inventoryRecord, JSON.stringify({ pose: [1, 2, 3, 4, 5], dimension: "minecraft:overworld", mode: 3, selected: 7, occupied: [], inventory_ready: false, world_ready: false }));
+	writeFileSync(
+		site.places.inventoryRecord,
+		JSON.stringify({ pose: [1, 2, 3, 4, 5], dimension: "minecraft:overworld", mode: 3, selected: 7, occupied: [], inventory_ready: false, world_ready: false }),
+	);
 	const client = fakeClient({ tick: (input) => (order.push(JSON.stringify(input)), "applied") });
 
 	const game = scriptedRcon((command) => {

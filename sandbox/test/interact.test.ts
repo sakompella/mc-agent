@@ -196,16 +196,25 @@ describe("interact and gui.click through the broker, against the game simulator"
 					gs.arrays(
 						gs.oneOf(
 							button.map((click) => () => sdk.core.interact({ click })),
-							gs.tuples(button, gs.integers({ minValue: 1, maxValue: 300 })).map(([hold, durationMs]) => () => sdk.core.interact({ hold, durationMs })),
+							gs.tuples(button, gs.integers({ minValue: 1, maxValue: 300 })).map(
+								([hold, durationMs]) =>
+									() =>
+										sdk.core.interact({ hold, durationMs }),
+							),
 							gs.sampledFrom(["inventory", "close-screen", "drop", "hotbar-9"] as const).map((key) => () => sdk.core.interact({ key })),
-							gs.tuples(gs.floats({ minValue: 0, maxValue: 1 }), gs.floats({ minValue: 0, maxValue: 1 }), gs.booleans()).map(([x, y, shift]) => () => sdk.core.gui.click({ target: { x, y }, shift, screen })),
+							gs.tuples(gs.floats({ minValue: 0, maxValue: 1 }), gs.floats({ minValue: 0, maxValue: 1 }), gs.booleans()).map(
+								([x, y, shift]) =>
+									() =>
+										sdk.core.gui.click({ target: { x, y }, shift, screen }),
+							),
 							gs.integers({ minValue: 0, maxValue: 8 }).map((index) => () => sdk.core.gui.click({ target: { group: "hotbar", index }, screen })),
 						),
 						{ minSize: 1, maxSize: 4 },
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call())))
+					expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
 			},
 			{ testCases: 15 },
 		);
@@ -218,7 +227,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 		const { command } = (await sdk.core.interact({ key: "hotbar-2" })).unwrap("interact");
 		const traced = () => run.lines().find((l) => l.kind === "game-action" && l.attrs.command === command);
 
-		for (const deadline = Date.now() + 3000; traced() === undefined && Date.now() < deadline; ) await Bun.sleep(10);
+		for (const deadline = Date.now() + 3000; traced() === undefined && Date.now() < deadline;) await Bun.sleep(10);
 		const line = traced();
 
 		expect(line).toMatchObject({ name: "interact", status: "ok", attrs: { input: { key: "hotbar-2" }, command: expect.any(String) } });

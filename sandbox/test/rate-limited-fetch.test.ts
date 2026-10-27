@@ -41,7 +41,10 @@ const service = (script: readonly (Refused | null)[]) => {
 
 			if (refused === null) return new Response("ok");
 
-			return new Response('{"type":"error","error":{"type":"rate_limit_error"}}', { status: refused.status, headers: refused.retryAfterS === null ? {} : { "retry-after": String(refused.retryAfterS) } });
+			return new Response('{"type":"error","error":{"type":"rate_limit_error"}}', {
+				status: refused.status,
+				headers: refused.retryAfterS === null ? {} : { "retry-after": String(refused.retryAfterS) },
+			});
 		},
 		{ preconnect: () => undefined },
 	);
@@ -51,7 +54,10 @@ const service = (script: readonly (Refused | null)[]) => {
 
 const ask = (fetch: typeof globalThis.fetch, body: string, signal?: AbortSignal) => inModelCall("main-loop", () => fetch("http://model.test", { method: "POST", body, signal }));
 
-const refusedGen = gs.composite((tc): Refused => ({ status: tc.draw(gs.sampledFrom([429, 529] as const)), retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 240 }))) }));
+const refusedGen = gs.composite((tc): Refused => ({
+	status: tc.draw(gs.sampledFrom([429, 529] as const)),
+	retryAfterS: tc.draw(gs.oneOf(gs.just(null), gs.integers({ minValue: 0, maxValue: 240 }))),
+}));
 
 describe("rateLimitedFetch", () => {
 	test("early timer wakes neither return a bounded refusal nor leave its pause unfinished, even after the request aborts", async () => {
@@ -68,8 +74,13 @@ describe("rateLimitedFetch", () => {
 			let finished = false;
 
 			const pending = ask(rateLimitedFetch(send, hooks, { policy: POLICY, now, sleep }), "a", abort.signal)
-				.then((response) => response.status, () => "aborted")
-				.finally(() => { finished = true; });
+				.then(
+					(response) => response.status,
+					() => "aborted",
+				)
+				.finally(() => {
+					finished = true;
+				});
 
 			await clock.advance(1);
 
@@ -79,7 +90,10 @@ describe("rateLimitedFetch", () => {
 			expect(finished).toBe(aborted);
 			await clock.advance(0.5);
 			expect(await pending).toBe(aborted ? "aborted" : 529);
-			expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
+			expect(told).toEqual([
+				["pause", 0],
+				["give-up", BOUND_MS],
+			]);
 			expect(bodies).toEqual(["a"]);
 		}
 	});
@@ -110,7 +124,10 @@ describe("rateLimitedFetch", () => {
 		await clock.advance(BOUND_MS);
 		expect((await pending).status).toBe(529);
 		expect(bodies).toEqual(["a"]);
-		expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
+		expect(told).toEqual([
+			["pause", 0],
+			["give-up", BOUND_MS],
+		]);
 	});
 
 	test("refusals that name no wait are given up on at the bound, not when the next doubled wait would pass it", async () => {
@@ -133,22 +150,40 @@ describe("rateLimitedFetch", () => {
 		const second = ask(fetch, "b");
 		await clock.advance(BOUND_MS);
 		expect((await second).status).toBe(429);
-		expect(told).toEqual([["pause", 0], ["resume", 100_000], ["pause", 150_000], ["give-up", 230_000]]);
+		expect(told).toEqual([
+			["pause", 0],
+			["resume", 100_000],
+			["pause", 150_000],
+			["give-up", 230_000],
+		]);
 	});
 
 	test("a pause lasts until its longest wait ends, even when that request was aborted", async () => {
 		const { clock, now, told, hooks, sleep } = onVirtualClock();
-		const { send } = service([{ status: 429, retryAfterS: 30 }, { status: 429, retryAfterS: 5 }]);
+
+		const { send } = service([
+			{ status: 429, retryAfterS: 30 },
+			{ status: 429, retryAfterS: 5 },
+		]);
+
 		const abortable = (ms: number, signal?: AbortSignal) => Promise.race([sleep(ms), new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))]);
 		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, now, sleep: abortable });
 		const abort = new AbortController();
-		const aborted = ask(fetch, "a", abort.signal).then(() => "answered", () => "aborted");
+
+		const aborted = ask(fetch, "a", abort.signal).then(
+			() => "answered",
+			() => "aborted",
+		);
+
 		const answered = ask(fetch, "b");
 		await clock.advance(1_000);
 		abort.abort(new Error("call limit"));
 		await clock.advance(60_000);
 		expect([await aborted, (await answered).status]).toEqual(["aborted", 200]);
-		expect(told).toEqual([["pause", 0], ["resume", 30_000]]);
+		expect(told).toEqual([
+			["pause", 0],
+			["resume", 30_000],
+		]);
 	});
 
 	test("a run paused for the whole bound is given up on at the bound, not resumed, even when every request that paused it was aborted", async () => {
@@ -157,12 +192,20 @@ describe("rateLimitedFetch", () => {
 		const abortable = (ms: number, signal?: AbortSignal) => Promise.race([sleep(ms), new Promise<never>((_, reject) => signal?.addEventListener("abort", () => reject(signal.reason)))]);
 		const fetch = rateLimitedFetch(send, hooks, { policy: POLICY, now, sleep: abortable });
 		const abort = new AbortController();
-		const aborted = ask(fetch, "a", abort.signal).then(() => "answered", () => "aborted");
+
+		const aborted = ask(fetch, "a", abort.signal).then(
+			() => "answered",
+			() => "aborted",
+		);
+
 		await clock.advance(1_000);
 		abort.abort(new Error("call ended"));
 		await clock.advance(BOUND_MS);
 		expect(await aborted).toBe("aborted");
-		expect(told).toEqual([["pause", 0], ["give-up", BOUND_MS]]);
+		expect(told).toEqual([
+			["pause", 0],
+			["give-up", BOUND_MS],
+		]);
 		expect((await ask(fetch, "b")).status).toBe(200);
 		expect(told).toHaveLength(2);
 	});
@@ -170,7 +213,12 @@ describe("rateLimitedFetch", () => {
 	test("an abort ends the wait at once, and the request is not sent again", async () => {
 		const { send, bodies } = service([{ status: 429, retryAfterS: 60 }]);
 		const abort = new AbortController();
-		const pending = rateLimitedFetch(send, { onPause: () => undefined, onWait: () => abort.abort(new Error("turn ended")), onResume: () => undefined, onGiveUp: () => undefined })("http://model.test", { method: "POST", body: "x", signal: abort.signal });
+
+		const pending = rateLimitedFetch(send, { onPause: () => undefined, onWait: () => abort.abort(new Error("turn ended")), onResume: () => undefined, onGiveUp: () => undefined })(
+			"http://model.test",
+			{ method: "POST", body: "x", signal: abort.signal },
+		);
+
 		await expect(pending).rejects.toThrow("turn ended");
 		expect(bodies).toHaveLength(1);
 	});

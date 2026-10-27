@@ -158,7 +158,16 @@ class FakeBridge extends ModBridge {
 	}
 }
 
-type Reads = { heightGrid?: boolean; gridNames?: boolean; gridAhead?: Ahead; gridFrom?: GridFrom; onRefusedRead?: (refusal: ReadRefusal) => void; crosshair?: boolean; entities?: boolean; pngLevel?: PngLevel };
+type Reads = {
+	heightGrid?: boolean;
+	gridNames?: boolean;
+	gridAhead?: Ahead;
+	gridFrom?: GridFrom;
+	onRefusedRead?: (refusal: ReadRefusal) => void;
+	crosshair?: boolean;
+	entities?: boolean;
+	pngLevel?: PngLevel;
+};
 
 const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) => new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
@@ -213,8 +222,14 @@ describe("BridgePort over the current bridge", () => {
 		const port = portOf(bridge);
 
 		const cases: [Record<string, string>, { pitch: number; yaw: number } | null][] = [
-			[{ "X-Camera-Pitch": "-12.3", "X-Camera-Yaw": "90.0" }, { pitch: -12.3, yaw: 90 }],
-			[{ "X-Camera-Pitch": "90.0", "X-Camera-Yaw": "-180.0" }, { pitch: 90, yaw: -180 }],
+			[
+				{ "X-Camera-Pitch": "-12.3", "X-Camera-Yaw": "90.0" },
+				{ pitch: -12.3, yaw: 90 },
+			],
+			[
+				{ "X-Camera-Pitch": "90.0", "X-Camera-Yaw": "-180.0" },
+				{ pitch: 90, yaw: -180 },
+			],
 			[{}, null],
 			[{ "X-Camera-Pitch": "0.0" }, null],
 			[{ "X-Camera-Pitch": "0.0", "X-Camera-Yaw": "180.0" }, null],
@@ -357,19 +372,20 @@ describe("BridgePort over the current bridge", () => {
 		const bridge = new FakeBridge();
 
 		try {
-			for (const ahead of [5, 10] as const) for (const names of [false, true]) {
-				const rows = MOD_GRID.rows.map((row) => ["?", ...Array.from({ length: ahead }, (_, j) => row[j % row.length] ?? "?")]);
-				const own: HeightGrid = { turn: MOD_GRID.turn, rows, from: 0 };
+			for (const ahead of [5, 10] as const)
+				for (const names of [false, true]) {
+					const rows = MOD_GRID.rows.map((row) => ["?", ...Array.from({ length: ahead }, (_, j) => row[j % row.length] ?? "?")]);
+					const own: HeightGrid = { turn: MOD_GRID.turn, rows, from: 0 };
 
-				if (names) own.names = rows.map((row) => row.map(() => "Stone"));
-				bridge.height.body = own;
-				const port = portOf(bridge, 150, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
-				expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
-				expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0`);
-				bridge.height.frame = "6";
-				expect((await port.newestFrame()).unwrap("wrong frame")?.heightGrid).toBeNull();
-				bridge.height.frame = null;
-			}
+					if (names) own.names = rows.map((row) => row.map(() => "Stone"));
+					bridge.height.body = own;
+					const port = portOf(bridge, 150, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
+					expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
+					expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0`);
+					bridge.height.frame = "6";
+					expect((await port.newestFrame()).unwrap("wrong frame")?.heightGrid).toBeNull();
+					bridge.height.frame = null;
+				}
 
 			bridge.height.body = MOD_GRID;
 
@@ -435,7 +451,12 @@ describe("BridgePort over the current bridge", () => {
 
 	describe.each([
 		{ switch: "crosshair", path: "/crosshair", body: { name: "Stone", blocks: 4 }, parsed: { kind: "target", name: "Stone", blocks: 4 } },
-		{ switch: "entities", path: "/entities", body: { entities: [{ kind: "Zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] }, parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }] },
+		{
+			switch: "entities",
+			path: "/entities",
+			body: { entities: [{ kind: "Zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] },
+			parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }],
+		},
 	] as const)("the --$switch switch", (read) => {
 		const endpoint = (bridge: FakeBridge) => (read.switch === "crosshair" ? bridge.crosshair : bridge.entities);
 
@@ -545,7 +566,12 @@ describe("clicks over the current bridge", () => {
 			try {
 				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
 				const { port, control } = await seen(bridge);
-				const at = { x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })), y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })) };
+
+				const at = {
+					x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+					y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+				};
+
 				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
 				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
 				const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
@@ -594,7 +620,13 @@ describe("clicks over the current bridge", () => {
 });
 
 describe("the input controller over BridgePort", () => {
-	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({ id: mintId<"Action">("act", ++n), fence: fence(1), basedOn: observationId("o1"), validUntil: instant(systemClock.now() + ms), intent });
+	const action = (intent: MotorIntent, ms: number): AcceptedAction => ({
+		id: mintId<"Action">("act", ++n),
+		fence: fence(1),
+		basedOn: observationId("o1"),
+		validUntil: instant(systemClock.now() + ms),
+		intent,
+	});
 
 	async function rig(bridge: FakeBridge) {
 		const port = portOf(bridge);
@@ -647,8 +679,19 @@ describe("the input controller over BridgePort", () => {
 
 describe("live pixels and the mod's screen", () => {
 	test("empty slots from the open menu stay slots, with nothing in them", () => {
-		const screen = parseModScreen({ screen: "inventory", title: "Crafting", slots: [{ index: 9, name: "Oak Log", count: 1 }, { index: 36, count: 0 }] }).unwrap("inventory");
-		expect(screen.slots).toEqual([{ slot: 9, place: null, item: "Oak Log", count: 1, tooltip: null }, { slot: 36, place: null, item: null, count: 0, tooltip: null }]);
+		const screen = parseModScreen({
+			screen: "inventory",
+			title: "Crafting",
+			slots: [
+				{ index: 9, name: "Oak Log", count: 1 },
+				{ index: 36, count: 0 },
+			],
+		}).unwrap("inventory");
+
+		expect(screen.slots).toEqual([
+			{ slot: 9, place: null, item: "Oak Log", count: 1, tooltip: null },
+			{ slot: 36, place: null, item: null, count: 0, tooltip: null },
+		]);
 	});
 
 	test("the mod's player menu while crafting: every slot has its group and index there, and the carried stack comes along", () => {
@@ -666,7 +709,13 @@ describe("live pixels and the mod's screen", () => {
 	});
 
 	test("the mod's screen keys map to the agent's: world is game, furnace a container, and an absent HUD is null", () => {
-		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({ kind: "game", title: null, hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 }, slots: [], carried: null });
+		expect(parseModScreen({ screen: "world", hud: { health: 18, hunger: 20 } }).unwrap("world")).toEqual({
+			kind: "game",
+			title: null,
+			hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 },
+			slots: [],
+			carried: null,
+		});
 		expect(parseModScreen({ screen: "furnace", title: "Furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);

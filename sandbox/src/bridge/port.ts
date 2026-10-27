@@ -70,7 +70,17 @@ export type Turn = { yaw: number; pitch: number };
  * `moved` is how far the player moved over the hold a measured command started and the slide after it, once the player is at rest.
  * `receivedAt` is when the bridge took the command, and `firstFrame` the first frame it captured after applying it.
  */
-export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; receivedAt?: BridgeInstant; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn; moved?: Displacement; firstFrame?: { seq: number; at: BridgeInstant } };
+export type CommandStatus = {
+	commandId: CommandId;
+	state: "queued" | "applied" | "expired" | "revoked" | "rejected";
+	reason?: SubmitRefusal;
+	receivedAt?: BridgeInstant;
+	appliedAt?: BridgeInstant;
+	endedAt?: BridgeInstant;
+	turn?: Turn;
+	moved?: Displacement;
+	firstFrame?: { seq: number; at: BridgeInstant };
+};
 
 /** How fast the game client runs: frames per second, and the time between its two latest ticks. */
 export type ClientPace = { fps: number; tickIntervalMs: number };

@@ -25,12 +25,15 @@
   "scripts": {
     "liveeval": "bun liveeval/src/cli.ts",
     "lint": "oxlint core liveeval tools run-viewer sandbox mcsdk testbots",
+    "format": "oxfmt '**/*.ts' '**/*.tsx'",
+    "verify": "tools/verify.sh",
     "check": "bun run --workspaces check",
     "test": "bun run --workspaces test"
   },
   "devDependencies": {
     "@foldkit/oxlint-plugin": "0.15.3",
     "@oxlint/plugins": "1.87.0",
+    "oxfmt": "0.75.0",
     "oxlint": "1.87.0"
   }
 }

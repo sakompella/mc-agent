@@ -69,7 +69,17 @@ export const runRecord = (attempt: Attempt): Fields => {
 	const common: Fields = {
 		schema_version: 1,
 		backfilled: false,
-		task: { id: `${scenario}/${task}`, name: task, scenario, family, seed: 3, scene_digest: "bb7e0ff966ff", objective: "Make a stone pickaxe.", cap_s: capS, version: family === "bench" ? `${task}-${capS}` : taskVersion("bb7e0ff966ff", "Make a stone pickaxe.", capS, 0) },
+		task: {
+			id: `${scenario}/${task}`,
+			name: task,
+			scenario,
+			family,
+			seed: 3,
+			scene_digest: "bb7e0ff966ff",
+			objective: "Make a stone pickaxe.",
+			cap_s: capS,
+			version: family === "bench" ? `${task}-${capS}` : taskVersion("bb7e0ff966ff", "Make a stone pickaxe.", capS, 0),
+		},
 		agent: {
 			name: human ? "human" : "programming",
 			label,
@@ -98,9 +108,26 @@ export const runRecord = (attempt: Attempt): Fields => {
 	const scored: Fields = {
 		...described,
 		outcome: "scored",
-		verifier: { rewards: { done: doneS === null ? 0 : 1, ...attempt.rewards }, end: doneS === null ? "time" : "done", done: doneS !== null, time_to_done_s: doneS, run_s: doneS ?? capS, milestones: {}, deaths: 0 },
-		validity: { status: attempt.status ?? "ok", client_options_changed: [], paused_s: 0, unresumed_wait: false, rate_limited_calls: attempt.status === "rate-limited" ? 1 : 0, agent_outcome: "stopped" },
-		usage: human ? null : { cost_usd: 0.5, tokens: { input: 902, output: 143, cache_read: 2134, cache_write: 10 }, mind_turns: 3, model_calls: { main: 3 }, inputs_applied: 20, inputs_refused: 1, papercuts: 0 },
+		verifier: {
+			rewards: { done: doneS === null ? 0 : 1, ...attempt.rewards },
+			end: doneS === null ? "time" : "done",
+			done: doneS !== null,
+			time_to_done_s: doneS,
+			run_s: doneS ?? capS,
+			milestones: {},
+			deaths: 0,
+		},
+		validity: {
+			status: attempt.status ?? "ok",
+			client_options_changed: [],
+			paused_s: 0,
+			unresumed_wait: false,
+			rate_limited_calls: attempt.status === "rate-limited" ? 1 : 0,
+			agent_outcome: "stopped",
+		},
+		usage: human
+			? null
+			: { cost_usd: 0.5, tokens: { input: 902, output: 143, cache_read: 2134, cache_write: 10 }, mind_turns: 3, model_calls: { main: 3 }, inputs_applied: 20, inputs_refused: 1, papercuts: 0 },
 		recordings: { server: null, client_frames: null },
 	};
 

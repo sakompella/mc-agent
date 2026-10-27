@@ -17,14 +17,14 @@ export const VERIFIER = `early_game-${digest([VERIFIER_REVISION, POLL_S, MILESTO
 export type Seen = Readonly<Record<string, number>>;
 
 const reached = (player: string, milestone: Milestone): Effect.Effect<boolean, ReadFailure, Rcon> =>
-	Effect.flatMap(countItem(player, milestone.item), (count) =>
-		count > 0 || milestone.advancement === null ? Effect.succeed(count > 0) : hasAdvancement(player, milestone.advancement),
-	);
+	Effect.flatMap(countItem(player, milestone.item), (count) => (count > 0 || milestone.advancement === null ? Effect.succeed(count > 0) : hasAdvancement(player, milestone.advancement)));
 
 /** `seen` with each milestone the player has now that it had not shown before, at `at`. */
 export const seeMilestones = (player: string, seen: Seen, at: number): Effect.Effect<Seen, ReadFailure, Rcon> =>
-	Effect.reduce(MILESTONES, () => seen, (sofar, milestone) =>
-		milestone.name in sofar ? Effect.succeed(sofar) : Effect.map(reached(player, milestone), (has) => (has ? { ...sofar, [milestone.name]: round(at, 1) } : sofar)),
+	Effect.reduce(
+		MILESTONES,
+		() => seen,
+		(sofar, milestone) => (milestone.name in sofar ? Effect.succeed(sofar) : Effect.map(reached(player, milestone), (has) => (has ? { ...sofar, [milestone.name]: round(at, 1) } : sofar))),
 	);
 
 /** An early-game task's score: done at its goal, never stalled. */

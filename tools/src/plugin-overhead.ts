@@ -78,7 +78,14 @@ const stdev = (values: ReadonlyArray<number>): number => {
 /** Mean tick time and tail per state, and the paired difference of on and off blocks, which is what the plugin costs, with its standard error. */
 export const summarize = (rows: ReadonlyArray<Row>) => {
 	const of = (state: Row["state"]) => rows.filter((row) => row.state === state);
-	const stats = (state: Row["state"]) => ({ windows: of(state).length, mean_ms: round(fmean(of(state).map((row) => row.mean)), 3), p95_ms: round(fmean(of(state).map((row) => row.p95)), 3), p99_ms: round(fmean(of(state).map((row) => row.p99)), 3) });
+
+	const stats = (state: Row["state"]) => ({
+		windows: of(state).length,
+		mean_ms: round(fmean(of(state).map((row) => row.mean)), 3),
+		p95_ms: round(fmean(of(state).map((row) => row.p95)), 3),
+		p99_ms: round(fmean(of(state).map((row) => row.p99)), 3),
+	});
+
 	const blocks = Array.from({ length: Math.floor(rows.length / BLOCK_WINDOWS) }, (_, block) => rows.slice(block * BLOCK_WINDOWS, (block + 1) * BLOCK_WINDOWS));
 	const blockMeans = (state: Row["state"]) => blocks.filter((block) => block[0]?.state === state).map((block) => fmean(block.map((row) => row.mean)));
 	const [on, off] = [blockMeans("on"), blockMeans("off")];
@@ -152,11 +159,7 @@ if (import.meta.main) {
 
 							return yield* moving(args.seconds, site, contestant);
 						}).pipe(Effect.provide(rcon)),
-					).pipe(
-						Effect.provide(connection),
-						Effect.provide(Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer))),
-						Effect.provide(Remote.layer(set)),
-					);
+					).pipe(Effect.provide(connection), Effect.provide(Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer))), Effect.provide(Remote.layer(set)));
 
 					if (rows.length === 0 || !rows.some((row) => row.state === "on") || !rows.some((row) => row.state === "off")) return yield* fail(TOOL, "no window of each state was sampled; run longer");
 					yield* Console.log(JSON.stringify({ mode: args.mode, ...summarize(rows) }));

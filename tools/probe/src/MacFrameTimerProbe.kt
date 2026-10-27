@@ -29,11 +29,17 @@ object MacFrameTimerProbe {
         try {
             timer.sleep(1_000_000)
             throw AssertionError("Closed timer accepted sleep")
-        } catch (_: IllegalStateException) {
-        }
+        } catch (_: IllegalStateException) {}
         overshoot.sort(0, n)
         val percent = 100.0 * (cpu.currentThreadCpuTime - cpuStart) / (System.nanoTime() - start)
-        println("""{"mode":"production-timer","calls":%d,"overshoot_p50_ms":%.3f,"overshoot_p95_ms":%.3f,"thread_cpu_percent":%.3f}""".format(
-            n, overshoot[n / 2] / 1e6, overshoot[ceil(n * .95).toInt() - 1] / 1e6, percent))
+        println(
+            """{"mode":"production-timer","calls":%d,"overshoot_p50_ms":%.3f,"overshoot_p95_ms":%.3f,"thread_cpu_percent":%.3f}"""
+                .format(
+                    n,
+                    overshoot[n / 2] / 1e6,
+                    overshoot[ceil(n * .95).toInt() - 1] / 1e6,
+                    percent,
+                )
+        )
     }
 }

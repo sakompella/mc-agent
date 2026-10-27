@@ -40,7 +40,9 @@ test("reset restores the overworld, removes stale sibling dimensions and refuses
 	const saved = join(templates, "paired");
 	const server = join(root, "server");
 	const game = scriptedRcon(() => JSON.stringify({ ok: true }));
-	const run = <A, E>(effect: Effect.Effect<A, E, import("effect").FileSystem.FileSystem | import("@lamo/tools/rcon").Rcon>) => Effect.runPromise(effect.pipe(Effect.provide(game.layer), Effect.provide(BunServices.layer)));
+
+	const run = <A, E>(effect: Effect.Effect<A, E, import("effect").FileSystem.FileSystem | import("@lamo/tools/rcon").Rcon>) =>
+		Effect.runPromise(effect.pipe(Effect.provide(game.layer), Effect.provide(BunServices.layer)));
 
 	try {
 		mkdirSync(join(saved, "world", "region"), { recursive: true });

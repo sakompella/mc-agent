@@ -8,13 +8,13 @@ import dev.hegel.Generators.integers
 import dev.hegel.Generators.sampledFrom
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.cos
+import kotlin.math.roundToInt
+import kotlin.math.sin
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
-import kotlin.math.cos
-import kotlin.math.roundToInt
-import kotlin.math.sin
 
 class HeightGridTest {
     @HegelTest
@@ -70,13 +70,14 @@ class HeightGridTest {
         assertThrows<IllegalArgumentException> { ColumnHeights(h(20), h(-4)) }
     }
 
-    private val columnHeights = composite<ColumnHeights> { tc: TestCase ->
-        val level = integers().min(-600).max(600)
-        val a = tc.draw(level)
-        val b = tc.draw(level)
-        val known = tc.draw(integers().min(0).max(3))
-        ColumnHeights(h(minOf(a, b)).takeIf { known and 1 != 0 }, h(maxOf(a, b)).takeIf { known and 2 != 0 })
-    }
+    private val columnHeights =
+        composite<ColumnHeights> { tc: TestCase ->
+            val level = integers().min(-600).max(600)
+            val a = tc.draw(level)
+            val b = tc.draw(level)
+            val known = tc.draw(integers().min(0).max(3))
+            ColumnHeights(h(minOf(a, b)).takeIf { known and 1 != 0 }, h(maxOf(a, b)).takeIf { known and 2 != 0 })
+        }
 
     @HegelTest
     fun aCellIsAsciiHeightsOnly(tc: TestCase) {
@@ -86,7 +87,8 @@ class HeightGridTest {
         assertEquals(heights.exact == null, text.endsWith("?"), "a ? marks exactly the cells without an exact height: $text")
     }
 
-    private val lavaAhead = mapOf(BlockColumn(0, 1) to ColumnNames.Top("Grass Block", fluid = false), BlockColumn(0, 2) to ColumnNames.Top("Lava", fluid = true))
+    private val lavaAhead =
+        mapOf(BlockColumn(0, 1) to ColumnNames.Top("Grass Block", fluid = false), BlockColumn(0, 2) to ColumnNames.Top("Lava", fluid = true))
 
     private fun report() = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), lavaAhead, BlockColumn(0, 0), 12.0)
 
@@ -133,7 +135,8 @@ class HeightGridTest {
     @Test
     fun aGridHoldsNoMoreThanTheMostAHeadAndAskingForMoreOrFewerThanItAllowsIsRefused() {
         val turn = "grid lined up with your view"
-        fun held(ahead: Int) = HeightGridReport(turn, List(5) { List(ahead) { "?" } }, List(5) { List<String?>(ahead) { null } }, List(5) { List(ahead) { false } })
+        fun held(ahead: Int) =
+            HeightGridReport(turn, List(5) { List(ahead) { "?" } }, List(5) { List<String?>(ahead) { null } }, List(5) { List(ahead) { false } })
         assertThrows<IllegalArgumentException> { held(4) }
         assertThrows<IllegalArgumentException> { held(11) }
         assertEquals(10, held(10).wire(withNames = false, ahead = 10)["rows"].let { (it as List<*>)[0] as List<*> }.size)
@@ -142,12 +145,13 @@ class HeightGridTest {
         assertThrows<IllegalArgumentException> { held(7).wire(withNames = false, ahead = 8) }
     }
 
-    private val reports = composite<HeightGridReport> { tc: TestCase ->
-        val rows = List(5) { List(HeightGrid.MAX_AHEAD) { HeightGrid.cellText(tc.draw(columnHeights)) } }
-        val names = List(5) { List(HeightGrid.MAX_AHEAD) { tc.draw(sampledFrom(listOf("", "Stone", "Lava"))).takeIf { it.isNotEmpty() } } }
-        val fluid = names.map { row -> row.map { it != null && tc.draw(booleans()) } }
-        HeightGridReport("grid lined up with your view", rows, names, fluid)
-    }
+    private val reports =
+        composite<HeightGridReport> { tc: TestCase ->
+            val rows = List(5) { List(HeightGrid.MAX_AHEAD) { HeightGrid.cellText(tc.draw(columnHeights)) } }
+            val names = List(5) { List(HeightGrid.MAX_AHEAD) { tc.draw(sampledFrom(listOf("", "Stone", "Lava"))).takeIf { it.isNotEmpty() } } }
+            val fluid = names.map { row -> row.map { it != null && tc.draw(booleans()) } }
+            HeightGridReport("grid lined up with your view", rows, names, fluid)
+        }
 
     @HegelTest
     fun askingForFewerCellsAheadKeepsTheNearestOnesOfEveryRow(tc: TestCase) {
@@ -179,17 +183,39 @@ class HeightGridTest {
     @HegelTest
     fun aNumberAheadOutsideTheAllowedRangeIsRefused(tc: TestCase) {
         val below = tc.draw(booleans(), "below")
-        val ahead = if (below) tc.draw(integers().min(-20).max(HeightGrid.ASKABLE.first - 1), "ahead") else tc.draw(integers().min(HeightGrid.ASKABLE.last + 1).max(100_000), "ahead")
+        val ahead =
+            if (below) tc.draw(integers().min(-20).max(HeightGrid.ASKABLE.first - 1), "ahead")
+            else tc.draw(integers().min(HeightGrid.ASKABLE.last + 1).max(100_000), "ahead")
         assertThrows<IllegalArgumentException> { HeightGridQuery.parse("frame=3&ahead=$ahead") }
     }
 
     @Test
     fun anyOtherQueryIsRefused() {
-        val refused = listOf(
-            null, "", "ahead=6", "frame=", "frame=-1", "frame=01", "frame=1&ahead=", "frame=1&ahead=05", "frame=1&ahead=+6", "frame=1&ahead=6.0", "frame=1&ahead=six",
-            "frame=1&ahead=6&names=1", "frame=1&names=1&ahead=6&", "frame=1&", "frame=1&ahead=6&ahead=7", "frame=1&names=1&names=1", "frame=1&names=0", "frame=1&other=1", "frame=1&ahead=6#",
-            "names=1&frame=1", "frame=1&frame=1", "frame=12345678901234567890",
-        )
+        val refused =
+            listOf(
+                null,
+                "",
+                "ahead=6",
+                "frame=",
+                "frame=-1",
+                "frame=01",
+                "frame=1&ahead=",
+                "frame=1&ahead=05",
+                "frame=1&ahead=+6",
+                "frame=1&ahead=6.0",
+                "frame=1&ahead=six",
+                "frame=1&ahead=6&names=1",
+                "frame=1&names=1&ahead=6&",
+                "frame=1&",
+                "frame=1&ahead=6&ahead=7",
+                "frame=1&names=1&names=1",
+                "frame=1&names=0",
+                "frame=1&other=1",
+                "frame=1&ahead=6#",
+                "names=1&frame=1",
+                "frame=1&frame=1",
+                "frame=12345678901234567890",
+            )
         for (query in refused) assertThrows<IllegalArgumentException>("query $query") { HeightGridQuery.parse(query) }
         assertEquals(HeightGridQuery(Long.MAX_VALUE, names = true, ahead = 10), HeightGridQuery.parse("frame=9223372036854775807&names=1&ahead=10"))
     }
@@ -208,7 +234,14 @@ class HeightGridTest {
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(5) { List(4) { "?" } }, noNames, noFluid) }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, List(4) { List(5) { "?" } }, noNames, noFluid) }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, List(5) { List<String?>(4) { null } }, noFluid) }
-        assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row }, noFluid) }
+        assertThrows<IllegalArgumentException> {
+            HeightGridReport(
+                turn,
+                cells,
+                noNames.mapIndexed { i, row -> if (i == 3) row.mapIndexed { j, _ -> if (j == 1) "Stone 5" else null } else row },
+                noFluid,
+            )
+        }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(4) { false } }) }
         assertThrows<IllegalArgumentException> { HeightGridReport(turn, cells, noNames, List(5) { List(5) { true } }) }
     }
@@ -218,7 +251,8 @@ class HeightGridTest {
         val old = tc.draw(reports, "report")
         val ahead = tc.draw(integers().min(5).max(10), "ahead")
         val names = tc.draw(booleans(), "names")
-        val own = HeightGridReport(old.turn, old.rows.map { listOf("?") + it }, old.names.map { listOf("Water") + it }, old.fluid.map { listOf(true) + it }, from = 0)
+        val own =
+            HeightGridReport(old.turn, old.rows.map { listOf("?") + it }, old.names.map { listOf("Water") + it }, old.fluid.map { listOf(true) + it }, from = 0)
         assertEquals(Gson().toJson(old.wire(names, ahead)), Gson().toJson(own.wire(names, ahead)))
         val body = own.wire(names, ahead, from = 0)
         assertEquals(if (names) setOf("turn", "rows", "names", "from") else setOf("turn", "rows", "from"), body.keys)
@@ -265,8 +299,13 @@ class HeightGridTest {
     @Test
     fun invalidFromQueriesAndUnavailableRanksAreRefused() {
         for (bad in listOf("-1", "2", "00", "+0", "0.0", "zero", "")) assertThrows<IllegalArgumentException> { HeightGridQuery.parse("frame=1&from=$bad") }
-        for (bad in listOf("frame=1&from=0&from=0", "frame=1&from=0&names=1", "frame=1&from=0&ahead=5", "frame=1&from=0&", "from=0&frame=1")) assertThrows<IllegalArgumentException> { HeightGridQuery.parse(bad) }
-        val old = HeightGridReport("grid lined up with your view", List(5) { List(5) { "?" } }, List(5) { List<String?>(5) { null } }, List(5) { List(5) { false } })
+        for (bad in listOf("frame=1&from=0&from=0", "frame=1&from=0&names=1", "frame=1&from=0&ahead=5", "frame=1&from=0&", "from=0&frame=1")) assertThrows<
+            IllegalArgumentException
+        > {
+            HeightGridQuery.parse(bad)
+        }
+        val old =
+            HeightGridReport("grid lined up with your view", List(5) { List(5) { "?" } }, List(5) { List<String?>(5) { null } }, List(5) { List(5) { false } })
         assertThrows<IllegalArgumentException> { old.wire(false, from = 0) }
         assertThrows<IllegalArgumentException> { report().wire(false, from = -1) }
         assertThrows<IllegalArgumentException> { report().wire(false, from = 2) }

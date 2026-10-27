@@ -27,12 +27,23 @@ const ours = (text: string): string => {
 
 test.skipIf(Bun.which("python3") === null)("a date reads as Python 3.14's date.fromisoformat reads it, or is refused with its message", () => {
 	const texts: Array<string> = [];
-	hegel.test((tc) => {
-		texts.push(tc.draw(gs.oneOf(nearDates, anything)));
-	}, { testCases: 400 });
-	const program = "import sys, json, datetime\nfor text in json.load(sys.stdin):\n    try:\n        print(json.dumps(datetime.date.fromisoformat(text).isoformat()))\n    except ValueError as e:\n        print(json.dumps(f'error: {e}'))";
+	hegel.test(
+		(tc) => {
+			texts.push(tc.draw(gs.oneOf(nearDates, anything)));
+		},
+		{ testCases: 400 },
+	);
+
+	const program =
+		"import sys, json, datetime\nfor text in json.load(sys.stdin):\n    try:\n        print(json.dumps(datetime.date.fromisoformat(text).isoformat()))\n    except ValueError as e:\n        print(json.dumps(f'error: {e}'))";
+
 	const python = Bun.spawnSync(["python3", "-c", program], { stdin: new TextEncoder().encode(JSON.stringify(texts)) });
-	const theirs = new TextDecoder().decode(python.stdout).trim().split("\n").map((line) => JSON.parse(line));
+
+	const theirs = new TextDecoder()
+		.decode(python.stdout)
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
 
 	expect(theirs).toEqual(texts.map(ours));
 });

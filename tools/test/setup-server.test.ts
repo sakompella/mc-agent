@@ -22,7 +22,12 @@ const run = <A, E>(program: Effect.Effect<A, E, FileSystem.FileSystem>): Promise
 const setup = (dir: string, values: Readonly<Record<string, string>>) => run(setupServer(SOURCE, dir, settings(values)));
 
 const failure = (dir: string, values: Readonly<Record<string, string>>): Promise<string> =>
-	run(setupServer(SOURCE, dir, settings(values)).pipe(Effect.flip, Effect.map((error) => ("message" in error ? error.message : String(error)))));
+	run(
+		setupServer(SOURCE, dir, settings(values)).pipe(
+			Effect.flip,
+			Effect.map((error) => ("message" in error ? error.message : String(error))),
+		),
+	);
 
 const text = (dir: string, file: string): string => readFileSync(join(dir, file), "utf8");
 
@@ -95,7 +100,15 @@ test("the whitelist gets the tracked names and a named set's player, and keeps e
 	const entries: ReadonlyArray<{ uuid: string; name: string }> = JSON.parse(text(dir, "whitelist.json"));
 
 	expect(entries[0]).toEqual(addedOverRcon);
-	expect(new Set(entries.map((entry) => entry.name))).toEqual(new Set(["tb_alpha", "lamo_b", ...readFileSync(join(SOURCE, "whitelist.txt"), "utf8").split(/\s+/).filter((name) => name !== "")]));
+	expect(new Set(entries.map((entry) => entry.name))).toEqual(
+		new Set([
+			"tb_alpha",
+			"lamo_b",
+			...readFileSync(join(SOURCE, "whitelist.txt"), "utf8")
+				.split(/\s+/)
+				.filter((name) => name !== ""),
+		]),
+	);
 	expect(entries).toContainEqual({ uuid: offlineUuid("lamo_b"), name: "lamo_b" });
 });
 
@@ -104,7 +117,11 @@ test("an offline player's UUID is the one Java makes from its name", () => {
 });
 
 test("BlueMap listens on each set's address and port, and a second run changes nothing", async () => {
-	for (const [host, gamePort, mapPort] of [["127.0.0.1", "25565", "8100"], ["100.64.0.7", "25566", "8101"], ["::1", "25567", "8102"]] as const) {
+	for (const [host, gamePort, mapPort] of [
+		["127.0.0.1", "25565", "8100"],
+		["100.64.0.7", "25566", "8101"],
+		["::1", "25567", "8102"],
+	] as const) {
 		const dir = freshDir();
 		const site = { ...SITE, MC_SERVER_HOST: host, MC_SERVER_PORT: gamePort };
 
@@ -145,7 +162,14 @@ test("BlueMap refuses public, LAN and wildcard listeners and ports out of range"
 });
 
 test("placeholders are filled from the lookup, `$$` is a dollar, and a missing name is named", () => {
-	const filled = Effect.runSync(substitute("a=$ONE b=${TWO}x $$", (name) => new Map([["ONE", "1"], ["TWO", "2"]]).get(name)));
+	const filled = Effect.runSync(
+		substitute("a=$ONE b=${TWO}x $$", (name) =>
+			new Map([
+				["ONE", "1"],
+				["TWO", "2"],
+			]).get(name),
+		),
+	);
 
 	expect(filled).toBe("a=1 b=2x $");
 	expect(Effect.runSync(substitute("$MISSING", () => undefined).pipe(Effect.flip)).message).toContain("MISSING");

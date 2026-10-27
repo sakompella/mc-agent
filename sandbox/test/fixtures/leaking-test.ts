@@ -14,15 +14,21 @@ test("starts a container, then fails, hangs or leaves a container no suite label
 	mkdirSync(workspace);
 	await new Promise<void>((listening) => createServer((connection) => connection.end()).listen(join(root, "broker.sock"), listening));
 
-	const container = (await launch({
-		workspace: workspaceUnder(root, workspace).unwrap(),
-		sdk: hostPath(MCSDK_DIR).unwrap(),
-		libraries: hostPath(testLibraries()).unwrap(),
-		brokerSocket: brokerSocketAt(join(root, "broker.sock")).unwrap(),
-		image: imageRef(`${sandboxImage.name}:${sandboxImage.tag}`).unwrap(),
-		interactive: false,
-		command: ["sleep", "600"],
-	}, "pipe", process.env.LEAK_MODE === "bystander" ? { ...process.env, [TEST_SUITE_ENV]: undefined } : process.env)).unwrap();
+	const container = (
+		await launch(
+			{
+				workspace: workspaceUnder(root, workspace).unwrap(),
+				sdk: hostPath(MCSDK_DIR).unwrap(),
+				libraries: hostPath(testLibraries()).unwrap(),
+				brokerSocket: brokerSocketAt(join(root, "broker.sock")).unwrap(),
+				image: imageRef(`${sandboxImage.name}:${sandboxImage.tag}`).unwrap(),
+				interactive: false,
+				command: ["sleep", "600"],
+			},
+			"pipe",
+			process.env.LEAK_MODE === "bystander" ? { ...process.env, [TEST_SUITE_ENV]: undefined } : process.env,
+		)
+	).unwrap();
 
 	console.log("LAUNCHED");
 

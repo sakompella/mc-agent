@@ -75,7 +75,12 @@ const decodeDescribed = Schema.decodeUnknownOption(Described);
 /** The world a run played in, from its trial description's restoration: a template put back into the task world, or the arena. A run from before trial descriptions is in the arena when the evaluator gave it an arena region. */
 export const worldOf = (evalDir: string, result: ResultRow): World => {
 	const text = readText(join(evalDir, "description.json"));
-	const restoration = Option.fromUndefinedOr(text).pipe(Option.flatMap(Option.liftThrowable(parseJson)), Option.flatMap(decodeDescribed), Option.map((described) => described.description.restoration));
+
+	const restoration = Option.fromUndefinedOr(text).pipe(
+		Option.flatMap(Option.liftThrowable(parseJson)),
+		Option.flatMap(decodeDescribed),
+		Option.map((described) => described.description.restoration),
+	);
 
 	if (Option.isSome(restoration) && restoration.value.template !== undefined) return { kind: "template", name: restoration.value.template.name, seed: String(restoration.value.template.seed) };
 
@@ -242,11 +247,13 @@ export const parseFilters = (query: URLSearchParams): Filters => {
 		return text === undefined ? undefined : isoDate(text);
 	};
 
-	const facets = Object.fromEntries(HeatFacets.flatMap((name) => {
-		const value = given(name);
+	const facets = Object.fromEntries(
+		HeatFacets.flatMap((name) => {
+			const value = given(name);
 
-		return value === undefined ? [] : [[name, value]];
-	}));
+			return value === undefined ? [] : [[name, value]];
+		}),
+	);
 
 	return { world: given("world"), facets, since: day("since"), until: day("until") };
 };

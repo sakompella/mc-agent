@@ -15,7 +15,12 @@ const Opacity = Schema.Int.check(Schema.isBetween({ minimum: 0, maximum: 100 }))
 const Ids = Schema.Array(Schema.String);
 
 /** Run ids have no commas, so a list of them is one key. */
-const ids = key(Schema.String, Ids, (given) => Option.match(given, { onNone: () => [], onSome: (list) => list.split(",").filter((id) => id !== "") }), (list) => (list.length > 0 ? Option.some(list.join(",")) : Option.none()));
+const ids = key(
+	Schema.String,
+	Ids,
+	(given) => Option.match(given, { onNone: () => [], onSome: (list) => list.split(",").filter((id) => id !== "") }),
+	(list) => (list.length > 0 ? Option.some(list.join(",")) : Option.none()),
+);
 
 const chosen = Schema.OptionFromOptional(Schema.String);
 
@@ -51,11 +56,21 @@ export const HeatmapQuery = Schema.Struct({
 	frame: chosen,
 	since: chosen,
 	until: chosen,
-	metric: key(Metric, Metric, Option.getOrElse(() => "dwellS" as const), (metric) => (metric === "dwellS" ? Option.none() : Option.some(metric))),
+	metric: key(
+		Metric,
+		Metric,
+		Option.getOrElse(() => "dwellS" as const),
+		(metric) => (metric === "dwellS" ? Option.none() : Option.some(metric)),
+	),
 	paths: key(Schema.Literal("on"), Schema.Boolean, Option.isSome, (on) => (on ? Option.some("on" as const) : Option.none())),
 	map: key(Schema.Literal("off"), Schema.Boolean, Option.isNone, (on) => (on ? Option.none() : Option.some("off" as const))),
 	mapset: chosen,
-	opacity: key(Schema.NumberFromString.pipe(Schema.decodeTo(Opacity)), Opacity, Option.getOrElse(() => DEFAULT_OPACITY), (opacity) => (opacity === DEFAULT_OPACITY ? Option.none() : Option.some(opacity))),
+	opacity: key(
+		Schema.NumberFromString.pipe(Schema.decodeTo(Opacity)),
+		Opacity,
+		Option.getOrElse(() => DEFAULT_OPACITY),
+		(opacity) => (opacity === DEFAULT_OPACITY ? Option.none() : Option.some(opacity)),
+	),
 	hide: ids,
 	pin: ids,
 });
