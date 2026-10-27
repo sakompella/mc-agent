@@ -10,7 +10,6 @@ const unknownFields = (description: Description): ReadonlyArray<string> =>
 		Object.entries(fields).flatMap(([field, value]) => (value === null ? [`${section}.${field}`] : [])),
 	);
 
-/** The agent's settings in one cell: frame size, models, switches that are on, and flags. */
 const settingsShown = (agent: RunRecord["agent"]): string => {
 	const frame = agent.source_frame_size;
 

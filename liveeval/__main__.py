@@ -10,6 +10,6 @@ if sys.argv[1:2] == ["--set"]:
     os.environ["LAMO_SET"] = sys.argv[2]
     del sys.argv[1:3]
 
-from liveeval.run import main  # noqa: E402
+from liveeval.run import main
 
 main()
