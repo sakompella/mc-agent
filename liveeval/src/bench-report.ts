@@ -1,6 +1,5 @@
-import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
+import { byText, comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
 import { fmean, round } from "./python-numbers.ts";
-import { byText } from "./run-records.ts";
 
 /** The bench tasks a complete condition has a valid score for, as `liveeval/bench_tasks.py` names them. */
 export const BENCH_TASKS = ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"];

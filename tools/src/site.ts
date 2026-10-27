@@ -57,7 +57,9 @@ export type Environment = Readonly<Record<string, string | undefined>>;
 
 export type Settings = ReadonlyMap<string, string>;
 
-const LINE_BREAK = /\r\n|[\n\r\v\f\u0085\u2028\u2029]/;
+const LINE_ENDS = "\\n\\r\\v\\f\\x1c-\\x1e\\u0085\\u2028\\u2029";
+
+const LINE_BREAK = new RegExp(`\\r\\n|[${LINE_ENDS}]`);
 
 const BLANK = new Set([" ", "\t", "\r", "\n"]);
 

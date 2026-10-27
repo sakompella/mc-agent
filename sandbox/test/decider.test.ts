@@ -186,6 +186,13 @@ describe("decider service", () => {
 		expect(twice.result.errorMessage).toContain("HTTP 503");
 	});
 
+	test("an empty Retry-After names no wait, so the retry waits the default", async () => {
+		const { result, sent, clock } = await classifyWith([new Response("busy", { status: 429, headers: { "retry-after": "" } }), json({ answers: good, usage })]);
+		expect(result.stopReason).toBe("stop");
+		expect(sent).toHaveLength(2);
+		expect(clock.slept).toEqual([1000]);
+	});
+
 	test("it does not retry other statuses, a spent quota, or a long wait", async () => {
 		for (const response of [new Response("no", { status: 400 }), new Response("no", { status: 500 }), new Response('{"error":"quota_exceeded"}', { status: 429, headers: { "retry-after": "1" } }), new Response("busy", { status: 429, headers: { "retry-after": "60" } })]) {
 			const { sent, result } = await classifyWith([response, json({ answers: good, usage })]);

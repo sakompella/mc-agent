@@ -1,6 +1,6 @@
 import { join } from "node:path";
 import { Effect, FileSystem, Predicate, Schema } from "effect";
-import { parseJson, type RecordJson, RunRecord, SCHEMA_VERSION } from "./run-record.ts";
+import { byText, parseJson, type RecordJson, RunRecord, SCHEMA_VERSION } from "./run-record.ts";
 
 export const RECORD_FILE = "run.json";
 
@@ -9,9 +9,6 @@ export class RecordUnreadable extends Schema.TaggedError<RecordUnreadable>()("Re
 		return `${this.path}: ${this.reason}`;
 	}
 }
-
-/** Python's order of two strings: by code point. */
-export const byText = (left: string, right: string): number => (left < right ? -1 : left > right ? 1 : 0);
 
 const decodeRecord = Schema.decodeUnknownEffect(RunRecord);
 

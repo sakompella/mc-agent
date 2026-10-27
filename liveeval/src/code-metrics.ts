@@ -2,8 +2,8 @@ import { join, sep } from "node:path";
 import { Effect, FileSystem, Option, Predicate } from "effect";
 import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
 import { round, sum } from "./python-numbers.ts";
-import type { CodeMetrics } from "./run-record.ts";
-import { byText, RecordUnreadable } from "./run-records.ts";
+import { byText, type CodeMetrics } from "./run-record.ts";
+import { RecordUnreadable } from "./run-records.ts";
 
 export const LONG_EXECUTION_S = 30;
 

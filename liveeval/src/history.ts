@@ -1,6 +1,5 @@
 import { fixed, general, median } from "./python-numbers.ts";
-import { comparison, type Description, type RunRecord } from "./run-record.ts";
-import { byText } from "./run-records.ts";
+import { byText, comparison, type Description, type RunRecord } from "./run-record.ts";
 
 const HEADER = ["task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s", "first", "last"];
 
