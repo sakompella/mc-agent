@@ -228,6 +228,38 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 	];
 };
 
+const LATENCY_STAGES: ReadonlyArray<readonly [stage: string, label: string]> = [
+	["sdk_to_broker", "sdk→broker"],
+	["broker_to_bridge", "broker→bridge"],
+	["bridge_to_mod", "bridge→mod"],
+	["mod_to_tick", "mod→tick"],
+	["tick_to_answer", "tick→answer"],
+	["tick_to_frame", "tick→frame"],
+	["action_to_frame", "action→frame"],
+	["observe", "observe"],
+	["frame_age", "frame age"],
+	["tick_interval", "tick"],
+	["fps", "fps"],
+];
+
+/** The run's latency per stage, p50/p90/p99, in ms but for fps. */
+const latencyView = (h: H, run: Run): ReadonlyArray<Html> => {
+	const shown = LATENCY_STAGES.flatMap(([stage, label]) => {
+		const at = run.latency[stage];
+
+		return at === undefined ? [] : [`${label} ${at.p50}/${at.p90}/${at.p99}`];
+	});
+
+	if (shown.length === 0) return [];
+
+	return [
+		h.div(
+			[h.Class("latencyrow"), h.Title("p50/p90/p99 over the run's game actions and observations, in ms (fps in frames per second)")],
+			[h.span([h.Class("tag")], ["LATENCY"]), ...shown.map((text) => h.keyed("span")(text, [], [text]))],
+		),
+	];
+};
+
 // TIMELINE
 
 const lanes = createLazy();
@@ -457,7 +489,7 @@ const watchView = (h: H, model: Model, watch: Watch, inputs: ViewInputs): Html =
 				statsView(h, run, reached),
 				h.span([h.Class(isLiveRun(run) ? "badge live" : "badge replay")], [isLiveRun(run) ? "LIVE" : "REPLAY"]),
 			]),
-			h.section([h.Class("stage")], [h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch)]),
+			h.section([h.Class("stage")], [h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch), ...latencyView(h, run)]),
 			timelineView(h, model, watch),
 			sideView(h, model, watch, reached),
 			inputs.lives(),

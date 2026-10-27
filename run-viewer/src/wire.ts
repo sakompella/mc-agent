@@ -130,7 +130,10 @@ export const Moment = Schema.Union([EventMoment, WordsMoment, ToolMoment, LookMo
 
 export type Moment = typeof Moment.Type;
 
-/** A run: what it was, the evaluator's score if it scored it, and everything that happened, sorted by `at`. */
+/** Per latency stage with samples, its nearest-rank percentiles over the run, in milliseconds (`fps` in frames per second; `docs/LOGS.md`, "Latency"). */
+export const Latency = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, p50: Schema.Number, p90: Schema.Number, p99: Schema.Number }));
+
+/** A run: what it was, the evaluator's score if it scored it, its latency, and everything that happened, sorted by `at`. */
 export const Run = Schema.Struct({
 	id: Schema.String,
 	startedAt: Ms,
@@ -141,6 +144,7 @@ export const Run = Schema.Struct({
 	set: Text,
 	frameSize: Schema.NullOr(FrameSize),
 	evaluator: Schema.NullOr(Evaluator),
+	latency: Latency,
 	moments: Schema.Array(Moment),
 });
 

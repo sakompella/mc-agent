@@ -22,6 +22,7 @@ const replay: Run = {
 	set: "lamo_b",
 	frameSize: null,
 	evaluator: null,
+	latency: {},
 	moments: [
 		{ kind: "words", at: second(1), text: "Looking around.", thinking: "" },
 		{ kind: "tool", id: "call-1", at: second(5), end: second(6), name: "bash", args: { command: "ls" }, ok: true, result: "" },

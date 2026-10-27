@@ -9,12 +9,16 @@ import hashlib
 import json
 import re
 import sqlite3
+import sys
 from datetime import datetime
 from functools import cache
 from pathlib import Path
 from typing import Any, Literal, NotRequired, TypedDict
 
 import tracks
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from liveeval import code_metrics
 
 PNG_BASE64 = b"iVBORw0K"  # a blob is a PNG frame when its text is base64 that starts with the PNG signature
 
@@ -179,6 +183,7 @@ class Run(TypedDict):
     set: str | None
     frameSize: dict | None
     evaluator: Evaluator | None
+    latency: dict[str, code_metrics.Percentiles]  # per stage over the run, as code metrics count it (docs/LOGS.md, "Latency")
     moments: list[Moment]
 
 
@@ -551,6 +556,7 @@ def read_run(run_dir: Path, eval_dir: Path) -> Run:
         "set": (result or {}).get("set") or manifest.get("set", {}).get("player"),
         "frameSize": (result or {}).get("source_frame_size"),
         "evaluator": evaluator(result, started_at, tracks.track(eval_dir)),
+        "latency": code_metrics.latency(read_jsonl(run_dir / "control" / "trace.jsonl")),
         "moments": sorted(moments, key=lambda moment: moment["at"]),
     }
 

@@ -6,7 +6,7 @@ import type { Moment, Run, ToolMoment as Tool } from '../../src/wire.ts';
 
 const START = 1_800_000_000_000;
 
-const run = (moments: Moment[]): Run => ({ id: 'r', startedAt: START, endedAt: null, status: 'finished', objective: null, model: null, set: null, frameSize: null, evaluator: null, moments: moments.toSorted((a, b) => a.at - b.at) });
+const run = (moments: Moment[]): Run => ({ id: 'r', startedAt: START, endedAt: null, status: 'finished', objective: null, model: null, set: null, frameSize: null, evaluator: null, latency: {}, moments: moments.toSorted((a, b) => a.at - b.at) });
 
 /** A run's moments: turns of words and tool calls; a bash call starts a command that runs programs, a read shows an image, a parallel call makes calls, and code asks a model about an image. */
 function moments(tc: hegel.TestCase): Moment[] {
