@@ -11,7 +11,7 @@ import { MINECRAFT_VERSION } from "./version.ts";
 /** One chat line of a bench task's bot, said `atS` seconds after the run starts. */
 export type Line = { readonly atS: number; readonly text: string };
 
-/** What a bench task's bot says (`liveeval/bench_tasks.py`). Where it stands is the evaluator's business: it teleports the bot. */
+/** What a bench task's bot says (`liveeval/src/bench-tasks.ts`). Where it stands is the evaluator's business: it teleports the bot. */
 export type Script = { readonly lines: readonly Line[] };
 
 export class BadScript extends TaggedError("BadScript")<{ message: string }> {}

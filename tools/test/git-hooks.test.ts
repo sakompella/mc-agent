@@ -99,7 +99,6 @@ beforeEach(() => {
 
 	cpSync(hooks, join(repo, "tools/git-hooks"), { recursive: true });
 	cpSync(join(repoRoot, "tools/verify.sh"), join(repo, "tools/verify.sh"));
-	cpSync(join(repoRoot, "ruff.toml"), join(repo, "ruff.toml"));
 	commit();
 	git("config", "core.hooksPath", "tools/git-hooks");
 });
@@ -228,7 +227,7 @@ test("the type check runs once in each package with staged sources", () => {
 test("the type check skips unrelated changes and blocks failures", () => {
 	tool("bun", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
 	write("sandbox/notes.md", "x\n");
-	write("testbots/notes.py", "x\n");
+	write("testbots/notes.txt", "x\n");
 	git("add", ".");
 	git("commit", "-qm", "no sources");
 	expect(calls()).toEqual([]);
@@ -244,23 +243,6 @@ test("a missing Bun skips the type check", () => {
 
 	expect(result.code, result.output).toBe(0);
 	expect(result.output).toContain("skip typecheck sandbox");
-});
-
-test.skipIf(Bun.which("ruff") === null)("Ruff checks staged Python only", () => {
-	linkTool("ruff");
-	write("tools/space name.py", "print(undefined_name)\n");
-	git("add", "tools/space name.py");
-	write("tools/space name.py", "print('valid working tree')\n");
-	const bad = run("git", "commit", "-qm", "bad Python");
-
-	expect(bad.code).not.toBe(0);
-	expect(bad.output).toContain("F821");
-	git("add", "tools/space name.py");
-	write("tools/space name.py", "print(undefined_name)\n");
-	const good = commitTakes("valid staged Python");
-
-	expect(good.code, good.output).toBe(0);
-	expect(good.seconds).toBeLessThan(5);
 });
 
 test.skipIf(Bun.which("shellcheck") === null)("ShellCheck checks staged shell only", () => {
@@ -280,13 +262,13 @@ test.skipIf(Bun.which("shellcheck") === null)("ShellCheck checks staged shell on
 	expect(good.seconds).toBeLessThan(5);
 });
 
-test("Nix resolves the Python linter once", () => {
-	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nprintf "%s\\n" "$PWD/ruff-stub"\n');
-	write("ruff-stub", "#!/usr/bin/env bash\nexit 0\n");
-	chmodSync(join(repo, "ruff-stub"), 0o755);
-	write("tools/a.py", "print(1)\n");
-	write("tools/b.py", "print(2)\n");
-	git("add", "tools/a.py", "tools/b.py");
+test("Nix resolves the shell linter once", () => {
+	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nprintf "%s\\n" "$PWD/shellcheck-stub"\n');
+	write("shellcheck-stub", "#!/usr/bin/env bash\nexit 0\n");
+	chmodSync(join(repo, "shellcheck-stub"), 0o755);
+	write("tools/a.sh", "echo 1\n");
+	write("tools/b.sh", "echo 2\n");
+	git("add", "tools/a.sh", "tools/b.sh");
 	git("commit", "-qm", "Nix lint");
 	expect(calls()).toHaveLength(1);
 	expect(calls()[0]).toContain("develop");

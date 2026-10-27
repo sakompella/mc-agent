@@ -14,7 +14,6 @@
     "core": {
       "name": "@lamo/core",
       "devDependencies": {
-        "@hegeldev/hegel": "0.4.11",
         "@types/bun": "catalog:",
         "tsrs": "catalog:",
       },

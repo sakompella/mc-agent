@@ -61,7 +61,7 @@ tool_step() {
 
 unique() { (( $# )) && printf '%s\n' "$@" | sort -u; }
 
-ts=() kotlin=() python=() shell=() packages=() gradle=() all_ts=0
+ts=() kotlin=() shell=() packages=() gradle=() all_ts=0
 while IFS= read -r -d '' file; do
     case "$file" in
         .oxlintrc.json|.oxfmtrc.json|tools/oxlint/*) all_ts=1 ;;
@@ -75,7 +75,6 @@ while IFS= read -r -d '' file; do
     case "$file" in
         *.ts|*.tsx) ts+=("$file") ;;
         *.kt|*.kts) kotlin+=("$file") ;;
-        liveeval/*.py|tools/*.py|bench/*.py|client/*.py|server/*.py) python+=("$file") ;;
         *.sh|tools/git-hooks/*) shell+=("$file") ;;
     esac
     case "$file" in
@@ -88,11 +87,11 @@ fi
 mapfile -t packages < <(unique "${packages[@]}")
 mapfile -t gradle < <(unique "${gradle[@]}")
 
-linted=("${ts[@]}" "${kotlin[@]}" "${python[@]}" "${shell[@]}")
+linted=("${ts[@]}" "${kotlin[@]}" "${shell[@]}")
 if (( staged && ${#linted[@]} )); then
     mkdir -p .scratch
     contents=$(mktemp -d "$root/.scratch/staged.XXXXXXXX")
-    { printf '%s\0' "${linted[@]}"; git ls-files -z -- .oxlintrc.json .oxfmtrc.json .editorconfig ruff.toml tools/oxlint; } |
+    { printf '%s\0' "${linted[@]}"; git ls-files -z -- .oxlintrc.json .oxfmtrc.json .editorconfig tools/oxlint; } |
         git checkout-index -f -z --stdin --prefix="$contents/"
 fi
 in_contents() { local file; for file in "$@"; do printf '%s\n' "$contents/$file"; done; }
@@ -111,10 +110,6 @@ fi
 for package in "${packages[@]}"; do
     tool_step "typecheck $package" bun run --cwd "$package" check
 done
-if (( ${#python[@]} )); then
-    mapfile -t files < <(in_contents "${python[@]}")
-    tool_step ruff ruff check --config "$contents/ruff.toml" "${files[@]}"
-fi
 if (( ${#shell[@]} )); then
     mapfile -t files < <(in_contents "${shell[@]}")
     tool_step shellcheck shellcheck --severity=error "${files[@]}"
@@ -130,11 +125,6 @@ for package in "${packages[@]}"; do
         step "test $package" timeout 900 bun run --cwd "$package" test
     fi
 done
-if (( ${#python[@]} )); then
-    step "test liveeval python" timeout 900 python -m unittest discover -s liveeval/tests -t .
-    step "test tools python" in_dir tools timeout 900 python -m unittest discover -s . -p "test_*.py"
-    step "test run-viewer python" in_dir run-viewer timeout 900 python -m unittest
-fi
 gradle_build() {
     local jdk25
     jdk25=$(nix build --no-link --print-out-paths nixpkgs#jdk25)

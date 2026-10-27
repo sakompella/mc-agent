@@ -17,7 +17,7 @@ import { unifiedDiff } from "./unified-diff.ts";
  * The run's activity becomes entries, each at the time the records first hold it. A call is complicated when its code has `CALL_LINES` lines or `CALL_CHARS` characters; its line is asked for once its result is in.
  * Story windows close at a natural boundary (a bash command's end, an event, `STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after their first activity.
  * A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then frozen with its evidence in the cache, so later records never change it.
- * Each request is keyed by the hash of its Python JSON text and its answer cached per run in `<summaries root>/<run id>.json`, so the caches `summaries.py` wrote stay found.
+ * Each request is keyed by the hash of its Python JSON text and its answer cached per run in `<summaries root>/<run id>.json`, so the caches the Python viewer wrote stay found.
  */
 
 export const MODEL = "gpt-6-luna";

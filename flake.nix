@@ -24,8 +24,6 @@
             packages = [
               pkgs.bun
               pkgs.ktfmt
-              pkgs.python3
-              pkgs.ruff
               pkgs.shellcheck
             ];
             env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {

@@ -181,7 +181,6 @@ server/.nix/
 server/.fabric/
 bench/results/*.tmp
 _work/
-__pycache__/
 server/*.json
 server/.fabric/
 tools/guard/guard

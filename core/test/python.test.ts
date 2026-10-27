@@ -1,9 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { fixed, general, round, sum, fsum } from "../src/python-numbers.ts";
-import { askPython, drawCases, knownToPython, PROPERTIES } from "./properties.ts";
+import { PROPERTIES } from "./properties.ts";
 import { readVectors } from "./vectors.ts";
-
-const hasPython = Bun.which("python3") !== null;
 
 for (const property of PROPERTIES) {
 	describe(property.name, () => {
@@ -11,15 +9,6 @@ for (const property of PROPERTIES) {
 			const vectors = readVectors(property.name);
 			expect(vectors.map((vector) => property.ours(vector.case))).toEqual(vectors.map((vector) => vector.python));
 		});
-
-		test.skipIf(!hasPython)(
-			"answers as Python does on drawn cases",
-			() => {
-				const cases = knownToPython(drawCases(property, 200));
-				expect(cases.map(property.ours)).toEqual(askPython(property, cases) ?? []);
-			},
-			60_000,
-		);
 	});
 }
 
