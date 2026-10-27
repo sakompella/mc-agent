@@ -1,12 +1,34 @@
 import { afterAll } from "bun:test";
 import { existsSync } from "node:fs";
-import { LAUNCHER_STATE } from "../src/launcher.ts";
+import { LAUNCHER_STATE, TEST_LABEL_KEY, TEST_SUITE_ENV } from "../src/launcher.ts";
 import { statePodman } from "./support.ts";
 
-/** Every container in this checkout's launcher state belongs to a test run: nothing else starts containers here while the suite runs. */
+const alive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch {
+		return false;
+	}
+};
+
+process.env[TEST_SUITE_ENV] = String(process.pid);
+
+/** Removes the containers this suite started, and those of earlier suites whose process is gone. Containers without the test label, a live run's among them, stay. */
 export const sweepContainers = async (): Promise<void> => {
 	if (!existsSync(LAUNCHER_STATE)) return;
-	await statePodman(["rm", "--all", "--force", "--ignore", "--time", "0"]);
+	const listed = await statePodman(["ps", "--all", "--filter", `label=${TEST_LABEL_KEY}`, "--format", `{{.Names}} {{index .Labels "${TEST_LABEL_KEY}"}}`]);
+
+	const ours = listed.stdout
+		.split("\n")
+		.flatMap((line) => {
+			const [name = "", suite = ""] = line.split(" ");
+
+			return name !== "" && (Number(suite) === process.pid || !alive(Number(suite))) ? [name] : [];
+		});
+
+	if (ours.length > 0) await statePodman(["rm", "--force", "--ignore", "--time", "0", ...ours]);
 };
 
 await sweepContainers();

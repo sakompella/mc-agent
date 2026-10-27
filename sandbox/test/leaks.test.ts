@@ -17,6 +17,15 @@ describe.skipIf(!available)("the suite's containers", () => {
 		expect(await containers()).toEqual([]);
 	}, 120_000);
 
+	test("a container no suite labelled, as a live run's, survives a suite's sweeps", async () => {
+		const ran = await runIn(["bun", "test", "./test/fixtures/leaking-test.ts"], { ...process.env, LEAK_MODE: "bystander" });
+		const left = await containers();
+
+		await statePodman(["rm", "--all", "--force", "--time", "0"]);
+		expect(ran.code).toBe(0);
+		expect(left).toHaveLength(1);
+	}, 120_000);
+
 	test("a suite stopped with SIGTERM leaves none", async () => {
 		const suite = leakingSuite("hang");
 		const reader = suite.stdout.getReader();

@@ -70,7 +70,7 @@ bun test --timeout 60000              # properties, the broker on a real socket,
 
 `RUN` is one run's directory and `RUNS` the one directory that holds the runs.
 
-The test suite owns its checkout's launcher store: `test/sweep.ts` (preloaded by `bunfig.toml`) removes every container in it before the suite, after each test file and when the suite gets SIGINT or SIGTERM. Don't run an agent from the checkout whose suite is running. After a SIGKILL the next suite's first sweep removes what was left.
+The test suite labels its containers `lamo.test=<suite pid>` and cleans up only its own: `test/sweep.ts` (preloaded by `bunfig.toml`) removes them before the suite, after each test file and when the suite gets SIGINT or SIGTERM, together with those of earlier suites whose process is gone (a SIGKILLed suite's). Containers of a run in the same checkout are not touched.
 
 ## Images
 

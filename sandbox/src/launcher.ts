@@ -83,6 +83,12 @@ export type RunLabel = Brand<string, "RunLabel">;
 
 const RUN_LABEL_KEY = "lamo.run";
 
+/** The label of containers a test suite started, valued with the suite process's pid: what the suite's sweep finds them by. */
+export const TEST_LABEL_KEY = "lamo.test";
+
+/** The environment variable a test suite sets, in itself and so in the programs it starts, to the pid its containers are labelled with. */
+export const TEST_SUITE_ENV = "LAMO_TEST_SUITE";
+
 // SAFETY: the label is hex digits of a hash.
 export const runLabel = (runDir: string): RunLabel => new Bun.CryptoHasher("sha256").update(runDir).digest("hex").slice(0, 16) as RunLabel;
 
@@ -497,7 +503,9 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 	const args = podmanArgs(gated, configDir, name);
 	const imageIndex = args.length - gated.command.length - 1;
 
-	args.splice(imageIndex, 0, "--mount", `type=bind,source=${gateDir},target=/run/launcher,ro`);
+	const suite = env[TEST_SUITE_ENV];
+
+	args.splice(imageIndex, 0, "--mount", `type=bind,source=${gateDir},target=/run/launcher,ro`, ...(suite === undefined ? [] : ["--label", `${TEST_LABEL_KEY}=${suite}`]));
 	const proc = Bun.spawn([podman, ...args], { env: prepared.value.env, stdin: spec.interactive ? "pipe" : "ignore", stdout: stdio, stderr: stdio });
 
 	let limit: InfrastructureResult | null = null;
