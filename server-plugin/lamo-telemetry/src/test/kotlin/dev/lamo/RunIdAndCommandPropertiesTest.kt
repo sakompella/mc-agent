@@ -61,8 +61,9 @@ class RunIdAndCommandPropertiesTest {
 
     @HegelTest
     fun aWorldNameIsAcceptedExactlyWhenItIsABenchFolderName(tc: TestCase) {
-        val name = tc.draw(oneOf(text().maxSize(50), fromRegex("bench_[a-z0-9_./]{0,42}")))
-        val acceptable = name.startsWith("bench_") && name.length in 7..46 && name.all { it in 'a'..'z' || it in '0'..'9' || it == '_' }
+        val name = tc.draw(oneOf(text().maxSize(50), fromRegex("bench_[a-z0-9_./]{0,42}"), fromRegex("bench_[a-z0-9_]{0,40}_(nether|the_end)")))
+        val acceptable = name.startsWith("bench_") && name.length in 7..46 && name.all { it in 'a'..'z' || it in '0'..'9' || it == '_' } &&
+            !name.endsWith("_nether") && !name.endsWith("_the_end")
         assertEquals(acceptable, runCatching { WorldName(name) }.isSuccess, name)
     }
 
