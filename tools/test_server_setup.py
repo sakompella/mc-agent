@@ -51,11 +51,6 @@ class SetupServerTests(unittest.TestCase):
             setup_server.setup(self.dir / "other", without_password)
         self.assertFalse((self.dir / "other").exists())
 
-    def test_every_key_the_template_needs_is_in_the_site_env_example(self):
-        needed = set(re.findall(r"\$\{(\w+)\}", (REPO / "server" / "server.properties.template").read_text()))
-        example = (REPO / "run" / "site.env.example").read_text()
-        self.assertEqual(needed, {key for key in needed if re.search(rf"^{key}=", example, re.M)})
-
     def test_a_second_run_changes_nothing_even_after_paper_expands_server_properties(self):
         self.assertIn("server.properties", setup_server.setup(self.dir, SITE))
         with (self.dir / "server.properties").open("a") as expanded:

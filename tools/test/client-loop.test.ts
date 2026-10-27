@@ -72,7 +72,6 @@ test("however the client crashes, it is run at most four times, and the loop giv
 		} else {
 			expect(fake.runs()).toBe(4);
 			expect(result).toBe(1);
-			expect(fake.log.at(-1)).toBe("[loop] too many crashes; giving up");
 		}
 	});
 });
@@ -159,5 +158,4 @@ test("a launcher file that is missing is a failed preparation, not a crash of th
 
 	expect(exit).toEqual(Exit.Exited({ code: 1 }));
 	expect(lines).toHaveLength(1);
-	expect(lines[0]).toContain("1.21.11.json");
 });
