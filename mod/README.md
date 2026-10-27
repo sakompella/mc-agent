@@ -13,7 +13,7 @@ Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known
 - An accessor or invoker is a plain `interface` with abstract functions and an explicit name in `@Accessor("...")` or `@Invoker("...")`. It has no default methods and no companion.
 - A field in a mixin is a `private var`. Non-private properties make getters and setters that get merged into the target class. A `@Shadow` field is the same: `@Shadow private var width: Int = 0` compiles to a plain private field with no accessors, so it needs no `@JvmField`.
 - A mixin with both instance and static handlers is two mixins: the class keeps the instance handlers, and a file facade targeting the same class takes the static ones. Give the facade the same `priority` as the class.
-- A handler that needs the target instance casts `this` to the target class (`this as Target`), with `@Suppress("CAST_NEVER_SUCCEEDS")`. Kotlin's `Intrinsics` null checks in merged code are harmless: Fabric Language Kotlin puts the standard library on the classpath.
+- A handler that needs the target instance casts `this` through `Any` to the target class (`this as Any as Target`), which needs no suppression. Kotlin's `Intrinsics` null checks in merged code are harmless: Fabric Language Kotlin puts the standard library on the classpath.
 - The build keeps Loom's default `useLegacyMixinAp = false`. tiny-remapper remaps the mixin annotations in the class files, so there is no refmap, for Kotlin or for Java.
 
 ## Install
