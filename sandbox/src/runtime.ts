@@ -18,7 +18,7 @@ import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
-import { prepareKnowledge } from "./knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
 import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
@@ -35,10 +35,8 @@ const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 /** Where under the runs root the SDK library bundles are kept, shared by the runs. */
 export const LIBRARY_STORE = ".sdk-libraries";
 
-/** The sandbox package, whose `node_modules` holds `tsrs` and the bun types it emits the SDK's declarations against. */
-const PACKAGE = resolve(import.meta.dir, "..");
-
-const TSRS = join(PACKAGE, "node_modules", ".bin", "tsrs");
+/** The example program `/work/code` starts with, and the package and compiler settings it is run and checked under. */
+const CODE_TEMPLATE = resolve(import.meta.dir, "..", "code-template");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
@@ -48,7 +46,7 @@ const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
- * and the agent records: the manifest, the SDK the run used and its documentation (each mounted read-only), a record per bash command, blobs named by their sha256,
+ * and the agent records: the manifest, the SDK the run used (mounted read-only), a record per bash command, blobs named by their sha256,
  * the papercut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
@@ -63,7 +61,6 @@ export const runLayout = (runsRoot: string, run: string) => {
 		manifest: join(records, "manifest.json"),
 		sdk: join(records, "sdk"),
 		libraries: join(records, "sdk-libraries"),
-		docs: join(records, "docs"),
 		bash: join(records, "bash"),
 		blobs: join(records, "blobs"),
 		papercuts: join(records, "papercut.jsonl"),
@@ -208,14 +205,11 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** The SDK's documentation, generated from its source: its readme, and the declarations of its public surface with their doc comments, which `tsrs` emits from `src/public.ts`. */
-const writeDocs = (to: string): void => {
-	mkdirSync(to);
-	copyFileSync(join(SDK_SOURCE, "README.md"), join(to, "README.md"));
-	const emitted = Bun.spawnSync([TSRS, "--ignoreConfig", "--declaration", "--emitDeclarationOnly", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", "--allowImportingTsExtensions", "--rewriteRelativeImportExtensions", "--types", "bun", "--outDir", join(to, "api"), join(SDK_SOURCE, "src", "public.ts")], { cwd: PACKAGE, stdout: "pipe", stderr: "pipe" });
+/** Fills the workspace after seeding: the SDK's readme in `docs`, over any a seed had, and the example program in `code` unless a seed gave one. */
+const fillWorkspace = (workspace: string): void => {
+	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 
-	if (!emitted.success) throw new Error(`tsrs could not emit the SDK's declarations: ${emitted.stdout.toString()}${emitted.stderr.toString()}`);
-	openToAll(to);
+	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
 
 export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: string }> {}
@@ -230,7 +224,7 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
- * `knowledgeSeed` names a directory whose `skills` and `wiki` folders fill the workspace's own, copied as root of the containers' user namespace; without it they start empty.
+ * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example program.
  * `reads` is the run's helper allow-list, empty by default, recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
@@ -291,7 +285,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
 		copySdk(layout.sdk);
-		writeDocs(layout.docs);
 		const bundle = libraryBundle(join(options.runsRoot, LIBRARY_STORE));
 
 		symlinkSync(bundle.path, layout.libraries);
@@ -310,8 +303,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			? Result.try(() => prepareKnowledge(layout.workspace, null))
 			: (await unshareCommand([process.execPath, KNOWLEDGE, resolve(options.knowledgeSeed), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
 
-	if (seeded.isErr()) return fail(`cannot make the knowledge folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
+	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
+	const filled = Result.try(() => fillWorkspace(layout.workspace));
+
+	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
 	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
 	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;

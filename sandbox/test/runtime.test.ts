@@ -17,45 +17,28 @@ import { hostUnshare, readTrace, SIM_ABOUT, SIM_IMAGE_ID, simRuntime } from "./s
 
 const SDK_SOURCE = join(import.meta.dir, "..", "..", "mcsdk");
 
-describe("a run's documentation", () => {
-	test("is generated whatever directory the caller runs from", async () => {
+const CODE_TEMPLATE = join(import.meta.dir, "..", "code-template");
+
+describe("a run's workspace", () => {
+	test("starts with the SDK's readme in docs and the example program in code, whatever directory the caller runs from", async () => {
 		const from = process.cwd();
 
 		process.chdir(tmpdir());
 
 		try {
 			const t = await simRuntime();
+			const { workspace } = t.runtime.layout;
 
-			expect(readdirSync(join(t.runtime.layout.docs, "api"))).toEqual(["public.d.ts"]);
-			await t.stop();
+			try {
+				expect(readdirSync(join(workspace, "docs"))).toEqual(["README.md"]);
+				expect(readFileSync(join(workspace, "docs", "README.md"), "utf8")).toBe(readFileSync(join(SDK_SOURCE, "README.md"), "utf8"));
+				expect(readdirSync(join(workspace, "code")).sort()).toEqual(readdirSync(CODE_TEMPLATE).sort());
+				expect(readdirSync(CODE_TEMPLATE).filter((name) => readFileSync(join(workspace, "code", name), "utf8") !== readFileSync(join(CODE_TEMPLATE, name), "utf8"))).toEqual([]);
+			} finally {
+				await t.stop();
+			}
 		} finally {
 			process.chdir(from);
-		}
-	});
-
-	test("declares the SDK's exported types with their doc comments", async () => {
-		const t = await simRuntime();
-
-		try {
-			const documented = [...readFileSync(join(SDK_SOURCE, "src", "public.ts"), "utf8").matchAll(/^\/\*\* .+ \*\/(?=\nexport type )/gm)].map((match) => match[0]);
-			const declared = readFileSync(join(t.runtime.layout.docs, "api", "public.d.ts"), "utf8");
-
-			expect(documented.length).toBeGreaterThan(0);
-			expect(documented.filter((comment) => !declared.includes(comment))).toEqual([]);
-			const consumer = join(t.runtime.layout.workspace, "api-check.ts");
-
-			writeFileSync(consumer, `import { mcsdk, type Ai, type Reflex } from "${join(t.runtime.layout.docs, "api", "public.js")}";
-const ai: Ai = mcsdk.ai;
-const reflex: Reflex = mcsdk.reflex;
-void ai.fork({ task: "look" });
-void reflex.run({ instruction: "walk", maxMs: 1 });
-`);
-			const checked = Bun.spawnSync([join(import.meta.dir, "..", "node_modules", ".bin", "tsrs"), "--ignoreConfig", "--noEmit", "--skipLibCheck", "--target", "esnext", "--module", "preserve", "--moduleResolution", "bundler", consumer]);
-
-			expect(checked.stdout.toString() + checked.stderr.toString()).toBe("");
-			expect(checked.exitCode).toBe(0);
-		} finally {
-			await t.stop();
 		}
 	});
 });

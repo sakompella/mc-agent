@@ -115,8 +115,8 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time limit, or after ${duration(options.idleS)} in which no turn of yours and no bash command is running. It may end early when the objective is done.`,
 		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
-		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. /work/skills and /work/wiki are folders of your own.",
-		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its documentation is at /docs in the sandbox: README.md, and the package's declarations with their doc comments in api/.",
+		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with an example program, package.json and tsconfig.json.",
+		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its source, with its doc comments, is at /node_modules/mcsdk.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
 		`Messages arrive while you work. Each says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
@@ -230,7 +230,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** One of pi's file tools as pi-durable ships it, its description saying where paths lead, and each call traced as a tool-call span with the path it named. */
 	const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
 		...registration,
-		description: `${registration.description} It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /docs and /tmp included.`,
+		description: `${registration.description} It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.`,
 		execute: async (args, api, context) => {
 			const start = new Date().toISOString();
 			let ok = false;

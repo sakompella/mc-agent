@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { checkPodman, unshare } from "../src/launcher.ts";
-import { KNOWLEDGE_DIRS, prepareKnowledge } from "../src/knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "../src/knowledge.ts";
 import { simRuntime } from "./support.ts";
 
 type Files = Record<string, string>;
@@ -31,9 +31,9 @@ const scratch = (): string => mkdtempSync(join(tmpdir(), "knowledge-"));
 const trees = (paths: readonly string[], minSize: number) =>
 	gs.arrays(gs.tuples(gs.sampledFrom(paths), gs.text({ maxSize: 40 })), { minSize, maxSize: 5 }).map((pairs): Files => Object.fromEntries(pairs));
 
-const seeds = trees(["skills/a.ts", "skills/b/c.ts", "wiki/a.md", "wiki/d/e/f.md", "wiki/g"], 0);
+const seeds = trees(["docs/a.md", "docs/d/e/f.md", "docs/g", "code/a.ts", "code/b/c.ts", "code/tsconfig.json"], 0);
 
-test("a seed's skills and wiki files reach the workspace as they were, whatever the seed holds beside them, and the hash names them alone", () => {
+test("a seed's docs and code files reach the workspace as they were, whatever the seed holds beside them, and the hash names them alone", () => {
 	hegel.test(
 		(tc) => {
 			const files = tc.draw(seeds);
@@ -46,7 +46,7 @@ test("a seed's skills and wiki files reach the workspace as they were, whatever 
 				place(seedWithMore, { ...files, "outside.txt": beside });
 				const hash = prepareKnowledge(workspace, seed);
 
-				expect(KNOWLEDGE_DIRS.every((name) => readdirSync(workspace).includes(name))).toBe(true);
+				expect(readdirSync(workspace).sort()).toEqual(Object.keys(files).some((path) => path.startsWith(`${CODE_DIR}/`)) ? [CODE_DIR, KNOWLEDGE_DIR] : [KNOWLEDGE_DIR]);
 				expect(tree(workspace)).toEqual(files);
 				expect(prepareKnowledge(workspaceWithMore, seedWithMore)).toBe(hash);
 				expect(prepareKnowledge(empty, null)).toBeNull();
@@ -62,13 +62,13 @@ test("a seed's skills and wiki files reach the workspace as they were, whatever 
 test("a seed with any one file changed, added or removed has another hash", () => {
 	hegel.test(
 		(tc) => {
-			const files = tc.draw(trees(["skills/a.ts", "skills/b/c.ts", "wiki/a.md", "wiki/d/e/f.md"], 1));
+			const files = tc.draw(trees(["docs/a.md", "docs/d/e/f.md", "code/a.ts", "code/b/c.ts"], 1));
 			const path = tc.draw(gs.sampledFrom(Object.keys(files)));
 			const edit = tc.draw(gs.sampledFrom(["change", "add", "remove"]));
 			const changed = { ...files };
 
 			if (edit === "change") changed[path] = `${files[path]}!`;
-			else if (edit === "add") changed["wiki/extra.md"] = "";
+			else if (edit === "add") changed["docs/extra.md"] = "";
 			else delete changed[path];
 			const dirs = [scratch(), scratch(), scratch(), scratch()] as const;
 
@@ -92,9 +92,9 @@ test("seeds with the same files and different directories have different hashes"
 	const dirs = [scratch(), scratch()];
 
 	try {
-		place(seed, { "wiki/a.md": "x" });
-		place(other, { "wiki/a.md": "x" });
-		mkdirSync(join(other, "wiki", "empty"));
+		place(seed, { "docs/a.md": "x" });
+		place(other, { "docs/a.md": "x" });
+		mkdirSync(join(other, "docs", "empty"));
 
 		expect(prepareKnowledge(dirs[0] ?? "", seed)).not.toBe(prepareKnowledge(dirs[1] ?? "", other));
 	} finally {
@@ -107,15 +107,15 @@ test("a missing seed, and a seed holding a symlink, are refused, and the hash is
 	const dirs = [scratch(), scratch(), scratch()];
 
 	try {
-		place(seed, { "wiki/a.md": "x" });
-		symlinkSync("/etc/hostname", join(seed, "wiki", "link"));
+		place(seed, { "docs/a.md": "x" });
+		symlinkSync("/etc/hostname", join(seed, "docs", "link"));
 
 		expect(() => prepareKnowledge(dirs[0] ?? "", join(seed, "nowhere"))).toThrow();
 		expect(() => prepareKnowledge(dirs[1] ?? "", seed)).toThrow("neither a file nor a directory");
-		rmSync(join(seed, "wiki", "link"));
+		rmSync(join(seed, "docs", "link"));
 		const hash = prepareKnowledge(dirs[2] ?? "", seed);
 
-		const same = place(scratch(), { "wiki/a.md": "x" });
+		const same = place(scratch(), { "docs/a.md": "x" });
 		const sameWorkspace = scratch();
 
 		expect(hash).toBe(prepareKnowledge(sameWorkspace, same));
@@ -129,7 +129,7 @@ test("a missing seed, and a seed holding a symlink, are refused, and the hash is
 const podman = await checkPodman(process.env);
 
 test.skipIf(podman.isErr())("a seed owned by a subordinate uid, as an earlier run's saved workspace is, seeds a run", async () => {
-	const seed = place(scratch(), { "skills/a.ts": "a", "wiki/deep/b.md": "b" });
+	const seed = place(scratch(), { "docs/a.ts": "a", "docs/deep/b.md": "b" });
 	const asContainerUser = async (...command: string[]) => (await unshare(command)).unwrap();
 	const reference = scratch();
 
@@ -141,7 +141,10 @@ test.skipIf(podman.isErr())("a seed owned by a subordinate uid, as an earlier ru
 		const t = await simRuntime({ knowledgeSeed: seed, unshare: (command) => unshare(command) });
 
 		try {
-			expect(tree(t.runtime.layout.workspace)).toEqual({ "skills/a.ts": "a", "wiki/deep/b.md": "b" });
+			const { "README.md": readme, ...seeded } = tree(join(t.runtime.layout.workspace, KNOWLEDGE_DIR));
+
+			expect(seeded).toEqual({ "a.ts": "a", "deep/b.md": "b" });
+			expect(readme).toBeDefined();
 			await t.runtime.stop();
 			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: expected });
 		} finally {

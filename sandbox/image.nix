@@ -19,6 +19,36 @@ let
     url = "https://registry.npmjs.org/typebox/-/typebox-1.3.27.tgz";
     hash = "sha256-WiiLzT1o9EVn3oSxheBNIF731bU2AoRrw9sw/dIZ3aM=";
   };
+  npm =
+    name: version: hash:
+    pkgs.fetchurl {
+      url = "https://registry.npmjs.org/${name}/-/${builtins.baseNameOf name}-${version}.tgz";
+      inherit hash;
+    };
+  tsrsVersion = "0.18.0-ts7.1.0-dev.20260929";
+  tsrsNative =
+    {
+      x86_64-linux = npm "@tsrs/linux-x64-musl" tsrsVersion "sha512-LHk+AOAtXuTlhJhOJ2+elriEIX17ycXljojeNxrrzckOipTG1LksoVWuCSas2nu00EnWAzrdKpt9oqPylUKZfQ==";
+      aarch64-linux = npm "@tsrs/linux-arm64-musl" tsrsVersion "sha512-Lw7VVU/YQ9JcarODICEiwzMLdFqZprqh5RGTgbS5Uc6I95P635/g5xA1pOC8RVs4efBvAR30J54iDG3l5JEYiw==";
+    }
+    .${pkgs.stdenv.hostPlatform.system};
+  tsrs = pkgs.runCommand "sandbox-tsrs" { } ''
+    mkdir -p $out/lib/tsrs $out/bin
+    tar xf ${tsrsNative} -C $out/lib/tsrs --strip-components=1
+    ln -s ../lib/tsrs/tsrs $out/bin/tsrs
+  '';
+  typePackages = {
+    "@types/bun" = npm "@types/bun" "1.4.3" "sha512-N67Pqy8JXbAY/j0tNraS3V5mubGvc6rrrNDmDCtZLlFzccbUJPDb0tvgUBC5q4m8ybkP93Jcn1QB+RYQ6PvBhw==";
+    bun-types = npm "bun-types" "1.4.3" "sha512-tinRJNGOmUN+tEAsn2y2e942n9JHRHR42iUYzDH75NmhJqVBokGSQkkfSFdNWwsANIdrK6ACH9t01M452YyTwg==";
+    "@types/node" = npm "@types/node" "26.6.5" "sha512-uMzsv9stDdofIZBx4UGh4Z9ZgXnGC9seRDscilBcTHAeOFk67MZg/k9bWVfO+bk4qZmG+l52hRnLwUiH2LnJTg==";
+    undici-types = npm "undici-types" "8.12.3" "sha512-EXE4ydL3S76dFb27UFjNVZHTyv/TLdATj/KUe29ptdcg6qXL48J2tZ3126E5kICj5jn781OR+XlVH1N6Mz8jbA==";
+  };
+  types = pkgs.runCommand "sandbox-types" { } (
+    pkgs.lib.concatStringsSep "\n" (pkgs.lib.mapAttrsToList (name: tarball: ''
+      mkdir -p $out/opt/lamo/types/node_modules/${name}
+      tar xf ${tarball} -C $out/opt/lamo/types/node_modules/${name} --strip-components=1
+    '') typePackages)
+  );
   processGuardian = pkgs.pkgsStatic.stdenv.mkDerivation {
     pname = "sandbox-process-guardian";
     version = "1";
@@ -41,7 +71,7 @@ let
     ''
   );
   root = pkgs.runCommand "sandbox-root" { } ''
-    mkdir -p $out/etc $out/tmp $out/run $out/var/tmp $out/work $out/usr/bin $out/node_modules $out/docs $out/bin
+    mkdir -p $out/etc $out/tmp $out/run $out/var/tmp $out/work $out/usr/bin $out/node_modules $out/bin
     ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
     ln -s /node_modules/mcsdk/commands/papercut.ts $out/bin/papercut
     echo 'sandbox:x:1000:1000::/work:/bin/false' > $out/etc/passwd
@@ -63,6 +93,8 @@ let
         pkgs.procps
         envServer
         processGuardian
+        tsrs
+        types
         root
       ]
       ++ contents;

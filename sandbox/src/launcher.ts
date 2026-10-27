@@ -16,7 +16,7 @@ export type HostPath = Brand<string, "HostPath">;
 /** A directory strictly below the workspace root, with no symlink on its path. The launcher's `chown` mount option changes the owner of everything in it, so it is the only directory that may be given. */
 export type Workspace = Brand<string, "Workspace">;
 
-/** An existing unix socket, not a symlink: the broker's socket, the one host file the container gets besides the workspace and the docs. */
+/** An existing unix socket, not a symlink: the broker's socket, the one host file the container gets besides the workspace, the SDK and its libraries. */
 export type BrokerSocket = Brand<string, "BrokerSocket">;
 
 /** An image reference that cannot be read as a podman option. */
@@ -63,12 +63,11 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /**
- * What a sandbox container is given: its workspace, the SDK documentation, the SDK and the libraries it vendors (all read-only), the broker's socket, whether its stdin stays open, the image and the command to run. Nothing else varies.
- * The SDK and libraries directories, like the docs, must be readable by other users: the container user is a different uid on the host.
+ * What a sandbox container is given: its workspace, the SDK and the libraries it vendors (both read-only), the broker's socket, whether its stdin stays open, the image and the command to run. Nothing else varies.
+ * The SDK and libraries directories must be readable by other users: the container user is a different uid on the host.
  */
 export type SandboxSpec = {
 	readonly workspace: Workspace;
-	readonly docs: HostPath;
 	readonly sdk: HostPath;
 	readonly libraries: HostPath;
 	readonly brokerSocket: BrokerSocket;
@@ -94,8 +93,6 @@ export type ContainerName = Brand<string, "ContainerName">;
 export const newContainerName = (): ContainerName => `lamo-sandbox-${crypto.randomUUID().replaceAll("-", "").slice(0, 16)}` as ContainerName;
 
 export const WORKSPACE_MOUNT = "/work";
-
-export const DOCS_MOUNT = "/docs";
 
 /** Where a bare import of a library the SDK vendors finds it: bun looks for a bare import in `node_modules` up to the root. */
 export const LIBRARIES_MOUNT = "/node_modules";
@@ -148,7 +145,7 @@ const FIXED_FLAGS: readonly string[] = [
 const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
 
 /**
- * The whole podman command line. Every flag but the five host paths, the config directory, the container's name, its run label and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole podman command line. Every flag but the four host paths, the config directory, the container's name, its run label and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
@@ -167,8 +164,6 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	`seccomp=${join(configDir, CONFIG_FILES.seccomp)}`,
 	"--mount",
 	`type=bind,source=${spec.workspace},target=${WORKSPACE_MOUNT},rw,chown`,
-	"--mount",
-	`type=bind,source=${spec.docs},target=${DOCS_MOUNT},ro`,
 	"--mount",
 	`type=bind,source=${spec.libraries},target=${LIBRARIES_MOUNT},ro`,
 	"--mount",

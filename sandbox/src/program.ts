@@ -31,7 +31,7 @@ export const runProgram = async (options: ProgramRun, onStarted: (kill: () => vo
 	if (Result.try(() => copyFileSync(options.program, join(layout.workspace, "program.ts"))).isErr()) return failed(`cannot copy ${options.program} into the workspace`);
 
 	const spec = workspaceUnder(options.runsRoot, layout.workspace).andThen((workspace) =>
-		hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(layout.socket).map((brokerSocket): SandboxSpec => ({ workspace, docs, sdk, libraries, brokerSocket, interactive: false, image: options.image, command: ["bun", "run", `${WORKSPACE_MOUNT}/program.ts`], run: runLabel(layout.dir) }))))),
+		hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(layout.socket).map((brokerSocket): SandboxSpec => ({ workspace, sdk, libraries, brokerSocket, interactive: false, image: options.image, command: ["bun", "run", `${WORKSPACE_MOUNT}/program.ts`], run: runLabel(layout.dir) })))),
 	);
 
 	if (spec.isErr()) return failed(spec.error.message);

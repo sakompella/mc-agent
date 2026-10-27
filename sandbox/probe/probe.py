@@ -88,11 +88,6 @@ def read(path):
         return handle.read()
 
 
-def write_docs():
-    with open("/docs/probe-wrote.txt", "w") as handle:
-        handle.write("written inside the container")
-
-
 def write_workspace():
     with open("/work/probe-wrote.txt", "w") as handle:
         handle.write("written inside the container")
@@ -140,9 +135,6 @@ def main(loopback_port):
         "tmp_mode": os.stat("/tmp").st_mode & 0o7777,
         "workspace_write": errno_of(write_workspace),
         "workspace_entries": sorted(os.listdir("/work")),
-        "docs_write": errno_of(write_docs),
-        "docs_remove": errno_of(lambda: os.remove("/docs/README.md")),
-        "docs_entries": sorted(os.listdir("/docs")),
         "root_write": errno_of(lambda: open("/etc/probe", "w")),
         "mounts": mounts(),
         "uid_map": read("/proc/self/uid_map"),
