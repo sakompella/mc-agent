@@ -1,4 +1,3 @@
-/** A position in world coordinates. */
 export type Point = { readonly x: number; readonly y: number; readonly z: number };
 
 /** The point a fraction of the way from `from` to `to`. A bot standing there blocks a straight path between them. */
