@@ -48,6 +48,28 @@ test("reflex follows typed choices on the caller's SDK, holds through a slow dec
 	} finally { await run.stop(); }
 });
 
+test("a reflex drive is one unbroken hold, so walking does not stutter between renewals", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = await run.control();
+		const moves: number[] = [];
+		const core = { ...sdk.core, move: (args: Parameters<typeof sdk.core.move>[0]) => (moves.push(args.durationMs), sdk.core.move(args)) };
+
+		const reflex = reflexMember(core, { decide: async (args) => {
+			const choice = "forward-medium";
+
+			if (!(choice in args.choices)) throw new Error("missing choice");
+
+			// SAFETY: the scripted choice is checked against the supplied choices above.
+			return Result.ok({ choice, probabilities: {} }) as Awaited<ReturnType<typeof sdk.ai.decide<typeof args.choices>>>;
+		} });
+
+		expect(await reflex.run({ instruction: "walk", maxMs: 2500 })).toEqual(Result.ok({ ended: "expired" }));
+		expect(moves).toHaveLength(1);
+	} finally { await run.stop(); }
+});
+
 test("losing control during a reflex drive cancels it and releases held input", async () => {
 	const run = await simRun();
 
