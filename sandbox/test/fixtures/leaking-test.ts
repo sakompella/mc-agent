@@ -16,7 +16,6 @@ test("starts a container, then fails, hangs or leaves a container no suite label
 
 	const container = (await launch({
 		workspace: workspaceUnder(root, workspace).unwrap(),
-		docs: hostPath(MCSDK_DIR).unwrap(),
 		sdk: hostPath(MCSDK_DIR).unwrap(),
 		libraries: hostPath(testLibraries()).unwrap(),
 		brokerSocket: brokerSocketAt(join(root, "broker.sock")).unwrap(),
