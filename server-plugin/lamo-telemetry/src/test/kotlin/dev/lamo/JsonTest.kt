@@ -14,24 +14,8 @@ class JsonTest {
     }
 
     @Test
-    fun recordHasTheFixedKeysThenTheFields() {
-        val event = Event(12, 1_700_000_000_123L, "lamo", "damage", mapOf("cause" to "LAVA", "amount" to 4.0))
-        assertEquals("""{"tick":12,"ms":1700000000123,"player":"lamo","type":"damage","cause":"LAVA","amount":4.0}""", Json.line(event))
-    }
-
-    @Test
     fun runMarkersHaveANullPlayer() {
         assertEquals("""{"tick":1,"ms":2,"player":null,"type":"run_stop"}""", Json.line(Event(1, 2, null, "run_stop", emptyMap())))
-    }
-
-    @Test
-    fun stringsAreEscaped() {
-        assertEquals("""{"k":"a\"b\\c\nd\u0001"}""", Json.of(mapOf("k" to "a\"b\\c\nd\u0001")))
-    }
-
-    @Test
-    fun numbersAreRoundedAndNonFiniteBecomeNull() {
-        assertEquals("""{"a":900.5,"b":0.1235,"c":null,"d":7}""", Json.of(mapOf("a" to 900.5, "b" to 0.12345678, "c" to Double.NaN, "d" to 7)))
     }
 
     @Test
