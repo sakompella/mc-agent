@@ -8,6 +8,7 @@ const answer = (mean: number, p50: number, p95: number, p99: number): string => 
 
 test("a tick query answer reads as mean, P50, P95 and P99", () => {
 	expect(parseWindow(answer(2.5, 2, 4, 9.5))).toEqual([2.5, 2, 4, 9.5]);
+	expect(parseWindow("The game is running normallyTarget tick rate: 20.0 per second.\nAverage time per tick: 1.1ms (Target: 50.0ms)Percentiles: P50: 0.7ms P95: 3.3ms P99: 12.0ms. Sample: 100")).toEqual([1.1, 0.7, 3.3, 12]);
 	expect(parseWindow("Server is sprinting")).toBeUndefined();
 });
 

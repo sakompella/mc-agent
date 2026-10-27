@@ -5,7 +5,7 @@ import { Sets } from "./site.ts";
 import { CHECKOUT, runTool } from "./tool.ts";
 
 /** The mean, P50, P95, P99 and, when the answer ends with it, the sample size of one `tick query` answer. */
-export const WINDOW = /Average time per tick: ([\d.]+)ms.*?P50: ([\d.]+)ms P95: ([\d.]+)ms P99: ([\d.]+)ms(?:, sample: (\d+))?/s;
+export const WINDOW = /Average time per tick: ([\d.]+)ms.*?P50: ([\d.]+)ms P95: ([\d.]+)ms P99: ([\d.]+)ms(?:[.,] [Ss]ample: (\d+))?/s;
 
 /** The mean, P50, P95 and P99 tick times (ms) of one `tick query` answer. */
 export const parseWindow = (answer: string): readonly [number, number, number, number] | undefined => {

@@ -7,7 +7,7 @@ import { measure, parseTickQuery, type Sample, summarize } from "../src/idle-liv
 import { Remote } from "../src/remote.ts";
 import { scriptedRcon } from "../src/testing/scripted-rcon.ts";
 
-const answer = (mean: number, p99: number): string => `Target tick rate: 20.0 per second.\nAverage time per tick: ${mean}ms (Target: 50.0ms)\nPercentiles - P50: 2ms P95: 4ms P99: ${p99}ms, sample: 100`;
+const answer = (mean: number, p99: number): string => `Target tick rate: 20.0 per second.\nAverage time per tick: ${mean}ms (Target: 50.0ms)\nPercentiles: P50: 2ms P95: 4ms P99: ${p99}ms. Sample: 100`;
 
 test("a tick query answer reads as its window, and an answer that is not one stops the run", async () => {
 	expect(await Effect.runPromise(parseTickQuery(answer(2.5, 9.5)))).toEqual({ avg: 2.5, p50: 2, p95: 4, p99: 9.5, ticks: 100 });
