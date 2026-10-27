@@ -24,9 +24,12 @@ let altered = "";
 
 const python = (repo: string): string => `python3 ${join(repo, SERVER)} ${FLAGS}`;
 
+/** The caller's environment without its set settings, so every set keeps its BlueMap maps under `serverDir`. */
+const isolated = (serverDir: string) => ({ ...Object.fromEntries(Object.entries(process.env).filter(([key]) => !key.startsWith("MC_") && !key.startsWith("LAMO_"))), MC_SERVER_DIR: serverDir });
+
 /** The harness over a checkout whose sets keep their BlueMap maps under `serverDir`. By default there are none: the Python server has no task map and no `/maps/` route, so a set's real maps would differ from Python compared with itself. */
 const compareIn = async (serverDir: string, ...flags: string[]) => {
-	const child = Bun.spawn(["bun", CLI, "viewer", "--roots", logs, "--old", python(REPO), ...flags], { stdout: "pipe", stderr: "pipe", env: { ...process.env, MC_SERVER_DIR: serverDir } });
+	const child = Bun.spawn(["bun", CLI, "viewer", "--roots", logs, ...flags], { stdout: "pipe", stderr: "pipe", env: isolated(serverDir) });
 	const [output, code] = await Promise.all([new Response(child.stdout).text(), child.exited]);
 
 	return { output, code };
@@ -70,7 +73,7 @@ beforeAll(async () => {
 afterAll(() => rm(work, { recursive: true, force: true }));
 
 test.skipIf(!Bun.which("python3"))("a server compared with itself shows no difference, and every kind of answer was asked", async () => {
-	const { output, code } = await compare("--new", python(REPO));
+	const { output, code } = await compare("--old", python(REPO), "--new", python(REPO));
 	expect(output).toContain("0 differences");
 	expect(output).toMatch(/200×\d+/);
 	expect(output).toMatch(/403×\d+/);
@@ -78,20 +81,20 @@ test.skipIf(!Bun.which("python3"))("a server compared with itself shows no diffe
 }, 60_000);
 
 test.skipIf(!Bun.which("python3"))("a changed server is found, and listing the difference with its reason accepts it", async () => {
-	const changed = await compare("--new", python(altered));
+	const changed = await compare("--old", python(REPO), "--new", python(altered));
 	expect(changed.output).toContain("/api/papercuts#/body[0]/offsetS");
 	expect(changed.code).toBe(1);
 
 	const known = join(work, "known.json");
 	const requests = ["/api/papercuts", "/api/papercuts?run=:run", "/api/papercuts (after decisions)", "/api/papercuts?run=:run (after decisions)"];
 	await writeFile(known, JSON.stringify(requests.map((request) => ({ run: "*", path: `GET ${request}#/body[0]/offsetS`, reason: "a deliberate change", issue: 179 }))));
-	const listed = await compare("--new", python(altered), "--known", known);
+	const listed = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
 	expect(listed.output).not.toContain("known entries nothing matched");
 	expect(listed.code).toBe(0);
 
 	const left = { run: "*", path: "discovery#/runs (the root holds 0)", reason: "the root holds no other run", issue: 180 };
 	await writeFile(known, JSON.stringify([{ run: RUN, reason: "a run the new server does not read", issue: 180 }, left]));
-	const wholeRun = await compare("--new", python(altered), "--known", known);
+	const wholeRun = await compare("--old", python(REPO), "--new", python(altered), "--known", known);
 	expect(wholeRun.output).toContain("every known entry matched");
 	expect(wholeRun.code).toBe(0);
 }, 120_000);
