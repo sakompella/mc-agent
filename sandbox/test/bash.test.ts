@@ -16,7 +16,7 @@ import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.t
 import { messageText } from "../src/records.ts";
 import type { Runtime } from "../src/runtime.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
-import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays } from "./support.ts";
+import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays, untimed } from "./support.ts";
 import sandboxImage from "../image.json";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -38,7 +38,7 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 		const fresh = context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1);
 
 		for (const message of fresh) if (message.role === "toolResult") results.push({ text: textOf(message), isError: message.isError });
-		const said = fresh.flatMap((message) => (message.role === "user" ? [textOf(message)] : []));
+		const said = fresh.flatMap((message) => (message.role === "user" ? [untimed(textOf(message))] : []));
 
 		heard.push(...said);
 		const calls = said.flatMap(answer);
@@ -63,7 +63,7 @@ const until = async (held: () => boolean, ms = 20_000): Promise<void> => {
 };
 
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs: number): Promise<MainLoop> =>
-	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv, bashWaitMs });
+	openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", disabled: [], startEnv, bashWaitMs });
 
 const records = (t: SimRuntime): BashRecord[] =>
 	readdirSync(t.runtime.layout.bash)
@@ -171,7 +171,7 @@ describe("bash in the main loop, on a host environment", () => {
 
 		await loop.deliver(testerSays("timeout"));
 		await until(() => ended(model, 1).length === 1);
-		expect(ended(model, 1)[0]).toStartWith("bash 1 ended: timed out after 0.3 s.");
+		expect(ended(model, 1)[0]).toMatch(/^bash 1 ended: ran \d+\.\d s, timed out after 0\.3 s\./);
 		await loop.deliver(testerSays("long"));
 		await until(() => records(t).length === 3);
 		await Bun.sleep(200);
@@ -337,14 +337,14 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 				{ text: "running, id 3. Output so far is in /work/.bash/3.log; its end arrives as a message.", isError: false },
 			]);
 			await until(() => ended(model, 2).length === 1);
-			expect(ended(model, 2)).toEqual(["bash 2 ended: exit code 0. Output (tail of /work/.bash/2.log):\nslow\n"]);
+			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran 2\.\d s, exit code 0\. Output \(tail of \/work\/\.bash\/2\.log\):\nslow\n$/)]);
 			expect(await output(newest(envs), "cat /work/.bash/3.log")).toBe(`${records(t)[2]?.span}\n`);
 			await loop.deliver(testerSays("kill"));
 			await until(() => ended(model, 3).length === 1);
 			await Bun.sleep(300);
 			await loop.stop();
 
-			expect(ended(model, 3)[0]).toStartWith("bash 3 ended: exit code 143 (signal 15).");
+			expect(ended(model, 3)[0]).toMatch(/^bash 3 ended: ran \d+\.\d s, exit code 143 \(signal 15\)\./);
 			expect(model.heard.filter((heard) => heard.startsWith("bash"))).toHaveLength(2);
 			expect(records(t).map((record) => [record.id, record.end?.event])).toEqual([
 				[1, false],
@@ -401,7 +401,7 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await Bun.sleep(300);
 			await loop.stop();
 
-			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: failed: Environment container ended/)]);
+			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran \d+\.\d s, failed: Environment container ended/)]);
 			expect(records(t)[1]?.end).toMatchObject({ status: { kind: "failed" }, event: true });
 			expect(envs).toHaveLength(2);
 			expect(model.results[2]?.text).toMatch(/^exit code 0\. Output \(tail of \/work\/\.bash\/3\.log\):\nkept\n[0-9a-f]+\n$/);

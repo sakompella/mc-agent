@@ -12,7 +12,7 @@ import { Type } from "typebox";
 import { Value } from "typebox/value";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { hostEnv, hostUnshare, SIM_SET } from "./support.ts";
+import { hostEnv, hostUnshare, SIM_SET, untimed } from "./support.ts";
 
 /** One Anthropic messages stream of `block`, ending the turn or asking for its tool call. */
 const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name: string; input: { command: string; async: boolean } }): Response => {
@@ -45,7 +45,14 @@ const userTexts = (body: string): string[] =>
 		.messages.filter((message) => message.role === "user")
 		.flatMap((message) => (Array.isArray(message.content) ? message.content.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : [])) : [message.content]));
 
-test("property: a run ends idle once neither a turn nor a bash command has run for its idle limit, and its outcome has the idle time and the time of the last turn; the objective is in the system prompt and the first message is the start of the run; the post-run turn follows the idle end", async () => {
+/** The seconds of play into the run that an event's text gives in front. */
+const playedS = (text: string | undefined): number => {
+	const [, hours, minutes, seconds] = /^\[\d{2}:\d{2}:\d{2}, (\d+):(\d{2}):(\d{2}) into the run\] /.exec(text ?? "") ?? [];
+
+	return Number(hours) * 3600 + Number(minutes) * 60 + Number(seconds);
+};
+
+test("property: a run ends idle once neither a turn nor a bash command has run for its idle limit, and its outcome has the idle time and the time of the last turn; the objective is in the system prompt and the first message is the start of the run, at no time played; the post-run turn follows the idle end, saying the time played to it", async () => {
 	await hegel.testAsync(async (tc) => {
 		const replyMs = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }));
 		const sleepS = tc.draw(gs.sampledFrom([null, 0.2, 1.6]));
@@ -77,9 +84,14 @@ test("property: a run ends idle once neither a turn nor a bash command has run f
 			expect(outcome.idleS).toBeGreaterThanOrEqual(IDLE_MS / 1000 - 0.1);
 			expect(outcome.lastTurnS).toBeGreaterThanOrEqual(busyS - 0.1);
 			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
-			expect(userTexts(bodies[0] ?? "{}")).toEqual([RUN_STARTED]);
+			const [started] = userTexts(bodies[0] ?? "{}");
+			const over = userTexts(bodies.at(-1) ?? "{}").find((text) => untimed(text) === RUN_OVER);
+
+			expect(userTexts(bodies[0] ?? "{}").map(untimed)).toEqual([RUN_STARTED]);
+			expect(playedS(started)).toBe(0);
 			expect(bodies[0]).toContain("Objective: wait");
-			expect(bodies.filter((body) => userTexts(body).includes(RUN_OVER))).toHaveLength(1);
+			expect(bodies.filter((body) => userTexts(body).some((text) => untimed(text) === RUN_OVER))).toHaveLength(1);
+			expect(Math.abs(playedS(over) - ((outcome.lastTurnS ?? 0) + IDLE_MS / 1000))).toBeLessThanOrEqual(1.5);
 		} finally {
 			sim.stop();
 			await service.stop(true);

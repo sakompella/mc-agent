@@ -10,7 +10,7 @@ import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { parsePapercutLine } from "../src/runtime.ts";
 import { World } from "./sim/world.ts";
-import { readTrace, SIM_SET, simRuntime, statePodman, testerSays } from "./support.ts";
+import { readTrace, SIM_SET, simRuntime, statePodman, testerSays, untimed } from "./support.ts";
 import sandboxImage from "../image.json";
 import mcsdkPackage from "../../mcsdk/package.json";
 
@@ -41,7 +41,7 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 		const last = context.messages.at(-1);
 
 		if (last?.role === "toolResult") results.push({ tool: last.toolName, text: textOf(last), images: last.content.flatMap((block) => (block.type === "image" ? [block.data] : [])), isError: last.isError });
-		else if (last !== undefined) queued = answer(textOf(last));
+		else if (last !== undefined) queued = answer(untimed(textOf(last)));
 		const next = queued.shift();
 
 		return next === undefined ? fauxAssistantMessage(fauxText("ok")) : fauxAssistantMessage([next], { stopReason: "toolUse" });
@@ -100,7 +100,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 				: [],
 		);
 
-		const loop = await openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
+		const loop = await openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
 
 		try {
 			await loop.deliver(testerSays("go"));

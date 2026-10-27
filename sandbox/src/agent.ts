@@ -89,6 +89,7 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { finish:
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
 			activity: idle,
+			playedMs: limit.playedMs,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });
@@ -103,6 +104,8 @@ export const runAgent = async (options: AgentRun, onStarted: (control: { finish:
 		await loop.deliver({ kind: "run-started" });
 		starting();
 		const why = await ended;
+
+		limit.pause();
 		const lastTurnAt = loop.lastTurnAt();
 		const outcome: AgentOutcome = { ended: why, idleS: seconds(idle.idleMs()), lastTurnS: lastTurnAt === null ? null : seconds(lastTurnAt.getTime() - startedAt) };
 

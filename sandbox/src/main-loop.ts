@@ -43,19 +43,34 @@ const deathText = ({ frame, respawn }: Death): string => {
 	return `${seen} ${pressed}`;
 };
 
-const eventText = (event: MainLoopEvent): string => {
+const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
+
+/** An event's text, with the time it happened in front; an event that carries no time of its own happened as it is put in. */
+const eventText = (event: MainLoopEvent, playedMs: number): string => {
+	const at = (time: string, text: string): string => timed(time, playedMs, text);
+	const now = new Date().toISOString();
+
 	switch (event.kind) {
 		case "run-started":
-			return RUN_STARTED;
+			return at(now, RUN_STARTED);
 		case "chat":
-			return event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`;
+			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "bash-ended":
-			return `bash ${event.record.id} ended: ${endedText(event.record)}`;
+			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record)}`);
 		case "env-restarted":
-			return "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.";
+			return at(now, "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.");
 		case "death":
-			return deathText(event.death);
+			return at(event.death.at, deathText(event.death));
 	}
+};
+
+const twoDigits = (n: number): string => String(n).padStart(2, "0");
+
+/** A message with the time it happened in front, in UTC and in time played into the run: `[17:36:08, 1:48:30 into the run] You died. ...`. */
+const timed = (at: string, playedMs: number, text: string): string => {
+	const played = Math.floor(playedMs / 1000);
+
+	return `[${at.slice(11, 19)}, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} into the run] ${text}`;
 };
 
 /** The bounds of the post-run turn: how long it may take, and how many output tokens its replies may use in all. */
@@ -119,8 +134,9 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its source, with its doc comments, is at /node_modules/mcsdk.",
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		`Messages arrive while you work. Each says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
+		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
+		"/work/docs/HARNESS.md says how turns, bash commands and these messages work.",
 	].join("\n\n");
 };
 
@@ -147,6 +163,8 @@ export type MainLoopOptions = {
 	bashWaitMs?: number;
 	/** Where the main conversation's turns and the bash commands are marked running, for the run's idle time. */
 	activity?: Activity;
+	/** How much of the run's time has been played, which each event says beside its time. */
+	playedMs: () => number;
 };
 
 export type MainLoop = {
@@ -251,7 +269,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
 	const submit = async (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return false;
-		await root.submit({ type: "input", content: eventText(event), whenBusy: "steer", requestId: requestIdOf(event) }, context);
+		await root.submit({ type: "input", content: eventText(event, options.playedMs()), whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
 		return true;
 	};
@@ -298,7 +316,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
 		if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
-		await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+		await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs()), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 		return true;
 	} });
@@ -417,7 +435,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
+	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, steeringMode: "all", followUpMode: "all" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
 	opened.push({ name: "harness", run: () => harness.close(context) });
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
@@ -537,7 +555,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			if (signal.aborted) stop();
 
 			try {
-				await root.submit({ type: "input", content: RUN_OVER, requestId: "run-over" }, context);
+				await root.submit({ type: "input", content: timed(new Date().toISOString(), options.playedMs(), RUN_OVER), requestId: "run-over" }, context);
 				const ended = await Promise.race([root.waitForIdle(context).then((): PostRunEnd => "turn-ended"), phase.spent.promise, stopped.promise]);
 
 				if (ended !== "turn-ended") await root.abort(context);

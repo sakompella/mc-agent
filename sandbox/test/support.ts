@@ -184,6 +184,9 @@ let testerSeq = 1_000_000;
 /** A chat message from the player `tester` as a main-loop event, so a test can start a turn with `text`. Its seq is far above the game's own, so it never shares an event id. */
 export const testerSays = (text: string): MainLoopEvent => ({ kind: "chat", event: { kind: "chat", seq: ++testerSeq, time: new Date().toISOString(), sender: "tester", own: false, text } });
 
+/** An event's text without the time the main loop puts in front of it. */
+export const untimed = (text: string): string => text.replace(/^\[\d{2}:\d{2}:\d{2}, \d+:\d{2}:\d{2} into the run\] /, "");
+
 export const hostEnv = async (workspace: string, brokerSocket?: string): Promise<NodeExecutionEnv & { closed: false }> =>
 	Object.assign(new NodeExecutionEnv({ cwd: workspace, shellPath: Bun.which("bash") ?? "/bin/bash", shellEnv: brokerSocket === undefined ? undefined : { ...process.env, MCSDK_BROKER: brokerSocket } }), { closed: false as const });
 
