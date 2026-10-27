@@ -172,7 +172,7 @@ The agent reads `run/bridge-token` again at each start.
 ## BlueMap for Aditya and outer-loop agents
 
 `sync-server` installs BlueMap 5.16 for Paper 1.21.11 with a pinned SHA-256 in `server/run.sh`.
-Each set serves two maps with perspective, flat and free-flight views and live player markers: `arena`, and `task`, the bench's task world (`bench_task`, docs/LIVE_TESTS.md, "Bench tasks") with no render mask, which shows what the current run has generated from the template and its own saves. Before a set's first bench run the task world has no folder and BlueMap skips that map.
+Each set serves two maps with perspective, flat and free-flight views and live player markers: `arena`, and `task`, the bench's task world (`bench_task`, docs/LIVE_TESTS.md, "Bench tasks") with no render mask, which shows what the current run has generated from the template and its own saves. `sync-server` installs `maps/task.conf` only when `bench_task/` exists in the server directory and removes it when it does not, because BlueMap lists a map whose world folder is missing and the web page then fails to load it. After a set's first bench run, run `sync-server` again and restart the server (or `/bluemap reload`) to add the task map.
 Rendering uses one low-priority thread. The render mask covers the arena plus 32 blocks on every horizontal side
 (x 848..952, z 58..172). Nether and End maps are not generated.
 BlueMap downloads Mojang's client resources under its accepted EULA, like the textured viewer.

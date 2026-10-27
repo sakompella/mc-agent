@@ -6,7 +6,7 @@
 In SERVER_DIR it writes server.properties (server.properties.template with the MC_* values of run/site.env, which
 the environment overrides) and whitelist.json (the names in whitelist.txt are added; entries added later, for
 example over RCON, stay), and so is MC_PLAYER when it is set. It copies the tracked config: config/, spigot.yml, eula.txt, and plugin-config/<plugin>/
-into plugins/<plugin>/. A second run changes nothing. A value the template needs and site.env lacks stops it
+into plugins/<plugin>/, except a BlueMap map whose world folder is missing, which it removes. A second run changes nothing. A value the template needs and site.env lacks stops it
 with the key's name. The Paper jar, the lamo-telemetry jar and the world are not its job (run.sh and tools/mc.sh).
 """
 from __future__ import annotations
@@ -52,6 +52,12 @@ def with_players(entries: list[dict], names: Iterable[str]) -> list[dict]:
 def properties(text: str) -> dict[str, str]:
     pairs = (line.split("=", 1) for line in text.splitlines() if "=" in line and not line.startswith("#"))
     return {key: value for key, value in pairs}
+
+
+def bluemap_world_missing(server_dir: Path, relative: str, text: str) -> bool:
+    """Whether `relative` is a BlueMap map config whose world has no folder in server_dir yet. BlueMap lists such a map but cannot load it."""
+    world = re.search(r'^world:\s*"([^"]+)"', text, re.MULTILINE)
+    return relative.startswith("plugins/BlueMap/maps/") and world is not None and not (server_dir / world[1]).is_dir()
 
 
 def write_if_changed(path: Path, data: bytes, mode: int | None = None) -> bool:
@@ -105,6 +111,10 @@ def setup(server_dir: Path, values: Mapping[str, str]) -> list[str]:
         if relative.endswith(".template"):
             text = string.Template(src.read_text()).substitute(BLUEMAP_HOST=json.dumps(str(host)), BLUEMAP_PORT=port)
             put(relative.removesuffix(".template"), text.encode())
+        elif bluemap_world_missing(server_dir, relative, src.read_text()):
+            if (server_dir / relative).exists():
+                (server_dir / relative).unlink()
+                wrote.append(relative)
         else:
             put(relative, src.read_bytes())
     return wrote

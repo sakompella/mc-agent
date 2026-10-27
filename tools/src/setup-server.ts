@@ -113,6 +113,20 @@ const bluemapListener = (values: Settings): Effect.Effect<{ readonly host: strin
 		return { host: isIP(host) === 6 ? new URL(`http://[${host}]/`).hostname.slice(1, -1) : host, port };
 	});
 
+const BLUEMAP_MAP = /^plugins\/BlueMap\/maps\//;
+
+const MAP_WORLD = /^world:\s*"([^"]+)"/m;
+
+/** Whether `relative` is a BlueMap map config whose world has no folder in `serverDir` yet: BlueMap lists such a map but cannot load it. */
+const missingMapWorld = (fs: FileSystem.FileSystem, serverDir: string, relative: string, text: string) =>
+	Effect.gen(function* () {
+		const world = BLUEMAP_MAP.test(relative) ? MAP_WORLD.exec(text)?.[1] : undefined;
+
+		if (world === undefined || !(yield* fs.exists(join(serverDir, world)))) return world !== undefined;
+
+		return (yield* fs.stat(join(serverDir, world))).type !== "Directory";
+	});
+
 /** Writes `data` unless the file has it already; a secret file is created with its mode, never readable by others. Whether it wrote. */
 const writeIfChanged = (fs: FileSystem.FileSystem, path: string, data: Uint8Array, mode?: number) =>
 	Effect.gen(function* () {
@@ -146,7 +160,7 @@ const trackedCopies = (fs: FileSystem.FileSystem, source: string) =>
 		return copies;
 	});
 
-/** Brings `serverDir` up to date from the tracked setup in `source` (the checkout's server/) and `values`. Returns the files it wrote. */
+/** Brings `serverDir` up to date from the tracked setup in `source` (the checkout's server/) and `values`. Returns the files it wrote or, for a BlueMap map whose world folder is missing, removed. */
 export const setupServer = (source: string, serverDir: string, values: Settings) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -184,6 +198,11 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 				const filled = yield* substitute(Buffer.from(text).toString(), (name) => bluemap.get(name));
 
 				yield* put(relative.slice(0, -".template".length), Buffer.from(filled));
+			} else if (yield* missingMapWorld(fs, serverDir, relative, Buffer.from(text).toString())) {
+				if (yield* fs.exists(join(serverDir, relative))) {
+					yield* fs.remove(join(serverDir, relative));
+					wrote.push(relative);
+				}
 			} else {
 				yield* put(relative, text);
 			}
