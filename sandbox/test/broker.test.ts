@@ -13,6 +13,7 @@ import { connect, filePapercut } from "../../mcsdk/src/client.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
+import type { BridgeKey } from "../src/bridge/port.ts";
 import { PNG } from "pngjs";
 import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
 import { type Json, openTraceFile, type TraceLine } from "../src/trace.ts";
@@ -297,6 +298,45 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await Bun.sleep(100);
 		expect(run.sim.heldKeys).toEqual([]);
 	});
+
+	test("a move with jump holds jump with exactly the keys of its direction and gait, for all 27 combinations", async () => {
+		const sdk = await run.control();
+		const axes = [-1, 0, 1] as const;
+		const gaits = ["walk", "sprint", "sneak"] as const;
+
+		const heldFor = (forward: -1 | 0 | 1, strafe: -1 | 0 | 1, gait: (typeof gaits)[number]): BridgeKey[] => {
+			const keys: BridgeKey[] = ["jump"];
+
+			if (forward === 1) keys.push("forward");
+
+			if (forward === -1) keys.push("back");
+
+			if (strafe === 1) keys.push("right");
+
+			if (strafe === -1) keys.push("left");
+
+			if (gait !== "walk") keys.push(gait);
+
+			return keys.sort();
+		};
+
+		for (const forward of axes)
+			for (const strafe of axes)
+				for (const gait of gaits) {
+					const moved = sdk.core.move({ forward, strafe, gait, jump: true, durationMs: 5000 });
+
+					if (gait === "sprint" && forward !== 1) {
+						expect(await moved).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "gait" } });
+						continue;
+					}
+
+					await waitUntil(() => run.sim.heldKeys.includes("jump"));
+					expect([...run.sim.heldKeys].sort()).toEqual(heldFor(forward, strafe, gait));
+					await sdk.core.stop();
+					await waitUntil(() => run.sim.heldKeys.length === 0);
+					await moved;
+				}
+	}, 60_000);
 
 	test("bad arguments come back as BadArgument at their field", async () => {
 		const sdk = await run.control();
