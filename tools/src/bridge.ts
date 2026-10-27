@@ -61,11 +61,9 @@ export interface FrameQuery {
 	readonly format: "jpeg" | "png";
 	readonly size: "source" | { readonly width: number; readonly height: number };
 	readonly quality?: number;
-	/** The PNG compression level the bridge encodes with. */
 	readonly level?: number;
 }
 
-/** A JSON request body. */
 export type Json = string | number | boolean | null | ReadonlyArray<Json> | { readonly [key: string]: Json };
 
 export class Bridge extends Context.Service<

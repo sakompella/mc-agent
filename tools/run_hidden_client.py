@@ -23,7 +23,7 @@ import site_env
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "client"))
-import make_launch_cmd  # noqa: E402
+import make_launch_cmd
 
 BRIDGE_JAR = ROOT / "mod/build/libs/lamo-0.1.0.jar"
 GUARD = ROOT / "tools/guard/guard"

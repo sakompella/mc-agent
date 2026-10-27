@@ -9,7 +9,6 @@ export class StartFailed extends Schema.TaggedError<StartFailed>()("StartFailed"
 	}
 }
 
-/** One logs directory as the viewer reads it. */
 export interface Roots {
 	readonly runs: string;
 	readonly evals: string;

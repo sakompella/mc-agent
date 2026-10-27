@@ -51,16 +51,18 @@ class RotatingLog:
     def __init__(self, path: Path):
         self.path, self.file = path, path.open("ab")
 
+    def numbered(self, i: int) -> Path:
+        return self.path.with_name(f"{self.path.name}.{i}")
+
     def write(self, line: bytes) -> None:
         self.file.write(line)
         self.file.flush()
         if self.file.tell() > LOG_LIMIT:
             self.file.close()
-            numbered = lambda i: self.path.with_name(f"{self.path.name}.{i}")  # noqa: E731
             for i in range(LOG_KEEP, 1, -1):
-                if numbered(i - 1).exists():
-                    numbered(i - 1).replace(numbered(i))
-            self.path.replace(numbered(1))
+                if self.numbered(i - 1).exists():
+                    self.numbered(i - 1).replace(self.numbered(i))
+            self.path.replace(self.numbered(1))
             self.file = self.path.open("ab")
 
 

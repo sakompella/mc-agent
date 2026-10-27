@@ -3,10 +3,8 @@ import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Console, Effect, Predicate, Schema } from "effect";
 import type { ConfigInvalid } from "./site.ts";
 
-/** The checkout `tools/src/` sits in. */
 export const CHECKOUT = resolve(dirname(import.meta.path), "..", "..");
 
-/** A tool that stopped on purpose: it says what to fix and exits 1. */
 export class ToolFailed extends Schema.TaggedError<ToolFailed>()("ToolFailed", {
 	tool: Schema.String,
 	reason: Schema.String,

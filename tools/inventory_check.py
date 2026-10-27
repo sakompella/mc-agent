@@ -20,11 +20,10 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
-from liveeval import run  # noqa: E402
-from bridge_control import ControlSession  # noqa: E402
+from liveeval import run
+from bridge_control import ControlSession
 
 RECORD = run.INVENTORY_RECORD
-# All fixture edits are inside the evaluator's saved arena.
 CHEST = "900 77 104"
 BARRELS = ("894 77 100", "894 77 101")
 PLAYER_SLOTS = (

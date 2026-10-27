@@ -11,7 +11,6 @@ export interface FakeRconReply {
 
 export interface FakeRcon {
 	readonly port: number;
-	/** The commands received, in order. */
 	readonly commands: ReadonlyArray<string>;
 }
 

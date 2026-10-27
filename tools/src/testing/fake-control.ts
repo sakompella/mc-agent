@@ -3,9 +3,7 @@ import type { Json } from "../bridge.ts";
 
 export interface FakeMod {
 	readonly url: string;
-	/** The POST bodies each path was sent, in order. */
 	sent(path: string): ReadonlyArray<Json>;
-	/** The inputs sent, in order. */
 	inputs(): ReadonlyArray<SentInput>;
 	readonly sessions: () => number;
 	/** What the next renewal is answered with, instead of a fresh lease. */
