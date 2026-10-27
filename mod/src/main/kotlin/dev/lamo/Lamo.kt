@@ -4,8 +4,6 @@ import com.google.gson.Gson
 import com.mojang.blaze3d.platform.NativeImage
 import com.mojang.blaze3d.systems.RenderSystem
 import com.sun.net.httpserver.HttpServer
-import dev.lamo.feed.FeedConfig
-import dev.lamo.feed.ViewerFeed
 import dev.lamo.mixin.KeyMappingAccessor
 import net.fabricmc.api.ClientModInitializer
 import net.fabricmc.loader.api.FabricLoader
@@ -115,7 +113,6 @@ object Lamo : ClientModInitializer {
         } catch (e: Exception) {
             LOG.error("Bridge disabled: {}", e.toString())
         }
-        ViewerFeed.start(FabricLoader.getInstance().configDir, running?.config?.port ?: FeedConfig.DEFAULT_BRIDGE_PORT)
     }
 
     private fun rendererInfo(): String {
@@ -267,7 +264,6 @@ object Lamo : ClientModInitializer {
 
     @JvmStatic
     fun tick() {
-        ViewerFeed.tick()
         if (running == null) return
         val now = System.currentTimeMillis()
         // Notice screens that open and close between frames, so a click on the older one is refused.
@@ -382,7 +378,6 @@ object Lamo : ClientModInitializer {
 
     @JvmStatic
     fun close() {
-        ViewerFeed.stop()
         HiddenFrameLimiter.close()
         HiddenMode.endRenderActivity()
         if (!VULKAN) GlFrameCapture.close()
