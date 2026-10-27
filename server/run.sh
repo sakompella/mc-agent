@@ -27,15 +27,15 @@ user_scope() {
 case $(uname -s) in
   Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
-    default_python() { echo python3; }
+    default_bun() { echo bun; }
     sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
   Linux)  # Use pinned Nix builds when available, otherwise tools on PATH.
     default_java() { if command -v nix >/dev/null; then pinned_nix_tool jdk21_headless java; else echo java; fi; }
-    default_python() { if command -v nix >/dev/null; then pinned_nix_tool python3 python3; else echo python3; fi; }
+    default_bun() { if command -v nix >/dev/null; then pinned_nix_tool bun bun; else echo bun; fi; }
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
-# nixos-unstable of 2026-09-13: OpenJDK 21.0.12.1, Python 3.14.7. A fixed revision, so every host runs the same builds.
+# nixos-unstable of 2026-09-13: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds.
 NIXPKGS=github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
 # attribute, program: the program's path in the pinned build. The out-link in .nix/ is the GC root that keeps the build.
 pinned_nix_tool() { nix --extra-experimental-features 'nix-command flakes' build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
@@ -105,7 +105,13 @@ fetch_bluemap() {
   mv "$jar.new" "$jar"
 }
 
-render_config() { local python; python=$(default_python); "$python" "$HERE/setup_server.py" "$SERVER_DIR"; }
+# A checkout runs tools/src/setup-server.ts; a server host has the bundle tools/mc.sh sync-server copies in its place.
+render_config() {
+  local bun setup=$HERE/../tools/src/setup-server.ts
+  [[ -f $setup ]] || setup=${setup%.ts}.js
+  bun=$(default_bun)
+  "$bun" "$setup" "$SERVER_DIR"
+}
 
 is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
 

@@ -8,13 +8,13 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
-RCON="python3 $ROOT/tools/rcon.py"
+RCON="bun $ROOT/tools/src/rcon.ts"
 if [[ ${1:-} == --set ]]; then
   [[ -n ${2:-} ]] || { echo "--set needs a set name" >&2; exit 2; }
   LAMO_SET=$2
   shift 2
 fi
-export LAMO_SET=${LAMO_SET:-lamo}  # tools/site_env.py and client/linux/run.sh read the same set
+export LAMO_SET=${LAMO_SET:-lamo}  # the TypeScript tools and client/linux/run.sh read the same set
 [[ $LAMO_SET =~ ^[A-Za-z0-9_]{1,16}$ ]] || { echo "a set name is 1 to 16 letters, digits or _: $LAMO_SET" >&2; exit 2; }
 SITE_FILE=$RUN/site.env
 if [[ $LAMO_SET != lamo ]]; then
@@ -108,15 +108,15 @@ else
     if [[ $LAMO_SET != lamo ]]; then
       uptime
       memory_pressure | tail -n 1
-      nice -n 10 python3 "$ROOT/client/setup_instances.py" --instance sodium-min --dest "$RUN/instance" --port "${MC_CLIENT_PORT:?}" --token-file "${MC_CLIENT_TOKEN_FILE:?}"
+      nice -n 10 bun "$ROOT/tools/src/setup-instances.ts" --instance sodium-min --dest "$RUN/instance" --port "${MC_CLIENT_PORT:?}" --token-file "${MC_CLIENT_TOKEN_FILE:?}"
     fi
-    python3 "$ROOT/tools/mc_plists.py" >/dev/null
+    bun "$ROOT/tools/src/mc-plists.ts" >/dev/null
   }
   client_start() {
     if [[ -n $(agent_pid client || true) ]]; then
       echo "client already running"
     else
-      if python3 -c 'import socket, sys; s = socket.socket(); s.settimeout(1); sys.exit(s.connect_ex(("127.0.0.1", int(sys.argv[1]))))' "${MC_CLIENT_PORT:-8766}"; then
+      if (: < "/dev/tcp/127.0.0.1/${MC_CLIENT_PORT:-8766}") 2>/dev/null; then
         local pid
         pid=$(lsof -nP -tiTCP:"${MC_CLIENT_PORT:-8766}" -sTCP:LISTEN 2>/dev/null || true)
         echo "BridgePortInUse: set $LAMO_SET port ${MC_CLIENT_PORT:-8766}${pid:+ PID $pid}; refusing to start another client" >&2
@@ -248,13 +248,17 @@ install_plugin() {
   echo "lamo-telemetry.jar sha256 $sha (restart the server to load a changed jar)"
 }
 
-# The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, the
-# site.env reader setup_server.py imports, and the four site.env keys server.properties is made from (mode 600: one is the RCON password),
-# with the set's MC_PLAYER for the whitelist.
+# The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, setup-server
+# bundled into one file that needs only bun (tools/src/setup-server.js, which server/run.sh runs where the checkout's .ts is missing), and
+# the four site.env keys server.properties is made from (mode 600: one is the RCON password), with the set's MC_PLAYER for the whitelist.
 export_to_server() {
-  local dir; dir=$(quoted "$MC_SERVER_DIR")
-  git -C "$ROOT" ls-files -z server tools/site_env.py | COPYFILE_DISABLE=1 tar -C "$ROOT" --no-xattrs -cf - --null -T - |
-    on_server "mkdir -p $dir && tar -xf - -C $dir"
+  local dir stage
+  dir=$(quoted "$MC_SERVER_DIR")
+  stage=$(mktemp -d)
+  git -C "$ROOT" ls-files -z server | tar -C "$ROOT" -cf - --null -T - | tar -xf - -C "$stage"
+  bun build "$ROOT/tools/src/setup-server.ts" --target=bun --outfile "$stage/tools/src/setup-server.js" >/dev/null
+  COPYFILE_DISABLE=1 tar -C "$stage" --no-xattrs -cf - server tools | on_server "mkdir -p $dir && tar -xf - -C $dir"
+  rm -rf "$stage"
   grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER|BLUEMAP_PORT)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
 }
