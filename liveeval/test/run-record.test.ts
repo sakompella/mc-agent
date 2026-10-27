@@ -3,6 +3,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Schema } from "effect";
 import { agentVersion, canonical, comparison, Described, digest, parseJson, pythonJson, RunRecord, taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
+import { runRecord } from "./fixtures.ts";
 
 const PYTHON_DUMPS = `
 import json, sys
@@ -169,4 +170,12 @@ test("counts from the REPL era are not part of the record", () => {
 	const encoded: RecordJson = Schema.encodeSync(RunRecord)(Schema.decodeUnknownSync(RunRecord)({ ...record, usage: { ...usage, jobs: 2, repl_evaluations: 5 } }));
 
 	expect(encoded).toEqual(record);
+});
+
+test("an agent's idle time and last turn are kept when a record is written again", () => {
+	const record = runRecord({ runId: "r", agent: "programming" });
+	const usage = { cost_usd: 0.5, tokens: { input: 9, output: 1, cache_read: 2, cache_write: 1 }, mind_turns: 3, model_calls: { mind: 3 }, inputs_applied: 2, inputs_refused: 0, papercuts: 0, idle_s: 12.5, last_turn_s: 290.1 };
+	const written = Schema.encodeSync(RunRecord)(Schema.decodeUnknownSync(RunRecord)({ ...record, usage }));
+
+	expect(written).toMatchObject({ usage: { idle_s: 12.5, last_turn_s: 290.1 } });
 });

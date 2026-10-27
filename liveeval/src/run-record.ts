@@ -145,6 +145,8 @@ const usageFields = {
 	papercuts: Count,
 	bash_commands: Schema.optionalKey(Count),
 	executions: Schema.optionalKey(Count),
+	idle_s: Schema.optionalKey(Seconds),
+	last_turn_s: Schema.optionalKey(Schema.NullOr(Seconds)),
 };
 
 const Usage = Schema.Struct(usageFields);
