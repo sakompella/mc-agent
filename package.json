@@ -23,7 +23,7 @@
   },
   "scripts": {
     "liveeval": "bun liveeval/src/cli.ts",
-    "lint": "oxlint liveeval tools run-viewer sandbox mcsdk testbots viewer",
+    "lint": "oxlint liveeval tools run-viewer sandbox mcsdk testbots",
     "check": "bun run --workspaces check",
     "test": "bun run --workspaces test"
   },

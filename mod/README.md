@@ -248,10 +248,6 @@ Never sent: coordinates, block positions or states, facing, the ray, exact dista
 
 Never sent: coordinates, distances, directions in the world, entity ids, health, custom names, player names, equipment, anything about an entity that is not drawn or is hidden.
 
-## Viewer feed
-
-A second, optional listener streams the client's world to the user's viewer (`GET /observe`, `GET /feed-stats`). It is off unless `config/lamo-viewer-feed.json` exists, has its own port and token, binds loopback, and the agent never reads it. See `../docs/VIEWER_FEED.md` and `../viewer/README.md`.
-
 ## Capture and timing
 
 A mixin captures after drawing and before Window.updateDisplay. It calls Screenshot.takeScreenshot(RenderTarget, Consumer<NativeImage>). Vanilla forwards to the async readback overload. VulkanMod overrides that overload, using its Vulkan texture-to-buffer readback. Image conversion, downscale, and encoding run off the render thread. Only one readback/conversion is in flight. Slow capture skips intervals rather than queueing frames. Render-thread screenshot submission and the renderer's own readback callback still have costs; moving encoding off-thread cannot remove those.

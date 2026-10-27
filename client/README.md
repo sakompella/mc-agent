@@ -6,7 +6,7 @@ Instance files, plus the Linux launcher in `linux/`. On the M4 `tools/mc.sh up` 
 |---|---|---|
 | `sodium-min` | 8766 | Sodium 0.8.15-beta.1, Lithium 0.21.4, Fabric Language Kotlin 1.14.2, lamo, spark 1.10.170, Fabric API |
 
-Port 8766 is the default set's bridge; other sets take their own (`../RUNBOOK.md`). The viewer feed (`../docs/VIEWER_FEED.md`) and the viewer page (`../viewer/README.md`) use 8769 and 8770 by default.
+Port 8766 is the default set's bridge; other sets take their own (`../RUNBOOK.md`).
 
 The lamo mod is written in Kotlin and needs Fabric Language Kotlin. Sodium bundles the Fabric API modules it needs. The instance also installs Fabric API for spark's command API dependency; Lithium does not need it.
 

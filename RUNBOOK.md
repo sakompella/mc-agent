@@ -15,16 +15,16 @@ Enable the tracked hooks once per clone from the repo root:
 ```sh
 git config core.hooksPath tools/git-hooks
 nix develop -c bun install
-for dir in sandbox mcsdk testbots viewer; do nix develop -c bun install --cwd $dir; done
+for dir in sandbox mcsdk testbots; do nix develop -c bun install --cwd $dir; done
 ```
 
 This sets clone-local config, not global or system config. Linked worktrees share that config. To disable the hooks, run `git config --unset core.hooksPath`.
 
-The root `package.json` is a Bun workspace of `liveeval/`, `run-viewer/` and `tools/` with one `bun.lock`, so the root install covers all three; its `catalog` pins the versions they share. `sandbox/`, `mcsdk/`, `testbots/` and `viewer/` sit outside it with their own lockfiles. After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/`, `mcsdk/`, `testbots/` and `viewer/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
+The root `package.json` is a Bun workspace of `liveeval/`, `run-viewer/` and `tools/` with one `bun.lock`, so the root install covers all three; its `catalog` pins the versions they share. `sandbox/`, `mcsdk/` and `testbots/` sit outside it with their own lockfiles. After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/`, `mcsdk/` and `testbots/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
 
 Pre-commit checks staged whitespace and lints staged contents in one batch per language. It checks `.ts` and `.tsx` with Oxlint, using the staged `.oxlintrc.json` and `tools/oxlint/`, Python files under `liveeval/`, `tools/`, `bench/`, `client/` and `server/` with Ruff, and `.sh` files and the tracked hooks with ShellCheck. Files are copied from the index to a temporary directory under `.scratch/`, then removed. Unstaged edits are not linted. Ruff uses the staged root `ruff.toml` with F and E9 rules. Formatting is not enforced because the Python tree does not pass `ruff format --check`. ShellCheck checks error-severity findings; the tree has existing lower-severity findings. Neither Gradle build configures a Kotlin linter, so Kotlin is not linted here.
 
-Linters come from PATH, then `nix develop`; Oxlint also uses the root local install first. An unavailable linter prints one skip line. The dev shell supplies Ruff and ShellCheck. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. Pre-commit also runs `bun run check` (the `tsrs` type check) once in each TS package with a staged `.ts` or `.tsx` file: `sandbox/` (also for `mcsdk/`, which it type-checks), `liveeval/`, `run-viewer/`, `testbots/`, `tools/` (not `tools/oxlint/`) and `viewer/` (also for `.svelte`). A type check needs the whole package, so it reads the working tree, not the index, and needs the package's `bun install`. Bun comes from PATH, then `nix develop`; without it the check prints one skip line. Tests belong in CI, not the fast pre-commit hook. No pre-push hook is installed.
+Linters come from PATH, then `nix develop`; Oxlint also uses the root local install first. An unavailable linter prints one skip line. The dev shell supplies Ruff and ShellCheck. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. Pre-commit also runs `bun run check` (the `tsrs` type check) once in each TS package with a staged `.ts` or `.tsx` file: `sandbox/` (also for `mcsdk/`, which it type-checks), `liveeval/`, `run-viewer/`, `testbots/` and `tools/` (not `tools/oxlint/`). A type check needs the whole package, so it reads the working tree, not the index, and needs the package's `bun install`. Bun comes from PATH, then `nix develop`; without it the check prints one skip line. Tests belong in CI, not the fast pre-commit hook. No pre-push hook is installed.
 
 Run `(cd tools && bun test test/git-hooks.test.ts)` inside `nix develop` to test the hooks against scratch Git repositories.
 
@@ -98,17 +98,6 @@ python3 tools/rcon.py "whitelist remove tb_alpha"            # when the test is 
 
 The live check takes the server of the set `LAMO_SET` names from `tools/src/site.ts` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
 
-## Viewer
-
-A 3D page of `lamo`'s world for the user, fed by the mod's viewer feed (`docs/VIEWER_FEED.md` turns the feed on). Details in `viewer/README.md`.
-
-```sh
-(cd viewer && bun install && bun run assets && bun run build)   # once, and after viewer changes
-(cd viewer && bun run serve)                                    # http://127.0.0.1:8770/, needs the client up with the feed on
-```
-
-It binds loopback by default; `--host` takes only a loopback or tailnet address, because the page serves textures from Mojang's jar.
-
 ## Run viewer
 
 A read-only page per programming-agent run, live or replayed, for the user, with a stream of each set's client screen when turned on (`run-viewer/README.md`). On server-box it runs as a transient service of the user manager, so it survives T3 restarts, and listens on loopback and the tailnet address, port 8771:
@@ -146,7 +135,6 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/tools/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
 | Site settings | `run/site.env` (mode 600, not in git), documented in `run/site.env.example` |
 | Bridge token | `run/bridge-token` (mode 600, gitignored) |
-| Viewer feed (off by default) | `127.0.0.1` on the port in `client/sodium-min/config/lamo-viewer-feed.json`; token in `~/.local/state/lamo/viewer-feed-token`. See `docs/VIEWER_FEED.md`. |
 | Bridge config | `client/sodium-min/config/lamo.json`, not in git. `client/setup_instances.py` writes the port, `token_file` (`run/bridge-token`) and a loopback-only `allow`, so the bridge binds loopback and needs the token. `client/lamo.example.json` is the shape for a LAN bind with a token and an allowlist (`mod/README.md`, "Config"). |
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
@@ -175,7 +163,7 @@ The agent reads `run/bridge-token` again at each start.
 Each set serves two maps with perspective, flat and free-flight views and live player markers: `arena`, and `task`, the bench's task world (`bench_task`, docs/LIVE_TESTS.md, "Bench tasks") with no render mask, which shows what the current run has generated from the template and its own saves. `sync-server` installs `maps/task.conf` only when `bench_task/` exists in the server directory and removes it when it does not, because BlueMap lists a map whose world folder is missing and the web page then fails to load it. After a set's first bench run, run `sync-server` again and restart the server (or `/bluemap reload`) to add the task map.
 Rendering uses one low-priority thread. The render mask covers the arena plus 32 blocks on every horizontal side
 (x 848..952, z 58..172). Nether and End maps are not generated.
-BlueMap downloads Mojang's client resources under its accepted EULA, like the textured viewer.
+BlueMap downloads Mojang's client resources under its accepted EULA.
 Generated data and web assets stay in the server's `bluemap/` directory.
 
 `MC_BLUEMAP_PORT` in the set file selects the HTTP port. Its default is 8100 plus the game port minus 25565.
@@ -280,7 +268,7 @@ MC_CLIENT_SSH="ssh mac-a"
 MC_CLIENT_DIR=/Users/USER/.local/share/lamo/mc-agent-tampering-c
 ```
 
-The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8773 avoids the Mac instance and viewer ports 8766 through 8770 and hp's run viewer on 8771.
+The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8773 avoids the Mac instance ports 8766 through 8770 and hp's run viewer on 8771.
 
 Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. The default Mac client keeps its original priority and `kickstart -k` restart path. Starting a named client also prints load and free-memory readings.
 
@@ -426,7 +414,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 
 ## TypeScript host tools
 
-The host tools of `tools/`, `client/` and `server/` also exist as TypeScript in `tools/src/`, beside the Python ones, which stay what `mc.sh` and `run.sh` run until the callers switch. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET` as the Python ones do, and their output matches theirs (checked on real instances for `setup-server` and `check-mods`). `frame-soak`, `viewer-feed-check` and the control session need a bridge, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
+The host tools of `tools/`, `client/` and `server/` also exist as TypeScript in `tools/src/`, beside the Python ones, which stay what `mc.sh` and `run.sh` run until the callers switch. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET` as the Python ones do, and their output matches theirs (checked on real instances for `setup-server` and `check-mods`). `frame-soak` and the control session need a bridge, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
 
 Not yet ported: `inventory_check.py` (it needs `liveeval.run`'s arena and world save and restore) and `bench/plugin_overhead.py` and `bench/idle_live.py` (the moving mode needs the programming agent).
 

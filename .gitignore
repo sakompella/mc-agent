@@ -240,6 +240,4 @@ clef-m5/results/
 # The sandbox launcher's podman state (sandbox/README.md)
 sandbox/.podman/
 
-# Viewer: Mojang assets extracted from the client jar and built from them; never committed
-viewer/generated/
 .scratch/

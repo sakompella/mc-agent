@@ -15,7 +15,7 @@
 
 None in the vendored files.
 
-Config differences from the skill's defaults: `node_modules`, `logs`, `backups` and `_research` are added to `ignorePatterns`. The Effect rules apply to the workspace packages only, not repo-wide: `sandbox/`, `mcsdk/`, `testbots/` and `viewer/` do not use Effect, and `prefer-effect-match` would ask them to replace chained ternaries with Effect's `Match`.
+Config differences from the skill's defaults: `node_modules`, `logs`, `backups` and `_research` are added to `ignorePatterns`. The Effect rules apply to the workspace packages only, not repo-wide: `sandbox/`, `mcsdk/` and `testbots/` do not use Effect, and `prefer-effect-match` would ask them to replace chained ternaries with Effect's `Match`.
 
 ## Updating
 

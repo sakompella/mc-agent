@@ -6,7 +6,7 @@ const hooks = resolve(import.meta.dir, "../git-hooks");
 
 const repoRoot = resolve(import.meta.dir, "../..");
 
-const packageDirs = [".", "sandbox", "mcsdk", "testbots", "viewer"];
+const packageDirs = [".", "sandbox", "mcsdk", "testbots"];
 
 const linkedTools = ["git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort"];
 
@@ -110,12 +110,12 @@ test("a merge installs once in each package whose manifest or lockfile changed",
 	write("sandbox/package.json", '{"new": true}\n');
 	write("mcsdk/package.json", '{"new": true}\n');
 	write("bun.lock", "new\n");
-	write("viewer/bun.lock", "new\n");
+	write("testbots/bun.lock", "new\n");
 	commit();
 	git("checkout", "main");
 	clearCalls();
 	git("merge", "--no-ff", "dependency", "-m", "merge dependency");
-	expect(calls()).toEqual([`${repo} install`, `${repo}/sandbox install`, `${repo}/mcsdk install`, `${repo}/viewer install`]);
+	expect(calls()).toEqual([`${repo} install`, `${repo}/sandbox install`, `${repo}/mcsdk install`, `${repo}/testbots install`]);
 });
 
 test("workspace packages install through the root, not on their own", () => {
@@ -203,18 +203,18 @@ test("pre-commit blocks staged whitespace and lint errors", () => {
 
 test("the type check runs once in each package with staged sources", () => {
 	tool("bun", logDirAndArgs);
-	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "viewer/App.svelte", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
+	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
 
 	for (const name of sources) write(name, "x\n");
 	git("add", ...sources);
 	git("commit", "-qm", "sources");
-	expect(calls()).toEqual(["liveeval run check", "sandbox run check", "testbots run check", "tools run check", "viewer run check"]);
+	expect(calls()).toEqual(["liveeval run check", "sandbox run check", "testbots run check", "tools run check"]);
 });
 
 test("the type check skips unrelated changes and blocks failures", () => {
 	tool("bun", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
 	write("sandbox/notes.md", "x\n");
-	write("viewer/server/a.py", "x\n");
+	write("testbots/notes.py", "x\n");
 	git("add", ".");
 	git("commit", "-qm", "no sources");
 	expect(calls()).toEqual([]);
