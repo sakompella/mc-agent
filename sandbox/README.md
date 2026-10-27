@@ -70,6 +70,8 @@ bun test --timeout 60000              # properties, the broker on a real socket,
 
 `RUN` is one run's directory and `RUNS` the one directory that holds the runs.
 
+The test suite owns its checkout's launcher store: `test/sweep.ts` (preloaded by `bunfig.toml`) removes every container in it before the suite, after each test file and when the suite gets SIGINT or SIGTERM. Don't run an agent from the checkout whose suite is running. After a SIGKILL the next suite's first sweep removes what was left.
+
 ## Images
 
 Build from the repo root on Linux. `flake.lock` pins nixpkgs and therefore Bun and its runtime libraries. Both outputs are reproducible `dockerTools.buildLayeredImage` tarballs. Load them into this checkout's launcher store, not the user's Podman store.
