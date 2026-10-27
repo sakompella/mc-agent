@@ -1,13 +1,14 @@
 import { join } from "node:path";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
+import type { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { type GameSet, Sets } from "@lamo/tools/site";
 import type { Json } from "@lamo/core/json";
 import { Decision, Heatmap, Papercuts, Run, RunSummaries, SetNames, Summaries } from "../wire.ts";
 import { mapFile } from "./bluemap.ts";
 import { BOUNDARY, LiveFeed } from "./live.ts";
 import { type DecisionLog, DecisionInvalid, items, parseDecision, readReports } from "./papercuts.ts";
-import { type RecordUnreadable, RunRecords, type RunNotFound } from "./run-records.ts";
+import { RunRecords, type RunNotFound } from "./run-records.ts";
 import { Summarizer } from "./summaries.ts";
 import { FilterInvalid, heatmap, parseFilters } from "./tracks.ts";
 

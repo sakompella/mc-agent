@@ -3,6 +3,7 @@ import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
 import { isFields, type Json } from "@lamo/core/json";
+import { contentLines } from "@lamo/core/lines";
 import { pythonDumps } from "@lamo/core/python-json";
 import { pythonStr, pythonStrip } from "@lamo/core/python-text";
 import { parseRecordedPapercutLine } from "../../../sandbox/src/records.ts";
@@ -19,7 +20,7 @@ type Report = Omit<Papercut, "decision">;
 /** The first 12 hex digits of the sha256 of the stamp as compact JSON with sorted keys. */
 export const reportId = (stamp: Json): string => createHash("sha256").update(pythonDumps(stamp, { sortKeys: true, compact: true })).digest("hex").slice(0, 12);
 
-const lines = (path: string): ReadonlyArray<string> => (readText(path) ?? "").split("\n").filter((line) => pythonStrip(line) !== "");
+const lines = (path: string): ReadonlyArray<string> => contentLines(readText(path) ?? "");
 
 /** The reports of one run, whose manifest says it started at `startedAt`. A line the parser refuses, like the half line a live writer leaves, is skipped. */
 export const readReports = (runDir: string, run: string, startedAt: number): ReadonlyArray<Report> =>

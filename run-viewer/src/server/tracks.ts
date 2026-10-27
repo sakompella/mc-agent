@@ -2,9 +2,10 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
 import { Described, parseJson } from "@lamo/liveeval/run-record";
-import { fieldOf, type Json } from "@lamo/core/json";
+import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
+import { fieldOf } from "@lamo/core/json";
 import { round } from "@lamo/core/python-numbers";
-import { pythonStr, pythonStrip } from "@lamo/core/python-text";
+import { pythonStr } from "@lamo/core/python-text";
 import { type Cell, HeatFacets, type Heatmap, type HeatWorld, type Region, type Track, type World } from "../wire.ts";
 import { readText } from "./python.ts";
 import { readResult, type ResultRow } from "./run-records.ts";
@@ -16,25 +17,25 @@ import { readResult, type ResultRow } from "./run-records.ts";
 
 const SERVER_TICK_S = 0.05;
 
-const numberAt = (event: Json, key: string): number => {
-	const value = fieldOf(event, key);
+const numberAt = (event: ServerEvent, key: string): number => {
+	const value = event[key];
 
 	return Predicate.isNumber(value) ? value : Number.NaN;
 };
 
 export const readTrack = (text: string, player: string, clockOffsetS: number): Track => {
-	const events: ReadonlyArray<Json> = text.split("\n").flatMap((line) => (pythonStrip(line) === "" ? [] : [JSON.parse(line)]));
-	const start = events.find((event) => fieldOf(event, "type") === "run_start");
+	const events = serverEvents(text);
+	const start = events.find((event) => event.type === "run_start");
 
 	if (start === undefined) throw new Error("server.jsonl has no run_start");
 	const offsetMs = clockOffsetS * 1000;
-	const mine = events.filter((event) => fieldOf(event, "player") === player);
-	const at = (event: Json) => round(numberAt(event, "ms") - offsetMs, 0);
+	const mine = events.filter((event) => event.player === player);
+	const at = (event: ServerEvent) => round(event.ms - offsetMs, 0);
 
 	return {
 		sampleS: numberAt(start, "sample_every_ticks") * SERVER_TICK_S,
-		samples: mine.flatMap((event) => (fieldOf(event, "type") === "tick" ? [{ at: at(event), x: round(numberAt(event, "x"), 2), y: round(numberAt(event, "y"), 2), z: round(numberAt(event, "z"), 2) }] : [])),
-		deaths: mine.flatMap((event) => (fieldOf(event, "type") === "death" ? [at(event)] : [])),
+		samples: mine.flatMap((event) => (event.type === "tick" ? [{ at: at(event), x: round(numberAt(event, "x"), 2), y: round(numberAt(event, "y"), 2), z: round(numberAt(event, "z"), 2) }] : [])),
+		deaths: mine.flatMap((event) => (event.type === "death" ? [at(event)] : [])),
 	};
 };
 

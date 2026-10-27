@@ -4,7 +4,9 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
+import { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { fieldOf, isFields, type Json } from "@lamo/core/json";
+import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 import { pythonSlice, pythonStr, pythonStrip } from "@lamo/core/python-text";
 import {
@@ -25,12 +27,6 @@ import { isoMs, readText, truthy } from "./python.ts";
 import { trackOf } from "./tracks.ts";
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()("RunNotFound", { run: Schema.String, reason: Schema.String }) {}
-
-export class RecordUnreadable extends Schema.TaggedError<RecordUnreadable>()("RecordUnreadable", { path: Schema.String, reason: Schema.String }) {
-	override get message(): string {
-		return `${this.path}: ${this.reason}`;
-	}
-}
 
 /** `result.json`, the evaluator's flat row, as `@lamo/liveeval/run-record` reads it. */
 export type ResultRow = typeof ResultRow.Type;
@@ -84,8 +80,7 @@ const isDirectory = (path: string): boolean => statSync(path, { throwIfNoEntry: 
 
 /** The lines of a JSON-lines file, none when it is missing; a line the parser refuses, like the half line a live writer leaves, is skipped. */
 const jsonLines = <T>(path: string, parse: (line: string) => T | undefined): ReadonlyArray<T> =>
-	(readText(path) ?? "").split("\n").flatMap((line) => {
-		if (pythonStrip(line) === "") return [];
+	contentLines(readText(path) ?? "").flatMap((line) => {
 		const parsed = parse(line);
 
 		return parsed === undefined ? [] : [parsed];
