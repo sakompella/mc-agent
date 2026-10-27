@@ -31,7 +31,6 @@ async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec,
 	try {
 		const spec = {
 			workspace: workspaceUnder(root, workspace).unwrap(),
-			docs: hostPath(MCSDK_DIR).unwrap(),
 			sdk: hostPath(MCSDK_DIR).unwrap(),
 			libraries: hostPath(testLibraries()).unwrap(),
 			brokerSocket: brokerSocketAt(socket).unwrap(),

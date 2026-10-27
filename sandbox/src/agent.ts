@@ -20,11 +20,11 @@ import type { Json } from "./trace.ts";
  */
 export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & { objective: string; model: string; seconds: number; set: Manifest["set"]; disabled: readonly ToolName[]; postRun?: PostRunLimits; idleMs?: number; startEnv?: (layout: RunLayout) => Promise<SandboxEnv>; startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv> };
 
-/** One conversation's environment: a kept sandbox container on the run's workspace, docs, SDK and selected broker socket, labelled with the run. */
+/** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run. */
 export const containerEnv =
 	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
-		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.docs).andThen((docs) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, docs, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) })))))).unwrap());
+		ContainerExecutionEnv.start(workspaceUnder(runsRoot, layout.workspace).andThen((workspace) => hostPath(layout.sdk).andThen((sdk) => hostPath(layout.libraries).andThen((libraries) => brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) }))))).unwrap());
 
 /** The AI configuration of an `agent` run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
 export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
