@@ -13,7 +13,7 @@ from pathlib import Path
 
 CLIENT = Path(__file__).resolve().parent
 sys.path.insert(0, str(CLIENT.parent / "tools"))
-import site_env  # noqa: E402
+import site_env
 
 MAIN = CLIENT / "main"
 JAVA = Path.home() / "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home/bin/java"
