@@ -1,7 +1,7 @@
 import { expect, test } from 'bun:test';
 import * as hegel from '@hegeldev/hegel';
 import * as gs from '@hegeldev/hegel/generators';
-import { FOLD_MS, IDLE_MS, scale, type Activity } from '../../src/view/scale.ts';
+import { centredOn, FOLD_MS, IDLE_MS, scale, windowOf, type Activity } from '../../src/view/scale.ts';
 
 const START = 1_800_000_000_000;
 
@@ -43,5 +43,34 @@ test('a fold is a stretch longer than the idle limit in which nothing runs, and 
 
       if (window.every(free)) expect(folds.some(f => f.start <= at && f.end >= at + IDLE_MS)).toBe(true);
     }
+  });
+});
+
+test('a window is as long as it is asked to be, or the whole bar, stays inside the bar, and a place on it is the time it shows', () => {
+  hegel.test(tc => {
+    const end = START + tc.draw(span), bar = scale(START, end, activity(tc, end));
+    const from = tc.draw(gs.integers({ minValue: START - 600_000, maxValue: end + 600_000 })), length = tc.draw(gs.integers({ minValue: 1_000, maxValue: 7_200_000 }));
+    const shown = windowOf(bar, from, length);
+
+    expect(shown.start).toBeGreaterThanOrEqual(START);
+    expect(shown.end).toBeLessThanOrEqual(end);
+    expect((bar.pos(shown.end) - bar.pos(shown.start)) * bar.length).toBeCloseTo(Math.min(length, bar.length), 0);
+
+    const at = tc.draw(gs.integers({ minValue: Math.ceil(shown.start), maxValue: Math.floor(shown.end) }));
+
+    expect(Math.abs(shown.at(shown.pos(at)) - at)).toBeLessThan(1);
+    expect(shown.pos(at)).toBeGreaterThanOrEqual(-1e-9);
+    expect(shown.pos(at)).toBeLessThanOrEqual(1 + 1e-9);
+  });
+});
+
+test('a window centred on a time holds it', () => {
+  hegel.test(tc => {
+    const end = START + tc.draw(span), bar = scale(START, end, activity(tc, end));
+    const at = tc.draw(gs.integers({ minValue: START, maxValue: end })), length = tc.draw(gs.integers({ minValue: 1_000, maxValue: 7_200_000 }));
+    const shown = windowOf(bar, centredOn(bar, at, length), length);
+
+    expect(at).toBeGreaterThanOrEqual(shown.start - 1);
+    expect(at).toBeLessThanOrEqual(shown.end + 1);
   });
 });

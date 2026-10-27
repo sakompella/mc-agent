@@ -149,6 +149,11 @@
   .fill { position:absolute; left:0; top:0; height:24px; background:rgba(255,255,255,.05); border-radius:4px 0 0 4px; pointer-events:none }
   .playhead { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--fg); transform:translateX(-1px); pointer-events:none; z-index:2 }
   .outcome { grid-column:4; grid-row:2; font:12px var(--mono); color:var(--eval); white-space:nowrap }
+  .lanelbl.run { grid-row:3; margin-top:0 }
+  .overview { grid-column:3; grid-row:3; position:relative; height:12px; background:#18181d; border-radius:3px; cursor:pointer; user-select:none; touch-action:none }
+  .overview canvas { display:block; width:100%; height:100%; opacity:.7 }
+  .overview .window { position:absolute; top:-2px; bottom:-2px; border:1px solid var(--fg); border-radius:3px; background:rgba(255,255,255,.08); pointer-events:none; min-width:4px; transform:translateX(-1px) }
+  .overview .playhead { top:-2px; bottom:-2px }
   .outcome.done { color:var(--ok) }
 
   .lives { position:fixed; z-index:6; right:12px; top:58px; display:flex; flex-direction:column; gap:8px; pointer-events:none }
@@ -194,7 +199,8 @@
     .controls { grid-row:1; grid-column:1 / 3 }
     .lanelbl { display:none }
     .tracks { grid-row:2; grid-column:1 / 4 }
-    .outcome { grid-row:1; grid-column:3; text-align:right }
+    .overview { grid-row:3; grid-column:1 / 4; height:16px }
+    .outcome { grid-row:4; grid-column:1 / 4; text-align:left }
     .side { border-left:none }
     .sidehead { flex-wrap:wrap; padding:6px 10px; gap:4px 10px }
     .tabs { overflow-x:auto }

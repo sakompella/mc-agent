@@ -12,6 +12,11 @@ export interface Fold {
 export type Activity = readonly [number, number];
 
 export interface Scale {
+  /** The first and last time on the bar. */
+  start: number;
+  end: number;
+  /** The bar's length in shown time: real time with each fold counted as `FOLD_MS`. */
+  length: number;
   folds: Fold[];
   /** A time's place on the bar, 0 at the start and 1 at the end. */
   pos(at: number): number;
@@ -38,7 +43,7 @@ export function scale(start: number, end: number, activity: readonly Activity[])
   const total = shown(end);
 
   return {
-    folds,
+    start, end, length: total, folds,
     pos: at => total > 0 ? shown(Math.min(Math.max(at, start), end)) / total : 0,
     at: pos => {
       let wanted = Math.min(Math.max(pos, 0), 1) * total, from = start;
@@ -55,3 +60,21 @@ export function scale(start: number, end: number, activity: readonly Activity[])
     },
   };
 }
+
+/** The part of `bar` that is `span` of shown time long and starts at `from`, kept inside the bar; the whole bar when it is no longer than `span`. Its `pos` and `at` are places on the window, 0 at its left and 1 at its right. */
+export function windowOf(bar: Scale, from: number, span: number): Scale {
+  if (span >= bar.length) return bar;
+
+  const left = Math.min(Math.max(bar.pos(from) * bar.length, 0), bar.length - span) / bar.length, width = span / bar.length;
+  const start = bar.at(left), end = bar.at(left + width);
+
+  return {
+    start, end, length: span,
+    folds: bar.folds.filter(f => f.end > start && f.start < end),
+    pos: at => (bar.pos(at) - left) / width,
+    at: pos => bar.at(left + Math.min(Math.max(pos, 0), 1) * width),
+  };
+}
+
+/** Where a window `span` long starts when `at` is in its middle. */
+export const centredOn = (bar: Scale, at: number, span: number): number => bar.at(bar.pos(at) - span / bar.length / 2);
