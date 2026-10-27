@@ -2,7 +2,7 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Remote } from "@lamo/tools/remote";
 import type { GameSet } from "@lamo/tools/site";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
-import { round } from "./python-numbers.ts";
+import { round } from "@lamo/core/python-numbers";
 
 const CLOCK_PINGS = 5;
 

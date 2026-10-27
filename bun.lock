@@ -22,6 +22,7 @@
       "name": "@lamo/liveeval",
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/tools": "workspace:*",
         "effect": "catalog:",
       },
@@ -36,6 +37,7 @@
       "dependencies": {
         "@effect/platform-browser": "catalog:",
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/liveeval": "workspace:*",
         "@lamo/tools": "workspace:*",
         "effect": "catalog:",
@@ -51,6 +53,7 @@
       "name": "@lamo/tools",
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/liveeval": "workspace:*",
         "effect": "catalog:",
       },

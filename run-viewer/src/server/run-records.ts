@@ -4,6 +4,9 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
+import { fieldOf, isFields, type Json } from "@lamo/core/json";
+import { round } from "@lamo/core/python-numbers";
+import { pythonSlice, pythonStr, pythonStrip } from "@lamo/core/python-text";
 import {
 	type BashStatus,
 	type EntryRecord,
@@ -18,7 +21,7 @@ import {
 	type ToolResultMessage,
 } from "../../../sandbox/src/records.ts";
 import type { Evaluator, Moment, Run, RunSummary, ToolMoment } from "../wire.ts";
-import { fieldOf, isFields, isoMs, type Json, pythonRound, pythonSlice, pythonStr, pythonStrip, readText, truthy } from "./python.ts";
+import { isoMs, readText, truthy } from "./python.ts";
 import { trackOf } from "./tracks.ts";
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()("RunNotFound", { run: Schema.String, reason: Schema.String }) {}
@@ -396,7 +399,7 @@ const frameSizeOf = (result: ResultRow | undefined) => (result !== undefined && 
 /** Milestone times are seconds of play from the run's start; a run paused for a model rate limit (`pausedS`) places later ones early. */
 const evaluatorOf = (result: ResultRow | undefined, startedAt: number, evalDir: string): Evaluator | null => {
 	if (result === undefined) return null;
-	const milestones = Object.entries(result.milestones).map(([name, seconds]) => ({ name, at: startedAt + pythonRound(seconds * 1000) }));
+	const milestones = Object.entries(result.milestones).map(([name, seconds]) => ({ name, at: startedAt + round(seconds * 1000, 0) }));
 
 	return {
 		task: result.task,

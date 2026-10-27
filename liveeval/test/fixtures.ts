@@ -2,7 +2,8 @@ import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Predicate } from "effect";
-import { pythonFloat, taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
+import { pythonFloat } from "@lamo/core/python-numbers";
+import { taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
 
 type Json = RecordJson;
 

@@ -2,8 +2,11 @@ import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
 import { Described, parseJson } from "@lamo/liveeval/run-record";
+import { fieldOf, type Json } from "@lamo/core/json";
+import { round } from "@lamo/core/python-numbers";
+import { pythonStr, pythonStrip } from "@lamo/core/python-text";
 import { type Cell, HeatFacets, type Heatmap, type HeatWorld, type Region, type Track, type World } from "../wire.ts";
-import { fieldOf, type Json, pythonRound, pythonStr, pythonStrip, readText } from "./python.ts";
+import { readText } from "./python.ts";
 import { readResult, type ResultRow } from "./run-records.ts";
 
 /**
@@ -26,11 +29,11 @@ export const readTrack = (text: string, player: string, clockOffsetS: number): T
 	if (start === undefined) throw new Error("server.jsonl has no run_start");
 	const offsetMs = clockOffsetS * 1000;
 	const mine = events.filter((event) => fieldOf(event, "player") === player);
-	const at = (event: Json) => pythonRound(numberAt(event, "ms") - offsetMs);
+	const at = (event: Json) => round(numberAt(event, "ms") - offsetMs, 0);
 
 	return {
 		sampleS: numberAt(start, "sample_every_ticks") * SERVER_TICK_S,
-		samples: mine.flatMap((event) => (fieldOf(event, "type") === "tick" ? [{ at: at(event), x: pythonRound(numberAt(event, "x"), 2), y: pythonRound(numberAt(event, "y"), 2), z: pythonRound(numberAt(event, "z"), 2) }] : [])),
+		samples: mine.flatMap((event) => (fieldOf(event, "type") === "tick" ? [{ at: at(event), x: round(numberAt(event, "x"), 2), y: round(numberAt(event, "y"), 2), z: round(numberAt(event, "z"), 2) }] : [])),
 		deaths: mine.flatMap((event) => (fieldOf(event, "type") === "death" ? [at(event)] : [])),
 	};
 };
@@ -268,7 +271,7 @@ export const cells = (track: Track): ReadonlyArray<Cell> => {
 		previous = key;
 	}
 
-	return [...found.values()].toSorted((a, b) => a.x - b.x || a.z - b.z).map((cell) => ({ ...cell, dwellS: pythonRound(cell.dwellS, 2) }));
+	return [...found.values()].toSorted((a, b) => a.x - b.x || a.z - b.z).map((cell) => ({ ...cell, dwellS: round(cell.dwellS, 2) }));
 };
 
 /** Where the feet came into each column, then where they ended: the run's path at the heatmap's resolution. */

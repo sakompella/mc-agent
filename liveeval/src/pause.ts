@@ -1,6 +1,6 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Clock, Effect, FileSystem, Option, type PlatformError, Ref, Schema } from "effect";
-import { sum } from "./python-numbers.ts";
+import { sum } from "@lamo/core/python-numbers";
 
 export const FREEZE = "tick freeze";
 

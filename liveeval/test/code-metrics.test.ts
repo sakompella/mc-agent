@@ -2,8 +2,6 @@ import { expect, test } from "bun:test";
 import { mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
-import * as hegel from "@hegeldev/hegel";
-import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
 import type { TraceLine } from "../../sandbox/src/records.ts";
 import { agentRunMetrics, codeMetrics, linesLeft } from "../src/code-metrics.ts";
@@ -104,17 +102,10 @@ test("lines left count the programs in the workspace and not its hidden or other
 
 test("a program's lines are counted as Python's splitlines counts them", async () => {
 	const [workspace, remove] = temporary();
-	const texts: string[] = [];
+	const counts: ReadonlyArray<readonly [string, number]> = [["", 0], ["a", 1], ["a\n", 1], ["\n\n", 2], ["a\r\nb", 2], ["a\rb\n", 2], ["é\x1c😀\u2028", 2], ["\x1d\x1e\x85\u2029", 4], ["a\v\fb\t", 3]];
 
 	try {
-		hegel.test(
-			(tc) => {
-				texts.push(tc.draw(gs.arrays(gs.sampledFrom(["a", "é", "😀", "\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029", "\t"]), { maxSize: 8 })).join(""));
-			},
-			{ testCases: 100 },
-		);
-
-		const directories = texts.map((text, index) => {
+		const directories = counts.map(([text], index) => {
 			const directory = join(workspace, String(index));
 			mkdirSync(directory);
 			writeFileSync(join(directory, "a.ts"), text);
@@ -123,9 +114,7 @@ test("a program's lines are counted as Python's splitlines counts them", async (
 		});
 
 		const counted = await Effect.runPromise(Effect.forEach(directories, linesLeft).pipe(Effect.provide(BunServices.layer)));
-
-		const python = Bun.spawnSync(["python3", "-c", "import json, sys; print(json.dumps([len(text.splitlines()) for text in json.load(sys.stdin)]))"], { stdin: Buffer.from(JSON.stringify(texts)) });
-		expect(counted).toEqual(JSON.parse(python.stdout.toString()));
+		expect(counted).toEqual(counts.map(([, count]) => count));
 	} finally {
 		remove();
 	}

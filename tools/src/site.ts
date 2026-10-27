@@ -1,6 +1,7 @@
 import { dirname, join, resolve } from "node:path";
 import { BunRuntime, BunServices } from "@effect/platform-bun";
 import { Array, Console, Context, Effect, FileSystem, Layer, Redacted, Schema } from "effect";
+import { splitLines } from "@lamo/core/python-text";
 
 export const DEFAULT_SET = "lamo";
 
@@ -55,10 +56,6 @@ export interface ServerAddress {
 export type Environment = Readonly<Record<string, string | undefined>>;
 
 export type Settings = ReadonlyMap<string, string>;
-
-const LINE_ENDS = "\\n\\r\\v\\f\\x1c-\\x1e\\u0085\\u2028\\u2029";
-
-const LINE_BREAK = new RegExp(`\\r\\n|[${LINE_ENDS}]`);
 
 const BLANK = new Set([" ", "\t", "\r", "\n"]);
 
@@ -128,7 +125,7 @@ export const parseSettings = (set: string, file: string, text: string): Effect.E
 	Effect.gen(function* () {
 		const settings = new Map<string, string>();
 
-		for (const line of text.split(LINE_BREAK)) {
+		for (const line of splitLines(text)) {
 			const assignment = ASSIGNMENT.exec(line);
 
 			if (assignment === null) continue;

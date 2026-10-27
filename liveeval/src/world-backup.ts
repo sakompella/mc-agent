@@ -1,7 +1,7 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Effect, FileSystem, Option, type PlatformError, Schema, type Types } from "effect";
+import { general } from "@lamo/core/python-numbers";
 import { UNFREEZE } from "./pause.ts";
-import { general } from "./python-numbers.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import { ARENA_BOX, PARK_CELL, type Pose } from "./scene.ts";
 

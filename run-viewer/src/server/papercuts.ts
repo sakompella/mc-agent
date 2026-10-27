@@ -2,9 +2,12 @@ import { createHash } from "node:crypto";
 import { appendFileSync, mkdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
+import { isFields, type Json } from "@lamo/core/json";
+import { pythonDumps } from "@lamo/core/python-json";
+import { pythonStr, pythonStrip } from "@lamo/core/python-text";
 import { parseRecordedPapercutLine } from "../../../sandbox/src/records.ts";
 import { Decision, type Papercut } from "../wire.ts";
-import { isFields, isoMs, type Json, pythonDumps, pythonStr, pythonStrip, readText } from "./python.ts";
+import { isoMs, readText } from "./python.ts";
 
 /**
  * The papercut list: each run's reports (sandbox/README.md, "The papercut command") joined with the decisions made on them.

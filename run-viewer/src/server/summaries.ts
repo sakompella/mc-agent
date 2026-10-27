@@ -3,8 +3,11 @@ import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Clock, Context, Duration, Effect, Layer, Option, Predicate, Queue, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { fieldOf, isFields, type Json } from "@lamo/core/json";
+import { pythonDumps } from "@lamo/core/python-json";
+import { pythonLength, pythonStr, splitLines } from "@lamo/core/python-text";
 import { Links, type Moment, type Run, type Summaries, type ToolMoment } from "../wire.ts";
-import { clip, fieldOf, isFields, type Json, pythonDumps, pythonLength, pythonStr, readText, splitLines, truthy } from "./python.ts";
+import { clip, readText, truthy } from "./python.ts";
 import { unifiedDiff } from "./unified-diff.ts";
 
 /**
@@ -83,7 +86,9 @@ const clock = (ms: number): string => {
 	return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, "0")}`;
 };
 
-const diff = (path: string, before: string, after: string): string => unifiedDiff(splitLines(before), splitLines(after), `${path} before`, `${path} after`, 2);
+const KEEP_ENDS = { keepEnds: true };
+
+const diff = (path: string, before: string, after: string): string => unifiedDiff(splitLines(before, KEEP_ENDS), splitLines(after, KEEP_ENDS), `${path} before`, `${path} after`, 2);
 
 const editsOf = (args: Json): ReadonlyArray<Json> => {
 	const edits = fieldOf(args, "edits");

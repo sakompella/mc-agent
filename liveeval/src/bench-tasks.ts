@@ -1,9 +1,9 @@
 import { Effect, Schema } from "effect";
+import { round } from "@lamo/core/python-numbers";
 import { answer, advancement, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
 import type { Family } from "./scene.ts";
-import { round } from "./python-numbers.ts";
 
 /** The bench task world, as `execute in` names it. */
 export const WORLD_KEY = "minecraft:bench_task";
