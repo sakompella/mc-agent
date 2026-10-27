@@ -4,6 +4,7 @@ import { Clock, Effect, FileSystem, Option, Schema } from "effect";
 import { at, type Criterion, WORLD_KEY } from "./bench-tasks.ts";
 import { round } from "./python-numbers.ts";
 import { UnexpectedReply } from "./replies.ts";
+import { parseJson } from "./run-record.ts";
 import { RunFailed } from "./world-backup.ts";
 import { lamo } from "./telemetry.ts";
 
@@ -34,7 +35,7 @@ const FORCELOAD_TILE = 128;
 /** Blocks from a village's located point to the farthest of its buildings, its bell among them. */
 const VILLAGE_REACH = 80;
 
-/** A template: the saved world `<name>/world/` and this record, `<name>/template.json`. */
+/** A template: the saved world `<name>/world/` and this record, `<name>/template.json`. Templates Python made have 64-bit seeds, read exactly as bigints. */
 export const Template = Schema.Struct({
 	name: Schema.String,
 	task: Schema.String,
@@ -60,7 +61,7 @@ export const serverDir = (root: string, configured: string | undefined): string 
 /** `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which on server-box every set shares. */
 export const templatesDir = (server: string, configured: string | undefined): string => configured ?? `${server.split("/").slice(0, -2).join("/")}/bench-templates`;
 
-const decodeTemplate = Schema.decodeUnknownEffect(Schema.fromJsonString(Template));
+const decodeTemplate = Schema.decodeUnknownEffect(Template);
 
 export const loadTemplate = (name: string, root: string) =>
 	Effect.gen(function* () {
@@ -69,10 +70,10 @@ export const loadTemplate = (name: string, root: string) =>
 
 		if (!(yield* fs.exists(path))) return yield* new RunFailed({ reason: `no template ${name} in ${root}: make it with \`bun liveeval/src/cli.ts bench template ${name}\`` });
 
-		return yield* fs.readFileString(path).pipe(
-			Effect.flatMap(decodeTemplate),
-			Effect.catchTag("SchemaError", (error) => Effect.fail(new RunFailed({ reason: `${path}: ${error.message}` }))),
-		);
+		const text = yield* fs.readFileString(path);
+		const json = yield* Effect.try({ try: () => parseJson(text), catch: (error) => new RunFailed({ reason: `${path}: ${String(error)}` }) });
+
+		return yield* decodeTemplate(json).pipe(Effect.mapError((error) => new RunFailed({ reason: `${path}: ${error.message}` })));
 	});
 
 const filesBelow = (root: string) =>
