@@ -2,7 +2,6 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import {
-	type CompactionPolicy,
 	createRegistry,
 	defineDoc,
 	defineExtension,
@@ -29,6 +28,7 @@ import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bas
 import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
+import { compactionFor } from "./compaction.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -48,9 +48,6 @@ export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({
 	initial: () => ({ disabled: [] }),
 	checkpointWhen: () => false,
 });
-
-/** pi-durable's compaction thresholds for the main conversation, sized for a 1M-token window. */
-const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, keepRecentTokens: 40_000, backgroundTokens: 120_000 };
 
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
@@ -108,7 +105,7 @@ export type PostRunLimits = { ms: number; outputTokens: number };
 export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_000 };
 
 /** The first event of a run, which starts its first turn. */
-export const RUN_STARTED = "The run has started.";
+export const RUN_STARTED = "The run has started. The objective is in the system prompt.";
 
 /** The one event of the post-run turn. */
 export const RUN_OVER = "The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with `papercut`, one report per problem. Then end your turn.";
@@ -536,12 +533,16 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
+	const mainModel = options.models.getModel(options.model.provider, options.model.modelId);
+
+	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
+
 	const harness = await Harness.open(
 		options.storage,
 		{
 			models: options.models,
 			registry,
-			settings: { compaction: COMPACTION, steeringMode: "all", followUpMode: "all" },
+			settings: { compaction: compactionFor(mainModel.contextWindow), steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
 		},
 		context,
