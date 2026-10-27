@@ -141,10 +141,11 @@ test.skipIf(podman.isErr())("a seed owned by a subordinate uid, as an earlier ru
 		const t = await simRuntime({ knowledgeSeed: seed, unshare: (command) => unshare(command) });
 
 		try {
-			const { "README.md": readme, ...seeded } = tree(join(t.runtime.layout.workspace, KNOWLEDGE_DIR));
+			const { "README.md": readme, "HARNESS.md": harness, ...seeded } = tree(join(t.runtime.layout.workspace, KNOWLEDGE_DIR));
 
 			expect(seeded).toEqual({ "a.ts": "a", "deep/b.md": "b" });
 			expect(readme).toBeDefined();
+			expect(harness).toBeDefined();
 			await t.runtime.stop();
 			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: expected });
 		} finally {

@@ -157,7 +157,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 	const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3foAAAAASUVORK5CYII=", "base64");
 
 	await mainEnv.writeFile("crop.png", png, BACKGROUND_CONTEXT);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-container", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: ["edit"], startEnv: async () => mainEnv, startForkEnv: () => start(run.runtime.layout.forkSocket) });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-container", modelId: "faux" }, alias: "main", instructions: "Play.", disabled: ["edit"], startEnv: async () => mainEnv, startForkEnv: () => start(run.runtime.layout.forkSocket) });
 
 	try {
 		await loop.deliver(testerSays("hello"));

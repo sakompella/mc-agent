@@ -5,7 +5,7 @@ import { VirtualClock } from "./sim/virtual-clock.ts";
 import { playTime } from "../src/bridge/play-time.ts";
 
 describe("playTime", () => {
-	test("the limit ends once its time has been played: paused time does not count, and a resume before the start does not start it", async () => {
+	test("the limit ends once its time has been played, which playedMs counts: paused time does not count, and a resume before the start does not start it", async () => {
 		await hegel.testAsync(async (tc) => {
 			const limitMs = tc.draw(gs.integers({ minValue: 1, maxValue: 10_000 }));
 			const pauses = tc.draw(gs.arrays(gs.tuples(gs.integers({ minValue: 0, maxValue: 5_000 }), gs.integers({ minValue: 0, maxValue: 5_000 })), { maxSize: 5 }));
@@ -15,6 +15,7 @@ describe("playTime", () => {
 			limit.pause();
 			limit.resume();
 			await clock.advance(1_000);
+			expect(limit.playedMs()).toBe(0);
 			limit.start();
 			let played = 0;
 			let pausedMs = 0;
@@ -27,6 +28,7 @@ describe("playTime", () => {
 				limit.resume();
 				played += playMs;
 				pausedMs += pauseMs;
+				expect(limit.playedMs()).toBe(played);
 			}
 
 			await clock.advance(limitMs + 1);

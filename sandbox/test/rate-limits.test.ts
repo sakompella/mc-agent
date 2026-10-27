@@ -99,7 +99,7 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 
 		await until(() => t.sim.heldKeys.includes("forward"));
 		service.script.refusals = 1;
-		const loop = await openMainLoop({ runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
+		const loop = await openMainLoop({ playedMs: () => 0, runtime, storage: new MemoryStorage(), models: ai.models, model: { provider: ai.aliases.main.target.provider, modelId: ai.aliases.main.target.id }, alias: "main", instructions: "You play.", startEnv: () => hostEnv(runtime.layout.workspace), disabled: [] });
 
 		await loop.deliver(testerSays("go"));
 		await until(() => pauseLines(runtime.layout.rateLimits).length > 0);

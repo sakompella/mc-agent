@@ -30,7 +30,7 @@ describe("a run's workspace", () => {
 			const { workspace } = t.runtime.layout;
 
 			try {
-				expect(readdirSync(join(workspace, "docs"))).toEqual(["README.md"]);
+				expect(readdirSync(join(workspace, "docs")).toSorted()).toEqual(["HARNESS.md", "README.md"]);
 				expect(readFileSync(join(workspace, "docs", "README.md"), "utf8")).toBe(readFileSync(join(SDK_SOURCE, "README.md"), "utf8"));
 				expect(readdirSync(join(workspace, "code")).sort()).toEqual(readdirSync(CODE_TEMPLATE).sort());
 				expect(readdirSync(CODE_TEMPLATE).filter((name) => readFileSync(join(workspace, "code", name), "utf8") !== readFileSync(join(CODE_TEMPLATE, name), "utf8"))).toEqual([]);

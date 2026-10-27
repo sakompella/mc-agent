@@ -155,7 +155,7 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-test", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: ["edit"] });
 
 	try {
 		await loop.deliver(testerSays("remember walnut"));
@@ -196,7 +196,7 @@ test("a fork with a schema answers JSON that fits it, objects closed: an answer 
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-schema", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 	const schema = { type: "object", properties: { logs: { type: "integer" }, at: { type: "object", properties: { x: { type: "integer" } }, required: ["x"] } }, required: ["logs", "at"] };
 
 	try {
@@ -246,7 +246,7 @@ test("a fork whose answers keep missing its schema ends after three with ModelEr
 		} });
 	};
 
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-retries", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv, disabled: [] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-retries", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv, disabled: [] });
 	const schema = { type: "object", properties: { logs: { type: "integer" } }, required: ["logs"] };
 
 	try {
@@ -290,7 +290,7 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-bash", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-bash", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver(testerSays("hello"));
@@ -316,7 +316,7 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 
 		return fauxAssistantMessage(fauxText("aborted"), { stopReason: "aborted" });
 	}]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-cancel", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: [] });
 
 	try {
 		await loop.deliver(testerSays("hello"));
@@ -380,7 +380,7 @@ for (const disableRead of [false, true]) test(`fork file tools edit shared files
 	};
 
 	faux.setResponses([respond]);
-	const loop = await openMainLoop({ runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-files", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: disableRead ? ["read"] : [] });
+	const loop = await openMainLoop({ playedMs: () => 0, runtime: run.runtime, storage: new MemoryStorage(), models, model: { provider: "fork-files", modelId: "faux" }, alias: "main", instructions: "Play.", startEnv: () => hostEnv(run.runtime.layout.workspace), startForkEnv: () => hostEnv(run.runtime.layout.workspace), disabled: disableRead ? ["read"] : [] });
 
 	try {
 		await loop.deliver(testerSays("hello"));
