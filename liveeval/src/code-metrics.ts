@@ -1,5 +1,6 @@
 import { join, sep } from "node:path";
 import { Effect, FileSystem, Option, Predicate } from "effect";
+import { contentLines } from "@lamo/core/lines";
 import { round, sum } from "@lamo/core/python-numbers";
 import { byCodePoint, splitLines } from "@lamo/core/python-text";
 import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
@@ -181,7 +182,7 @@ export const readTrace = (path: string) =>
 		const content = yield* fs.readFileString(path);
 
 		return yield* Effect.forEach(
-			content.split("\n").filter((line) => line.trim() !== ""),
+			contentLines(content),
 			(line, index) => {
 				const parsed = parseTraceLine(line);
 

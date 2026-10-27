@@ -2,6 +2,7 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Remote } from "@lamo/tools/remote";
 import type { GameSet } from "@lamo/tools/site";
 import { Clock, Context, Effect, Layer, Option, Schema } from "effect";
+import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 
 const CLOCK_PINGS = 5;
@@ -111,7 +112,7 @@ export type ServerEvent = typeof ServerEvent.Type;
 const decodeLine = Schema.decodeUnknownOption(Schema.fromJsonString(ServerEvent));
 
 /** The events of a `server.jsonl` text; a line that is not one (a write cut short by a crash) is left out. */
-export const serverEvents = (text: string): ReadonlyArray<ServerEvent> => text.split("\n").flatMap((line) => Option.toArray(decodeLine(line)));
+export const serverEvents = (text: string): ReadonlyArray<ServerEvent> => contentLines(text).flatMap((line) => Option.toArray(decodeLine(line)));
 
 /** The server's recorded runs: the plugin writes one file per run on the server host. */
 export class Telemetry extends Context.Service<Telemetry, { events(serverRun: string): Effect.Effect<string, TelemetryUnavailable> }>()("lamo/liveeval/Telemetry") {

@@ -8,9 +8,15 @@ import * as gs from "@hegeldev/hegel/generators";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
+import type { PauseLine } from "../../sandbox/src/records.ts";
 import { FREEZE, followPauses, type Span, UNFREEZE, unpaused } from "../src/pause.ts";
 
-const line = (kind: string) => `${JSON.stringify({ t: "2026-10-27T00:00:00.000Z", kind })}\n`;
+const LINES = new Map<string, PauseLine>([
+	["rate-limit-wait", { t: "2026-10-27T00:00:00.000Z", kind: "rate-limit-wait", service: "anthropic", status: 429, wait_ms: 30000, retry_after_ms: null }],
+	["rate-limit-resume", { t: "2026-10-27T00:00:30.000Z", kind: "rate-limit-resume", paused_ms: 30000 }],
+]);
+
+const line = (kind: string) => `${JSON.stringify(LINES.get(kind))}\n`;
 
 test("the game is frozen while the agent waits out a rate limit, and neither the played time nor a half-written line counts it early", async () => {
 	const directory = await mkdtemp(join(tmpdir(), "pause-test-"));
