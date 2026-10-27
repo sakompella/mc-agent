@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { arenaLock } from "@lamo/liveeval/arena-lock";
 import { GameConnection } from "@lamo/liveeval/game";
-import { round } from "@lamo/liveeval/python-numbers";
+import { round } from "@lamo/core/python-numbers";
 import { ARENA_BOX } from "@lamo/liveeval/scene";
 import { type Places, placesOf, restoreWorld, saveWorld, writeAtomic } from "@lamo/liveeval/world-backup";
 import { Cause, Clock, Duration, Effect, Exit, FileSystem, Layer, Option, Schema, type Types } from "effect";

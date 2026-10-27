@@ -3,7 +3,7 @@ import { arenaLock } from "@lamo/liveeval/arena-lock";
 import type { Contestant } from "@lamo/liveeval/contestant";
 import { GameConnection, overNewConnection } from "@lamo/liveeval/game";
 import { LABEL, programmingAgent } from "@lamo/liveeval/programming-agent";
-import { fmean, fsum, round } from "@lamo/liveeval/python-numbers";
+import { fmean, fsum, round } from "@lamo/core/python-numbers";
 import { arenaStage, attemptAll, PartialCleanup, type Site } from "@lamo/liveeval/runner";
 import { drawScene } from "@lamo/liveeval/scene";
 import { LOG } from "@lamo/liveeval/tasks";

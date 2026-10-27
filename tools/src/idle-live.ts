@@ -1,6 +1,6 @@
 import { createConnection } from "node:net";
 import { join } from "node:path";
-import { fmean, median } from "@lamo/liveeval/python-numbers";
+import { fmean, median } from "@lamo/core/python-numbers";
 import { Clock, Console, Effect, FileSystem } from "effect";
 import { Command, Flag } from "effect/cli";
 import { Remote } from "./remote.ts";
