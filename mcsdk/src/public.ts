@@ -76,11 +76,18 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
 
 /**
- * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64.
+ * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
+ * `yaw` from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north.
+ */
+export type Camera = { pitch: number; yaw: number };
+
+/**
+ * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
+ * camera pointed, null when the client shows no world or does not report it.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; camera: Camera | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 

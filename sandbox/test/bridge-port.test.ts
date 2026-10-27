@@ -84,6 +84,8 @@ class FakeBridge extends ModBridge {
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
 	screenId: number | null = null;
+	/** Headers every frame adds, such as its camera's. */
+	frameHeaders: Record<string, string> = {};
 	/** The `X-Frame-Width` and `X-Frame-Height` of every frame; null to send neither. */
 	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
@@ -122,7 +124,7 @@ class FakeBridge extends ModBridge {
 
 	private frameResponse(): Response {
 		if (this.frameStatus !== 200) return new Response("", { status: this.frameStatus });
-		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12) });
+		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12), ...this.frameHeaders });
 
 		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
 
@@ -203,6 +205,28 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("numbered frame")).toMatchObject({ screenId: 4 });
 		bridge.frameStatus = 503;
 		expect((await port.newestFrame()).unwrap("503")).toBeNull();
+		bridge.stop();
+	});
+
+	test("a frame's camera is its X-Camera-Pitch and X-Camera-Yaw, and none when either is missing or out of range", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+
+		const cases: [Record<string, string>, { pitch: number; yaw: number } | null][] = [
+			[{ "X-Camera-Pitch": "-12.3", "X-Camera-Yaw": "90.0" }, { pitch: -12.3, yaw: 90 }],
+			[{ "X-Camera-Pitch": "90.0", "X-Camera-Yaw": "-180.0" }, { pitch: 90, yaw: -180 }],
+			[{}, null],
+			[{ "X-Camera-Pitch": "0.0" }, null],
+			[{ "X-Camera-Pitch": "0.0", "X-Camera-Yaw": "180.0" }, null],
+			[{ "X-Camera-Pitch": "-90.1", "X-Camera-Yaw": "0.0" }, null],
+			[{ "X-Camera-Pitch": "level", "X-Camera-Yaw": "0.0" }, null],
+		];
+
+		for (const [headers, camera] of cases) {
+			bridge.frameHeaders = headers;
+			expect((await port.newestFrame()).unwrap("frame")?.camera).toEqual(camera);
+		}
+
 		bridge.stop();
 	});
 

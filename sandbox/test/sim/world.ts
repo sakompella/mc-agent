@@ -1,4 +1,5 @@
 import type { TapKey } from "../../src/bridge/domain.ts";
+import type { Camera } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -58,6 +59,8 @@ export class World {
 	readonly looks: number[] = [];
 	/** Degrees below level, -90 to 90, which the game clamps a turn to. */
 	private pitch = 0;
+	/** Degrees turned right from south, as many turns as the looks made. */
+	private yaw = 0;
 	travelled = 0;
 
 	constructor(
@@ -90,6 +93,13 @@ export class World {
 			hearts: Math.ceil(this.health / 2),
 			view: Math.round((20 - Math.min(20, this.distance)) * 2),
 		};
+	}
+
+	/** Where the camera points, as the mod reports it: to a tenth of a degree, yaw within one turn. */
+	camera(): Camera {
+		const yawTenths = ((((Math.round(this.yaw * 10) + 1800) % 3600) + 3600) % 3600) - 1800;
+
+		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
 	}
 
 	/** What the mod would report from the client: the open screen and the HUD. No hotbar, no world data, and no chat: chat is not drawn. */
@@ -203,6 +213,7 @@ export class World {
 	/** Turns the camera as the game does, clamping pitch at straight up and down, and answers the turn it made. */
 	look(nowMs: number, turn: Turn): Turn {
 		this.looks.push(nowMs);
+		this.yaw += turn.yaw;
 		const from = this.pitch;
 		this.pitch = Math.min(90, Math.max(-90, from + turn.pitch));
 

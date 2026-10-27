@@ -355,6 +355,29 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.look({ yaw: -20, pitch: -30 })).toMatchObject({ status: "ok", value: { turn: { yaw: -20, pitch: -30 } } });
 	});
 
+	test("an observation's camera is where the looks pointed it, its yaw kept within one turn", async () => {
+		const sdk = await run.control();
+
+		const camera = async () => {
+			await Bun.sleep(100);
+			const seen = (await sdk.core.observe()).unwrap("observe").camera;
+
+			if (seen === null) throw new Error("the observation has no camera");
+
+			return seen;
+		};
+
+		const withinOneTurn = (yaw: number) => ((((yaw + 180) % 360) + 360) % 360) - 180;
+		const before = await camera();
+
+		await sdk.core.look({ yaw: 170, pitch: -20 });
+		await sdk.core.look({ yaw: 170, pitch: 0 });
+		const after = await camera();
+
+		expect(after.pitch).toBeCloseTo(Math.max(-90, before.pitch - 20));
+		expect(after.yaw).toBeCloseTo(withinOneTurn(before.yaw + 340));
+	});
+
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
 		const sdk = await run.control();
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;

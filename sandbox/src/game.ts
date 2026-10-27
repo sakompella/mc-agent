@@ -144,7 +144,7 @@ export class Game {
 		const frame = await this.newestFrame();
 
 		if (frame === null) return null;
-		const { ref, screenId, png, capturedAtUtc, screen } = frame;
+		const { ref, screenId, png, capturedAtUtc, screen, camera } = frame;
 
 		const observation: sdk.Observation = {
 			frame: `${ref.boot}:${ref.seq}`,
@@ -154,6 +154,7 @@ export class Game {
 			hud: screen?.hud ?? null,
 			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
+			camera,
 		};
 
 		for (const read of reads) {

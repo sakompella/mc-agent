@@ -80,7 +80,7 @@ describe("deaths, against the game simulator", () => {
 	}, 60_000);
 });
 
-const observation = (frame: string): Observation => ({ frame, png: `png of ${frame}`, capturedAt: new Date(0).toISOString(), screen: null, hud: null, slots: [], carried: null });
+const observation = (frame: string): Observation => ({ frame, png: `png of ${frame}`, capturedAt: new Date(0).toISOString(), screen: null, hud: null, slots: [], carried: null, camera: null });
 
 test("property: a death's frame resolves however many frames are observed after it until KEPT_DEATH_FRAMES newer deaths, while a frame only observed goes after KEPT_FRAMES newer ones", async () => {
 	await hegel.testAsync(
