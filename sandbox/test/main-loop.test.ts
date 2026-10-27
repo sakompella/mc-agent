@@ -206,7 +206,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const models = createModels();
 
 		models.setProvider(faux.provider);
-		const loop = await openMainLoop({ playedMs: () => 6_510_000, runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
+		const loop = await openMainLoop({ playedMs: () => 6_515_000, runtime: t.runtime, storage: new MemoryStorage(), models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace), disabled: [] });
 		const record = (): BashRecord | null => (existsSync(join(t.runtime.layout.bash, "1.json")) ? JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8")) : null);
 
 		await loop.deliver(testerSays("go"));
@@ -217,7 +217,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await loop.stop();
 
 		const [, next = []] = fresh;
-		const stamp = /^\[\d{2}:\d{2}:\d{2}, 1:48:30 into the run\] /;
+		const stamp = /^\[\d{2}:\d{2}:\d{2}, 1:48:3[0-5] into the run\] /;
 
 		expect(next.map(untimed)).toEqual(expect.arrayContaining([expect.stringMatching(/^bash 1 ended: ran 0\.\d s, exit code 0\./), "Server message: The server restarts in 5 minutes", expect.stringMatching(/^You died\./)]));
 		expect(next).toHaveLength(3);

@@ -45,10 +45,11 @@ const deathText = ({ frame, respawn }: Death): string => {
 
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
 
-/** An event's text, with the time it happened in front; an event that carries no time of its own happened as it is put in. */
+/** An event's text, with the time it happened in front, given `playedMs` played by now; an event that carries no time of its own happened as it is put in. */
 const eventText = (event: MainLoopEvent, playedMs: number): string => {
-	const at = (time: string, text: string): string => timed(time, playedMs, text);
-	const now = new Date().toISOString();
+	const nowMs = Date.now();
+	const at = (time: string, text: string): string => timed(time, Math.max(0, playedMs - (nowMs - Date.parse(time))), text);
+	const now = new Date(nowMs).toISOString();
 
 	switch (event.kind) {
 		case "run-started":
