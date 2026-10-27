@@ -48,7 +48,7 @@ internal object SightReader {
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
         val eye = frame.view.eye
-        val r = minOf(frame.range, Sight.ENTITY_RANGE)
+        val r = frame.range
         return frame.level.getEntities(null, AABB(eye.x - r, eye.y - r, eye.z - r, eye.x + r, eye.y + r, eye.z + r).inflate(2.0))
     }
 

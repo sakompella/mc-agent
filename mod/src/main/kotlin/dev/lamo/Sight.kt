@@ -67,8 +67,7 @@ object Sight {
     const val NEAR = 12
 
     const val MAX_ENTITIES = 8
-    const val ENTITY_RANGE = 48.0
-    const val MIN_ENTITY_PIXELS = 4.0
+    const val MIN_ENTITY_PIXELS = 8.0
 
     /** An English display name, nothing else: no digit, coordinate or punctuation can ride along. */
     private val NAME = Regex("[A-Za-z][A-Za-z '-]{0,47}")
@@ -95,19 +94,19 @@ object Sight {
      * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask],
      * and in line of sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the
      * box of another entity the player is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and
-     * entities the player is not shown are left out. [ENTITY_RANGE] also limits candidates; the visible box must span [MIN_ENTITY_PIXELS] in each source-frame dimension.
+     * entities the player is not shown are left out, as is one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double, width: Int, height: Int): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
         val drawn = candidates.filter { it.drawn }
-        val seen = drawn.filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= minOf(range, ENTITY_RANGE) }.mapNotNull { candidate ->
+        val seen = drawn.filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }.mapNotNull { candidate ->
             val others = drawn.filter { it !== candidate }.map { it.box }
             val shown = samples(candidate.box).mapNotNull { point ->
                 view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
             }
             if (shown.isEmpty()) null else {
                 val box = spanning(shown)
-                if ((box.right - box.left) * width >= MIN_ENTITY_PIXELS && (box.bottom - box.top) * height >= MIN_ENTITY_PIXELS) SightedEntity(candidate.kind, box) else null
+                if (minOf((box.right - box.left) * width, (box.bottom - box.top) * height) >= MIN_ENTITY_PIXELS) SightedEntity(candidate.kind, box) else null
             }
         }
         return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))
