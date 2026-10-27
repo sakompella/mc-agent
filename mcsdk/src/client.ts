@@ -11,7 +11,7 @@ import { refusalError, type Refusal } from "./refusal.ts";
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 4;
+const PROTOCOL = 5;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
