@@ -36,6 +36,30 @@ test("lines that are not plain KEY=value are not settings", () => {
 	expect([...settings]).toEqual([["MC_D", "4"]]);
 });
 
+test("a line ends where Python's splitlines ends it", () => {
+	const SPLITLINES = `
+import json, sys, tempfile
+from pathlib import Path
+import site_env
+out = []
+with tempfile.TemporaryDirectory() as directory:
+    for code in json.load(sys.stdin):
+        path = Path(directory) / "site.env"
+        path.write_text("MC_A=1" + chr(code) + "MC_B=2\\n")
+        out.append("MC_B" in site_env.load(path))
+print(json.dumps(out))
+`;
+
+	const codes = [...Array(0x180).keys(), ...Array(0x100).keys().map((offset) => 0x2000 + offset), 0x3000].filter((code) => ![0x22, 0x27, 0x5c].includes(code));
+	const run = Bun.spawnSync(["python3", "-c", SPLITLINES], { cwd: join(import.meta.dir, ".."), stdin: new TextEncoder().encode(JSON.stringify(codes)), env: { ...process.env, PYTHONUTF8: "1" } });
+
+	expect(run.stderr.toString()).toBe("");
+	const pythonBreaks: boolean[] = JSON.parse(run.stdout.toString());
+	const ours = codes.map((code) => Effect.runSync(parseSettings("lamo", "site.env", `MC_A=1${String.fromCharCode(code)}MC_B=2\n`)).has("MC_B"));
+
+	expect(ours).toEqual(pythonBreaks);
+}, 60_000);
+
 test("the environment overrides the keys the file has and any MC_ key, and no other", () => {
 	hegel.test((tc) => {
 		const names = gs.sampledFrom(["MC_A", "MC_B", "MC_NEW", "OTHER", "NOT_IN_FILE"]);
