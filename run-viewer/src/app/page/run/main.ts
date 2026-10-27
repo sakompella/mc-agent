@@ -1,4 +1,4 @@
-import { Clock, Duration, Effect, Option, Queue, Schema, Stream } from "effect";
+import { Clock, Duration, Effect, Option, Predicate, Queue, Schema, Stream } from "effect";
 import { AsyncData, Command, Mount, Subscription, Update } from "foldkit";
 import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
@@ -211,7 +211,8 @@ const watched = (model: Model, change: (watch: Watch) => Return): Return =>
 		Open: ({ watch }) => change(watch),
 	});
 
-const withWatch = (model: Model, watch: Watch): Model => modifyFields(model, { shown: () => Shown.Open({ watch }) });
+/** The model with `watch` open. An open run is copied rather than made again: making a variant checks it against its schema, the whole run with it, which takes longer than a frame for a long run. */
+const withWatch = (model: Model, watch: Watch): Model => modifyFields(model, { shown: (shown) => (Predicate.isTagged(shown, "Open") ? { ...shown, watch } : Shown.Open({ watch })) });
 
 const clamp = (at: number, run: Run, now: number): number => Math.min(Math.max(at, run.startedAt), endOf(run, now));
 
