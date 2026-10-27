@@ -9,72 +9,113 @@ import org.bukkit.WorldCreator
 import org.bukkit.Server
 import net.kyori.adventure.util.TriState
 
-/** The name of a world the evaluator may create, load and unload. The prefix keeps the server's own worlds out of reach. */
+/** The three worlds of a trio and the suffix each adds to the base world's name. */
+internal enum class Dimension(val suffix: String, val environment: World.Environment) {
+    OVERWORLD("", World.Environment.NORMAL),
+    NETHER("_nether", World.Environment.NETHER),
+    THE_END("_the_end", World.Environment.THE_END),
+}
+
+/**
+ * The name of a base world the evaluator may create, load and unload. It comes as a trio: the base world and, named after it, its Nether and End from the same seed.
+ * The prefix keeps the server's own worlds out of reach, and a base never ends as a sibling does, so a world belongs to at most one trio.
+ */
 @JvmInline
 internal value class WorldName(val value: String) {
     init {
-        require(VALID.matches(value)) { "world name must match ${VALID.pattern}" }
+        require(isBase(value)) { "world name must match ${VALID.pattern} and not end with _nether or _the_end" }
     }
 
-    private companion object {
-        val VALID = Regex("bench_[a-z0-9_]{1,40}")
+    fun of(dimension: Dimension): String = value + dimension.suffix
+
+    companion object {
+        private val VALID = Regex("bench_[a-z0-9_]{1,40}")
+
+        private fun isBase(value: String): Boolean = VALID.matches(value) && Dimension.entries.none { it.suffix.isNotEmpty() && value.endsWith(it.suffix) }
+
+        fun parse(value: String): WorldName? = if (isBase(value)) WorldName(value) else null
     }
 }
 
-/** Task worlds beside the main world (`liveeval/bench.py`). Each call answers with the reply fields, or throws IllegalStateException. */
+/** A world of a trio: whose trio it is and which of the three. */
+internal data class TrioWorld(val base: WorldName, val dimension: Dimension) {
+    companion object {
+        /** Null for a world in no trio, such as the server's own. */
+        fun of(world: String): TrioWorld? =
+            Dimension.entries.firstNotNullOfOrNull { dimension ->
+                world.takeIf { it.endsWith(dimension.suffix) }?.let { WorldName.parse(it.removeSuffix(dimension.suffix)) }?.let { TrioWorld(it, dimension) }
+            }
+    }
+}
+
+/** Task worlds beside the main world (`liveeval/src/worlds.ts`), each command acting on the whole trio. Each call answers with the reply fields, or throws IllegalStateException. */
 internal interface Worlds {
-    /** Deletes any folder of that name, then makes a new world from `seed` and saves it, so the folder can be loaded again. */
+    /** Deletes the trio's folders, then makes its three worlds from `seed` and saves them, so the folders can be loaded again. */
     fun create(name: WorldName, seed: Long): Map<String, Any?>
 
-    /** Loads the world from its folder, which must hold a level.dat. */
+    /** Loads the trio from its folders. The base world's must hold a level.dat; a missing Nether or End is made from the base world's seed. */
     fun load(name: WorldName): Map<String, Any?>
 
     fun unload(name: WorldName, save: Boolean): Map<String, Any?>
 }
 
 internal class BukkitWorlds(private val server: Server) : Worlds {
-    private fun folder(name: WorldName): Path = server.worldContainer.toPath().toAbsolutePath().normalize().resolve(name.value)
+    private fun folder(world: String): Path = server.worldContainer.toPath().toAbsolutePath().normalize().resolve(world)
 
-    private fun loaded(name: WorldName): World? = server.getWorld(name.value)
+    private fun trio(name: WorldName): List<String> = Dimension.entries.map(name::of)
 
-    private fun open(name: WorldName, seed: Long?): Map<String, Any?> {
-        check(loaded(name) == null) { "world ${name.value} is loaded" }
-        val creator = WorldCreator(name.value).environment(World.Environment.NORMAL).keepSpawnLoaded(TriState.FALSE)
+    private fun checkUnloaded(name: WorldName) {
+        val loaded = trio(name).filter { server.getWorld(it) != null }
+        check(loaded.isEmpty()) { "worlds are loaded: $loaded" }
+    }
+
+    private fun open(world: String, dimension: Dimension, seed: Long?): World {
+        val creator = WorldCreator(world).environment(dimension.environment).keepSpawnLoaded(TriState.FALSE)
         seed?.let(creator::seed)
-        val world = checkNotNull(server.createWorld(creator)) { "world ${name.value} did not load" }
-        val spawn = world.spawnLocation
+        return checkNotNull(server.createWorld(creator)) { "world $world did not load" }
+    }
+
+    /** Opens the base world first, so the Nether and End take its seed when they are new. */
+    private fun openTrio(name: WorldName, seed: Long?): Map<String, Any?> {
+        val base = open(name.value, Dimension.OVERWORLD, seed)
+        (Dimension.entries - Dimension.OVERWORLD).forEach { open(name.of(it), it, base.seed) }
+        val spawn = base.spawnLocation
         return mapOf(
             "ok" to true,
             "world" to name.value,
-            "key" to world.key.toString(),
-            "folder" to folder(name).toString(),
-            "seed" to world.seed.toString(),
+            "key" to base.key.toString(),
+            "folder" to folder(name.value).toString(),
+            "seed" to base.seed.toString(),
             "spawn" to mapOf("x" to spawn.blockX, "y" to spawn.blockY, "z" to spawn.blockZ),
         )
     }
 
     override fun create(name: WorldName, seed: Long): Map<String, Any?> {
-        check(loaded(name) == null) { "world ${name.value} is loaded" }
-        try {
-            deleteTree(folder(name))
-        } catch (e: IOException) {
-            throw IllegalStateException("could not delete ${folder(name)}: $e")
+        checkUnloaded(name)
+        for (world in trio(name)) {
+            try {
+                deleteTree(folder(world))
+            } catch (e: IOException) {
+                throw IllegalStateException("could not delete ${folder(world)}: $e")
+            }
         }
-        val created = open(name, seed)
-        checkNotNull(loaded(name)).save()
+        val created = openTrio(name, seed)
+        trio(name).forEach { checkNotNull(server.getWorld(it)).save() }
         return created
     }
 
     override fun load(name: WorldName): Map<String, Any?> {
-        check(Files.isRegularFile(folder(name).resolve("level.dat"))) { "no world in ${folder(name)}" }
-        return open(name, null)
+        check(Files.isRegularFile(folder(name.value).resolve("level.dat"))) { "no world in ${folder(name.value)}" }
+        checkUnloaded(name)
+        return openTrio(name, null)
     }
 
     override fun unload(name: WorldName, save: Boolean): Map<String, Any?> {
-        val world = loaded(name) ?: return mapOf("ok" to true, "world" to name.value, "was_loaded" to false)
-        val inside = world.players.map { it.name }.sorted()
-        check(inside.isEmpty()) { "players are in ${name.value}: $inside" }
-        check(Bukkit.unloadWorld(world, save)) { "the server refused to unload ${name.value}" }
+        val loaded = trio(name).mapNotNull(server::getWorld)
+        if (loaded.isEmpty()) return mapOf("ok" to true, "world" to name.value, "was_loaded" to false)
+        val inside = loaded.flatMap { it.players }.map { it.name }.sorted()
+        check(inside.isEmpty()) { "players are in ${name.value}'s worlds: $inside" }
+        loaded.forEach { check(Bukkit.unloadWorld(it, save)) { "the server refused to unload ${it.name}" } }
         return mapOf("ok" to true, "world" to name.value, "was_loaded" to true, "saved" to save)
     }
 

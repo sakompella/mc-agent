@@ -35,7 +35,7 @@ class RunIdAndCommandTest {
 
     @Test
     fun worldCommandsReachOnlyBenchWorlds() {
-        val others = listOf(arrayOf("world", "load", "world"), arrayOf("world", "create", "bench_t1"), arrayOf("world", "create", "bench_t1", "9223372036854775808"), arrayOf("world", "unload", "bench_t1", "maybe"), arrayOf("world", "load", "bench_../x"), arrayOf("world"))
+        val others = listOf(arrayOf("world", "load", "world"), arrayOf("world", "create", "bench_t1"), arrayOf("world", "create", "bench_t1", "9223372036854775808"), arrayOf("world", "unload", "bench_t1", "maybe"), arrayOf("world", "load", "bench_../x"), arrayOf("world", "load", "bench_t1_nether"), arrayOf("world", "create", "bench_t1_the_end", "1"), arrayOf("world"))
         for (args in others) {
             assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, LamoCommand.parse(args), args.joinToString(" "))
         }

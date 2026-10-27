@@ -41,7 +41,7 @@
 > /lamo world create bench_t1 -42
 {"ok":true,"world":"bench_t1","seed":"-42"}
 > /lamo world create world 1
-{"ok":false,"error":"world name must match bench_[a-z0-9_]{1,40}"}
+{"ok":false,"error":"world name must match bench_[a-z0-9_]{1,40} and not end with _nether or _the_end"}
 > /lamo world create bench_t1 x
 {"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo world load bench_t1
