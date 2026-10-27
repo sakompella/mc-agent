@@ -14,6 +14,8 @@ internal class BridgeConfig(
     val token: String,
     val captureIntervalMs: Long,
     val allowlist: SourceAllowlist,
+    /** Null draws a frame on every loop cycle. */
+    val renderOnDemand: RenderOnDemand? = RenderOnDemand(DEFAULT_LOOP_FPS, DEFAULT_BASELINE_FPS),
 ) {
     /** The config file as written. Gson fills it through the no-argument constructor, so missing keys keep these defaults. */
     private class Stored {
@@ -23,10 +25,18 @@ internal class BridgeConfig(
         @SerializedName("capture_interval_ms") var captureIntervalMs: Long = 50
         var allow: List<String>? = null
         @SerializedName("token_file") var tokenFile: String? = ""
+        @SerializedName("render_on_demand") var renderOnDemand: StoredDemand? = StoredDemand()
+    }
+
+    private class StoredDemand {
+        @SerializedName("loop_fps") var loopFps: Int = DEFAULT_LOOP_FPS
+        @SerializedName("baseline_fps") var baselineFps: Int = DEFAULT_BASELINE_FPS
     }
 
     companion object {
         const val FILE = "lamo.json"
+        const val DEFAULT_LOOP_FPS = 120
+        const val DEFAULT_BASELINE_FPS = 5
 
         /** Reads [path], or writes the defaults there first. Throws on any invalid setting. */
         fun load(path: Path, json: Gson): BridgeConfig {
@@ -46,7 +56,8 @@ internal class BridgeConfig(
             require(bind != null && stored.port in 1..65535 && stored.captureIntervalMs in 10..60000) { "Invalid bridge config" }
             val bindAddress = InetAddress.getByName(bind)
             require(bindAddress.isLoopbackAddress || token.isNotBlank()) { "Non-loopback bind requires token" }
-            return BridgeConfig(bind, bindAddress, stored.port, token, stored.captureIntervalMs, SourceAllowlist.parse(stored.allow))
+            val demand = stored.renderOnDemand?.let { RenderOnDemand(it.loopFps, it.baselineFps) }
+            return BridgeConfig(bind, bindAddress, stored.port, token, stored.captureIntervalMs, SourceAllowlist.parse(stored.allow), demand)
         }
     }
 }

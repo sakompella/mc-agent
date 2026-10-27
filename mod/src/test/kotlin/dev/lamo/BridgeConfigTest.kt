@@ -4,6 +4,8 @@ import com.google.gson.Gson
 import java.nio.file.Files
 import java.nio.file.Path
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertNull
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.io.TempDir
@@ -19,5 +21,15 @@ class BridgeConfigTest {
         assertEquals(config.port, written.port)
         assertEquals(config.token, written.token)
         assertEquals(config.captureIntervalMs, written.captureIntervalMs)
+        assertEquals(RenderOnDemand(120, 5), written.renderOnDemand)
+    }
+
+    @Test
+    fun renderOnDemandIsOnUnlessSetToNull(@TempDir dir: Path) {
+        fun load(json: String) = BridgeConfig.load(dir.resolve(BridgeConfig.FILE).also { Files.writeString(it, json) }, Gson()).renderOnDemand
+        assertEquals(RenderOnDemand(120, 5), load("{}"))
+        assertEquals(RenderOnDemand(120, 2), load("""{"render_on_demand": {"baseline_fps": 2}}"""))
+        assertNull(load("""{"render_on_demand": null}"""))
+        assertThrows(IllegalArgumentException::class.java) { load("""{"render_on_demand": {"loop_fps": 120, "baseline_fps": 0}}""") }
     }
 }

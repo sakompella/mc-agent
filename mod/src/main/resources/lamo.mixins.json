@@ -13,6 +13,8 @@
     "WindowMixin",
     "WindowBootCrashMixin",
     "WindowGlSwapIntervalMixin",
+    "DrawOnDemandMixin",
+    "DrawOnDemandSwapMixin",
     "WindowVulkanVsyncMixin",
     "WindowSizingMixin",
     "VulkanGlfwInitMixin",

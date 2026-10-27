@@ -37,7 +37,18 @@ class SourceFrameTest {
                 val inBlock = camera?.let { InBlock.of(Feet(-0.3, 64.0, 12.996)) }
                 val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
                 image.setRGB(width - 1, height - 1, 0x123456)
-                Lamo.newest = Lamo.Frame(42, System.currentTimeMillis(), 0.0, 0.0, image, 9, camera, inBlock)
+                Lamo.newest =
+                    Lamo.Frame(
+                        42,
+                        System.currentTimeMillis(),
+                        0.0,
+                        0.0,
+                        image,
+                        9,
+                        ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
+                        camera,
+                        inBlock,
+                    )
                 val source = get("&size=source")
                 assertEquals(200, source.statusCode())
                 val decoded = ImageIO.read(ByteArrayInputStream(source.body()))
@@ -51,6 +62,15 @@ class SourceFrameTest {
                 assertEquals(inBlock?.let { "0.7,0.0,0.0" }, source.headers().firstValue("X-In-Block").orElse(null))
                 assertEquals(width.toString(), source.headers().firstValue("X-Frame-Width").orElseThrow())
                 assertEquals(height.toString(), source.headers().firstValue("X-Source-Height").orElseThrow())
+                val screen =
+                    client.send(
+                        HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/screen"))
+                            .header("Authorization", "Bearer test-token")
+                            .GET()
+                            .build(),
+                        HttpResponse.BodyHandlers.ofString(),
+                    )
+                assertEquals("""{"screen":"death","screen_id":9,"title":"You Died!"}""", screen.body(), "the screen report is the newest frame's")
                 val default = ImageIO.read(ByteArrayInputStream(get("").body()))
                 assertEquals(640, default.width)
                 assertEquals(360, default.height)

@@ -7,8 +7,10 @@ import org.junit.jupiter.api.Test
 class LamoMixinPluginTest {
     @Test
     fun renderersSelectTheirVsyncAndInitHooks() {
-        assertTrue(LamoMixinPlugin.appliesToRenderer(P + "WindowGlSwapIntervalMixin", false))
-        assertFalse(LamoMixinPlugin.appliesToRenderer(P + "WindowGlSwapIntervalMixin", true))
+        for (name in listOf("WindowGlSwapIntervalMixin", "DrawOnDemandMixin", "DrawOnDemandSwapMixin")) {
+            assertTrue(LamoMixinPlugin.appliesToRenderer(P + name, false))
+            assertFalse(LamoMixinPlugin.appliesToRenderer(P + name, true))
+        }
         for (name in listOf("WindowVulkanVsyncMixin", "VulkanGlfwInitMixin")) {
             assertTrue(LamoMixinPlugin.appliesToRenderer(P + name, true))
             assertFalse(LamoMixinPlugin.appliesToRenderer(P + name, false))
