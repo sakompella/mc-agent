@@ -7,7 +7,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { Deferred, Effect, Exit, Layer } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
@@ -16,7 +16,7 @@ import { drawScene } from "../src/scene.ts";
 import { TASKS } from "../src/tasks.ts";
 import { Telemetry } from "../src/telemetry.ts";
 import { TestBots } from "../src/test-bots.ts";
-import { placesOf } from "../src/world-backup.ts";
+import { placesOf, RunFailed } from "../src/world-backup.ts";
 
 const PLAYER = "human_t";
 
@@ -80,7 +80,7 @@ const rig = (refuse?: (command: string) => boolean) => {
 };
 
 /** A human contestant that is done once started, so the run ends after one poll, and marks its start among the commands. */
-const contestant = (commands: Array<string>, stop: Effect.Effect<void> = Effect.void) =>
+const contestant = (commands: Array<string>, began: Deferred.Deferred<void>, stop: Effect.Effect<void> = Effect.void) =>
 	Effect.map(human(PLAYER, { host: "127.0.0.1", port: 25565 }), (person): Contestant => {
 		let started = false;
 
@@ -88,24 +88,48 @@ const contestant = (commands: Array<string>, stop: Effect.Effect<void> = Effect.
 			...person,
 			stop,
 			start: () =>
-				Effect.sync(() => {
-					started = true;
-					commands.push(STARTED);
-				}),
+				Effect.andThen(
+					Effect.sync(() => {
+						started = true;
+						commands.push(STARTED);
+					}),
+					Deferred.succeed(began, undefined),
+				),
 			ended: Effect.sync(() => started),
 		};
 	});
 
-const trial = (refuse?: (command: string) => boolean, stop?: Effect.Effect<void>) => {
-	const { site, game, services } = rig(refuse);
+type Stage = Effect.Success<ReturnType<typeof arenaStage>>;
+
+/** How a test bends the usual run: a server that refuses some commands, another contestant or stage, or a second Ctrl-C once the contestant starts. */
+interface Twist {
+	readonly refuse?: (command: string) => boolean;
+	readonly stop?: Effect.Effect<void>;
+	readonly contestant?: (person: Contestant) => Contestant;
+	readonly stage?: (stage: Stage) => Stage;
+	readonly interruptOnStart?: boolean;
+}
+
+const trial = (twist: Twist = {}) => {
+	const { site, game, services } = rig(twist.refuse);
 
 	return Effect.gen(function* () {
 		const scene = yield* drawScene("early_game", 0);
 		// SAFETY: scriptedRcon keeps the commands in this array and only appends to it.
 		const commands = game.commands as Array<string>;
-		const player = yield* contestant(commands, stop);
-		const stage = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
-		const exit = yield* Effect.exit(runTrial(site, stage, player));
+		const began = yield* Deferred.make<void>();
+		const ordinary = yield* contestant(commands, began, twist.stop);
+		const player = twist.contestant?.(ordinary) ?? ordinary;
+		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
+		const stage = twist.stage?.(drawn) ?? drawn;
+		const run = yield* Effect.forkChild(runTrial(site, stage, player));
+
+		if (twist.interruptOnStart === true) {
+			yield* Deferred.await(began);
+			yield* Fiber.interrupt(run);
+		}
+
+		const exit = yield* Fiber.await(run);
 
 		return { exit, commands, runDir: join(site.runsDir, stage.runId), site };
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
@@ -137,7 +161,7 @@ test("a scored run puts the arena and the spawnpoint back and drops their recove
 
 test("a failed cleanup step leaves the later steps attempted, the recovery record kept and a failed record (#170)", async () => {
 	const fromBackup = (command: string): boolean => command.startsWith("clone ") && Number(command.split(" ")[1]) > 1500;
-	const { exit, commands, runDir, site } = await trial(fromBackup);
+	const { exit, commands, runDir, site } = await trial({ refuse: fromBackup });
 
 	expect(Exit.isFailure(exit)).toBe(true);
 	expect(String(Exit.isFailure(exit) ? exit.cause : "")).toContain("PartialCleanup");
@@ -154,12 +178,41 @@ test("a failed cleanup step leaves the later steps attempted, the recovery recor
 });
 
 test("a contestant whose stop dies still has the world put back over RCON, and the failure is named (#170)", async () => {
-	const { exit, commands, runDir, site } = await trial(undefined, Effect.die(new Error("stop hung")));
+	const { exit, commands, runDir, site } = await trial({ stop: Effect.die(new Error("stop hung")) });
 
 	expect(Exit.isFailure(exit)).toBe(true);
 	expect(commands.slice(commands.indexOf(STARTED))).toContain("scoreboard objectives remove deaths");
 	expect(existsSync(site.places.changes)).toBe(false);
 	expect(recordOf(runDir).failure.message).toContain("contestant stop: stop hung");
+});
+
+test("a set-up that fails after the arena is saved still puts the arena back, and leaves a failed record", async () => {
+	const failingSetUp = (stage: Stage): Stage => ({ ...stage, setUp: () => Effect.andThen(stage.setUp(), Effect.fail(new RunFailed({ reason: "failure after backup" }))) });
+	const { exit, runDir, site } = await trial({ stage: failingSetUp });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(recordOf(runDir).failure).toEqual({ type: "RunFailed", message: "failure after backup" });
+});
+
+test("an interrupted run still puts the arena and the spawnpoint back, and leaves a failed record", async () => {
+	const playsOn = (person: Contestant): Contestant => ({ ...person, ended: Effect.succeed(false) });
+	const { exit, runDir, site } = await trial({ contestant: playsOn, interruptOnStart: true });
+
+	expect(Exit.hasInterrupts(exit)).toBe(true);
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(existsSync(site.places.respawnRecord(PLAYER, site.set.player))).toBe(false);
+	expect(recordOf(runDir).failure.type).toBe("Interrupted");
+});
+
+test("a contestant whose report fails after the run leaves a failed record and no result", async () => {
+	const unreadable = (person: Contestant): Contestant => ({ ...person, report: () => Effect.fail(new RunFailed({ reason: "trace missing" })) });
+	const { exit, runDir, site } = await trial({ contestant: unreadable });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(recordOf(runDir).failure).toEqual({ type: "RunFailed", message: "trace missing" });
+	expect(existsSync(join(runDir, "result.json"))).toBe(false);
 });
 
 test("attemptAll runs every step and names each that failed or died", async () => {

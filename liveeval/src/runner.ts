@@ -391,6 +391,9 @@ const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<Retu
 		}
 	});
 
+/** A run ended by the second Ctrl-C, or by the process being stopped, after its world was put back. */
+const INTERRUPTED = { type: "Interrupted", message: "the run was interrupted" } as const;
+
 /** `watch` ends after which the contestant is not told the run is over: a planned kill, Ctrl-C. */
 const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 
@@ -422,8 +425,8 @@ const serverRecording = (runId: string, runDir: string) =>
 
 /**
  * Plays one attempt: takes the arena, sets the world up, puts the player on the start with nothing, starts the contestant, scores until
- * the run ends, and puts everything back with every step attempted. Writes the run record, and `result.json` beside a scored one. An
- * attempt that fails once its run directory is made leaves a failed record.
+ * the run ends, and puts everything back with every step attempted, once set-up has begun, however the attempt ends. Writes the run record,
+ * and `result.json` beside a scored one. An attempt that fails or is interrupted once its run directory is made leaves a failed record.
  */
 export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 	Effect.scoped(
@@ -488,8 +491,6 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 						const optionsBefore = yield* expected(files);
 
 						yield* writeDescribed;
-						yield* stage.setUp(runDir);
-						yield* sendAll(["scoreboard objectives add deaths deathCount", "gamerule immediate_respawn false"]);
 						const bots: Array<TestBot> = [];
 						const pausesRef = yield* Ref.make<Option.Option<Effect.Success<ReturnType<typeof followPauses>>>>(Option.none());
 
@@ -506,6 +507,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 						});
 
 						const played = Effect.gen(function* () {
+							yield* stage.setUp(runDir);
+							yield* sendAll(["scoreboard objectives add deaths deathCount", "gamerule immediate_respawn false"]);
 							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
 							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
@@ -531,79 +534,78 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 							if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
 							return { watched: result, server, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
-						}).pipe(Effect.exit);
+						});
 
-						const outcome = yield* played;
-
-						yield* putBack;
-
-						return yield* outcome;
+						return yield* Effect.onExit(played, () => putBack);
 					}),
 					rcon,
 				);
 			});
 
-			const ran = yield* Effect.exit(attempt);
+			const recordFailure = (exit: Exit.Exit<unknown, unknown>) =>
+				Effect.gen(function* () {
+					if (Exit.isSuccess(exit) || (yield* Ref.get(startedAt)) === undefined) return;
+					const error = Cause.squash(exit.cause);
 
-			if (Exit.isFailure(ran)) {
-				if ((yield* Ref.get(startedAt)) !== undefined) {
-					const error = Cause.squash(ran.cause);
-					const failure = { type: error instanceof Error && "_tag" in error ? String(error._tag) : error instanceof Error ? error.name : "Defect", message: reasonOf(ran.cause) };
+					const failure = Cause.hasInterruptsOnly(exit.cause)
+						? INTERRUPTED
+						: { type: error instanceof Error && "_tag" in error ? String(error._tag) : error instanceof Error ? error.name : "Defect", message: reasonOf(exit.cause) };
 
 					yield* Effect.flatMap(record({ outcome: "failed", failure }), (failed) => writeRecord(runDir, failed));
+				});
+
+			const scoredTrial = Effect.gen(function* () {
+				const { watched, server, deaths, optionsChanged, unresumed, pausedS } = yield* attempt;
+				const report = yield* contestant.report(runDir);
+				const fields = watched.scoring.fields;
+				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
+				const agentOutcome = report?.agentOutcome ?? null;
+				const status = optionsChanged.length > 0 ? OPTIONS_CHANGED : rateLimitedCalls > 0 || agentOutcome === "rate-limited" || unresumed ? "rate-limited" : "ok";
+
+				const verifier: Types.Mutable<Verifier> = {
+					rewards: { done: fields.done ? 1.0 : 0.0, ...fields.rewards },
+					end: watched.end,
+					done: fields.done,
+					time_to_done_s: fields.time_to_done_s,
+					run_s: round(watched.runS, 1),
+					milestones: fields.milestones ?? {},
+					deaths,
+				};
+
+				if (stage.region !== undefined) {
+					verifier.region = stage.region;
+					verifier.left_region = watched.leftRegionS !== null;
+					verifier.left_region_s = watched.leftRegionS;
 				}
 
-				return yield* Effect.failCause(ran.cause);
-			}
+				if (fields.reach !== undefined) verifier.reach = fields.reach;
 
-			const { watched, server, deaths, optionsChanged, unresumed, pausedS } = ran.value;
-			const report = yield* contestant.report(runDir);
-			const fields = watched.scoring.fields;
-			const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
-			const agentOutcome = report?.agentOutcome ?? null;
-			const status = optionsChanged.length > 0 ? OPTIONS_CHANGED : rateLimitedCalls > 0 || agentOutcome === "rate-limited" || unresumed ? "rate-limited" : "ok";
+				if (fields.bench !== undefined) verifier.bench = fields.bench;
+				const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
 
-			const verifier: Types.Mutable<Verifier> = {
-				rewards: { done: fields.done ? 1.0 : 0.0, ...fields.rewards },
-				end: watched.end,
-				done: fields.done,
-				time_to_done_s: fields.time_to_done_s,
-				run_s: round(watched.runS, 1),
-				milestones: fields.milestones ?? {},
-				deaths,
-			};
+				if (stage.plan.steps.length > 0) extra.interventions = watched.interventions.sent;
 
-			if (stage.region !== undefined) {
-				verifier.region = stage.region;
-				verifier.left_region = watched.leftRegionS !== null;
-				verifier.left_region_s = watched.leftRegionS;
-			}
+				if (report?.code !== undefined) extra.code = report.code;
 
-			if (fields.reach !== undefined) verifier.reach = fields.reach;
+				const scored = yield* record({
+					outcome: "scored",
+					verifier,
+					validity: { status, client_options_changed: optionsChanged, paused_s: round(pausedS, 1), unresumed_wait: unresumed, rate_limited_calls: rateLimitedCalls, agent_outcome: agentOutcome },
+					usage: report?.usage ?? null,
+					recordings: { server, client_frames: report?.clientFrames ?? null },
+					extra,
+				});
 
-			if (fields.bench !== undefined) verifier.bench = fields.bench;
-			const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
+				// SAFETY: `recordOf` answers a scored record for a scored ending.
+				const row = resultRow(scored as Scored);
 
-			if (stage.plan.steps.length > 0) extra.interventions = watched.interventions.sent;
+				yield* writeRecord(runDir, scored);
+				yield* writeResult(runDir, row);
 
-			if (report?.code !== undefined) extra.code = report.code;
-
-			const scored = yield* record({
-				outcome: "scored",
-				verifier,
-				validity: { status, client_options_changed: optionsChanged, paused_s: round(pausedS, 1), unresumed_wait: unresumed, rate_limited_calls: rateLimitedCalls, agent_outcome: agentOutcome },
-				usage: report?.usage ?? null,
-				recordings: { server, client_frames: report?.clientFrames ?? null },
-				extra,
+				return row;
 			});
 
-			// SAFETY: `recordOf` answers a scored record for a scored ending.
-			const row = resultRow(scored as Scored);
-
-			yield* writeRecord(runDir, scored);
-			yield* writeResult(runDir, row);
-
-			return row;
+			return yield* Effect.onExit(scoredTrial, recordFailure);
 		}),
 	);
 

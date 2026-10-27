@@ -5,7 +5,7 @@ import { benchScoring, type Chat, type ChatLine, clear, prepare, type VerifierSp
 import { Draw, drawTask, placed, rulesCommands, taskNamed, TASKS } from "@lamo/liveeval/bench-tasks";
 import { milestones, VERIFIER } from "@lamo/liveeval/early-game";
 import { reach, reachTask, verifierOf } from "@lamo/liveeval/reach";
-import type { RunRecord } from "@lamo/liveeval/run-record";
+import { type RunRecord, taskVersion } from "@lamo/liveeval/run-record";
 import { RECORD_FILE, readRecord } from "@lamo/liveeval/run-records";
 import { commands, digest, FAMILIES, groundY, isTargetless, pathLength, problems, Scene, target } from "@lamo/liveeval/scene";
 import type { Scoring } from "@lamo/liveeval/scoring";
@@ -321,17 +321,27 @@ export const replay = (run: string, kind: Schema.JsonObject, build: (chat: Chat)
 		);
 	});
 
-/** Bench runs and runs of a scene family; the rest, as free play, have no task or scene to compare, and are counted by family. */
+/** A scene Python drew has a task version without the family's revision; TypeScript draws from revision 1 (#187), a scene Python has not. */
+const drawnByPython = ({ task }: RunRecord): boolean => task.version === taskVersion(task.scene_digest, task.objective, task.cap_s, 0);
+
+/**
+ * Bench runs and runs of a scene family; the rest, as free play, have no task or scene to compare, and are counted by family. Of the scene
+ * runs, only those on a scene Python drew are compared with Python's scene.
+ */
 export const playable = <Run extends { readonly record: RunRecord }>(runs: ReadonlyArray<Run>) => {
 	const isScene = (family: string): boolean => FAMILIES.some((known) => known === family);
 	const others = runs.flatMap(({ record }) => (record.task.family === "bench" || isScene(record.task.family) ? [] : [record.task.family]));
+	const scenes = runs.filter(({ record }) => isScene(record.task.family));
 
 	return {
 		bench: runs.filter(({ record }) => record.task.family === "bench"),
-		scenes: runs.filter(({ record }) => isScene(record.task.family)),
+		scenes,
+		pythonScenes: scenes.filter(({ record }) => drawnByPython(record)),
 		skipped: new Map(others.map((family) => [family, others.filter((other) => other === family).length])),
 	};
 };
+
+const drawnNote = (count: number): string => (count === 0 ? "" : `, ${count} on scenes TypeScript drew (no Python scene to compare)`);
 
 const skippedNote = (skipped: ReadonlyMap<string, number>): string =>
 	skipped.size === 0 ? "" : `, skipped ${[...skipped].map(([family, count]) => `${count} ${family}`).join(", ")} (no bench task or scene family to replay)`;
@@ -387,9 +397,9 @@ const compareRoot = (logs: string, checkout: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const runs = yield* recordsUnder(logs);
-		const { bench, scenes: families, skipped } = playable(runs);
+		const { bench, scenes: families, pythonScenes, skipped } = playable(runs);
 		const draws = [...new Set(bench.map(({ record }) => `${record.task.name}:${seedOf(record)}`))].map((key) => key.split(":").map((part, index) => (index === 1 ? Number(part) : part)));
-		const scenes = [...new Set(families.map(({ record }) => `${record.task.family}:${seedOf(record)}`))].map((key) => key.split(":").map((part, index) => (index === 1 ? Number(part) : part)));
+		const scenes = [...new Set(pythonScenes.map(({ record }) => `${record.task.family}:${seedOf(record)}`))].map((key) => key.split(":").map((part, index) => (index === 1 ? Number(part) : part)));
 		const stalls = [...new Set([60, ...families.flatMap(({ record }) => (record.outcome === "scored" && record.verifier.reach ? [record.verifier.reach.stall_s] : []))])];
 		const first = yield* python(checkout, { draws, setups: draws, scenes, stalls, replays: [] });
 		const differences: Array<Difference> = [];
@@ -427,7 +437,7 @@ const compareRoot = (logs: string, checkout: string) =>
 			differences.push(...deltas(key, "setup#", entryOf(entryOf(first, "setups"), key), setup));
 		}
 
-		const recordedDigests = new Map(families.map(({ record }) => [`${record.task.family}:${seedOf(record)}`, record.task.scene_digest]));
+		const recordedDigests = new Map(pythonScenes.map(({ record }) => [`${record.task.family}:${seedOf(record)}`, record.task.scene_digest]));
 
 		for (const [family, seed] of scenes) {
 			const key = `${family}:${seed}`;
@@ -474,7 +484,7 @@ const compareRoot = (logs: string, checkout: string) =>
 				const task = record.task.name === "table" ? EARLY_GAME_TASKS.table : EARLY_GAME_TASKS.pickaxe;
 
 				jobs.push(yield* replay(run, { kind: "milestones", task: task.name }, () => milestones(task), undefined, milestonesWorld, player, pollsAt));
-			} else {
+			} else if (drawnByPython(record)) {
 				const scene = sceneOf(entryOf(entryOf(first, "scenes"), `${record.task.family}:${seed}`));
 				const stall = record.verifier.reach?.stall_s ?? 60;
 
@@ -495,7 +505,7 @@ const compareRoot = (logs: string, checkout: string) =>
 		return {
 			root: logs,
 			requests: TASKS.length + draws.length * 3 + scenes.length + jobs.length,
-			statuses: `${runs.length} records, ${draws.length} bench draws, ${scenes.length} scenes, ${jobs.length} verifier replays${skippedNote(skipped)}`,
+			statuses: `${runs.length} records, ${draws.length} bench draws, ${scenes.length} scenes, ${jobs.length} verifier replays${drawnNote(families.length - pythonScenes.length)}${skippedNote(skipped)}`,
 			differences,
 		} satisfies Findings;
 	});
