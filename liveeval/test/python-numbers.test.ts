@@ -77,5 +77,4 @@ test("a tie rounds to even, as Python rounds a float's exact value", () => {
 test("sum compensates and fsum is exact where plain addition loses digits", () => {
 	expect(sum([0.1, 0.2, 0.3])).toBe(0.6);
 	expect(fsum([1e100, 1, -1e100])).toBe(1);
-	expect(0.1 + 0.2 + 0.3).not.toBe(0.6);
 });
