@@ -9,6 +9,7 @@
 - Amended by the user, 2026-10-26: the feet's position within their block, the other exception (#210).
 - Amended by the user, 2026-10-28: the hotbar is read while it is drawn.
 - Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-29: the crosshair target, entities in view and height grid are on by default in every run; a run spec's `agent.reads` can name fewer or none.
+- Amended by Aditya, 2026-10-29: an observation's frame and screen are drawn after the latest client tick (#214).
 
 ## Context
 
@@ -65,6 +66,8 @@ The user approved names on 2026-10-19 and made them the default with the grid on
 By default with the height grid, each cell may carry the English display name of the highest drawn block or fluid the grid's rays met on top of its column. The rules are the crosshair's: the display name only, matching `^[A-Za-z][A-Za-z '-]{0,47}$`; fluids are `Water` and `Lava`; a block the game does not draw (barrier, structure void) is never named, and an entity never names a cell. A cell whose top is a fluid gives its name in place of a height. Names never change a height, and labels such as "danger" stay forbidden. A name comes only from what the screen draws. Names are switched per run so their effect on play can be measured. How the mod picks each name is in `mod/README.md` ("Height grid", "Names").
 
 ## Consequences
+
+The client draws frames on demand (ADR-0004). An observation's frame is one drawn after the latest client tick, so it never predates an input the client applied, and its screen and HUD state are read as that frame was captured, so the text describes the picture. A picture drawn for no input or reader can be up to a baseline period old; asking for a frame makes a fresh one.
 
 Screen, HUD and hotbar state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 

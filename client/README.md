@@ -16,7 +16,7 @@ The lamo mod is written in Kotlin and needs Fabric Language Kotlin. Sodium bundl
 - `main/` shared game dir (versions, libraries, assets). Installed with `portablemc start --dry`. Git-ignored.
 - `<instance>/` work dir: `mods/`, `config/`, `options.txt`. Mods are git-ignored.
 - `mods.json` mod URLs and sha512. `tools/src/setup-instances.ts` downloads, verifies and builds the instance.
-- `options.template.txt` shared options (854x480, FOV 90, brightness 'Bright', 30 FPS, no AFK throttle, low render settings, sound 0).
+- `options.template.txt` shared options (854x480, FOV 90, brightness 'Bright', a 30 FPS cap for a client that draws every loop cycle, no AFK throttle, low render settings, sound 0).
 - `tools/src/make-launch-cmd.ts` builds the java command from the version JSONs. Running it without arguments generates the ignored `launch_cmd.txt` template.
 - `tools/src/check-mods.ts` checks `depends`, `breaks` and `conflicts`, including nested jars.
 
@@ -49,7 +49,7 @@ name because the evaluator clears its inventory and advancements.
 
 ## Linux launcher
 
-The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep the configured 30 FPS cap. Minecraft still limits iconified windows, but cage does not iconify the game. The hidden-mode throttle mixin applies only to launches with `-Dlamo.hidden=true`, not the Linux cage launcher.
+The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep their loop rate: 120 cycles a second, drawing frames on demand (`mod/README.md`, "Frames drawn on demand"). Minecraft still limits iconified windows, but cage does not iconify the game. The hidden-mode throttle mixin applies only to launches with `-Dlamo.hidden=true`, not the Linux cage launcher.
 
 `linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, with its own player name, bridge port, token file and render node per set. `RUNBOOK.md` ("Client on server-box") has the commands, the pinned nixpkgs and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
