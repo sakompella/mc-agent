@@ -169,7 +169,7 @@ export const AppliedSchema = Type.Object(
 
 export const PlumbingErrorSchema = Type.Union([
 	errorOf("BadArgument", { phase: PHASE.validation, field: Type.String(), message: Type.String() }),
-	errorOf("ReadOff", { phase: PHASE.validation, read: HelperRead }),
+	errorOf("ReadOff", { phase: PHASE.validation, read: HelperRead, message: Type.String() }),
 	errorOf("NoControl", { phase: PHASE.ownership }),
 	errorOf("StaleCommand", { phase: PHASE.ownership }),
 	errorOf("StaleScreen", { phase: PHASE.application }),

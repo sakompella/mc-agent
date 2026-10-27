@@ -17,7 +17,7 @@ export type HelperRead = "heightGrid" | "crosshair" | "entities";
 
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
-	| { kind: "ReadOff"; phase: "validation"; read: HelperRead }
+	| { kind: "ReadOff"; phase: "validation"; read: HelperRead; message: string }
 	| { kind: "NoControl"; phase: "ownership" }
 	| { kind: "StaleCommand"; phase: "ownership" }
 	| { kind: "StaleScreen"; phase: "application" }
@@ -222,7 +222,7 @@ export type Core = InteractCore & {
 	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
 	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`. */
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;

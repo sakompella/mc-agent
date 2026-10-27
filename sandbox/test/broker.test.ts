@@ -273,7 +273,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
 		expect(seen.isOk() && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
-		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair" }));
+		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair", message: expect.stringMatching(/fixed when the run starts.*On in this run: none$/) }));
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
