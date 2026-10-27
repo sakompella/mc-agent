@@ -163,8 +163,7 @@ internal class Telemetry(
 
         fun Location.blockCoordinates(): Map<String, Any?> = mapOf("x" to blockX, "y" to blockY, "z" to blockZ)
 
-        /** Player#isOnGround is deprecated because the client reports it. That client-reported value is what we want to record. */
-        @Suppress("DEPRECATION")
+        @Suppress("DEPRECATION") // Player#isOnGround is deprecated because the client reports it; that client-reported value is what we record
         fun snapshot(player: Player): Map<String, Any?> {
             val at = player.location
             val world = at.world

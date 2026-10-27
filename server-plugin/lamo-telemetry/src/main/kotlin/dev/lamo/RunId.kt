@@ -1,6 +1,5 @@
 package dev.lamo
 
-/** A run name that is safe as a file name. */
 @JvmInline
 internal value class RunId(val value: String) {
     init {
