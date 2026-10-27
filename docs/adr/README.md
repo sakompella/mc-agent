@@ -34,7 +34,6 @@ Rules:
 | [0024](human-approved/0024-chat-messages-are-events-for-the-mind.md) | Chat messages are events for the agent | user |
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for all JVM code, mixins included | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
-| [0027](human-approved/0027-textured-viewer-fed-by-the-mod.md) | A textured world viewer for the user, fed by the mod | user |
 | [0030](human-approved/0030-agent-sees-only-the-players-screen.md) | Fair-play capability limit; no F3 or privileged information; optional named height grid | user |
 | [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, cross-review, merges, commits | user |
 | [0033](human-approved/0033-chat-delivery-contract.md) | Each chat message reaches the agent once | user |
