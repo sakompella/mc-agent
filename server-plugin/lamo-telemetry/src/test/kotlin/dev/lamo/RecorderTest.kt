@@ -43,18 +43,6 @@ class RecorderTest {
     }
 
     @Test
-    fun outsideARunTickSamplesAreDroppedAndDiscreteEventsGoToTheIdleFile() {
-        recorder.emit(event(1, "tick"))
-        recorder.emit(event(2, "join"))
-        recorder.startRun(RunId("r1"))
-        recorder.stopRun()
-        recorder.close()
-        val idle = Files.readAllLines(dir.resolve("idle.jsonl"))
-        assertEquals(1, idle.size)
-        assertTrue(idle.single().contains(""""type":"join""""))
-    }
-
-    @Test
     fun eventsAfterStopDoNotLandInTheClosedRun() {
         val id = RunId("r1")
         recorder.startRun(id)

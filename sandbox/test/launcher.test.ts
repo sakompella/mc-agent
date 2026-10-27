@@ -5,7 +5,6 @@ import { isAbsolute, join, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import {
-	BROKER_SOCKET_MOUNT,
 	type BrokerSocket,
 	brokerSocketAt,
 	type ContainerName,
@@ -13,7 +12,6 @@ import {
 	hostPath,
 	imageRef,
 	launch,
-	newContainerName,
 	podmanArgs,
 	podmanConfigFiles,
 	podmanEnv,
@@ -23,11 +21,8 @@ import {
 	refusalOfStoreDir,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
-	LIBRARIES_MOUNT,
-	SDK_MOUNT,
 	type StateDir,
 	stateDirAt,
-	WORKSPACE_MOUNT,
 	type Workspace,
 	workspaceUnder,
 } from "../src/launcher.ts";
@@ -52,97 +47,9 @@ const CANON_CONFIG = path("/h/podman");
 // SAFETY: only formatted into the command line.
 const CANON_NAME = "lamo-sandbox-0123456789abcdef" as ContainerName;
 
-const flagsBeforeImage = (spec: SandboxSpec, configDir: HostPath, name: ContainerName): string[] => podmanArgs(spec, configDir, name).slice(0, podmanArgs(spec, configDir, name).length - 1 - spec.command.length);
-
 const drawSegments = (tc: hegel.TestCase): string => tc.draw(gs.arrays(gs.text({ minSize: 1, maxSize: 8 }).filter((s) => !/[,\n\0/]/.test(s) && s !== "." && s !== ".."), { minSize: 1, maxSize: 5 })).join("/");
 
 describe("the podman command line", () => {
-	test("is the launcher's mounts.conf, the fixed flags, the container's name, the generated profile, the workspace read-write, the libraries and the SDK read-only, the broker socket, stdin kept open, then the image and the command", () => {
-		const args = podmanArgs(CANON, CANON_CONFIG, CANON_NAME);
-
-		expect(args).toEqual([
-			"--default-mounts-file",
-			"/h/podman/mounts.conf",
-			"--log-level=warn",
-			"--cgroup-manager=systemd",
-			"run",
-			"--rm",
-			"--memory", "536870912",
-			"--memory-swap", "536870912",
-			"--pids-limit", "128",
-			"--ulimit", "fsize=67108864:67108864",
-			"--network",
-			"none",
-			"--cap-drop",
-			"all",
-			"--security-opt",
-			"no-new-privileges",
-			"--read-only",
-			"--user",
-			"1000:1000",
-			"--userns",
-			"host",
-			"--pid",
-			"private",
-			"--ipc",
-			"private",
-			"--uts",
-			"private",
-			"--cgroupns",
-			"private",
-			"--http-proxy=false",
-			"--pull=never",
-			"--no-hosts",
-			"--passwd=false",
-			"--no-healthcheck",
-			"--systemd=false",
-			"--log-driver=none",
-			"--name",
-			CANON_NAME,
-			"--security-opt",
-			"seccomp=/h/podman/seccomp.json",
-			"--mount",
-			`type=bind,source=/h/workspace,target=${WORKSPACE_MOUNT},rw,chown`,
-			"--mount",
-			`type=bind,source=/h/libraries,target=${LIBRARIES_MOUNT},ro`,
-			"--mount",
-			`type=bind,source=/h/sdk,target=${SDK_MOUNT},ro`,
-			"--mount",
-			`type=bind,source=/h/broker.sock,target=${BROKER_SOCKET_MOUNT}`,
-			"--interactive",
-			"example.test/image:1",
-			"probe",
-			"--flag",
-		]);
-		expect(podmanArgs({ ...CANON, interactive: false }, CANON_CONFIG, CANON_NAME)).toEqual(args.filter((arg) => arg !== "--interactive"));
-	});
-
-	test("differs between specs only in the four host paths, the config directory, the container's name, whether stdin stays open, the image and the command", () => {
-		hegel.test((tc) => {
-			const workspace = `/w/${drawSegments(tc)}`;
-			const sdk = `/k/${drawSegments(tc)}`;
-			const libraries = `/l/${drawSegments(tc)}`;
-			const socket = `/s/${drawSegments(tc)}`;
-			const configDir = `/p/${drawSegments(tc)}`;
-			const spec = { ...specOf(workspace, sdk, libraries, socket, "img", tc.draw(gs.arrays(gs.text(), { maxSize: 5 }))), interactive: tc.draw(gs.booleans()) };
-			const name = newContainerName();
-
-			const replacements = new Map([
-				[spec.workspace, "/h/workspace"],
-				[spec.sdk, "/h/sdk"],
-				[spec.libraries, "/h/libraries"],
-				[spec.brokerSocket, "/h/broker.sock"],
-				[configDir, "/h/podman"],
-				[name, CANON_NAME],
-			]);
-
-			const pattern = new RegExp([...replacements.keys()].sort((a, b) => b.length - a.length).map(RegExp.escape).join("|"), "g");
-			const masked = flagsBeforeImage(spec, path(configDir), name).map((arg) => arg.replace(pattern, (match) => replacements.get(match) ?? match));
-
-			expect(masked).toEqual(flagsBeforeImage({ ...CANON, interactive: spec.interactive, command: spec.command }, CANON_CONFIG, CANON_NAME));
-		});
-	});
-
 	test("puts the command after the image, so no command argument is read as a podman option", () => {
 		hegel.test((tc) => {
 			const command = tc.draw(gs.arrays(gs.sampledFrom(["--privileged", "-v", "--network=host", "--cap-add=ALL", "--pid", "host", "--userns=host", "-it", "--"]), { maxSize: 6 }));

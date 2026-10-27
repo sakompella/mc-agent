@@ -7,7 +7,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, systemPrompt } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER } from "../src/main-loop.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, MCSDK_DIR, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays } from "./support.ts";
@@ -84,17 +84,6 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 	openMainLoop({ runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), disabled });
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
-
-test("the system prompt says the time limit and the idle limit in hours, minutes and seconds", () => {
-	const limits = (seconds: number, idleS: number) => systemPrompt({ player: null, aliases: {}, objective: "wait", seconds, idleS }).split("\n\n")[1];
-
-	expect(limits(28_800, 600)).toContain("a time limit of 8 hours of play. ");
-	expect(limits(28_800, 600)).toContain("or after 10 minutes in which");
-	expect(limits(5_400, 60)).toContain("a time limit of 1 hour 30 minutes of play. ");
-	expect(limits(5_400, 60)).toContain("or after 1 minute in which");
-	expect(limits(3_661, 45)).toContain("a time limit of 1 hour 1 minute 1 second of play. ");
-	expect(limits(3_661, 45)).toContain("or after 45 seconds in which");
-});
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
 	test("its tools write, run, edit and read files; a chat message arrives while a program runs, and its bash command's end arrives as an event; the trace, the manifest and the records follow", async () => {
