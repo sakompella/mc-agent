@@ -6,7 +6,7 @@ import java.util.HexFormat
 import org.bukkit.Bukkit
 import org.bukkit.plugin.java.JavaPlugin
 
-/** Evaluator-only telemetry. It never talks to the player or the agent. */
+/** Evaluator-only telemetry and task worlds. It never talks to the player or the agent. */
 class LamoTelemetryPlugin : JavaPlugin() {
     private class Running(val recorder: Recorder, val command: LamoCommand)
 
@@ -24,6 +24,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
             lamo.setExecutor(command)
             lamo.tabCompleter = command
             server.pluginManager.registerEvents(telemetry, this)
+            server.pluginManager.registerEvents(TrioRouting(server), this)
             server.scheduler.runTaskTimer(this, Runnable { telemetry.sample() }, 1L, SAMPLE_EVERY_TICKS.toLong())
             logger.info("tracking ${tracked.names}, data in $dataDir")
         } catch (e: IOException) {

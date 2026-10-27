@@ -1,6 +1,6 @@
 # lamo-telemetry
 
-A Paper plugin that records what happens to the agent player on the server. It is evaluator data only, like RCON. Nothing from it ever reaches the agent.
+A Paper plugin that records what happens to the agent player on the server, and makes the evaluator's task worlds. Its records are evaluator data only, like RCON. Nothing from them ever reaches the agent.
 
 Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). JSON encoding uses Gson from Paper. The only additional runtime dependency is `kotlin-stdlib`. The jar does not bundle it: `plugin.yml` lists it under `libraries` and Paper downloads it from Maven Central (through Paper's default mirror) the first time the plugin loads, then keeps it in the server's `libraries/` folder. The server needs outbound HTTPS once.
 
@@ -23,11 +23,23 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 | `/lamo run start <id>` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Reply has `server_ms` and `tick`. |
 | `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type and dropped records. The file is complete when the reply arrives. |
 | `/lamo run status` | Run state, queue length, dropped records, tracked players, the sample period, `server_ms`, `tick`, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
-| `/lamo world create <name> <seed>` | Deletes the folder `<name>` in the server directory, makes a new world there from `<seed>` and saves it. Refuses a loaded world. Reply has `key` (the dimension, as `minecraft:<name>` for `execute in`), `folder`, `seed` and `spawn`. |
-| `/lamo world load <name>` | Loads the world in folder `<name>`, which must hold a `level.dat`. Same reply. |
-| `/lamo world unload <name> save\|discard` | Unloads the world, saving it or not. Refuses while a player is in it. `was_loaded` is false when it was not loaded. |
+| `/lamo world create <name> <seed>` | Deletes the trio's folders in the server directory, makes its three worlds from `<seed>` and saves them. Refuses while any of them is loaded. Reply has `key` (the base world's dimension, as `minecraft:<name>` for `execute in`), `folder`, `seed` and `spawn`, all of the base world. |
+| `/lamo world load <name>` | Loads the trio from its folders. The base world's must hold a `level.dat`; a missing Nether or End is made from the base world's seed. Same reply. |
+| `/lamo world unload <name> save\|discard` | Unloads the trio's loaded worlds, saving them or not. Refuses while a player is in any of them. `was_loaded` is false when none was loaded. |
 
-World names match `bench_[a-z0-9_]{1,40}`, so these commands never touch the server's own worlds. They are the bench's task worlds (`liveeval/bench.py`): the evaluator copies a template folder over a world while it is unloaded, then loads it. A world loads without keeping spawn chunks in memory; the evaluator force-loads what a task needs.
+`<name>` is a base world: it matches `bench_[a-z0-9_]{1,40}` and does not end with `_nether` or `_the_end`, so these commands never touch the server's own worlds. Each command acts on the base world's trio: the base world (`NORMAL`), `<name>_nether` (`NETHER`) and `<name>_the_end` (`THE_END`), from one seed. They are the bench's task worlds (`liveeval/src/worlds.ts`): the evaluator copies template folders over a trio while it is unloaded, then loads it. A world loads without keeping spawn chunks in memory; the evaluator force-loads what a task needs.
+
+## Trios
+
+The server sends a portal in any world to its own Nether, End or main world. For a world of a trio the plugin points it at the trio instead (`Portals.kt`, `PlayerPortalEvent` and `EntityPortalEvent`):
+
+- A Nether portal leads to the trio's Nether or overworld, at the coordinates the server worked out (scaled 8:1); the server then finds or builds the portal there.
+- An End portal leads to the trio's End, at the obsidian platform the server builds there. Paper runs a dragon fight in every `THE_END` world, so the dragon spawns and its death opens the exit portal.
+- An entity through the End's exit portal lands at the trio overworld's spawn. A player through it respawns instead (`PlayerRespawnEvent`, reason `END_PORTAL`; no portal event fires).
+- A player who respawns after a death in a trio, or after the End's exit portal, keeps the server's place when it is in the trio (a bed, an anchor or a spawnpoint there). Otherwise the player respawns at the trio overworld's spawn, never in the server's main world.
+- A portal whose trio world is not loaded does nothing.
+
+Worlds outside a trio keep the server's behaviour.
 
 ## Output
 
@@ -90,4 +102,5 @@ With no run open, the sampler returns at its first line and the handlers return 
 
 - `GoldenTest` compares the wire output with the files in `src/test/resources/golden/`: the run and idle files, the events the real handlers write (driven through Bukkit interfaces answered by `Fakes`), and the replies to `/lamo`. The fixtures were generated from the Java plugin before the port. `GOLDEN_UPDATE=1 ./gradlew test` rewrites them; a diff in them is a change to what `liveeval` reads. `InventoryType` cannot load without a server, so the inventory events carry a null `inventory` there.
 - Example tests cover the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full, idle rollover).
+- `TrioTest` checks the trio's names, where a portal from each of its worlds leads, and where a player respawns, against independent predicates (Hegel).
 - Hegel property tests read `Json` output back with a strict parser (any string, any record, number rounding), check run ids and command parsing against independent predicates, and check the recorder's ordering, completeness, idle routing and drop accounting over generated events.
