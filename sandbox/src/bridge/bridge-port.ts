@@ -22,6 +22,7 @@ import {
 	type StopReceipt,
 	type SubmitCommand,
 } from "./port.ts";
+import type { Camera } from "../../../mcsdk/src/public.ts";
 import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
@@ -111,6 +112,14 @@ const frameSizeOf = (headers: Headers): FrameSize | null => {
 	const height = Number(headers.get("X-Frame-Height") ?? Number.NaN);
 
 	return Number.isSafeInteger(width) && width >= 1 && Number.isSafeInteger(height) && height >= 1 ? { width, height } : null;
+};
+
+/** The frame's camera from its `X-Camera-Pitch` and `X-Camera-Yaw`, or null when either is missing or out of its range. */
+const cameraOf = (headers: Headers): Camera | null => {
+	const pitch = Number(headers.get("X-Camera-Pitch") ?? Number.NaN);
+	const yaw = Number(headers.get("X-Camera-Yaw") ?? Number.NaN);
+
+	return pitch >= -90 && pitch <= 90 && yaw >= -180 && yaw < 180 ? { pitch, yaw } : null;
 };
 
 const TAP_NAME: Record<TapKey, string> = {
@@ -313,7 +322,7 @@ export class BridgePort implements GamePort {
 		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
 		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), entitiesRead]);
 
-		return Result.ok({ ref: { boot: this.boot, seq }, screenId, png, ageMsAtFetch: age, capturedAtUtc, screen, heightGrid, crosshair, entities });
+		return Result.ok({ ref: { boot: this.boot, seq }, screenId, png, ageMsAtFetch: age, capturedAtUtc, screen, camera: cameraOf(response.headers), heightGrid, crosshair, entities });
 	}
 
 	private noteScreen(seq: number, screen: number | null): void {

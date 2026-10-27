@@ -5,6 +5,7 @@
 - Approved by: the user, 2026-10-20
 - Amended by the user, 2026-10-20, with the fair-play capability limit and explicit F3 ban.
 - Amended by the user, 2026-10-25: structured reads of what is on screen, and the test each must pass.
+- Amended by the user, 2026-10-26: the camera's absolute pitch and yaw, the one exception to the F3 ban (#203).
 
 ## Context
 
@@ -30,11 +31,13 @@ Allowed examples:
 - the crosshair target: the name of the block or entity under the crosshair, and its distance up to 12 blocks; past 12 blocks, the name only (the user, 2026-10-11);
 - entities in view, by kind and the box of the frame each one's visible part covers, which also gives its apparent size; no distance or direction in the world (the user, 2026-10-11; boxes under rule 2 of "Structured reads", 2026-10-25).
 
-These two, like the height grid, are optional and switched per run with `agent --reads entities,crosshair,heightGrid`, off by default. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
+- the camera's pitch and yaw, in degrees to a tenth, with every observation (the user, 2026-10-26: "just ship both", after a look began reporting the turn it made). A player can roughly tell where they are looking, and agents already infer it from frames; the free-play agent blamed missing orientation for most of its deaths. These two numbers are the only exception to the F3 ban below: no position, no facing block or direction name, nothing else from the debug screen. Unlike the reads below, they are always on.
+
+The crosshair target and entities in view, like the height grid, are optional and switched per run with `agent --reads entities,crosshair,heightGrid`, off by default. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 
 Not allowed:
 
-- coordinates, facing as numbers, or anything from the debug screen;
+- coordinates, facing as numbers other than the camera's pitch and yaw, or anything else from the debug screen;
 - what block or entity is where in the world (a hook must not reveal hidden world state), including anything behind other blocks, out of view or in unloaded chunks;
 - exact distances, mob health, entity ids, server state, RCON output, telemetry;
 - facts computed from hidden state (paths, reach, rays that pass through or behind what is drawn).
@@ -47,7 +50,7 @@ The agent may get structured data about what is on screen, added one read at a t
 
 1. It describes what is visible on screen in that frame: drawn, in view and not behind other blocks. Nothing off-screen, occluded or in unloaded chunks.
 2. A normal, possibly skilled, player could reasonably get it from what is visible. Values are no more precise than a player can judge: screen positions and apparent sizes rather than block distances, and coarse buckets where a player only estimates.
-3. It is never coordinates, facing as numbers or debug-screen data. This is stricter than a vanilla player, who can press F3, and is deliberate.
+3. It is never coordinates, facing as numbers (beyond the camera's pitch and yaw above) or debug-screen data. This is stricter than a vanilla player, who can press F3, and is deliberate.
 4. Input stays human-like (relative looks, bounded moves), so a read cannot become a superhuman aimbot on its own.
 
 ## Height-grid names

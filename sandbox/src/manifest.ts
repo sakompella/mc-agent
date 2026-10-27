@@ -3,6 +3,7 @@ import { join, resolve } from "node:path";
 import { TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
 import { RateLimitPolicy } from "./models/rate-limit.ts";
+import { PROTOCOL_VERSION } from "./protocol.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import { ResourceLimits } from "./resource-limits.ts";
 import { StepFailure } from "./steps.ts";
@@ -21,8 +22,8 @@ const NullableString = Type.Union([Type.String(), Type.Null()]);
 /** `dirty` when tracked files differ from the commit, and the sha256 of that diff; the sha256 of the untracked files git does not ignore, their paths and contents. */
 const Code = Type.Object({ commit: NullableString, dirty: Type.Boolean(), diffSha256: NullableString, untrackedSha256: NullableString });
 
-/** `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. `sdkLibraries` are the libraries the SDK vendors, with their versions, and `sdkLibrariesSha256` names the shared bundle the run mounted them from. */
-const Versions = Type.Object({ sdk: Type.String(), sdkLibraries: Type.Record(Type.String(), Type.String()), sdkLibrariesSha256: Type.String(), bun: Type.String(), podman: NullableString, image: Type.String(), imageId: NullableString, seccompPin: Type.String() });
+/** `protocol` is the broker protocol the run's SDK speaks, which changes whenever an observation does; manifests from before it was recorded lack it. `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. `sdkLibraries` are the libraries the SDK vendors, with their versions, and `sdkLibrariesSha256` names the shared bundle the run mounted them from. */
+const Versions = Type.Object({ sdk: Type.String(), protocol: Type.Optional(Type.Integer()), sdkLibraries: Type.Record(Type.String(), Type.String()), sdkLibrariesSha256: Type.String(), bun: Type.String(), podman: NullableString, image: Type.String(), imageId: NullableString, seccompPin: Type.String() });
 
 const Limits = Type.Object({
 	resources: ResourceLimits,
@@ -132,7 +133,7 @@ export const hostVersions = (image: string, imageId: string | null, sdkLibraries
 	const pin = JSON.parse(readFileSync(join(REPO, "sandbox", "seccomp", "pin.json"), "utf8"));
 	const podman = Bun.which("podman") === null ? null : (output(["podman", "--version"])?.trim() ?? null);
 
-	return { sdk: sdkVersion(), sdkLibraries: sdkLibraries.libraries, sdkLibrariesSha256: sdkLibraries.sha256, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
+	return { sdk: sdkVersion(), protocol: PROTOCOL_VERSION, sdkLibraries: sdkLibraries.libraries, sdkLibrariesSha256: sdkLibraries.sha256, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */

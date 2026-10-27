@@ -2,6 +2,7 @@ import { Result, TaggedError } from "better-result";
 import type { ChatRead } from "./chat.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
+import type { Camera } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
@@ -24,7 +25,8 @@ export type BridgeScreen = { boot: BootId; screenId: number | null; screen: Scre
 export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
- * The mod reports the screen state beside the frame. It is null when the mod does not report one. `heightGrid`, `crosshair` and `entities`
+ * The mod reports the screen state beside the frame. It is null when the mod does not report one. `camera` is null with no world, and from an
+ * older mod. `heightGrid`, `crosshair` and `entities`
  * are the mod's height grid, crosshair target and entities in view of the same moment, each only on runs that switch it on; null
  * otherwise, and whenever the mod has none.
  */
@@ -36,6 +38,7 @@ export type BridgeFrame = {
 	ageMsAtFetch: number;
 	capturedAtUtc: string;
 	screen: ScreenState | null;
+	camera: Camera | null;
 	heightGrid: HeightGrid | null;
 	crosshair: Crosshair | null;
 	entities: Entities | null;

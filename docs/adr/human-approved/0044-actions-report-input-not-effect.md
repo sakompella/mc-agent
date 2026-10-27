@@ -15,7 +15,7 @@ A game action returns only one of these:
 - the input went out and the client applied it;
 - a typed plumbing error, such as no control or a bad argument (the full list is in the SDK spec, #75).
 
-It never returns distance moved, position, facing, whether a target was reached, or any other effect, with one exception: a `look` also returns the turn the client applied, the change of the camera's yaw and pitch rounded to a hundredth of a degree. It differs from the turn asked for only where the client limits it, such as pitch stopping at straight up or down. That is what the input did, not where the camera points: no absolute angle is returned, and ADR-0030 is unchanged. The agent learns the effect from its next observation, which follows the fair-play limit (ADR-0030). The SDK provides no odometry.
+It never returns distance moved, position, facing, whether a target was reached, or any other effect, with one exception: a `look` also returns the turn the client applied, the change of the camera's yaw and pitch rounded to a hundredth of a degree. It differs from the turn asked for only where the client limits it, such as pitch stopping at straight up or down. That is what the input did, not where the camera points: a look returns no absolute angle. Where the camera points is part of every observation, ADR-0030's one exception to the F3 ban (the user, 2026-10-26). The agent learns the effect from its next observation, which follows the fair-play limit (ADR-0030). The SDK provides no odometry.
 
 ## Consequences
 
