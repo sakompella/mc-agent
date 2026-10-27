@@ -13,6 +13,7 @@ while IFS= read -r -d '' file; do
     case "$file" in
         sandbox/*.ts|sandbox/*.tsx|mcsdk/*.ts|mcsdk/*.tsx) typecheck+=(sandbox) ;;
         run-viewer/*.ts|run-viewer/*.tsx) typecheck+=(run-viewer) ;;
+        core/*.ts) typecheck+=(core) ;;
         liveeval/*.ts) typecheck+=(liveeval) ;;
         tools/oxlint/*) ;;
         tools/*.ts) typecheck+=(tools) ;;
