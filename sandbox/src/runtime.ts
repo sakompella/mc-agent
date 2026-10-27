@@ -37,6 +37,9 @@ export const LIBRARY_STORE = ".sdk-libraries";
 /** The example program `/work/code` starts with, and the package and compiler settings it is run and checked under. */
 const CODE_TEMPLATE = resolve(import.meta.dir, "..", "code-template");
 
+/** The harness's own doc for the agent, which `/work/docs` starts with beside the SDK's readme. */
+const HARNESS_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS.md");
+
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
 const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
@@ -204,9 +207,10 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace after seeding: the SDK's readme in `docs`, over any a seed had, and the example program in `code` unless a seed gave one. */
+/** Fills the workspace after seeding: the SDK's readme and the harness doc in `docs`, over any a seed had, and the example program in `code` unless a seed gave one. */
 const fillWorkspace = (workspace: string): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
+	copyFileSync(HARNESS_DOC, join(workspace, KNOWLEDGE_DIR, "HARNESS.md"));
 
 	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };

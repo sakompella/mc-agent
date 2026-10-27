@@ -484,7 +484,7 @@ describe("the agent's own docs and code folders", () => {
 		const { t, listing, manifest } = await play({});
 
 		try {
-			expect(listing).toEndWith("code:\nmain.ts\npackage.json\ntsconfig.json\n\ndocs:\nREADME.md\n");
+			expect(listing).toEndWith("code:\nmain.ts\npackage.json\ntsconfig.json\n\ndocs:\nHARNESS.md\nREADME.md\n");
 			expect(manifest.knowledge).toEqual({ seedSha256: null });
 			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "docs", "new.md"), "utf8")).toBe("learned\n");
 		} finally {
