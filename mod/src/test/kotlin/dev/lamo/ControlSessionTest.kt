@@ -298,6 +298,25 @@ class ControlSessionTest {
     }
 
     @Test
+    fun aLongHoldRenewedPastTheHistoryStillReportsHowFarTheFeetMoved() {
+        val machine = ControlSession()
+        val grant = machine.acquire(0, 1000)
+        var lease = grant.lease.id
+        machine.admit(measured(grant, 1, measure = true), 0)
+        machine.tick(0, {}, { Applied() }, { listOf("forward") }, Feet(0.0, 64.0, 0.0))
+        for (n in 2L..400L) {
+            val now = (n - 1) * 100
+            lease = (machine.renew(grant.session, lease, now) as ControlSession.Answer.Renewed).lease.id
+            machine.admit(measured(grant, n, measure = false).copy(deadlineMs = 100_000), now)
+            machine.tick(now, {}, { Applied() }, { listOf("forward") }, Feet(0.0, 64.0, n * 0.1))
+        }
+        assertEquals(256, records(machine).size)
+        machine.tick(40_200, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.0, 64.0, 40.0))
+        machine.tick(40_250, {}, { fail("nothing queued") }, { emptyList() }, Feet(0.0, 64.0, 40.0))
+        assertEquals(Displacement(0.0, 0.0, 40.0), records(machine).first { it.receipt.commandId == "command-1" }.moved)
+    }
+
+    @Test
     fun theNextMeasuredHoldEndsTheLastAtItsOwnTickAndAStopEndsIt() {
         val machine = ControlSession()
         val grant = machine.acquire(0, 5000)

@@ -170,7 +170,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         if (grant?.session == command.session && command.generation == generation) {
             receipts.putIfAbsent(command.commandId, receipt)
             records[command.commandId] = Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
-            while (records.size > 256) records.remove(records.keys.first())
+            while (records.size > 256) records.remove(records.keys.first { it != span?.command })
         }
         return receipt
     }
