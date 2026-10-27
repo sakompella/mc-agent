@@ -215,8 +215,11 @@ describe("interact and gui.click through the broker, against the game simulator"
 	test("an interaction is one game-action trace line holding its input and its receipt", async () => {
 		const sdk = await run.control();
 
-		await sdk.core.interact({ key: "hotbar-2" });
-		const line = run.lines().findLast((l) => l.kind === "game-action" && l.name === "interact");
+		const { command } = (await sdk.core.interact({ key: "hotbar-2" })).unwrap("interact");
+		const traced = () => run.lines().find((l) => l.kind === "game-action" && l.attrs.command === command);
+
+		for (const deadline = Date.now() + 3000; traced() === undefined && Date.now() < deadline; ) await Bun.sleep(10);
+		const line = traced();
 
 		expect(line).toMatchObject({ name: "interact", status: "ok", attrs: { input: { key: "hotbar-2" }, command: expect.any(String) } });
 	});

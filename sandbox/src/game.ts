@@ -6,7 +6,7 @@ import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorInten
 import { degrees, slotOf } from "./bridge/domain.ts";
 import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId } from "./bridge/ids.ts";
 import { InputController } from "./bridge/input-controller.ts";
-import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, PortError } from "./bridge/port.ts";
+import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
 import type { ActionOutcome as Outcome } from "./protocol.ts";
 
@@ -71,6 +71,19 @@ const RELEASE_WAIT_MS = 1000;
 /** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker, and measures on until the player is at rest, at most one second. */
 const MOVED_WAIT_MS = 1500;
 
+/** How long `latency` waits for the bridge to name the first frame after an input, which it captures a frame or so after applying it. */
+const FIRST_FRAME_WAIT_MS = 500;
+
+/** How many inputs' send times the game keeps for `latency`. */
+const KEPT_SENDS = 256;
+
+/**
+ * When one input went through each stage, in milliseconds since the epoch on the broker's clock: sent to the bridge, taken by it, applied at
+ * a client tick, and shown first by the frame `firstFrame` (its observation name and capture time), with the client's pace at the time.
+ * A stage the bridge did not report is null.
+ */
+export type ActionLatency = { bridgeSentAt: number; modReceivedAt: number | null; appliedAt: number | null; firstFrame: { frame: string; at: number } | null; fps: number | null; tickIntervalMs: number | null };
+
 type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
 /**
@@ -85,6 +98,8 @@ export class Game {
 	private readonly waiting = new Map<ActionId, Waiting>();
 	/** The frame each running action was chosen on, under the observation id the action is based on: the bridge submits it with that frame's screen. */
 	private readonly basis = new Map<ObservationId, BridgeFrameRef>();
+	/** When each applied input's command went to the bridge, on the game's clock, until `latency` reads it. */
+	private readonly sentAt = new Map<CommandId, number>();
 
 	constructor(
 		private readonly port: GamePort,
@@ -119,6 +134,9 @@ export class Game {
 		if (state.kind === "running") {
 			entry.command = state.command;
 			entry.appliedAt = state.appliedAt;
+			this.sentAt.set(state.command, state.sentAt);
+
+			if (this.sentAt.size > KEPT_SENDS) this.sentAt.delete(this.sentAt.keys().next().value ?? state.command);
 
 			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt, state.turn === null ? {} : { turn: state.turn }));
 		}
@@ -157,6 +175,57 @@ export class Game {
 	private forget(action: ActionId): void {
 		this.waiting.delete(action);
 		this.basis.delete(observationId(action));
+	}
+
+	/** `at` on the bridge's clock as milliseconds since the epoch on the broker's, or null before the clocks were compared. */
+	fromBridge(at: number): number | null {
+		const sync = this.input.inspect().clock;
+
+		return sync === null ? null : this.toEpoch(at - sync.offsetMs);
+	}
+
+	private toEpoch(local: number): number {
+		return Date.now() - this.clock.now() + local;
+	}
+
+	/**
+	 * How an applied input's command went through the bridge, once the bridge names the first frame after it or `FIRST_FRAME_WAIT_MS` passed;
+	 * null for an input that never reached the bridge, such as chat. Read once per command.
+	 */
+	async latency(command: CommandId): Promise<ActionLatency | null> {
+		const sentAt = this.sentAt.get(command);
+		const session = this.input.inspect().session;
+
+		if (sentAt === undefined || session === null) return null;
+		this.sentAt.delete(command);
+		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
+		let read: InputStatus | null = null;
+		const ofCommand = (input: InputStatus | null) => input?.commands.find((c) => c.commandId === command);
+
+		for (;;) {
+			const answered = await this.port.status(session);
+
+			if (answered.isOk()) read = answered.value;
+
+			if (ofCommand(read)?.firstFrame !== undefined || this.clock.now() >= until) break;
+			await this.clock.sleep(25);
+		}
+
+		const status = ofCommand(read);
+		const boot = read?.boot ?? null;
+		const pace = read?.pace ?? null;
+		const stamp = (at: BridgeInstant | undefined) => (at === undefined ? null : this.fromBridge(at));
+		const shown = status?.firstFrame;
+		const shownAt = shown === undefined ? null : stamp(shown.at);
+
+		return {
+			bridgeSentAt: this.toEpoch(sentAt),
+			modReceivedAt: stamp(status?.receivedAt),
+			appliedAt: stamp(status?.appliedAt),
+			firstFrame: shown === undefined || shownAt === null ? null : { frame: `${boot}:${shown.seq}`, at: shownAt },
+			fps: pace?.fps ?? null,
+			tickIntervalMs: pace?.tickIntervalMs ?? null,
+		};
 	}
 
 	/** The newest frame, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */

@@ -331,6 +331,22 @@ class ControlSessionTest {
         assertEquals(listOf(Displacement(-1.0, 0.0, 0.0), Displacement(0.0, 0.0, 0.5)), moved(machine))
     }
 
+    @Test
+    fun aCommandsFirstFrameIsTheFirstCapturedAfterItWasApplied() {
+        val machine = ControlSession()
+        val grant = machine.acquire(0)
+        machine.framed(ControlSession.FrameStamp(1, 0))
+        machine.admit(command(grant, 1), 1)
+        machine.admit(command(grant, 2), 1)
+        machine.tick(2, {}, { Applied() }, { emptyList() }, null)
+        machine.admit(command(grant, 3), 3)
+        machine.framed(ControlSession.FrameStamp(2, 4))
+        machine.tick(5, {}, { Applied() }, { emptyList() }, null)
+        machine.framed(ControlSession.FrameStamp(3, 6))
+        machine.framed(ControlSession.FrameStamp(4, 7))
+        assertEquals(listOf(2L, 2L, 3L), records(machine).map { it.firstFrame?.id })
+    }
+
     private fun assertReceipt(expected: ControlSession.Receipt, actual: ControlSession.Receipt, duplicate: Boolean = false) {
         assertEquals(expected.commandId, actual.commandId)
         assertEquals(expected.boot, actual.boot)

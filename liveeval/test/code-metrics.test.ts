@@ -138,3 +138,22 @@ test("a run's metrics come from its trace and saved workspace, and a line that i
 		remove();
 	}
 });
+
+test("latency is each stage of the stamped actions and observations, at nearest rank", () => {
+	const ms = (seconds: number) => Date.parse(stamp(seconds));
+
+	const stamped = (name: string, at: number, end: number, [sent, bridge, mod, applied, frame]: readonly [number, number, number, number, number], attrs: TraceLine["attrs"]) =>
+		line("game-action", name, at, end, "ok", "a", { ...attrs, sentAt: ms(at) + sent, latency: { bridgeSentAt: ms(at) + bridge, modReceivedAt: ms(at) + mod, appliedAt: ms(at) + applied, firstFrame: { frame: "boot:7", at: ms(at) + frame }, fps: 60, tickIntervalMs: 50 } });
+
+	const got = codeMetrics([
+		stamped("look", 1, 1.03, [-2, 1, 3, 20, 40], { input: { yaw: 5, pitch: 0 } }),
+		stamped("move", 2, 3, [-1, 2, 5, 30, 60], { forward: 1, strafe: 0, durationMs: 1000 }),
+		line("observation", "observe", 4, 4.012, "ok", "a", { sentAt: ms(4) - 1, frameCapturedAt: ms(4) - 10 }),
+		action("a", 5),
+	], null).latency ?? {};
+
+	expect(got["sdk_to_broker"]).toEqual({ count: 2, p50: 1, p90: 2, p99: 2 });
+	expect(got["mod_to_tick"]).toEqual({ count: 2, p50: 17, p90: 25, p99: 25 });
+	expect(got["tick_to_answer"]).toEqual({ count: 1, p50: 10, p90: 10, p99: 10 });
+	expect([got["tick_to_frame"]?.p50, got["action_to_frame"]?.p90, got["observe"]?.p50, got["frame_age"]?.p50, got["fps"]?.p50, got["tick_interval"]?.count]).toEqual([20, 61, 13, 22, 60, 2]);
+});

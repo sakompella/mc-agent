@@ -39,8 +39,11 @@ const Status = Type.Object({
 			endedAtMs: Type.Optional(Type.Number()),
 			turn: Type.Optional(Type.Object({ yawDeg: Type.Number(), pitchDeg: Type.Number() })),
 			moved: Type.Optional(Type.Object({ dx: Type.Number(), dy: Type.Number(), dz: Type.Number() })),
+			firstFrame: Type.Optional(Type.Object({ id: Type.Integer(), atMs: Type.Number() })),
 		}),
 	),
+	fps: Type.Optional(Type.Number()),
+	tickIntervalMs: Type.Optional(Type.Number()),
 	heldKeys: Type.Array(Type.String()),
 	lastReleaseAtMs: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
 });
@@ -251,7 +254,7 @@ export class ModControl {
 		const body = raw.value;
 
 		const commands = body.commands.map((c): CommandStatus => {
-			const status: CommandStatus = { commandId: commandId(c.receipt.commandId), state: c.state };
+			const status: CommandStatus = { commandId: commandId(c.receipt.commandId), state: c.state, receivedAt: bridgeInstant(c.receipt.nowMs) };
 
 			if (c.reason !== undefined) status.reason = refusal(c.reason);
 
@@ -263,10 +266,12 @@ export class ModControl {
 
 			if (c.moved !== undefined) status.moved = { dx: c.moved.dx, dy: c.moved.dy, dz: c.moved.dz };
 
+			if (c.firstFrame !== undefined) status.firstFrame = { seq: c.firstFrame.id, at: bridgeInstant(c.firstFrame.atMs) };
+
 			return status;
 		});
 
-		return Result.ok({ boot: bootId(body.boot), generation: body.generation, held: body.heldKeys.filter((key): key is BridgeKey => Value.Check(HoldKey, key)), releasedAt: body.lastReleaseAtMs == null ? null : bridgeInstant(body.lastReleaseAtMs), commands });
+		return Result.ok({ boot: bootId(body.boot), generation: body.generation, held: body.heldKeys.filter((key): key is BridgeKey => Value.Check(HoldKey, key)), releasedAt: body.lastReleaseAtMs == null ? null : bridgeInstant(body.lastReleaseAtMs), commands, pace: body.fps === undefined || body.tickIntervalMs === undefined ? null : { fps: body.fps, tickIntervalMs: body.tickIntervalMs } });
 	}
 
 	private cancel(): void {

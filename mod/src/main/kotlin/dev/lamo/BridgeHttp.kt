@@ -95,7 +95,7 @@ internal object BridgeHttp {
             }
             "/control/status" -> {
                 expect(method, "GET")
-                json(x, 200, control.status(System.currentTimeMillis()))
+                json(x, 200, control.status(System.currentTimeMillis()) + (Lamo.pace ?: emptyMap()))
             }
             "/control/acquire", "/control/renew", "/control/stop", "/control/release" -> {
                 expect(method, "POST")

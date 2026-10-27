@@ -157,6 +157,11 @@ const Recordings = Schema.Struct({
 	client_frames: Schema.NullOr(Schema.JsonObject),
 });
 
+/** One latency stage over a run, nearest-rank, in milliseconds (`fps` in frames per second). */
+export const Percentiles = Schema.Struct({ count: Count, p50: Schema.Number, p90: Schema.Number, p99: Schema.Number });
+
+export type Percentiles = typeof Percentiles.Type;
+
 /** `code` in a scored record: what the agent's code did (`docs/LIVE_TESTS.md`, "Code metrics"). */
 export const CodeMetrics = Schema.Struct({
 	executions: Count,
@@ -174,6 +179,7 @@ export const CodeMetrics = Schema.Struct({
 	first_input_s: Schema.NullOr(Seconds),
 	first_revision_s: Schema.NullOr(Seconds),
 	papercuts: Schema.Struct({ play: Count, post_run: Count }),
+	latency: Schema.optionalKey(Schema.Record(Schema.String, Percentiles)),
 });
 
 export type CodeMetrics = typeof CodeMetrics.Type;

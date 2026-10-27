@@ -11,7 +11,7 @@ const START = 1_800_000_000_000;
 
 const look = (at: number, image: string): Look => ({ kind: 'look', at, image, via: 'llm.generate', label: '', call: null });
 
-const run = (moments: Run['moments']): Run => ({ id: 'r', startedAt: START, endedAt: null, status: 'finished', objective: null, model: null, set: null, frameSize: null, evaluator: null, moments });
+const run = (moments: Run['moments']): Run => ({ id: 'r', startedAt: START, endedAt: null, status: 'finished', objective: null, model: null, set: null, frameSize: null, evaluator: null, latency: {}, moments });
 
 test('of several looks at one time, the frame shows the one picked, and the last when none is picked', () => {
   hegel.test(tc => {

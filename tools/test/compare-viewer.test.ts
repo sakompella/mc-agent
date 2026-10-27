@@ -52,7 +52,8 @@ const fixtureLogs = async (directory: string): Promise<void> => {
 const alteredRepo = async (directory: string): Promise<string> => {
 	const copy = join(directory, "altered");
 	await mkdir(join(copy, "run-viewer"), { recursive: true });
-	await symlink(join(REPO, "tools"), join(copy, "tools"));
+
+	for (const name of ["tools", "liveeval"]) await symlink(join(REPO, name), join(copy, name));
 
 	for (const name of ["src", "node_modules", "tsconfig.json", "package.json"]) await symlink(join(REPO, "run-viewer", name), join(copy, "run-viewer", name));
 

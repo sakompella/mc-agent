@@ -81,9 +81,12 @@ All routes keep the bridge token and source allowlist checks. Every response car
   applying input, and revokes queued commands from older generations.
 - `POST /control/release` takes `{session}`. It discards queued input, ends the session
   and releases keys on the next tick.
-- `GET /control/status` returns `{session,generation,lease,boot,nowMs,commands,heldKeys,lastReleaseAtMs}`.
+- `GET /control/status` returns `{session,generation,lease,boot,nowMs,commands,heldKeys,lastReleaseAtMs,fps,tickIntervalMs}`.
+  `fps` is the client's frames per second and `tickIntervalMs` the time between its last two
+  client ticks; both are absent before the first two ticks.
   `commands` contains the newest 256 records, each with `receipt`, `state`, `reason`,
-  `appliedAtMs` and `endedAtMs`, and for an applied input with a `look` its `turn`,
+  `appliedAtMs` and `endedAtMs`, `firstFrame`, `{id,atMs}`, the first frame captured after
+  the input was applied, and for an applied input with a `look` its `turn`,
   `{yawDeg,pitchDeg}`: the change of the player's rotation, to a hundredth of a degree,
   which pitch clamping makes smaller than asked (zero with no player), and for a
   measured hold that has ended its `moved`, `{dx,dy,dz}`: how far the player's feet moved

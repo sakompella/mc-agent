@@ -20,6 +20,7 @@ const run: Run = {
 	set: "lamo_b",
 	frameSize: null,
 	evaluator: null,
+	latency: {},
 	moments: [{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" }],
 };
 

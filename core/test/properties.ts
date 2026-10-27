@@ -1,6 +1,6 @@
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { type Json, PythonFloat, type PythonJson } from "../src/json.ts";
+import { type Json, matchJson, PythonFloat, type PythonJson } from "../src/json.ts";
 import { parsePython, pythonDumps } from "../src/python-json.ts";
 import { contentLines } from "../src/lines.ts";
 import { fixed, fmean, fsum, general, median, pythonFloat, round, sum } from "../src/python-numbers.ts";
@@ -143,6 +143,26 @@ export const drawCases = (property: Property, testCases: number): Json[] => {
 	}, { testCases });
 
 	return cases;
+};
+
+const textOf = (value: PythonJson): string =>
+	matchJson(value, { null: () => "", boolean: () => "", number: () => "", bigint: () => "", float: () => "", string: (text) => text, list: (items) => items.map(textOf).join(""), fields: (fields) => Object.entries(fields).map(([key, each]) => key + textOf(each)).join("") });
+
+/**
+ * `cases` without those holding a character this Bun's Unicode assigns and the compared Python's does not: Bun can be on a newer Unicode version than
+ * Python, and Python escapes in `repr` and refuses as printable what it does not know. Every case is kept without python3.
+ */
+export const knownToPython = (cases: ReadonlyArray<Json>): Json[] => {
+	const characters = [...new Set(cases.flatMap((each) => Array.from(textOf(each))))];
+	const run = Bun.which("python3") === null ? undefined : Bun.spawnSync(["python3", "-c", "import json, sys, unicodedata\nprint(json.dumps([c for c in json.load(sys.stdin) if unicodedata.category(c) == 'Cn']))"], { stdin: new TextEncoder().encode(JSON.stringify(characters)), env: { ...process.env, PYTHONUTF8: "1" } });
+
+	if (run === undefined) return [...cases];
+
+	if (run.exitCode !== 0) throw new Error(`python3 failed to name its unassigned characters: ${run.stderr.toString()}`);
+	// SAFETY: the program above prints a JSON list of the characters it was given.
+	const unknown = new Set((JSON.parse(run.stdout.toString()) as string[]).filter((character) => !/\p{Cn}/u.test(character)));
+
+	return cases.filter((each) => !Array.from(textOf(each)).some((character) => unknown.has(character)));
 };
 
 /** Python's answers to `cases`, one per case, or undefined without python3. */

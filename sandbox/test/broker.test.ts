@@ -673,6 +673,53 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(lines.filter((line) => line.kind === "execution").every((line) => line.parent === null || line.parent === "bash-span")).toBe(true);
 		expect(spans.size).toBe(lines.length);
 	});
+
+	test("a broker stopped while an action waits for its first frame still traces the action and its execution", async () => {
+		const isolated = await simRun();
+		const program = await rawExecution(isolated.layout.socket);
+
+		await program.send({ id: "take", kind: "control.take" });
+		isolated.sim.faults.stallMode = "frozen";
+		isolated.sim.faults.stallFramesUntil = Number.POSITIVE_INFINITY;
+		expect(await program.send({ id: "look", kind: "look", yaw: 5, pitch: 0 })).toMatchObject({ ok: true });
+		program.socket.end();
+		await program.closed;
+		await isolated.broker.stop();
+		const lines = isolated.lines();
+
+		expect(lines.find((line) => line.kind === "game-action" && line.name === "look")?.attrs["latency"]).toMatchObject({ firstFrame: null });
+		expect(lines.some((line) => line.kind === "execution" && line.execution === program.execution)).toBe(true);
+		await isolated.stop();
+	});
+
+	test("an action's trace line has when it went through each stage, in order, and an observation's when its frame was captured", async () => {
+		const sdk = await run.control();
+		const ms = (stamp: string) => Date.parse(stamp);
+
+		await sdk.core.move({ forward: 1, strafe: 0, durationMs: 120 });
+		const looked = (await sdk.core.look({ yaw: 5, pitch: 0 })).unwrap("look");
+		const observed = (await sdk.core.observe()).unwrap("observe");
+
+		await waitUntil(() => run.lines().some((line) => line.kind === "game-action" && line.attrs.command === looked.command));
+		const lines = run.lines();
+		const [move, look] = (["move", "look"] as const).map((name) => lines.findLast((line) => line.kind === "game-action" && line.name === name));
+
+		for (const line of [move, look]) {
+			if (line === undefined) throw new Error("no trace line of the action");
+			// SAFETY: an applied action's line carries the request's sentAt and the stages, all known against the simulator.
+			const { sentAt, latency } = line.attrs as { sentAt: number; latency: { bridgeSentAt: number; modReceivedAt: number; appliedAt: number; firstFrame: { frame: string; at: number }; fps: number; tickIntervalMs: number } };
+			const stages = [sentAt, ms(line.start), latency.bridgeSentAt, latency.modReceivedAt, latency.appliedAt, latency.firstFrame.at];
+
+			expect(stages.every((at, i) => i === 0 || at >= (stages[i - 1] ?? 0) - CLOCK_SLACK_MS)).toBe(true);
+			expect(latency.firstFrame.frame).toMatch(/:\d+$/);
+			expect(latency).toMatchObject({ fps: 20, tickIntervalMs: 50 });
+		}
+
+		const observation = lines.findLast((line) => line.kind === "observation" && line.attrs.frame === observed.frame);
+
+		expect(Number(observation?.attrs.frameCapturedAt)).toBeLessThanOrEqual(ms(observation?.end ?? "") + CLOCK_SLACK_MS);
+		expect(Number(observation?.attrs.sentAt)).toBeLessThanOrEqual(ms(observation?.start ?? "") + CLOCK_SLACK_MS);
+	});
 });
 
 describe("the broker's sockets", () => {

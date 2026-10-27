@@ -50,6 +50,10 @@ object Lamo : ClientModInitializer {
 
     @Volatile internal var newest: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
+
+    /** The client's pace at its latest tick: frames per second and the time since the tick before, in ms. Null before two ticks. */
+    @Volatile internal var pace: Map<String, Int>? = null
+    private var lastTickAt: Long? = null
     private val mod by lazy { FabricLoader.getInstance().getModContainer("lamo").orElseThrow() }
     private val modVersion: String by lazy { mod.metadata.version.friendlyString }
 
@@ -171,6 +175,7 @@ object Lamo : ClientModInitializer {
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
+        INPUT.framed(ControlSession.FrameStamp(id, capturedAt))
         val screenId = screens.observe(mc.screen)
         val camera = if (mc.level == null) null else mc.gameRenderer.mainCamera.let { CameraAngles.of(it.xRot(), it.yRot()) }
         val inBlock = mc.player?.let { InBlock.of(Feet(it.x, it.y, it.z)) }
@@ -271,6 +276,8 @@ object Lamo : ClientModInitializer {
     fun tick() {
         if (running == null) return
         val now = System.currentTimeMillis()
+        lastTickAt?.let { pace = mapOf("fps" to Minecraft.getInstance().fps, "tickIntervalMs" to (now - it).toInt()) }
+        lastTickAt = now
         // Notice screens that open and close between frames, so a click on the older one is refused.
         screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)

@@ -42,6 +42,22 @@ Privileged data (positions, telemetry, the scene) is in the evaluator's files an
 
 `run-viewer/` shows these runs, live or replayed. It caches the summaries it has a model write of a run in `logs/run-summaries/<run-id>.json`, outside the run (`run-viewer/README.md`, "Summaries"). The decisions on the runs' papercut reports are `logs/papercuts/decisions.jsonl`, one line per decision, appended by the viewer (`run-viewer/README.md`, "Papercuts") and never inside a run. The evaluator's records of a run go under a separate root named by the same run id, never below the runs root and never mounted (#77). `liveeval` uses `logs/programming-runs/` as the runs root and keeps its own files in `logs/runs/<run-id>/` (`LIVE_TESTS.md`, "The agent").
 
+## Latency
+
+An applied game action's trace line has `attrs.sentAt`, when the SDK sent it (the program's claim), and `attrs.latency`, when it passed each later stage, every time in milliseconds since the epoch on the broker's clock. The bridge's times come over through the clock offset the bridge port measures, so they are as good as that offset (a few ms); a stage the broker never learned, as on a mod too old to report it, is null.
+
+| Field | When |
+|---|---|
+| `bridgeSentAt` | the broker sent the input to the bridge, before its first attempt |
+| `modReceivedAt` | the mod admitted it |
+| `appliedAt` | the client tick applied it |
+| `firstFrame` | `{frame, at}`: the first frame captured after it was applied, and when; null when none was named within 500 ms of the answer |
+| `fps`, `tickIntervalMs` | the client's pace then: frames per second and the time between its last two ticks |
+
+The line's `start` is when the broker got the request and its `end` when it answered. A hold (a move or a held button) answers when it ends, so its end says nothing of latency. An observation's line has `sentAt` and `frameCapturedAt`, when its frame was captured.
+
+`code.latency` in the run record and the run viewer's latency row reduce these to nearest-rank p50, p90 and p99 per stage over the played window (`LIVE_TESTS.md`, "Code metrics"): `sdk_to_broker` (`sentAt` to `start`), `broker_to_bridge`, `bridge_to_mod`, `mod_to_tick`, `tick_to_answer` (only clicks, keys and turns), `tick_to_frame`, `action_to_frame` (`sentAt` to the first frame), `observe` (`sentAt` to `end`), `frame_age` (capture to `end`), `fps` and `tick_interval`. The viewer counts over the whole trace.
+
 ## Controller run index
 
 `logs/runs/index.jsonl` is the frozen index of controller-agent runs. Programming-agent runs are not in it. The controller run directories and their session stores stay as they are. Nothing converts, archives or deletes them automatically.

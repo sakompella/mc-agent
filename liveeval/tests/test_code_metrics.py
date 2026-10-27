@@ -17,6 +17,10 @@ def line(kind: str, name: str, start: float, end: float | None = None, status: s
     return {"run": RUN, "execution": execution, "span": f"s{start}", "parent": None, "kind": kind, "name": name, "start": stamp(start), "end": stamp(start if end is None else end), "status": status, "attrs": attrs}
 
 
+def epoch_ms(seconds: float) -> float:
+    return code_metrics.seconds(stamp(seconds)) * 1000
+
+
 def execution(id: str, start: float, end: float, program: str, source: str) -> dict:
     return line("execution", "execution", start, end, execution=id, program=program, source=source, socket="main", fork=None)
 
@@ -123,7 +127,27 @@ class CodeMetricsTest(unittest.TestCase):
 
     def test_an_empty_trace_is_all_zero(self):
         got = self.metrics([])
-        self.assertEqual((got["executions"], got["program_s"], got["turn_s"], got["idle_s"], got["revisions"]), (0, 0, 0, 0, {}))
+        self.assertEqual((got["executions"], got["program_s"], got["turn_s"], got["idle_s"], got["revisions"], got["latency"]), (0, 0, 0, 0, {}, {}))
+
+    def test_latency_is_each_stage_of_the_stamped_actions_and_observations_at_nearest_rank(self):
+        def stamped(name: str, at: float, end: float, ms: list[float], **attrs) -> dict:
+            sent, bridge, mod, applied, frame = (epoch_ms(at) + offset for offset in ms)
+            latency = {"bridgeSentAt": bridge, "modReceivedAt": mod, "appliedAt": applied, "firstFrame": {"frame": "boot:7", "at": frame}, "fps": 60, "tickIntervalMs": 50}
+            return line("game-action", name, at, end, execution="a", sentAt=sent, latency=latency, **attrs)
+
+        got = self.metrics([
+            stamped("look", 1, 1.03, [-2, 1, 3, 20, 40], input={"yaw": 5, "pitch": 0}),
+            stamped("move", 2, 3, [-1, 2, 5, 30, 60], forward=1, strafe=0, durationMs=1000),
+            line("observation", "observe", 4, 4.012, execution="a", sentAt=epoch_ms(4) - 1, frameCapturedAt=epoch_ms(4) - 10),
+            action("a", 5),
+        ])["latency"]
+        self.assertEqual(got["sdk_to_broker"], {"count": 2, "p50": 1, "p90": 2, "p99": 2})
+        self.assertEqual(got["mod_to_tick"], {"count": 2, "p50": 17, "p90": 25, "p99": 25})
+        self.assertEqual(got["tick_to_answer"], {"count": 1, "p50": 10, "p90": 10, "p99": 10})
+        self.assertEqual(got["tick_to_frame"]["p50"], 20)
+        self.assertEqual(got["action_to_frame"]["p90"], 61)
+        self.assertEqual((got["observe"]["p50"], got["frame_age"]["p50"]), (13, 22))
+        self.assertEqual((got["fps"]["p50"], got["tick_interval"]["count"]), (60, 2))
 
     def test_a_metrics_record_is_plain_json(self):
         got = self.metrics([execution("a", 1, 2, "/work/a.ts", "h1"), action("a", 1.5)])

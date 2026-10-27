@@ -224,29 +224,40 @@ const fieldOf = (schema: TObject, value: Json): string => {
 	return `/${requiredProperties?.[0] ?? additionalProperties?.[0] ?? ""}`;
 };
 
+/** What the SDK adds to every request beside its id: when it sent it, in milliseconds since the epoch on the program's clock. A claim from inside the sandbox, which only labels the trace. */
+const Sent = Type.Object({ sentAt: Type.Number() }, { additionalProperties: true });
+
+/** A request as parsed: its kind's shape, and when the program says it sent it. */
+export type Received<R> = R & { sentAt?: number };
+
 /** A parser for one socket's closed set: JSON, then the schema of the request's kind. A refusal keeps the request's id when it had a usable one. */
 const parserOf =
 	<R extends { kind: string }>(schemas: ReadonlyMap<string, TObject>) =>
-	(line: string): Result<R, ProtocolError> => {
+	(line: string): Result<Received<R>, ProtocolError> => {
 		const raw = Result.try(() => JSON.parse(line));
 
 		if (raw.isErr()) return Result.err(new ProtocolError({ code: "bad-json", message: "the line is not JSON", id: null }));
 		const id = Value.Check(Identified, raw.value) ? raw.value.id : null;
+		const sent = Value.Check(Sent, raw.value) ? raw.value : null;
+		const { sentAt: _sentAt, ...stripped } = sent ?? {};
+		const value = sent === null ? raw.value : stripped;
 
-		if (!Value.Check(Kinded, raw.value)) return Result.err(new ProtocolError({ code: "bad-request", message: "a request is an object with a kind", id }));
-		const kind = raw.value.kind;
+		if (!Value.Check(Kinded, value)) return Result.err(new ProtocolError({ code: "bad-request", message: "a request is an object with a kind", id }));
+		const kind = value.kind;
 		const schema = schemas.get(kind);
 
 		if (schema === undefined) return Result.err(new ProtocolError({ code: "unknown-kind", message: `no request kind ${JSON.stringify(kind)}`, id }));
 
-		if (!Value.Check(schema, raw.value)) {
-			const field = fieldOf(schema, raw.value);
+		if (!Value.Check(schema, value)) {
+			const field = fieldOf(schema, value);
 
 			return Result.err(new ProtocolError({ code: "bad-request", message: `the ${kind} request does not fit its schema at ${field}`, field, id }));
 		}
 
 		// SAFETY: the value fits the schema of its kind, one member of the union R is the static type of.
-		return Result.ok(raw.value as R);
+		const request = value as R;
+
+		return Result.ok(sent === null ? request : { ...request, sentAt: sent.sentAt });
 	};
 
 export const SANDBOX_KINDS: readonly string[] = SANDBOX_SCHEMAS.map((schema) => schema.properties.kind.const);

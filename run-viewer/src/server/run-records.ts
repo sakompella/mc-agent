@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
+import { latency } from "@lamo/liveeval/code-metrics";
 import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
 import { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { fieldOf, isFields, type Json } from "@lamo/core/json";
@@ -276,7 +277,7 @@ const readTrace = (path: string, blobs: string) => {
 		}
 	}
 
-	return { moments, executions: [...executions.values()] };
+	return { moments, executions: [...executions.values()], latency: latency(spans) };
 };
 
 const LOG_CHARS = 200_000;
@@ -454,6 +455,7 @@ export const readRun = (runDir: string, evalDir: string, manifest: RecordedManif
 		set: setOf(result, manifest),
 		frameSize: frameSizeOf(result),
 		evaluator: evaluatorOf(result, startedAt, evalDir),
+		latency: traced.latency,
 		moments: moments.toSorted((a, b) => a.at - b.at),
 	};
 };

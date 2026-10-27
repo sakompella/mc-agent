@@ -62,9 +62,14 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         data class Applied(val turn: Turn? = null) : Application
         data class Refused(val reason: Refusal) : Application
     }
-    /** [moved] is how far the player's feet moved over the hold this command started, once that hold has ended. */
+    /** A frame the mod captured: its `X-Frame-Id` and `X-Captured-At-Ms`. */
+    data class FrameStamp(val id: Long, val atMs: Long)
+
+    /** [moved] is how far the player's feet moved over the hold this command started, once that hold has ended.
+     *  [firstFrame] is the first frame captured after the command was applied, which is the first to show it. */
     data class Record(val receipt: Receipt, var state: CommandState, var reason: Refusal? = null,
-                      var appliedAtMs: Long? = null, var endedAtMs: Long? = null, var turn: Turn? = null, var moved: Displacement? = null)
+                      var appliedAtMs: Long? = null, var endedAtMs: Long? = null, var turn: Turn? = null, var moved: Displacement? = null,
+                      var firstFrame: FrameStamp? = null)
 
     /**
      * The measurement a measured command started: where the feet were then, and when its hold ends unless a later hold moves that.
@@ -87,6 +92,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private val records = linkedMapOf<String, Record>()
     private val receipts = hashMapOf<String, Receipt>()
     private var span: Span? = null
+    private val unframed = mutableListOf<Record>()
 
     companion object {
         /** Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then is under 0.01. */
@@ -103,6 +109,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         generation++
         records.clear()
         receipts.clear()
+        unframed.clear()
         lastSequence = -1
         return Grant(UUID.randomUUID().toString(), generation, lease(now, leaseMs), boot, now).also { grant = it }
     }
@@ -181,8 +188,21 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             it.state = state
             it.reason = reason
             it.turn = turn
-            if (state == CommandState.APPLIED) it.appliedAtMs = now else it.endedAtMs = now
+            if (state == CommandState.APPLIED) {
+                it.appliedAtMs = now
+                unframed += it
+                if (unframed.size > 256) unframed.removeFirst()
+            } else {
+                it.endedAtMs = now
+            }
         }
+    }
+
+    /** A frame was captured: it is the first frame of every command applied since the last one. */
+    @Synchronized
+    fun framed(frame: FrameStamp) {
+        for (record in unframed) record.firstFrame = frame
+        unframed.clear()
     }
 
     private fun revoke(now: Long) {

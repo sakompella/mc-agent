@@ -23,6 +23,7 @@ const RUN: Run = {
 	set: "lamo",
 	frameSize: null,
 	evaluator: null,
+	latency: {},
 	moments: Array.from({ length: 5 }, (_, index) => ({
 		kind: "tool" as const,
 		id: `call-${index}`,
