@@ -1,10 +1,10 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { Option } from "effect";
+import { Option, Predicate } from "effect";
 import { Story } from "foldkit/test";
-import { endOf, timelineOf } from "../../src/app/page/run/playback.ts";
-import { enter, init, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, update, type Watch } from "../../src/app/page/run/main.ts";
+import { endOf, timelineOf, windowAt } from "../../src/app/page/run/playback.ts";
+import { enter, init, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, spanOf, update, type Watch } from "../../src/app/page/run/main.ts";
 import type { Run } from "../../src/wire.ts";
 
 const START = 1_800_000_000_000;
@@ -106,6 +106,71 @@ test("scrubbing anywhere on the timeline, even past its ends, puts the playhead 
 		expect(at(left ?? 0)).toBeGreaterThanOrEqual(START);
 		expect(at(right ?? 0)).toBeLessThanOrEqual(endOf(replay, model.now));
 		expect(at(right ?? 0)).toBeGreaterThanOrEqual(at(left ?? 0));
+	});
+});
+
+/** Three hours with a bash command every half minute, so nothing folds and the timeline shows ten minutes of it at a time. */
+const long: Run = {
+	...replay,
+	id: "long",
+	endedAt: second(3 * 3600),
+	moments: Array.from({ length: 360 }, (_, index) => ({ kind: "tool" as const, id: `call-${index}`, at: second(index * 30), end: second(index * 30 + 5), name: "bash", args: { command: "ls" }, ok: true, result: "" })),
+};
+
+const shownOf = (model: Model) => {
+	const watch = watchOf(model);
+
+	return windowAt(watch.run, model.now, watch.windowStart, spanOf(model.zoom));
+};
+
+const message = (tc: hegel.TestCase, now: number): Message =>
+	tc.draw(
+		gs.oneOf<Message>(
+			gs.integers({ minValue: -600, maxValue: 3 * 3600 + 600 }).map((seconds) => Message.ClickedTime({ at: second(seconds) })),
+			gs.floats({ minValue: -0.5, maxValue: 1.5, allowNan: false }).map((fraction) => Message.ScrubbedTo({ fraction })),
+			gs.floats({ minValue: -0.5, maxValue: 1.5, allowNan: false }).map((fraction) => Message.ScrubbedOverview({ fraction })),
+			gs.floats({ minValue: -3, maxValue: 3, allowNan: false }).map((by) => Message.ScrolledWindow({ by })),
+			gs.sampledFrom([2, 10, 30, 60, 120, "all"] as const).map((zoom) => Message.ChoseZoom({ zoom })),
+			gs.just(Message.ClickedPlay()),
+			gs.integers({ minValue: 0, maxValue: 60_000 }).map((elapsed) => Message.Ticked({ now: now + elapsed, elapsed })),
+		),
+	);
+
+test("the window stays inside the run and as long as the zoom, and only scrolling it leaves the playhead outside", () => {
+	hegel.test((tc) => {
+		const count = tc.draw(gs.integers({ minValue: 1, maxValue: 30 }));
+
+		Array.from({ length: count }).reduce<Model>((model) => {
+			const next = message(tc, model.now);
+			const after = update(model, next).model;
+			const shown = shownOf(after);
+			const bar = timelineOf(long, after.now);
+			const { playhead } = watchOf(after);
+
+			expect(shown.start).toBeGreaterThanOrEqual(long.startedAt);
+			expect(shown.end).toBeLessThanOrEqual(endOf(long, after.now));
+			expect((bar.pos(shown.end) - bar.pos(shown.start)) * bar.length).toBeCloseTo(Math.min(spanOf(after.zoom), bar.length), 0);
+
+			if (Predicate.isTagged(next, "ScrolledWindow")) expect(playhead).toBe(watchOf(model).playhead);
+			else if (!Predicate.isTagged(next, "Ticked") || watchOf(model).playing) {
+				expect(playhead).toBeGreaterThanOrEqual(shown.start - 1);
+				expect(playhead).toBeLessThanOrEqual(shown.end + 1);
+			}
+
+			return after;
+		}, opened(long, Option.some(3600)));
+	});
+});
+
+test("scrubbing inside the window does not move it, and the overview moves the playhead to its place on the whole run", () => {
+	hegel.test((tc) => {
+		const model = opened(long, Option.some(tc.draw(gs.integers({ minValue: 0, maxValue: 3 * 3600 }))));
+		const fraction = tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false }));
+		const scrubbed = update(model, Message.ScrubbedTo({ fraction })).model;
+
+		expect(watchOf(scrubbed).windowStart).toBe(watchOf(model).windowStart);
+		expect(watchOf(scrubbed).playhead).toBeCloseTo(shownOf(model).at(fraction), 0);
+		expect(watchOf(update(model, Message.ScrubbedOverview({ fraction })).model).playhead).toBeCloseTo(timelineOf(long, model.now).at(fraction), 0);
 	});
 });
 

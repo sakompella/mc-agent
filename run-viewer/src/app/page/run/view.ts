@@ -7,11 +7,11 @@ import { memo } from "../../../view/memo.ts";
 import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
 import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
-import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, type Tab, type Watch } from "./main.ts";
+import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, spanOf, type Tab, type Watch, ZOOMS, Zoom } from "./main.ts";
 import { pathView, stayedAt } from "./path.ts";
-import { endOf, reachedAt, timelineOf } from "./playback.ts";
+import { endOf, reachedAt, timelineOf, windowAt } from "./playback.ts";
 import { clockText, firstLine, stepsView, timeView } from "./steps.ts";
-import { lanesView, tracksView } from "./timeline.ts";
+import { lanesView, overviewTicksView, overviewView, tracksView } from "./timeline.ts";
 
 type H = HtmlBuilder<Message>;
 
@@ -233,7 +233,13 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 
 const lanes = createLazy();
 
-const lanesOf = (h: H, run: Run, end: number): Html => h.div([h.Class("lanes")], lanesView(h, run, timelineOf(run, end)));
+const lanesOf = (h: H, run: Run, end: number, windowStart: number, span: number): Html => h.div([h.Class("lanes")], lanesView(h, run, windowAt(run, end, windowStart, span)));
+
+const overviewTicks = createLazy();
+
+const overviewTicksOf = (h: H, run: Run, end: number): Html => overviewTicksView(h, run, timelineOf(run, end));
+
+const zoomText = (zoom: Zoom): string => (zoom === "all" ? "whole run" : zoom < 60 ? `${zoom} min` : `${zoom / 60} h`);
 
 const outcomeView = (h: H, run: Run): Html => {
 	const evaluator = run.evaluator;
@@ -249,6 +255,8 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 	const { run } = watch;
 	const end = endOf(run, model.now);
 	const bar = timelineOf(run, model.now);
+	const span = spanOf(model.zoom);
+	const shown = windowAt(run, model.now, watch.windowStart, span);
 	const hasEvaluatorLane = run.evaluator !== null || run.moments.some((moment) => moment.kind === "client");
 
 	return h.footer(
@@ -262,13 +270,18 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 						[h.Class("speed"), h.Title("Playback speed"), h.OnChange((value) => Message.ChoseSpeed({ speed: Option.getOrElse(Schema.decodeUnknownOption(Speed)(Number(value)), () => model.speed) }))],
 						SPEEDS.map((speed) => h.keyed("option")(String(speed), [h.Value(String(speed)), h.Selected(speed === model.speed)], [`${speed}×`])),
 					),
+					h.select(
+						[h.Class("zoom"), h.Title("How much of the run the timeline shows; scroll it with the wheel or the arrow keys"), h.OnChange((value) => Message.ChoseZoom({ zoom: Option.getOrElse(Schema.decodeUnknownOption(Zoom)(value === "all" ? value : Number(value)), () => model.zoom) }))],
+						ZOOMS.map((zoom) => h.keyed("option")(String(zoom), [h.Value(String(zoom)), h.Selected(zoom === model.zoom)], [zoomText(zoom)])),
+					),
 					h.span([h.Class("clock")], [clockText(watch.playhead - run.startedAt), h.small([], [` / ${clockText(end - run.startedAt)}`])]),
 				],
 			),
 			h.span([h.Class("lanelbl")], ["AGENT"]),
-			tracksView(h, lanes(lanesOf, [h, run, end]), bar, watch.playhead),
+			tracksView(h, lanes(lanesOf, [h, run, end, shown.start, span]), shown, watch.playhead),
 			outcomeView(h, run),
 			...(hasEvaluatorLane ? [h.span([h.Class("lanelbl eval")], ["EVAL"])] : []),
+			...(shown === bar ? [] : [h.span([h.Class("lanelbl run")], ["RUN"]), overviewView(h, overviewTicks(overviewTicksOf, [h, run, end]), bar, shown, watch.playhead)]),
 		],
 	);
 };

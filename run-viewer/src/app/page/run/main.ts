@@ -4,7 +4,7 @@ import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 import { Papercuts, Run, RunSummaries, Summaries } from "../../../wire.ts";
-import { endOf, isLive, played, timelineOf } from "./playback.ts";
+import { centredAt, endOf, isLive, keptInView, played, scrolled, timelineOf, windowAt } from "./playback.ts";
 
 // MODEL
 
@@ -18,16 +18,26 @@ export const Speed = Schema.Literals(SPEEDS);
 
 export type Speed = typeof Speed.Type;
 
+/** How much of the run the timeline shows at once, in minutes of shown time, or all of it. */
+export const ZOOMS = [2, 10, 30, 60, 120, "all"] as const;
+
+export const Zoom = Schema.Literals(ZOOMS);
+
+export type Zoom = typeof Zoom.Type;
+
+export const spanOf = (zoom: Zoom): number => (zoom === "all" ? Infinity : zoom * 60_000);
+
 /** What the frame shows: the agent's frames, with the look picked from a step or the looks grid when several share a time, or the client's own screen as the evaluator recorded it. */
 export const FrameSource = defineTaggedUnion({ Agent: { picked: Schema.Option(Schema.String) }, Client: {} });
 
 export type FrameSource = typeof FrameSource.Type;
 
-/** An open run and how it is being watched. The playhead and `now` are milliseconds since the epoch; `open` holds the keys of the unfolded steps. */
+/** An open run and how it is being watched. The playhead, the start of the timeline's window and `now` are milliseconds since the epoch; `open` holds the keys of the unfolded steps. */
 export const Watch = Schema.Struct({
 	run: Run,
 	etag: Schema.Option(Schema.String),
 	playhead: Schema.Number,
+	windowStart: Schema.Number,
 	playing: Schema.Boolean,
 	following: Schema.Boolean,
 	open: Schema.Array(Schema.String),
@@ -50,7 +60,7 @@ export type Shown = typeof Shown.Type;
 
 export const RunList = AsyncData.Schema(RunSummaries, Schema.String);
 
-export const Model = Schema.Struct({ runs: RunList.schema, picking: Schema.Boolean, speed: Speed, tab: Tab, now: Schema.Number, shown: Shown });
+export const Model = Schema.Struct({ runs: RunList.schema, picking: Schema.Boolean, speed: Speed, zoom: Zoom, tab: Tab, now: Schema.Number, shown: Shown });
 
 export type Model = typeof Model.Type;
 
@@ -71,7 +81,10 @@ export const Message = defineMessageUnion({
 	ClickedPlay: {},
 	PressedSpace: {},
 	ChoseSpeed: { speed: Speed },
+	ChoseZoom: { zoom: Zoom },
 	ScrubbedTo: { fraction: Schema.Number },
+	ScrubbedOverview: { fraction: Schema.Number },
+	ScrolledWindow: { by: Schema.Number },
 	ClickedTime: { at: Schema.Number },
 	ClickedLook: { at: Schema.Number, image: Schema.String },
 	ClickedPath: { x: Schema.Number, z: Schema.Number },
@@ -150,42 +163,99 @@ export const LoadPapercuts = Command.define("LoadPapercuts", {
 
 // MOUNT
 
-/** The timeline as a touch scrubber: a press on it, mouse or finger, and each move until it lifts, is a place on the bar from 0 to 1. */
-export const ScrubTimeline = Mount.defineStream("ScrubTimeline", {
-	messages: [Message.ScrubbedTo],
-	execute: ({ element }) =>
-		!(element instanceof HTMLElement)
-			? Stream.empty
-			: Stream.callback<typeof Message.ScrubbedTo.Type>((queue) =>
-			Effect.acquireRelease(
+/** A press on `element`, mouse or finger, and each move until it lifts, as a place across it from 0 to 1; moves come at most once an animation frame. */
+const pressAndDrag = <M>(element: HTMLElement, toMessage: (fraction: number) => M) =>
+	Stream.callback<M>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				let frame = 0;
+				let fraction = 0;
+
+				const send = (): void => {
+					frame = 0;
+					Queue.offerUnsafe(queue, toMessage(fraction));
+				};
+
+				const place = (event: PointerEvent): void => {
+					const box = element.getBoundingClientRect();
+
+					fraction = box.width > 0 ? (event.clientX - box.left) / box.width : 0;
+
+					if (frame === 0) frame = requestAnimationFrame(send);
+				};
+
+				const press = (event: PointerEvent): void => {
+					element.setPointerCapture(event.pointerId);
+					place(event);
+				};
+
+				const move = (event: PointerEvent): void => {
+					if (element.hasPointerCapture(event.pointerId)) place(event);
+				};
+
+				element.addEventListener("pointerdown", press);
+				element.addEventListener("pointermove", move);
+
+				return { press, move, frame: () => frame };
+			}),
+			({ press, move, frame }) =>
 				Effect.sync(() => {
-					const place = (event: PointerEvent): void => {
-						const box = element.getBoundingClientRect();
-
-						Queue.offerUnsafe(queue, Message.ScrubbedTo({ fraction: box.width > 0 ? (event.clientX - box.left) / box.width : 0 }));
-					};
-
-					const press = (event: PointerEvent): void => {
-						element.setPointerCapture(event.pointerId);
-						place(event);
-					};
-
-					const move = (event: PointerEvent): void => {
-						if (element.hasPointerCapture(event.pointerId)) place(event);
-					};
-
-					element.addEventListener("pointerdown", press);
-					element.addEventListener("pointermove", move);
-
-					return { press, move };
+					cancelAnimationFrame(frame());
+					element.removeEventListener("pointerdown", press);
+					element.removeEventListener("pointermove", move);
 				}),
-				({ press, move }) =>
-					Effect.sync(() => {
-						element.removeEventListener("pointerdown", press);
-						element.removeEventListener("pointermove", move);
-					}),
-			).pipe(Effect.andThen(Effect.never)),
-		),
+		).pipe(Effect.andThen(Effect.never)),
+	);
+
+/** A wheel over `element`, either way it turns, as a scroll of the window by that share of the element's width; turns come at most once an animation frame. */
+const wheelScroll = (element: HTMLElement) =>
+	Stream.callback<typeof Message.ScrolledWindow.Type>((queue) =>
+		Effect.acquireRelease(
+			Effect.sync(() => {
+				let frame = 0;
+				let by = 0;
+
+				const send = (): void => {
+					frame = 0;
+					Queue.offerUnsafe(queue, Message.ScrolledWindow({ by }));
+					by = 0;
+				};
+
+				const wheel = (event: WheelEvent): void => {
+					const width = element.getBoundingClientRect().width;
+					const delta = Math.abs(event.deltaX) > Math.abs(event.deltaY) ? event.deltaX : event.deltaY;
+
+					event.preventDefault();
+
+					if (width <= 0) return;
+					by += (event.deltaMode === WheelEvent.DOM_DELTA_PIXEL ? delta : delta * 40) / width;
+
+					if (frame === 0) frame = requestAnimationFrame(send);
+				};
+
+				element.addEventListener("wheel", wheel, { passive: false });
+
+				return { wheel, frame: () => frame };
+			}),
+			({ wheel, frame }) =>
+				Effect.sync(() => {
+					cancelAnimationFrame(frame());
+					element.removeEventListener("wheel", wheel);
+				}),
+		).pipe(Effect.andThen(Effect.never)),
+	);
+
+/** The timeline's window as a scrubber, a press or drag on it moving the playhead there, and the wheel over it scrolling it. */
+export const ScrubTimeline = Mount.defineStream("ScrubTimeline", {
+	messages: [Message.ScrubbedTo, Message.ScrolledWindow],
+	execute: ({ element }) =>
+		!(element instanceof HTMLElement) ? Stream.empty : Stream.merge(pressAndDrag(element, (fraction) => Message.ScrubbedTo({ fraction })), wheelScroll(element)),
+});
+
+/** The overview strip of the whole run: a press or drag on it moves the playhead there and the window to it. */
+export const ScrubOverview = Mount.defineStream("ScrubOverview", {
+	messages: [Message.ScrubbedOverview],
+	execute: ({ element }) => (!(element instanceof HTMLElement) ? Stream.empty : pressAndDrag(element, (fraction) => Message.ScrubbedOverview({ fraction }))),
 });
 
 /** Scrolls the step or paragraph the playhead is in into view; it sits on a marker only that row has, so it runs each time the playhead moves to another row. */
@@ -216,12 +286,17 @@ const withWatch = (model: Model, watch: Watch): Model => modifyFields(model, { s
 
 const clamp = (at: number, run: Run, now: number): number => Math.min(Math.max(at, run.startedAt), endOf(run, now));
 
+/** The watch with its window moved to the playhead when the playhead has left it. */
+const inView = (model: Model, watch: Watch): Watch => ({ ...watch, windowStart: keptInView(watch.run, model.now, watch.windowStart, spanOf(model.zoom), watch.playhead) });
+
+const windowOfWatch = (model: Model, watch: Watch) => windowAt(watch.run, model.now, watch.windowStart, spanOf(model.zoom));
+
 /** Moves the playhead; a look picked with it shows that image of the agent's rather than the client's screen. */
 const seek = (model: Model, watch: Watch, at: number, picked: Option.Option<string>): Return => {
 	const playhead = clamp(at, watch.run, model.now);
 	const frame = Option.isSome(picked) ? FrameSource.Agent({ picked }) : FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked }), Client: () => watch.frame });
 
-	return { model: withWatch(model, { ...watch, playhead, frame, following: isLive(watch.run) && playhead >= endOf(watch.run, model.now) - 1000 }) };
+	return { model: withWatch(model, inView(model, { ...watch, playhead, frame, following: isLive(watch.run) && playhead >= endOf(watch.run, model.now) - 1000 })) };
 };
 
 const recordsOf = (id: string) => [LoadSummaries({ id }), LoadPapercuts({ id })];
@@ -236,11 +311,11 @@ export const enter = (model: Model, wanted: Readonly<{ run: Option.Option<string
 const opened = (model: Model, run: Run, etag: Option.Option<string>, t: Option.Option<number>): Model => {
 	const playhead = Option.match(t, { onNone: () => (isLive(run) ? endOf(run, model.now) : run.startedAt), onSome: (seconds) => clamp(run.startedAt + seconds * 1000, run, model.now) });
 
-	return withWatch(model, { run, etag, playhead, playing: false, following: isLive(run) && Option.isNone(t), open: [], frame: FrameSource.Agent({ picked: Option.none() }), summaries: Option.none(), papercuts: [] });
+	return withWatch(model, inView(model, { run, etag, playhead, windowStart: centredAt(run, model.now, playhead, spanOf(model.zoom)), playing: false, following: isLive(run) && Option.isNone(t), open: [], frame: FrameSource.Agent({ picked: Option.none() }), summaries: Option.none(), papercuts: [] }));
 };
 
 const refreshed = (model: Model, watch: Watch, run: Run, etag: Option.Option<string>): Model =>
-	withWatch(model, { ...watch, run, etag, playhead: watch.following ? endOf(run, model.now) : clamp(watch.playhead, run, model.now) });
+	withWatch(model, inView(model, { ...watch, run, etag, playhead: watch.following ? endOf(run, model.now) : clamp(watch.playhead, run, model.now) }));
 
 const gotRun = (model: Model, run: Run, etag: Option.Option<string>): Return =>
 	Shown.match(model.shown, {
@@ -254,7 +329,7 @@ const togglePlay = (model: Model): Return =>
 	watched(model, (watch) => {
 		const atEnd = watch.playhead >= endOf(watch.run, model.now);
 
-		return { model: withWatch(model, { ...watch, playing: !watch.playing, playhead: !watch.playing && atEnd ? watch.run.startedAt : watch.playhead }) };
+		return { model: withWatch(model, inView(model, { ...watch, playing: !watch.playing, playhead: !watch.playing && atEnd ? watch.run.startedAt : watch.playhead })) };
 	});
 
 /** A tick of the wall clock: playing moves the playhead on at the speed, and a live run's playhead follows its end. */
@@ -275,10 +350,10 @@ const ticked = (model: Model, now: number, elapsed: number): Return => {
 				const ended = playhead >= end;
 				const frame = FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked: Option.none() }), Client: () => watch.frame });
 
-				return { model: withWatch(later, { ...watch, playhead, frame, playing: ended ? live : true, following: ended ? live : watch.following }) };
+				return { model: withWatch(later, inView(later, { ...watch, playhead, frame, playing: ended ? live : true, following: ended ? live : watch.following })) };
 			}
 
-			return { model: watch.following ? withWatch(later, { ...watch, playhead: end }) : later };
+			return { model: watch.following ? withWatch(later, inView(later, { ...watch, playhead: end })) : later };
 		},
 	});
 };
@@ -329,7 +404,19 @@ export const update = (model: Model, message: Message): Return =>
 		ClickedPlay: () => togglePlay(model),
 		PressedSpace: () => togglePlay(model),
 		ChoseSpeed: ({ speed }) => ({ model: modifyFields(model, { speed: () => speed }) }),
-		ScrubbedTo: ({ fraction }) => watched(model, (watch) => seek(model, watch, timelineOf(watch.run, model.now).at(fraction), Option.none())),
+		ChoseZoom: ({ zoom }) => {
+			const zoomed = modifyFields(model, { zoom: () => zoom });
+
+			return watched(zoomed, (watch) => ({ model: withWatch(zoomed, { ...watch, windowStart: centredAt(watch.run, zoomed.now, watch.playhead, spanOf(zoom)) }) }));
+		},
+		ScrubbedTo: ({ fraction }) => watched(model, (watch) => seek(model, watch, windowOfWatch(model, watch).at(fraction), Option.none())),
+		ScrubbedOverview: ({ fraction }) =>
+			watched(model, (watch) => {
+				const at = timelineOf(watch.run, model.now).at(fraction);
+
+				return seek(model, { ...watch, windowStart: centredAt(watch.run, model.now, at, spanOf(model.zoom)) }, at, Option.none());
+			}),
+		ScrolledWindow: ({ by }) => watched(model, (watch) => ({ model: withWatch(model, { ...watch, windowStart: scrolled(watch.run, model.now, watch.windowStart, spanOf(model.zoom), by) }) })),
 		ClickedTime: ({ at }) => watched(model, (watch) => seek(model, watch, at, Option.none())),
 		ClickedLook: ({ at, image }) => watched(model, (watch) => seek(model, watch, at, Option.some(image))),
 		ClickedPath: ({ x, z }) => watched(model, (watch) => Option.match(nearestSample(watch, x, z), { onNone: () => ({ model }), onSome: (at) => seek(model, watch, at, Option.none()) })),
@@ -349,7 +436,7 @@ export const title = (model: Model): string =>
 		Open: ({ watch }) => watch.run.objective ?? watch.run.id,
 	});
 
-export const init: Model = { runs: RunList.Idle(), picking: false, speed: 5, tab: "steps", now: 0, shown: Shown.NoRun() };
+export const init: Model = { runs: RunList.Idle(), picking: false, speed: 5, zoom: 10, tab: "steps", now: 0, shown: Shown.NoRun() };
 
 // SUBSCRIPTION
 
@@ -392,13 +479,22 @@ const clockTicks = (period: Duration.Duration): Stream.Stream<Message> =>
 		}),
 	);
 
-const spaceKey = Stream.callback<Message>((queue) =>
+/** Keys on the page itself: space plays or pauses, the left and right arrows scroll the timeline's window by half its length. */
+const KEYS = new Map<string, Message>([
+	[" ", Message.PressedSpace()],
+	["ArrowLeft", Message.ScrolledWindow({ by: -0.5 })],
+	["ArrowRight", Message.ScrolledWindow({ by: 0.5 })],
+]);
+
+const pageKeys = Stream.callback<Message>((queue) =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			const listener = (event: KeyboardEvent): void => {
-				if (event.key !== " " || event.target !== document.body) return;
+				const message = KEYS.get(event.key);
+
+				if (message === undefined || event.target !== document.body) return;
 				event.preventDefault();
-				Queue.offerUnsafe(queue, Message.PressedSpace());
+				Queue.offerUnsafe(queue, message);
 			};
 
 			document.addEventListener("keydown", listener);
@@ -428,11 +524,11 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 			dependenciesToStream: ({ run }) => (Option.isSome(run) ? Stream.tick(POLL).pipe(Stream.drop(1), Stream.map(() => Message.Polled())) : Stream.empty),
 		},
 	),
-	space: entry(
+	keys: entry(
 		{ open: Schema.Boolean },
 		{
 			modelToDependencies: (model) => ({ open: Option.isSome(openWatch(model)) }),
-			dependenciesToStream: ({ open }) => (open ? spaceKey : Stream.empty),
+			dependenciesToStream: ({ open }) => (open ? pageKeys : Stream.empty),
 		},
 	),
 }));
