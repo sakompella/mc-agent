@@ -68,6 +68,9 @@ export const ONE_SHOT_MS = 1000;
 /** How long `stop` waits to see the release applied. */
 const RELEASE_WAIT_MS = 1000;
 
+/** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker. */
+const MOVED_WAIT_MS = 500;
+
 type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
 /**
@@ -120,11 +123,38 @@ export class Game {
 			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt, state.turn === null ? {} : { turn: state.turn }));
 		}
 
-		if (state.kind === "terminal") this.finish(body.action, resultOf(state.outcome, entry));
+		if (state.kind === "terminal") {
+			const outcome = resultOf(state.outcome, entry);
+
+			if (entry.slot === "hold" && outcome.ok) {
+				this.forget(body.action);
+				void this.withMoved(outcome.value, entry.command).then(entry.settle);
+			} else this.finish(body.action, outcome);
+		}
+	}
+
+	/** An ended hold's result with how far it moved the player, once the bridge reports it, or without when it does not in time. */
+	private async withMoved(value: sdk.Applied, command: CommandId): Promise<Outcome> {
+		const session = this.input.inspect().session;
+		const until = this.clock.now() + MOVED_WAIT_MS;
+
+		while (session !== null && this.clock.now() < until) {
+			const status = await this.port.status(session);
+			const moved = status.isOk() ? status.value.commands.find((c) => c.commandId === command)?.moved : undefined;
+
+			if (moved !== undefined) return { ok: true, value: { ...value, moved } };
+			await this.clock.sleep(25);
+		}
+
+		return { ok: true, value };
 	}
 
 	private finish(action: ActionId, outcome: Outcome): void {
 		this.waiting.get(action)?.settle(outcome);
+		this.forget(action);
+	}
+
+	private forget(action: ActionId): void {
 		this.waiting.delete(action);
 		this.basis.delete(observationId(action));
 	}
@@ -144,7 +174,7 @@ export class Game {
 		const frame = await this.newestFrame();
 
 		if (frame === null) return null;
-		const { ref, screenId, png, capturedAtUtc, screen, camera } = frame;
+		const { ref, screenId, png, capturedAtUtc, screen, camera, inBlock } = frame;
 
 		const observation: sdk.Observation = {
 			frame: `${ref.boot}:${ref.seq}`,
@@ -155,6 +185,7 @@ export class Game {
 			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
 			camera,
+			inBlock,
 		};
 
 		for (const read of reads) {

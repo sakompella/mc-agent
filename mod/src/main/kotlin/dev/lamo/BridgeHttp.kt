@@ -262,6 +262,7 @@ internal object BridgeHttp {
                 headers.set("X-Camera-Pitch", it.pitch.toString())
                 headers.set("X-Camera-Yaw", it.yaw.toString())
             }
+            f.inBlock?.let { headers.set("X-In-Block", it.header) }
             headers.set("X-Captured-At-Ms", f.capturedAt.toString())
             headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - f.capturedAt).toString())
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")

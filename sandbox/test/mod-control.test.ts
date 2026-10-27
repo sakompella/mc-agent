@@ -228,6 +228,19 @@ test("an applied look is read from the status with the turn the mod says it made
 	}
 });
 
+test("a measured hold that ended is read from the status with how far the mod says it moved the player", async () => {
+	const receipt = { boot: "boot", nowMs: 1234, commandId: "walk", duplicate: false, result: "admitted", seq: 1 };
+	const commands = [{ receipt, state: "applied", appliedAtMs: 1234, moved: { dx: -1.5, dy: 0, dz: 2.3 } }];
+
+	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
+
+	try {
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("walk"), state: "applied", appliedAt: bridgeInstant(1234), moved: { dx: -1.5, dy: 0, dz: 2.3 } }]);
+	} finally {
+		await port.close();
+	}
+});
+
 test("concurrent hold and pulse use one ordered sender without status reads", async () => {
 	let unblock: () => void = () => undefined;
 	const blocked = new Promise<void>((resolve) => { unblock = resolve; });

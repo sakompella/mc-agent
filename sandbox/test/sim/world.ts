@@ -1,5 +1,5 @@
 import type { TapKey } from "../../src/bridge/domain.ts";
-import type { Camera } from "../../../mcsdk/src/public.ts";
+import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -62,6 +62,8 @@ export class World {
 	/** Degrees turned right from south, as many turns as the looks made. */
 	private yaw = 0;
 	travelled = 0;
+	/** Where the player's feet are, in blocks: x east, y up, z south. The mod never reports it, only parts of it. */
+	feet = { x: 8.3, y: 64, z: -3.6 };
 
 	constructor(
 		private readonly script: readonly WorldEvent[] = [],
@@ -100,6 +102,13 @@ export class World {
 		const yawTenths = ((((Math.round(this.yaw * 10) + 1800) % 3600) + 3600) % 3600) - 1800;
 
 		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
+	}
+
+	/** Where the feet are within their block, as the mod reports it: each coordinate mod 1, to a hundredth. */
+	inBlock(): InBlock {
+		const part = (blocks: number): number => ((((Math.round(blocks * 100) % 100) + 100) % 100) / 100);
+
+		return { x: part(this.feet.x), y: part(this.feet.y), z: part(this.feet.z) };
 	}
 
 	/** What the mod would report from the client: the open screen and the HUD. No hotbar, no world data, and no chat: chat is not drawn. */
@@ -148,7 +157,10 @@ export class World {
 
 		if (this.screen !== "game") return;
 		const walked = ((held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0)) * WALK_PER_MS * dtMs;
+		const aside = ((held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0)) * WALK_PER_MS * dtMs;
 		this.travelled += Math.abs(walked);
+		const yaw = (this.yaw * Math.PI) / 180;
+		this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
 
 		if (this.target === "owner") this.distance = Math.max(0.5, this.distance + OWNER_DRIFT_PER_MS * dtMs - walked);
 		else if (this.target === "tree") this.distance = Math.max(0, this.distance - walked);

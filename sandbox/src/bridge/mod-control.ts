@@ -38,6 +38,7 @@ const Status = Type.Object({
 			appliedAtMs: Type.Optional(Type.Number()),
 			endedAtMs: Type.Optional(Type.Number()),
 			turn: Type.Optional(Type.Object({ yawDeg: Type.Number(), pitchDeg: Type.Number() })),
+			moved: Type.Optional(Type.Object({ dx: Type.Number(), dy: Type.Number(), dz: Type.Number() })),
 		}),
 	),
 	heldKeys: Type.Array(Type.String()),
@@ -259,6 +260,8 @@ export class ModControl {
 			if (c.endedAtMs !== undefined) status.endedAt = bridgeInstant(c.endedAtMs);
 
 			if (c.turn !== undefined) status.turn = { yaw: c.turn.yawDeg, pitch: c.turn.pitchDeg };
+
+			if (c.moved !== undefined) status.moved = { dx: c.moved.dx, dy: c.moved.dy, dz: c.moved.dz };
 
 			return status;
 		});

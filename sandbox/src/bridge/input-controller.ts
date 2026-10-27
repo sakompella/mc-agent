@@ -264,7 +264,7 @@ export class InputController {
 
 				if (now >= action.validUntil) break;
 				const lease = instant(Math.min(now + this.config.leaseMs, action.validUntil));
-				const sent = await this.submit(entry, ++n, { kind: "hold", keys }, lease, frame);
+				const sent = await this.submit(entry, ++n, { kind: "hold", keys, measure: n === 1 }, lease, frame);
 
 				if (abort.signal.aborted) return;
 

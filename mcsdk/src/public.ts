@@ -7,10 +7,17 @@ export type CommandId = string;
 export type Turn = { yaw: number; pitch: number };
 
 /**
+ * How far the player's feet moved, in blocks to a tenth, along the world's axes: `dx` east, `dy` up, `dz` south (a camera yaw of 0 faces south,
+ * 90 west). Movement outside a hold, such as sliding to a stop after it, is in no displacement; `Observation.inBlock` corrects that.
+ */
+export type Displacement = { dx: number; dy: number; dz: number };
+
+/**
  * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
  * `turn` is the turn a look made, to a hundredth of a degree: less than asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
+ * `moved` is how far a move or a held button moved the player, from the client tick that applied it to the tick its hold ended. It is absent when the client did not report it.
  */
-export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn };
+export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement };
 
 /** A helper read of the mod. Every one is off in the base environment. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities";
@@ -82,12 +89,20 @@ export type SeenEntity = { kind: string; box: { left: number; top: number; right
 export type Camera = { pitch: number; yaw: number };
 
 /**
+ * Where the player's feet are within their block: each of x, y and z mod 1, to a hundredth, from 0 to 0.99. With the displacements of the
+ * moves since, it gives where the player is relative to an earlier observation without rounding drift, while the summed displacements stay
+ * within half a block of the truth.
+ */
+export type InBlock = { x: number; y: number; z: number };
+
+/**
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
- * camera pointed, null when the client shows no world or does not report it.
+ * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
+ * at the frame, null when there is no player or the client does not report it.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
-export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; camera: Camera | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
+export type Observation = { frame: string; png: string; capturedAt: string; screen: { id: number | null; kind: ScreenKind; title: string | null } | null; hud: Hud | null; slots: Slot[]; carried: Stack | null; camera: Camera | null; inBlock: InBlock | null; heightGrid?: HeightGrid | null; crosshair?: Crosshair | null; entities?: readonly SeenEntity[] | null };
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 
@@ -231,7 +246,7 @@ export type Core = InteractCore & {
 	readonly events: Events;
 	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
-	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended. */
+	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended and how far the player moved over it as `moved`. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn, with the turn it made as `turn`. */
 	look(args: LookArgs): Promise<Outcome<Applied>>;

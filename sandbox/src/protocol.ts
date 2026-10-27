@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 4;
+export const PROTOCOL_VERSION = 5;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -156,13 +156,14 @@ const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal(
 
 const errorOf = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) => Type.Object({ kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
 
-/** The closed shapes of a game action's result: the receipt of applied input, or a plumbing error. No field for distance, position, facing or reach (ADR-0044). */
+/** The closed shapes of a game action's result: the receipt of applied input, or a plumbing error. No field for position, facing or reach; a hold's displacement is the one effect (ADR-0044). */
 export const AppliedSchema = Type.Object(
 	{
 		command: Type.String(),
 		appliedAt: Type.Number(),
 		ended: Type.Optional(Type.Union([Type.Literal("duration"), Type.Literal("replaced"), Type.Literal("stopped")])),
 		turn: Type.Optional(Type.Object({ yaw: Type.Number(), pitch: Type.Number() }, { additionalProperties: false })),
+		moved: Type.Optional(Type.Object({ dx: Type.Number(), dy: Type.Number(), dz: Type.Number() }, { additionalProperties: false })),
 	},
 	{ additionalProperties: false },
 );

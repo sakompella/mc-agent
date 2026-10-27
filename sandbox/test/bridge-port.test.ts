@@ -230,6 +230,27 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
+	test("a frame's in-block position is its X-In-Block, and none when it is missing, short or a part is out of 0 to under 1", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+
+		const cases: [Record<string, string>, { x: number; y: number; z: number } | null][] = [
+			[{ "X-In-Block": "0.7,0.0,0.99" }, { x: 0.7, y: 0, z: 0.99 }],
+			[{}, null],
+			[{ "X-In-Block": "0.7,0.0" }, null],
+			[{ "X-In-Block": "0.7,0.0,0.1,0.2" }, null],
+			[{ "X-In-Block": "1.0,0.0,0.0" }, null],
+			[{ "X-In-Block": "-0.1,0.0,0.0" }, null],
+		];
+
+		for (const [headers, inBlock] of cases) {
+			bridge.frameHeaders = headers;
+			expect((await port.newestFrame()).unwrap("frame")?.inBlock).toEqual(inBlock);
+		}
+
+		bridge.stop();
+	});
+
 	test("a frame request names a PNG level only when the run sets one, so without --png-level it is the request an older mod takes", async () => {
 		const bridge = new FakeBridge();
 		await portOf(bridge).newestFrame();
@@ -605,6 +626,7 @@ describe("the input controller over BridgePort", () => {
 		expect(await outcome(walk.id)).toEqual({ kind: "expired" });
 		const holds = bridge.inputs.filter((b) => b.hold !== undefined);
 		expect(holds.length).toBeGreaterThan(1);
+		expect(holds.map((b) => b.measure === true)).toEqual(holds.map((_, i) => i === 0));
 		// 251: the mod and local clocks each count whole milliseconds, so a sample can be one off.
 		expect(holds.every((b) => b.hold_ms !== undefined && b.hold_ms <= 251)).toBe(true);
 		bridge.stop();
