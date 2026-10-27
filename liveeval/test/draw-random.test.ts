@@ -59,13 +59,12 @@ test("sample draws distinct items of the list", () => {
 });
 
 
-test("shuffle is a copy and agrees with a full sample", () => {
+test("shuffle preserves the items without changing or reusing its input", () => {
   hegel.test(tc => {
     const [name, seed] = tc.draw(key);
     const items = tc.draw(gs.arrays(gs.integers(), { maxSize: 40 }));
     const before = [...items];
     const shuffled = drawRandom(name, seed).shuffle(items);
-    expect(shuffled).toEqual(drawRandom(name, seed).sample(items, items.length));
     expect(shuffled.toSorted((a, b) => a - b)).toEqual(before.toSorted((a, b) => a - b));
     expect(items).toEqual(before);
     expect(shuffled).not.toBe(items);

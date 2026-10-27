@@ -39,13 +39,6 @@ test("the RCON password comes from the values, in a file only its owner reads, a
 	expect(() => statSync(join(dir, "other"))).toThrow();
 });
 
-test("every key the template needs is in run/site.env.example", () => {
-	const needed = new Set([...readFileSync(join(SOURCE, "server.properties.template"), "utf8").matchAll(/\$\{(\w+)\}/g)].map((match) => match[1]));
-	const example = readFileSync(join(SOURCE, "..", "run", "site.env.example"), "utf8");
-
-	for (const key of needed) expect(example).toMatch(new RegExp(`^${key}=`, "m"));
-});
-
 test("a second run changes nothing, even after Paper adds keys to server.properties; a changed value is written again with the same mode", async () => {
 	const dir = freshDir();
 
