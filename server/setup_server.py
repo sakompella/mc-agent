@@ -24,7 +24,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent / "tools"))
-import site_env  # noqa: E402
+import site_env
 
 
 def properties_escape(value: str) -> str:
@@ -73,7 +73,6 @@ def write_if_changed(path: Path, data: bytes, mode: int | None = None) -> bool:
 
 
 def tracked_copies() -> Iterable[tuple[Path, str]]:
-    """Tracked files and their place in the server directory."""
     for name in ("spigot.yml", "eula.txt"):
         yield HERE / name, name
     for root, base in ((HERE / "config", "config"), (HERE / "plugin-config", "plugins")):
