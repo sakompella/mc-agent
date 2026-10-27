@@ -115,6 +115,20 @@ class SetupServerTests(unittest.TestCase):
             setup_server.setup(target, {**site, "MC_BLUEMAP_PORT": "8200"})
             self.assertIn("port: 8200", (target / "plugins/BlueMap/webserver.conf").read_text())
 
+    def test_bluemap_lists_a_map_only_once_its_world_folder_exists_and_drops_it_if_the_folder_is_gone(self):
+        task = self.dir / "plugins/BlueMap/maps/task.conf"
+        (self.dir / "world").mkdir(parents=True)
+        setup_server.setup(self.dir, SITE)
+        self.assertTrue((self.dir / "plugins/BlueMap/maps/arena.conf").exists())
+        self.assertFalse(task.exists())
+        (self.dir / "bench_task").mkdir()
+        self.assertEqual(setup_server.setup(self.dir, SITE), ["plugins/BlueMap/maps/task.conf"])
+        self.assertEqual(task.read_bytes(), (REPO / "server/plugin-config/BlueMap/maps/task.conf").read_bytes())
+        (self.dir / "bench_task").rmdir()
+        self.assertEqual(setup_server.setup(self.dir, SITE), ["plugins/BlueMap/maps/task.conf"])
+        self.assertFalse(task.exists())
+        self.assertEqual(setup_server.setup(self.dir, SITE), [])
+
     def test_bluemap_refuses_public_lan_and_wildcard_listeners(self):
         for host in ("0.0.0.0", "::", "192.168.1.2", "8.8.8.8"):
             with self.subTest(host=host), self.assertRaisesRegex(SystemExit, "loopback or tailnet"):

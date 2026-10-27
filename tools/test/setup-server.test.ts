@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, statSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -124,6 +124,25 @@ test("BlueMap listens on each set's address and port, and a second run changes n
 		await setup(dir, { ...site, MC_BLUEMAP_PORT: "8200" });
 		expect(text(dir, "plugins/BlueMap/webserver.conf")).toContain("port: 8200");
 	}
+});
+
+test("BlueMap lists a map only once its world folder exists, and drops it if the folder is gone", async () => {
+	const dir = freshDir();
+	const task = join(dir, "plugins/BlueMap/maps/task.conf");
+
+	mkdirSync(join(dir, "world"), { recursive: true });
+	await setup(dir, SITE);
+	expect(existsSync(join(dir, "plugins/BlueMap/maps/arena.conf"))).toBe(true);
+	expect(existsSync(task)).toBe(false);
+
+	mkdirSync(join(dir, "bench_task"));
+	expect(await setup(dir, SITE)).toEqual(["plugins/BlueMap/maps/task.conf"]);
+	expect(text(dir, "plugins/BlueMap/maps/task.conf")).toBe(readFileSync(join(SOURCE, "plugin-config/BlueMap/maps/task.conf"), "utf8"));
+
+	rmSync(join(dir, "bench_task"), { recursive: true });
+	expect(await setup(dir, SITE)).toEqual(["plugins/BlueMap/maps/task.conf"]);
+	expect(existsSync(task)).toBe(false);
+	expect(await setup(dir, SITE)).toEqual([]);
 });
 
 test("BlueMap refuses public, LAN and wildcard listeners and ports out of range", async () => {
