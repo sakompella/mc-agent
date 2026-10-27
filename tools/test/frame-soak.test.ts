@@ -5,7 +5,8 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { BunServices } from "@effect/platform-bun";
-import { Effect, Schema } from "effect";
+import { Clock, Effect, Layer, Schema } from "effect";
+import { TestClock } from "effect/testing";
 import { FetchHttpClient } from "effect/http";
 import { Bridge } from "../src/bridge.ts";
 import { soak } from "../src/frame-soak.ts";
@@ -46,16 +47,31 @@ test("each window appends the bridge's frame statistics and the game's use of th
 		const mod = yield* fakeMod();
 		const set = fixtureSet({ bridgeUrl: mod.url, bridgeTokenFile: join(scratch, "token") });
 
+		let samples = 0;
+
+		const sampler = Layer.succeed(Remote, Remote.of({
+			run: () => Effect.sync(() => ({ stdout: `00:0${samples++} 2048`, stderr: "", exitCode: 0 })),
+			read: () => Effect.die("unused"),
+		}));
+
 		mod.statsAre({ mean_fps: 59.94, frame_time_p50_ms: 16, frame_time_p95_ms: 20, frame_time_p99_ms: 25, frame_time_max_ms: 40, frames: 600 });
-		yield* soak({ minutes: 0.003, windowSeconds: 0.1, out, gcLog: log, pid: process.pid }).pipe(Effect.provide(Bridge.layer(set)), Effect.provide(Remote.layer(set)));
-		expect(mod.resets()).toBeGreaterThanOrEqual(3);
+		const clock = yield* TestClock.make();
+		const liveBridge = yield* Bridge.pipe(Effect.provide(Bridge.layer(set)));
+		const bridge = Layer.succeed(Bridge, Bridge.of({ ...liveBridge, call: (path, answer, body) => clock.withLive(liveBridge.call(path, answer, body)) }));
+
+		yield* soak({ minutes: 2 / 60, windowSeconds: 1, out, gcLog: log, pid: 42 }).pipe(
+			Effect.provide(bridge),
+			Effect.provide(sampler),
+			Effect.provideService(Clock.Clock, { ...clock, sleep: (duration) => clock.adjust(duration) }),
+		);
+		expect(mod.resets()).toBe(3);
+		expect(samples).toBe(3);
 	}).pipe(Effect.provide(FetchHttpClient.layer), Effect.provide(BunServices.layer), Effect.scoped, Effect.runPromise);
 
 	const Row = Schema.Struct({ fps: Schema.Number, p50_ms: Schema.Number, p95_ms: Schema.Number, p99_ms: Schema.Number, max_ms: Schema.Number, frames: Schema.Number, last_gc: Schema.String, rss_mb: Schema.Number, cpu_pct: Schema.Number });
 	const rows = readFileSync(out, "utf8").trim().split("\n").map((line) => Schema.decodeUnknownSync(Schema.fromJsonString(Row))(line));
 
-	expect(rows.length).toBeGreaterThanOrEqual(1);
+	expect(rows).toHaveLength(2);
 	expect(rows[0]).toMatchObject({ fps: 59.9, p50_ms: 16, p95_ms: 20, p99_ms: 25, max_ms: 40, frames: 600, last_gc: "GC(1) Pause Young 1.0ms" });
-	expect(rows[0]?.rss_mb).toBeGreaterThan(0);
-	expect(rows[0]?.cpu_pct).toBeGreaterThanOrEqual(0);
+	expect(rows.map((row) => [row.rss_mb, row.cpu_pct])).toEqual([[2, 100], [2, 100]]);
 });
