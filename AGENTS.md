@@ -19,18 +19,15 @@ Layout in one line each:
 
 Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
 
-Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun and Python environment. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed.
+Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun and Python environment. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed. Run `bun install` at the root and in `sandbox/`, `mcsdk/` and `testbots/` first.
 
 ```sh
-nix develop
-python -m unittest discover -s liveeval/tests -t .
-(cd mcsdk && bun install --frozen-lockfile)
-(cd sandbox && bun install && bun run check && bun test --timeout 60000)   # the container tests skip without podman; see sandbox/README.md
-(cd tools && python -m unittest discover -s . -p "test_*.py")
-bun install && bun run check && bun test   # the Bun workspace: core, liveeval, run-viewer, tools
-(cd run-viewer && python -m unittest)
-(cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build)   # after mod changes
+nix develop -c tools/verify.sh [BASE]   # the merge gate; BASE defaults to origin/main
 ```
+
+`tools/verify.sh` holds the checks. With `--staged` it is the pre-commit hook: whitespace, Oxlint, the Oxfmt format check, the type check of each touched TS package, Ruff and ShellCheck over the staged files. Without it, it is the merge gate: the same checks over every file the branch changed since its merge base with BASE, then the tests of each touched package (the Bun workspace packages, `sandbox/` with `--timeout 60000`, `testbots/`, the Python suites when a Python file changed, and the `mod/` and `server-plugin/` Gradle builds when their files changed). It needs a clean working tree, prints one pass or fail line per step with its time, and fails if any step fails. Merge only a branch whose gate passes. The sandbox's container tests skip without the loaded images; see `sandbox/README.md`.
+
+Format TypeScript with `bun run format` (Oxfmt, `.oxfmtrc.json`: tabs, 160 columns). JSON and Markdown are not formatted.
 
 Type checks and declaration emit use `tsrs`, oxc's Rust port of the TypeScript 7 compiler, pinned in each package's `package.json` (for the workspace packages, in the root `catalog`).
 

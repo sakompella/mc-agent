@@ -8,7 +8,7 @@ const repoRoot = resolve(import.meta.dir, "../..");
 
 const packageDirs = [".", "sandbox", "mcsdk", "testbots"];
 
-const linkedTools = ["git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort"];
+const linkedTools = ["git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort", "env", "timeout"];
 
 let base = "";
 
@@ -57,7 +57,11 @@ function commit(): void {
 }
 
 function calls(): string[] {
-	return existsSync(log) ? readFileSync(log, "utf8").split("\n").filter((line) => line !== "") : [];
+	return existsSync(log)
+		? readFileSync(log, "utf8")
+				.split("\n")
+				.filter((line) => line !== "")
+		: [];
 }
 
 function clearCalls(): void {
@@ -71,7 +75,7 @@ function commitTakes(message: string) {
 	return { ...result, seconds: (performance.now() - started) / 1000 };
 }
 
-const logPackageAndArgs = 'printf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n';
+const logInstalls = '[[ $1 == install ]] || exit 0\nprintf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n';
 
 const logDirAndArgs = 'printf "%s %s\\n" "${PWD##*/}" "$*" >> "$HOOK_LOG"\n';
 
@@ -94,6 +98,7 @@ beforeEach(() => {
 	}
 
 	cpSync(hooks, join(repo, "tools/git-hooks"), { recursive: true });
+	cpSync(join(repoRoot, "tools/verify.sh"), join(repo, "tools/verify.sh"));
 	cpSync(join(repoRoot, "ruff.toml"), join(repo, "ruff.toml"));
 	commit();
 	git("config", "core.hooksPath", "tools/git-hooks");
@@ -104,7 +109,7 @@ afterEach(() => {
 });
 
 test("a merge installs once in each package whose manifest or lockfile changed", () => {
-	tool("bun", logPackageAndArgs);
+	tool("bun", logInstalls);
 	git("checkout", "-b", "dependency");
 	write("sandbox/bun.lock", "new\n");
 	write("sandbox/package.json", '{"new": true}\n');
@@ -119,7 +124,7 @@ test("a merge installs once in each package whose manifest or lockfile changed",
 });
 
 test("workspace packages install through the root, not on their own", () => {
-	tool("bun", logPackageAndArgs);
+	tool("bun", logInstalls);
 	git("checkout", "-b", "dependency");
 	write("run-viewer/package.json", '{"new": true}\n');
 	write("run-viewer/bun.lock", "new\n");
@@ -129,7 +134,7 @@ test("workspace packages install through the root, not on their own", () => {
 });
 
 test("a checkout ignores file checkouts and unrelated changes", () => {
-	tool("bun", 'printf "install\\n" >> "$HOOK_LOG"\n');
+	tool("bun", '[[ $1 == install ]] || exit 0\nprintf "install\\n" >> "$HOOK_LOG"\n');
 	git("checkout", "-b", "dependency");
 	write("bun.lock", "new\n");
 	commit();
@@ -141,7 +146,7 @@ test("a checkout ignores file checkouts and unrelated changes", () => {
 });
 
 test("the Nix fallback and a failed install do not fail the checkout", () => {
-	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
+	tool("nix", '[[ $* == *install* ]] && printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
 	git("checkout", "-b", "dependency");
 	write("bun.lock", "new\n");
 	commit();
@@ -199,16 +204,29 @@ test("pre-commit blocks staged whitespace and lint errors", () => {
 	git("add", "bad.ts");
 	tool("oxlint", "exit 1\n");
 	expect(run("git", "commit", "-qm", "bad lint").code).not.toBe(0);
+	tool("oxlint", "exit 0\n");
+	tool("oxfmt", "exit 1\n");
+	expect(run("git", "commit", "-qm", "bad format").code).not.toBe(0);
 });
 
 test("the type check runs once in each package with staged sources", () => {
 	tool("bun", logDirAndArgs);
-	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
+
+	const sources = [
+		"sandbox/a.ts",
+		"sandbox/b.ts",
+		"mcsdk/src/c.ts",
+		"testbots/d.ts",
+		"run-viewer/README.md",
+		"liveeval/src/e.ts",
+		"tools/src/f.ts",
+		"tools/oxlint/anti-slop/g.ts",
+	];
 
 	for (const name of sources) write(name, "x\n");
 	git("add", ...sources);
 	git("commit", "-qm", "sources");
-	expect(calls()).toEqual(["liveeval run check", "sandbox run check", "testbots run check", "tools run check"]);
+	expect(calls()).toEqual(["repo run --cwd liveeval check", "repo run --cwd sandbox check", "repo run --cwd testbots check", "repo run --cwd tools check"]);
 });
 
 test("the type check skips unrelated changes and blocks failures", () => {
@@ -229,7 +247,7 @@ test("a missing Bun skips the type check", () => {
 	const result = run("git", "commit", "-qm", "no bun");
 
 	expect(result.code, result.output).toBe(0);
-	expect(result.output).toContain("Bun unavailable");
+	expect(result.output).toContain("skip typecheck sandbox");
 });
 
 test.skipIf(Bun.which("ruff") === null)("Ruff checks staged Python only", () => {
@@ -284,6 +302,46 @@ test("a missing linter is reported and fast", () => {
 	const result = commitTakes("no lint installed");
 
 	expect(result.code, result.output).toBe(0);
-	expect(result.output).toContain("Oxlint unavailable");
+	expect(result.output).toContain("skip oxlint");
 	expect(result.seconds).toBeLessThan(5);
+});
+
+test("the merge gate checks and tests every package the branch touched", () => {
+	tool("bun", logDirAndArgs);
+	tool("oxlint", "exit 0\n");
+	tool("oxfmt", "exit 0\n");
+	git("checkout", "-b", "feature");
+	write("mcsdk/src/a.ts", "x\n");
+	write("testbots/b.ts", "x\n");
+	commit();
+	git("checkout", "main");
+	write("core/c.ts", "x\n");
+	commit();
+	git("checkout", "feature");
+	clearCalls();
+	const result = run("bash", "tools/verify.sh", "main");
+
+	expect(result.code, result.output).toBe(0);
+	expect(calls()).toEqual([
+		"repo run --cwd sandbox check",
+		"repo run --cwd testbots check",
+		"repo test --cwd sandbox --timeout 60000",
+		"repo run --cwd testbots test",
+	]);
+	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
+});
+
+test("the merge gate fails on a failing test, a missing tool or a dirty tree", () => {
+	tool("bun", "[[ ${*: -1} == test ]] && exit 1\nexit 0\n");
+	tool("oxlint", "exit 0\n");
+	git("checkout", "-b", "feature");
+	write("testbots/b.ts", "x\n");
+	commit();
+	const result = run("bash", "tools/verify.sh", "main");
+
+	expect(result.code).not.toBe(0);
+	expect(result.output).toContain("fail test testbots");
+	expect(result.output).toContain("fail oxfmt");
+	write("testbots/b.ts", "y\n");
+	expect(run("bash", "tools/verify.sh", "main").output).toContain("commit or stash");
 });
