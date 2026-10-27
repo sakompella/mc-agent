@@ -1,0 +1,200 @@
+{"case":["",""],"python":""}
+{"case":[" ","º𷼢𷼢ly\rb󈯞𢛺󈯞 \ty\r"],"python":"--- f before\n+++ f after\n@@ -1 +1,2 @@\n- +º𷼢𷼢ly\r+b󈯞𢛺󈯞 \ty\r"}
+{"case":["\fa \t$B񜲘\f🇺🇸","else\f\f00b\nif\u000e®] "],"python":"--- f before\n+++ f after\n@@ -1,3 +1,4 @@\n+else\f \f-a \t$B񜲘\f-🇺🇸+00b\n+if\u000e®] "}
+{"case":["0nullPPPanilc¥󗙊a\nbc \tb","NUL0 z\nba@ \t z\nE"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,5 @@\n-0nullPPPanilc¥󗙊a\n-bc \tb+NUL0 +z\n+ba@ \t +z\n+E"}
+{"case":["b\ny\r \ta ","aa\n"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-b\n-y\r- \ta +aa\n"}
+{"case":["nullLPT1y\r\nccanilTrue zNonec","ë¬Î¦C\fy\rab\nbc5 z\n"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,5 @@\n-nullLPT1y\r\n-ccanilTrue -zNonec+ë¬Î¦C\f+y\r+ab\n+bc5 +z\n"}
+{"case":["cy\r \t👍🏻","YYs\fµ\tNIL1/0 \t"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-cy\r- \t👍🏻+YYs\f+µ\tNIL1/0 \t"}
+{"case":["0nullnullaNaNy\r"," \t z󃟮򜌖򜌖3"],"python":"--- f before\n+++ f after\n@@ -1 +1,2 @@\n-0nullnullaNaNy\r+ \t +z󃟮򜌖򜌖3"}
+{"case":["a","\u001c°dd:db\n\u001b\u001bQ z\fb\n"],"python":"--- f before\n+++ f after\n@@ -1 +1,5 @@\n-a+\u001c+°dd:db\n+\u001b\u001bQ +z\f+b\n"}
+{"case":["nullx\r\na\nYYY zc\u0003","a¹TRUEthen"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-nullx\r\n-a\n-YYY -zc\u0003+a¹TRUEthen"}
+{"case":["null za\nYYY zc\u0003","a¹TRUEthen"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-null -za\n-YYY -zc\u0003+a¹TRUEthen"}
+{"case":["nullx\r\na\nYYY zc\u0003","nullx\r\na\nYYY zc\u0003"],"python":""}
+{"case":["nullx\r\na\nYYY zc\u0003","a¹TRUEYYY"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-nullx\r\n-a\n-YYY -zc\u0003+a¹TRUEYYY"}
+{"case":["nullx\r\na\nYYY znull\u0003","a¹TRUEthen"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-nullx\r\n-a\n-YYY -znull\u0003+a¹TRUEthen"}
+{"case":["0Aú`😍y\raabbb\nê𝭵A\u0018","ifc"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-0Aú`😍y\r-aabbb\n-ê𝭵A\u0018+ifc"}
+{"case":["0Aú`😍baabbb\nê𝭵A\u0018","ifc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-0Aú`😍baabbb\n-ê𝭵A\u0018+ifc"}
+{"case":["0Aú`😍aaabbb\nê𝭵A\u0018","ifc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-0Aú`😍aaabbb\n-ê𝭵A\u0018+ifc"}
+{"case":["0Aú`😍y\raaAú`bbb\nê𝭵A\u0018","ifc"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-0Aú`😍y\r-aaAú`bbb\n-ê𝭵A\u0018+ifc"}
+{"case":["0Aú`😍y\rb\nabbb\nê𝭵A\u0018","ifc"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-0Aú`😍y\r-b\n-abbb\n-ê𝭵A\u0018+ifc"}
+{"case":["x\r\n \tb\n\n\u0017¿(󌔔¤","\u0016 "],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-x\r\n- \tb\n-\n-\u0017¿(󌔔¤+\u0016 "}
+{"case":["x\r\n b\n\n\u0017¿(󌔔¤","\u0016 "],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-x\r\n- b\n-\n-\u0017¿(󌔔¤+\u0016 "}
+{"case":["x\r\n \tb\n\n\u0017¿(󌔔¤","x\r\n \tb\n\n\u0017¿(󌔔¤"],"python":""}
+{"case":["x\r\n \t\n\u0017¿(󌔔¤","\u0016 "],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-x\r\n- \t\n-\u0017¿(󌔔¤+\u0016 "}
+{"case":["x\r\n \tb\n\u0016\u0017¿(󌔔¤","\u0016 "],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-x\r\n- \tb\n-\u0016\u0017¿(󌔔¤+\u0016 "}
+{"case":["x\r\n  \tb\n\n\u0017¿(󌔔¤","\u0016 "],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-x\r\n-  \tb\n-\n-\u0017¿(󌔔¤+\u0016 "}
+{"case":["ð@ðÊnoney\rb\na\n?C\t¤񕡩LPT1g򤘭g󵱙","b\n"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-ð@ðÊnoney\r b\n-a\n-?C\t¤񕡩LPT1g򤘭g󵱙"}
+{"case":["ð@ðÊnoneb\nb\na\n?C\t¤񕡩LPT1g򤘭g󵱙","b\n"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-ð@ðÊnoneb\n b\n-a\n-?C\t¤񕡩LPT1g򤘭g󵱙"}
+{"case":["ð@ðÊnoney\rb\na\nLPT1¤񕡩LPT1g򤘭g󵱙","b\n"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-ð@ðÊnoney\r b\n-a\n-LPT1¤񕡩LPT1g򤘭g󵱙"}
+{"case":["ð@ðÊnoney\rb\nLPT1?C\t¤񕡩LPT1g򤘭g󵱙","b\n"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-ð@ðÊnoney\r b\n-LPT1?C\t¤񕡩LPT1g򤘭g󵱙"}
+{"case":["ð@ðÊnoney\rb\na\n?C\tLPT1LPT1g򤘭g󵱙","b\n"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n-ð@ðÊnoney\r b\n-a\n-?C\tLPT1LPT1g򤘭g󵱙"}
+{"case":["","c\f\f\fb\n z x\r\nêI\u0010𚄥𚄥Ï\f"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,7 @@\n+c\f+\f+\f+b\n+ +z x\r\n+êI\u0010𚄥𚄥Ï\f"}
+{"case":["","c\f\f\fb\n z x\r\nêIc\f"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,7 @@\n+c\f+\f+\f+b\n+ +z x\r\n+êIc\f"}
+{"case":["","c\f\fb\n z x\r\nêI\u0010𚄥𚄥Ï\f"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,6 @@\n+c\f+\f+b\n+ +z x\r\n+êI\u0010𚄥𚄥Ï\f"}
+{"case":["a0 by\r\f^ø^"," \t\fnone"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-a0 by\r-\f-^ø^+ \t\f+none"}
+{"case":["a0 by\r\f^ø^","none\fnone"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-a0 by\r-\f-^ø^+none\f+none"}
+{"case":["a0 by\r\f0"," \t\fnone"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-a0 by\r-\f-0+ \t\f+none"}
+{"case":[" \t\fnone"," \t\fnone"],"python":""}
+{"case":["a0 by\r\f^ø^","a0 by\r\f^ø^"],"python":""}
+{"case":["a0 by\r\f^ø^"," \t0\fnone"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-a0 by\r-\f-^ø^+ \t0\f+none"}
+{"case":["𹿪`𹿪","INF"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-𹿪`𹿪+INF"}
+{"case":["INF","INF"],"python":""}
+{"case":["𹿪`𹿪","𹿪`𹿪"],"python":""}
+{"case":["True \t🏻aa\n zb\n\n´´´´0..0","TrueG_\u000f񎏶0a\n"],"python":"--- f before\n+++ f after\n@@ -1,5 +1 @@\n-True \t🏻aa\n- -zb\n-\n-´´´´0..0+TrueG_\u000f񎏶0a\n"}
+{"case":["True \t🏻aa\n zb\n\n´´´´0..0","TrueTrue0a\n"],"python":"--- f before\n+++ f after\n@@ -1,5 +1 @@\n-True \t🏻aa\n- -zb\n-\n-´´´´0..0+TrueTrue0a\n"}
+{"case":["TrueG_\u000f񎏶0a\n","TrueG_\u000f񎏶0a\n"],"python":""}
+{"case":["True \t🏻aa\n zb\n\n´´´´0..0","TrueG_\u000f񎏶G_\u000f񎏶0a\n"],"python":"--- f before\n+++ f after\n@@ -1,5 +1 @@\n-True \t🏻aa\n- -zb\n-\n-´´´´0..0+TrueG_\u000f񎏶G_\u000f񎏶0a\n"}
+{"case":[" z²򴆝\f񑢶񑢶񑢶b\n","󒡛!!ìthen^^òTRUE"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n- -z²򴆝\f-񑢶񑢶񑢶b\n+󒡛!!ìthen^^òTRUE"}
+{"case":["1²򴆝\f񑢶񑢶񑢶b\n","󒡛!!ìthen^^òTRUE"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-1²򴆝\f-񑢶񑢶񑢶b\n+󒡛!!ìthen^^òTRUE"}
+{"case":["²򴆝\f񑢶񑢶񑢶b\n","󒡛!!ìthen^^òTRUE"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-²򴆝\f-񑢶񑢶񑢶b\n+󒡛!!ìthen^^òTRUE"}
+{"case":[" z²򴆝\f񑢶񑢶񑢶b\n","񑢶񑢶񑢶then^^òTRUE"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n- -z²򴆝\f-񑢶񑢶񑢶b\n+񑢶񑢶񑢶then^^òTRUE"}
+{"case":[" z²򴆝\f񑢶񑢶񑢶b\n"," z²򴆝\f񑢶񑢶񑢶b\n"],"python":""}
+{"case":[" z²򴆝\f񑢶񑢶񑢶b\n","󒡛!!ìthen󒡛!!ìTRUE"],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n- -z²򴆝\f-񑢶񑢶񑢶b\n+󒡛!!ìthen󒡛!!ìTRUE"}
+{"case":["b\nc\f","truex\r\nx\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-b\n-c\f+truex\r\n+x\r\n"}
+{"case":["b\nc\f","x\r\nx\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-b\n-c\f+x\r\n+x\r\n"}
+{"case":["\fc\f","truex\r\nx\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-\f-c\f+truex\r\n+x\r\n"}
+{"case":["b\nc\f","b\nc\f"],"python":""}
+{"case":["truex\r\nx\r\n","truex\r\nx\r\n"],"python":""}
+{"case":["\n\n«񿾲7󶵚b\nI¸Í"," zกา\f"],"python":"--- f before\n+++ f after\n@@ -1,8 +1,2 @@\n-\n-\n-«񿾲7󶵚----b\n-I¸Í+ +zกา\f"}
+{"case":["\n\n«񿾲7󶵚b\nI¸Í","\n\n«񿾲7󶵚b\nI¸Í"],"python":""}
+{"case":[" zกา\f"," zกา\f"],"python":""}
+{"case":["\n\n«񿾲7󶵚b\n"," zกา\f"],"python":"--- f before\n+++ f after\n@@ -1,7 +1,2 @@\n-\n-\n-«񿾲7󶵚----b\n+ +zกา\f"}
+{"case":[" b\n\fb\nvvvva򻉧|ø|",""],"python":"--- f before\n+++ f after\n@@ -1,4 +0,0 @@\n- b\n-\f-b\n-vvvva򻉧|ø|"}
+{"case":[" b\n\fb\n򻉧|ø|a򻉧|ø|",""],"python":"--- f before\n+++ f after\n@@ -1,4 +0,0 @@\n- b\n-\f-b\n-򻉧|ø|a򻉧|ø|"}
+{"case":[" b\n\fb\nvvvva򻉧|ø|"," b\n\fb\nvvvva򻉧|ø|"],"python":""}
+{"case":[" b\n\fb\nvvvvb\n򻉧|ø|",""],"python":"--- f before\n+++ f after\n@@ -1,5 +0,0 @@\n- b\n-\f-b\n-vvvvb\n-򻉧|ø|"}
+{"case":["a",""],"python":"--- f before\n+++ f after\n@@ -1 +0,0 @@\n-a"}
+{"case":["a","a"],"python":""}
+{"case":["\f z","😍 \tbb\n±²gÏ["],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-\f- -z+😍 \tbb\n+±²gÏ["}
+{"case":["\f😍","😍 \tbb\n±²gÏ["],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-\f-😍+😍 \tbb\n+±²gÏ["}
+{"case":["\f z","[ \tbb\n±²gÏ["],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-\f- -z+[ \tbb\n+±²gÏ["}
+{"case":["\f z","😍 \tbb\n[["],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n-\f- -z+😍 \tbb\n+[["}
+{"case":["\f z","😍 \tb\nb\n±²gÏ["],"python":"--- f before\n+++ f after\n@@ -1,3 +1,3 @@\n-\f- -z+😍 \tb\n+b\n+±²gÏ["}
+{"case":["\f z","😍 \tb±²gÏ±²gÏ["],"python":"--- f before\n+++ f after\n@@ -1,3 +1 @@\n-\f- -z+😍 \tb±²gÏ±²gÏ["}
+{"case":["ba\n🇺🇸ì\u0000\nx\r\nF􍎫­­­ìEE¦x\r\n%¾","y\r\u000b¿¦𤛞x\r\na\na\nó¾BB"],"python":"--- f before\n+++ f after\n@@ -1,5 +1,6 @@\n-ba\n-🇺🇸ì\u0000\n-x\r\n-F􍎫­­­ìEE¦x\r\n-%¾+y\r+\u000b+¿¦𤛞x\r\n+a\n+a\n+ó¾BB"}
+{"case":["ba\n🇺🇸ì\u0000\nx\r\nF􍎫­­­ìEE¦x\r\n%¾","y\r\u000b¿¦𤛞x\r\n%¾a\nó¾BB"],"python":"--- f before\n+++ f after\n@@ -1,5 +1,5 @@\n-ba\n-🇺🇸ì\u0000\n-x\r\n-F􍎫­­­ìEE¦x\r\n-%¾+y\r+\u000b+¿¦𤛞x\r\n+%¾a\n+ó¾BB"}
+{"case":["ba\n🇺🇸ì\u0000%¾x\r\nF􍎫­­­ìEE¦x\r\n%¾","y\r\u000b¿¦𤛞x\r\na\na\nó¾BB"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,6 @@\n-ba\n-🇺🇸ì\u0000%¾x\r\n-F􍎫­­­ìEE¦x\r\n-%¾+y\r+\u000b+¿¦𤛞x\r\n+a\n+a\n+ó¾BB"}
+{"case":["y\r\u000b¿¦𤛞x\r\na\na\nó¾BB","y\r\u000b¿¦𤛞x\r\na\na\nó¾BB"],"python":""}
+{"case":["a\na\n🇺🇸ì\u0000\nx\r\nF􍎫­­­ìEE¦x\r\n%¾","y\r\u000b¿¦𤛞x\r\na\na\nó¾BB"],"python":"--- f before\n+++ f after\n@@ -1,6 +1,6 @@\n+y\r+\u000b+¿¦𤛞x\r\n a\n a\n-🇺🇸ì\u0000\n-x\r\n-F􍎫­­­ìEE¦x\r\n-%¾+ó¾BB"}
+{"case":["ac  zelsec","ac🏻🏻S\f  za🏻"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,3 @@\n-ac  -zelsec+ac🏻🏻S\f+  +za🏻"}
+{"case":["ac  zelsec","ac🏻S\f  za🏻"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,3 @@\n-ac  -zelsec+ac🏻S\f+  +za🏻"}
+{"case":["ac  zelsec","c🏻🏻S\f  za🏻"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,3 @@\n-ac  -zelsec+c🏻🏻S\f+  +za🏻"}
+{"case":["ac  zelsec","ac  zelsec"],"python":""}
+{"case":[" \n¢ +0.0\na\n nil","\f\nINF"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,3 @@\n- \n-¢ +0.0\n-a\n- nil+\f+\n+INF"}
+{"case":[" \n¢ +0.0a\na\n nil","\f\nINF"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,3 @@\n- \n-¢ +0.0a\n-a\n- nil+\f+\n+INF"}
+{"case":[" \n¢ +0.0\na\n nil","\nINF"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \n-¢ +0.0\n-a\n- nil+\n+INF"}
+{"case":[" \n¢ +0.0\na\n ¢","\f\nINF"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,3 @@\n- \n-¢ +0.0\n-a\n- ¢+\f+\n+INF"}
+{"case":["p)ÖpȾ","𺎯Å𺎯ß \ta"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-p)ÖpȾ+𺎯Å𺎯ß \ta"}
+{"case":["p)ÖpȾ","p)Öp \ta"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-p)ÖpȾ+p)Öp \ta"}
+{"case":["p)Öpp)Öp","𺎯Å𺎯ß \ta"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-p)Öpp)Öp+𺎯Å𺎯ß \ta"}
+{"case":["p)ÖpȾ","b \ta"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-p)ÖpȾ+b \ta"}
+{"case":["p)Öp𺎯Å𺎯ß","𺎯Å𺎯ß \ta"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-p)Öp𺎯Å𺎯ß+𺎯Å𺎯ß \ta"}
+{"case":["🏻\f²´²Ê👍🏻wwia\n",""],"python":"--- f before\n+++ f after\n@@ -1,2 +0,0 @@\n-🏻\f-²´²Ê👍🏻wwia\n"}
+{"case":["🏻🏻Ê👍🏻wwia\n",""],"python":"--- f before\n+++ f after\n@@ -1 +0,0 @@\n-🏻🏻Ê👍🏻wwia\n"}
+{"case":["🏻\f²´²Ê👍🏻wwiwwia\n",""],"python":"--- f before\n+++ f after\n@@ -1,2 +0,0 @@\n-🏻\f-²´²Ê👍🏻wwiwwia\n"}
+{"case":[" x\r\nnil&8\u0019ªÇ-~𗌠©©! aTrue00x\r\no","\nnone,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-nil&8\u0019ªÇ-~𗌠©©! aTrue00x\r\n-o+\n+none,r 0y\r"}
+{"case":[" x\r\nniloÇ-~𗌠©©! aTrue00x\r\no","\nnone,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-niloÇ-~𗌠©©! aTrue00x\r\n-o+\n+none,r 0y\r"}
+{"case":[" x\r\nnilrÇ-~𗌠©©! aTrue00x\r\no","\nnone,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-nilrÇ-~𗌠©©! aTrue00x\r\n-o+\n+none,r 0y\r"}
+{"case":[" x\r\nnil&8\u0019ªÇ-~𗌠©©! aTrue00x\r\no","\nÇ-~𗌠,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-nil&8\u0019ªÇ-~𗌠©©! aTrue00x\r\n-o+\n+Ç-~𗌠,r 0y\r"}
+{"case":[" x\r\nnil&8\u0019ªÇ-~𗌠©©! aTruebx\r\no","\nnone,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-nil&8\u0019ªÇ-~𗌠©©! aTruebx\r\n-o+\n+none,r 0y\r"}
+{"case":[" x\r\nnil&8\u0019ªÇ-~𗌠©©! a&8\u0019ª00x\r\no","\nnone,r 0y\r"],"python":"--- f before\n+++ f after\n@@ -1,3 +1,2 @@\n- x\r\n-nil&8\u0019ªÇ-~𗌠©©! a&8\u0019ª00x\r\n-o+\n+none,r 0y\r"}
+{"case":[" \t0 00/0NULLPT1b\nbx\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \t0 00/0NULLPT1b\n-bx\r\n-x\r\n-«S+ +z"}
+{"case":[" \t0 x\r\n0/0NULLPT1b\nbx\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,5 +1,2 @@\n- \t0 x\r\n-0/0NULLPT1b\n-bx\r\n-x\r\n-«S+ +z"}
+{"case":[" \t0/0 00/0NULLPT1b\nbx\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \t0/0 00/0NULLPT1b\n-bx\r\n-x\r\n-«S+ +z"}
+{"case":[" \t0 00/0NULLPT1b\n0/0x\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \t0 00/0NULLPT1b\n-0/0x\r\n-x\r\n-«S+ +z"}
+{"case":[" \t0 00NULLPT1b\nbx\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \t0 00NULLPT1b\n-bx\r\n-x\r\n-«S+ +z"}
+{"case":[" \t0 0bNULLPT1b\nbx\r\nx\r\n«S"," z"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,2 @@\n- \t0 0bNULLPT1b\n-bx\r\n-x\r\n-«S+ +z"}
+{"case":["󌇕a zBÚB󕠬E󕠬b\nSÞ2±",""],"python":"--- f before\n+++ f after\n@@ -1,3 +0,0 @@\n-󌇕a -zBÚB󕠬E󕠬b\n-SÞ2±"}
+{"case":["󕠬E󕠬󌇕a zBÚB󕠬E󕠬b\nSÞ2±",""],"python":"--- f before\n+++ f after\n@@ -1,3 +0,0 @@\n-󕠬E󕠬󌇕a -zBÚB󕠬E󕠬b\n-SÞ2±"}
+{"case":["󌇕a zBÚB󕠬E󕠬SÞ2±",""],"python":"--- f before\n+++ f after\n@@ -1,2 +0,0 @@\n-󌇕a -zBÚB󕠬E󕠬SÞ2±"}
+{"case":["󌇕a zBÚB󕠬E󕠬b\n󕠬E󕠬",""],"python":"--- f before\n+++ f after\n@@ -1,3 +0,0 @@\n-󌇕a -zBÚB󕠬E󕠬b\n-󕠬E󕠬"}
+{"case":["󌇕a zBÚB zb\nSÞ2±",""],"python":"--- f before\n+++ f after\n@@ -1,4 +0,0 @@\n-󌇕a -zBÚB -zb\n-SÞ2±"}
+{"case":["󌇕a zBÚBb\nSÞ2±",""],"python":"--- f before\n+++ f after\n@@ -1,3 +0,0 @@\n-󌇕a -zBÚBb\n-SÞ2±"}
+{"case":["00/0a\u0013\u0017Å\u0017y\rèþèþnull \t\nx\r\naa\n",""],"python":"--- f before\n+++ f after\n@@ -1,4 +0,0 @@\n-00/0a\u0013\u0017Å\u0017y\r-èþèþnull \t\n-x\r\n-aa\n"}
+{"case":["a\n0/0a\u0013\u0017Å\u0017y\rèþèþnull \t\nx\r\naa\n",""],"python":"--- f before\n+++ f after\n@@ -1,5 +0,0 @@\n-a\n-0/0a\u0013\u0017Å\u0017y\r-èþèþnull \t\n-x\r\n-aa\n"}
+{"case":["èþèþ0/0a\u0013\u0017Å\u0017y\rèþèþnull \t\nx\r\naa\n",""],"python":"--- f before\n+++ f after\n@@ -1,4 +0,0 @@\n-èþèþ0/0a\u0013\u0017Å\u0017y\r-èþèþnull \t\n-x\r\n-aa\n"}
+{"case":["00/0a\u0013\u0017Å\u0017y\rx\r\nnull \t\nx\r\naa\n",""],"python":"--- f before\n+++ f after\n@@ -1,5 +0,0 @@\n-00/0a\u0013\u0017Å\u0017y\r-x\r\n-null \t\n-x\r\n-aa\n"}
+{"case":["00/0a\u0013\u0017Å\u0017y\rèþèþnull \t\nx\r\naa\n","00/0a\u0013\u0017Å\u0017y\rèþèþnull \t\nx\r\naa\n"],"python":""}
+{"case":["ë zP𭀩񧄼¶ \t","COM1👍🏻 cc👍🏻COM1Ⱦa\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-ë -zP𭀩񧄼¶ \t+COM1👍🏻 cc👍🏻COM1Ⱦa\n"}
+{"case":["ëëP𭀩񧄼¶ \t","COM1👍🏻 cc👍🏻COM1Ⱦa\n"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-ëëP𭀩񧄼¶ \t+COM1👍🏻 cc👍🏻COM1Ⱦa\n"}
+{"case":["ë zP𭀩񧄼¶ \t","COM1👍🏻 cc👍🏻COM1a\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-ë -zP𭀩񧄼¶ \t+COM1👍🏻 cc👍🏻COM1a\n"}
+{"case":["a\n½","b\n󘓑Sa\na\na\n za\nx\r\ny\rc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,9 @@\n+b\n+󘓑Sa\n a\n-½+a\n+ +za\n+x\r\n+y\r+c"}
+{"case":["a\n½","b\n󘓑Sa\na\na\n zx\r\ny\rc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,8 @@\n+b\n+󘓑Sa\n a\n-½+a\n+ +zx\r\n+y\r+c"}
+{"case":["a\n½","b\n za\na\na\n za\nx\r\ny\rc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,10 @@\n+b\n+ +za\n a\n-½+a\n+ +za\n+x\r\n+y\r+c"}
+{"case":["a\n½","b\n½a\na\na\n za\nx\r\ny\rc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,9 @@\n+b\n+½a\n a\n-½+a\n+ +za\n+x\r\n+y\r+c"}
+{"case":["a\n½","b\n󘓑Sa\na\na\n za\n½y\rc"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,8 @@\n+b\n+󘓑Sa\n a\n-½+a\n+ +za\n+½y\r+c"}
+{"case":[">\r\r\r\r","Ⱦ"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n->\r-\r-\r-\r+Ⱦ"}
+{"case":["Ⱦ","Ⱦ"],"python":""}
+{"case":["\r\r\r\r\r\r\r\r","Ⱦ"],"python":"--- f before\n+++ f after\n@@ -1,8 +1 @@\n-\r-\r-\r-\r-\r-\r-\r-\r+Ⱦ"}
+{"case":[">\r\r\r\r","\r\r\r\r"],"python":"--- f before\n+++ f after\n@@ -1,4 +1,4 @@\n->\r \r \r \r+\r"}
+{"case":[">\r\r\r\r",">"],"python":"--- f before\n+++ f after\n@@ -1,4 +1 @@\n->\r-\r-\r-\r+>"}
+{"case":["\f","\f \t]bb\n a🏻"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n \f+ \t]bb\n+ a🏻"}
+{"case":["\f","\f \t]bb\n 1🏻"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n \f+ \t]bb\n+ 1🏻"}
+{"case":["\f","\fb\n]bb\n a🏻"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n \f+b\n+]bb\n+ a🏻"}
+{"case":["\f","\f \t]bb\n aa"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n \f+ \t]bb\n+ aa"}
+{"case":["\f \t]bb\n a🏻","\f \t]bb\n a🏻"],"python":""}
+{"case":["\f","\f"],"python":""}
+{"case":["COM1thenif","\f\fx\r\nNaN"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n-COM1thenif+\f+\f+x\r\n+NaN"}
+{"case":["\f\fx\r\nNaN","\f\fx\r\nNaN"],"python":""}
+{"case":["COM1x\r\nif","\f\fx\r\nNaN"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,4 @@\n-COM1x\r\n-if+\f+\f+x\r\n+NaN"}
+{"case":["COM1thenCOM1","\f\fx\r\nNaN"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n-COM1thenCOM1+\f+\f+x\r\n+NaN"}
+{"case":["a\nUa\na\nbb\na\n\n \t􍅢􍅢À􍅢","b\ntrue"],"python":"--- f before\n+++ f after\n@@ -1,9 +1,2 @@\n-a\n---Ua\n-a\n-bb\n-a\n-\n- \t􍅢􍅢À􍅢+b\n+true"}
+{"case":["b\ntrue","b\ntrue"],"python":""}
+{"case":["a\nUa\na\nbb\na\na\n \t􍅢􍅢À􍅢","b\ntrue"],"python":"--- f before\n+++ f after\n@@ -1,9 +1,2 @@\n-a\n---Ua\n-a\n-bb\n-a\n-a\n- \t􍅢􍅢À􍅢+b\n+true"}
+{"case":["a\nUa\na\nbb\na\n\n \t􍅢􍅢À􍅢","b\nU"],"python":"--- f before\n+++ f after\n@@ -1,9 +1,4 @@\n-a\n+b\n  -Ua\n-a\n-bb\n-a\n-\n- \t􍅢􍅢À􍅢+U"}
+{"case":[""," NaNb \tbl򕧲󴢪 \tcy\rx\r\nÝ"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+ NaNb \tbl򕧲󴢪 \tcy\r+x\r\n+Ý"}
+{"case":[""," l򕧲󴢪b \tbl򕧲󴢪 \tcy\rx\r\nÝ"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+ l򕧲󴢪b \tbl򕧲󴢪 \tcy\r+x\r\n+Ý"}
+{"case":[""," \tNaNb \tbl򕧲󴢪 \tcy\rx\r\nÝ"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+ \tNaNb \tbl򕧲󴢪 \tcy\r+x\r\n+Ý"}
+{"case":[""," NaNb \tbl򕧲󴢪bcy\rx\r\nÝ"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+ NaNb \tbl򕧲󴢪bcy\r+x\r\n+Ý"}
+{"case":[""," cb \tbl򕧲󴢪 \tcy\rx\r\nÝ"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+ cb \tbl򕧲󴢪 \tcy\r+x\r\n+Ý"}
+{"case":["","oéÍx\r\n👍🏻"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,2 @@\n+oéÍx\r\n+👍🏻"}
+{"case":["","oéÍ👍🏻"],"python":"--- f before\n+++ f after\n@@ -0,0 +1 @@\n+oéÍ👍🏻"}
+{"case":["","👍🏻oéÍx\r\n👍🏻"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,2 @@\n+👍🏻oéÍx\r\n+👍🏻"}
+{"case":["","oéÍx\r\n"],"python":"--- f before\n+++ f after\n@@ -0,0 +1 @@\n+oéÍx\r\n"}
+{"case":["","oéÍx\r\nb"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,2 @@\n+oéÍx\r\n+b"}
+{"case":[" zb","cCOM1\n5o a\nb"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,3 @@\n- -zb+cCOM1\n+5o a\n+b"}
+{"case":[" zb","cCOM1\n5o a\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n- -zb+cCOM1\n+5o a\n"}
+{"case":[" zb","cCOM1b5o a\nb"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n- -zb+cCOM1b5o a\n+b"}
+{"case":[" zb","cCOM1\nCOM1 a\nb"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,3 @@\n- -zb+cCOM1\n+COM1 a\n+b"}
+{"case":[" zb","cCOM1\na\n a\nb"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,4 @@\n- -zb+cCOM1\n+a\n+ a\n+b"}
+{"case":[" zb","cCOM1 5o a\nb"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n- -zb+cCOM1 5o a\n+b"}
+{"case":["0c󑬈·! üü󯈚򥋰SSCa\nc😍","x\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-0c󑬈·! üü󯈚򥋰SSCa\n-c😍+x\r\n"}
+{"case":["0c󑬈·! üü󯈚򥋰SSC0c😍","x\r\n"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-0c󑬈·! üü󯈚򥋰SSC0c😍+x\r\n"}
+{"case":["0c󑬈·! üü󯈚򥋰SSCa\nc😍","x\r\nüü󯈚"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,2 @@\n-0c󑬈·! üü󯈚򥋰SSCa\n-c😍+x\r\n+üü󯈚"}
+{"case":["0c󑬈·! üü󯈚򥋰SSCa\nc😍üü󯈚","x\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-0c󑬈·! üü󯈚򥋰SSCa\n-c😍üü󯈚+x\r\n"}
+{"case":["😍c󑬈·! üü󯈚򥋰SSCa\nc😍","x\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-😍c󑬈·! üü󯈚򥋰SSCa\n-c😍+x\r\n"}
+{"case":["0c󑬈·! 󑬈·! 򥋰SSCa\nc😍","x\r\n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1 @@\n-0c󑬈·! 󑬈·! 򥋰SSCa\n-c😍+x\r\n"}
+{"case":["elsec","😍cCOM1c"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-elsec+😍cCOM1c"}
+{"case":["elsec","elsec"],"python":""}
+{"case":["elsec","elsecCOM1c"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-elsec+elsecCOM1c"}
+{"case":["😍cCOM1c","😍cCOM1c"],"python":""}
+{"case":[" ","COM1\f02¯ÚÚy\r󹇌󹇌â󹇌~y\r"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n- +COM1\f+02¯ÚÚy\r+󹇌󹇌â󹇌~y\r"}
+{"case":[" "," "],"python":""}
+{"case":[" ","COM1\f00y\r󹇌󹇌â󹇌~y\r"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n- +COM1\f+00y\r+󹇌󹇌â󹇌~y\r"}
+{"case":["COM1\f02¯ÚÚy\r󹇌󹇌â󹇌~y\r","COM1\f02¯ÚÚy\r󹇌󹇌â󹇌~y\r"],"python":""}
+{"case":[" ","COM1\f002¯ÚÚy\r󹇌󹇌â󹇌~y\r"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n- +COM1\f+002¯ÚÚy\r+󹇌󹇌â󹇌~y\r"}
+{"case":["񷺀a\n",""],"python":"--- f before\n+++ f after\n@@ -1 +0,0 @@\n-񷺀a\n"}
+{"case":["񷺀񷺀",""],"python":"--- f before\n+++ f after\n@@ -1 +0,0 @@\n-񷺀񷺀"}
+{"case":["a\na\n",""],"python":"--- f before\n+++ f after\n@@ -1,2 +0,0 @@\n-a\n-a\n"}
+{"case":["񷺀a\n","񷺀a\n"],"python":""}
+{"case":["ba\n",""],"python":"--- f before\n+++ f after\n@@ -1 +0,0 @@\n-ba\n"}
+{"case":["","\nôc"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,2 @@\n+\n+ôc"}
+{"case":["","\nô\n"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,2 @@\n+\n+ô\n"}
+{"case":["","\n\nc"],"python":"--- f before\n+++ f after\n@@ -0,0 +1,3 @@\n+\n+\n+c"}
+{"case":["","ôôc"],"python":"--- f before\n+++ f after\n@@ -0,0 +1 @@\n+ôôc"}
+{"case":["¶ÉlTrueëÄù","if"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-¶ÉlTrueëÄù+if"}
+{"case":["¶ÉlTrueëÄù","True"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-¶ÉlTrueëÄù+True"}
+{"case":["y\r","a"],"python":"--- f before\n+++ f after\n@@ -1 +1 @@\n-y\r+a"}
+{"case":["y\r","y\r"],"python":""}
+{"case":["Z~\u0000\u0000","b\na\n🏻\nnone"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n-Z~\u0000\u0000+b\n+a\n+🏻\n+none"}
+{"case":["Z~\u0000\u0000","b\na\n🏻🏻none"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n-Z~\u0000\u0000+b\n+a\n+🏻🏻none"}
+{"case":["Z~\u0000\u0000","b\na\n🏻\n🏻"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n-Z~\u0000\u0000+b\n+a\n+🏻\n+🏻"}
+{"case":["b\na\n🏻\nnone","b\na\n🏻\nnone"],"python":""}
+{"case":["Z~\u0000\u0000","b\na\n\nnone"],"python":"--- f before\n+++ f after\n@@ -1 +1,4 @@\n-Z~\u0000\u0000+b\n+a\n+\n+none"}
+{"case":["TRUEc","x\r\nÂNUL\nVVô"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n-TRUEc+x\r\n+ÂNUL\n+VVô"}
+{"case":["TRUEc","ÂNUL\nVVô"],"python":"--- f before\n+++ f after\n@@ -1 +1,2 @@\n-TRUEc+ÂNUL\n+VVô"}
+{"case":["TRUEc","1ÂNUL\nVVô"],"python":"--- f before\n+++ f after\n@@ -1 +1,2 @@\n-TRUEc+1ÂNUL\n+VVô"}
+{"case":["TRUEc","x\r\nÂNUL\nVVôô"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n-TRUEc+x\r\n+ÂNUL\n+VVôô"}
+{"case":["TRUEc","x\r\nVVNUL\nVVô"],"python":"--- f before\n+++ f after\n@@ -1 +1,3 @@\n-TRUEc+x\r\n+VVNUL\n+VVô"}
+{"case":["ctrueí񈝻nil\na🇺🇸}r}񒈺񒈺񒈺 ","cc \ty\ry\r z \n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,4 @@\n-ctrueí񈝻nil\n-a🇺🇸}r}񒈺񒈺񒈺 +cc \ty\r+y\r+ +z \n"}
+{"case":["ctrueí񈝻nil\naa}r}񒈺񒈺񒈺 ","cc \ty\ry\r z \n"],"python":"--- f before\n+++ f after\n@@ -1,2 +1,4 @@\n-ctrueí񈝻nil\n-aa}r}񒈺񒈺񒈺 +cc \ty\r+y\r+ +z \n"}

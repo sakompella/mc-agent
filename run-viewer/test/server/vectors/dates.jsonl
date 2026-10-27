@@ -1,0 +1,400 @@
+{"case":"0000-00-00","python":"error: year must be in 1..9999, not 0"}
+{"case":"2026-W021","python":"error: Invalid isoformat string: '2026-W021'"}
+{"case":"6104-002666","python":"error: Invalid isoformat string: '6104-002666'"}
+{"case":"9-838-3389-","python":"error: Invalid isoformat string: '9-838-3389-'"}
+{"case":"0099-W321","python":"error: Invalid isoformat string: '0099-W321'"}
+{"case":"5W7WW577975","python":"error: Invalid isoformat string: '5W7WW577975'"}
+{"case":"26662","python":"error: Invalid isoformat string: '26662'"}
+{"case":"3943247","python":"error: Invalid isoformat string: '3943247'"}
+{"case":"99999","python":"error: Invalid isoformat string: '99999'"}
+{"case":"722992","python":"error: Invalid isoformat string: '722992'"}
+{"case":"2027-W241","python":"error: Invalid isoformat string: '2027-W241'"}
+{"case":"0002-W231","python":"error: Invalid isoformat string: '0002-W231'"}
+{"case":"2020x12-08","python":"error: Invalid isoformat string: '2020x12-08'"}
+{"case":"W007W0470W","python":"error: Invalid isoformat string: 'W007W0470W'"}
+{"case":"WWWWWWWWW","python":"error: Invalid isoformat string: 'WWWWWWWWW'"}
+{"case":"111111","python":"error: Invalid isoformat string: '111111'"}
+{"case":"433042W2x22","python":"error: Invalid isoformat string: '433042W2x22'"}
+{"case":"2020xW04123","python":"error: Invalid isoformat string: '2020xW04123'"}
+{"case":"0002W28-","python":"error: Invalid isoformat string: '0002W28-'"}
+{"case":"20001204","python":"2000-12-04"}
+{"case":"x24xxx2x2","python":"error: Invalid isoformat string: 'x24xxx2x2'"}
+{"case":"WWWWW","python":"error: Invalid isoformat string: 'WWWWW'"}
+{"case":"202406-10","python":"error: Invalid isoformat string: '202406-10'"}
+{"case":"2024-06-10","python":"2024-06-10"}
+{"case":"444444444","python":"error: Invalid isoformat string: '444444444'"}
+{"case":"2020xW23-","python":"error: Invalid isoformat string: '2020xW23-'"}
+{"case":"1900-W010","python":"error: Invalid isoformat string: '1900-W010'"}
+{"case":"9999-01x32","python":"error: Invalid isoformat string: '9999-01x32'"}
+{"case":"171W11 7 W9","python":"error: Invalid isoformat string: '171W11 7 W9'"}
+{"case":"0000-07-3012","python":"error: Invalid isoformat string: '0000-07-3012'"}
+{"case":"0000x07-3012","python":"error: Invalid isoformat string: '0000x07-3012'"}
+{"case":"0000-07-30","python":"error: year must be in 1..9999, not 0"}
+{"case":"1900W07","python":"1900-02-12"}
+{"case":"x8WW W WW  ","python":"error: Invalid isoformat string: 'x8WW W WW  '"}
+{"case":"0002-03011","python":"error: Invalid isoformat string: '0002-03011'"}
+{"case":"000203011","python":"error: Invalid isoformat string: '000203011'"}
+{"case":"x---444x24x","python":"error: Invalid isoformat string: 'x---444x24x'"}
+{"case":"67776611","python":"error: month must be in 1..12, not 66"}
+{"case":"2000x09-0512","python":"error: Invalid isoformat string: '2000x09-0512'"}
+{"case":"2000x09-05","python":"error: Invalid isoformat string: '2000x09-05'"}
+{"case":"661111","python":"error: Invalid isoformat string: '661111'"}
+{"case":"0000-04-211","python":"error: Invalid isoformat string: '0000-04-211'"}
+{"case":"2000x09-1812","python":"error: Invalid isoformat string: '2000x09-1812'"}
+{"case":"03912-09","python":"error: Invalid isoformat string: '03912-09'"}
+{"case":"9998x03x00","python":"error: Invalid isoformat string: '9998x03x00'"}
+{"case":"83880833388","python":"error: Invalid isoformat string: '83880833388'"}
+{"case":"2 2022927 ","python":"error: Invalid isoformat string: '2 2022927 '"}
+{"case":"03000003003","python":"error: Invalid isoformat string: '03000003003'"}
+{"case":"2027x12x0912","python":"error: Invalid isoformat string: '2027x12x0912'"}
+{"case":"9999x03-29","python":"error: Invalid isoformat string: '9999x03-29'"}
+{"case":"39x3W8328xx","python":"error: Invalid isoformat string: '39x3W8328xx'"}
+{"case":"222222","python":"error: Invalid isoformat string: '222222'"}
+{"case":"0002W26-","python":"error: Invalid isoformat string: '0002W26-'"}
+{"case":"0099x0207","python":"error: Invalid isoformat string: '0099x0207'"}
+{"case":"0099x02-07","python":"error: Invalid isoformat string: '0099x02-07'"}
+{"case":"3032703x","python":"error: Invalid isoformat string: '3032703x'"}
+{"case":"xxxxx3","python":"error: Invalid isoformat string: 'xxxxx3'"}
+{"case":"1900-12091","python":"error: Invalid isoformat string: '1900-12091'"}
+{"case":"190012091","python":"error: Invalid isoformat string: '190012091'"}
+{"case":"9999xW07","python":"error: Invalid isoformat string: '9999xW07'"}
+{"case":"092739","python":"error: Invalid isoformat string: '092739'"}
+{"case":"5533858","python":"error: Invalid isoformat string: '5533858'"}
+{"case":"77157171 85","python":"error: Invalid isoformat string: '77157171 85'"}
+{"case":"2020-12-311","python":"error: Invalid isoformat string: '2020-12-311'"}
+{"case":"2020-12-31","python":"2020-12-31"}
+{"case":"202010x0812","python":"error: Invalid isoformat string: '202010x0812'"}
+{"case":"2026-W19-7","python":"2026-05-10"}
+{"case":"6xxx666x6x6","python":"error: Invalid isoformat string: '6xxx666x6x6'"}
+{"case":"-Wx55588W3W","python":"error: Invalid isoformat string: '-Wx55588W3W'"}
+{"case":"747774","python":"error: Invalid isoformat string: '747774'"}
+{"case":"7x07700000x","python":"error: Invalid isoformat string: '7x07700000x'"}
+{"case":"0000x10001","python":"error: Invalid isoformat string: '0000x10001'"}
+{"case":"2000x12-1012","python":"error: Invalid isoformat string: '2000x12-1012'"}
+{"case":"202003x28","python":"error: Invalid isoformat string: '202003x28'"}
+{"case":"20200328","python":"2020-03-28"}
+{"case":"0099xW04","python":"error: Invalid isoformat string: '0099xW04'"}
+{"case":"0000-W280","python":"error: Invalid isoformat string: '0000-W280'"}
+{"case":"0001-02x261","python":"error: Invalid isoformat string: '0001-02x261'"}
+{"case":"98-89-","python":"error: Invalid isoformat string: '98-89-'"}
+{"case":"55272","python":"error: Invalid isoformat string: '55272'"}
+{"case":"999--","python":"error: Invalid isoformat string: '999--'"}
+{"case":" 8WW-  -W-W","python":"error: Invalid isoformat string: ' 8WW-  -W-W'"}
+{"case":"0001x03x0612","python":"error: Invalid isoformat string: '0001x03x0612'"}
+{"case":"00677063","python":"error: month must be in 1..12, not 70"}
+{"case":"1900x06-0512","python":"error: Invalid isoformat string: '1900x06-0512'"}
+{"case":"0099W328","python":"error: Invalid isoformat string: '0099W328'"}
+{"case":"37438x335","python":"error: Invalid isoformat string: '37438x335'"}
+{"case":"9999-W368","python":"error: Invalid isoformat string: '9999-W368'"}
+{"case":"9998-13-211","python":"error: Invalid isoformat string: '9998-13-211'"}
+{"case":"0001xW31123","python":"error: Invalid isoformat string: '0001xW31123'"}
+{"case":"2026xW031","python":"error: Invalid isoformat string: '2026xW031'"}
+{"case":"0000xW07-","python":"error: Invalid isoformat string: '0000xW07-'"}
+{"case":"WW1W1","python":"error: Invalid isoformat string: 'WW1W1'"}
+{"case":" W-x7x7x","python":"error: Invalid isoformat string: ' W-x7x7x'"}
+{"case":"2026xW42123","python":"error: Invalid isoformat string: '2026xW42123'"}
+{"case":"WWWxxW6","python":"error: Invalid isoformat string: 'WWWxxW6'"}
+{"case":"9999W057","python":"9999-02-07"}
+{"case":"2000-W088","python":"error: Invalid isoformat string: '2000-W088'"}
+{"case":"0001-1330","python":"error: Invalid isoformat string: '0001-1330'"}
+{"case":"-566W-55456","python":"error: Invalid isoformat string: '-566W-55456'"}
+{"case":"20208","python":"error: Invalid isoformat string: '20208'"}
+{"case":"195x59","python":"error: Invalid isoformat string: '195x59'"}
+{"case":"15146115","python":"error: month must be in 1..12, not 61"}
+{"case":"9999xW12-1","python":"error: Invalid isoformat string: '9999xW12-1'"}
+{"case":"2026-1314","python":"error: Invalid isoformat string: '2026-1314'"}
+{"case":"-070-","python":"error: Invalid isoformat string: '-070-'"}
+{"case":"1900xW228","python":"error: Invalid isoformat string: '1900xW228'"}
+{"case":"08363","python":"error: Invalid isoformat string: '08363'"}
+{"case":"-7 1 1- 79","python":"error: Invalid isoformat string: '-7 1 1- 79'"}
+{"case":"x3x3x","python":"error: Invalid isoformat string: 'x3x3x'"}
+{"case":"45343","python":"error: Invalid isoformat string: '45343'"}
+{"case":"66666666","python":"error: month must be in 1..12, not 66"}
+{"case":"5555-","python":"error: Invalid isoformat string: '5555-'"}
+{"case":"2000xW02123","python":"error: Invalid isoformat string: '2000xW02123'"}
+{"case":"1111111111","python":"1111-11-11"}
+{"case":"WW3WW3","python":"error: Invalid isoformat string: 'WW3WW3'"}
+{"case":"8-888-62800","python":"error: Invalid isoformat string: '8-888-62800'"}
+{"case":"2020W080","python":"error: Invalid isoformat string: '2020W080'"}
+{"case":"0002x05x00","python":"error: Invalid isoformat string: '0002x05x00'"}
+{"case":"2000x121812","python":"error: Invalid isoformat string: '2000x121812'"}
+{"case":"41W16838368","python":"error: Invalid isoformat string: '41W16838368'"}
+{"case":"751-419495-","python":"error: Invalid isoformat string: '751-419495-'"}
+{"case":"0099x0714","python":"error: Invalid isoformat string: '0099x0714'"}
+{"case":"0099x071412","python":"error: Invalid isoformat string: '0099x071412'"}
+{"case":"2020-W40123","python":"error: Invalid isoformat string: '2020-W40123'"}
+{"case":"9998W321","python":"9998-08-03"}
+{"case":"8 080 x008 ","python":"error: Invalid isoformat string: '8 080 x008 '"}
+{"case":"000000000","python":"error: Invalid isoformat string: '000000000'"}
+{"case":"000213-06","python":"error: Invalid isoformat string: '000213-06'"}
+{"case":"9999-0822","python":"error: Invalid isoformat string: '9999-0822'"}
+{"case":"9999-08221","python":"error: Invalid isoformat string: '9999-08221'"}
+{"case":"2W2W6622W","python":"error: Invalid isoformat string: '2W2W6622W'"}
+{"case":"8812WWW424W","python":"error: Invalid isoformat string: '8812WWW424W'"}
+{"case":"9999xW05-","python":"error: Invalid isoformat string: '9999xW05-'"}
+{"case":"0012011xx10","python":"error: Invalid isoformat string: '0012011xx10'"}
+{"case":"0109050005","python":"error: day 0 must be in range 1..31 for month 5 in year 109"}
+{"case":"2020xW42-1","python":"error: Invalid isoformat string: '2020xW42-1'"}
+{"case":"159167","python":"error: Invalid isoformat string: '159167'"}
+{"case":"996WW6WW6W9","python":"error: Invalid isoformat string: '996WW6WW6W9'"}
+{"case":"873288","python":"error: Invalid isoformat string: '873288'"}
+{"case":"190004-26","python":"error: Invalid isoformat string: '190004-26'"}
+{"case":"0001W00-","python":"error: Invalid isoformat string: '0001W00-'"}
+{"case":"444444444","python":"error: Invalid isoformat string: '444444444'"}
+{"case":"0000000","python":"error: Invalid isoformat string: '0000000'"}
+{"case":" 7066 W6747","python":"error: Invalid isoformat string: ' 7066 W6747'"}
+{"case":"x4x6367","python":"error: Invalid isoformat string: 'x4x6367'"}
+{"case":"2027-W08","python":"2027-02-22"}
+{"case":"333333333","python":"error: Invalid isoformat string: '333333333'"}
+{"case":"0002x0011","python":"error: Invalid isoformat string: '0002x0011'"}
+{"case":"2026-1304","python":"error: Invalid isoformat string: '2026-1304'"}
+{"case":"W-66-6","python":"error: Invalid isoformat string: 'W-66-6'"}
+{"case":"0099xW37-7","python":"error: Invalid isoformat string: '0099xW37-7'"}
+{"case":"W74 14","python":"error: Invalid isoformat string: 'W74 14'"}
+{"case":"0002x01x0812","python":"error: Invalid isoformat string: '0002x01x0812'"}
+{"case":"77  7","python":"error: Invalid isoformat string: '77  7'"}
+{"case":"202604x1412","python":"error: Invalid isoformat string: '202604x1412'"}
+{"case":"2026xW25123","python":"error: Invalid isoformat string: '2026xW25123'"}
+{"case":"xxxxxxxxx","python":"error: Invalid isoformat string: 'xxxxxxxxx'"}
+{"case":"2027xW31-","python":"error: Invalid isoformat string: '2027xW31-'"}
+{"case":"WW696","python":"error: Invalid isoformat string: 'WW696'"}
+{"case":"190007241","python":"error: Invalid isoformat string: '190007241'"}
+{"case":"6WW86","python":"error: Invalid isoformat string: '6WW86'"}
+{"case":"202007x21","python":"error: Invalid isoformat string: '202007x21'"}
+{"case":"202007-21","python":"error: Invalid isoformat string: '202007-21'"}
+{"case":"999906x1512","python":"error: Invalid isoformat string: '999906x1512'"}
+{"case":"0000xW18-1","python":"error: Invalid isoformat string: '0000xW18-1'"}
+{"case":"202701-161","python":"error: Invalid isoformat string: '202701-161'"}
+{"case":"2026-00x27","python":"error: Invalid isoformat string: '2026-00x27'"}
+{"case":"2020xW440","python":"error: Invalid isoformat string: '2020xW440'"}
+{"case":"6333866","python":"error: Invalid isoformat string: '6333866'"}
+{"case":"247472W","python":"error: Invalid isoformat string: '247472W'"}
+{"case":"W2xW2WW","python":"error: Invalid isoformat string: 'W2xW2WW'"}
+{"case":"x6x6x6","python":"error: Invalid isoformat string: 'x6x6x6'"}
+{"case":"2024W23-1","python":"error: Invalid isoformat string: '2024W23-1'"}
+{"case":"21116","python":"error: Invalid isoformat string: '21116'"}
+{"case":"75755004","python":"error: month must be in 1..12, not 50"}
+{"case":"202603x2512","python":"error: Invalid isoformat string: '202603x2512'"}
+{"case":"0099xW06-1","python":"error: Invalid isoformat string: '0099xW06-1'"}
+{"case":"9999x03x2512","python":"error: Invalid isoformat string: '9999x03x2512'"}
+{"case":"7-522xx","python":"error: Invalid isoformat string: '7-522xx'"}
+{"case":"11110","python":"error: Invalid isoformat string: '11110'"}
+{"case":"0002xW07-7","python":"error: Invalid isoformat string: '0002xW07-7'"}
+{"case":"2027xW477","python":"error: Invalid isoformat string: '2027xW477'"}
+{"case":"00088-00005","python":"error: Invalid isoformat string: '00088-00005'"}
+{"case":"77477","python":"error: Invalid isoformat string: '77477'"}
+{"case":"0000x05-1312","python":"error: Invalid isoformat string: '0000x05-1312'"}
+{"case":"4777--4---7","python":"error: Invalid isoformat string: '4777--4---7'"}
+{"case":"9998-08x191","python":"error: Invalid isoformat string: '9998-08x191'"}
+{"case":"9998-08191","python":"error: Invalid isoformat string: '9998-08191'"}
+{"case":"444  ","python":"error: Invalid isoformat string: '444  '"}
+{"case":"5--5--","python":"error: Invalid isoformat string: '5--5--'"}
+{"case":"9-9988-----","python":"error: Invalid isoformat string: '9-9988-----'"}
+{"case":"01-30--6-2-","python":"error: Invalid isoformat string: '01-30--6-2-'"}
+{"case":"0001-00161","python":"error: Invalid isoformat string: '0001-00161'"}
+{"case":"22x9229229x","python":"error: Invalid isoformat string: '22x9229229x'"}
+{"case":"44-77","python":"error: Invalid isoformat string: '44-77'"}
+{"case":"xxxx3x","python":"error: Invalid isoformat string: 'xxxx3x'"}
+{"case":"x72xx127","python":"error: Invalid isoformat string: 'x72xx127'"}
+{"case":"190003x03","python":"error: Invalid isoformat string: '190003x03'"}
+{"case":"1900x03x03","python":"error: Invalid isoformat string: '1900x03x03'"}
+{"case":"190003x031","python":"error: Invalid isoformat string: '190003x031'"}
+{"case":"1900-W50-1","python":"1900-12-10"}
+{"case":"009903-261","python":"error: Invalid isoformat string: '009903-261'"}
+{"case":"0099-03-261","python":"error: Invalid isoformat string: '0099-03-261'"}
+{"case":" xx---","python":"error: Invalid isoformat string: ' xx---'"}
+{"case":"W-44 W455WW","python":"error: Invalid isoformat string: 'W-44 W455WW'"}
+{"case":"05505","python":"error: Invalid isoformat string: '05505'"}
+{"case":"5 -9-W  5W-","python":"error: Invalid isoformat string: '5 -9-W  5W-'"}
+{"case":"WWWWWWWWWWW","python":"error: Invalid isoformat string: 'WWWWWWWWWWW'"}
+{"case":"6 66  ","python":"error: Invalid isoformat string: '6 66  '"}
+{"case":"000000-3212","python":"error: Invalid isoformat string: '000000-3212'"}
+{"case":"0500355 2","python":"error: Invalid isoformat string: '0500355 2'"}
+{"case":"0099-W358","python":"error: Invalid isoformat string: '0099-W358'"}
+{"case":"xx811-18118","python":"error: Invalid isoformat string: 'xx811-18118'"}
+{"case":"2020x1318","python":"error: Invalid isoformat string: '2020x1318'"}
+{"case":"2020-1318","python":"error: Invalid isoformat string: '2020-1318'"}
+{"case":"2020x131812","python":"error: Invalid isoformat string: '2020x131812'"}
+{"case":"2000-W35-7","python":"2000-09-03"}
+{"case":"-6266","python":"error: Invalid isoformat string: '-6266'"}
+{"case":"0W0600","python":"error: Invalid isoformat string: '0W0600'"}
+{"case":"9999x06x0212","python":"error: Invalid isoformat string: '9999x06x0212'"}
+{"case":"0000xW371","python":"error: Invalid isoformat string: '0000xW371'"}
+{"case":" 1 x 477x74","python":"error: Invalid isoformat string: ' 1 x 477x74'"}
+{"case":"2026-W120","python":"error: Invalid isoformat string: '2026-W120'"}
+{"case":"000008x0612","python":"error: Invalid isoformat string: '000008x0612'"}
+{"case":"2024xW237","python":"error: Invalid isoformat string: '2024xW237'"}
+{"case":"73W33W","python":"error: Invalid isoformat string: '73W33W'"}
+{"case":"78-692667-7","python":"error: Invalid isoformat string: '78-692667-7'"}
+{"case":"0099-W28-7","python":"0099-07-12"}
+{"case":"000206-15","python":"error: Invalid isoformat string: '000206-15'"}
+{"case":"190006x0012","python":"error: Invalid isoformat string: '190006x0012'"}
+{"case":"1900x06x0012","python":"error: Invalid isoformat string: '1900x06x0012'"}
+{"case":"W9W66W","python":"error: Invalid isoformat string: 'W9W66W'"}
+{"case":"0000W37123","python":"error: Invalid isoformat string: '0000W37123'"}
+{"case":"114 1  ","python":"error: Invalid isoformat string: '114 1  '"}
+{"case":"0000xW52-1","python":"error: Invalid isoformat string: '0000xW52-1'"}
+{"case":"34347","python":"error: Invalid isoformat string: '34347'"}
+{"case":"2000-11x03","python":"error: Invalid isoformat string: '2000-11x03'"}
+{"case":"7773 ","python":"error: Invalid isoformat string: '7773 '"}
+{"case":"9-9-90","python":"error: Invalid isoformat string: '9-9-90'"}
+{"case":"9999x08-001","python":"error: Invalid isoformat string: '9999x08-001'"}
+{"case":"9999x08001","python":"error: Invalid isoformat string: '9999x08001'"}
+{"case":"9999-08-001","python":"error: Invalid isoformat string: '9999-08-001'"}
+{"case":"9999x08x001","python":"error: Invalid isoformat string: '9999x08x001'"}
+{"case":"9998-13-17","python":"error: month must be in 1..12, not 13"}
+{"case":"91101x491","python":"error: Invalid isoformat string: '91101x491'"}
+{"case":"2026-W34123","python":"error: Invalid isoformat string: '2026-W34123'"}
+{"case":"2020W101","python":"2020-03-02"}
+{"case":"1900W137","python":"1900-04-01"}
+{"case":"2027-10081","python":"error: Invalid isoformat string: '2027-10081'"}
+{"case":"202710081","python":"error: Invalid isoformat string: '202710081'"}
+{"case":"2027xW027","python":"error: Invalid isoformat string: '2027xW027'"}
+{"case":"0x73x3x7300","python":"error: Invalid isoformat string: '0x73x3x7300'"}
+{"case":"xx2xx122xx","python":"error: Invalid isoformat string: 'xx2xx122xx'"}
+{"case":"804420","python":"error: Invalid isoformat string: '804420'"}
+{"case":"9999-090912","python":"error: Invalid isoformat string: '9999-090912'"}
+{"case":" 3- 11","python":"error: Invalid isoformat string: ' 3- 11'"}
+{"case":"6222226","python":"error: Invalid isoformat string: '6222226'"}
+{"case":"0001x02-0312","python":"error: Invalid isoformat string: '0001x02-0312'"}
+{"case":"0001x02x0312","python":"error: Invalid isoformat string: '0001x02x0312'"}
+{"case":"8 894 W1","python":"error: Invalid isoformat string: '8 894 W1'"}
+{"case":"29x3353x03","python":"error: Invalid isoformat string: '29x3353x03'"}
+{"case":"2026-081512","python":"error: Invalid isoformat string: '2026-081512'"}
+{"case":"2000-W06-","python":"error: Invalid isoformat string: '2000-W06-'"}
+{"case":"66WW--1","python":"error: Invalid isoformat string: '66WW--1'"}
+{"case":"2000xW300","python":"error: Invalid isoformat string: '2000xW300'"}
+{"case":"-xW6--W60-0","python":"error: Invalid isoformat string: '-xW6--W60-0'"}
+{"case":"9886788","python":"error: Invalid isoformat string: '9886788'"}
+{"case":"--77-","python":"error: Invalid isoformat string: '--77-'"}
+{"case":"39837  88 6","python":"error: Invalid isoformat string: '39837  88 6'"}
+{"case":"46xxx6","python":"error: Invalid isoformat string: '46xxx6'"}
+{"case":"190001-2412","python":"error: Invalid isoformat string: '190001-2412'"}
+{"case":"1900012412","python":"1900-01-24"}
+{"case":"2020-W00-","python":"error: Invalid isoformat string: '2020-W00-'"}
+{"case":"36x6x7673","python":"error: Invalid isoformat string: '36x6x7673'"}
+{"case":"2020x13-031","python":"error: Invalid isoformat string: '2020x13-031'"}
+{"case":"2020x13031","python":"error: Invalid isoformat string: '2020x13031'"}
+{"case":"634964498","python":"error: Invalid isoformat string: '634964498'"}
+{"case":"0001xW12-1","python":"error: Invalid isoformat string: '0001xW12-1'"}
+{"case":"2024x001312","python":"error: Invalid isoformat string: '2024x001312'"}
+{"case":"0001-11x3112","python":"error: Invalid isoformat string: '0001-11x3112'"}
+{"case":"999W29999","python":"error: Invalid isoformat string: '999W29999'"}
+{"case":"9999xW53-1","python":"error: Invalid isoformat string: '9999xW53-1'"}
+{"case":"7323x97","python":"error: Invalid isoformat string: '7323x97'"}
+{"case":"2020-03x291","python":"error: Invalid isoformat string: '2020-03x291'"}
+{"case":"2020x03x291","python":"error: Invalid isoformat string: '2020x03x291'"}
+{"case":"2000xW228","python":"error: Invalid isoformat string: '2000xW228'"}
+{"case":"2024W07-7","python":"error: Invalid isoformat string: '2024W07-7'"}
+{"case":"55505550505","python":"error: Invalid isoformat string: '55505550505'"}
+{"case":"2027W168","python":"error: Invalid isoformat string: '2027W168'"}
+{"case":"0099x0119","python":"error: Invalid isoformat string: '0099x0119'"}
+{"case":"24x24924","python":"error: Invalid isoformat string: '24x24924'"}
+{"case":"2020123212","python":"error: day 32 must be in range 1..31 for month 12 in year 2020"}
+{"case":"0000xW34-","python":"error: Invalid isoformat string: '0000xW34-'"}
+{"case":"905x5 ","python":"error: Invalid isoformat string: '905x5 '"}
+{"case":"18W038W","python":"error: Invalid isoformat string: '18W038W'"}
+{"case":"0001-08-021","python":"error: Invalid isoformat string: '0001-08-021'"}
+{"case":"9999-05x09","python":"error: Invalid isoformat string: '9999-05x09'"}
+{"case":"51555555155","python":"error: Invalid isoformat string: '51555555155'"}
+{"case":"999909-08","python":"error: Invalid isoformat string: '999909-08'"}
+{"case":"9999-09-08","python":"9999-09-08"}
+{"case":"8888888","python":"error: Invalid isoformat string: '8888888'"}
+{"case":"2027xW13-1","python":"error: Invalid isoformat string: '2027xW13-1'"}
+{"case":"9999-02x11","python":"error: Invalid isoformat string: '9999-02x11'"}
+{"case":"9998x04-01","python":"error: Invalid isoformat string: '9998x04-01'"}
+{"case":"166W6","python":"error: Invalid isoformat string: '166W6'"}
+{"case":"6W55W88W8","python":"error: Invalid isoformat string: '6W55W88W8'"}
+{"case":"00000","python":"error: Invalid isoformat string: '00000'"}
+{"case":"2000x0321","python":"error: Invalid isoformat string: '2000x0321'"}
+{"case":"2000x03211","python":"error: Invalid isoformat string: '2000x03211'"}
+{"case":"2000-08-0212","python":"error: Invalid isoformat string: '2000-08-0212'"}
+{"case":" 6   ","python":"error: Invalid isoformat string: ' 6   '"}
+{"case":"2000W000","python":"error: Invalid isoformat string: '2000W000'"}
+{"case":"9999-093112","python":"error: Invalid isoformat string: '9999-093112'"}
+{"case":"9999-09-3112","python":"error: Invalid isoformat string: '9999-09-3112'"}
+{"case":"-2002000W0","python":"error: Invalid isoformat string: '-2002000W0'"}
+{"case":"00010231","python":"error: day 31 must be in range 1..28 for month 2 in year 1"}
+{"case":"1 1111111","python":"error: Invalid isoformat string: '1 1111111'"}
+{"case":"202708x1012","python":"error: Invalid isoformat string: '202708x1012'"}
+{"case":"494333 2","python":"error: Invalid isoformat string: '494333 2'"}
+{"case":"0000W20","python":"error: Invalid isoformat string: '0000W20'"}
+{"case":"2027x10171","python":"error: Invalid isoformat string: '2027x10171'"}
+{"case":"2027x101712","python":"error: Invalid isoformat string: '2027x101712'"}
+{"case":"0001-W31-7","python":"0001-08-05"}
+{"case":"WW55WWWWWW","python":"error: Invalid isoformat string: 'WW55WWWWWW'"}
+{"case":"954975","python":"error: Invalid isoformat string: '954975'"}
+{"case":"9999-W24-","python":"error: Invalid isoformat string: '9999-W24-'"}
+{"case":"9999-W08123","python":"error: Invalid isoformat string: '9999-W08123'"}
+{"case":"-979W","python":"error: Invalid isoformat string: '-979W'"}
+{"case":"2000xW49-7","python":"error: Invalid isoformat string: '2000xW49-7'"}
+{"case":"-------","python":"error: Invalid isoformat string: '-------'"}
+{"case":"202001-00","python":"error: Invalid isoformat string: '202001-00'"}
+{"case":"2020-01-00","python":"error: day 0 must be in range 1..31 for month 1 in year 2020"}
+{"case":"9999999","python":"error: Invalid isoformat string: '9999999'"}
+{"case":"9998x0103","python":"error: Invalid isoformat string: '9998x0103'"}
+{"case":"99980103","python":"9998-01-03"}
+{"case":"45574845","python":"error: month must be in 1..12, not 48"}
+{"case":"2020W017","python":"2020-01-05"}
+{"case":"W2xxx97--x","python":"error: Invalid isoformat string: 'W2xxx97--x'"}
+{"case":"200012x091","python":"error: Invalid isoformat string: '200012x091'"}
+{"case":"0001xW16","python":"error: Invalid isoformat string: '0001xW16'"}
+{"case":"578-x58","python":"error: Invalid isoformat string: '578-x58'"}
+{"case":"0002-W18-1","python":"0002-04-29"}
+{"case":"11W88005","python":"error: Invalid isoformat string: '11W88005'"}
+{"case":"22040","python":"error: Invalid isoformat string: '22040'"}
+{"case":"8 41888","python":"error: Invalid isoformat string: '8 41888'"}
+{"case":"2000x02x0412","python":"error: Invalid isoformat string: '2000x02x0412'"}
+{"case":"7777777","python":"error: Invalid isoformat string: '7777777'"}
+{"case":"000206x1712","python":"error: Invalid isoformat string: '000206x1712'"}
+{"case":"000206x171","python":"error: Invalid isoformat string: '000206x171'"}
+{"case":"9999-050012","python":"error: Invalid isoformat string: '9999-050012'"}
+{"case":"2-66-4","python":"error: Invalid isoformat string: '2-66-4'"}
+{"case":"0000-03-29","python":"error: year must be in 1..9999, not 0"}
+{"case":"944496W644","python":"error: Invalid isoformat string: '944496W644'"}
+{"case":"37x3 6 x","python":"error: Invalid isoformat string: '37x3 6 x'"}
+{"case":"0001xW09123","python":"error: Invalid isoformat string: '0001xW09123'"}
+{"case":"283227","python":"error: Invalid isoformat string: '283227'"}
+{"case":"9998x04-00","python":"error: Invalid isoformat string: '9998x04-00'"}
+{"case":"9998x04-0012","python":"error: Invalid isoformat string: '9998x04-0012'"}
+{"case":"-4 --x6x","python":"error: Invalid isoformat string: '-4 --x6x'"}
+{"case":"1900x03x28","python":"error: Invalid isoformat string: '1900x03x28'"}
+{"case":"10011101101","python":"error: Invalid isoformat string: '10011101101'"}
+{"case":"190000241","python":"error: Invalid isoformat string: '190000241'"}
+{"case":"700 - --","python":"error: Invalid isoformat string: '700 - --'"}
+{"case":"0099xW34-1","python":"error: Invalid isoformat string: '0099xW34-1'"}
+{"case":"0001-W167","python":"error: Invalid isoformat string: '0001-W167'"}
+{"case":"-6-74","python":"error: Invalid isoformat string: '-6-74'"}
+{"case":"2026W07","python":"2026-02-09"}
+{"case":"0001W34-","python":"error: Invalid isoformat string: '0001W34-'"}
+{"case":"1900-02151","python":"error: Invalid isoformat string: '1900-02151'"}
+{"case":"1900xW12123","python":"error: Invalid isoformat string: '1900xW12123'"}
+{"case":"22222222222","python":"error: Invalid isoformat string: '22222222222'"}
+{"case":"2020-01041","python":"error: Invalid isoformat string: '2020-01041'"}
+{"case":"2020-01-041","python":"error: Invalid isoformat string: '2020-01-041'"}
+{"case":"2020W04-","python":"error: Invalid isoformat string: '2020W04-'"}
+{"case":" 44  ","python":"error: Invalid isoformat string: ' 44  '"}
+{"case":"100111111 ","python":"1001-11-11"}
+{"case":"626262W","python":"error: Invalid isoformat string: '626262W'"}
+{"case":"366  3","python":"error: Invalid isoformat string: '366  3'"}
+{"case":"0000-12-0812","python":"error: Invalid isoformat string: '0000-12-0812'"}
+{"case":"200002x291","python":"error: Invalid isoformat string: '200002x291'"}
+{"case":"2000x02x291","python":"error: Invalid isoformat string: '2000x02x291'"}
+{"case":"0001x0432","python":"error: Invalid isoformat string: '0001x0432'"}
+{"case":"0001x04-32","python":"error: Invalid isoformat string: '0001x04-32'"}
+{"case":"77777","python":"error: Invalid isoformat string: '77777'"}
+{"case":"W4W W9 449 ","python":"error: Invalid isoformat string: 'W4W W9 449 '"}
+{"case":"0002W37-7","python":"error: Invalid isoformat string: '0002W37-7'"}
+{"case":"202702-321","python":"error: Invalid isoformat string: '202702-321'"}
+{"case":"66070","python":"error: Invalid isoformat string: '66070'"}
+{"case":"xx 8x xx9","python":"error: Invalid isoformat string: 'xx 8x xx9'"}
+{"case":"2024-04061","python":"error: Invalid isoformat string: '2024-04061'"}
+{"case":"88188188xx1","python":"error: Invalid isoformat string: '88188188xx1'"}
+{"case":"466272","python":"error: Invalid isoformat string: '466272'"}
+{"case":"0002x04-1412","python":"error: Invalid isoformat string: '0002x04-1412'"}
+{"case":"0002x04-14","python":"error: Invalid isoformat string: '0002x04-14'"}
+{"case":"5 57544","python":"error: Invalid isoformat string: '5 57544'"}
+{"case":"9999x030012","python":"error: Invalid isoformat string: '9999x030012'"}
+{"case":"9999x03x0012","python":"error: Invalid isoformat string: '9999x03x0012'"}
+{"case":"9999030012","python":"error: day 0 must be in range 1..31 for month 3 in year 9999"}
+{"case":"66161 ","python":"error: Invalid isoformat string: '66161 '"}
