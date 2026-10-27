@@ -195,7 +195,7 @@ class AgentSettings(TypedDict):
     resources: dict | None  # the manifest's limits: spend, model calls in flight, log size, time cap
     pause: dict | None  # the rate-limit pause policy
     switches: dict | None
-    knowledge: dict | None  # {"seedSha256": ...}: the sha256 of what /work/skills and /work/wiki started with, null when empty
+    knowledge: dict | None  # {"seedSha256": ...}: the sha256 of what a seed put in /work/docs, null when unseeded
     args: list[str]
 
 

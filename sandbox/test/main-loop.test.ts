@@ -154,7 +154,6 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(Date.parse(manifest.endedAt)).toBeGreaterThanOrEqual(Date.parse(manifest.startedAt));
 		expect(readFileSync(join(layout.savedWorkspace, "walk.ts"), "utf8")).toBe(WALK.replace("walked", "walked far"));
 		expect(readFileSync(layout.conversation, "utf8")).toContain(`[call bash] {"command":"${process.execPath} run walk.ts","async":true}`);
-		expect(readdirSync(join(layout.docs, "api"))).toEqual(["public.d.ts"]);
 		t.remove();
 	}, 60_000);
 
@@ -358,7 +357,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await loop.stop();
 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
-			expect(readdirSync(layout.workspace).sort()).toEqual(["skills", "walk.ts", "wiki"]);
+			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);
@@ -466,22 +465,21 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 	}, 120_000);
 });
 
-describe("the agent's own knowledge folders", () => {
+describe("the agent's own docs folder", () => {
 	const seedDir = (): string => {
 		const dir = mkdtempSync(join(tmpdir(), "knowledge-seed-"));
 
-		mkdirSync(join(dir, "skills"));
-		mkdirSync(join(dir, "wiki"));
-		writeFileSync(join(dir, "skills", "walk.ts"), WALK);
-		writeFileSync(join(dir, "wiki", "doors.md"), "doors open with use\n");
-		writeFileSync(join(dir, "notes.txt"), "outside the two folders\n");
+		mkdirSync(join(dir, "docs", "craft"), { recursive: true });
+		writeFileSync(join(dir, "docs", "craft", "walk.ts"), WALK);
+		writeFileSync(join(dir, "docs", "doors.md"), "doors open with use\n");
+		writeFileSync(join(dir, "notes.txt"), "outside the folder\n");
 
 		return dir;
 	};
 
 	const play = async (more: { knowledgeSeed?: string }) => {
 		const t = await simRuntime({ about: ABOUT, ...more });
-		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester") ? [fauxToolCall("bash", { command: "ls -A skills wiki; echo learned > wiki/new.md" })] : []));
+		const model = scriptedModel((heard) => (heard.startsWith("Chat from tester") ? [fauxToolCall("bash", { command: "ls -AR docs; echo learned > docs/new.md" })] : []));
 		const loop = await open(t, model);
 
 		await loop.deliver(testerSays("look"));
@@ -492,19 +490,19 @@ describe("the agent's own knowledge folders", () => {
 		return { t, listing: model.results.find((result) => result.tool === "bash")?.text ?? "", manifest: JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")) };
 	};
 
-	test("start empty in a run, which the manifest records, and what the agent writes there is kept with the workspace", async () => {
+	test("starts with the SDK's readme alone in a run, which the manifest records, and what the agent writes there is kept with the workspace", async () => {
 		const { t, listing, manifest } = await play({});
 
 		try {
-			expect(listing).toEndWith("skills:\n\nwiki:\n");
+			expect(listing).toEndWith("docs:\nREADME.md\n");
 			expect(manifest.knowledge).toEqual({ seedSha256: null });
-			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "wiki", "new.md"), "utf8")).toBe("learned\n");
+			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "docs", "new.md"), "utf8")).toBe("learned\n");
 		} finally {
 			t.remove();
 		}
 	}, 60_000);
 
-	test("hold a seed's two folders when the run was seeded, with the hash of what was seeded in the manifest, and leave the seed as it was", async () => {
+	test("holds the seed's docs folder and the SDK's readme when the run was seeded, with the hash of what was seeded in the manifest, and leaves the seed as it was", async () => {
 		const seed = seedDir();
 		const { t, listing, manifest } = await play({ knowledgeSeed: seed });
 
@@ -513,7 +511,8 @@ describe("the agent's own knowledge folders", () => {
 			expect(listing).toContain("doors.md");
 			expect(listing).not.toContain("notes.txt");
 			expect(manifest.knowledge.seedSha256).toMatch(/^[0-9a-f]{64}$/);
-			expect(readdirSync(join(seed, "wiki"))).toEqual(["doors.md"]);
+			expect(listing).toContain("README.md");
+			expect(readdirSync(join(seed, "docs")).sort()).toEqual(["craft", "doors.md"]);
 		} finally {
 			t.remove();
 			rmSync(seed, { recursive: true });
