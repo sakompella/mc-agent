@@ -107,7 +107,7 @@ class Written(AgentSandbox):
         self.assertEqual(description["server"], {"paper": "1.21.11-132-c5eb079 (MC: 1.21.11)", "telemetry_plugin": "0.1.0", "telemetry_plugin_sha256": "ab12"})
         self.assertEqual(description["client"], {"machine": socket.gethostname(), "minecraft": "1.21.11", "mod": "0.1.0", "mod_sha256": "cd34", "renderer": "OpenGL / test", "frame": {"width": 1280, "height": 720}, "fov": 90, "gamma": 1.0})
         self.assertEqual(description["agent"], {
-            "image_id": "5a1db0c4", "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
+            "image_id": "5a1db0c4", "protocol": 4, "models": {"main": "claude/claude-opus-5-5"}, "main_model": "main", "tools": {"available": ["bash", "say"], "disabled": ["say"]},
             "resources": {"spendUsd": 5, "timeCapS": 600}, "pause": {"firstWaitMs": 2000, "maxWaitMs": 60000, "maxPauseMs": 900000},
             "switches": {"heightGrid": False, "crosshair": True, "entities": False, "pngLevel": None}, "knowledge": {"seedSha256": None}, "args": ["--disable-tool", "say"],
         })
@@ -165,7 +165,7 @@ def described(set_name: str = "lamo", agent: dict | None = None, **client) -> ru
         server=run_record.Server(paper="1.21.11-132-c5eb079 (MC: 1.21.11)", telemetry_plugin="0.1.0", telemetry_plugin_sha256="ab12"),
         client=run_record.Client(machine="hp", minecraft="1.21.11", mod="0.1.0", mod_sha256="cd34", renderer="OpenGL / NVE7 / Mesa", frame={"width": 854, "height": 480}, fov=90, gamma=1.0) | client,  # type: ignore[typeddict-item]
         agent=run_record.AgentSettings(
-            image_id="5a1db0c4", models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
+            image_id="5a1db0c4", protocol=4, models={"main": "claude/claude-opus-5-5"}, main_model="main", tools={"available": ["bash"], "disabled": []},
             resources={"spendUsd": 5}, pause={"maxPauseMs": 900000}, switches={"heightGrid": False, "pngLevel": None}, knowledge={"seedSha256": None}, args=[],
         ) | (agent or {}),  # type: ignore[typeddict-item]
         verifier="early_game-0123456789ab",
@@ -192,6 +192,10 @@ class Comparison(unittest.TestCase):
             self.assertEqual(run_record.comparison(two), key)
             changed = described(**rng.choice([{"fov": 70}, {"fov": 100}, {"gamma": 0.5}]))
             self.assertNotEqual(run_record.comparison(changed), run_record.comparison(described()))
+
+    def test_runs_whose_code_spoke_another_broker_protocol_saw_other_observations_and_do_not_compare(self):
+        self.assertNotEqual(run_record.comparison(described(agent={"protocol": 3})), run_record.comparison(described()))
+        self.assertIsNone(run_record.comparison(described(agent={"protocol": None})))
 
     def test_which_manifest_the_agents_settings_were_read_from_does_not_split_runs(self):
         self.assertEqual(run_record.comparison(described() | {"agent_manifest": run_record.ManifestRead(path="elsewhere", sha256="1" * 64)}), run_record.comparison(described()))

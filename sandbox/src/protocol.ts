@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 3;
+export const PROTOCOL_VERSION = 4;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 

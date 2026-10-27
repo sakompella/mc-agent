@@ -189,6 +189,7 @@ class AgentSettings(TypedDict):
     """What the agent ran with, from its manifest, which the runtime writes before the agent acts. None where the manifest does not say."""
 
     image_id: str | None  # podman's id of the sandbox image: the digest of its config
+    protocol: int | None  # the broker protocol the agent's code spoke; a new one changes what observations carry
     models: dict[str, str] | None
     main_model: str | None
     tools: dict | None  # {"available": [...], "disabled": [...]}
@@ -347,6 +348,7 @@ def agent_record(name: str, label: str, cmd: list[str], args: list[str], source_
 def agent_settings(manifest: dict, args: list[str]) -> AgentSettings:
     return AgentSettings(
         image_id=manifest.get("versions", {}).get("imageId"),
+        protocol=manifest.get("versions", {}).get("protocol"),
         models=models_of(manifest) if "models" in manifest else None,
         main_model=manifest.get("mainModel"),
         tools=manifest.get("tools"),

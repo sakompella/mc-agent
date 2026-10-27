@@ -194,6 +194,7 @@ const Client = described({
 
 const AgentSettings = described({
 	image_id: Schema.NullOr(Schema.String),
+	protocol: Schema.optionalKey(Schema.NullOr(Schema.Int)),
 	models: Schema.NullOr(Schema.Record(Schema.String, Schema.String)),
 	main_model: Schema.NullOr(Schema.String),
 	tools: Schema.NullOr(Schema.JsonObject),
