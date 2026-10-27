@@ -207,7 +207,7 @@ export class GameSim implements GamePort {
 				this.release(now);
 				break;
 			case "look":
-				world.look(clock.now());
+				this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now), turn: world.look(clock.now(), input) });
 				break;
 			case "tap":
 				world.tap(input.key);

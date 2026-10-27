@@ -13,6 +13,7 @@ import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -43,8 +44,7 @@ class InputRequestTest {
         assertEquals(listOf(Action.BACK), r.release)
         assertEquals(listOf(Action.HOTBAR_3), r.tap)
         assertTrue(r.releaseAll)
-        assertEquals(0.0, r.yawDeg)
-        assertEquals(0.0, r.pitchDeg)
+        assertNull(r.look)
 
         val empty = parse("{}")
         assertEquals(emptyList<Action>(), empty.hold)
@@ -109,16 +109,11 @@ class InputRequestTest {
     @Test
     fun parsesLookWithExactDecimals() {
         val r = parse("""{"look":{"yaw_deg":-12.5,"pitch_deg":0.1}}""")
-        assertEquals(-12.5, r.yawDeg)
-        assertEquals(0.1, r.pitchDeg)
-        assertEquals(180.0, parse("""{"look":{"yaw_deg":1.8e2}}""").yawDeg)
-        val yawOnly = parse("""{"look":{"yaw_deg":33.25}}""")
-        assertEquals(33.25, yawOnly.yawDeg)
-        assertEquals(0.0, yawOnly.pitchDeg)
-        val pitchOnly = parse("""{"look":{"pitch_deg":-89.999}}""")
-        assertEquals(0.0, pitchOnly.yawDeg)
-        assertEquals(-89.999, pitchOnly.pitchDeg)
-        assertEquals(0.0, parse("""{"look":{}}""").yawDeg)
+        assertEquals(Turn(-12.5, 0.1), r.look)
+        assertEquals(Turn(180.0, 0.0), parse("""{"look":{"yaw_deg":1.8e2}}""").look)
+        assertEquals(Turn(33.25, 0.0), parse("""{"look":{"yaw_deg":33.25}}""").look)
+        assertEquals(Turn(0.0, -89.999), parse("""{"look":{"pitch_deg":-89.999}}""").look)
+        assertEquals(Turn(0.0, 0.0), parse("""{"look":{}}""").look)
     }
 
     @Test
@@ -137,8 +132,8 @@ class InputRequestTest {
         rejects("""{"yaw":NaN}""")
         rejects("""{"yaw":Infinity}""")
         rejects("""{"yaw":1e999}""")
-        assertThrows<IllegalArgumentException> { InputRequest(yawDeg = Double.NaN) }
-        assertThrows<IllegalArgumentException> { InputRequest(pitchDeg = Double.POSITIVE_INFINITY) }
+        assertThrows<IllegalArgumentException> { Turn(Double.NaN, 0.0) }
+        assertThrows<IllegalArgumentException> { Turn(0.0, Double.POSITIVE_INFINITY) }
     }
 
     @Test
@@ -166,7 +161,7 @@ class InputRequestTest {
         val angles = doubles().min(-1e6).max(1e6)
         InputRequest(
             tc.draw(actions), tc.draw(actions), tc.draw(actions), tc.draw(booleans()),
-            tc.draw(angles), tc.draw(angles), tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
+            if (tc.draw(booleans())) Turn(tc.draw(angles), tc.draw(angles)) else null, tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
         )
     }
 
@@ -177,8 +172,7 @@ class InputRequestTest {
         if (request.tap.isNotEmpty()) put("tap", request.tap.map { it.wire })
         if (request.releaseAll) put("release_all", true)
         if (request.holdMs > 0) put("hold_ms", request.holdMs)
-        // Pair compares boxed Doubles, so -0.0 counts as set, as it does in InputRequest's equals.
-        if ((request.yawDeg to request.pitchDeg) != (0.0 to 0.0)) put("look", mapOf("yaw_deg" to request.yawDeg, "pitch_deg" to request.pitchDeg))
+        request.look?.let { put("look", mapOf("yaw_deg" to it.yawDeg, "pitch_deg" to it.pitchDeg)) }
     }
 
     @HegelTest

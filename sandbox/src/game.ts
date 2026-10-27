@@ -14,7 +14,7 @@ export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSiz
 
 const err = (error: sdk.PlumbingError): Outcome => ({ ok: false, error });
 
-const applied = (command: CommandId, appliedAt: number, ended?: sdk.Applied["ended"]): Outcome => ({ ok: true, value: ended === undefined ? { command, appliedAt } : { command, appliedAt, ended } });
+const applied = (command: CommandId, appliedAt: number, more: Pick<sdk.Applied, "ended" | "turn"> = {}): Outcome => ({ ok: true, value: { command, appliedAt, ...more } });
 
 const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown", phase: "application", command });
 
@@ -37,7 +37,7 @@ const CANCEL_REASON: Record<StopWhy, CancelReason> = { stop: "request", preempte
 
 /** What became of an input once it ended. A hold whose application was never seen is unknown, never applied. */
 const resultOf = (outcome: ActionOutcome, seen: { command: CommandId; appliedAt: BridgeInstant | null }): Outcome => {
-	const ended = (how: NonNullable<sdk.Applied["ended"]>): Outcome => (seen.appliedAt === null ? unknown(seen.command) : applied(seen.command, seen.appliedAt, how));
+	const ended = (how: NonNullable<sdk.Applied["ended"]>): Outcome => (seen.appliedAt === null ? unknown(seen.command) : applied(seen.command, seen.appliedAt, { ended: how }));
 
 	switch (outcome.kind) {
 		case "rejected":
@@ -117,7 +117,7 @@ export class Game {
 			entry.command = state.command;
 			entry.appliedAt = state.appliedAt;
 
-			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt));
+			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt, state.turn === null ? {} : { turn: state.turn }));
 		}
 
 		if (state.kind === "terminal") this.finish(body.action, resultOf(state.outcome, entry));

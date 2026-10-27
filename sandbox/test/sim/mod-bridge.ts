@@ -8,7 +8,7 @@ type Body = { session?: string; leaseId?: string; leaseMs?: number; commandId?: 
 
 /**
  * A bridge mod with control routes (mod/README.md, "Control session") over real HTTP, for a runtime in another process: one session at a time with a lease that lapses unless renewed,
- * holds that end at their `hold_ms`, every admitted command applied at once, and a fixed frame. `session` and `held` are what the mod holds now,
+ * holds that end at their `hold_ms`, every admitted command applied at once (a look turned in full), and a fixed frame. `session` and `held` are what the mod holds now,
  * and `inputs` the input of every command it admitted, oldest first.
  */
 export class ModBridge {
@@ -16,7 +16,7 @@ export class ModBridge {
 	private generation = 1;
 	private sessions = 0;
 	private hold: { keys: string[]; until: number } | null = null;
-	private readonly commands: { receipt: object; state: "applied"; appliedAtMs: number }[] = [];
+	private readonly commands: { receipt: object; state: "applied"; appliedAtMs: number; turn?: { yawDeg: number; pitchDeg: number } }[] = [];
 	private readonly server: ReturnType<typeof Bun.serve>;
 	readonly inputs: InputBody[] = [];
 	/** While true `POST /control/release` answers 500 and changes nothing, as a mod failing inside would. */
@@ -122,7 +122,8 @@ export class ModBridge {
 				if (body.input?.release_all === true) this.hold = null;
 
 				if (body.input?.hold !== undefined) this.hold = body.input.hold.length === 0 ? null : { keys: body.input.hold, until: now + (body.input.hold_ms ?? 0) };
-				this.commands.push({ receipt, state: "applied", appliedAtMs: now });
+				const look = body.input?.look;
+				this.commands.push(look === undefined ? { receipt, state: "applied", appliedAtMs: now } : { receipt, state: "applied", appliedAtMs: now, turn: { yawDeg: look.yaw_deg, pitchDeg: look.pitch_deg } });
 				this.inputs.push(body.input ?? {});
 
 				return Response.json(receipt, { status: 202 });

@@ -58,8 +58,11 @@ export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: 
 /** `installedAt` is when the fence took hold. The release of held keys is reported by `status`, when the game tick applies it. */
 export type StopReceipt = { generation: number; installedAt: BridgeInstant };
 
-/** `reason` is why a `rejected` command was, when the bridge knows. */
-export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant };
+/** A turn of the camera in degrees: positive yaw turns right, positive pitch looks down. */
+export type Turn = { yaw: number; pitch: number };
+
+/** `reason` is why a `rejected` command was, when the bridge knows. `turn` is the turn an applied look made, which the client's pitch clamp can make smaller than asked. */
+export type CommandStatus = { commandId: CommandId; state: "queued" | "applied" | "expired" | "revoked" | "rejected"; reason?: SubmitRefusal; appliedAt?: BridgeInstant; endedAt?: BridgeInstant; turn?: Turn };
 
 export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null };
 

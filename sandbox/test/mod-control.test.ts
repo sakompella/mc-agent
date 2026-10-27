@@ -215,6 +215,19 @@ test.each(["stale-screen", "screen-not-clickable"])("a click the mod rejected as
 	}
 });
 
+test("an applied look is read from the status with the turn the mod says it made", async () => {
+	const receipt = { boot: "boot", nowMs: 1234, commandId: "look", duplicate: false, result: "admitted", seq: 1 };
+	const commands = [{ receipt, state: "applied", appliedAtMs: 1234, turn: { yawDeg: 30, pitchDeg: 12.5 } }];
+
+	const port = new BridgePort({ baseUrl: "http://mod", token: "test", clock: systemClock, fetch: async () => Response.json({ boot: "boot", nowMs: 1234, generation: 1, commands, heldKeys: [] }) });
+
+	try {
+		expect((await port.status(controlSessionId("test"))).unwrap().commands).toEqual([{ commandId: commandId("look"), state: "applied", appliedAt: bridgeInstant(1234), turn: { yaw: 30, pitch: 12.5 } }]);
+	} finally {
+		await port.close();
+	}
+});
+
 test("concurrent hold and pulse use one ordered sender without status reads", async () => {
 	let unblock: () => void = () => undefined;
 	const blocked = new Promise<void>((resolve) => { unblock = resolve; });

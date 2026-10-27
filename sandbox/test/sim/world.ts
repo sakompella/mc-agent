@@ -1,5 +1,5 @@
 import type { TapKey } from "../../src/bridge/domain.ts";
-import type { BridgeInput, BridgeKey } from "../../src/bridge/port.ts";
+import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
 
@@ -56,6 +56,8 @@ export class World {
 	/** The clicks the open screen took, with the screen id they landed on. */
 	readonly clicks: (Extract<BridgeInput, { kind: "click" }> & { screen: number })[] = [];
 	readonly looks: number[] = [];
+	/** Degrees below level, -90 to 90, which the game clamps a turn to. */
+	private pitch = 0;
 	travelled = 0;
 
 	constructor(
@@ -198,7 +200,12 @@ export class World {
 		this.clicks.push(click);
 	}
 
-	look(nowMs: number): void {
+	/** Turns the camera as the game does, clamping pitch at straight up and down, and answers the turn it made. */
+	look(nowMs: number, turn: Turn): Turn {
 		this.looks.push(nowMs);
+		const from = this.pitch;
+		this.pitch = Math.min(90, Math.max(-90, from + turn.pitch));
+
+		return { yaw: turn.yaw, pitch: this.pitch - from };
 	}
 }

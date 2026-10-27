@@ -16,6 +16,7 @@ import net.minecraft.client.Screenshot
 import net.minecraft.client.gui.screens.DeathScreen
 import net.minecraft.client.input.MouseButtonEvent
 import net.minecraft.client.input.MouseButtonInfo
+import net.minecraft.client.player.LocalPlayer
 import org.lwjgl.system.SharedLibrary
 import org.slf4j.Logger
 import org.slf4j.LoggerFactory
@@ -293,8 +294,8 @@ object Lamo : ClientModInitializer {
                 press(action)
                 taps.add(action)
             }
-            Minecraft.getInstance().player?.turn(request.yawDeg / 0.15, request.pitchDeg / 0.15)
-            request.click?.let(::click)
+            val turn = request.look?.let { Turn.applied(it, Minecraft.getInstance().player?.let(::PlayerTurn)) }
+            request.click?.let(::click)?.let(ControlSession.Application::Refused) ?: ControlSession.Application.Applied(turn)
         }, heldKeys = {
             for (action in holds.expire(now)) down(action, false)
             (holds.held + taps).map { it.wire }.sorted()
@@ -302,6 +303,12 @@ object Lamo : ClientModInitializer {
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
         publishScreen()
+    }
+
+    private class PlayerTurn(private val player: LocalPlayer) : Turnable {
+        override val yaw get() = player.yRot
+        override val pitch get() = player.xRot
+        override fun turn(mouseYaw: Double, mousePitch: Double) = player.turn(mouseYaw, mousePitch)
     }
 
     /** Presses and releases the click's point on the open screen as a mouse would, or refuses it (the reason) and does nothing; see [GuiClick.decide]. */

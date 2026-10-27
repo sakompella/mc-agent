@@ -295,6 +295,15 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.look({ yaw: 200, pitch: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "yaw" } });
 	});
 
+	test("a look's result is the turn the client made, so a pitch stopped at straight down shows as less than asked", async () => {
+		const sdk = await run.control();
+
+		await sdk.core.look({ yaw: 0, pitch: 90 });
+		await sdk.core.look({ yaw: 0, pitch: 90 });
+		expect(await sdk.core.look({ yaw: 10, pitch: 45 })).toMatchObject({ status: "ok", value: { turn: { yaw: 10, pitch: 0 } } });
+		expect(await sdk.core.look({ yaw: -20, pitch: -30 })).toMatchObject({ status: "ok", value: { turn: { yaw: -20, pitch: -30 } } });
+	});
+
 	test("look and say are applied; a newer move replaces the running one, and stop ends it as stopped", async () => {
 		const sdk = await run.control();
 		const looks = run.sim.applied.filter((a) => a.kind === "look").length;

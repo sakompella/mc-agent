@@ -60,7 +60,7 @@ The input, the envelope's `input` field:
 {"hold":["forward"],"hold_ms":250,"release":[],"tap":["jump"],"release_all":false,"look":{"yaw_deg":30.0,"pitch_deg":-10.0}}
 ```
 
-Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned.
+Names: `forward`, `back`, `left`, `right`, `jump`, `sneak`, `sprint`, `attack`, `use`, `inventory`, `drop`, `hotbar_1` through `hotbar_9`, `close_screen`, `respawn`. Names are case-sensitive. Missing fields mean no action. Unknown fields, duplicate fields, nulls, and non-finite look values are rejected. Look values are degree deltas, not absolute angles. Positive yaw turns right; positive pitch looks down. Player.turn uses vanilla interpolation and pitch clamping. No movement or view state is returned, except the turn a look made, in the control status.
 
 A hold keeps the key down until released. With `hold_ms` (integer 1..5000, optional) the mod releases the keys in that request's `hold` on its own that long after it applies the request, in `tick()`, even if the client process stalls. Holding a key again moves its deadline. Tap increments the mapping's click count and presses it for one client tick; it then goes up unless also held. `close_screen` calls the current screen's onClose behavior and never opens a pause menu. `respawn` clicks Respawn and closes the death screen; it does nothing unless the death screen is open. `release_all` releases bridge-held actions, not unrelated physical keyboard input. Request order is release_all, release, hold, tap, look, click. Physical input may conflict with injected input. Watchdog: if no `/input` request arrives for 3 seconds, the mod releases every held key. A client that holds keys without `hold_ms` must therefore send some request at least every 3 seconds (an empty `{}` works).
 
@@ -83,7 +83,10 @@ All routes keep the bridge token and source allowlist checks. Every response car
   and releases keys on the next tick.
 - `GET /control/status` returns `{session,generation,lease,boot,nowMs,commands,heldKeys,lastReleaseAtMs}`.
   `commands` contains the newest 256 records, each with `receipt`, `state`, `reason`,
-  `appliedAtMs` and `endedAtMs`. Absent times and reasons are omitted. States are
+  `appliedAtMs` and `endedAtMs`, and for an applied input with a `look` its `turn`,
+  `{yawDeg,pitchDeg}`: the change of the player's rotation, to a hundredth of a degree,
+  which pitch clamping makes smaller than asked (zero with no player). Absent times,
+  reasons and turns are omitted. States are
   `queued`, `applied`, `expired`, `revoked` and `rejected`. A refused click reports
   `stale-screen` or `screen-not-clickable`; other fields in that input still run first.
 

@@ -8,6 +8,7 @@ import org.junit.jupiter.api.Assertions.*
 import org.junit.jupiter.api.Test
 import dev.lamo.ControlSession.Refusal.*
 import dev.lamo.ControlSession.CommandState.*
+import dev.lamo.ControlSession.Application.*
 
 class ControlSessionTest {
     private val ControlSession.Receipt.reason get() = (this as ControlSession.Receipt.Rejected).reason
@@ -30,7 +31,7 @@ class ControlSessionTest {
         assertEquals(ControlSession.Refusal.EXPIRED, machine.admit(command(grant, 2, 1), 2).reason)
         assertEquals(QUEUE_FULL, machine.admit(command(grant, 3), 2).reason)
         var applications = 0
-        machine.tick(3, {}, { applications++; null }, { emptyList() })
+        machine.tick(3, {}, { applications++; Applied() }, { emptyList() })
         assertEquals(1, applications)
         assertEquals(APPLIED, records(machine).first().state)
         assertEquals(3, records(machine).first().appliedAtMs)
@@ -41,13 +42,13 @@ class ControlSessionTest {
         val machine = ControlSession()
         val grant = machine.acquire(0)
         machine.tick(1, {}, { fail("empty queue") }, { emptyList() })
-        machine.admit(command(grant).copy(input = InputRequest(tap = listOf(Action.JUMP), yawDeg = 10.0)), 2)
+        machine.admit(command(grant).copy(input = InputRequest(tap = listOf(Action.JUMP), look = Turn(10.0, 0.0))), 2)
         val stopped = machine.stop(grant.session, 3) as ControlSession.Answer.Stopped
         assertEquals(STALE_GENERATION, machine.admit(command(grant, 2), 4).reason)
         val next = command(grant, 3).copy(generation = stopped.generation)
         machine.admit(next, 4)
         val events = mutableListOf<String>()
-        machine.tick(5, { events += "release" }, { events += "apply"; null }, { listOf("forward") })
+        machine.tick(5, { events += "release" }, { events += "apply"; Applied() }, { listOf("forward") })
         assertEquals(listOf("release", "apply"), events)
         assertEquals(listOf(REVOKED, APPLIED), records(machine).map { it.state })
         assertEquals(5L, machine.status(5)["lastReleaseAtMs"])
@@ -96,7 +97,7 @@ class ControlSessionTest {
         val grant = machine.acquire(0)
         machine.admit(command(grant, 1, 2), 1)
         machine.admit(command(grant, 2), 1)
-        machine.tick(2, {}, { ControlSession.Refusal.SCREEN_NOT_CLICKABLE }, { emptyList() })
+        machine.tick(2, {}, { Refused(SCREEN_NOT_CLICKABLE) }, { emptyList() })
         assertEquals(listOf(ControlSession.CommandState.EXPIRED, REJECTED), records(machine).map { it.state })
         assertEquals(listOf(ControlSession.Refusal.EXPIRED, ControlSession.Refusal.SCREEN_NOT_CLICKABLE), records(machine).map { it.reason })
     }
@@ -116,13 +117,13 @@ class ControlSessionTest {
             val current = live
             val expired = current != null && now >= current.lease.expiresAtMs
             machine.tick(now, {}, { input ->
-                val cmd = admitted.getValue(input.pitchDeg.toLong())
+                val cmd = admitted.getValue(input.look!!.pitchDeg.toLong())
                 assertFalse(expired, "input applied after lease expiry")
                 assertEquals(current?.session, cmd.session)
                 assertEquals(generation, cmd.generation)
                 assertTrue(cmd.deadlineMs > now)
                 assertTrue(applied.add(cmd.sequence), "command applied twice")
-                null
+                Applied(Turn(-input.look!!.yawDeg, input.look!!.pitchDeg / 2))
             }, { emptyList() })
             if (expired) live = null
         }
@@ -133,7 +134,7 @@ class ControlSessionTest {
                     sequence++
                     val current = live
                     val cmd = ControlCommand(current?.session ?: "absent", generation, sequence, "command-$sequence",
-                        now + 50, InputRequest(yawDeg = generation.toDouble(), pitchDeg = sequence.toDouble()))
+                        now + 50, InputRequest(look = Turn(generation.toDouble(), sequence.toDouble())))
                     val receipt = machine.admit(cmd, now)
                     if (receipt is ControlSession.Receipt.Admitted) admitted[sequence] = cmd
                     if (current != null) receipts[cmd.commandId] = receipt
@@ -189,7 +190,10 @@ class ControlSessionTest {
                     is ControlSession.Receipt.Admitted -> {
                         assertEquals(record.state == APPLIED, record.appliedAtMs != null)
                         assertEquals(record.state in setOf(REVOKED, ControlSession.CommandState.EXPIRED, REJECTED), record.endedAtMs != null)
-                        assertEquals(record.state == APPLIED, admitted.getValue(receipt.commandId.substringAfter('-').toLong()).sequence in applied)
+                        val cmd = admitted.getValue(receipt.commandId.substringAfter('-').toLong())
+                        val look = cmd.input.look!!
+                        assertEquals(record.state == APPLIED, cmd.sequence in applied)
+                        assertEquals(if (record.state == APPLIED) Turn(-look.yawDeg, look.pitchDeg / 2) else null, record.turn)
                     }
                     is ControlSession.Receipt.Rejected -> {
                         assertEquals(REJECTED, record.state)
@@ -212,7 +216,7 @@ class ControlSessionTest {
         val grant = machine.acquire(0, length)
         val keys = mutableSetOf<String>()
         machine.admit(command(grant, deadline = 10000), 0)
-        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; null }, { keys.toList() })
+        machine.tick(0, { keys.clear() }, { keys += it.hold.map { action -> action.wire }; Applied() }, { keys.toList() })
         assertEquals(setOf("forward"), keys)
         machine.tick(length + offset, { keys.clear() }, { fail("nothing queued") }, { keys.toList() })
         assertTrue(keys.isEmpty())
@@ -225,10 +229,10 @@ class ControlSessionTest {
         val machine = ControlSession()
         val grant = machine.acquire(0)
         val first = machine.admit(command(grant), 1)
-        machine.tick(2, {}, { null }, { emptyList() })
+        machine.tick(2, {}, { Applied() }, { emptyList() })
         for (sequence in 2L..300L) {
             machine.admit(command(grant, sequence), 3)
-            machine.tick(4, {}, { null }, { emptyList() })
+            machine.tick(4, {}, { Applied() }, { emptyList() })
         }
         assertEquals(256, records(machine).size)
         assertReceipt(first, machine.admit(command(grant), 5), duplicate = true)

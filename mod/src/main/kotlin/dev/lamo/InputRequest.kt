@@ -40,7 +40,7 @@ data class ClickRequest(val target: ClickTarget, val button: ClickButton, val sh
  *
  * JSON body: an object with optional fields `hold`, `release`, `tap` (arrays of [Action] names),
  * `release_all` (boolean) and `look`, an object with optional finite numbers `yaw_deg` and
- * `pitch_deg` (missing means 0). `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the keys in
+ * `pitch_deg` (missing means 0); [look] is null when the body has none. `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the keys in
  * `hold` are released that long after the request is applied (missing means held until released).
  * `click` is an object with either `x` and `y` (finite numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the
  * `X-Screen-Id` of the frame the click was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default
@@ -51,8 +51,7 @@ data class InputRequest(
     val release: List<Action> = emptyList(),
     val tap: List<Action> = emptyList(),
     val releaseAll: Boolean = false,
-    val yawDeg: Double = 0.0,
-    val pitchDeg: Double = 0.0,
+    val look: Turn? = null,
     /** 0 means no expiry. */
     val holdMs: Long = 0,
     val click: ClickRequest? = null,
@@ -62,8 +61,6 @@ data class InputRequest(
         for ((field, names) in listOf("hold" to hold, "release" to release, "tap" to tap)) {
             require(names.size <= MAX_NAMES_PER_LIST) { "$field has more than $MAX_NAMES_PER_LIST entries" }
         }
-        require(yawDeg.isFinite()) { "yawDeg must be finite" }
-        require(pitchDeg.isFinite()) { "pitchDeg must be finite" }
     }
 
     companion object {
@@ -77,7 +74,7 @@ data class InputRequest(
             var release = emptyList<String>()
             var tap = emptyList<String>()
             var releaseAll = false
-            var look = 0.0 to 0.0
+            var look: Turn? = null
             var holdMs = 0L
             var click: ClickRequest? = null
             val seen = HashSet<String>()
@@ -106,14 +103,14 @@ data class InputRequest(
             // Names are checked after the whole object is read: a syntax or field fault anywhere wins.
             return InputRequest(
                 actions("hold", hold), actions("release", release), actions("tap", tap),
-                releaseAll, look.first, look.second, holdMs, click,
+                releaseAll, look, holdMs, click,
             )
         }
 
         private fun actions(field: String, names: List<String>): List<Action> =
             names.map { Action.fromWire(it) ?: throw IllegalArgumentException("unknown input name in $field: $it") }
 
-        private fun readLook(reader: JsonReader): Pair<Double, Double> {
+        private fun readLook(reader: JsonReader): Turn {
             require(reader.peek() == JsonToken.BEGIN_OBJECT) { "look must be an object" }
             var yaw = 0.0
             var pitch = 0.0
@@ -129,7 +126,7 @@ data class InputRequest(
                 if (field == "yaw_deg") yaw = value else pitch = value
             }
             reader.endObject()
-            return yaw to pitch
+            return Turn(yaw, pitch)
         }
 
         private fun readClick(reader: JsonReader): ClickRequest {
