@@ -1,5 +1,5 @@
 import { Effect, Schema } from "effect";
-import { round } from "./python-numbers.ts";
+import { round } from "@lamo/core/python-numbers";
 import type { Reconcile, Sent } from "./run-record.ts";
 
 /**

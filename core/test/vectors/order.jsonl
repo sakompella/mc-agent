@@ -1,0 +1,200 @@
+{"case":["",""],"python":0}
+{"case":["￿\"𐀀","NULL"],"python":1}
+{"case":["\u0012"," é\r￿"],"python":-1}
+{"case":["1e100","퟿"],"python":-1}
+{"case":["\u001f￿a\r",""],"python":1}
+{"case":["M\u000f\u000f..",""],"python":1}
+{"case":["z'𐀀z\t","zz\u001f\t"],"python":1}
+{"case":["'","NaN"],"python":-1}
+{"case":["","ggg"],"python":-1}
+{"case":["P","YÎÎÎYY"],"python":-1}
+{"case":["YÎÎÎYY","YÎÎÎYY"],"python":0}
+{"case":["P","P"],"python":0}
+{"case":["\n\u001f\té","\u001f"],"python":-1}
+{"case":["\n\u001f\t\u001f","\u001f"],"python":-1}
+{"case":["\u001f","\u001f"],"python":0}
+{"case":["\n\u001f\t\n","\u001f"],"python":-1}
+{"case":["\u0000","𵻺"],"python":-1}
+{"case":["𵻺","𵻺"],"python":0}
+{"case":["1","1"],"python":0}
+{"case":["\u0000","\u001fa\t\\"],"python":-1}
+{"case":["'\r\u0000a\n","󸋖\u0001\u0001"],"python":-1}
+{"case":["󸋖\u0001\u0001","󸋖\u0001\u0001"],"python":0}
+{"case":["'\r\ra\n","󸋖\u0001\u0001"],"python":-1}
+{"case":["'\n\r\u0000a\n","󸋖\u0001\u0001"],"python":-1}
+{"case":["򭂀򭂀򭂀",""],"python":1}
+{"case":["򭂀򭂀򭂀","1"],"python":1}
+{"case":["򭂀򭂀򭂀","򭂀򭂀򭂀"],"python":0}
+{"case":["a",""],"python":1}
+{"case":["\t \r￿",""],"python":1}
+{"case":["",""],"python":0}
+{"case":["  \r￿",""],"python":1}
+{"case":["\t\u0000𐀀","NN"],"python":-1}
+{"case":["\t𐀀","NN"],"python":-1}
+{"case":["\t\u0000","NN"],"python":-1}
+{"case":["NN","NN"],"python":0}
+{"case":["\t𐀀𐀀","NN"],"python":-1}
+{"case":["😀퟿'\u001fé\u001f",""],"python":1}
+{"case":["😀퟿'\u001f퟿\u001f",""],"python":1}
+{"case":["😀퟿'\u001fé\u001f","😀퟿'\u001fé\u001f"],"python":0}
+{"case":["😀퟿'\u001féé",""],"python":1}
+{"case":["🏻","\n\tz"],"python":1}
+{"case":["🏻","🏻"],"python":0}
+{"case":["\n\tz","\n\tz"],"python":0}
+{"case":["🏻","\nz"],"python":1}
+{"case":["🏻","\tz"],"python":1}
+{"case":["oUU","\\퟿ "],"python":-1}
+{"case":["\\퟿ ","\\퟿ "],"python":0}
+{"case":["oUU","\\퟿퟿"],"python":-1}
+{"case":["oUU","oUU"],"python":0}
+{"case":["",""],"python":0}
+{"case":["0","¬."],"python":-1}
+{"case":["¬.","¬."],"python":0}
+{"case":["0","0"],"python":0}
+{"case":[",,",""],"python":1}
+{"case":[",,",",,"],"python":0}
+{"case":["a",""],"python":-1}
+{"case":["a",""],"python":-1}
+{"case":[",,","1"],"python":-1}
+{"case":["Ⱥ",""],"python":1}
+{"case":["Ⱥ","1"],"python":1}
+{"case":["Ⱥ","Ⱥ"],"python":0}
+{"case":["a","ÒÒ"],"python":-1}
+{"case":["","\""],"python":-1}
+{"case":["a퟿\u0000\t\r","\n"],"python":1}
+{"case":["a퟿\u0000\t\r","a퟿\u0000\t\r"],"python":0}
+{"case":["\n","\n"],"python":0}
+{"case":["\u0004\u0004","퟿'\t\n\r"],"python":-1}
+{"case":["\u0004\u0004","\u0004\u0004"],"python":0}
+{"case":["\u0004\u0004","퟿'\t\n\t"],"python":-1}
+{"case":["퟿'\t\n\r","퟿'\t\n\r"],"python":0}
+{"case":["mmmmmm","­="],"python":-1}
+{"case":["­=","­="],"python":0}
+{"case":["mmmmmm","mmmmmm"],"python":0}
+{"case":["\\\u0000","￿\u0000"],"python":-1}
+{"case":["￿\u0000","￿\u0000"],"python":0}
+{"case":["\\\u0000￿","￿\u0000"],"python":-1}
+{"case":["\\","￿\u0000"],"python":-1}
+{"case":["\u0000\u0000","￿\u0000"],"python":-1}
+{"case":["\\\u0000","\\\u0000"],"python":0}
+{"case":["","z\r\u001f\r퟿"],"python":-1}
+{"case":["","z\r\r\r퟿"],"python":-1}
+{"case":["z\r\u001f\r퟿","z\r\u001f\r퟿"],"python":0}
+{"case":["¤򻇌",""],"python":1}
+{"case":["¤򻇌","¤򻇌"],"python":0}
+{"case":["กา",""],"python":1}
+{"case":["กา","กา"],"python":0}
+{"case":["","\u0000'𐀀\"z'"],"python":-1}
+{"case":["","''𐀀\"z'"],"python":-1}
+{"case":["","\u0000'𐀀\"''"],"python":-1}
+{"case":["","\u0000𐀀𐀀\"z'"],"python":-1}
+{"case":["","z'𐀀\"z'"],"python":-1}
+{"case":["False","Ⱦ"],"python":-1}
+{"case":["Ⱦ","Ⱦ"],"python":0}
+{"case":["False","False"],"python":0}
+{"case":["","\t"],"python":-1}
+{"case":["\t","\t"],"python":0}
+{"case":["\u001f  ","T(𴐂𴐂(T"],"python":-1}
+{"case":["   ","T(𴐂𴐂(T"],"python":-1}
+{"case":["T(𴐂𴐂(T","T(𴐂𴐂(T"],"python":0}
+{"case":["\u001f  ","\u001f  "],"python":0}
+{"case":[" \t","a\""],"python":-1}
+{"case":[" a","a\""],"python":-1}
+{"case":[" \"","a\""],"python":-1}
+{"case":["a\"","a\""],"python":0}
+{"case":["a\t","a\""],"python":-1}
+{"case":["  ","a\""],"python":-1}
+{"case":["กา",""],"python":1}
+{"case":["\r","NULL"],"python":-1}
+{"case":["\r","\r"],"python":0}
+{"case":["NULL","NULL"],"python":0}
+{"case":["z\u001f'𐀀\tz","H¶"],"python":1}
+{"case":["z\u001f'𐀀zz","H¶"],"python":1}
+{"case":["z\u001f'𐀀\tz","z\u001f'𐀀\tz"],"python":0}
+{"case":["H¶","H¶"],"python":0}
+{"case":["\t\u001f'𐀀\tz","H¶"],"python":-1}
+{"case":["",""],"python":0}
+{"case":["then","FALSE"],"python":1}
+{"case":["FALSE","FALSE"],"python":0}
+{"case":["then","then"],"python":0}
+{"case":["𐀀\n",""],"python":1}
+{"case":["𐀀\n\n",""],"python":1}
+{"case":["𐀀",""],"python":1}
+{"case":["𐀀\n","\t😀"],"python":1}
+{"case":["𐀀𐀀\n",""],"python":1}
+{"case":["𪬭y","\\'\""],"python":1}
+{"case":["𪬭y","\\'\\"],"python":1}
+{"case":["\\'\"","\\'\""],"python":0}
+{"case":["𪬭y","\\\\\""],"python":1}
+{"case":["￿\r'",""],"python":1}
+{"case":["￿\r￿",""],"python":1}
+{"case":["\r'",""],"python":1}
+{"case":["â𠂹𠂹Wâ","IL"],"python":1}
+{"case":["IL","IL"],"python":0}
+{"case":["â𠂹𠂹Wâ","â𠂹𠂹Wâ"],"python":0}
+{"case":["😍","񙀘񙀘񙀘("],"python":-1}
+{"case":["񙀘񙀘񙀘(","񙀘񙀘񙀘("],"python":0}
+{"case":["😍","😍"],"python":0}
+{"case":["None","'\u001f'a"],"python":1}
+{"case":["None","'\u001f''"],"python":1}
+{"case":["None","1"],"python":1}
+{"case":["'\u001f'a","'\u001f'a"],"python":0}
+{"case":["None","a\u001f'a"],"python":-1}
+{"case":[" ","LPT1"],"python":-1}
+{"case":[" "," "],"python":0}
+{"case":[" ","퟿\\\u0000\r\""],"python":-1}
+{"case":["1","1"],"python":0}
+{"case":["LPT1","LPT1"],"python":0}
+{"case":["","îî²î\u0005²"],"python":-1}
+{"case":["îî²î\u0005²","îî²î\u0005²"],"python":0}
+{"case":["￿",""],"python":1}
+{"case":["",""],"python":0}
+{"case":["11",""],"python":1}
+{"case":["11","11"],"python":0}
+{"case":["­Þ·lË񞶄","񡭦t"],"python":-1}
+{"case":["­Þ·lË񞶄","­Þ·lË񞶄"],"python":0}
+{"case":["񡭦t","񡭦t"],"python":0}
+{"case":["𐀀\u001f'\n","𐀀\u0000"],"python":1}
+{"case":["'\u001f'\n","𐀀\u0000"],"python":-1}
+{"case":["\u001f\u001f'\n","𐀀\u0000"],"python":-1}
+{"case":["𐀀\u0000","𐀀\u0000"],"python":0}
+{"case":["𐀀\u001f'𐀀","𐀀\u0000"],"python":1}
+{"case":["","a \t\u001f'\r"],"python":-1}
+{"case":["","\t \t\u001f'\r"],"python":-1}
+{"case":["","' \t\u001f'\r"],"python":-1}
+{"case":["","else"],"python":-1}
+{"case":["else","else"],"python":0}
+{"case":["True","퟿"],"python":-1}
+{"case":["True","True"],"python":0}
+{"case":["\n😀\\ \r","\r￿"],"python":1}
+{"case":["\n😀\\\r\r","\r￿"],"python":1}
+{"case":["\n😀\\ \r","\n￿"],"python":1}
+{"case":["\r￿","\r￿"],"python":0}
+{"case":["\n😀\\ \r","\n😀\\ \r"],"python":0}
+{"case":["\\","kkk"],"python":-1}
+{"case":["\\","\\"],"python":0}
+{"case":["Þ","\u001f"],"python":1}
+{"case":["Þ","1"],"python":1}
+{"case":["Þ",""],"python":-1}
+{"case":["\u001f","\u001f"],"python":0}
+{"case":["Þ","\u001f\u001f"],"python":1}
+{"case":["if",""],"python":-1}
+{"case":["a","\r\t\" "],"python":1}
+{"case":["𪆘𪆘êÀ",""],"python":1}
+{"case":["𪆘𪆘êÀ","1"],"python":1}
+{"case":["𪆘𪆘êÀ","1"],"python":1}
+{"case":["𪆘𪆘êÀ","1"],"python":1}
+{"case":["a","\r\u001f\na\n\r"],"python":1}
+{"case":["󚠧","\n\\\t\u001f"],"python":1}
+{"case":["󚠧","\n\\\n\u001f"],"python":1}
+{"case":["\n\\\t\u001f","\n\\\t\u001f"],"python":0}
+{"case":["a",""],"python":1}
+{"case":["a","a"],"python":0}
+{"case":["INF",";"],"python":1}
+{"case":["INF","INF"],"python":0}
+{"case":[";",";"],"python":0}
+{"case":["\t",""],"python":1}
+{"case":["\t","\t"],"python":0}
+{"case":["\t\t",""],"python":1}
+{"case":["\u001f ézé",""],"python":1}
+{"case":["\u001f é é",""],"python":1}

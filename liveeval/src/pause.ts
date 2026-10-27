@@ -1,6 +1,8 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { Clock, Effect, FileSystem, Option, type PlatformError, Ref, Schema } from "effect";
-import { sum } from "./python-numbers.ts";
+import { Clock, Effect, FileSystem, type PlatformError, Ref } from "effect";
+import { contentLines } from "@lamo/core/lines";
+import { sum } from "@lamo/core/python-numbers";
+import { parsePauseLine } from "../../sandbox/src/records.ts";
 
 export const FREEZE = "tick freeze";
 
@@ -18,14 +20,11 @@ export const unpaused = (spans: ReadonlyArray<Span>, since: number | undefined, 
 	return t - sum([...spans, ...still].map(([start, end]) => Math.max(0.0, Math.min(t, end) - start)));
 };
 
-const Kinded = Schema.Struct({ kind: Schema.optionalKey(Schema.Unknown) });
-
-const decodeKind = Schema.decodeUnknownOption(Schema.fromJsonString(Kinded));
-
-/** Whether the agent is waiting out a rate limit after `lines` of its pause events file. */
+/** Whether the agent is waiting out a rate limit after `lines` of its pause events file. A line that is not a pause line changes nothing. */
 export const waitingAfter = (waiting: boolean, lines: ReadonlyArray<string>): boolean =>
 	lines.reduce((sofar, line) => {
-		const kind = Option.getOrUndefined(decodeKind(line))?.kind;
+		const parsed = parsePauseLine(line);
+		const kind = parsed.isOk() ? parsed.value.kind : undefined;
 
 		if (kind === "rate-limit-wait") return true;
 
@@ -71,7 +70,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			if (!(yield* fs.exists(events))) return followed;
 			const text = (yield* fs.readFile(events)).subarray(followed.read);
 			const whole = text.subarray(0, text.lastIndexOf(10) + 1);
-			const lines = new TextDecoder().decode(whole).split("\n").filter((line) => line.trim() !== "");
+			const lines = contentLines(new TextDecoder().decode(whole));
 			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines) };
 
 			yield* Ref.set(state, next);

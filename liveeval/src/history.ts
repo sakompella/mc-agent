@@ -1,5 +1,6 @@
-import { fixed, general, median } from "./python-numbers.ts";
-import { byText, comparison, type Description, type RunRecord } from "./run-record.ts";
+import { fixed, general, median } from "@lamo/core/python-numbers";
+import { byCodePoint } from "@lamo/core/python-text";
+import { comparison, type Description, type RunRecord } from "./run-record.ts";
 
 const HEADER = ["task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s", "first", "last"];
 
@@ -14,11 +15,11 @@ const settingsShown = (agent: RunRecord["agent"]): string => {
 	const frame = agent.source_frame_size;
 
 	const switches = Object.entries(agent.switches)
-		.toSorted(([left], [right]) => byText(left, right))
+		.toSorted(([left], [right]) => byCodePoint(left, right))
 		.flatMap(([name, value]) => (value === false || value === null || value === 0 ? [] : [value === true ? name : `${name}=${general(value)}`]));
 
 	const models = Object.entries(agent.models)
-		.toSorted(([left], [right]) => byText(left, right))
+		.toSorted(([left], [right]) => byCodePoint(left, right))
 		.map(([alias, model]) => `${alias}=${model}`);
 
 	const parts = [frame === null ? "" : `${frame.width}x${frame.height}`, ...models, ...switches, ...agent.args].filter((part) => part !== "");
@@ -90,5 +91,5 @@ export const tasks = (records: ReadonlyArray<RunRecord>): string => {
 
 	for (const record of records) counts.set(record.task.id, (counts.get(record.task.id) ?? 0) + 1);
 
-	return [...counts].toSorted(([left], [right]) => byText(left, right)).map(([task, count]) => `${task}  ${count}`).join("\n") || "no run records";
+	return [...counts].toSorted(([left], [right]) => byCodePoint(left, right)).map(([task, count]) => `${task}  ${count}`).join("\n") || "no run records";
 };

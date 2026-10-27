@@ -43,7 +43,7 @@ const description = (restoration: string): string =>
 const template = (name: string, seed: string): string => description(`{"method": "world-template", "template": {"name": "${name}", "seed": ${seed}, "sha256": "s"}, "world_settings": []}`);
 
 const telemetry = (x: number, z: number): string =>
-	[{ type: "run_start", sample_every_ticks: 1 }, ...[0, 1, 2].map((step) => ({ type: "tick", player: "lamo_b", ms: step * 50, x: x + step, y: 64, z }))].map((event) => JSON.stringify(event)).join("\n");
+	[{ tick: 0, ms: 0, player: null, type: "run_start", sample_every_ticks: 1 }, ...[0, 1, 2].map((step) => ({ tick: step, ms: step * 50, player: "lamo_b", type: "tick", x: x + step, y: 64, z }))].map((event) => JSON.stringify(event)).join("\n");
 
 const write = async (id: string, files: Readonly<Record<string, string>>) => {
 	await mkdir(join(root, id), { recursive: true });

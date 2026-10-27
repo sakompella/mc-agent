@@ -10,6 +10,7 @@ import { RECORD_FILE, readRecord } from "@lamo/liveeval/run-records";
 import { commands, digest, FAMILIES, groundY, isTargetless, pathLength, problems, Scene, target } from "@lamo/liveeval/scene";
 import type { Scoring } from "@lamo/liveeval/scoring";
 import { MILESTONES, TASKS as EARLY_GAME_TASKS } from "@lamo/liveeval/tasks";
+import { serverEvents } from "@lamo/liveeval/telemetry";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { type ScriptedRcon, scriptedRcon } from "../testing/scripted-rcon.ts";
@@ -162,9 +163,7 @@ const Said = Schema.Struct({ type: Schema.Literal("chat"), ms: Schema.Number, pl
 
 const Started = Schema.Struct({ type: Schema.Literal("run_start"), ms: Schema.Number });
 
-const ServerEvent = Schema.fromJsonString(Schema.Union([Tick, Said, Started]));
-
-const decodeEvent = Schema.decodeUnknownOption(ServerEvent);
+const decodeEvent = Schema.decodeUnknownOption(Schema.Union([Tick, Said, Started]));
 
 /** What the server recorded of a run: when it started, the player's positions and the chat, each in server order. */
 interface Telemetry {
@@ -174,7 +173,7 @@ interface Telemetry {
 }
 
 const telemetryOf = (text: string, player: string): Telemetry | undefined => {
-	const events = text.split("\n").flatMap((line) => Option.toArray(decodeEvent(line)));
+	const events = serverEvents(text).flatMap((event) => Option.toArray(decodeEvent(event)));
 	const started = events.find((event) => event.type === "run_start");
 	const ticks = events.flatMap((event) => (event.type === "tick" && event.player === player ? [event] : []));
 	const chat = events.flatMap((event) => (event.type === "chat" ? [event] : []));

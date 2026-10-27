@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Duration, Effect, Layer, Schedule } from "effect";
 import { TestClock } from "effect/testing";
+import type { Json } from "@lamo/core/json";
 import { type Reply, SummaryCallFailed, SummaryModel, Summarizer } from "../../src/server/summaries.ts";
-import type { Json } from "../../src/server/python.ts";
 import type { Run, Summaries } from "../../src/wire.ts";
 
 const START = 1_793_000_000_000;

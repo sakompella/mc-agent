@@ -1,5 +1,5 @@
 /**
- * Python's float arithmetic and formatting where the readers' output depends on it: `round`, `f"{x:.nf}"`, `f"{x:g}"`, `sum`, `math.fsum`,
+ * Python's float arithmetic and formatting where the readers' output depends on it: `round`, `repr`, `f"{x:.nf}"`, `f"{x:g}"`, `sum`, `math.fsum`,
  * `statistics.fmean` and `statistics.median`. Rounding works on a float's exact value and breaks ties to even, as Python does.
  */
 
@@ -42,7 +42,31 @@ export const fixed = (x: number, decimals: number): string => {
 };
 
 /** `round(x, decimals)` of a float. */
-export const round = (x: number, decimals: number): number => Number(fixed(x, decimals));
+export const round = (x: number, decimals: number): number => (Number.isFinite(x) ? Number(fixed(x, decimals)) : x);
+
+/** `repr(x)` of a float, as `json.dumps` writes it too. */
+export const pythonFloat = (number: number): string => {
+	if (Number.isNaN(number)) return "NaN";
+
+	if (!Number.isFinite(number)) return number > 0 ? "Infinity" : "-Infinity";
+	const sign = number < 0 || Object.is(number, -0) ? "-" : "";
+	const [mantissa = "0", exponentText = "0"] = Math.abs(number).toExponential().split("e");
+	const digits = mantissa.replace(".", "");
+	const exponent = Number(exponentText);
+
+	if (exponent < -4 || exponent >= 16) {
+		const significand = digits.length === 1 ? digits : `${digits.slice(0, 1)}.${digits.slice(1)}`;
+
+		return `${sign}${significand}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
+	}
+
+	if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${digits}`;
+
+	return `${sign}${digits.slice(0, exponent + 1).padEnd(exponent + 1, "0")}.${digits.slice(exponent + 1) || "0"}`;
+};
+
+/** A number `JSON.parse` read from Python's text, as Python wrote it: a safe integer as an int, any other number as a float. */
+export const pythonNumber = (x: number): string => (Number.isSafeInteger(x) && !Object.is(x, -0) ? String(x) : pythonFloat(x));
 
 const SIGNIFICANT = 6;
 

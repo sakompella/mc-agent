@@ -1,5 +1,9 @@
 import { createHash } from "node:crypto";
-import { Predicate, Schema } from "effect";
+import { Schema } from "effect";
+import type { RecordJson } from "@lamo/core/json";
+import { parseJson, pythonDumps } from "@lamo/core/python-json";
+
+export { parseJson, type RecordJson };
 
 export const SCHEMA_VERSION = 1;
 
@@ -13,9 +17,6 @@ const Counts = Schema.Record(Schema.String, Count);
 
 /** A seed as `parseJson` reads it: Python draws world seeds over 64 bits, past what a number holds exactly. */
 const Seed = Schema.Union([Schema.Int, Schema.BigInt]);
-
-/** A JSON value as `parseJson` reads it. */
-export type RecordJson = null | boolean | number | bigint | string | readonly RecordJson[] | { readonly [key: string]: RecordJson };
 
 const RecordValue: Schema.Codec<RecordJson> = Schema.Union([
 	Schema.Null,
@@ -315,92 +316,14 @@ export const ResultRow = Schema.Union([
 	}),
 ]);
 
-const INTEGER = /^-?\d+$/;
-
-/** `JSON.parse`, keeping an integer past 2^53 exact as a bigint, as Python reads it. */
-export const parseJson = (text: string): RecordJson =>
-	JSON.parse(text, (_key, value: RecordJson, context?: { readonly source?: string }) =>
-		context?.source !== undefined && INTEGER.test(context.source) && !Number.isSafeInteger(value) ? BigInt(context.source) : value,
-	);
-
-const isArray = (value: RecordJson): value is readonly RecordJson[] => Array.isArray(value);
-
-/** Python's `repr` of a float. */
-export const pythonFloat = (number: number): string => {
-	if (Number.isNaN(number)) return "NaN";
-
-	if (!Number.isFinite(number)) return number > 0 ? "Infinity" : "-Infinity";
-	const sign = number < 0 || Object.is(number, -0) ? "-" : "";
-	const [mantissa = "0", exponentText = "0"] = Math.abs(number).toExponential().split("e");
-	const digits = mantissa.replace(".", "");
-	const exponent = Number(exponentText);
-
-	if (exponent < -4 || exponent >= 16) {
-		const significand = digits.length === 1 ? digits : `${digits.slice(0, 1)}.${digits.slice(1)}`;
-
-		return `${sign}${significand}e${exponent < 0 ? "-" : "+"}${String(Math.abs(exponent)).padStart(2, "0")}`;
-	}
-
-	if (exponent < 0) return `${sign}0.${"0".repeat(-exponent - 1)}${digits}`;
-
-	return `${sign}${digits.slice(0, exponent + 1).padEnd(exponent + 1, "0")}.${digits.slice(exponent + 1) || "0"}`;
-};
-
-const ESCAPES: ReadonlyMap<string, string> = new Map([
-	['"', '\\"'],
-	["\\", "\\\\"],
-	["\n", "\\n"],
-	["\r", "\\r"],
-	["\t", "\\t"],
-	["\b", "\\b"],
-	["\f", "\\f"],
-]);
-
-const pythonString = (text: string): string =>
-	`"${text.replace(/[\\"]|[^ -~]/g, (unit) => ESCAPES.get(unit) ?? `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)}"`;
-
-type Entry = readonly [string, RecordJson];
-
-const write = (value: RecordJson, order: (entries: Entry[]) => Entry[]): string => {
-	if (value === null) return "null";
-
-	if (Predicate.isBoolean(value)) return value ? "true" : "false";
-
-	if (Predicate.isNumber(value)) return pythonFloat(value);
-
-	if (Predicate.isBigInt(value)) return pythonFloat(Number(value));
-
-	if (Predicate.isString(value)) return pythonString(value);
-
-	if (isArray(value)) return `[${value.map((item) => write(item, order)).join(", ")}]`;
-
-	return `{${order(Object.entries(value)).map(([key, item]) => `${pythonString(key)}: ${write(item, order)}`).join(", ")}}`;
-};
-
-const codePoints = (text: string): number[] => Array.from(text, (character) => character.codePointAt(0) ?? 0);
-
-/** Python's order of two strings: by code point. */
-export const byText = (left: string, right: string): number => {
-	const a = codePoints(left);
-	const b = codePoints(right);
-
-	for (let index = 0; index < Math.min(a.length, b.length); index++) {
-		if (a[index] !== b[index]) return (a[index] ?? 0) - (b[index] ?? 0);
-	}
-
-	return a.length - b.length;
-};
-
-const byKey = ([left]: Entry, [right]: Entry): number => byText(left, right);
-
 /**
  * Python's `json.dumps(value)` text, with every number, bigints included, written as Python writes a float: a JavaScript number does not
  * say whether Python read it as an int, so this is the text for `canonical` values, not for writing a record Python wrote.
  */
-export const pythonJson = (value: RecordJson): string => write(value, (entries) => entries);
+export const pythonJson = (value: RecordJson): string => pythonDumps(value, { numbers: "floats" });
 
 /** Python's `json.dumps(run_record.canonical(value), sort_keys=True)`: the text `digest` hashes. */
-export const canonical = (value: RecordJson): string => write(value, (entries) => entries.toSorted(byKey));
+export const canonical = (value: RecordJson): string => pythonDumps(value, { numbers: "floats", sortKeys: true });
 
 export const digest = (value: RecordJson): string => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 12);
 

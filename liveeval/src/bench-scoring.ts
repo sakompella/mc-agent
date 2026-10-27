@@ -1,6 +1,6 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Effect, Match, Schema } from "effect";
-import { round } from "./python-numbers.ts";
+import { round } from "@lamo/core/python-numbers";
 import { countItem, deathCount, hasAdvancement, readPosition, readScore } from "./replies.ts";
 import { digest } from "./run-record.ts";
 import type { Scoring } from "./scoring.ts";

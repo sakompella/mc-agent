@@ -1,8 +1,10 @@
 import { join, sep } from "node:path";
 import { Effect, FileSystem, Option, Predicate } from "effect";
+import { contentLines } from "@lamo/core/lines";
+import { round, sum } from "@lamo/core/python-numbers";
+import { byCodePoint, splitLines } from "@lamo/core/python-text";
 import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
-import { round, sum } from "./python-numbers.ts";
-import { byText, type CodeMetrics } from "./run-record.ts";
+import type { CodeMetrics } from "./run-record.ts";
 import { RecordUnreadable } from "./run-records.ts";
 
 export const LONG_EXECUTION_S = 30;
@@ -64,7 +66,7 @@ const tally = (keys: Iterable<string>): Record<string, number> => {
 
 	for (const key of keys) counts.set(key, (counts.get(key) ?? 0) + 1);
 
-	return Object.fromEntries([...counts].toSorted(([left], [right]) => byText(left, right)));
+	return Object.fromEntries([...counts].toSorted(([left], [right]) => byCodePoint(left, right)));
 };
 
 const plumbingError = (line: TraceLine): string | undefined => {
@@ -89,7 +91,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 	const cutoff = postRun ?? Infinity;
 	const played = trace.filter((line) => seconds(line.start) < cutoff);
 	const ofKind = (kind: TraceLine["kind"]) => played.filter((line) => line.kind === kind);
-	const executions = ofKind("execution").toSorted((left, right) => byText(left.start, right.start));
+	const executions = ofKind("execution").toSorted((left, right) => byCodePoint(left.start, right.start));
 	const sources = executions.flatMap((line) => text(line.attrs["source"]) ?? []);
 	const ranAt = new Map<string, string[]>();
 	let firstRevision: number | undefined;
@@ -131,7 +133,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		executions: executions.length,
 		distinct_programs: distinct,
 		reruns: sources.length - distinct,
-		revisions: Object.fromEntries([...ranAt].toSorted(([left], [right]) => byText(left, right)).map(([path, ran]) => [path, new Set(ran).size])),
+		revisions: Object.fromEntries([...ranAt].toSorted(([left], [right]) => byCodePoint(left, right)).map(([path, ran]) => [path, new Set(ran).size])),
 		lines_left: linesLeft,
 		game_requests: actions.length,
 		long_run_share: actions.length === 0 ? null : round(longActions / actions.length, 3),
@@ -147,16 +149,6 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 			post_run: trace.filter((line) => line.kind === "papercut" && seconds(line.start) >= cutoff).length,
 		},
 	};
-};
-
-const LINE_BREAKS = new Set(["\n", "\r", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x85", "\u2028", "\u2029"]);
-
-/** Lines as Python's `str.splitlines` counts them: `\r\n` is one break, and a last line break ends a line and starts none. */
-const lineCount = (content: string): number => {
-	const chars = [...content];
-	const breaks = chars.filter((char, index) => LINE_BREAKS.has(char) && !(char === "\r" && chars[index + 1] === "\n")).length;
-
-	return breaks + (content === "" || LINE_BREAKS.has(chars.at(-1) ?? "") ? 0 : 1);
 };
 
 const isProgram = (relative: string): boolean =>
@@ -176,7 +168,7 @@ export const linesLeft = (workspace: string) =>
 		);
 
 		const decoder = new TextDecoder();
-		const counts = yield* Effect.forEach(programs, (relative) => fs.readFile(join(workspace, relative)).pipe(Effect.map((bytes) => lineCount(decoder.decode(bytes)))));
+		const counts = yield* Effect.forEach(programs, (relative) => fs.readFile(join(workspace, relative)).pipe(Effect.map((bytes) => splitLines(decoder.decode(bytes)).length)));
 
 		return counts.reduce((total, count) => total + count, 0);
 	}).pipe(Effect.mapError((error) => new RecordUnreadable({ path: workspace, reason: error.message })));
@@ -190,7 +182,7 @@ export const readTrace = (path: string) =>
 		const content = yield* fs.readFileString(path);
 
 		return yield* Effect.forEach(
-			content.split("\n").filter((line) => line.trim() !== ""),
+			contentLines(content),
 			(line, index) => {
 				const parsed = parseTraceLine(line);
 

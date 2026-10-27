@@ -4,6 +4,11 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
+import { RecordUnreadable } from "@lamo/liveeval/run-records";
+import { fieldOf, isFields, type Json } from "@lamo/core/json";
+import { contentLines } from "@lamo/core/lines";
+import { round } from "@lamo/core/python-numbers";
+import { pythonSlice, pythonStr, pythonStrip } from "@lamo/core/python-text";
 import {
 	type BashStatus,
 	type EntryRecord,
@@ -18,16 +23,10 @@ import {
 	type ToolResultMessage,
 } from "../../../sandbox/src/records.ts";
 import type { Evaluator, Moment, Run, RunSummary, ToolMoment } from "../wire.ts";
-import { fieldOf, isFields, isoMs, type Json, pythonRound, pythonSlice, pythonStr, pythonStrip, readText, truthy } from "./python.ts";
+import { isoMs, readText, truthy } from "./python.ts";
 import { trackOf } from "./tracks.ts";
 
 export class RunNotFound extends Schema.TaggedError<RunNotFound>()("RunNotFound", { run: Schema.String, reason: Schema.String }) {}
-
-export class RecordUnreadable extends Schema.TaggedError<RecordUnreadable>()("RecordUnreadable", { path: Schema.String, reason: Schema.String }) {
-	override get message(): string {
-		return `${this.path}: ${this.reason}`;
-	}
-}
 
 /** `result.json`, the evaluator's flat row, as `@lamo/liveeval/run-record` reads it. */
 export type ResultRow = typeof ResultRow.Type;
@@ -81,8 +80,7 @@ const isDirectory = (path: string): boolean => statSync(path, { throwIfNoEntry: 
 
 /** The lines of a JSON-lines file, none when it is missing; a line the parser refuses, like the half line a live writer leaves, is skipped. */
 const jsonLines = <T>(path: string, parse: (line: string) => T | undefined): ReadonlyArray<T> =>
-	(readText(path) ?? "").split("\n").flatMap((line) => {
-		if (pythonStrip(line) === "") return [];
+	contentLines(readText(path) ?? "").flatMap((line) => {
 		const parsed = parse(line);
 
 		return parsed === undefined ? [] : [parsed];
@@ -396,7 +394,7 @@ const frameSizeOf = (result: ResultRow | undefined) => (result !== undefined && 
 /** Milestone times are seconds of play from the run's start; a run paused for a model rate limit (`pausedS`) places later ones early. */
 const evaluatorOf = (result: ResultRow | undefined, startedAt: number, evalDir: string): Evaluator | null => {
 	if (result === undefined) return null;
-	const milestones = Object.entries(result.milestones).map(([name, seconds]) => ({ name, at: startedAt + pythonRound(seconds * 1000) }));
+	const milestones = Object.entries(result.milestones).map(([name, seconds]) => ({ name, at: startedAt + round(seconds * 1000, 0) }));
 
 	return {
 		task: result.task,

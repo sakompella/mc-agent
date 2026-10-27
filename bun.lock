@@ -10,10 +10,19 @@
         "oxlint": "1.87.0",
       },
     },
+    "core": {
+      "name": "@lamo/core",
+      "devDependencies": {
+        "@hegeldev/hegel": "0.4.11",
+        "@types/bun": "catalog:",
+        "tsrs": "catalog:",
+      },
+    },
     "liveeval": {
       "name": "@lamo/liveeval",
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/tools": "workspace:*",
         "effect": "catalog:",
       },
@@ -28,6 +37,7 @@
       "dependencies": {
         "@effect/platform-browser": "catalog:",
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/liveeval": "workspace:*",
         "@lamo/tools": "workspace:*",
         "effect": "catalog:",
@@ -43,6 +53,7 @@
       "name": "@lamo/tools",
       "dependencies": {
         "@effect/platform-bun": "catalog:",
+        "@lamo/core": "workspace:*",
         "@lamo/liveeval": "workspace:*",
         "effect": "catalog:",
       },
@@ -124,6 +135,8 @@
     "@koromix/koffi-win32-ia32": ["@koromix/koffi-win32-ia32@3.3.4", "", { "os": "win32", "cpu": "ia32" }, "sha512-z0uY3mqXATU1X7gykJydc4pqexsg++asy6XuFwd5lc7BgdMegMCm60BOtc73EoNz/sgmV3bX5bEaNVMtI/u5NA=="],
 
     "@koromix/koffi-win32-x64": ["@koromix/koffi-win32-x64@3.3.4", "", { "os": "win32", "cpu": "x64" }, "sha512-/SpehfYrO9DtkoB0ZOgGyco4GH4zwhEyFqgCm0x8lbzXnrKiwnHXWmPpfuXhFYohFvoSO5jlLQz/hc1fJ5G0AQ=="],
+
+    "@lamo/core": ["@lamo/core@workspace:core"],
 
     "@lamo/liveeval": ["@lamo/liveeval@workspace:liveeval"],
 

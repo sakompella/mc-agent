@@ -20,6 +20,7 @@ Other places to look:
 - `../mod/README.md` has the bridge API and how to rebuild the mod.
 - `../sandbox/README.md` has the agent (`agent`), the sandbox launcher, the broker, `program run` and the seccomp profile pin; `../mcsdk/README.md` the SDK's calls and errors.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
+- `../core/README.md` has the shared Python-compatible JSON, numbers and text, and how their Python vectors are kept.
 - `../run-viewer/README.md` has the page that shows a programming-agent run, live or replayed.
 - `../testbots/README.md` has the scripted test bots.
 - `../bench/RESULTS.md` has the renderer and server benchmarks.

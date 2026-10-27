@@ -18,6 +18,7 @@
   },
   "dependencies": {
     "@effect/platform-bun": "catalog:",
+    "@lamo/core": "workspace:*",
     "@lamo/liveeval": "workspace:*",
     "effect": "catalog:"
   },

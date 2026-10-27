@@ -1,5 +1,5 @@
 import { Effect } from "effect";
-import { round } from "./python-numbers.ts";
+import { round } from "@lamo/core/python-numbers";
 import { digest } from "./run-record.ts";
 import { backOnGround, fell, groundY, type Scene, target } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";

@@ -1,8 +1,10 @@
 import { Effect, Schema } from "effect";
+import { PythonFloat } from "@lamo/core/json";
+import { pythonDumps } from "@lamo/core/python-json";
+import { round } from "@lamo/core/python-numbers";
+import { pythonRepr } from "@lamo/core/python-text";
 import type { DrawRandom } from "./draw-random.ts";
 import { drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
-import { round } from "./python-numbers.ts";
-import { pythonFloat } from "./run-record.ts";
 
 /** Every block a scene touches: x0 y0 z0 x1 y1 z1. The evaluator saves and restores this box, and every scene digest depends on it. */
 export const ARENA_BOX = [880, 76, 90, 920, 84, 140] as const;
@@ -238,9 +240,8 @@ export const commands = (scene: Scene): string[] => {
 /** Python's `json.dumps([commands, asdict(start), objective])`: the pose's x and z are floats, the rest whole. */
 const digestText = (scene: Scene): string => {
 	const { x, y, z, yaw, pitch } = scene.start;
-	const pose = `{"x": ${pythonFloat(x)}, "y": ${y}, "z": ${pythonFloat(z)}, "yaw": ${yaw}, "pitch": ${pitch}}`;
 
-	return `[[${commands(scene).map((command) => JSON.stringify(command)).join(", ")}], ${pose}, ${JSON.stringify(scene.objective)}]`;
+	return pythonDumps([commands(scene), { x: new PythonFloat(x), y, z: new PythonFloat(z), yaw, pitch }, scene.objective]);
 };
 
 /** Names the exact blocks, pose and objective, so a changed generator cannot pass for the old layout. */
@@ -385,8 +386,6 @@ const earlyGameRule = (scene: Scene, grid: Grid): string | undefined => {
 	return built && near && inView && reachable() ? undefined : EARLY_GAME_RULE;
 };
 
-const pythonList = (items: ReadonlyArray<string>): string => `[${items.map((item) => `'${item}'`).join(", ")}]`;
-
 /** Everything wrong with a scene. Empty means it is fit to run. */
 export const problems = (scene: Scene): string[] => {
 	const golds = blocksOf(scene, "gold");
@@ -400,7 +399,7 @@ export const problems = (scene: Scene): string[] => {
 
 	const out = scene.blocks.filter((block) => !insideBox(block.rect, block.kind === "platform" ? PLATFORM_MARGIN : BOX_MARGIN)).map((block) => block.kind);
 
-	if (out.length > 0) return [`outside the arena box: ${pythonList([...new Set(out)].toSorted())}`];
+	if (out.length > 0) return [`outside the arena box: ${pythonRepr([...new Set(out)].toSorted())}`];
 	const platform = platformOf(scene);
 	const found: string[] = [];
 

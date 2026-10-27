@@ -1,5 +1,6 @@
-import { byText, comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
-import { fmean, round } from "./python-numbers.ts";
+import { fmean, round } from "@lamo/core/python-numbers";
+import { byCodePoint } from "@lamo/core/python-text";
+import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
 
 /** The bench tasks a complete condition has a valid score for, as `liveeval/bench_tasks.py` names them. */
 export const BENCH_TASKS = ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"];
@@ -61,7 +62,7 @@ const sortedCounts = (reasons: ReadonlyArray<string>): Record<string, number> =>
 
 	for (const reason of reasons) counts.set(reason, (counts.get(reason) ?? 0) + 1);
 
-	return Object.fromEntries([...counts].toSorted(([left], [right]) => byText(left, right)));
+	return Object.fromEntries([...counts].toSorted(([left], [right]) => byCodePoint(left, right)));
 };
 
 const countsOf = (records: ReadonlyArray<RunRecord>): Counts => {
@@ -132,7 +133,7 @@ const taskVersionOf = (record: RunRecord): string => {
 	return digest([record.task.version, ...own]);
 };
 
-const byPair = (left: readonly [string, string], right: readonly [string, string]): number => byText(left[0], right[0]) || byText(left[1], right[1]);
+const byPair = (left: readonly [string, string], right: readonly [string, string]): number => byCodePoint(left[0], right[0]) || byCodePoint(left[1], right[1]);
 
 /**
  * Every supplied bench attempt, failed and invalid ones included, counted per condition and task version. Scores use valid runs only. A headline needs a valid score for every
@@ -161,8 +162,8 @@ export const benchReport = (records: ReadonlyArray<RunRecord>): BenchReport => {
 			const names = entries.map(({ key: [name] }) => name);
 			const tasks = Object.fromEntries(entries.map(({ key: [name, version], tally }) => [names.filter((other) => other === name).length === 1 ? name : `${name}@${version.slice(0, 8)}`, summary(tally)]));
 			const goals = Object.values(tasks).flatMap((task) => (task.success_rate === undefined || task.time_score === undefined ? [] : [{ success: task.success_rate, time: task.time_score }]));
-			const missing = BENCH_TASKS.filter((name) => !names.includes(name)).toSorted(byText);
-			const unscored = Object.entries(tasks).flatMap(([name, task]) => (task.runs === 0 ? [name] : [])).toSorted(byText);
+			const missing = BENCH_TASKS.filter((name) => !names.includes(name)).toSorted(byCodePoint);
+			const unscored = Object.entries(tasks).flatMap(([name, task]) => (task.runs === 0 ? [name] : [])).toSorted(byCodePoint);
 			const complete = missing.length === 0 && unscored.length === 0 && !trial.startsWith("unknown ") && !agent.startsWith("unknown ");
 			const scored = complete && goals.length > 0;
 			const means = codeMeans(entries.map(({ tally }) => tally));
