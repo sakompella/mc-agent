@@ -66,8 +66,14 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     data class Record(val receipt: Receipt, var state: CommandState, var reason: Refusal? = null,
                       var appliedAtMs: Long? = null, var endedAtMs: Long? = null, var turn: Turn? = null, var moved: Displacement? = null)
 
-    /** The hold a measured command started: where the feet were then, and when it ends unless a later hold moves that. */
-    private class Span(val command: String, val from: Feet?, var endsAtMs: Long)
+    /**
+     * The measurement a measured command started: where the feet were then, and when its hold ends unless a later hold moves that.
+     * Once the keys are released ([releasedAtMs]) it runs on until the player is at rest, which [last], the feet at the previous tick, tells.
+     */
+    private class Span(val command: String, val from: Feet?, var endsAtMs: Long) {
+        var releasedAtMs: Long? = null
+        var last: Feet? = from
+    }
 
     val boot: String = UUID.randomUUID().toString()
     private var grant: Grant? = null
@@ -81,6 +87,14 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private val records = linkedMapOf<String, Record>()
     private val receipts = hashMapOf<String, Receipt>()
     private var span: Span? = null
+
+    companion object {
+        /** Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then is under 0.01. */
+        private const val REST_STEP = 0.01
+
+        /** The longest a measurement runs on after its keys are released, such as a fall that has not landed. */
+        private const val SETTLE_CAP_MS = 1000L
+    }
 
     @Synchronized
     fun acquire(now: Long, leaseMs: Long = 1000): Grant {
@@ -156,7 +170,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         if (grant?.session == command.session && command.generation == generation) {
             receipts.putIfAbsent(command.commandId, receipt)
             records[command.commandId] = Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
-            while (records.size > 256) records.remove(records.keys.first())
+            while (records.size > 256) records.remove(records.keys.first { it != span?.command })
         }
         return receipt
     }
@@ -177,8 +191,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     /**
-     * A measured hold ends when its last `hold_ms` runs out, as its keys do, when every key is released, or when the next measured hold
-     * starts; its command's record then gets the displacement of the [feet] between the two ticks.
+     * A measured hold's keys are released when its last `hold_ms` runs out, as its keys do, or when every key is released. Its measurement
+     * ends when the player is at rest after that, or when the next measured hold starts; its command's record then gets the displacement of the
+     * [feet] between the two ticks, the slide after the release included.
      */
     private fun measure(input: InputRequest, command: String, now: Long, feet: Feet?) {
         when {
@@ -186,9 +201,26 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
                 endSpan(feet)
                 span = Span(command, feet, now + input.holdMs)
             }
-            input.releaseAll -> endSpan(feet)
-            input.holdMs > 0 -> span?.let { it.endsAtMs = maxOf(it.endsAtMs, now + input.holdMs) }
+            input.releaseAll -> releaseSpan(now, feet)
+            input.holdMs > 0 -> span?.let { if (it.releasedAtMs == null) it.endsAtMs = maxOf(it.endsAtMs, now + input.holdMs) }
         }
+    }
+
+    private fun releaseSpan(now: Long, feet: Feet?) {
+        span?.let {
+            if (it.releasedAtMs != null) return
+            it.releasedAtMs = now
+            it.last = feet
+        }
+    }
+
+    /** Ends a released measurement at the first tick after its release where the feet barely moved, or when [SETTLE_CAP_MS] has run out. */
+    private fun settleSpan(now: Long, feet: Feet?) {
+        val settling = span ?: return
+        val released = settling.releasedAtMs ?: return
+        val previous = settling.last
+        val atRest = feet == null || previous == null || feet.distanceTo(previous) < REST_STEP
+        if (atRest || now >= released + SETTLE_CAP_MS) endSpan(feet) else settling.last = feet
     }
 
     private fun endSpan(feet: Feet?) {
@@ -204,6 +236,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
      */
     @Synchronized
     fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Application, heldKeys: () -> List<String>, feet: Feet?) {
+        settleSpan(now, feet)
         if (grant?.let { now >= it.lease.expiresAtMs } == true) {
             log(Refusal.LEASE_EXPIRED.wire)
             revoke(now)
@@ -213,7 +246,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             releaseKeys()
             lastReleaseAtMs = now
             releasePending = false
-            endSpan(feet)
+            releaseSpan(now, feet)
         }
         while (queue.isNotEmpty()) {
             val command = queue.removeFirst()
@@ -230,7 +263,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
                 }
             }
         }
-        span?.let { if (now >= it.endsAtMs) endSpan(feet) }
+        span?.let { if (now >= it.endsAtMs) releaseSpan(now, feet) }
         val currentKeys = heldKeys()
         if (held.isNotEmpty() && currentKeys.isEmpty()) lastReleaseAtMs = now
         held = currentKeys

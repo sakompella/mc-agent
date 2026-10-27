@@ -1,9 +1,11 @@
 package dev.lamo
 
 /** Where the player's feet are, in blocks. It stays inside the mod: only a hold's displacement and the in-block part leave it (ADR-0030). */
-internal data class Feet(val x: Double, val y: Double, val z: Double)
+internal data class Feet(val x: Double, val y: Double, val z: Double) {
+    fun distanceTo(other: Feet) = Math.sqrt((x - other.x) * (x - other.x) + (y - other.y) * (y - other.y) + (z - other.z) * (z - other.z))
+}
 
-/** How far the player's feet moved over a hold, in blocks to a tenth. */
+/** How far the player's feet moved from a hold's start until the player was at rest after its release, in blocks to a tenth. */
 data class Displacement(val dx: Double, val dy: Double, val dz: Double) {
     companion object {
         internal fun between(from: Feet, to: Feet) = Displacement(tenths(to.x - from.x), tenths(to.y - from.y), tenths(to.z - from.z))

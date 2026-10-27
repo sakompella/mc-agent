@@ -65,7 +65,7 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 
 		const renew = async (version: number): Promise<void> => {
 			while (version === generation && running && drive !== null && performance.now() < deadline && !signal?.aborted) {
-				const moved = await core.move({ forward: drive.forward, strafe: drive.strafe, jump: drive.jump, gait: "walk", durationMs: Math.max(1, Math.min(1000, Math.ceil(deadline - performance.now()))) });
+				const moved = await core.move({ forward: drive.forward, strafe: drive.strafe, jump: drive.jump, gait: "walk", durationMs: Math.max(1, Math.min(30_000, Math.ceil(deadline - performance.now()))) });
 
 				if (moved.isErr()) {
 					movement.failure = moved.error;
