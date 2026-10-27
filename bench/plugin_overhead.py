@@ -16,12 +16,12 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path[:0] = [str(ROOT), str(ROOT / "tools")]
-from rcon import Rcon  # noqa: E402
+from rcon import Rcon
 
-from liveeval import programming_agent, run as live_eval, server_telemetry  # noqa: E402
-from liveeval.scene import Scene  # noqa: E402
-from liveeval.tasks import LOG, Task  # noqa: E402
-from tick_query import WINDOW  # noqa: E402
+from liveeval import programming_agent, run as live_eval, server_telemetry
+from liveeval.scene import Scene
+from liveeval.tasks import LOG, Task
+from tick_query import WINDOW
 
 WINDOW_S = 5
 BLOCK_WINDOWS = 2
