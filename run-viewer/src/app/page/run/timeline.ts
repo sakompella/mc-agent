@@ -37,7 +37,6 @@ const percent = (bar: Scale, at: number): string => `${Math.min(Math.max(bar.pos
 
 const between = (bar: Scale, from: number, to: number) => ({ left: percent(bar, from), width: `calc(${percent(bar, to)} - ${percent(bar, from)})` });
 
-/** The moments from `start` to `end`. */
 const momentsIn = (run: Run, start: number, end: number): Run["moments"] => run.moments.slice(countWhile(run, (at) => at < start), countWhile(run, (at) => at <= end));
 
 const ticksOf = (run: Run, bar: Scale) =>

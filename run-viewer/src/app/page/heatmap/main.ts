@@ -198,7 +198,6 @@ type Return = Update.Return<Model, Message>;
 
 const answered = (model: Model): Option.Option<Heatmap> => AsyncData.getData(model.heat);
 
-/** The world the page shows: the one its view names, else the one the server chose. */
 export const shownWorld = (view: HeatmapView, heat: Heatmap): Option.Option<{ readonly key: string; readonly world: World }> =>
 	Option.fromUndefinedOr(heat.worlds.find((candidate) => candidate.key === Option.getOrElse(view.world, () => heat.world ?? "")));
 
@@ -220,7 +219,6 @@ const groundIn = (terrain: Terrain): Option.Option<Ground> =>
 
 const sameGround = (a: Ground, b: Ground): boolean => a.set === b.set && a.map === b.map && (["x0", "z0", "x1", "z1"] as const).every((corner) => a.box[corner] === b.box[corner]);
 
-/** Fetches the terrain the view wants when it is not the one held. */
 const withTerrain = (model: Model): Return => {
 	const wanted = Option.flatMap(answered(model), (heat) => groundOf(model.view, heat));
 	const held = groundIn(model.terrain);

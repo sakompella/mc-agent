@@ -532,7 +532,6 @@ class Summarizer:
             self._lock.wait(min(waits) / 1000 if waits else None)
 
     def _attempt(self, body: dict, kind: Kind) -> tuple[Attempt, dict | None]:
-        """Makes the call and returns its attempt, with the answer when it is usable."""
         assert self.ask is not None
         attempt: Attempt = {"key": key(body), "at": self.clock(), "inputTokens": 0, "outputTokens": 0, "estimated": False, "error": None}
         try:

@@ -61,7 +61,6 @@ export const parseDecision = (entry: Json, known: ReadonlySet<string>, now: Date
 	return { report, decision: verdict, reason, evidence, commit: commit === "" ? null : commit, at: now.toISOString() };
 };
 
-/** The decision log at `path`. */
 export const decisionLog = (path: string) => ({
 	/** The latest decision on each report; a line that is not a decision is skipped. */
 	latest: (): ReadonlyMap<string, Decision> => new Map(lines(path).flatMap((line) => Option.toArray(decodeDecision(line)).map((decision) => [decision.report, decision] as const))),

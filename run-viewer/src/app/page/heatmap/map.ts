@@ -20,7 +20,6 @@ const stop = (index: number): readonly [number, number, number] => RAMP[Math.min
 
 const LOWEST = 0.12;
 
-/** The colour at `f`, 0 to 1 along the ramp. */
 export const color = (f: number, alpha = 1): string => {
 	const at = Math.min(Math.max(f, 0), 1) * (RAMP.length - 1);
 	const index = Math.min(RAMP.length - 2, Math.floor(at));
