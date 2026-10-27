@@ -19,14 +19,13 @@ const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE]
 
 if (!available) console.warn(`SKIPPED container ExecutionEnv: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
 
-async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec, "command" | "interactive">) => Promise<void>): Promise<void> {
+async function withLaunchSpec(use: (spec: Omit<SandboxSpec, "command" | "interactive">) => Promise<void>): Promise<void> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "env-test-")));
 	const workspace = join(root, "work");
 	mkdirSync(workspace);
 	const socket = join(root, "broker.sock");
 	const broker = createServer((connection) => connection.end());
 	await new Promise<void>((resolve) => broker.listen(socket, resolve));
-	let env: ContainerExecutionEnv | undefined;
 
 	try {
 		const spec = {
@@ -37,14 +36,24 @@ async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec,
 			image: imageRef(IMAGE).unwrap(),
 		};
 
-		env = await ContainerExecutionEnv.start(spec);
-		await use(env, spec);
+		await use(spec);
 	} finally {
-		await env?.cleanup(BACKGROUND_CONTEXT);
 		await new Promise<void>((resolve, reject) => broker.close((error) => (error ? reject(error) : resolve())));
 		(await unshare(["rm", "-rf", root])).unwrap();
 		rmSync(root, { recursive: true, force: true });
 	}
+}
+
+async function withEnv(use: (env: ContainerExecutionEnv, spec: Omit<SandboxSpec, "command" | "interactive">) => Promise<void>): Promise<void> {
+	await withLaunchSpec(async (spec) => {
+		const env = await ContainerExecutionEnv.start(spec);
+
+		try {
+			await use(env, spec);
+		} finally {
+			await env.cleanup(BACKGROUND_CONTEXT);
+		}
+	});
 }
 
 registerEnvConformance({ describe: describe.skipIf(!available), expect, it: test }, "container ExecutionEnv", withEnv, { shell: ["bash", "-c"] });
@@ -358,23 +367,26 @@ describe.skipIf(!available)("large transfers and command paths", () => {
 });
 
 describe.skipIf(!available)("container resource limits", () => {
-	test("forty short programs never fail launch after they have run", async () =>
-		withEnv(async (_env, spec) => {
-			for (let batch = 0; batch < 10; batch++) {
-				await Promise.all(Array.from({ length: 4 }, async () => {
-					const launched = await launch({ ...spec, interactive: false, command: ["bash", "-c", "printf completed"] }, "pipe");
+	test.each(Array.from({ length: 10 }, (_, batch) => batch + 1))("four concurrent short programs complete without a launch failure, batch %i", async () =>
+		withLaunchSpec(async (spec) => {
+			await Promise.all(Array.from({ length: 4 }, async () => {
+				const launched = await launch({ ...spec, interactive: false, command: ["bash", "-c", "printf completed"] }, "pipe");
 
-					expect(launched.isOk()).toBe(true);
+				expect(launched.isOk()).toBe(true);
 
-					if (launched.isErr()) throw launched.error;
-					const container = launched.value;
+				if (launched.isErr()) throw launched.error;
+				const container = launched.value;
+
+				try {
 					const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
 
 					expect(code).toBe(0);
 					expect(stdout).toBe("completed");
+				} finally {
+					await container.kill();
 					await container.infrastructure;
-				}));
-			}
+				}
+			}));
 		}), 60_000);
 
 	test("a missing user bus refuses the launcher before container startup", async () => {
