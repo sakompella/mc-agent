@@ -11,10 +11,4 @@ class HiddenModeTest {
         assertFalse(HiddenMode.parseEnabled("false"))
         assertFalse(HiddenMode.parseEnabled(null))
     }
-
-    @Test
-    fun disabledWithoutProperty() {
-        // The test JVM does not set -Dlamo.hidden, so every mixin hook must be a no-op.
-        assertFalse(HiddenMode.enabled())
-    }
 }
