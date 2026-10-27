@@ -88,8 +88,11 @@ object Lamo : ClientModInitializer {
 
     @Volatile private var running: Running? = null
 
-    /** [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with. [convertMs] is the time to turn the read pixels into [image]. */
-    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val convertMs: Double, val image: BufferedImage, val screenId: Long)
+    /**
+     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with, and [camera] where its camera pointed, null with no
+     * world. [convertMs] is the time to turn the read pixels into [image].
+     */
+    internal class Frame(val id: Long, val capturedAt: Long, val readbackMs: Double, val convertMs: Double, val image: BufferedImage, val screenId: Long, val camera: CameraAngles?)
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -168,15 +171,16 @@ object Lamo : ClientModInitializer {
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
         val screenId = screens.observe(mc.screen)
+        val camera = if (mc.level == null) null else mc.gameRenderer.mainCamera.let { CameraAngles.of(it.xRot(), it.yRot()) }
         publishReads(id)
         try {
             if (!VULKAN) {
-                GlFrameCapture.submit(id, capturedAt, screenId)
+                GlFrameCapture.submit(id, capturedAt, screenId, camera)
             } else {
                 Screenshot.takeScreenshot(mc.mainRenderTarget) { image ->
                     val readback = (System.nanoTime() - now) / 1e6
                     try {
-                        convert.execute { convert(image, id, capturedAt, readback, screenId) }
+                        convert.execute { convert(image, id, capturedAt, readback, screenId, camera) }
                     } catch (e: RejectedExecutionException) {
                         image.close()
                         busy.set(false)
@@ -195,13 +199,13 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long) {
+    private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long, camera: CameraAngles?) {
         try {
             image.use {
                 val start = System.nanoTime()
                 // getPixels returns a fresh ARGB array, so the image may own it.
                 val copy = FramePixels.image(it.pixels, it.width, it.height)
-                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId)
+                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, camera)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)
