@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { score, scoringOf } from "@lamo/liveeval/bench-scoring";
+import { type RunRecord, taskVersion } from "@lamo/liveeval/run-record";
 import { Effect } from "effect";
 import { writeRuns } from "../../liveeval/test/fixtures.ts";
 import { type Poll, playable, recordsUnder, replay, replayDeltas, type World } from "../src/compare/play.ts";
@@ -35,7 +36,7 @@ test("two replays that fail alike still fail the stage, and two that score alike
 	expect(replayDeltas("run", python, python)).toEqual([]);
 });
 
-test("free play is skipped and counted, and bench and scene runs are kept", async () => {
+test("free play is skipped and counted, bench and scene runs are kept, and only scenes Python drew are compared with Python's", async () => {
 	const logs = await mkdtemp(join(tmpdir(), "compare-play-"));
 
 	try {
@@ -43,10 +44,17 @@ test("free play is skipped and counted, and bench and scene runs are kept", asyn
 			{ runId: "20261026-freeplay-long", family: "freeplay", task: "freeplay" },
 			{ runId: "20261026-early", family: "early_game", task: "table" },
 			{ runId: "20261026-bench", family: "bench", task: "T9a" },
+			{ runId: "20261026-early-ts", family: "early_game", task: "table", sections: { task: { version: taskVersion("bb7e0ff966ff", "Make a stone pickaxe.", 300, 1) } } },
 		]);
 		const sorted = playable(await Effect.runPromise(recordsUnder(logs).pipe(Effect.provide(BunServices.layer))));
+		const ids = (runs: ReadonlyArray<{ readonly record: RunRecord }>) => runs.map(({ record }) => record.trial.run_id);
 
-		expect([sorted.bench.map(({ record }) => record.trial.run_id), sorted.scenes.map(({ record }) => record.trial.run_id), [...sorted.skipped]]).toEqual([["20261026-bench"], ["20261026-early"], [["freeplay", 1]]]);
+		expect([ids(sorted.bench), ids(sorted.scenes), ids(sorted.pythonScenes), [...sorted.skipped]]).toEqual([
+			["20261026-bench"],
+			["20261026-early", "20261026-early-ts"],
+			["20261026-early"],
+			[["freeplay", 1]],
+		]);
 	} finally {
 		await rm(logs, { recursive: true, force: true });
 	}
