@@ -4,8 +4,8 @@ import { basename, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Schema } from "effect";
 import { parseSettings, withEnvironment, type Environment } from "@lamo/tools/site";
 import { sum } from "./python-numbers.ts";
-import { pythonFloat, type RunRecord } from "./run-record.ts";
-import { byText, RECORD_FILE, readRecord, RecordUnreadable } from "./run-records.ts";
+import { byText, pythonFloat, type RunRecord } from "./run-record.ts";
+import { RECORD_FILE, readRecord, RecordUnreadable } from "./run-records.ts";
 
 /** The Harbor release the export is checked against (`liveeval harbor-check`). */
 export const HARBOR_VERSION = "0.24.0";
@@ -488,7 +488,7 @@ const pythonNumber = (item: Json): Json | ReturnType<typeof JSON.rawJSON> => {
 
 /** Python's `json.dumps(value, indent=2)` text: ints and floats as Python writes them, non-ASCII escaped, so `scrub` reads the same text. */
 export const jsonText = (value: Json): string =>
-	`${JSON.stringify(value, (_key, item: Json) => pythonNumber(item), 2).replace(/[\u0080-\uffff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)}\n`;
+	`${JSON.stringify(value, (_key, item: Json) => pythonNumber(item), 2).replace(/[\u007f-\uffff]/g, (unit) => `\\u${unit.charCodeAt(0).toString(16).padStart(4, "0")}`)}\n`;
 
 export class JobDirectoryTaken extends Schema.TaggedError<JobDirectoryTaken>()("JobDirectoryTaken", { path: Schema.String }) {
 	override get message(): string {

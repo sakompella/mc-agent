@@ -376,7 +376,8 @@ const write = (value: RecordJson, order: (entries: Entry[]) => Entry[]): string 
 
 const codePoints = (text: string): number[] => Array.from(text, (character) => character.codePointAt(0) ?? 0);
 
-const byCodePoint = ([left]: Entry, [right]: Entry): number => {
+/** Python's order of two strings: by code point. */
+export const byText = (left: string, right: string): number => {
 	const a = codePoints(left);
 	const b = codePoints(right);
 
@@ -387,6 +388,8 @@ const byCodePoint = ([left]: Entry, [right]: Entry): number => {
 	return a.length - b.length;
 };
 
+const byKey = ([left]: Entry, [right]: Entry): number => byText(left, right);
+
 /**
  * Python's `json.dumps(value)` text, with every number, bigints included, written as Python writes a float: a JavaScript number does not
  * say whether Python read it as an int, so this is the text for `canonical` values, not for writing a record Python wrote.
@@ -394,7 +397,7 @@ const byCodePoint = ([left]: Entry, [right]: Entry): number => {
 export const pythonJson = (value: RecordJson): string => write(value, (entries) => entries);
 
 /** Python's `json.dumps(run_record.canonical(value), sort_keys=True)`: the text `digest` hashes. */
-export const canonical = (value: RecordJson): string => write(value, (entries) => entries.toSorted(byCodePoint));
+export const canonical = (value: RecordJson): string => write(value, (entries) => entries.toSorted(byKey));
 
 export const digest = (value: RecordJson): string => createHash("sha256").update(canonical(value)).digest("hex").slice(0, 12);
 
