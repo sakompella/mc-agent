@@ -207,6 +207,11 @@ test("pre-commit blocks staged whitespace and lint errors", () => {
 	tool("oxlint", "exit 0\n");
 	tool("oxfmt", "exit 1\n");
 	expect(run("git", "commit", "-qm", "bad format").code).not.toBe(0);
+	write("bad.kt", "bad\n");
+	git("add", "bad.kt");
+	tool("oxfmt", "exit 0\n");
+	tool("ktfmt", "exit 1\n");
+	expect(run("git", "commit", "-qm", "bad Kotlin format").code).not.toBe(0);
 });
 
 test("the type check runs once in each package with staged sources", () => {

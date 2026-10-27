@@ -23,6 +23,7 @@
           default = pkgs.mkShell {
             packages = [
               pkgs.bun
+              pkgs.ktfmt
               pkgs.python3
               pkgs.ruff
               pkgs.shellcheck

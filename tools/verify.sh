@@ -61,7 +61,7 @@ tool_step() {
 
 unique() { (( $# )) && printf '%s\n' "$@" | sort -u; }
 
-ts=() python=() shell=() packages=() gradle=() all_ts=0
+ts=() kotlin=() python=() shell=() packages=() gradle=() all_ts=0
 while IFS= read -r -d '' file; do
     case "$file" in
         .oxlintrc.json|.oxfmtrc.json|tools/oxlint/*) all_ts=1 ;;
@@ -74,6 +74,7 @@ while IFS= read -r -d '' file; do
     esac
     case "$file" in
         *.ts|*.tsx) ts+=("$file") ;;
+        *.kt|*.kts) kotlin+=("$file") ;;
         liveeval/*.py|tools/*.py|bench/*.py|client/*.py|server/*.py) python+=("$file") ;;
         *.sh|tools/git-hooks/*) shell+=("$file") ;;
     esac
@@ -87,11 +88,11 @@ fi
 mapfile -t packages < <(unique "${packages[@]}")
 mapfile -t gradle < <(unique "${gradle[@]}")
 
-linted=("${ts[@]}" "${python[@]}" "${shell[@]}")
+linted=("${ts[@]}" "${kotlin[@]}" "${python[@]}" "${shell[@]}")
 if (( staged && ${#linted[@]} )); then
     mkdir -p .scratch
     contents=$(mktemp -d "$root/.scratch/staged.XXXXXXXX")
-    { printf '%s\0' "${linted[@]}"; git ls-files -z -- .oxlintrc.json .oxfmtrc.json ruff.toml tools/oxlint; } |
+    { printf '%s\0' "${linted[@]}"; git ls-files -z -- .oxlintrc.json .oxfmtrc.json .editorconfig ruff.toml tools/oxlint; } |
         git checkout-index -f -z --stdin --prefix="$contents/"
 fi
 in_contents() { local file; for file in "$@"; do printf '%s\n' "$contents/$file"; done; }
@@ -102,6 +103,10 @@ if (( ${#ts[@]} )); then
     mapfile -t files < <(in_contents "${ts[@]}")
     tool_step oxlint oxlint -c "$contents/.oxlintrc.json" "${files[@]}"
     tool_step oxfmt oxfmt --check --no-error-on-unmatched-pattern -c "$contents/.oxfmtrc.json" "${files[@]}"
+fi
+if (( ${#kotlin[@]} )); then
+    mapfile -t files < <(in_contents "${kotlin[@]}")
+    tool_step ktfmt ktfmt --kotlinlang-style --enable-editorconfig --dry-run --set-exit-if-changed "${files[@]}"
 fi
 for package in "${packages[@]}"; do
     tool_step "typecheck $package" bun run --cwd "$package" check
