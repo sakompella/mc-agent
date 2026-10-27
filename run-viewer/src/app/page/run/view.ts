@@ -274,6 +274,7 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 						[h.Class("zoom"), h.Title("How much of the run the timeline shows; scroll it with the wheel or the arrow keys"), h.OnChange((value) => Message.ChoseZoom({ zoom: Option.getOrElse(Schema.decodeUnknownOption(Zoom)(value === "all" ? value : Number(value)), () => model.zoom) }))],
 						ZOOMS.map((zoom) => h.keyed("option")(String(zoom), [h.Value(String(zoom)), h.Selected(zoom === model.zoom)], [zoomText(zoom)])),
 					),
+					...(isLiveRun(run) && (!watch.following || watch.scrolledAway) ? [h.button([h.Class("followlive"), h.Title("Go to the live end and follow it"), h.OnClick(Message.ClickedFollowLive())], ["follow live"])] : []),
 					h.span([h.Class("clock")], [clockText(watch.playhead - run.startedAt), h.small([], [` / ${clockText(end - run.startedAt)}`])]),
 				],
 			),

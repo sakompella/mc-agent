@@ -136,7 +136,7 @@ const message = (tc: hegel.TestCase, now: number): Message =>
 		),
 	);
 
-test("the window stays inside the run and as long as the zoom, and only scrolling it leaves the playhead outside", () => {
+test("the window stays inside the run and as long as the zoom, and holds the playhead unless it was scrolled away", () => {
 	hegel.test((tc) => {
 		const count = tc.draw(gs.integers({ minValue: 1, maxValue: 30 }));
 
@@ -151,8 +151,10 @@ test("the window stays inside the run and as long as the zoom, and only scrollin
 			expect(shown.end).toBeLessThanOrEqual(endOf(long, after.now));
 			expect((bar.pos(shown.end) - bar.pos(shown.start)) * bar.length).toBeCloseTo(Math.min(spanOf(after.zoom), bar.length), 0);
 
-			if (Predicate.isTagged(next, "ScrolledWindow")) expect(playhead).toBe(watchOf(model).playhead);
-			else if (!Predicate.isTagged(next, "Ticked") || watchOf(model).playing) {
+			if (Predicate.isTagged(next, "ScrolledWindow")) {
+				expect(playhead).toBe(watchOf(model).playhead);
+				expect(watchOf(after).scrolledAway).toBe(true);
+			} else if (!watchOf(after).scrolledAway) {
 				expect(playhead).toBeGreaterThanOrEqual(shown.start - 1);
 				expect(playhead).toBeLessThanOrEqual(shown.end + 1);
 			}
@@ -172,6 +174,50 @@ test("scrubbing inside the window does not move it, and the overview moves the p
 		expect(watchOf(scrubbed).playhead).toBeCloseTo(shownOf(model).at(fraction), 0);
 		expect(watchOf(update(model, Message.ScrubbedOverview({ fraction })).model).playhead).toBeCloseTo(timelineOf(long, model.now).at(fraction), 0);
 	});
+});
+
+test("a window scrolled away from a live run stays where it was through ticks and new records until follow live", () => {
+	const growing: Run = { ...long, id: "growing", status: "running", endedAt: null };
+	const now = second(3 * 3600);
+	const scrolledBack = update(opened(growing, Option.none(), now), Message.ScrolledWindow({ by: -1 })).model;
+	const held = watchOf(scrolledBack).windowStart;
+
+	Story.story(
+		update,
+		Story.given(scrolledBack),
+		Story.message(Message.Ticked({ now: now + 1000, elapsed: 1000 })),
+		Story.message(Message.LoadedRun({ run: growing, etag: Option.some("v2") })),
+		Story.model((model) => {
+			expect(watchOf(model).windowStart).toBe(held);
+			expect(watchOf(model).following).toBe(true);
+			expect(watchOf(model).playhead).toBe(now + 1000);
+			expect(watchOf(model).playhead).toBeGreaterThan(shownOf(model).end);
+		}),
+		Story.message(Message.ClickedFollowLive()),
+		Story.model((model) => {
+			expect(watchOf(model).following).toBe(true);
+			expect(watchOf(model).playhead).toBeLessThanOrEqual(shownOf(model).end);
+			expect(watchOf(model).playhead).toBeGreaterThanOrEqual(shownOf(model).start);
+		}),
+	);
+});
+
+test("a window scrolled away from a paused playhead stays there when the run's records come again", () => {
+	const growing: Run = { ...long, id: "growing", status: "running", endedAt: null };
+	const now = second(3 * 3600);
+	const paused = update(opened(growing, Option.some(3600), now), Message.ScrolledWindow({ by: 2 })).model;
+
+	Story.story(
+		update,
+		Story.given(paused),
+		Story.message(Message.LoadedRun({ run: growing, etag: Option.some("v2") })),
+		Story.message(Message.Ticked({ now: now + 1000, elapsed: 1000 })),
+		Story.model((model) => {
+			expect(watchOf(model).windowStart).toBe(watchOf(paused).windowStart);
+			expect(watchOf(model).playhead).toBe(second(3600));
+			expect(watchOf(model).playhead).toBeLessThan(shownOf(model).start);
+		}),
+	);
 });
 
 test("a poll of a live run asks again for the run since its last answer, its papercuts and its summaries", () => {
