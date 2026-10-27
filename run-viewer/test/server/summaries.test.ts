@@ -89,7 +89,7 @@ test("summaries already in the cache are served from it, without asking the mode
 	const root = cacheRoot();
 	const first = await viewWith(root, 1_000_000, fakeModel().layer, settled);
 	const again = fakeModel();
-	const cached = await viewWith(root, 1_000_000, again.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("100 millis"))));
+	const cached = await viewWith(root, 1_000_000, again.layer, settled);
 	const off = await viewWith(root, 1_000_000, undefined, (view) => view);
 
 	expect(again.asked).toEqual([]);
@@ -99,7 +99,7 @@ test("summaries already in the cache are served from it, without asking the mode
 
 test("a run whose cap the next call would pass is capped and asks nothing", async () => {
 	const model = fakeModel();
-	const summaries = await viewWith(cacheRoot(), 10, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("100 millis")), Effect.andThen(view)));
+	const summaries = await viewWith(cacheRoot(), 10, model.layer, (view) => view);
 
 	expect(summaries.state).toBe("capped");
 	expect(summaries.pending).toBeGreaterThan(0);
@@ -109,7 +109,7 @@ test("a run whose cap the next call would pass is capped and asks nothing", asyn
 test("the tokens a call reports count toward the cap, so a run stops being summarized when it is spent", async () => {
 	const cap = 20_000;
 	const model = fakeModel((body) => Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: cap, outputTokens: 0 }));
-	const summaries = await viewWith(cacheRoot(), cap, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("200 millis")), Effect.andThen(view)));
+	const summaries = await viewWith(cacheRoot(), cap, model.layer, (view) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.state === "capped" }), Effect.timeout("5 seconds"), Effect.orDie));
 
 	expect(model.asked.length).toBe(1);
 	expect(summaries).toMatchObject({ state: "capped", spend: { calls: 1, inputTokens: cap, outputTokens: 0 } });
@@ -117,7 +117,7 @@ test("the tokens a call reports count toward the cap, so a run stops being summa
 
 test("a failed call counts no tokens toward the cap, is shown, and is not retried at once", async () => {
 	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" })));
-	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => view.pipe(Effect.tap(() => Effect.sleep("300 millis")), Effect.andThen(view)));
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, (view) => view.pipe(Effect.repeat({ schedule: Schedule.spaced("1 millis"), until: (current) => current.error !== null }), Effect.timeout("5 seconds"), Effect.orDie));
 
 	expect(model.asked.length).toBe(1);
 	expect(summaries).toMatchObject({ state: "on", error: "HttpError: 429", spend: { calls: 1, inputTokens: 0, outputTokens: 0 } });
@@ -131,9 +131,6 @@ test("a reply that reports no usage counts no tokens", async () => {
 	expect(summaries.spend).toMatchObject({ inputTokens: 0, outputTokens: 0 });
 	expect(summaries.spend.calls).toBeGreaterThan(0);
 });
-
-/** Lets the worker fiber run on real time while the test clock stands still. */
-const letRun = Effect.promise(() => new Promise((resolve) => setTimeout(resolve, 50)));
 
 test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run asks for something new", async () => {
 	const model = fakeModel(() => Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" })));
@@ -149,7 +146,7 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 	const askedAfter = await Summarizer.use((summarizer) =>
 		Effect.gen(function* () {
 			const asked: Array<number> = [];
-			const step = (wait: Duration.Input) => TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(letRun), Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))));
+			const step = (wait: Duration.Input) => TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(TestClock.adjust(0)), Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))));
 
 			yield* step(0);
 			yield* step("29 seconds");
@@ -157,7 +154,7 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 			yield* step("2 minutes");
 			yield* step("10 minutes");
 			yield* step("1 hour");
-			yield* summarizer.view(later).pipe(Effect.andThen(letRun));
+			yield* summarizer.view(later).pipe(Effect.andThen(TestClock.adjust(0)));
 			asked.push(model.asked.length);
 
 			return asked;

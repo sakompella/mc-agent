@@ -24,6 +24,7 @@ test('a revision marks the lines the previous code did not have', () => {
   expect(lines.map(line => line.isNew)).toEqual([false, true, false, true]);
 });
 
-test('new code that shares no line with the previous code marks nothing', () => {
-  expect(shown(codeHTML('x();\ny();', 'z();')).some(line => line.isNew)).toBe(false);
+test('a complete rewrite marks every nonblank line new, but an initial file has no revision marks', () => {
+  expect(shown(codeHTML('x();\n\ny();', 'z();')).map(line => line.isNew)).toEqual([true, false, true]);
+  expect(shown(codeHTML('x();\ny();')).map(line => line.isNew)).toEqual([false, false]);
 });

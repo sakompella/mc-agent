@@ -43,8 +43,6 @@ function diffLines(before: string | null | undefined, after: string): Set<number
   const old = new Set(before.split('\n').filter(line => line.trim()));
   const lines = after.split('\n');
 
-  if (!lines.some(line => old.has(line))) return new Set();
-
   return new Set(lines.flatMap((line, i) => !old.has(line) && line.trim() ? [i] : []));
 }
 
