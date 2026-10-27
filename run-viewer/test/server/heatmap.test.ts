@@ -43,7 +43,9 @@ const description = (restoration: string): string =>
 const template = (name: string, seed: string): string => description(`{"method": "world-template", "template": {"name": "${name}", "seed": ${seed}, "sha256": "s"}, "world_settings": []}`);
 
 const telemetry = (x: number, z: number): string =>
-	[{ tick: 0, ms: 0, player: null, type: "run_start", sample_every_ticks: 1 }, ...[0, 1, 2].map((step) => ({ tick: step, ms: step * 50, player: "lamo_b", type: "tick", x: x + step, y: 64, z }))].map((event) => JSON.stringify(event)).join("\n");
+	[{ tick: 0, ms: 0, player: null, type: "run_start", sample_every_ticks: 1 }, ...[0, 1, 2].map((step) => ({ tick: step, ms: step * 50, player: "lamo_b", type: "tick", x: x + step, y: 64, z }))]
+		.map((event) => JSON.stringify(event))
+		.join("\n");
 
 const write = async (id: string, files: Readonly<Record<string, string>>) => {
 	await mkdir(join(root, id), { recursive: true });
@@ -53,7 +55,11 @@ const write = async (id: string, files: Readonly<Record<string, string>>) => {
 beforeAll(async () => {
 	root = await mkdtemp(join(tmpdir(), "heatmap-worlds-"));
 	await write("20261023-100000-arena-before-descriptions", { "result.json": JSON.stringify(inArena("a")), "server.jsonl": telemetry(900, 110) });
-	await write("20261025-100000-arena", { "result.json": JSON.stringify(inArena("b")), "description.json": description(`{"method": "region-clone", "region": [${ARENA.join(", ")}], "world_settings": []}`), "server.jsonl": telemetry(905, 115) });
+	await write("20261025-100000-arena", {
+		"result.json": JSON.stringify(inArena("b")),
+		"description.json": description(`{"method": "region-clone", "region": [${ARENA.join(", ")}], "world_settings": []}`),
+		"server.jsonl": telemetry(905, 115),
+	});
 	await write("20261025-110000-bench-T9a", { "result.json": JSON.stringify(result("c", "T9a")), "description.json": template("T9a", "-1756751152973089394"), "server.jsonl": telemetry(0, 3) });
 	await write("20261026-100000-bench-T3", { "result.json": JSON.stringify(result("d", "T3")), "description.json": template("T3", "7"), "server.jsonl": telemetry(-4, 8) });
 	await write("20261026-110000-bench-T9a", { "result.json": JSON.stringify(result("e", "T9a")), "description.json": template("T9a", "-1756751152973089394"), "server.jsonl": telemetry(1, 2) });

@@ -176,9 +176,7 @@ export class Sets extends Context.Service<
 				const selectedName = Effect.suspend(() => {
 					const name = environment["LAMO_SET"] || DEFAULT_SET;
 
-					return SET_NAME.test(name)
-						? Effect.succeed(name)
-						: Effect.fail(new ConfigInvalid({ set: name, file: "environment", key: "LAMO_SET", reason: "must be 1 to 16 letters, digits or _" }));
+					return SET_NAME.test(name) ? Effect.succeed(name) : Effect.fail(new ConfigInvalid({ set: name, file: "environment", key: "LAMO_SET", reason: "must be 1 to 16 letters, digits or _" }));
 				});
 
 				const settingsOf = Effect.fn("Sets.settingsOf")(function* (name: string) {
@@ -198,9 +196,7 @@ export class Sets extends Context.Service<
 					const text = settings.get(key);
 					const port = text === undefined ? fallback : /^\d+$/.test(text) ? Number(text) : undefined;
 
-					return port !== undefined && port >= 1 && port <= 65_535
-						? Effect.succeed(port)
-						: Effect.fail(new ConfigInvalid({ set: name, file: fileOf(name), key, reason: "must be a port number" }));
+					return port !== undefined && port >= 1 && port <= 65_535 ? Effect.succeed(port) : Effect.fail(new ConfigInvalid({ set: name, file: fileOf(name), key, reason: "must be a port number" }));
 				};
 
 				const server = Effect.fn("Sets.server")(function* (name: string) {
@@ -261,7 +257,13 @@ export class Sets extends Context.Service<
 				});
 
 				const names = fs.readDirectory(setsDir).pipe(
-					Effect.map((entries) => entries.filter((entry) => entry.endsWith(".env")).map((entry) => entry.slice(0, -".env".length)).filter((stem) => SET_NAME.test(stem)).toSorted()),
+					Effect.map((entries) =>
+						entries
+							.filter((entry) => entry.endsWith(".env"))
+							.map((entry) => entry.slice(0, -".env".length))
+							.filter((stem) => SET_NAME.test(stem))
+							.toSorted(),
+					),
 					Effect.catch(() => Effect.succeed([])),
 					Effect.map((stems) => [DEFAULT_SET, ...stems]),
 				);
@@ -291,10 +293,7 @@ const fail = (message: string): Effect.Effect<void> =>
 if (import.meta.main) {
 	const root = resolve(dirname(import.meta.path), "..", "..");
 
-	const main =
-		process.argv.slice(2).join(" ") === "address"
-			? printAddress.pipe(Effect.catchTag("ConfigInvalid", (error) => fail(error.message)))
-			: fail("usage: site.ts address");
+	const main = process.argv.slice(2).join(" ") === "address" ? printAddress.pipe(Effect.catchTag("ConfigInvalid", (error) => fail(error.message))) : fail("usage: site.ts address");
 
 	main.pipe(Effect.provide(Sets.layer(root, process.env)), Effect.provide(BunServices.layer), BunRuntime.runMain);
 }

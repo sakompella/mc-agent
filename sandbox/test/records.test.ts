@@ -4,7 +4,19 @@ import * as gs from "@hegeldev/hegel/generators";
 import type { Result } from "better-result";
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { BASH_RECORD_VERSION, type Json, REPL_ERA_READERS, MANIFEST_VERSION, PAPERCUT_LINE_VERSION, parseHostRecord, parsePauseLine, parseRecordedBashRecord, parseRecordedManifest, parseRecordedPapercutLine, parseTraceLine } from "../src/records.ts";
+import {
+	BASH_RECORD_VERSION,
+	type Json,
+	REPL_ERA_READERS,
+	MANIFEST_VERSION,
+	PAPERCUT_LINE_VERSION,
+	parseHostRecord,
+	parsePauseLine,
+	parseRecordedBashRecord,
+	parseRecordedManifest,
+	parseRecordedPapercutLine,
+	parseTraceLine,
+} from "../src/records.ts";
 
 const FIXTURES = join(import.meta.dir, "fixtures");
 
@@ -19,7 +31,10 @@ const REPL_ERA = join(FIXTURES, "repl-era-records");
 
 const read = (path: string): string => readFileSync(path, "utf8");
 
-const lines = (path: string): string[] => read(path).split("\n").filter((line) => line !== "");
+const lines = (path: string): string[] =>
+	read(path)
+		.split("\n")
+		.filter((line) => line !== "");
 
 const files = (dir: string): string[] => readdirSync(dir).map((name) => read(join(dir, name)));
 
@@ -33,9 +48,34 @@ const RECORDS: readonly { tag: string; parse: Parser; texts: readonly string[]; 
 	{ tag: "TraceLineInvalid", parse: parseTraceLine, texts: lines(join(RUN, "control", "trace.jsonl")), version: null },
 	{ tag: "HostRecordInvalid", parse: parseHostRecord, texts: [read(join(RUN, "control", "host.json"))], version: null },
 	{ tag: "PauseLineInvalid", parse: parsePauseLine, texts: lines(join(RUN, "records", "rate-limits.jsonl")), version: null },
-	{ tag: "ManifestInvalid", parse: parseRecordedManifest, texts: [read(join(RUN, "records", "manifest.json")), ...files(join(HISTORICAL, "manifests"))], version: { number: MANIFEST_VERSION, unversioned: [read(join(RUN, "records", "manifest.json"))], replEra: files(join(REPL_ERA, "manifests")), broken: { path: "/status", change: (record) => ({ ...record, status: "paused" }) } } },
-	{ tag: "BashRecordInvalid", parse: parseRecordedBashRecord, texts: [...files(join(RUN, "records", "bash")), ...files(join(HISTORICAL, "bash"))], version: { number: BASH_RECORD_VERSION, unversioned: files(join(RUN, "records", "bash")), replEra: [], broken: { path: "/mode", change: (record) => ({ ...record, mode: "later" }) } } },
-	{ tag: "PapercutLineInvalid", parse: parseRecordedPapercutLine, texts: [...lines(join(RUN, "records", "papercut.jsonl")), ...lines(join(HISTORICAL, "papercut.jsonl"))], version: { number: PAPERCUT_LINE_VERSION, unversioned: lines(join(RUN, "records", "papercut.jsonl")), replEra: lines(join(REPL_ERA, "papercut.jsonl")), broken: { path: "/claimed", change: (record) => ({ ...record, claimed: null }) } } },
+	{
+		tag: "ManifestInvalid",
+		parse: parseRecordedManifest,
+		texts: [read(join(RUN, "records", "manifest.json")), ...files(join(HISTORICAL, "manifests"))],
+		version: {
+			number: MANIFEST_VERSION,
+			unversioned: [read(join(RUN, "records", "manifest.json"))],
+			replEra: files(join(REPL_ERA, "manifests")),
+			broken: { path: "/status", change: (record) => ({ ...record, status: "paused" }) },
+		},
+	},
+	{
+		tag: "BashRecordInvalid",
+		parse: parseRecordedBashRecord,
+		texts: [...files(join(RUN, "records", "bash")), ...files(join(HISTORICAL, "bash"))],
+		version: { number: BASH_RECORD_VERSION, unversioned: files(join(RUN, "records", "bash")), replEra: [], broken: { path: "/mode", change: (record) => ({ ...record, mode: "later" }) } },
+	},
+	{
+		tag: "PapercutLineInvalid",
+		parse: parseRecordedPapercutLine,
+		texts: [...lines(join(RUN, "records", "papercut.jsonl")), ...lines(join(HISTORICAL, "papercut.jsonl"))],
+		version: {
+			number: PAPERCUT_LINE_VERSION,
+			unversioned: lines(join(RUN, "records", "papercut.jsonl")),
+			replEra: lines(join(REPL_ERA, "papercut.jsonl")),
+			broken: { path: "/claimed", change: (record) => ({ ...record, claimed: null }) },
+		},
+	},
 ];
 
 const outcome = (parsed: Result<unknown, { _tag: string }>): string => parsed.match({ ok: () => "parsed", err: (error) => error._tag });
@@ -84,7 +124,13 @@ for (const { tag, parse, texts, version } of RECORDS) {
 
 	test(`property: a ${tag.replace("Invalid", "")} that names any other version is RecordVersionUnknown`, () => {
 		hegel.test((tc) => {
-			const other = tc.draw(gs.oneOf<Json>(gs.integers().filter((n) => n !== version.number), gs.text(), gs.just(null)));
+			const other = tc.draw(
+				gs.oneOf<Json>(
+					gs.integers().filter((n) => n !== version.number),
+					gs.text(),
+					gs.just(null),
+				),
+			);
 
 			expect(outcome(parse(JSON.stringify({ ...tc.draw(gs.sampledFrom(current)), schemaVersion: other })))).toBe("RecordVersionUnknown");
 		});
@@ -93,11 +139,13 @@ for (const { tag, parse, texts, version } of RECORDS) {
 	test(`a broken record without a version is a ${tag} naming where it breaks, of this version too`, () => {
 		const unversioned = object(version.unversioned[0] ?? "");
 
-		for (const record of [unversioned, { schemaVersion: version.number, ...unversioned }]) expect(parse(JSON.stringify(version.broken.change(record))).match({ ok: () => "parsed", err: (error) => `${error._tag} ${error.message}` })).toStartWith(`${tag} ${version.broken.path} `);
+		for (const record of [unversioned, { schemaVersion: version.number, ...unversioned }])
+			expect(parse(JSON.stringify(version.broken.change(record))).match({ ok: () => "parsed", err: (error) => `${error._tag} ${error.message}` })).toStartWith(`${tag} ${version.broken.path} `);
 	});
 
 	if (version.replEra.length > 0)
 		test(`a ${tag.replace("Invalid", "")} from before the REPL was removed is RecordFromReplEra, naming the tag that reads it`, () => {
-			for (const text of version.replEra) expect(parse(text).match({ ok: () => "parsed", err: (error) => `${error._tag} ${error.message}` })).toMatch(new RegExp(`^RecordFromReplEra .*${REPL_ERA_READERS}$`));
+			for (const text of version.replEra)
+				expect(parse(text).match({ ok: () => "parsed", err: (error) => `${error._tag} ${error.message}` })).toMatch(new RegExp(`^RecordFromReplEra .*${REPL_ERA_READERS}$`));
 		});
 }

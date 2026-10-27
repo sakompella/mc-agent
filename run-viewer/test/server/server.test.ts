@@ -26,13 +26,65 @@ beforeAll(async () => {
 	await mkdir(join(runs, REPL_ERA, "records"), { recursive: true });
 	await cp(join(FIXTURES, "repl-era-records/manifests", `${REPL_ERA}.json`), join(runs, REPL_ERA, "records/manifest.json"));
 	await mkdir(join(work, "runs", RUN), { recursive: true });
-	await writeFile(join(work, "runs", RUN, "result.json"), JSON.stringify({ task: "table", objective: "Craft a crafting table.", scenario: "early_game-0", family: "early_game", seed: 0, scene_digest: "d", set: "lamo", label: "fixture", player: "p", run_id: RUN, run_dir: RUN, seconds: 12.5, run_s: 12.5, paused_s: 0, unresumed_wait: false, end: "done", done: true, time_to_done_s: 10, milestones: { table: 10 }, deaths: 0, server: null, status: "done", mode: "human" }));
+	await writeFile(
+		join(work, "runs", RUN, "result.json"),
+		JSON.stringify({
+			task: "table",
+			objective: "Craft a crafting table.",
+			scenario: "early_game-0",
+			family: "early_game",
+			seed: 0,
+			scene_digest: "d",
+			set: "lamo",
+			label: "fixture",
+			player: "p",
+			run_id: RUN,
+			run_dir: RUN,
+			seconds: 12.5,
+			run_s: 12.5,
+			paused_s: 0,
+			unresumed_wait: false,
+			end: "done",
+			done: true,
+			time_to_done_s: 10,
+			milestones: { table: 10 },
+			deaths: 0,
+			server: null,
+			status: "done",
+			mode: "human",
+		}),
+	);
 	const port = 20_000 + Math.floor(Math.random() * 20_000);
 	base = `http://127.0.0.1:${port}`;
-	server = Bun.spawn(["bun", MAIN, "--host", "127.0.0.1", "--port", String(port), "--runs-root", runs, "--evals-root", join(work, "runs"), "--decisions", join(work, "decisions.jsonl"), "--summaries-root", join(work, "summaries"), "--no-summaries"], { stdout: "pipe", stderr: "inherit" });
+	server = Bun.spawn(
+		[
+			"bun",
+			MAIN,
+			"--host",
+			"127.0.0.1",
+			"--port",
+			String(port),
+			"--runs-root",
+			runs,
+			"--evals-root",
+			join(work, "runs"),
+			"--decisions",
+			join(work, "decisions.jsonl"),
+			"--summaries-root",
+			join(work, "summaries"),
+			"--no-summaries",
+		],
+		{ stdout: "pipe", stderr: "inherit" },
+	);
 
 	for (let tries = 0; tries < 100; tries++) {
-		if (await fetch(`${base}/api/sets`).then(() => true, () => false)) return;
+		if (
+			await fetch(`${base}/api/sets`).then(
+				() => true,
+				() => false,
+			)
+		)
+			return;
 		await Bun.sleep(100);
 	}
 

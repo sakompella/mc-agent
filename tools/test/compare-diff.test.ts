@@ -25,7 +25,12 @@ const draw = (tc: hegel.TestCase, depth: number): Json => {
 const sorted = (value: Json): Json => {
 	if (Array.isArray(value)) return value.map(sorted);
 
-	if (isFields(value)) return Object.fromEntries(Object.entries(value).toSorted(([left], [right]) => left.localeCompare(right)).map(([key, item]) => [key, sorted(item)]));
+	if (isFields(value))
+		return Object.fromEntries(
+			Object.entries(value)
+				.toSorted(([left], [right]) => left.localeCompare(right))
+				.map(([key, item]) => [key, sorted(item)]),
+		);
 
 	return value;
 };
@@ -33,7 +38,12 @@ const sorted = (value: Json): Json => {
 const reversed = (value: Json): Json => {
 	if (Array.isArray(value)) return value.map(reversed);
 
-	if (isFields(value)) return Object.fromEntries(Object.entries(value).toReversed().map(([key, item]) => [key, reversed(item)]));
+	if (isFields(value))
+		return Object.fromEntries(
+			Object.entries(value)
+				.toReversed()
+				.map(([key, item]) => [key, reversed(item)]),
+		);
 
 	return value;
 };

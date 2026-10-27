@@ -22,7 +22,9 @@ const entriesBelow = (root: string, dir: string): string[] =>
 const digest = (workspace: string): string => {
 	const hash = new Bun.CryptoHasher("sha256");
 
-	for (const path of SEEDED_DIRS.filter((name) => readdirSync(workspace).includes(name)).flatMap((name) => [name, ...entriesBelow(workspace, name)]).sort()) {
+	for (const path of SEEDED_DIRS.filter((name) => readdirSync(workspace).includes(name))
+		.flatMap((name) => [name, ...entriesBelow(workspace, name)])
+		.sort()) {
 		if (lstatSync(join(workspace, path)).isDirectory()) {
 			hash.update(`dir\0${path}\0`);
 		} else {

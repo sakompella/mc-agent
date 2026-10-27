@@ -115,7 +115,16 @@ const long: Run = {
 	...replay,
 	id: "long",
 	endedAt: second(3 * 3600),
-	moments: Array.from({ length: 360 }, (_, index) => ({ kind: "tool" as const, id: `call-${index}`, at: second(index * 30), end: second(index * 30 + 5), name: "bash", args: { command: "ls" }, ok: true, result: "" })),
+	moments: Array.from({ length: 360 }, (_, index) => ({
+		kind: "tool" as const,
+		id: `call-${index}`,
+		at: second(index * 30),
+		end: second(index * 30 + 5),
+		name: "bash",
+		args: { command: "ls" },
+		ok: true,
+		result: "",
+	})),
 };
 
 const shownOf = (model: Model) => {
@@ -141,27 +150,30 @@ test("the window stays inside the run and as long as the zoom, and holds the pla
 	hegel.test((tc) => {
 		const count = tc.draw(gs.integers({ minValue: 1, maxValue: 30 }));
 
-		Array.from({ length: count }).reduce<Model>((model) => {
-			const next = message(tc, model.now);
-			const after = update(model, next).model;
-			const shown = shownOf(after);
-			const bar = timelineOf(long, after.now);
-			const { playhead } = watchOf(after);
+		Array.from({ length: count }).reduce<Model>(
+			(model) => {
+				const next = message(tc, model.now);
+				const after = update(model, next).model;
+				const shown = shownOf(after);
+				const bar = timelineOf(long, after.now);
+				const { playhead } = watchOf(after);
 
-			expect(shown.start).toBeGreaterThanOrEqual(long.startedAt);
-			expect(shown.end).toBeLessThanOrEqual(endOf(long, after.now));
-			expect((bar.pos(shown.end) - bar.pos(shown.start)) * bar.length).toBeCloseTo(Math.min(spanOf(after.zoom), bar.length), 0);
+				expect(shown.start).toBeGreaterThanOrEqual(long.startedAt);
+				expect(shown.end).toBeLessThanOrEqual(endOf(long, after.now));
+				expect((bar.pos(shown.end) - bar.pos(shown.start)) * bar.length).toBeCloseTo(Math.min(spanOf(after.zoom), bar.length), 0);
 
-			if (Predicate.isTagged(next, "ScrolledWindow")) {
-				expect(playhead).toBe(watchOf(model).playhead);
-				expect(watchOf(after).scrolledAway).toBe(true);
-			} else if (!watchOf(after).scrolledAway) {
-				expect(playhead).toBeGreaterThanOrEqual(shown.start - 1);
-				expect(playhead).toBeLessThanOrEqual(shown.end + 1);
-			}
+				if (Predicate.isTagged(next, "ScrolledWindow")) {
+					expect(playhead).toBe(watchOf(model).playhead);
+					expect(watchOf(after).scrolledAway).toBe(true);
+				} else if (!watchOf(after).scrolledAway) {
+					expect(playhead).toBeGreaterThanOrEqual(shown.start - 1);
+					expect(playhead).toBeLessThanOrEqual(shown.end + 1);
+				}
 
-			return after;
-		}, opened(long, Option.some(3600)));
+				return after;
+			},
+			opened(long, Option.some(3600)),
+		);
 	});
 });
 
@@ -222,10 +234,13 @@ test("a window scrolled away from a paused playhead stays there when the run's r
 });
 
 test("a poll of a live run asks again for the run since its last answer, its papercuts and its summaries", () => {
-	const summarizing = update(opened(live, Option.none(), second(700)), Message.LoadedSummaries({
-		id: live.id,
-		summaries: { state: "on", model: "luna", spend: { calls: 0, inputTokens: 0, outputTokens: 0 }, capTokens: 1000, pending: 2, error: null, calls: [], stories: [] },
-	})).model;
+	const summarizing = update(
+		opened(live, Option.none(), second(700)),
+		Message.LoadedSummaries({
+			id: live.id,
+			summaries: { state: "on", model: "luna", spend: { calls: 0, inputTokens: 0, outputTokens: 0 }, capTokens: 1000, pending: 2, error: null, calls: [], stories: [] },
+		}),
+	).model;
 
 	Story.story(
 		update,

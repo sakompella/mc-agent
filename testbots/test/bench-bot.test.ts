@@ -51,7 +51,19 @@ describe("playing a script", () => {
 
 		const started = new Promise<void>((resolve) => (go = resolve));
 		const stopped = new Promise<void>((resolve) => (stop = resolve));
-		const played = play(bot, { lines: [{ atS: 0, text: "over here!" }, { atS: 0.3, text: "still here" }] }, started, stopped, (event) => events.push(event));
+
+		const played = play(
+			bot,
+			{
+				lines: [
+					{ atS: 0, text: "over here!" },
+					{ atS: 0.3, text: "still here" },
+				],
+			},
+			started,
+			stopped,
+			(event) => events.push(event),
+		);
 
 		await Bun.sleep(200);
 		expect(server.chatReceived).toEqual([]);
@@ -60,7 +72,10 @@ describe("playing a script", () => {
 		stop();
 		await played;
 		expect(server.chatReceived.map((line) => line.message)).toEqual(["over here!", "still here"]);
-		expect(events).toEqual([{ kind: "chat_sent", text: "over here!" }, { kind: "chat_sent", text: "still here" }]);
+		expect(events).toEqual([
+			{ kind: "chat_sent", text: "over here!" },
+			{ kind: "chat_sent", text: "still here" },
+		]);
 	});
 
 	test("a stop before a line's time leaves it unsaid", async () => {

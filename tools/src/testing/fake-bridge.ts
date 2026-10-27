@@ -44,7 +44,9 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boole
 					requests.push({ path: url.pathname + url.search, authorization: request.headers.get("Authorization") });
 
 					if (stall === "body") {
-						return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("{")) }), { headers: { "X-Frame-Id": "1", "X-Screen-Id": "0", "X-Captured-At-Ms": "1", "X-Encode-Ms": "1" } });
+						return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("{")) }), {
+							headers: { "X-Frame-Id": "1", "X-Screen-Id": "0", "X-Captured-At-Ms": "1", "X-Encode-Ms": "1" },
+						});
 					}
 
 					if (stall) await new Promise(() => undefined);

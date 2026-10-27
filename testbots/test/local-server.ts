@@ -101,7 +101,19 @@ export async function startLocalServer(): Promise<LocalServer> {
 		});
 		client.write("login", { ...data.loginPacket, entityId: client.id, enforceSecureChat: false, isHardcore: false, maxPlayers: 20, viewDistance: 2, simulationDistance: 2 });
 		client.write("position", { teleportId: 0, x: SPAWN.x, y: SPAWN.y, z: SPAWN.z, dx: 0, dy: 0, dz: 0, yaw: 0, pitch: 0, flags: 0 });
-		client.write("map_chunk", { x: 0, z: 0, heightmaps: [], chunkData: chunk.dump(), blockEntities: [], skyLightMask: [], blockLightMask: [], emptySkyLightMask: [], emptyBlockLightMask: [], skyLight: [], blockLight: [] });
+		client.write("map_chunk", {
+			x: 0,
+			z: 0,
+			heightmaps: [],
+			chunkData: chunk.dump(),
+			blockEntities: [],
+			skyLightMask: [],
+			blockLightMask: [],
+			emptySkyLightMask: [],
+			emptyBlockLightMask: [],
+			skyLight: [],
+			blockLight: [],
+		});
 		client.write("update_health", { health: 20, food: 20, foodSaturation: 5 });
 		changes.emit("change");
 	});

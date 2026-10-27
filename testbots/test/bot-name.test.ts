@@ -15,7 +15,12 @@ describe("bot names", () => {
 	});
 
 	test("a name without the tb_ prefix is never accepted", () => {
-		fc.assert(fc.property(fc.string().filter((name) => !name.startsWith("tb_")), (name) => parseBotName(name).isErr()));
+		fc.assert(
+			fc.property(
+				fc.string().filter((name) => !name.startsWith("tb_")),
+				(name) => parseBotName(name).isErr(),
+			),
+		);
 	});
 
 	test("tb_ plus a suffix is accepted exactly when the name fits 16 characters and uses only letters, digits and underscores", () => {

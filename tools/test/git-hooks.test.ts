@@ -217,16 +217,7 @@ test("pre-commit blocks staged whitespace and lint errors", () => {
 test("the type check runs once in each package with staged sources", () => {
 	tool("bun", logDirAndArgs);
 
-	const sources = [
-		"sandbox/a.ts",
-		"sandbox/b.ts",
-		"mcsdk/src/c.ts",
-		"testbots/d.ts",
-		"run-viewer/README.md",
-		"liveeval/src/e.ts",
-		"tools/src/f.ts",
-		"tools/oxlint/anti-slop/g.ts",
-	];
+	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
 
 	for (const name of sources) write(name, "x\n");
 	git("add", ...sources);
@@ -327,12 +318,7 @@ test("the merge gate checks and tests every package the branch touched", () => {
 	const result = run("bash", "tools/verify.sh", "main");
 
 	expect(result.code, result.output).toBe(0);
-	expect(calls()).toEqual([
-		"repo run --cwd sandbox check",
-		"repo run --cwd testbots check",
-		"repo test --cwd sandbox --timeout 60000",
-		"repo run --cwd testbots test",
-	]);
+	expect(calls()).toEqual(["repo run --cwd sandbox check", "repo run --cwd testbots check", "repo test --cwd sandbox --timeout 60000", "repo run --cwd testbots test"]);
 	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
 });
 

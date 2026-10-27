@@ -21,11 +21,18 @@ describe("reading chat from the mod", () => {
 		expect(rebooted.sync).toEqual({ kind: "chat-gap", boot: mod.boot, after: 0, lost: null });
 		expect(rebooted.arrivals.map((a): unknown[] => [a.seq, a.text])).toEqual([[1, "after the restart"]]);
 	});
-
 });
 
 describe("the mod's answer", () => {
-	const read = { boot: "mod-1", oldest: 1, newest: 2, events: [{ seq: 1, sender: "alex", own: false, text: "hi" }, { seq: 2, sender: null, own: true, text: "hi" }] };
+	const read = {
+		boot: "mod-1",
+		oldest: 1,
+		newest: 2,
+		events: [
+			{ seq: 1, sender: "alex", own: false, text: "hi" },
+			{ seq: 2, sender: null, own: true, text: "hi" },
+		],
+	};
 
 	test("a well-formed answer parses, keeping the null sender, the own flag and two identical texts as two events", () => {
 		const parsed = parseChatRead(read).unwrap("read");
@@ -36,7 +43,13 @@ describe("the mod's answer", () => {
 	});
 
 	test("an answer with a missing field, a wrong type, a zero number or an extra key is refused", () => {
-		for (const bad of [{ ...read, boot: undefined }, { ...read, oldest: 0 }, { ...read, events: [{ seq: 1, sender: 3, own: false, text: "x" }] }, { ...read, extra: 1 }, { ...read, events: [{ seq: 1, sender: null, own: false }] }]) {
+		for (const bad of [
+			{ ...read, boot: undefined },
+			{ ...read, oldest: 0 },
+			{ ...read, events: [{ seq: 1, sender: 3, own: false, text: "x" }] },
+			{ ...read, extra: 1 },
+			{ ...read, events: [{ seq: 1, sender: null, own: false }] },
+		]) {
 			// SAFETY: the test builds malformed bodies on purpose; parseChatRead takes JSON data.
 			expect(parseChatRead(JSON.parse(JSON.stringify(bad))).isErr()).toBe(true);
 		}

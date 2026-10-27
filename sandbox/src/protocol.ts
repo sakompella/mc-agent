@@ -18,7 +18,8 @@ const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
 const Scalar = Type.Union([Type.String({ maxLength: 4096 }), Type.Number(), Type.Boolean(), Type.Null()]);
 
-const closed = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) => Type.Object({ id: RequestId, kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
+const closed = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) =>
+	Type.Object({ id: RequestId, kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
 
 const Axis = Type.Union([Type.Literal(-1), Type.Literal(0), Type.Literal(1)]);
 
@@ -29,7 +30,13 @@ export const MAX_MOVE_MS = 30_000;
 
 export const LOG_LIMITS = { logRecords: 10_000, logBytes: 50_000_000 } as const;
 
-const MoveArgs = { forward: Axis, strafe: Axis, gait: Type.Optional(Type.Union([Type.Literal("walk"), Type.Literal("sprint"), Type.Literal("sneak")])), jump: Type.Optional(Type.Boolean()), durationMs: Type.Integer({ minimum: 1, maximum: MAX_MOVE_MS }) };
+const MoveArgs = {
+	forward: Axis,
+	strafe: Axis,
+	gait: Type.Optional(Type.Union([Type.Literal("walk"), Type.Literal("sprint"), Type.Literal("sneak")])),
+	jump: Type.Optional(Type.Boolean()),
+	durationMs: Type.Integer({ minimum: 1, maximum: MAX_MOVE_MS }),
+};
 
 const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
 
@@ -44,14 +51,21 @@ const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.N
 const HelloArgs = {
 	protocol: Type.Integer(),
 	parent: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-	program: Type.Optional(Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Union([Type.String({ maxLength: MAX_SOURCE_CHARS }), Type.Null()]) }, { additionalProperties: false })),
+	program: Type.Optional(
+		Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Union([Type.String({ maxLength: MAX_SOURCE_CHARS }), Type.Null()]) }, { additionalProperties: false }),
+	),
 };
 
 /** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */
 const ChatText = Type.String({ maxLength: 256, pattern: "^[^\\u0000-\\u001f\\u007f\\u00a7]*[^\\s\\u0000-\\u001f\\u007f\\u00a7][^\\u0000-\\u001f\\u007f\\u00a7]*$" });
 
 /** A papercut report (#75): friction the agent met in the SDK or the harness, what it expected and what happened, and how to see it again. */
-const PapercutArgs = { summary: Type.String({ minLength: 1, maxLength: 500 }), expected: Type.String({ minLength: 1, maxLength: 4000 }), happened: Type.String({ minLength: 1, maxLength: 4000 }), reproduce: Type.Optional(Type.String({ maxLength: 8000 })) };
+const PapercutArgs = {
+	summary: Type.String({ minLength: 1, maxLength: 500 }),
+	expected: Type.String({ minLength: 1, maxLength: 4000 }),
+	happened: Type.String({ minLength: 1, maxLength: 4000 }),
+	reproduce: Type.Optional(Type.String({ maxLength: 8000 })),
+};
 
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
@@ -70,7 +84,11 @@ const SANDBOX_SCHEMAS = [
 	closed("control.status", {}),
 	closed("control.take", {}),
 	closed("control.release", {}),
-	closed("log", { level: Type.Optional(Type.Union([Type.Literal("info"), Type.Literal("warn"), Type.Literal("error")])), event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }), fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })) }),
+	closed("log", {
+		level: Type.Optional(Type.Union([Type.Literal("info"), Type.Literal("warn"), Type.Literal("error")])),
+		event: Type.String({ pattern: "^[a-z][a-z0-9_.-]{0,63}$" }),
+		fields: Type.Optional(Type.Record(Type.String({ maxLength: 64 }), Scalar, { maxProperties: 32 })),
+	}),
 ] as const;
 
 /** The span a runtime request hangs under in the trace: the main loop's tool call that asked for it, or none. */
@@ -92,13 +110,7 @@ const RuntimeTraceLine = Type.Object(
 	{ additionalProperties: false },
 );
 
-const RUNTIME_SCHEMAS = [
-	ForkAnswerSchema,
-	closed("control.pause", {}),
-	closed("control.resume", {}),
-	closed("control.close", {}),
-	closed("trace.write", { line: RuntimeTraceLine }),
-] as const;
+const RUNTIME_SCHEMAS = [ForkAnswerSchema, closed("control.pause", {}), closed("control.resume", {}), closed("control.close", {}), closed("trace.write", { line: RuntimeTraceLine })] as const;
 
 /**
  * Everything a sandboxed program may ask the broker, on the socket mounted into the container. The set is closed: a kind that is not here is refused, and no kind starts a process or a container.

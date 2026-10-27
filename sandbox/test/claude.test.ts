@@ -14,14 +14,16 @@ test("any model id an alias names reaches the Anthropic request unchanged, think
 
 		if (model === undefined) throw new Error("the alias's model was not registered");
 		let payload: unknown;
-		await provider.streamSimple(model, CONTEXT, {
-			reasoning: "medium",
-			apiKey: "not-a-key",
-			onPayload: (body) => {
-				payload = body;
-				throw new Error("stop before sending");
-			},
-		}).result();
+		await provider
+			.streamSimple(model, CONTEXT, {
+				reasoning: "medium",
+				apiKey: "not-a-key",
+				onPayload: (body) => {
+					payload = body;
+					throw new Error("stop before sending");
+				},
+			})
+			.result();
 		expect(payload).toMatchObject({ model: id, thinking: { type: "adaptive" }, output_config: { effort: "medium" } });
 	});
 });

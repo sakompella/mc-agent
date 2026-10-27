@@ -95,8 +95,7 @@ export class Bridge extends Context.Service<
 
 				const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest((request) => HttpClientRequest.bearerToken(request, token)));
 
-				const get = (path: string): Effect.Effect<HttpClientResponse.HttpClientResponse, BridgeUnavailable> =>
-					client.get(`${url}${path}`).pipe(Effect.mapError((error) => unavailable(error.message)));
+				const get = (path: string): Effect.Effect<HttpClientResponse.HttpClientResponse, BridgeUnavailable> => client.get(`${url}${path}`).pipe(Effect.mapError((error) => unavailable(error.message)));
 
 				const withinTimeout = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E | BridgeUnavailable> =>
 					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
@@ -136,8 +135,7 @@ export class Bridge extends Context.Service<
 						screenId: headers["x-screen-id"],
 						capturedAtMs: headers["x-captured-at-ms"],
 						encodeMs: headers["x-encode-ms"],
-						source:
-							headers["x-source-width"] === undefined || headers["x-source-height"] === undefined ? undefined : { width: headers["x-source-width"], height: headers["x-source-height"] },
+						source: headers["x-source-width"] === undefined || headers["x-source-height"] === undefined ? undefined : { width: headers["x-source-width"], height: headers["x-source-height"] },
 					};
 				});
 

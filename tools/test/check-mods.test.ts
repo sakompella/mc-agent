@@ -10,8 +10,7 @@ import { checkInstance, compareVersions, failed, type Mod, modsInJar, parseVersi
 import { zipOf } from "../src/testing/zip-fixture.ts";
 import { Zip } from "../src/zip.ts";
 
-const jar = (meta: Mod["meta"], nested: ReadonlyArray<readonly [string, Buffer]> = []): Buffer =>
-	zipOf([["fabric.mod.json", Buffer.from(JSON.stringify({ schemaVersion: 1, ...meta }))], ...nested]);
+const jar = (meta: Mod["meta"], nested: ReadonlyArray<readonly [string, Buffer]> = []): Buffer => zipOf([["fabric.mod.json", Buffer.from(JSON.stringify({ schemaVersion: 1, ...meta }))], ...nested]);
 
 const version = gs.fromRegex("[0-9]{1,3}(\\.[0-9]{1,3}){0,3}(-[a-z]{1,4})?(\\+[a-z0-9]{1,4})?", { fullmatch: true });
 
@@ -63,7 +62,10 @@ test("a mod nested in a jar is read with where it came from, and its dependencie
 	const outer = jar({ id: "outer", version: "2.0.0", jars: [{ file: "META-INF/jars/inner-1.0.0.jar" }] }, [["META-INF/jars/inner-1.0.0.jar", inner]]);
 	const mods = await Effect.runPromise(modsInJar(outer, "outer.jar"));
 
-	expect(mods.map((mod) => [mod.meta.id, mod.origin])).toEqual([["outer", "outer.jar"], ["inner", "outer.jar > inner-1.0.0.jar"]]);
+	expect(mods.map((mod) => [mod.meta.id, mod.origin])).toEqual([
+		["outer", "outer.jar"],
+		["inner", "outer.jar > inner-1.0.0.jar"],
+	]);
 	expect(problemsOf(mods)).toEqual(["note (nested, Loader skips it) absent *  needed by inner (outer.jar > inner-1.0.0.jar)"]);
 });
 
@@ -76,12 +78,7 @@ test("missing and mismatched dependencies, breaks and duplicate ids are each rep
 
 	const mods = (await Promise.all(jars.map(([name, meta]) => Effect.runPromise(modsInJar(jar(meta), name))))).flat();
 
-	expect(problemsOf(mods)).toEqual([
-		"duplicate id c (c2.jar)",
-		"MISSING b *  needed by a (a.jar)",
-		"VERSION minecraft 1.21.11 !~ 1.20.x  needed by a",
-		"BREAKS a breaks c 1.5.0 (rule <2)",
-	]);
+	expect(problemsOf(mods)).toEqual(["duplicate id c (c2.jar)", "MISSING b *  needed by a (a.jar)", "VERSION minecraft 1.21.11 !~ 1.20.x  needed by a", "BREAKS a breaks c 1.5.0 (rule <2)"]);
 });
 
 test("a fabric.mod.json with a raw newline inside a string is read, as the loader reads it", async () => {

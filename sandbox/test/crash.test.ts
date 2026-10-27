@@ -70,7 +70,8 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 		stderr: "pipe",
 	});
 
-	const labelled = async (): Promise<string[]> => (await statePodman(["ps", "--all", "--filter", `label=lamo.run=${runLabel(layout.dir)}`, "--format", "{{.Names}}"])).stdout.split("\n").filter((name) => name !== "");
+	const labelled = async (): Promise<string[]> =>
+		(await statePodman(["ps", "--all", "--filter", `label=lamo.run=${runLabel(layout.dir)}`, "--format", "{{.Names}}"])).stdout.split("\n").filter((name) => name !== "");
 
 	const reconcile = async (): Promise<{ code: number; report: Report; stderr: string }> => {
 		const ran = await runIn(["bun", "src/cli.ts", "reconcile", layout.dir]);
@@ -78,7 +79,12 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 		return { code: ran.code, report: JSON.parse(ran.stdout), stderr: ran.stderr };
 	};
 
-	const bashRecords = (): BashRecord[] => (existsSync(layout.bash) ? readdirSync(layout.bash).filter((name) => name.endsWith(".json")).map((name) => parseBashRecord(readFileSync(join(layout.bash, name), "utf8")).unwrap()) : []);
+	const bashRecords = (): BashRecord[] =>
+		existsSync(layout.bash)
+			? readdirSync(layout.bash)
+					.filter((name) => name.endsWith(".json"))
+					.map((name) => parseBashRecord(readFileSync(join(layout.bash, name), "utf8")).unwrap())
+			: [];
 
 	const manifest = (): Manifest => parseManifest(readFileSync(layout.manifest, "utf8")).unwrap();
 
@@ -148,7 +154,16 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 	}, 120_000);
 
 	test("during a held move: its bash command and execution are interrupted, and the session is ended or had lapsed", async () => {
-		const t = cliRun(root, "held-move", "agent", (n): RouteReply => (n === 0 ? { calls: [{ name: "write", input: { path: "walk.ts", content: WALK } }, { name: "bash", input: { command: "bun run walk.ts", async: true } }] } : "hang"));
+		const t = cliRun(root, "held-move", "agent", (n): RouteReply =>
+			n === 0
+				? {
+						calls: [
+							{ name: "write", input: { path: "walk.ts", content: WALK } },
+							{ name: "bash", input: { command: "bun run walk.ts", async: true } },
+						],
+					}
+				: "hang",
+		);
 
 		try {
 			await until(() => t.bridge.held.includes("forward"), "the held move");
@@ -203,7 +218,13 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 	}, 120_000);
 
 	test("a program run whose bridge fails the release at stop names the failed step and exits 1", async () => {
-		const t = cliRun(root, "release-fails", "program", undefined, `import { mcsdk } from "mcsdk";\n\nawait mcsdk.core.takeControl();\nawait mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1500 });\n`);
+		const t = cliRun(
+			root,
+			"release-fails",
+			"program",
+			undefined,
+			`import { mcsdk } from "mcsdk";\n\nawait mcsdk.core.takeControl();\nawait mcsdk.core.move({ forward: 1, strafe: 0, durationMs: 1500 });\n`,
+		);
 
 		try {
 			await until(() => t.bridge.held.includes("forward"), "the held move");
@@ -249,7 +270,16 @@ describe.skipIf(skip !== null)(skip === null ? "an agent run its caller finishes
 	});
 
 	test("on SIGUSR1 during a held move: the keys are released, the post-run turn runs, and the CLI exits 0 with outcome finished", async () => {
-		const t = cliRun(root, "finished", "agent", (n): RouteReply => (n === 0 ? { calls: [{ name: "write", input: { path: "walk.ts", content: WALK } }, { name: "bash", input: { command: "bun run walk.ts", async: true } }] } : "text"));
+		const t = cliRun(root, "finished", "agent", (n): RouteReply =>
+			n === 0
+				? {
+						calls: [
+							{ name: "write", input: { path: "walk.ts", content: WALK } },
+							{ name: "bash", input: { command: "bun run walk.ts", async: true } },
+						],
+					}
+				: "text",
+		);
 
 		try {
 			await until(() => t.bridge.held.includes("forward"), "the held move");
@@ -258,7 +288,12 @@ describe.skipIf(skip !== null)(skip === null ? "an agent run its caller finishes
 			expect(await t.proc.exited).toBe(0);
 			expect(t.bridge.held).toEqual([]);
 			expect(t.manifest()).toMatchObject({ status: "finished", outcome: { ended: "finished" }, stopFailures: [] });
-			expect(readFileSync(t.layout.trace, "utf8").split("\n").filter((line) => line.includes('"kind":"phase"')).map((line) => JSON.parse(line).name)).toEqual(["post-run"]);
+			expect(
+				readFileSync(t.layout.trace, "utf8")
+					.split("\n")
+					.filter((line) => line.includes('"kind":"phase"'))
+					.map((line) => JSON.parse(line).name),
+			).toEqual(["post-run"]);
 			expect(await t.labelled()).toEqual([]);
 		} finally {
 			t.close();

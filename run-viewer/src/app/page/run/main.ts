@@ -112,8 +112,7 @@ const body = <A, I>(schema: Schema.Codec<A, I>, response: Response) =>
 		Effect.mapError((error) => new RequestFailed({ reason: String(error) })),
 	);
 
-const refused = (response: Response) =>
-	Effect.promise(() => response.text()).pipe(Effect.flatMap((reason) => Effect.fail(new RequestFailed({ reason: `${response.status}: ${reason}` }))));
+const refused = (response: Response) => Effect.promise(() => response.text()).pipe(Effect.flatMap((reason) => Effect.fail(new RequestFailed({ reason: `${response.status}: ${reason}` }))));
 
 const decoded = <A, I>(schema: Schema.Codec<A, I>, url: string) => answer(url).pipe(Effect.flatMap((response) => (response.ok ? body(schema, response) : refused(response))));
 
@@ -252,7 +251,12 @@ const wheelScroll = (element: HTMLElement) =>
 export const ScrubTimeline = Mount.defineStream("ScrubTimeline", {
 	messages: [Message.ScrubbedTo, Message.ScrolledWindow],
 	execute: ({ element }) =>
-		!(element instanceof HTMLElement) ? Stream.empty : Stream.merge(pressAndDrag(element, (fraction) => Message.ScrubbedTo({ fraction })), wheelScroll(element)),
+		!(element instanceof HTMLElement)
+			? Stream.empty
+			: Stream.merge(
+					pressAndDrag(element, (fraction) => Message.ScrubbedTo({ fraction })),
+					wheelScroll(element),
+				),
 });
 
 /** The overview strip of the whole run: a press or drag on it moves the playhead there and the window to it. */
@@ -314,7 +318,22 @@ export const enter = (model: Model, wanted: Readonly<{ run: Option.Option<string
 const opened = (model: Model, run: Run, etag: Option.Option<string>, t: Option.Option<number>): Model => {
 	const playhead = Option.match(t, { onNone: () => (isLive(run) ? endOf(run, model.now) : run.startedAt), onSome: (seconds) => clamp(run.startedAt + seconds * 1000, run, model.now) });
 
-	return withWatch(model, inView(model, { run, etag, playhead, windowStart: centredAt(run, model.now, playhead, spanOf(model.zoom)), scrolledAway: false, playing: false, following: isLive(run) && Option.isNone(t), open: [], frame: FrameSource.Agent({ picked: Option.none() }), summaries: Option.none(), papercuts: [] }));
+	return withWatch(
+		model,
+		inView(model, {
+			run,
+			etag,
+			playhead,
+			windowStart: centredAt(run, model.now, playhead, spanOf(model.zoom)),
+			scrolledAway: false,
+			playing: false,
+			following: isLive(run) && Option.isNone(t),
+			open: [],
+			frame: FrameSource.Agent({ picked: Option.none() }),
+			summaries: Option.none(),
+			papercuts: [],
+		}),
+	);
 };
 
 const refreshed = (model: Model, watch: Watch, run: Run, etag: Option.Option<string>): Model =>
@@ -368,11 +387,7 @@ const polled = (model: Model): Return =>
 		const live = isLive(watch.run);
 		const summarizing = Option.exists(watch.summaries, (summaries) => summaries.state === "on" && (summaries.pending > 0 || live));
 
-		const commands = [
-			...(live || watch.run.evaluator === null ? [LoadRun({ id, etag: watch.etag })] : []),
-			...(live ? [LoadPapercuts({ id })] : []),
-			...(summarizing ? [LoadSummaries({ id })] : []),
-		];
+		const commands = [...(live || watch.run.evaluator === null ? [LoadRun({ id, etag: watch.etag })] : []), ...(live ? [LoadPapercuts({ id })] : []), ...(summarizing ? [LoadSummaries({ id })] : [])];
 
 		return { model, commands };
 	});
@@ -381,7 +396,9 @@ const nearestSample = (watch: Watch, x: number, z: number): Option.Option<number
 	const samples = watch.run.evaluator?.track?.samples ?? [];
 	const distance = (sample: { readonly x: number; readonly z: number }): number => Math.hypot(sample.x - x, sample.z - z);
 
-	return Option.fromUndefinedOr(samples.reduce<(typeof samples)[number] | undefined>((best, sample) => (best === undefined || distance(sample) < distance(best) ? sample : best), undefined)).pipe(Option.map((sample) => sample.at));
+	return Option.fromUndefinedOr(samples.reduce<(typeof samples)[number] | undefined>((best, sample) => (best === undefined || distance(sample) < distance(best) ? sample : best), undefined)).pipe(
+		Option.map((sample) => sample.at),
+	);
 };
 
 export const update = (model: Model, message: Message): Return =>
@@ -420,7 +437,8 @@ export const update = (model: Model, message: Message): Return =>
 
 				return seek(model, { ...watch, windowStart: centredAt(watch.run, model.now, at, spanOf(model.zoom)) }, at, Option.none());
 			}),
-		ScrolledWindow: ({ by }) => watched(model, (watch) => ({ model: withWatch(model, { ...watch, scrolledAway: true, windowStart: scrolled(watch.run, model.now, watch.windowStart, spanOf(model.zoom), by) }) })),
+		ScrolledWindow: ({ by }) =>
+			watched(model, (watch) => ({ model: withWatch(model, { ...watch, scrolledAway: true, windowStart: scrolled(watch.run, model.now, watch.windowStart, spanOf(model.zoom), by) }) })),
 		ClickedTime: ({ at }) => watched(model, (watch) => seek(model, watch, at, Option.none())),
 		ClickedLook: ({ at, image }) => watched(model, (watch) => seek(model, watch, at, Option.some(image))),
 		ClickedPath: ({ x, z }) => watched(model, (watch) => Option.match(nearestSample(watch, x, z), { onNone: () => ({ model }), onSome: (at) => seek(model, watch, at, Option.none()) })),
@@ -428,7 +446,9 @@ export const update = (model: Model, message: Message): Return =>
 			watched(model, (watch) => ({ model: withWatch(model, { ...watch, open: open ? [...watch.open.filter((shown) => shown !== key), key] : watch.open.filter((shown) => shown !== key) }) })),
 		ChoseTab: ({ tab }) => ({ model: modifyFields(model, { tab: () => tab }) }),
 		ToggledClientScreen: () =>
-			watched(model, (watch) => ({ model: withWatch(model, { ...watch, frame: FrameSource.match(watch.frame, { Agent: () => FrameSource.Client(), Client: () => FrameSource.Agent({ picked: Option.none() }) }) }) })),
+			watched(model, (watch) => ({
+				model: withWatch(model, { ...watch, frame: FrameSource.match(watch.frame, { Agent: () => FrameSource.Client(), Client: () => FrameSource.Agent({ picked: Option.none() }) }) }),
+			})),
 		CompletedKeepInView: () => ({ model }),
 	});
 
@@ -450,7 +470,8 @@ const LIVE_TICK_MS = 1000;
 
 const POLL = Duration.seconds(2);
 
-const openWatch = (model: Model): Option.Option<Watch> => Shown.match(model.shown, { NoRun: () => Option.none(), Opening: () => Option.none(), Refused: () => Option.none(), Open: ({ watch }) => Option.some(watch) });
+const openWatch = (model: Model): Option.Option<Watch> =>
+	Shown.match(model.shown, { NoRun: () => Option.none(), Opening: () => Option.none(), Refused: () => Option.none(), Open: ({ watch }) => Option.some(watch) });
 
 /** How often the wall clock ticks: often while playing, once a second while a live run grows, not at all otherwise. */
 const tickEvery = (model: Model): Option.Option<number> =>
@@ -525,7 +546,13 @@ export const subscriptions = Subscription.make<Model, Message>()((entry) => ({
 		{ run: Schema.Option(Schema.String) },
 		{
 			modelToDependencies: (model) => ({ run: pollsFor(model) }),
-			dependenciesToStream: ({ run }) => (Option.isSome(run) ? Stream.tick(POLL).pipe(Stream.drop(1), Stream.map(() => Message.Polled())) : Stream.empty),
+			dependenciesToStream: ({ run }) =>
+				Option.isSome(run)
+					? Stream.tick(POLL).pipe(
+							Stream.drop(1),
+							Stream.map(() => Message.Polled()),
+						)
+					: Stream.empty,
 		},
 	),
 	keys: entry(

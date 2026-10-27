@@ -136,7 +136,10 @@ const compareReports = (python: Report, typescript: Report): ReadonlyArray<Diffe
 		if (old === undefined || now === undefined || "refused" in old !== "refused" in now) {
 			differences.push({ set: name, field: "refused", python: String(old === undefined || "refused" in old), typescript: String(now === undefined || "refused" in now) });
 		} else if (!("refused" in old) && !("refused" in now)) {
-			const [pythonView, typescriptView] = [{ ...old, settings: masked(old.settings) }, { ...now, settings: masked(now.settings) }];
+			const [pythonView, typescriptView] = [
+				{ ...old, settings: masked(old.settings) },
+				{ ...now, settings: masked(now.settings) },
+			];
 
 			for (const field of new Set([...Object.keys(old), ...Object.keys(now)])) {
 				const [was, is] = [JSON.stringify(new Map(Object.entries(pythonView)).get(field)), JSON.stringify(new Map(Object.entries(typescriptView)).get(field))];

@@ -107,7 +107,9 @@ const objectives = Match.type<VerifierSpec>().pipe(
 );
 
 export const prepare = (spec: VerifierSpec): Effect.Effect<void, RconUnavailable, Rcon> =>
-	Effect.forEach(objectives(spec), ([objective, criterion]) => Effect.andThen(send(`scoreboard objectives remove ${objective}`), send(`scoreboard objectives add ${objective} ${criterion}`)), { discard: true });
+	Effect.forEach(objectives(spec), ([objective, criterion]) => Effect.andThen(send(`scoreboard objectives remove ${objective}`), send(`scoreboard objectives add ${objective} ${criterion}`)), {
+		discard: true,
+	});
 
 export const clear = (spec: VerifierSpec): Effect.Effect<void, RconUnavailable, Rcon> =>
 	Effect.forEach(objectives(spec), ([objective]) => send(`scoreboard objectives remove ${objective}`), { discard: true });
@@ -127,11 +129,14 @@ const advancementScoring = (spec: Spec<"Advancement">, doneAt: number | null = n
 const holdsScoring = (spec: Spec<"Holds">, most = 0, doneAt: number | null = null): Scoring => ({
 	pollS: spec.poll_s,
 	poll: (player, at) =>
-		Effect.map(Effect.forEach(spec.items, (item) => countItem(spec.holder ?? player, item)), (counts) => {
-			const held = counts.reduce((total, count) => total + count, 0);
+		Effect.map(
+			Effect.forEach(spec.items, (item) => countItem(spec.holder ?? player, item)),
+			(counts) => {
+				const held = counts.reduce((total, count) => total + count, 0);
 
-			return holdsScoring(spec, Math.max(most, held), doneAt ?? (held >= spec.at_least ? round(at, 1) : null));
-		}),
+				return holdsScoring(spec, Math.max(most, held), doneAt ?? (held >= spec.at_least ? round(at, 1) : null));
+			},
+		),
 	end: () => doneOnce(doneAt),
 	fields: { done: doneAt !== null, time_to_done_s: doneAt, bench: { most_held: most } },
 });
@@ -223,8 +228,9 @@ const peakRateScoring = (spec: Spec<"PeakRate">, samples: ReadonlyArray<Sample> 
 	return {
 		pollS: spec.poll_s,
 		poll: (player, at) =>
-			Effect.map(Effect.forEach(objectivesOf(spec.criteria), (objective) => readScore(player, objective)), (counts) =>
-				peakRateScoring(spec, [...samples, [round(at, 1), counts.reduce((total, count) => total + count, 0)]]),
+			Effect.map(
+				Effect.forEach(objectivesOf(spec.criteria), (objective) => readScore(player, objective)),
+				(counts) => peakRateScoring(spec, [...samples, [round(at, 1), counts.reduce((total, count) => total + count, 0)]]),
 			),
 		end: () => undefined,
 		fields: {
@@ -252,8 +258,7 @@ export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 /** The score, and how far the player got from `start` on the ground plane, for runs that wander. */
 export const travelled = (inner: Scoring, start: readonly [number, number], farthest = 0.0): Scoring => ({
 	pollS: inner.pollS,
-	poll: (player, at, position) =>
-		Effect.map(inner.poll(player, at, position), (next) => travelled(next, start, Math.max(farthest, Math.hypot(start[0] - position[0], start[1] - position[2])))),
+	poll: (player, at, position) => Effect.map(inner.poll(player, at, position), (next) => travelled(next, start, Math.max(farthest, Math.hypot(start[0] - position[0], start[1] - position[2])))),
 	end: (at) => inner.end(at),
 	fields: { milestones: {}, ...inner.fields, bench: { ...inner.fields.bench, max_distance_from_start: round(farthest, 1) } },
 });

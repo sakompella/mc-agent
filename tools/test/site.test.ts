@@ -50,7 +50,14 @@ with tempfile.TemporaryDirectory() as directory:
 print(json.dumps(out))
 `;
 
-	const codes = [...Array(0x180).keys(), ...Array(0x100).keys().map((offset) => 0x2000 + offset), 0x3000].filter((code) => ![0x22, 0x27, 0x5c].includes(code));
+	const codes = [
+		...Array(0x180).keys(),
+		...Array(0x100)
+			.keys()
+			.map((offset) => 0x2000 + offset),
+		0x3000,
+	].filter((code) => ![0x22, 0x27, 0x5c].includes(code));
+
 	const run = Bun.spawnSync(["python3", "-c", SPLITLINES], { cwd: join(import.meta.dir, ".."), stdin: new TextEncoder().encode(JSON.stringify(codes)), env: { ...process.env, PYTHONUTF8: "1" } });
 
 	expect(run.stderr.toString()).toBe("");
@@ -80,15 +87,29 @@ const withSets = <A, E>(environment: Environment, program: Effect.Effect<A, E, S
 	program.pipe(Effect.provide(Sets.layer(root, environment)), Effect.provide(BunServices.layer), Effect.runPromise);
 
 test("without LAMO_SET the set is the default one, from run/site.env, with the bridge every program finds without flags", async () => {
-	const set = await withSets({}, Effect.flatMap(Sets, (sets) => sets.selected));
+	const set = await withSets(
+		{},
+		Effect.flatMap(Sets, (sets) => sets.selected),
+	);
 
-	expect(set).toMatchObject({ name: "lamo", player: "lamo", serverHost: "10.0.0.1", serverPort: 25565, rconPort: 25575, bridgeUrl: "http://127.0.0.1:8766", serverSsh: ["ssh", "-o", "ConnectTimeout=10", "me@host"] });
+	expect(set).toMatchObject({
+		name: "lamo",
+		player: "lamo",
+		serverHost: "10.0.0.1",
+		serverPort: 25565,
+		rconPort: 25575,
+		bridgeUrl: "http://127.0.0.1:8766",
+		serverSsh: ["ssh", "-o", "ConnectTimeout=10", "me@host"],
+	});
 	expect(set.bridgeTokenFile.endsWith("/run/bridge-token")).toBe(true);
 	expect(set.rconPassword === undefined ? undefined : Redacted.value(set.rconPassword)).toBe("a b");
 });
 
 test("a named set has its player and bridge from its own file, and nothing from the default set's", async () => {
-	const set = await withSets({ LAMO_SET: "lamo_b" }, Effect.flatMap(Sets, (sets) => sets.selected));
+	const set = await withSets(
+		{ LAMO_SET: "lamo_b" },
+		Effect.flatMap(Sets, (sets) => sets.selected),
+	);
 
 	expect(set).toMatchObject({ name: "lamo_b", player: "lamo_b", serverHost: "127.0.0.1", serverPort: 25566, bridgeUrl: "http://127.0.0.1:8767", bridgeTokenFile: "/t/b.token" });
 	expect(set.rconPassword).toBeUndefined();
@@ -108,13 +129,21 @@ test("LAMO_SET names the default set as well as leaving it out", async () => {
 });
 
 test("the environment overrides a set file", async () => {
-	const address = await withSets({ LAMO_SET: "lamo_b", MC_SERVER_PORT: "1" }, Effect.flatMap(Sets, (sets) => sets.server("lamo_b")));
+	const address = await withSets(
+		{ LAMO_SET: "lamo_b", MC_SERVER_PORT: "1" },
+		Effect.flatMap(Sets, (sets) => sets.server("lamo_b")),
+	);
 
 	expect(address).toEqual({ host: "127.0.0.1", port: 1 });
 });
 
 test("the sets are the default one and each set file", async () => {
-	expect(await withSets({}, Effect.flatMap(Sets, (sets) => sets.names))).toEqual(["lamo", "lamo_b", "lamo_c"]);
+	expect(
+		await withSets(
+			{},
+			Effect.flatMap(Sets, (sets) => sets.names),
+		),
+	).toEqual(["lamo", "lamo_b", "lamo_c"]);
 });
 
 test("a set that cannot be read says which set, which file and which key", async () => {

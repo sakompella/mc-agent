@@ -50,10 +50,9 @@ export class Remote extends Context.Service<
 						Effect.gen(function* () {
 							const handle = yield* spawner.spawn(ChildProcess.make(program ?? "sh", args, { stdin: "ignore" }));
 
-							const [stdout, stderr, exitCode] = yield* Effect.all(
-								[Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode],
-								{ concurrency: "unbounded" },
-							);
+							const [stdout, stderr, exitCode] = yield* Effect.all([Stream.mkString(Stream.decodeText(handle.stdout)), Stream.mkString(Stream.decodeText(handle.stderr)), handle.exitCode], {
+								concurrency: "unbounded",
+							});
 
 							return { stdout, stderr, exitCode };
 						}),

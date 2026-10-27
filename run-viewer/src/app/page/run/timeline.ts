@@ -37,11 +37,17 @@ const percent = (bar: Scale, at: number): string => `${Math.min(Math.max(bar.pos
 
 const between = (bar: Scale, from: number, to: number) => ({ left: percent(bar, from), width: `calc(${percent(bar, to)} - ${percent(bar, from)})` });
 
-const momentsIn = (run: Run, start: number, end: number): Run["moments"] => run.moments.slice(countWhile(run, (at) => at < start), countWhile(run, (at) => at <= end));
+const momentsIn = (run: Run, start: number, end: number): Run["moments"] =>
+	run.moments.slice(
+		countWhile(run, (at) => at < start),
+		countWhile(run, (at) => at <= end),
+	);
 
 const ticksOf = (run: Run, bar: Scale) =>
 	momentsIn(run, bar.start, bar.end).flatMap((moment) =>
-		Option.toArray(Option.fromUndefinedOr(TICKS[moment.kind])).map((tick) => Canvas.Rect({ x: bar.pos(moment.at) * LANE_UNITS, y: tick.top, width: tick.width, height: tick.height, fill: tick.color })),
+		Option.toArray(Option.fromUndefinedOr(TICKS[moment.kind])).map((tick) =>
+			Canvas.Rect({ x: bar.pos(moment.at) * LANE_UNITS, y: tick.top, width: tick.width, height: tick.height, fill: tick.color }),
+		),
 	);
 
 /** The agent lane's ticks, the idle folds and the evaluator lane (milestones, deaths and the stretch with client frames) inside the window `bar`. Pure in the run and the window, so it is drawn again only when they change. */
@@ -54,7 +60,11 @@ export const lanesView = (h: H, run: Run, bar: Scale): ReadonlyArray<Html> => {
 	const ticks = ticksOf(run, bar);
 
 	const folds = bar.folds.map((fold) =>
-		h.keyed("div")(`fold:${fold.start}`, [h.Class("fold"), h.Style(between(bar, fold.start, fold.end)), h.Title(`nothing happened for ${clockText(fold.end - fold.start)}`)], [`idle ${clockText(fold.end - fold.start)}`]),
+		h.keyed("div")(
+			`fold:${fold.start}`,
+			[h.Class("fold"), h.Style(between(bar, fold.start, fold.end)), h.Title(`nothing happened for ${clockText(fold.end - fold.start)}`)],
+			[`idle ${clockText(fold.end - fold.start)}`],
+		),
 	);
 
 	const placed: Array<{ readonly name: string; readonly at: number; readonly low: boolean }> = [];
@@ -75,24 +85,28 @@ export const lanesView = (h: H, run: Run, bar: Scale): ReadonlyArray<Html> => {
 		[
 			...Option.toArray(strip),
 			...placed.map((mark) =>
-				h.keyed("div")(`mark:${mark.name}:${mark.at}`, [h.Class(mark.low ? "mark low" : "mark"), h.Style({ left: percent(bar, mark.at) }), h.Title(`${clockText(mark.at - run.startedAt)} ${mark.name}`)], [mark.name.replaceAll("_", " ")]),
+				h.keyed("div")(
+					`mark:${mark.name}:${mark.at}`,
+					[h.Class(mark.low ? "mark low" : "mark"), h.Style({ left: percent(bar, mark.at) }), h.Title(`${clockText(mark.at - run.startedAt)} ${mark.name}`)],
+					[mark.name.replaceAll("_", " ")],
+				),
 			),
 			...deaths.map((at) => h.keyed("div")(`death:${at}`, [h.Class("died"), h.Style({ left: percent(bar, at) }), h.Title(`died at ${clockText(at - run.startedAt)}`)], ["✕"])),
 		],
 	);
 
-	return [
-		...folds,
-		h.div([h.Class("agentlane")], [Canvas.view({ width: LANE_UNITS, height: LANE_HEIGHT, "shapes": ticks }, h)]),
-		...(evaluator !== null || clients.length > 0 ? [evaluatorLane] : []),
-	];
+	return [...folds, h.div([h.Class("agentlane")], [Canvas.view({ width: LANE_UNITS, height: LANE_HEIGHT, "shapes": ticks }, h)]), ...(evaluator !== null || clients.length > 0 ? [evaluatorLane] : [])];
 };
 
 /** The timeline's window under the playhead: drag or tap anywhere on it to move there, turn the wheel over it to scroll it. The playhead is drawn only while it is inside the window. */
 export const tracksView = (h: H, lanes: Html, shown: Scale, playhead: number): Html =>
 	h.div(
 		[h.Class("tracks"), h.OnMount(ScrubTimeline())],
-		[lanes, h.div([h.Class("fill"), h.Style({ width: percent(shown, playhead) })]), ...(playhead >= shown.start && playhead <= shown.end ? [h.div([h.Class("playhead"), h.Style({ left: percent(shown, playhead) })])] : [])],
+		[
+			lanes,
+			h.div([h.Class("fill"), h.Style({ width: percent(shown, playhead) })]),
+			...(playhead >= shown.start && playhead <= shown.end ? [h.div([h.Class("playhead"), h.Style({ left: percent(shown, playhead) })])] : []),
+		],
 	);
 
 /** The agent lane's ticks over the whole run, small. Pure in the run and the bar. */

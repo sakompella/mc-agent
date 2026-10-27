@@ -110,8 +110,7 @@ const errorOf = (value: Json): string | undefined => {
 /** Both sides fail on a run: the TypeScript tags and the Python classes differ by name, so only failing on one side is a difference. */
 const sameFailure = (old: Json, now: Json): boolean => errorOf(old) !== undefined && errorOf(now) !== undefined;
 
-const deltas = (run: string, prefix: string, old: Json, now: Json): ReadonlyArray<Difference> =>
-	sameFailure(old, now) ? [] : diff(old, now, prefix, false).map((delta) => ({ ...delta, run }));
+const deltas = (run: string, prefix: string, old: Json, now: Json): ReadonlyArray<Difference> => (sameFailure(old, now) ? [] : diff(old, now, prefix, false).map((delta) => ({ ...delta, run })));
 
 const subdirectories = (directory: string) =>
 	Effect.gen(function* () {
@@ -119,7 +118,12 @@ const subdirectories = (directory: string) =>
 		const entries = yield* fs.readDirectory(directory).pipe(Effect.orElseSucceed(() => []));
 		const paths = entries.toSorted().map((entry) => join(directory, entry));
 
-		return yield* Effect.filter(paths, (path) => fs.stat(path).pipe(Effect.map((info) => info.type === "Directory"), Effect.orElseSucceed(() => false)));
+		return yield* Effect.filter(paths, (path) =>
+			fs.stat(path).pipe(
+				Effect.map((info) => info.type === "Directory"),
+				Effect.orElseSucceed(() => false),
+			),
+		);
 	});
 
 const holding = (directories: ReadonlyArray<string>, file: string) =>
@@ -182,7 +186,13 @@ const tree = (directory: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const entries = yield* fs.readDirectory(directory, { recursive: true }).pipe(Effect.orElseSucceed(() => []));
-		const files = yield* Effect.filter(entries, (entry) => fs.stat(join(directory, entry)).pipe(Effect.map((info) => info.type === "File"), Effect.orElseSucceed(() => false)));
+
+		const files = yield* Effect.filter(entries, (entry) =>
+			fs.stat(join(directory, entry)).pipe(
+				Effect.map((info) => info.type === "File"),
+				Effect.orElseSucceed(() => false),
+			),
+		);
 
 		const read = yield* Effect.forEach(files.toSorted(), (entry) =>
 			fs.readFileString(join(directory, entry)).pipe(
@@ -219,7 +229,8 @@ const exportOf = (checkout: string, settings: string, runDirs: ReadonlyArray<str
 				const run = file.includes("/") ? (file.split("/")[0] ?? "-") : "-";
 				const path = `${mode} ${file.includes("/") ? file.split("/").slice(1).join("/") : file}#`;
 
-				if (was === undefined || is === undefined) return [{ run, path: `${path}/file`, old: Option.fromUndefinedOr(was === undefined ? undefined : "present"), new: Option.fromUndefinedOr(is === undefined ? undefined : "present") }];
+				if (was === undefined || is === undefined)
+					return [{ run, path: `${path}/file`, old: Option.fromUndefinedOr(was === undefined ? undefined : "present"), new: Option.fromUndefinedOr(is === undefined ? undefined : "present") }];
 
 				return diff(was, is, path, false).map((delta) => ({ ...delta, run }));
 			});
@@ -234,12 +245,15 @@ const compareRoot = (logs: string, checkout: string, settings: string) =>
 		const recorded = yield* holding(runDirs, RECORD_FILE);
 		const agentDirs = yield* holding(yield* subdirectories(join(logs, "programming-runs")), join("control", "trace.jsonl"));
 
-		const [oldRuns, oldCode, oldHistory, oldBench] = yield* Effect.all([
-			python(checkout, settings, "runs", recorded),
-			python(checkout, settings, "code", agentDirs),
-			python(checkout, settings, "history", [join(logs, "runs")]),
-			python(checkout, settings, "bench-report", recorded),
-		], { concurrency: 4 });
+		const [oldRuns, oldCode, oldHistory, oldBench] = yield* Effect.all(
+			[
+				python(checkout, settings, "runs", recorded),
+				python(checkout, settings, "code", agentDirs),
+				python(checkout, settings, "history", [join(logs, "runs")]),
+				python(checkout, settings, "bench-report", recorded),
+			],
+			{ concurrency: 4 },
+		);
 
 		const runs = yield* perRun(recorded, oldRuns);
 		const code = yield* perAgentRun(agentDirs, oldCode);
@@ -262,7 +276,10 @@ export const readers = Command.make(
 	{
 		roots,
 		known: knownFile,
-		python: Flag.String("python").pipe(Flag.optional, Flag.withDescription(`a checkout with the Python readers (default: liveeval/ and tools/ of ${PYTHON_READERS}, unpacked to a temporary directory)`)),
+		python: Flag.String("python").pipe(
+			Flag.optional,
+			Flag.withDescription(`a checkout with the Python readers (default: liveeval/ and tools/ of ${PYTHON_READERS}, unpacked to a temporary directory)`),
+		),
 		settings: Flag.String("settings").pipe(Flag.withDefault(REPO), Flag.withDescription("the checkout whose run/site.env and run/sets/ name the hosts the Harbor export scrubs")),
 	},
 	(flags) =>

@@ -7,9 +7,29 @@ import type { JsonSchema } from "./models/structured-output.ts";
 
 const id = Type.String({ minLength: 1, maxLength: 64 });
 
-export const ForkSchema = Type.Object({ id, kind: Type.Literal("ai.fork"), task: Type.String({ minLength: 1, maxLength: 16000 }), tools: Type.Optional(Type.Array(Type.Union(TOOL_NAMES.map((name) => Type.Literal(name))), { maxItems: 32, uniqueItems: true })), schema: Type.Optional(Type.Record(Type.String(), Type.Unknown())) }, { additionalProperties: false });
+export const ForkSchema = Type.Object(
+	{
+		id,
+		kind: Type.Literal("ai.fork"),
+		task: Type.String({ minLength: 1, maxLength: 16000 }),
+		tools: Type.Optional(Type.Array(Type.Union(TOOL_NAMES.map((name) => Type.Literal(name))), { maxItems: 32, uniqueItems: true })),
+		schema: Type.Optional(Type.Record(Type.String(), Type.Unknown())),
+	},
+	{ additionalProperties: false },
+);
 
-export const ForkAnswerSchema = Type.Object({ id, kind: Type.Literal("fork.answer"), fork: id, answer: Type.Union([Type.Object({ ok: Type.Literal(true), value: Type.Unknown() }, { additionalProperties: false }), Type.Object({ ok: Type.Literal(false), error: Type.String({ maxLength: 1000 }) }, { additionalProperties: false })]) }, { additionalProperties: false });
+export const ForkAnswerSchema = Type.Object(
+	{
+		id,
+		kind: Type.Literal("fork.answer"),
+		fork: id,
+		answer: Type.Union([
+			Type.Object({ ok: Type.Literal(true), value: Type.Unknown() }, { additionalProperties: false }),
+			Type.Object({ ok: Type.Literal(false), error: Type.String({ maxLength: 1000 }) }, { additionalProperties: false }),
+		]),
+	},
+	{ additionalProperties: false },
+);
 
 export type ForkTask = { fork: string; execution: string; parent: string; signal: AbortSignal; task: string; tools?: Static<typeof ForkSchema>["tools"]; schema?: JsonSchema };
 
@@ -21,11 +41,14 @@ export const createForks = () => {
 	let handler: ((task: ForkTask) => void) | null = null;
 
 	return {
-		listen: (next: ((task: ForkTask) => void) | null): void => { handler = next; },
+		listen: (next: ((task: ForkTask) => void) | null): void => {
+			handler = next;
+		},
 		start: (task: Omit<ForkTask, "signal">): Promise<Result<AiJson, Refusal>> => {
 			if (handler === null) return Promise.resolve(Result.err({ code: "model-error", message: "the main conversation is not running" }));
 
-			if (pending.size >= 4 || [...pending.values()].filter((entry) => entry.task.execution === task.execution).length >= 2) return Promise.resolve(Result.err({ code: "busy", message: "no free fork slot" }));
+			if (pending.size >= 4 || [...pending.values()].filter((entry) => entry.task.execution === task.execution).length >= 2)
+				return Promise.resolve(Result.err({ code: "busy", message: "no free fork slot" }));
 
 			return new Promise((settle) => {
 				const abort = new AbortController();
@@ -45,11 +68,12 @@ export const createForks = () => {
 			return true;
 		},
 		cancel: (execution: string): void => {
-			for (const [id, waiting] of pending) if (waiting.task.execution === execution) {
-				pending.delete(id);
-				waiting.abort.abort();
-				waiting.settle(Result.err({ code: "execution-ended", message: "the calling execution ended" }));
-			}
+			for (const [id, waiting] of pending)
+				if (waiting.task.execution === execution) {
+					pending.delete(id);
+					waiting.abort.abort();
+					waiting.settle(Result.err({ code: "execution-ended", message: "the calling execution ended" }));
+				}
 		},
 	};
 };

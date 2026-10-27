@@ -137,7 +137,10 @@ const readManifest = <A, I>(main: string, version: string, manifest: Schema.Code
 
 		const file = join(main, "versions", version, `${version}.json`);
 
-		return yield* fs.readFileString(file).pipe(Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(manifest))), Effect.catch((error) => fail(TOOL, `${file}: ${error.message}`)));
+		return yield* fs.readFileString(file).pipe(
+			Effect.flatMap(Schema.decodeEffect(Schema.fromJsonString(manifest))),
+			Effect.catch((error) => fail(TOOL, `${file}: ${error.message}`)),
+		);
 	});
 
 export interface Overrides {
@@ -182,7 +185,10 @@ if (import.meta.main) {
 
 			if (Option.isSome(instance)) return yield* Console.log(shell.join(yield* buildLaunch(CHECKOUT, join(CHECKOUT, "client", instance.value))));
 
-			const template = shell.join(yield* buildLaunch(CHECKOUT, "<WORK_DIR>", { server: "<SERVER>" })).replaceAll("'<WORK_DIR>'", "<WORK_DIR>").replaceAll("'<SERVER>'", "<SERVER>");
+			const template = shell
+				.join(yield* buildLaunch(CHECKOUT, "<WORK_DIR>", { server: "<SERVER>" }))
+				.replaceAll("'<WORK_DIR>'", "<WORK_DIR>")
+				.replaceAll("'<SERVER>'", "<SERVER>");
 
 			yield* fs.writeFileString(join(CHECKOUT, "client", "launch_cmd.txt"), `${template}\n`);
 			yield* Console.log(template);

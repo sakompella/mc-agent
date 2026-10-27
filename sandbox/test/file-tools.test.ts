@@ -40,7 +40,8 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 		faux.appendResponses([respond]);
 		const last = context.messages.at(-1);
 
-		if (last?.role === "toolResult") results.push({ tool: last.toolName, text: textOf(last), images: last.content.flatMap((block) => (block.type === "image" ? [block.data] : [])), isError: last.isError });
+		if (last?.role === "toolResult")
+			results.push({ tool: last.toolName, text: textOf(last), images: last.content.flatMap((block) => (block.type === "image" ? [block.data] : [])), isError: last.isError });
 		else if (last !== undefined) queued = answer(untimed(textOf(last)));
 		const next = queued.shift();
 
@@ -75,7 +76,15 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped, with the parent its execution claimed, where the sandbox cannot read it", async () => {
 		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: null } }, new World(), FRAME_PNG);
 		const { layout } = t.runtime;
-		const spec = { workspace: workspaceUnder(t.root, layout.workspace).unwrap(), sdk: hostPath(layout.sdk).unwrap(), libraries: hostPath(layout.libraries).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() };
+
+		const spec = {
+			workspace: workspaceUnder(t.root, layout.workspace).unwrap(),
+			sdk: hostPath(layout.sdk).unwrap(),
+			libraries: hostPath(layout.libraries).unwrap(),
+			brokerSocket: brokerSocketAt(layout.socket).unwrap(),
+			image: imageRef(IMAGE).unwrap(),
+		};
+
 		const envs: ContainerExecutionEnv[] = [];
 
 		const startEnv = async (): Promise<SandboxEnv> => {
@@ -100,7 +109,17 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 				: [],
 		);
 
-		const loop = await openMainLoop({ playedMs: () => 0, runtime: t.runtime, storage: new MemoryStorage(), models: model.models, model: MODEL, alias: "main", instructions: "You play.", startEnv, disabled: [] });
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models: model.models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv,
+			disabled: [],
+		});
 
 		try {
 			await loop.deliver(testerSays("go"));
@@ -118,10 +137,22 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 
 			const trace = readTrace(layout.trace);
 			const bash = trace.filter((line) => line.kind === "bash");
-			const filed = readFileSync(layout.papercuts, "utf8").trim().split("\n").map((line) => parsePapercutLine(line).unwrap());
+
+			const filed = readFileSync(layout.papercuts, "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => parsePapercutLine(line).unwrap());
+
 			const execution = trace.find((line) => line.kind === "execution" && line.execution === filed[0]?.stamp.execution);
 
-			expect<unknown>(filed).toEqual([{ schemaVersion: 1, stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) }, claimed: { parent: bash[1]?.span }, report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null } }]);
+			expect<unknown>(filed).toEqual([
+				{
+					schemaVersion: 1,
+					stamp: { run: "run-1", execution: expect.any(String), span: trace.find((line) => line.kind === "papercut")?.span, phase: "play", sdk: mcsdkPackage.version, at: expect.any(String) },
+					claimed: { parent: bash[1]?.span },
+					report: { summary: "walk has no distance", expected: "a distance", happened: "only Applied", reproduce: null },
+				},
+			]);
 			expect(execution).toMatchObject({ parent: bash[1]?.span, attrs: { program: "/node_modules/mcsdk/commands/papercut.ts" } });
 			expect(trace.filter((line) => line.kind === "tool-call").map((line) => line.name)).toEqual(["write", "edit", "bash", "read", "read", "bash", "bash"]);
 		} finally {

@@ -93,17 +93,25 @@ const diamond = (x: number, z: number, fill: string) =>
 	Canvas.Path({ instructions: [Canvas.MoveTo({ x, y: z - 5 }), Canvas.LineTo({ x: x + 4, y: z }), Canvas.LineTo({ x, y: z + 5 }), Canvas.LineTo({ x: x - 4, y: z }), Canvas.Close()], fill });
 
 const cross = (x: number, z: number) =>
-	Canvas.Path({ instructions: [Canvas.MoveTo({ x: x - 4, y: z - 4 }), Canvas.LineTo({ x: x + 4, y: z + 4 }), Canvas.MoveTo({ x: x + 4, y: z - 4 }), Canvas.LineTo({ x: x - 4, y: z + 4 })], stroke: "#e0564f", lineWidth: 2.5 });
+	Canvas.Path({
+		instructions: [Canvas.MoveTo({ x: x - 4, y: z - 4 }), Canvas.LineTo({ x: x + 4, y: z + 4 }), Canvas.MoveTo({ x: x + 4, y: z - 4 }), Canvas.LineTo({ x: x - 4, y: z + 4 })],
+		stroke: "#e0564f",
+		lineWidth: 2.5,
+	});
 
 /** The player's path from above up to the playhead: bright before it, faint after, with the start, the end, milestones, deaths and the player now. */
 const pathDrawing = (map: Placement, evaluator: Evaluator, track: Track, samples: ReadonlyArray<Kept>, now: number, reached: number) => {
-	const point = (index: number): Option.Option<{ readonly x: number; readonly z: number }> => Option.map(Option.fromUndefinedOr(samples[index]), (sample) => ({ x: map.x(sample.x), z: map.z(sample.z) }));
+	const point = (index: number): Option.Option<{ readonly x: number; readonly z: number }> =>
+		Option.map(Option.fromUndefinedOr(samples[index]), (sample) => ({ x: map.x(sample.x), z: map.z(sample.z) }));
+
 	const region = Option.fromNullOr(evaluator.region);
 
 	return [
 		...grid(map),
 		...Option.toArray(
-			Option.map(region, ([x0 = 0, , z0 = 0, x1 = 0, , z1 = 0]) => Canvas.Rect({ x: map.x(x0), y: map.z(z0), width: (x1 + 1 - x0) * map.cell, height: (z1 + 1 - z0) * map.cell, stroke: "#4a3560", lineWidth: 1.5 })),
+			Option.map(region, ([x0 = 0, , z0 = 0, x1 = 0, , z1 = 0]) =>
+				Canvas.Rect({ x: map.x(x0), y: map.z(z0), width: (x1 + 1 - x0) * map.cell, height: (z1 + 1 - z0) * map.cell, stroke: "#4a3560", lineWidth: 1.5 }),
+			),
 		),
 		line(map, samples, Math.max(0, now), samples.length - 1, "#3a3a46", 1),
 		...(now >= 0 ? [line(map, samples, 0, now, "#c792ea", 2)] : []),
@@ -146,7 +154,15 @@ export const pathView = (h: H, evaluator: Evaluator, track: Track, at: number): 
 		[
 			h.div(
 				[h.Class("pathkey")],
-				[`path · ${track.samples.length} samples · `, h.span([h.Class("start")], ["● start"]), " ■ end ", h.span([h.Class("death")], ["✕ death"]), " ", h.span([h.Class("ms")], ["◆ milestone"]), " ○ now"],
+				[
+					`path · ${track.samples.length} samples · `,
+					h.span([h.Class("start")], ["● start"]),
+					" ■ end ",
+					h.span([h.Class("death")], ["✕ death"]),
+					" ",
+					h.span([h.Class("ms")], ["◆ milestone"]),
+					" ○ now",
+				],
 			),
 			canvas(canvasOf, [h, evaluator, track, sampleAt(drawnOf(track).kept, at), Math.max(-Infinity, ...evaluator.milestones.map((milestone) => milestone.at).filter((when) => when <= at))]),
 		],

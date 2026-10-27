@@ -9,7 +9,6 @@ import { isInside } from "./paths.ts";
 import { RESOURCE_LIMITS, type InfrastructureResult } from "./resource-limits.ts";
 import { hardenedText } from "./seccomp.ts";
 
-
 /** An absolute, normalised path on the host that `--mount` can take: it has no comma, newline or NUL. */
 export type HostPath = Brand<string, "HostPath">;
 
@@ -115,10 +114,14 @@ const CONTAINER_USER = `${CONTAINER_ID}:${CONTAINER_ID}`;
 
 const FIXED_FLAGS: readonly string[] = [
 	"--rm",
-	"--memory", String(RESOURCE_LIMITS.memoryBytes),
-	"--memory-swap", String(RESOURCE_LIMITS.memoryBytes),
-	"--pids-limit", String(RESOURCE_LIMITS.pids),
-	"--ulimit", `fsize=${RESOURCE_LIMITS.fileBytes}:${RESOURCE_LIMITS.fileBytes}`,
+	"--memory",
+	String(RESOURCE_LIMITS.memoryBytes),
+	"--memory-swap",
+	String(RESOURCE_LIMITS.memoryBytes),
+	"--pids-limit",
+	String(RESOURCE_LIMITS.pids),
+	"--ulimit",
+	`fsize=${RESOURCE_LIMITS.fileBytes}:${RESOURCE_LIMITS.fileBytes}`,
 	"--network",
 	"none",
 	"--cap-drop",
@@ -209,7 +212,8 @@ export const stateDirAt = (root: string): Result<StateDir, Refused> =>
 			if (made.isErr()) return Result.err(cannotMake(made.error));
 			const stat = made.value;
 
-			if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0) return Result.err(new Refused({ message: `the launcher's state directory ${path} must be a directory of this user with mode 0700` }));
+			if (!stat.isDirectory() || stat.uid !== process.getuid?.() || (stat.mode & 0o077) !== 0)
+				return Result.err(new Refused({ message: `the launcher's state directory ${path} must be a directory of this user with mode 0700` }));
 			const runtime = Result.try(() => mkdirSync(join(path, STATE_LAYOUT.runtime), { recursive: true, mode: 0o700 }));
 
 			// SAFETY: just checked to be this user's directory, closed to group and others, and (by lstat) not a symlink.
@@ -285,14 +289,19 @@ export type LauncherStore = Pick<PodmanInfo["store"], "configFile" | "graphRoot"
  * Podman takes the graphroot and runroot its database recorded first over the ones storage.conf names, so a database made with another store shows here.
  */
 export const refusalOfPodman = (info: PodmanInfo, store: LauncherStore): Refused | null => {
-	if (info.host.serviceIsRemote) return new Refused({ message: "podman here talks to a remote service (CONTAINER_HOST, CONTAINER_CONNECTION or a default connection); the launcher needs podman to run containers itself" });
+	if (info.host.serviceIsRemote)
+		return new Refused({ message: "podman here talks to a remote service (CONTAINER_HOST, CONTAINER_CONNECTION or a default connection); the launcher needs podman to run containers itself" });
 
 	if (!info.host.security.rootless) return new Refused({ message: "podman here is rootful; the launcher needs rootless podman" });
 
 	if (info.store.configFile !== store.configFile) return new Refused({ message: `podman read its storage configuration from ${info.store.configFile}, not the launcher's ${store.configFile}` });
 
-	for (const [name, key] of [["graphroot", "graphRoot"], ["runroot", "runRoot"]] as const) {
-		if (info.store[key] !== store[key]) return new Refused({ message: `podman uses the ${name} ${info.store[key]}, not the launcher's ${store[key]}, as its database recorded it; start a new launcher state (sandbox/README.md)` });
+	for (const [name, key] of [
+		["graphroot", "graphRoot"],
+		["runroot", "runRoot"],
+	] as const) {
+		if (info.store[key] !== store[key])
+			return new Refused({ message: `podman uses the ${name} ${info.store[key]}, not the launcher's ${store[key]}, as its database recorded it; start a new launcher state (sandbox/README.md)` });
 	}
 
 	return null;
@@ -324,18 +333,25 @@ export const hostUser = (): Result<HostUser, Refused> => {
  * Podman runs the container in the user namespace of its pause process; a planted one can map the container user onto the host user.
  */
 export const refusalOfMapping = (kind: "uid" | "gid", map: string, subordinate: string, user: HostUser): Refused | null => {
-	const rows = (text: string, separator: RegExp) => text.split("\n").filter((line) => line.trim() !== "").map((line) => line.trim().split(separator));
+	const rows = (text: string, separator: RegExp) =>
+		text
+			.split("\n")
+			.filter((line) => line.trim() !== "")
+			.map((line) => line.trim().split(separator));
 
 	const hostId = rows(map, /\s+/)
 		.map((fields) => fields.map(Number))
 		.flatMap(([inside = Number.NaN, outside = Number.NaN, count = 0]) => (inside <= CONTAINER_ID && CONTAINER_ID < inside + count ? [outside + CONTAINER_ID - inside] : []))
 		.at(0);
 
-	const granted = rows(subordinate, /:/).some(([owner, first, count]) => (owner === user.name || owner === String(user.uid)) && hostId !== undefined && Number(first) <= hostId && hostId < Number(first) + Number(count));
+	const granted = rows(subordinate, /:/).some(
+		([owner, first, count]) => (owner === user.name || owner === String(user.uid)) && hostId !== undefined && Number(first) <= hostId && hostId < Number(first) + Number(count),
+	);
 
 	if (hostId === undefined || Number.isNaN(hostId)) return new Refused({ message: `podman's user namespace does not map container ${kind} ${CONTAINER_ID}` });
 
-	if (hostId === (kind === "uid" ? user.uid : user.gid)) return new Refused({ message: `container ${kind} ${CONTAINER_ID} maps to host ${kind} ${hostId}, the host user's own; podman joined a user namespace it did not make` });
+	if (hostId === (kind === "uid" ? user.uid : user.gid))
+		return new Refused({ message: `container ${kind} ${CONTAINER_ID} maps to host ${kind} ${hostId}, the host user's own; podman joined a user namespace it did not make` });
 
 	return granted ? null : new Refused({ message: `container ${kind} ${CONTAINER_ID} maps to host ${kind} ${hostId}, which /etc/sub${kind} does not give ${user.name}` });
 };
@@ -484,13 +500,23 @@ export const removeRunContainers = (run: RunLabel, env: NodeJS.ProcessEnv = proc
  * A running sandbox container. `proc` is its podman process: the container's stdio (stdin only when `interactive`) and its exit status. A signal sent to `proc` reaches the program, which ignores it unless it set a handler, since it is the container's first process.
  * `kill` ends the container at once, whatever its program does.
  */
-export type Container<Stdio extends "inherit" | "pipe"> = { readonly proc: Bun.Subprocess<"pipe" | "ignore", Stdio, Stdio>; readonly checkLimits?: () => Promise<InfrastructureResult | null>; readonly infrastructure?: Promise<InfrastructureResult | null>; readonly kill: () => Promise<void> };
+export type Container<Stdio extends "inherit" | "pipe"> = {
+	readonly proc: Bun.Subprocess<"pipe" | "ignore", Stdio, Stdio>;
+	readonly checkLimits?: () => Promise<InfrastructureResult | null>;
+	readonly infrastructure?: Promise<InfrastructureResult | null>;
+	readonly kill: () => Promise<void>;
+};
 
 /**
  * The one way to start a sandbox container. It starts nothing unless the checks of `checkPodman` pass. Podman gets `podmanEnv`, not `env`.
  * The config directory, seccomp profile included, is written for this run and removed when the container exits.
  */
-export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec, stdio: Stdio, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<Container<Stdio>, Refused>> => {
+export const launch = async <Stdio extends "inherit" | "pipe">(
+	spec: SandboxSpec,
+	stdio: Stdio,
+	env: NodeJS.ProcessEnv = process.env,
+	stateRoot: string = LAUNCHER_STATE,
+): Promise<Result<Container<Stdio>, Refused>> => {
 	const prepared = await preparePodman(env, stateRoot);
 
 	if (prepared.isErr()) return Result.err(prepared.error);
@@ -540,7 +566,10 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 		return Result.err(new Refused({ message: `podman exited ${proc.exitCode}: ${stderr.trim()}` }));
 	}
 
-	const enforced = Result.try(() => readFileSync(join(cgroupPath, "memory.max"), "utf8").trim() === String(RESOURCE_LIMITS.memoryBytes) && readFileSync(join(cgroupPath, "pids.max"), "utf8").trim() === String(RESOURCE_LIMITS.pids)).unwrapOr(false);
+	const enforced = Result.try(
+		() =>
+			readFileSync(join(cgroupPath, "memory.max"), "utf8").trim() === String(RESOURCE_LIMITS.memoryBytes) && readFileSync(join(cgroupPath, "pids.max"), "utf8").trim() === String(RESOURCE_LIMITS.pids),
+	).unwrapOr(false);
 
 	if (!enforced) {
 		await kill();
@@ -563,7 +592,10 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 	let sampling: Promise<void> | null = null;
 
 	const checkLimits = async (): Promise<InfrastructureResult | null> => {
-		for (const [file, event, resource] of [["memory.events", "oom_kill", "memory"], ["pids.events", "max", "pids"]] as const) {
+		for (const [file, event, resource] of [
+			["memory.events", "oom_kill", "memory"],
+			["pids.events", "max", "pids"],
+		] as const) {
 			const events = Result.try(() => readFileSync(join(cgroupPath, file), "utf8")).unwrapOr("");
 
 			if (new RegExp(`${event} [1-9][0-9]*`).test(events)) limit = { kind: "ResourceLimit", resource };
@@ -581,11 +613,19 @@ export const launch = async <Stdio extends "inherit" | "pipe">(spec: SandboxSpec
 			if (usage.isOk()) {
 				const parsed: unknown = JSON.parse(usage.value);
 
-				if (Value.Check(Type.Object({ bytes: Type.Number(), entries: Type.Number() }), parsed) && (parsed.bytes > RESOURCE_LIMITS.workspaceSoftBytes || parsed.entries > RESOURCE_LIMITS.workspaceSoftEntries)) limit = { kind: "ResourceLimit", resource: "workspace" };
+				if (
+					Value.Check(Type.Object({ bytes: Type.Number(), entries: Type.Number() }), parsed) &&
+					(parsed.bytes > RESOURCE_LIMITS.workspaceSoftBytes || parsed.entries > RESOURCE_LIMITS.workspaceSoftEntries)
+				)
+					limit = { kind: "ResourceLimit", resource: "workspace" };
 			}
 
 			if (limit !== null) await kill();
-		})().catch(() => kill()).finally(() => { sampling = null; });
+		})()
+			.catch(() => kill())
+			.finally(() => {
+				sampling = null;
+			});
 	}, RESOURCE_LIMITS.workspaceSampleMs);
 
 	const infrastructure = proc.exited.then(async (code): Promise<InfrastructureResult | null> => {

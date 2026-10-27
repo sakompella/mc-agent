@@ -144,7 +144,14 @@ const parseSeeded = <Name extends string>(text: string, names: ReadonlyArray<Nam
 };
 
 const restore = Command.make("restore", {}, () =>
-	onSelectedSet((site) => Effect.scoped(Effect.andThen(arenaLock(site.places.arenaLock), GameConnection.use(({ rcon }) => Effect.provide(restoreWorld(site.places, site.set.player), rcon))))),
+	onSelectedSet((site) =>
+		Effect.scoped(
+			Effect.andThen(
+				arenaLock(site.places.arenaLock),
+				GameConnection.use(({ rcon }) => Effect.provide(restoreWorld(site.places, site.set.player), rcon)),
+			),
+		),
+	),
 ).pipe(Command.withDescription("Puts the arena and the spawnpoint a dead run left changed back."));
 
 const historyCommand = Command.make(
@@ -153,17 +160,11 @@ const historyCommand = Command.make(
 		task: Argument.String("task").pipe(Argument.optional, Argument.withDescription("a task id, as early_game-3/pickaxe; without it, every task with run records")),
 		runs: Flag.String("runs").pipe(Flag.withDefault(RUNS_DIR), Flag.withDescription("the runs directory")),
 	},
-	({ task, runs }) =>
-		recordsIn(runs).pipe(
-			Effect.flatMap((records) => Console.log(Option.match(task, { onNone: () => tasks(records), onSome: (id) => history(id, records) }))),
-		),
+	({ task, runs }) => recordsIn(runs).pipe(Effect.flatMap((records) => Console.log(Option.match(task, { onNone: () => tasks(records), onSome: (id) => history(id, records) })))),
 ).pipe(Command.withDescription("A task's runs by task version, agent version and trial description, or every task with run records."));
 
-const report = Command.make(
-	"report",
-	{ runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("bench run directories, each with a run.json")) },
-	({ runs }) =>
-		Effect.forEach(runs, (runDir) => readRecord(join(runDir, RECORD_FILE))).pipe(Effect.flatMap((records) => Console.log(JSON.stringify(benchReport(records), null, 2)))),
+const report = Command.make("report", { runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("bench run directories, each with a run.json")) }, ({ runs }) =>
+	Effect.forEach(runs, (runDir) => readRecord(join(runDir, RECORD_FILE))).pipe(Effect.flatMap((records) => Console.log(JSON.stringify(benchReport(records), null, 2)))),
 ).pipe(Command.withDescription("Success rate, censored time and peak rate per task and condition, counting failed and invalid attempts."));
 
 const exportHarbor = Command.make(
@@ -171,19 +172,30 @@ const exportHarbor = Command.make(
 	{
 		runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("run directories, each with a run.json")),
 		out: Flag.String("out").pipe(Flag.withDescription("the Harbor job directory to write, new or written by this command before; its name is the job's")),
-		includeRaw: Flag.Boolean("include-raw").pipe(Flag.withDefault(false), Flag.withDescription("also copy the agent's own logs into agent/; they are not built from an allow-list, only scrubbed, so read them before sharing")),
+		includeRaw: Flag.Boolean("include-raw").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("also copy the agent's own logs into agent/; they are not built from an allow-list, only scrubbed, so read them before sharing"),
+		),
 	},
 	({ runs, out, includeRaw }) =>
 		Effect.gen(function* () {
 			const skipped = yield* exportJob(runs, out, includeRaw, ROOT, process.env);
 
-			for (const [runDir, reason] of skipped) yield* Console.error(`skip   ${runDir.split("/").filter((part) => part !== "").at(-1) ?? runDir}: ${reason}`);
+			for (const [runDir, reason] of skipped)
+				yield* Console.error(
+					`skip   ${
+						runDir
+							.split("/")
+							.filter((part) => part !== "")
+							.at(-1) ?? runDir
+					}: ${reason}`,
+				);
 			const count = runs.length - skipped.size;
 			yield* Console.log(`${count} exported to ${out}, ${skipped.size} skipped${includeRaw && count > 0 ? " (agent logs copied raw, only scrubbed)" : ""}`);
 
 			if (count === 0) process.exitCode = 1;
 		}),
-).pipe(Command.withDescription("The runs as one Harbor job, a trial per run (docs/LOGS.md, \"Harbor export\")."));
+).pipe(Command.withDescription('The runs as one Harbor job, a trial per run (docs/LOGS.md, "Harbor export").'));
 
 const harborCheck = Command.make(
 	"harbor-check",
@@ -194,7 +206,12 @@ const harborCheck = Command.make(
 	({ job, python }) =>
 		Effect.promise(async () => {
 			const script = join(ROOT, "liveeval", "harbor_check.py");
-			const command = Option.match(python, { onNone: () => ["uv", "run", "--no-project", "--with", `harbor==${HARBOR_VERSION}`, "python", script, job], onSome: (interpreter) => [interpreter, script, job] });
+
+			const command = Option.match(python, {
+				onNone: () => ["uv", "run", "--no-project", "--with", `harbor==${HARBOR_VERSION}`, "python", script, job],
+				onSome: (interpreter) => [interpreter, script, job],
+			});
+
 			const checked = Bun.spawn(command, { stdio: ["ignore", "inherit", "inherit"], env: { ...process.env, HARBOR_TELEMETRY: "off" } });
 			process.exitCode = await checked.exited;
 		}),
@@ -204,7 +221,7 @@ const codeMetricsCommand = Command.make(
 	"code-metrics",
 	{ run: Argument.String("agent-run-dir").pipe(Argument.withDescription("a programming agent's run directory, with control/trace.jsonl and records/workspace")) },
 	({ run }) => agentRunMetrics(run).pipe(Effect.flatMap((metrics) => Console.log(JSON.stringify(metrics, null, 2)))),
-).pipe(Command.withDescription("What the agent's code did in one run (docs/LIVE_TESTS.md, \"Code metrics\")."));
+).pipe(Command.withDescription('What the agent\'s code did in one run (docs/LIVE_TESTS.md, "Code metrics").'));
 
 const scenesHelp = FAMILIES.map((name) => `${name}:<seed>`).join(" and ");
 
@@ -259,16 +276,18 @@ const liveeval = Command.make(
 ).pipe(Command.withDescription("The live evaluator: plays a task in the real game and writes its run record (docs/LIVE_TESTS.md), and reads run records."));
 
 const benchTasks = Command.make("tasks", {}, () =>
-	Effect.forEach(
-		BENCH_TASKS,
-		(task) =>
-			Effect.flatMap(drawTask(task, 0), (draw) => Console.log(`${task.name.padEnd(4)} ${String(task.cap_s).padStart(4)} s  ${draw.objective}`)),
-		{ discard: true },
-	),
+	Effect.forEach(BENCH_TASKS, (task) => Effect.flatMap(drawTask(task, 0), (draw) => Console.log(`${task.name.padEnd(4)} ${String(task.cap_s).padStart(4)} s  ${draw.objective}`)), { discard: true }),
 ).pipe(Command.withDescription("The bench tasks, their caps and objectives."));
 
 const benchRestore = Command.make("restore", {}, () =>
-	onSelectedSet((site) => Effect.scoped(Effect.andThen(arenaLock(site.places.arenaLock), GameConnection.use(({ rcon }) => Effect.provide(takeDownTaskWorld(site.places, true), rcon))))),
+	onSelectedSet((site) =>
+		Effect.scoped(
+			Effect.andThen(
+				arenaLock(site.places.arenaLock),
+				GameConnection.use(({ rcon }) => Effect.provide(takeDownTaskWorld(site.places, true), rcon)),
+			),
+		),
+	),
 ).pipe(Command.withDescription("Takes down a task world a dead run left up."));
 
 const benchTemplate = Command.make(
@@ -301,7 +320,17 @@ const benchTemplate = Command.make(
 								yield* takeDownTaskWorld(site.places, true);
 								const paper = (yield* serverVersions).paper;
 
-								return yield* buildTemplate({ name: Option.getOrElse(flags.name, () => task.name), task: task.name, criteria: task.criteria, seeds, root, server, paper, tries: flags.tries, now: Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString()) });
+								return yield* buildTemplate({
+									name: Option.getOrElse(flags.name, () => task.name),
+									task: task.name,
+									criteria: task.criteria,
+									seeds,
+									root,
+									server,
+									paper,
+									tries: flags.tries,
+									now: Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString()),
+								});
 							}),
 							rcon,
 						);
@@ -338,7 +367,11 @@ const bench = Command.make(
 						Effect.gen(function* () {
 							const server = serverDir(ROOT, site.set.serverDir);
 							const templates = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
-							const template = yield* loadTemplate(Option.getOrElse(flags.template, () => task.name), templates);
+
+							const template = yield* loadTemplate(
+								Option.getOrElse(flags.template, () => task.name),
+								templates,
+							);
 
 							if (template.task !== task.name) return yield* usage(`template ${template.name} was made for ${template.task}, not ${task.name}`);
 
@@ -354,7 +387,7 @@ const bench = Command.make(
 					);
 				}),
 		}),
-).pipe(Command.withDescription("Bench tasks on natural terrain (docs/LIVE_TESTS.md, \"Bench tasks\")."), Command.withSubcommands([benchTasks, benchTemplate, benchRestore, report]));
+).pipe(Command.withDescription('Bench tasks on natural terrain (docs/LIVE_TESTS.md, "Bench tasks").'), Command.withSubcommands([benchTasks, benchTemplate, benchRestore, report]));
 
 const root = liveeval.pipe(Command.withSubcommands([restore, bench, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
 

@@ -7,7 +7,7 @@ test("numbers, strings and key order match texts Python wrote", () => {
 	expect(pythonJson([300, 1e-5, 0.0001, 1e16, 9999999999999998, 0.1, -0, 1.5e300, 5e-324, 123456789.125, NaN, Infinity, -Infinity])).toBe(
 		"[300.0, 1e-05, 0.0001, 1e+16, 9999999999999998.0, 0.1, -0.0, 1.5e+300, 5e-324, 123456789.125, NaN, Infinity, -Infinity]",
 	);
-	const keys = { b: 1, "10": "\u00e9", "9": "\u{1f600}", "\ue000": "\u007f\u0000\n\"\\", "\u{1f600}": [true, null] };
+	const keys = { b: 1, "10": "\u00e9", "9": "\u{1f600}", "\ue000": '\u007f\u0000\n"\\', "\u{1f600}": [true, null] };
 	expect(canonical(keys)).toBe('{"10": "\\u00e9", "9": "\\ud83d\\ude00", "b": 1.0, "\\ue000": "\\u007f\\u0000\\n\\"\\\\", "\\ud83d\\ude00": [true, null]}');
 	expect(digest(keys)).toBe("7b5a4865cd0f");
 	expect(taskVersion("8f2e1c0a9b7d", "make a crafting table", 300, 0)).toBe("68bd1c1cbbe6");
@@ -52,13 +52,25 @@ test("a 64-bit world seed reads back exact, and its description compares as Pyth
 });
 
 test("a description field this reader does not know still sets runs apart, as in Python", () => {
-	const withGpu = Schema.decodeUnknownSync(Described)({ task: { id: "a/b", name: "b", scenario: "a", family: "a", seed: 1, scene_digest: "x", objective: "o", cap_s: 1, version: "v" }, description: { ...description, client: { ...description.client, gpu: "Intel UHD 620" } } });
+	const withGpu = Schema.decodeUnknownSync(Described)({
+		task: { id: "a/b", name: "b", scenario: "a", family: "a", seed: 1, scene_digest: "x", objective: "o", cap_s: 1, version: "v" },
+		description: { ...description, client: { ...description.client, gpu: "Intel UHD 620" } },
+	});
 
 	expect(comparison(withGpu.description)).toBe("c8f94f80c6a4");
 });
 
 test("agent settings from before the knowledge seed was recorded still compare", () => {
-	const agent = { image_id: `sha256:${"f".repeat(64)}`, models: { main: "claude/claude-haiku-5-5" }, main_model: "main", tools: { available: ["bash"], disabled: [] }, resources: { timeCapS: 300 }, pause: { maxS: 60 }, switches: { autoRespawn: true, pngLevel: null }, args: [] };
+	const agent = {
+		image_id: `sha256:${"f".repeat(64)}`,
+		models: { main: "claude/claude-haiku-5-5" },
+		main_model: "main",
+		tools: { available: ["bash"], disabled: [] },
+		resources: { timeCapS: 300 },
+		pause: { maxS: 60 },
+		switches: { autoRespawn: true, pngLevel: null },
+		args: [],
+	};
 
 	expect(comparison({ ...description, agent })).toBe("fb39ae94518a");
 });
@@ -70,7 +82,21 @@ test("counts from the REPL era are not part of the record", () => {
 		schema_version: 1,
 		backfilled: false,
 		task: { id: "early_game-3/pickaxe", name: "pickaxe", scenario: "early_game-3", family: "early_game", seed: 3, scene_digest: "x", objective: "o", cap_s: 300, version: "v" },
-		agent: { name: "programming", label: "", version: null, commit: null, dirty: null, diff_sha256: null, untracked_sha256: null, models: {}, switches: {}, source_frame_size: null, cmd: [], args: [], run_dir: null },
+		agent: {
+			name: "programming",
+			label: "",
+			version: null,
+			commit: null,
+			dirty: null,
+			diff_sha256: null,
+			untracked_sha256: null,
+			models: {},
+			switches: {},
+			source_frame_size: null,
+			cmd: [],
+			args: [],
+			run_dir: null,
+		},
 		trial: { run_id: "r", set: "lamo", host: "hp", player: "lamo", run_dir: "/r", started_at: "2026-10-23T21:45:28.000Z", ended_at: "2026-10-23T21:50:28.000Z" },
 		files: { jobs: "records/jobs" },
 		evaluator_files: ["run.json"],
@@ -88,7 +114,19 @@ test("counts from the REPL era are not part of the record", () => {
 
 test("an agent's idle time and last turn are kept when a record is written again", () => {
 	const record = runRecord({ runId: "r", agent: "programming" });
-	const usage = { cost_usd: 0.5, tokens: { input: 9, output: 1, cache_read: 2, cache_write: 1 }, mind_turns: 3, model_calls: { mind: 3 }, inputs_applied: 2, inputs_refused: 0, papercuts: 0, idle_s: 12.5, last_turn_s: 290.1 };
+
+	const usage = {
+		cost_usd: 0.5,
+		tokens: { input: 9, output: 1, cache_read: 2, cache_write: 1 },
+		mind_turns: 3,
+		model_calls: { mind: 3 },
+		inputs_applied: 2,
+		inputs_refused: 0,
+		papercuts: 0,
+		idle_s: 12.5,
+		last_turn_s: 290.1,
+	};
+
 	const written = Schema.encodeSync(RunRecord)(Schema.decodeUnknownSync(RunRecord)({ ...record, usage }));
 
 	expect(written).toMatchObject({ usage: { idle_s: 12.5, last_turn_s: 290.1 } });

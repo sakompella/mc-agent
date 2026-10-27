@@ -81,8 +81,7 @@ export type Manifest = typeof Manifest.Type;
 
 export const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest));
 
-const modelsOf = (manifest: Manifest): globalThis.Record<string, string> =>
-	Object.fromEntries(Object.entries(manifest.models ?? {}).map(([alias, model]) => [alias, `${model.route}/${model.model}`]));
+const modelsOf = (manifest: Manifest): globalThis.Record<string, string> => Object.fromEntries(Object.entries(manifest.models ?? {}).map(([alias, model]) => [alias, `${model.route}/${model.model}`]));
 
 /** Who played: for an agent, the code, models and switches its manifest names, if it got as far as writing one. */
 export const agentRecord = (options: {
@@ -127,7 +126,14 @@ export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): 
 
 /** What the evaluator knows of an attempt as it ends: the score and validity for a scored one, why it failed for a failed one. */
 export type Ending =
-	| { readonly outcome: "scored"; readonly verifier: Verifier; readonly validity: Validity; readonly usage: Usage | null; readonly recordings: Scored["recordings"]; readonly extra: Partial<Pick<Scored, "interventions" | "code">> }
+	| {
+			readonly outcome: "scored";
+			readonly verifier: Verifier;
+			readonly validity: Validity;
+			readonly usage: Usage | null;
+			readonly recordings: Scored["recordings"];
+			readonly extra: Partial<Pick<Scored, "interventions" | "code">>;
+	  }
 	| { readonly outcome: "failed"; readonly failure: Extract<Record, { readonly outcome: "failed" }>["failure"] };
 
 /** One attempt's record. `files` and `evaluator_files` are read from the two run directories when it is written. */
@@ -236,8 +242,7 @@ export const resultRow = (record: Scored): typeof ResultRow.Type => {
 };
 
 /** JSON with every bigint seed written as its digits, as Python writes a 64-bit int. */
-export const jsonText = (value: RecordJson, indent?: number): string =>
-	JSON.stringify(value, (_key, item: RecordJson) => (Predicate.isBigInt(item) ? JSON.rawJSON(item.toString()) : item), indent);
+export const jsonText = (value: RecordJson, indent?: number): string => JSON.stringify(value, (_key, item: RecordJson) => (Predicate.isBigInt(item) ? JSON.rawJSON(item.toString()) : item), indent);
 
 const encodeRecord = (record: Record): RecordJson => Schema.encodeSync(RunRecord)(record);
 

@@ -101,7 +101,6 @@ async function main(): Promise<number> {
 
 	if (values.host === undefined || !Number.isInteger(port) || values.logs === undefined) return fail("bench-bot needs --host, --port and --logs");
 
-
 	const run = startRun(values.logs, name.value, new Date());
 	const joined = await joinServer({ host: values.host, port }, name.value);
 
@@ -115,7 +114,6 @@ async function main(): Promise<number> {
 	run.record({ kind: "join", name: name.value, host: values.host, port, version: MINECRAFT_VERSION });
 	bot.onEvent((event) => run.record(toRunEvent(event)));
 	console.log("joined");
-
 
 	const input = createInterface({ input: process.stdin });
 	const go = new Promise<void>((resolve) => input.on("line", (line) => line.trim() === "go" && resolve()));

@@ -44,7 +44,14 @@ test("the difference of the blocks is what recording costs, whatever the tick ti
 		expect(Math.abs((costly.stderr_ms ?? 0) - (base.stderr_ms ?? 0))).toBeLessThanOrEqual(0.002);
 	});
 
-	expect(summarize([{ state: "on", mean: 3, p50: 1, p95: 2, p99: 3 }, { state: "on", mean: 3, p50: 1, p95: 2, p99: 3 }, { state: "off", mean: 2, p50: 1, p95: 2, p99: 3 }, { state: "off", mean: 2, p50: 1, p95: 2, p99: 3 }])).toMatchObject({ on_minus_off_mean_ms: 1, stderr_ms: null });
+	expect(
+		summarize([
+			{ state: "on", mean: 3, p50: 1, p95: 2, p99: 3 },
+			{ state: "on", mean: 3, p50: 1, p95: 2, p99: 3 },
+			{ state: "off", mean: 2, p50: 1, p95: 2, p99: 3 },
+			{ state: "off", mean: 2, p50: 1, p95: 2, p99: 3 },
+		]),
+	).toMatchObject({ on_minus_off_mean_ms: 1, stderr_ms: null });
 });
 
 test("the recording is on for two windows, then off for two, and is stopped at the end if it is on", async () => {
@@ -99,7 +106,11 @@ test("an agent that ended stops the windows, and the arena is put back after it"
 	);
 
 	const rows = await Effect.runPromise(
-		moving(1, { root, set, places, runsDir: join(root, "runs"), stamp: Effect.succeed("20261027-120000") }, { ...contestant, ended: Effect.succeed(true) }).pipe(Effect.provide(game.layer), Effect.provide(stubs), Effect.provide(BunServices.layer)),
+		moving(1, { root, set, places, runsDir: join(root, "runs"), stamp: Effect.succeed("20261027-120000") }, { ...contestant, ended: Effect.succeed(true) }).pipe(
+			Effect.provide(game.layer),
+			Effect.provide(stubs),
+			Effect.provide(BunServices.layer),
+		),
 	);
 
 	expect(rows).toEqual([]);

@@ -55,7 +55,10 @@ export const BashRecord = Type.Object({ schemaVersion: Type.Literal(BASH_RECORD_
 export type BashRecord = Static<typeof BashRecord>;
 
 /** A bash record from before records had versions, whose end may lack `lastInFlight`. */
-export const HistoricalBashRecord = Type.Object({ ...BashFields, end: Type.Union([Type.Object({ ...BashEnd.properties, lastInFlight: Type.Optional(BashEnd.properties.lastInFlight) }), Type.Null()]) });
+export const HistoricalBashRecord = Type.Object({
+	...BashFields,
+	end: Type.Union([Type.Object({ ...BashEnd.properties, lastInFlight: Type.Optional(BashEnd.properties.lastInFlight) }), Type.Null()]),
+});
 
 export type HistoricalBashRecord = Static<typeof HistoricalBashRecord>;
 
@@ -98,7 +101,8 @@ export const statusText = (status: BashStatus, timeoutS: number | null): string 
 	}
 };
 
-export const endedText = ({ end, log, timeoutS }: EndedBash): string => `${statusText(end.status, timeoutS)}.${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
+export const endedText = ({ end, log, timeoutS }: EndedBash): string =>
+	`${statusText(end.status, timeoutS)}.${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
 
 const RUN_END = "run-end";
 
@@ -144,7 +148,15 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
  * Each command is marked running in `activity` from its start until its process ends.
  */
-export const openBashCommands = (options: { records: string; waitMs: number; trace: Runtime["trace"]; activity?: Activity; lastInFlight?: (span: string) => InFlightCall | null; started?: (record: BashRecord) => void; ended: (record: EndedBash) => Promise<boolean> }): BashCommands => {
+export const openBashCommands = (options: {
+	records: string;
+	waitMs: number;
+	trace: Runtime["trace"];
+	activity?: Activity;
+	lastInFlight?: (span: string) => InFlightCall | null;
+	started?: (record: BashRecord) => void;
+	ended: (record: EndedBash) => Promise<boolean>;
+}): BashCommands => {
 	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
 
@@ -160,7 +172,20 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 	const run: BashCommands["run"] = async (args, parent, env, signal) => {
 		const id = ++last;
 		const dir = `${env.cwd}/.bash`;
-		const record: BashRecord = { schemaVersion: BASH_RECORD_VERSION, id, command: args.command, mode: args.async === true ? "async" : "waited", span: spanId(), parent, log: `${dir}/${id}.log`, timeoutS: args.timeout ?? null, startedAt: new Date().toISOString(), end: null };
+
+		const record: BashRecord = {
+			schemaVersion: BASH_RECORD_VERSION,
+			id,
+			command: args.command,
+			mode: args.async === true ? "async" : "waited",
+			span: spanId(),
+			parent,
+			log: `${dir}/${id}.log`,
+			timeoutS: args.timeout ?? null,
+			startedAt: new Date().toISOString(),
+			end: null,
+		};
+
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
 		const inline = Promise.withResolvers<EndedBash>();
@@ -178,26 +203,38 @@ export const openBashCommands = (options: { records: string; waitMs: number; tra
 			throw error;
 		}
 
-		const done = exec.then(async (result): Promise<void> => {
-			const at = new Date().toISOString();
-			const status = statusOf(result, controller.signal);
-			const lastInFlight = options.lastInFlight?.(record.span) ?? null;
-			const tail = await logTail(env, record.log);
-			const ended: EndedBash = { ...record, end: { at, status, tail, event: false, lastInFlight } };
+		const done = exec
+			.then(async (result): Promise<void> => {
+				const at = new Date().toISOString();
+				const status = statusOf(result, controller.signal);
+				const lastInFlight = options.lastInFlight?.(record.span) ?? null;
+				const tail = await logTail(env, record.log);
+				const ended: EndedBash = { ...record, end: { at, status, tail, event: false, lastInFlight } };
 
-			write(ended);
+				write(ended);
 
-			if (answered === "not yet") {
-				answered = "ended";
-				inline.resolve(ended);
-			}
+				if (answered === "not yet") {
+					answered = "ended";
+					inline.resolve(ended);
+				}
 
-			const event = answered === "running" && (await options.ended(ended));
+				const event = answered === "running" && (await options.ended(ended));
 
-			if (event) write({ ...ended, end: { ...ended.end, event } });
-			await options.trace({ execution: null, span: record.span, parent, kind: "bash", name: "bash", start: record.startedAt, end: at, status: status.kind === "exited" && status.code === 0 ? "ok" : "error", attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event } });
-			running.delete(id);
-		}).finally(() => release?.());
+				if (event) write({ ...ended, end: { ...ended.end, event } });
+				await options.trace({
+					execution: null,
+					span: record.span,
+					parent,
+					kind: "bash",
+					name: "bash",
+					start: record.startedAt,
+					end: at,
+					status: status.kind === "exited" && status.code === 0 ? "ok" : "error",
+					attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event },
+				});
+				running.delete(id);
+			})
+			.finally(() => release?.());
 
 		running.set(id, { controller, done });
 

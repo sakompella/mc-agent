@@ -112,7 +112,10 @@ const apply = (content: string | undefined, edits: ReadonlyArray<Json>): string 
 
 /** The code a call carries: a command, a program, a file's content or an edit's replacements. */
 export const codeOf = (tool: ToolMoment): string | undefined => {
-	if (tool.name === "edit") return editsOf(tool.args).flatMap((edit) => (isFields(edit) ? [`${pythonStr(edit["oldText"])}\n${pythonStr(edit["newText"])}`] : [])).join("\n");
+	if (tool.name === "edit")
+		return editsOf(tool.args)
+			.flatMap((edit) => (isFields(edit) ? [`${pythonStr(edit["oldText"])}\n${pythonStr(edit["newText"])}`] : []))
+			.join("\n");
 
 	return [fieldOf(tool.args, "command"), fieldOf(tool.args, "content")].find(Predicate.isString);
 };
@@ -325,7 +328,10 @@ export const request = (kind: Kind, evidenceText: string, previous?: string) => 
 /** A request body for the model, as `request` builds it. */
 export type ModelRequest = ReturnType<typeof request>;
 
-export const requestKey = (body: Json): string => createHash("sha256").update(pythonDumps(body, { sortKeys: true })).digest("hex");
+export const requestKey = (body: Json): string =>
+	createHash("sha256")
+		.update(pythonDumps(body, { sortKeys: true }))
+		.digest("hex");
 
 /** The most tokens a call can take, over-guessed from its size. */
 const estimate = (body: ReturnType<typeof request>): number => Math.floor(pythonDumps(body).length / CHARS_PER_TOKEN) + body.max_output_tokens;
@@ -376,7 +382,16 @@ export class SummaryModel extends Context.Service<SummaryModel, { ask(body: Json
 				const client = yield* HttpClient.HttpClient;
 
 				const Answer = Schema.Struct({
-					output: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String), content: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String), text: Schema.optional(Schema.String) })))) })))),
+					output: Schema.optional(
+						Schema.NullOr(
+							Schema.Array(
+								Schema.Struct({
+									type: Schema.optional(Schema.String),
+									content: Schema.optional(Schema.NullOr(Schema.Array(Schema.Struct({ type: Schema.optional(Schema.String), text: Schema.optional(Schema.String) })))),
+								}),
+							),
+						),
+					),
 					usage: Schema.optional(Schema.NullOr(Schema.Struct({ input_tokens: Schema.optional(Schema.Number), output_tokens: Schema.optional(Schema.Number) }))),
 				});
 
@@ -413,10 +428,7 @@ export class Summarizer extends Context.Service<Summarizer, { view(run: Run): Ef
 	static readonly layer = (root: string, capTokens: number): Layer.Layer<Summarizer, never, never> => Layer.effect(Summarizer, summarizer(root, capTokens, Option.none()));
 
 	static readonly layerWithModel = (root: string, capTokens: number): Layer.Layer<Summarizer, never, SummaryModel> =>
-		Layer.effect(
-			Summarizer,
-			SummaryModel.pipe(Effect.flatMap((model) => summarizer(root, capTokens, Option.some(model)))),
-		);
+		Layer.effect(Summarizer, SummaryModel.pipe(Effect.flatMap((model) => summarizer(root, capTokens, Option.some(model)))));
 }
 
 const summarizer = (root: string, capTokens: number, model: Option.Option<SummaryModel["Service"]>) =>

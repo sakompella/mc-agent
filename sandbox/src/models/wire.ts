@@ -16,10 +16,13 @@ export const abortableSleep: Sleep = (ms, signal) =>
 			reject(signal?.reason);
 		};
 
-		const timer = setTimeout(() => {
-			signal?.removeEventListener("abort", onAbort);
-			resolve();
-		}, Math.max(0, ms));
+		const timer = setTimeout(
+			() => {
+				signal?.removeEventListener("abort", onAbort);
+				resolve();
+			},
+			Math.max(0, ms),
+		);
 
 		signal?.addEventListener("abort", onAbort, { once: true });
 	});

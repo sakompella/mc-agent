@@ -234,7 +234,12 @@ export type Papercut = typeof Papercut.Type;
 export const Papercuts = Schema.Array(Papercut);
 
 /** What a story paragraph summarizes. Windows frozen before files were dropped from the links still name them in `files`. */
-export const Links = Schema.Struct({ bash: Schema.Array(Schema.Int), executions: Schema.Array(Schema.String), frames: Schema.Array(Schema.String), files: Schema.optionalKey(Schema.Array(Schema.String)) });
+export const Links = Schema.Struct({
+	bash: Schema.Array(Schema.Int),
+	executions: Schema.Array(Schema.String),
+	frames: Schema.Array(Schema.String),
+	files: Schema.optionalKey(Schema.Array(Schema.String)),
+});
 
 export type Links = typeof Links.Type;
 

@@ -17,7 +17,11 @@ const OPEN: JsonSchema[] = [{ additionalProperties: true }, { additionalProperti
 const rarely = (tc: hegel.TestCase): boolean => tc.draw(gs.integers({ minValue: 0, maxValue: 9 })) === 0;
 
 const drawSchema = (tc: hegel.TestCase, depth: number): Drawn => {
-	const kind = rarely(tc) ? tc.draw(gs.sampledFrom(["refused", "array"])) : depth === 0 ? "object" : tc.draw(gs.sampledFrom(depth >= 3 ? ["integer", "string"] : ["integer", "string", "array", "anyOf", "object"]));
+	const kind = rarely(tc)
+		? tc.draw(gs.sampledFrom(["refused", "array"]))
+		: depth === 0
+			? "object"
+			: tc.draw(gs.sampledFrom(depth >= 3 ? ["integer", "string"] : ["integer", "string", "array", "anyOf", "object"]));
 
 	if (kind === "integer") {
 		const bounds: JsonSchema = tc.draw(gs.booleans()) ? { minimum: 0, exclusiveMaximum: 9, multipleOf: 2 } : {};
@@ -35,7 +39,12 @@ const drawSchema = (tc: hegel.TestCase, depth: number): Drawn => {
 		const item = drawSchema(tc, depth + 1);
 		const unique: JsonSchema = tc.draw(gs.booleans()) ? { uniqueItems: true } : {};
 
-		return { schema: { type: "array", items: item.schema, minItems: 1, maxItems: 3, ...unique }, claude: { type: "array", items: item.claude }, codex: { type: "array", items: item.codex, minItems: 1, maxItems: 3 }, strict: item.strict };
+		return {
+			schema: { type: "array", items: item.schema, minItems: 1, maxItems: 3, ...unique },
+			claude: { type: "array", items: item.claude },
+			codex: { type: "array", items: item.codex, minItems: 1, maxItems: 3 },
+			strict: item.strict,
+		};
 	}
 
 	if (kind === "refused") {
@@ -47,7 +56,12 @@ const drawSchema = (tc: hegel.TestCase, depth: number): Drawn => {
 	if (kind === "anyOf") {
 		const options = [drawSchema(tc, depth + 1), drawSchema(tc, depth + 1)];
 
-		return { schema: { anyOf: options.map((option) => option.schema) }, claude: { anyOf: options.map((option) => option.claude) }, codex: { anyOf: options.map((option) => option.codex) }, strict: options.every((option) => option.strict) };
+		return {
+			schema: { anyOf: options.map((option) => option.schema) },
+			claude: { anyOf: options.map((option) => option.claude) },
+			codex: { anyOf: options.map((option) => option.codex) },
+			strict: options.every((option) => option.strict),
+		};
 	}
 
 	const names = [...new Set(tc.draw(gs.arrays(NAMES, { maxSize: 3 })))];
@@ -62,24 +76,31 @@ const drawSchema = (tc: hegel.TestCase, depth: number): Drawn => {
 		schema: { type, properties: of((drawn) => drawn.schema), required, minProperties: 0, ...additional },
 		claude: { type, properties: of((drawn) => drawn.claude), required, additionalProperties: false },
 		codex: { type, properties: of((drawn) => drawn.codex), required, additionalProperties: false },
-		strict: required.length === names.length && (!("additionalProperties" in additional) || additional.additionalProperties === false) && !("patternProperties" in additional) && properties.every(([, drawn]) => drawn.strict),
+		strict:
+			required.length === names.length &&
+			(!("additionalProperties" in additional) || additional.additionalProperties === false) &&
+			!("patternProperties" in additional) &&
+			properties.every(([, drawn]) => drawn.strict),
 	};
 };
 
 const MODEL = claudeProvider({ baseUrl: "http://127.0.0.1:1", apiKey: "unused" }).getModels()[0]!;
 
 test("an answer schema is sent closed and stripped of what the API rejects, or refused when strict output cannot take it", () => {
-	hegel.test((tc) => {
-		const drawn = drawSchema(tc, 0);
-		const payload = { model: "m", output_config: { effort: "low" } };
-		const accepted = drawn.strict && drawn.schema.type === "object";
-		const claude = structuredOutput("anthropic-messages", drawn.schema);
-		const codex = structuredOutput("openai-responses", drawn.schema);
+	hegel.test(
+		(tc) => {
+			const drawn = drawSchema(tc, 0);
+			const payload = { model: "m", output_config: { effort: "low" } };
+			const accepted = drawn.strict && drawn.schema.type === "object";
+			const claude = structuredOutput("anthropic-messages", drawn.schema);
+			const codex = structuredOutput("openai-responses", drawn.schema);
 
-		expect([claude.isOk(), codex.isOk()]).toEqual([accepted, accepted]);
+			expect([claude.isOk(), codex.isOk()]).toEqual([accepted, accepted]);
 
-		if (claude.isOk()) expect(claude.value(payload, MODEL)).toEqual({ model: "m", output_config: { effort: "low", format: { type: "json_schema", schema: drawn.claude } } });
+			if (claude.isOk()) expect(claude.value(payload, MODEL)).toEqual({ model: "m", output_config: { effort: "low", format: { type: "json_schema", schema: drawn.claude } } });
 
-		if (codex.isOk()) expect(codex.value(payload, MODEL)).toEqual({ ...payload, text: { format: { type: "json_schema", name: "answer", strict: true, schema: drawn.codex } } });
-	}, { testCases: 300 });
+			if (codex.isOk()) expect(codex.value(payload, MODEL)).toEqual({ ...payload, text: { format: { type: "json_schema", name: "answer", strict: true, schema: drawn.codex } } });
+		},
+		{ testCases: 300 },
+	);
 });

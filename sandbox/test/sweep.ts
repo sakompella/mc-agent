@@ -20,13 +20,11 @@ export const sweepContainers = async (): Promise<void> => {
 	if (!existsSync(LAUNCHER_STATE)) return;
 	const listed = await statePodman(["ps", "--all", "--filter", `label=${TEST_LABEL_KEY}`, "--format", `{{.Names}} {{index .Labels "${TEST_LABEL_KEY}"}}`]);
 
-	const ours = listed.stdout
-		.split("\n")
-		.flatMap((line) => {
-			const [name = "", suite = ""] = line.split(" ");
+	const ours = listed.stdout.split("\n").flatMap((line) => {
+		const [name = "", suite = ""] = line.split(" ");
 
-			return name !== "" && (Number(suite) === process.pid || !alive(Number(suite))) ? [name] : [];
-		});
+		return name !== "" && (Number(suite) === process.pid || !alive(Number(suite))) ? [name] : [];
+	});
 
 	if (ours.length > 0) await statePodman(["rm", "--force", "--ignore", "--time", "0", ...ours]);
 };

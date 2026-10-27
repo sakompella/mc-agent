@@ -22,17 +22,17 @@ test("T9b seed 0 draws what the specification's Python check computed", () => {
 const key = gs.tuples(gs.text({ maxSize: 12 }), gs.integers({ minValue: 0, maxValue: 1_000_000 }));
 
 test("a key draws the same sequence every time", () => {
-	hegel.test(tc => {
+	hegel.test((tc) => {
 		const [name, seed] = tc.draw(key);
 		const bounds = tc.draw(gs.arrays(gs.integers({ minValue: 1, maxValue: 2 ** 32 }), { minSize: 1, maxSize: 20 }));
 		const [a, b] = [drawRandom(name, seed), drawRandom(name, seed)];
 
-		expect(bounds.map(n => a.below(n))).toEqual(bounds.map(n => b.below(n)));
+		expect(bounds.map((n) => a.below(n))).toEqual(bounds.map((n) => b.below(n)));
 	});
 });
 
 test("int stays within its ends, both included, and float within [0, 1)", () => {
-	hegel.test(tc => {
+	hegel.test((tc) => {
 		const [name, seed] = tc.draw(key);
 		const lo = tc.draw(gs.integers({ minValue: -1_000_000, maxValue: 1_000_000 }));
 		const hi = lo + tc.draw(gs.integers({ minValue: 0, maxValue: 2 ** 32 - 1 }));
@@ -46,7 +46,7 @@ test("int stays within its ends, both included, and float within [0, 1)", () => 
 });
 
 test("sample draws distinct items of the list", () => {
-	hegel.test(tc => {
+	hegel.test((tc) => {
 		const [name, seed] = tc.draw(key);
 		const items = Array.from({ length: tc.draw(gs.integers({ minValue: 0, maxValue: 40 })) }, (_, index) => index);
 		const count = tc.draw(gs.integers({ minValue: 0, maxValue: items.length }));
@@ -54,63 +54,62 @@ test("sample draws distinct items of the list", () => {
 
 		expect(sample).toHaveLength(count);
 		expect(new Set(sample).size).toBe(count);
-		expect(sample.every(item => items.includes(item))).toBe(true);
+		expect(sample.every((item) => items.includes(item))).toBe(true);
 	});
 });
 
-
 test("shuffle preserves the items without changing or reusing its input", () => {
-  hegel.test(tc => {
-    const [name, seed] = tc.draw(key);
-    const items = tc.draw(gs.arrays(gs.integers(), { maxSize: 40 }));
-    const before = [...items];
-    const shuffled = drawRandom(name, seed).shuffle(items);
-    expect(shuffled.toSorted((a, b) => a - b)).toEqual(before.toSorted((a, b) => a - b));
-    expect(items).toEqual(before);
-    expect(shuffled).not.toBe(items);
-  });
+	hegel.test((tc) => {
+		const [name, seed] = tc.draw(key);
+		const items = tc.draw(gs.arrays(gs.integers(), { maxSize: 40 }));
+		const before = [...items];
+		const shuffled = drawRandom(name, seed).shuffle(items);
+		expect(shuffled.toSorted((a, b) => a - b)).toEqual(before.toSorted((a, b) => a - b));
+		expect(items).toEqual(before);
+		expect(shuffled).not.toBe(items);
+	});
 });
 
 test("pick and uniform honor their bounds", () => {
-  hegel.test(tc => {
-    const [name, seed] = tc.draw(key);
-    const items = tc.draw(gs.arrays(gs.integers(), { minSize: 1, maxSize: 40 }));
-    const lo = tc.draw(gs.integers({ minValue: -1_000_000, maxValue: 1_000_000 }));
-    const hi = lo + tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
-    const random = drawRandom(name, seed);
-    expect(items).toContain(random.pick(items));
-    const value = random.uniform(lo, hi);
-    expect(value >= lo && value <= hi).toBe(true);
-  });
+	hegel.test((tc) => {
+		const [name, seed] = tc.draw(key);
+		const items = tc.draw(gs.arrays(gs.integers(), { minSize: 1, maxSize: 40 }));
+		const lo = tc.draw(gs.integers({ minValue: -1_000_000, maxValue: 1_000_000 }));
+		const hi = lo + tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
+		const random = drawRandom(name, seed);
+		expect(items).toContain(random.pick(items));
+		const value = random.uniform(lo, hi);
+		expect(value >= lo && value <= hi).toBe(true);
+	});
 });
 
 test("below rejects the biased tail and accepts the full 32-bit range", () => {
-  const random = fromState([1, 2, 3, 4]);
-  expect(random.below(2 ** 32)).toBe(11520);
-  expect(random.below(1)).toBe(0);
-  expect(random.int(-4, -4)).toBe(-4);
-  const rejection = fromState([1, 2, 3, 4]);
-  Array.from({ length: 8 }, rejection.next);
-  expect(rejection.below(2 ** 31 + 1)).toBe(337829053);
+	const random = fromState([1, 2, 3, 4]);
+	expect(random.below(2 ** 32)).toBe(11520);
+	expect(random.below(1)).toBe(0);
+	expect(random.int(-4, -4)).toBe(-4);
+	const rejection = fromState([1, 2, 3, 4]);
+	Array.from({ length: 8 }, rejection.next);
+	expect(rejection.below(2 ** 31 + 1)).toBe(337829053);
 });
 
 test("invalid arguments fail before consuming the stream", () => {
-  const random = drawRandom("T4", 7);
+	const random = drawRandom("T4", 7);
 
-  for (const bound of [0, -1, 0.5, NaN, Infinity, 2 ** 32 + 1]) {
-    expect(() => random.below(bound)).toThrow(RangeError);
-  }
+	for (const bound of [0, -1, 0.5, NaN, Infinity, 2 ** 32 + 1]) {
+		expect(() => random.below(bound)).toThrow(RangeError);
+	}
 
-  for (const count of [-1, 0.5, NaN, Infinity, 2]) {
-    expect(() => random.sample([0], count)).toThrow(RangeError);
-  }
+	for (const count of [-1, 0.5, NaN, Infinity, 2]) {
+		expect(() => random.sample([0], count)).toThrow(RangeError);
+	}
 
-  expect(() => random.pick([])).toThrow(RangeError);
-  expect(() => random.int(2, 1)).toThrow(RangeError);
-  expect(() => random.int(0.5, 1.5)).toThrow(RangeError);
-  expect(() => random.int(0, 2 ** 32)).toThrow(RangeError);
-  expect(() => random.uniform(2, 1)).toThrow(RangeError);
-  expect(() => drawRandom("T4", 0.5)).toThrow(RangeError);
-  expect(() => fromState([0, 0, 0, 0])).toThrow(RangeError);
-  expect(random.next()).toBe(drawRandom("T4", 7).next());
+	expect(() => random.pick([])).toThrow(RangeError);
+	expect(() => random.int(2, 1)).toThrow(RangeError);
+	expect(() => random.int(0.5, 1.5)).toThrow(RangeError);
+	expect(() => random.int(0, 2 ** 32)).toThrow(RangeError);
+	expect(() => random.uniform(2, 1)).toThrow(RangeError);
+	expect(() => drawRandom("T4", 0.5)).toThrow(RangeError);
+	expect(() => fromState([0, 0, 0, 0])).toThrow(RangeError);
+	expect(random.next()).toBe(drawRandom("T4", 7).next());
 });

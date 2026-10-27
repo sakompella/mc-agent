@@ -39,13 +39,15 @@ export const versionedRecordParser =
 	<C extends TSchema, H extends TSchema, E>(kind: { name: string; version: number; current: C; historical: H; replEra?: TSchema; Invalid: new (args: { message: string }) => E }) =>
 	(text: string): Result<Static<C> | Static<H>, E | RecordFromReplEra | RecordVersionUnknown> =>
 		parsedJson(text, kind.Invalid).andThen((value): Result<Static<C> | Static<H>, E | RecordFromReplEra | RecordVersionUnknown> => {
-			if (Value.Check(Versioned, value) && value.schemaVersion !== kind.version) return Result.err(new RecordVersionUnknown({ message: `${kind.name} schema version ${JSON.stringify(value.schemaVersion)} is not ${kind.version}` }));
+			if (Value.Check(Versioned, value) && value.schemaVersion !== kind.version)
+				return Result.err(new RecordVersionUnknown({ message: `${kind.name} schema version ${JSON.stringify(value.schemaVersion)} is not ${kind.version}` }));
 			const versioned = Value.Check(Versioned, value);
 			const schema = versioned ? kind.current : kind.historical;
 
 			if (Value.Check(schema, value)) return Result.ok(value);
 
-			if (!versioned && kind.replEra !== undefined && Value.Check(kind.replEra, value)) return Result.err(new RecordFromReplEra({ message: `a ${kind.name} from before the REPL was removed; its readers are at tag ${REPL_ERA_READERS}` }));
+			if (!versioned && kind.replEra !== undefined && Value.Check(kind.replEra, value))
+				return Result.err(new RecordFromReplEra({ message: `a ${kind.name} from before the REPL was removed; its readers are at tag ${REPL_ERA_READERS}` }));
 
 			return Result.err(new kind.Invalid({ message: firstBreak(schema, value) }));
 		});

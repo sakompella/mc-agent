@@ -113,7 +113,10 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 				inTurn(async () => {
 					held = await effects.pause();
 				}),
-			onWait: (refusal) => inTurn(() => (held ? write({ kind: "rate-limit-wait", service: refusal.service, status: refusal.status, wait_ms: Math.round(refusal.waitMs), retry_after_ms: refusal.retryAfterMs }) : giveUp(refusal))),
+			onWait: (refusal) =>
+				inTurn(() =>
+					held ? write({ kind: "rate-limit-wait", service: refusal.service, status: refusal.status, wait_ms: Math.round(refusal.waitMs), retry_after_ms: refusal.retryAfterMs }) : giveUp(refusal),
+				),
 			onResume: (pausedMs) =>
 				inTurn(async () => {
 					if (gaveUp) return;
@@ -126,7 +129,9 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 	);
 
 	const fetchAs = (service: string, call: CallLimits): typeof globalThis.fetch =>
-		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(service, () => calls.run(call, () => send(input, init))), { preconnect: globalThis.fetch.preconnect });
+		Object.assign((input: Parameters<typeof fetch>[0], init?: Parameters<typeof fetch>[1]) => inModelCall(service, () => calls.run(call, () => send(input, init))), {
+			preconnect: globalThis.fetch.preconnect,
+		});
 
 	return { fetchAs };
 };

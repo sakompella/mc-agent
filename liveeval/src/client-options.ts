@@ -61,7 +61,12 @@ export const expected = (files: OptionsFiles) =>
 		const template = Option.getOrElse(yield* readLocal(files.template), () => ({}));
 
 		if (Object.entries(template).every(([name, value]) => current.value[name] === value)) {
-			yield* fs.writeFileString(files.baseline, Object.entries(current.value).map(([name, value]) => `${name}:${value}\n`).join(""));
+			yield* fs.writeFileString(
+				files.baseline,
+				Object.entries(current.value)
+					.map(([name, value]) => `${name}:${value}\n`)
+					.join(""),
+			);
 		}
 
 		return current;

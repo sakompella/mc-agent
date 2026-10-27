@@ -221,7 +221,28 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				yield* fs.copyFile(`${sandbox}/ai-defaults.json`, aiConfig).pipe(Effect.orDie);
 				yield* fs.makeDirectory(runsRoot, { recursive: true }).pipe(Effect.orDie);
 
-				const flags = ['--runs-root', runsRoot, '--run-id', dir.split('/').at(-1) ?? dir, '--image', image, '--bridge', options.set.bridgeUrl, '--token-file', options.set.bridgeTokenFile, '--ai-config', aiConfig, '--player', player, '--server', `${options.server.host}:${options.server.port}`, '--seconds', String(seconds), '--liveeval-set', options.set.name];
+				const flags = [
+					"--runs-root",
+					runsRoot,
+					"--run-id",
+					dir.split("/").at(-1) ?? dir,
+					"--image",
+					image,
+					"--bridge",
+					options.set.bridgeUrl,
+					"--token-file",
+					options.set.bridgeTokenFile,
+					"--ai-config",
+					aiConfig,
+					"--player",
+					player,
+					"--server",
+					`${options.server.host}:${options.server.port}`,
+					"--seconds",
+					String(seconds),
+					"--liveeval-set",
+					options.set.name,
+				];
 
 				runDir = dir;
 				frames = yield* recordClientFrames(dir);

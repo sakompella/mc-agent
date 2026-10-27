@@ -48,13 +48,38 @@ export type InFlightCall = Static<typeof InFlightCall>;
  * One connection from the sandbox that said `hello`: a process the agent started. `span` is the execution's span; every request of the execution hangs under it.
  * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
-type Execution = { id: string; span: string; claimedParent: string | null; program: string | null; source: string | null; startedAt: string; ended: boolean; capability: "main" | "fork"; fork: string | null; socket: Socket; said: number; modelCalls: Set<Promise<unknown>>; usage: { requests: number; refusals: number; requestBytes: number; responseBytes: number }; refusals: { since: number; count: number }; inFlight: Map<string, InFlightCall>; calls: Set<Promise<void>> };
+type Execution = {
+	id: string;
+	span: string;
+	claimedParent: string | null;
+	program: string | null;
+	source: string | null;
+	startedAt: string;
+	ended: boolean;
+	capability: "main" | "fork";
+	fork: string | null;
+	socket: Socket;
+	said: number;
+	modelCalls: Set<Promise<unknown>>;
+	usage: { requests: number; refusals: number; requestBytes: number; responseBytes: number };
+	refusals: { since: number; count: number };
+	inFlight: Map<string, InFlightCall>;
+	calls: Set<Promise<void>>;
+};
 
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
 /** `latency`, for an applied game input, is how it went through the bridge, which its trace line waits for; the answer does not. */
-type Answered<Results> = { response: Response<Results>; kind: TraceLine["kind"]; name: string; status: TraceLine["status"]; attrs: Record<string, Json>; line?: Omit<TraceLine, "run">; latency?: Promise<ActionLatency | null> };
+type Answered<Results> = {
+	response: Response<Results>;
+	kind: TraceLine["kind"];
+	name: string;
+	status: TraceLine["status"];
+	attrs: Record<string, Json>;
+	line?: Omit<TraceLine, "run">;
+	latency?: Promise<ActionLatency | null>;
+};
 
 export type BrokerOptions = {
 	run: string;
@@ -83,7 +108,11 @@ export type BrokerOptions = {
 export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message: string }> {}
 
 /** `stop` ends the executions, gives up the game's control session and closes the sockets, each step whatever became of the others; it answers the steps that failed, and a second call answers the same. */
-export type Broker = { bashCalls: { start: (span: string) => void; end: (span: string) => InFlightCall | null }; recordForkParent: (parent: string, fork: string) => void; stop: () => Promise<StepFailure[]> };
+export type Broker = {
+	bashCalls: { start: (span: string) => void; end: (span: string) => InFlightCall | null };
+	recordForkParent: (parent: string, fork: string) => void;
+	stop: () => Promise<StepFailure[]>;
+};
 
 const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
@@ -131,21 +160,28 @@ const serve = (path: string, mode: number, handlers: Handlers): Promise<Result<S
 
 						while (requests.size >= RESOURCE_LIMITS.brokerRequestsInFlight) await Promise.race(requests);
 
-						const request = handlers.line(line, socket).then(async (answer) => {
-							if (!socket.writable) return;
-							const bounded = Buffer.byteLength(answer) <= RESOURCE_LIMITS.brokerResponseBytes ? answer : `${JSON.stringify(refusalOf(JSON.parse(line).id ?? null, TOO_LARGE))}\n`;
+						const request = handlers
+							.line(line, socket)
+							.then(async (answer) => {
+								if (!socket.writable) return;
+								const bounded = Buffer.byteLength(answer) <= RESOURCE_LIMITS.brokerResponseBytes ? answer : `${JSON.stringify(refusalOf(JSON.parse(line).id ?? null, TOO_LARGE))}\n`;
 
-							if (!socket.write(bounded)) await new Promise<void>((resolve) => {
-								const done = () => {
-									socket.off("drain", done);
-									socket.off("close", done);
-									resolve();
-								};
+								if (!socket.write(bounded))
+									await new Promise<void>((resolve) => {
+										const done = () => {
+											socket.off("drain", done);
+											socket.off("close", done);
+											resolve();
+										};
 
-								socket.once("drain", done);
-								socket.once("close", done);
-							});
-						}).catch(() => { socket.destroy(); }).finally(() => requests.delete(request));
+										socket.once("drain", done);
+										socket.once("close", done);
+									});
+							})
+							.catch(() => {
+								socket.destroy();
+							})
+							.finally(() => requests.delete(request));
 
 						requests.add(request);
 					}
@@ -247,19 +283,45 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
-			const started: Execution = { id: `x-${spanId().slice(0, 8)}`, span: spanId(), claimedParent: request.parent ?? null, program: request.program?.path ?? null, source: source === null ? null : (options.blob?.(source) ?? null), startedAt: now().toISOString(), ended: false, capability: connection.capability, fork: connection.capability === "fork" ? (forkParents.get(request.parent ?? "") ?? null) : null, socket, said: 0, modelCalls: new Set(), usage: { requests: 0, refusals: 0, requestBytes: 0, responseBytes: 0 }, refusals: { since: now().getTime(), count: 0 }, inFlight: new Map(), calls: new Set() };
+
+			const started: Execution = {
+				id: `x-${spanId().slice(0, 8)}`,
+				span: spanId(),
+				claimedParent: request.parent ?? null,
+				program: request.program?.path ?? null,
+				source: source === null ? null : (options.blob?.(source) ?? null),
+				startedAt: now().toISOString(),
+				ended: false,
+				capability: connection.capability,
+				fork: connection.capability === "fork" ? (forkParents.get(request.parent ?? "") ?? null) : null,
+				socket,
+				said: 0,
+				modelCalls: new Set(),
+				usage: { requests: 0, refusals: 0, requestBytes: 0, responseBytes: 0 },
+				refusals: { since: now().getTime(), count: 0 },
+				inFlight: new Map(),
+				calls: new Set(),
+			};
 
 			executions.set(started.id, started);
 			connection.execution = started;
 
-			return { response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }), kind: "event", name: "hello", status: "ok", attrs: { claimedParent: started.claimedParent, program: started.program } };
+			return {
+				response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }),
+				kind: "event",
+				name: "hello",
+				status: "ok",
+				attrs: { claimedParent: started.claimedParent, program: started.program },
+			};
 		}
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
-		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind)) return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
+		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind))
+			return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
 
-		if (control.closed && ["control.take", "say", "move", "look", "stop", "interact", "gui.click"].includes(request.kind)) return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
+		if (control.closed && ["control.take", "say", "move", "look", "stop", "interact", "gui.click"].includes(request.kind))
+			return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
 
 		switch (request.kind) {
 			case "ai.fork": {
@@ -267,13 +329,23 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const schema = request.schema as JsonSchema | undefined;
 				const strict = schema === undefined ? undefined : strictSchema(schema);
 
-				if (strict?.isErr()) return refused(id, { code: "bad-request", message: `the schema at /schema${strict.error.pointer}: ${strict.error.message}`, field: `/schema${strict.error.pointer}` }, request.kind);
+				if (strict?.isErr())
+					return refused(id, { code: "bad-request", message: `the schema at /schema${strict.error.pointer}: ${strict.error.message}`, field: `/schema${strict.error.pointer}` }, request.kind);
 				const slot = options.ai?.reserveFork(execution.id);
 
 				if (slot?.isErr()) return refused(id, slot.error, request.kind);
-				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools, schema: strict?.unwrap() }).finally(() => { if (slot?.isOk()) slot.value(); });
 
-				return { response: answered.isOk() ? ok<"ai.fork">(answered.value) : refusalOf(id, answered.error), kind: "model-call", name: request.kind, status: answered.isOk() ? "ok" : "refused", attrs: { fork: span } };
+				const answered = await forks.start({ fork: span, parent: span, execution: execution.id, task: request.task, tools: request.tools, schema: strict?.unwrap() }).finally(() => {
+					if (slot?.isOk()) slot.value();
+				});
+
+				return {
+					response: answered.isOk() ? ok<"ai.fork">(answered.value) : refusalOf(id, answered.error),
+					kind: "model-call",
+					name: request.kind,
+					status: answered.isOk() ? "ok" : "refused",
+					attrs: { fork: span },
+				};
 			}
 
 			case "ai.generate":
@@ -284,7 +356,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				execution.modelCalls.add(calling);
 				const answered = await calling.finally(() => execution.modelCalls.delete(calling));
 
-				return { response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error), kind: "model-call", name: request.kind, status: answered.result.isOk() ? "ok" : "refused", attrs: answered.attrs };
+				return {
+					response: answered.result.isOk() ? ok<typeof request.kind>(answered.result.value) : refusalOf(id, answered.result.error),
+					kind: "model-call",
+					name: request.kind,
+					status: answered.result.isOk() ? "ok" : "refused",
+					attrs: answered.attrs,
+				};
 			}
 
 			case "events.read": {
@@ -295,7 +373,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "log":
-				if (!reserveLog(JSON.stringify({ level: request.level ?? "info", event: request.event, fields: request.fields ?? {} }))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
+				if (!reserveLog(JSON.stringify({ level: request.level ?? "info", event: request.event, fields: request.fields ?? {} })))
+					return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
 
 				return { response: ok<"log">({ span }), kind: "log", name: request.event, status: "ok", attrs: { ...request.fields, level: request.level ?? "info" } };
 
@@ -316,7 +395,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				const capturedAt = game.fromBridge(Date.parse(observation.capturedAt));
 
-				return { response: ok<"observe">(pixels === undefined ? observation : { ...observation, pixels }), kind: "observation", name: "observe", status: "ok", attrs: { ...requestAttrs(request), frame: observation.frame, frameCapturedAt: capturedAt } };
+				return {
+					response: ok<"observe">(pixels === undefined ? observation : { ...observation, pixels }),
+					kind: "observation",
+					name: "observe",
+					status: "ok",
+					attrs: { ...requestAttrs(request), frame: observation.frame, frameCapturedAt: capturedAt },
+				};
 			}
 
 			case "control.status":
@@ -356,7 +441,13 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				if (!control.holds(execution)) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
 				const outcome = await act(request, execution);
 
-				const answered: Answered<SandboxResults> = { response: ok<GameAction["kind"]>(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) } };
+				const answered: Answered<SandboxResults> = {
+					response: ok<GameAction["kind"]>(outcome),
+					kind: "game-action",
+					name: request.kind,
+					status: outcomeStatus(outcome),
+					attrs: { ...requestAttrs(request), ...outcomeAttrs(outcome) },
+				};
 
 				if (outcome.ok) answered.latency = game.latency(commandId(outcome.value.command));
 
@@ -389,7 +480,17 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				before.usage.refusals++;
 				before.usage.requestBytes += Buffer.byteLength(line) + 1;
 				before.usage.responseBytes += Buffer.byteLength(response);
-				write({ execution: before.id, span, parent: before.span, kind: "event", name: "execution.rate-limit", start, end: start, status: "refused", attrs: { code: "busy", message: "this execution exceeded the refusal rate limit; connection closed" } });
+				write({
+					execution: before.id,
+					span,
+					parent: before.span,
+					kind: "event",
+					name: "execution.rate-limit",
+					start,
+					end: start,
+					status: "refused",
+					attrs: { code: "busy", message: "this execution exceeded the refusal rate limit; connection closed" },
+				});
 				socket.write(response);
 				void end(before);
 
@@ -408,7 +509,19 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			const answered = request.isOk() ? await answer(request.value, connection, span) : refused<SandboxResults>(request.error.id, refusalFields(request.error), "request");
 
 			const { execution } = connection;
-			const traceLine = { execution: execution?.id ?? null, span, parent: execution?.span ?? null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs };
+
+			const traceLine = {
+				execution: execution?.id ?? null,
+				span,
+				parent: execution?.span ?? null,
+				kind: answered.kind,
+				name: answered.name,
+				start,
+				end: now().toISOString(),
+				status: answered.status,
+				attrs: answered.attrs,
+			};
+
 			const { latency } = answered;
 			let traced = true;
 
@@ -471,7 +584,17 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all([...execution.modelCalls, ...execution.calls]);
-		write({ execution: execution.id, span: execution.span, parent: execution.claimedParent, kind: "execution", name: "execution", start: execution.startedAt, end: now().toISOString(), status: "ok", attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0, ...execution.usage } });
+		write({
+			execution: execution.id,
+			span: execution.span,
+			parent: execution.claimedParent,
+			kind: "execution",
+			name: "execution",
+			start: execution.startedAt,
+			end: now().toISOString(),
+			status: "ok",
+			attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0, ...execution.usage },
+		});
 	};
 
 	const answerRuntime = async (request: RuntimeRequest): Promise<Answered<RuntimeResults>> => {
@@ -503,7 +626,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				if (!reserveLog(JSON.stringify(line))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
 
 				// SAFETY: the line was parsed from JSON, so its attributes are JSON.
-				return { response: { id, ok: true, result: { span: line.span } }, kind: line.kind, name: line.name, status: line.status, attrs: {}, line: { ...line, attrs: line.attrs as Record<string, Json> } };
+				return {
+					response: { id, ok: true, result: { span: line.span } },
+					kind: line.kind,
+					name: line.name,
+					status: line.status,
+					attrs: {},
+					line: { ...line, attrs: line.attrs as Record<string, Json> },
+				};
 			}
 		}
 	};
@@ -512,7 +642,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
 		const answered = request.isOk() ? await answerRuntime(request.value) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
-		const traced = write(answered.line ?? { execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs });
+
+		const traced = write(
+			answered.line ?? { execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs },
+		);
+
 		const response = traced || answered.line === undefined ? answered.response : refusalOf(answered.response.id, { code: "trace-failed", message: "the trace file could not be written" });
 
 		return `${JSON.stringify(response)}\n`;
@@ -532,10 +666,19 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		write({ execution: execution?.id ?? null, span: spanId(), parent: execution?.span ?? null, kind: "event", name: "request", start: at, end: at, status: "refused", attrs: { ...TOO_LARGE } });
 	};
 
-	const sandbox = await serve(options.socketPath, 0o666, { line: (line, socket) => onSandboxLine(line, socket, "main"), tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
+	const sandbox = await serve(options.socketPath, 0o666, {
+		line: (line, socket) => onSandboxLine(line, socket, "main"),
+		tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null),
+		close: onSandboxClose,
+	});
 
 	if (sandbox.isErr()) return Result.err(sandbox.error);
-	const fork = await serve(forkSocketPath, 0o666, { line: (line, socket) => onSandboxLine(line, socket, "fork"), tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null), close: onSandboxClose });
+
+	const fork = await serve(forkSocketPath, 0o666, {
+		line: (line, socket) => onSandboxLine(line, socket, "fork"),
+		tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null),
+		close: onSandboxClose,
+	});
 
 	if (fork.isErr()) {
 		sandbox.value.close();
@@ -568,14 +711,26 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 					},
 					respawn: () => interact(game, "respawn", control.fence, { key: "respawn" }),
 					onDeath: (death) => {
-						write({ execution: null, span: spanId(), parent: null, kind: "event", name: "death", start: death.at, end: now().toISOString(), status: outcomeStatus(death.respawn), attrs: { seq: death.seq, frame: death.frame, respawn: outcomeAttrs(death.respawn) } });
+						write({
+							execution: null,
+							span: spanId(),
+							parent: null,
+							kind: "event",
+							name: "death",
+							start: death.at,
+							end: now().toISOString(),
+							status: outcomeStatus(death.respawn),
+							attrs: { seq: death.seq, frame: death.frame, respawn: outcomeAttrs(death.respawn) },
+						});
 						deaths.onDeath(death);
 					},
 				});
 
 	return Result.ok({
 		bashCalls: {
-			start: (span) => { bashCalls.set(span, null); },
+			start: (span) => {
+				bashCalls.set(span, null);
+			},
 			end: (span) => {
 				let last = bashCalls.get(span) ?? null;
 
@@ -590,7 +745,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return last;
 			},
 		},
-		recordForkParent: (parent, fork) => { forkParents.set(parent, fork); },
+		recordForkParent: (parent, fork) => {
+			forkParents.set(parent, fork);
+		},
 		stop: once(() =>
 			runSteps([
 				{

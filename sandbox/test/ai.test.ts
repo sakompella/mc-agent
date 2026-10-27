@@ -35,33 +35,47 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	let stallBody = false;
 	const requests: unknown[] = [];
 
-	const server = Bun.serve({ port: 0, fetch: async (request) => {
-		requests.push(await request.json());
+	const server = Bun.serve({
+		port: 0,
+		fetch: async (request) => {
+			requests.push(await request.json());
 
-		if (delay) await Bun.sleep(delay);
+			if (delay) await Bun.sleep(delay);
 
-		if (stallBody) return new Response(new ReadableStream({ start(controller) { controller.enqueue(new TextEncoder().encode("{")); } }));
+			if (stallBody)
+				return new Response(
+					new ReadableStream({
+						start(controller) {
+							controller.enqueue(new TextEncoder().encode("{"));
+						},
+					}),
+				);
 
-		if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": retryAfter } });
+			if (failures-- > 0) return new Response("fake-secret", { status, headers: { "retry-after": retryAfter } });
 
-		if (new URL(request.url).pathname.endsWith("responses")) {
-			const message = { type: "message", id: "msg_test", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
+			if (new URL(request.url).pathname.endsWith("responses")) {
+				const message = { type: "message", id: "msg_test", role: "assistant", status: "completed", content: [{ type: "output_text", text, annotations: [] }] };
 
-			const events = [
-				{ type: "response.output_item.added", output_index: 0, item: { ...message, status: "in_progress", content: [] } },
-				{ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "msg_test", delta: text },
-				{ type: "response.output_item.done", output_index: 0, item: message },
-				{ type: "response.completed", response: { id: "resp_test", status: "completed", output: [message], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, input_tokens_details: { cached_tokens: 0 } } } },
-			];
+				const events = [
+					{ type: "response.output_item.added", output_index: 0, item: { ...message, status: "in_progress", content: [] } },
+					{ type: "response.output_text.delta", output_index: 0, content_index: 0, item_id: "msg_test", delta: text },
+					{ type: "response.output_item.done", output_index: 0, item: message },
+					{
+						type: "response.completed",
+						response: { id: "resp_test", status: "completed", output: [message], usage: { input_tokens: 10, output_tokens: 2, total_tokens: 12, input_tokens_details: { cached_tokens: 0 } } },
+					},
+				];
 
-			return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
-		}
+				return new Response(events.map((event) => `event: ${event.type}\ndata: ${JSON.stringify(event)}\n\n`).join(""), { headers: { "content-type": "text/event-stream" } });
+			}
 
-		if (new URL(request.url).pathname.endsWith("decisions")) return Response.json({ answers: { decision: { probabilities: badDecision ? { other: 1 } : { left: 0.8, right: 0.2 } } }, usage: { input_tokens: 10, output_tokens: 2, cost: 0.1 } });
-		const body = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } })}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n`;
+			if (new URL(request.url).pathname.endsWith("decisions"))
+				return Response.json({ answers: { decision: { probabilities: badDecision ? { other: 1 } : { left: 0.8, right: 0.2 } } }, usage: { input_tokens: 10, output_tokens: 2, cost: 0.1 } });
+			const body = `event: message_start\ndata: ${JSON.stringify({ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } })}\n\nevent: content_block_start\ndata: {"type":"content_block_start","index":0,"content_block":{"type":"text","text":""}}\n\nevent: content_block_delta\ndata: ${JSON.stringify({ type: "content_block_delta", index: 0, delta: { type: "text_delta", text } })}\n\nevent: content_block_stop\ndata: {"type":"content_block_stop","index":0}\n\nevent: message_delta\ndata: {"type":"message_delta","delta":{"stop_reason":"end_turn"},"usage":{"output_tokens":2}}\n\nevent: message_stop\ndata: {"type":"message_stop"}\n\n`;
 
-		return new Response(body, { headers: { "content-type": "text/event-stream" } });
-	} });
+			return new Response(body, { headers: { "content-type": "text/event-stream" } });
+		},
+	});
 
 	const baseUrl = `http://127.0.0.1:${server.port}`;
 	const models = createModels();
@@ -71,9 +85,30 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	const target = claude.getModels().find((model) => model.id === "claude-haiku-5-5");
 
 	if (!target) throw new Error("missing scripted model");
-	const codex: Model<"openai-responses"> = { id: "gpt-6-luna", name: "gpt-6-luna", provider: "openai", api: "openai-responses", baseUrl, reasoning: true, input: ["text", "image"], cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }, contextWindow: 200000, maxTokens: 32768 };
-	models.setProvider(createProvider({ id: "openai", models: [codex], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey: "fake-secret" } }) } }, api: openAIResponsesApi() }));
-	const aliases = { vision: { route: "anthropic", model: target.id, paid: false, kind: "llm", target }, codex: { route: "openai", model: codex.id, paid: false, kind: "llm", target: codex }, fast: { route: "typesafeai", model: deciderModel().id, paid: true, kind: "decision", target: deciderModel() } } satisfies Record<string, ModelAlias>;
+
+	const codex: Model<"openai-responses"> = {
+		id: "gpt-6-luna",
+		name: "gpt-6-luna",
+		provider: "openai",
+		api: "openai-responses",
+		baseUrl,
+		reasoning: true,
+		input: ["text", "image"],
+		cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+		contextWindow: 200000,
+		maxTokens: 32768,
+	};
+
+	models.setProvider(
+		createProvider({ id: "openai", models: [codex], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey: "fake-secret" } }) } }, api: openAIResponsesApi() }),
+	);
+
+	const aliases = {
+		vision: { route: "anthropic", model: target.id, paid: false, kind: "llm", target },
+		codex: { route: "openai", model: codex.id, paid: false, kind: "llm", target: codex },
+		fast: { route: "typesafeai", model: deciderModel().id, paid: true, kind: "decision", target: deciderModel() },
+	} satisfies Record<string, ModelAlias>;
+
 	const run = tempRun("ai-test-");
 	const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
 	const sim = new GameSim({ clock: systemClock, world: new World() });
@@ -83,11 +118,31 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined }, policy);
 	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
 	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap, attemptMs });
-	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images , papercut: () => undefined })).unwrap();
+	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images, papercut: () => undefined })).unwrap();
 
 	const sdk = () => connect(run.layout.socket);
 
-	return { ...run, sdk, requests, set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => { text = next.text ?? text; status = next.status ?? status; retryAfter = next.retryAfter ?? retryAfter; failures = next.failures ?? failures; delay = next.delay ?? delay; badDecision = next.badDecision ?? badDecision; stallBody = next.stallBody ?? stallBody; }, stop: async () => { await broker.stop(); trace.close(); sim.stop(); server.stop(true); run.remove(); } };
+	return {
+		...run,
+		sdk,
+		requests,
+		set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => {
+			text = next.text ?? text;
+			status = next.status ?? status;
+			retryAfter = next.retryAfter ?? retryAfter;
+			failures = next.failures ?? failures;
+			delay = next.delay ?? delay;
+			badDecision = next.badDecision ?? badDecision;
+			stallBody = next.stallBody ?? stallBody;
+		},
+		stop: async () => {
+			await broker.stop();
+			trace.close();
+			sim.stop();
+			server.stop(true);
+			run.remove();
+		},
+	};
 };
 
 test("SDK AI calls use clean context, resolve frames and validate structured answers over the broker", async () => {
@@ -109,14 +164,20 @@ test("SDK AI calls use clean context, resolve frames and validate structured ans
 		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		const before = run.requests.length;
 		expect(await sdk.ai.generate({ model: "nope", prompt: "test" })).toMatchObject({ status: "error", error: { kind: "UnknownAlias" } });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({ status: "error", error: { kind: "UnknownFrame", message: expect.stringContaining("observe in this run") } });
+		expect(await sdk.ai.generate({ model: "vision", prompt: "test", images: ["external-image"] })).toMatchObject({
+			status: "error",
+			error: { kind: "UnknownFrame", message: expect.stringContaining("observe in this run") },
+		});
 		expect(run.requests.length).toBe(before);
 		const spans = readTrace(run.layout.trace).filter((line) => line.kind === "model-call");
 		expect(spans[0]?.attrs).toMatchObject({ alias: "vision", model: "claude-haiku-5-5", cost: 0, tokens: { input: 10, output: 2 }, httpStatuses: [200] });
 		expect(Value.Check(Type.Number({ minimum: 0 }), spans[0]?.attrs.latencyMs)).toBe(true);
 
-		for (const line of spans.filter((line) => line.status === "ok")) for (const field of ["requestBlob", "answerBlob"]) expect(readFileSync(`${run.layout.records}/blobs/${line.attrs[field]}`, "utf8")).not.toContain("fake-secret");
-	} finally { await run.stop(); }
+		for (const line of spans.filter((line) => line.status === "ok"))
+			for (const field of ["requestBlob", "answerBlob"]) expect(readFileSync(`${run.layout.records}/blobs/${line.attrs[field]}`, "utf8")).not.toContain("fake-secret");
+	} finally {
+		await run.stop();
+	}
 });
 
 test("a schema goes to each route as its native structured output, the answer is still checked against all of it, and a schema strict output cannot take is refused before any model call", async () => {
@@ -132,23 +193,41 @@ test("a schema goes to each route as its native structured output, the answer is
 		const [claude, codex] = run.requests.slice(-2);
 
 		expect(claude).toHaveProperty(["output_config", "format"], { type: "json_schema", schema: closed({ type: "integer" }, { type: "array", items: { type: "string" } }) });
-		expect(codex).toHaveProperty("text", { format: { type: "json_schema", name: "answer", strict: true, schema: closed({ type: "integer", minimum: 0 }, { type: "array", items: { type: "string" } }) } });
+		expect(codex).toHaveProperty("text", {
+			format: { type: "json_schema", name: "answer", strict: true, schema: closed({ type: "integer", minimum: 0 }, { type: "array", items: { type: "string" } }) },
+		});
 		expect(JSON.stringify(run.requests.slice(-2))).not.toContain("Return only JSON");
 		run.set({ text: '{"count":-1,"tags":["a","a"]}' });
 		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema })).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		const before = run.requests.length;
 
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { ...schema, required: ["count"] } })).toMatchObject({
+			status: "error",
+			error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/tags") },
+		});
 		expect(await sdk.ai.generate({ model: "vision", prompt: "count", schema: { type: "array", items: { type: "integer" } } })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { type: "object", properties: { x: { type: "string", not: { enum: ["bad"] } } }, required: ["x"] } })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/not") } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: { type: "object", properties: { x: { type: "string", not: { enum: ["bad"] } } }, required: ["x"] } })).toMatchObject({
+			status: "error",
+			error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/not") },
+		});
 		const nullable = (inner: JsonSchema): JsonSchema => ({ type: "object", properties: { x: { type: ["object", "null"], properties: { a: { type: "string" } }, ...inner } }, required: ["x"] });
 
-		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({}) })).toMatchObject({ status: "error", error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/properties/a") } });
+		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({}) })).toMatchObject({
+			status: "error",
+			error: { kind: "BadArgument", message: expect.stringContaining("/schema/properties/x/properties/a") },
+		});
 		expect(run.requests.length).toBe(before);
 		run.set({ text: '{"x":null}' });
 		expect(await sdk.ai.generate({ model: "codex", prompt: "count", schema: nullable({ required: ["a"] }) })).toEqual(Result.ok({ x: null }));
-		expect(run.requests.at(-1)).toHaveProperty(["text", "format", "schema", "properties", "x"], { type: ["object", "null"], properties: { a: { type: "string" } }, required: ["a"], additionalProperties: false });
-	} finally { await run.stop(); }
+		expect(run.requests.at(-1)).toHaveProperty(["text", "format", "schema", "properties", "x"], {
+			type: ["object", "null"],
+			properties: { a: { type: "string" } },
+			required: ["a"],
+			additionalProperties: false,
+		});
+	} finally {
+		await run.stop();
+	}
 });
 
 test("typed decisions return choices and probabilities, count paid spend, and leave zero-priced routes available", async () => {
@@ -161,7 +240,9 @@ test("typed decisions return choices and probabilities, count paid spend, and le
 		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
 		expect(await sdk.ai.generate({ model: "vision", prompt: "still free" })).toMatchObject({ status: "ok" });
 		expect(readTrace(run.layout.trace).find((line) => line.name === "ai.decide")?.attrs.cost).toBe(0.1);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("429 and 529 are waited out and sent again, every attempt visible in the trace, and a wait past the pause bound returns the refusal", async () => {
@@ -181,7 +262,9 @@ test("429 and 529 are waited out and sent again, every attempt visible in the tr
 			expect(readTrace(run.layout.trace).at(-1)?.attrs.httpStatuses).toEqual([status]);
 			expect(readFileSync(run.layout.rateLimits, "utf8")).toContain('"kind":"rate-limit-give-up","service":"vision"');
 			expect(readFileSync(run.layout.trace, "utf8")).not.toContain("fake-secret");
-		} finally { await run.stop(); }
+		} finally {
+			await run.stop();
+		}
 	}
 });
 
@@ -199,7 +282,9 @@ test("each attempt of a call has its own time limit, which waits between attempt
 			run.set({ delay: 600 });
 			expect(await call()).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		}
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("both broker AI APIs end stalled bodies and free their call slots", async () => {
@@ -216,7 +301,9 @@ test("both broker AI APIs end stalled bodies and free their call slots", async (
 			run.set({ stallBody: false });
 			expect(await call()).toMatchObject({ status: "ok" });
 		}
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 }, 3000);
 
 test("calls beyond two per execution or four per run are refused without queueing", async () => {
@@ -239,9 +326,10 @@ test("calls beyond two per execution or four per run are refused without queuein
 		expect((await Promise.all([a, b, c, d])).every((result) => result.isOk())).toBe(true);
 		expect(run.requests.length).toBe(4);
 		expect(await third.ai.generate(args)).toMatchObject({ status: "ok" });
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
-
 
 test("model text round trips except known keys, which reach neither answers nor blobs", async () => {
 	const run = await fixture();
@@ -249,20 +337,24 @@ test("model text round trips except known keys, which reach neither answers nor 
 	try {
 		const sdk = await run.sdk();
 
-		await hegel.testAsync(async (tc) => {
-			const before = tc.draw(gs.text({ maxSize: 40 }));
-			const after = tc.draw(gs.text({ maxSize: 40 }));
-			run.set({ text: `${before}fake-secret${after}` });
-			const answer = await sdk.ai.generate({ model: "vision", prompt: "text" });
+		await hegel.testAsync(
+			async (tc) => {
+				const before = tc.draw(gs.text({ maxSize: 40 }));
+				const after = tc.draw(gs.text({ maxSize: 40 }));
+				run.set({ text: `${before}fake-secret${after}` });
+				const answer = await sdk.ai.generate({ model: "vision", prompt: "text" });
 
-			expect(answer).toEqual(Result.ok(`${before}[redacted]${after}`));
-			const line = readTrace(run.layout.trace).at(-1);
+				expect(answer).toEqual(Result.ok(`${before}[redacted]${after}`));
+				const line = readTrace(run.layout.trace).at(-1);
 
-			expect(readFileSync(`${run.layout.records}/blobs/${line?.attrs.answerBlob}`, "utf8")).not.toContain("fake-secret");
-		}, { testCases: 30 });
-	} finally { await run.stop(); }
+				expect(readFileSync(`${run.layout.records}/blobs/${line?.attrs.answerBlob}`, "utf8")).not.toContain("fake-secret");
+			},
+			{ testCases: 30 },
+		);
+	} finally {
+		await run.stop();
+	}
 });
-
 
 test("paid calls settle before admitting more spend, including a billed malformed answer", async () => {
 	const run = await fixture(0.1);
@@ -277,7 +369,9 @@ test("paid calls settle before admitting more spend, including a billed malforme
 		expect(await first).toMatchObject({ status: "error", error: { kind: "ModelError" } });
 		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
 		expect(run.requests.length).toBe(1);
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });
 
 test("AI calls take PNG and JPEG files from the workspace; a path outside it, a symlink, a missing file, a non-file, a non-image and an oversize file are refused before any model call and never read", async () => {
@@ -328,7 +422,10 @@ test("AI calls take PNG and JPEG files from the workspace; a path outside it, a 
 			["notes.png", "not-an-image"],
 			["big.png", "too-large"],
 		] as const) {
-			expect({ path, answer: await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path }] }) }).toMatchObject({ path, answer: { status: "error", error: { kind: "BadImage", reason } } });
+			expect({ path, answer: await sdk.ai.generate({ model: "vision", prompt: "describe", images: [{ path: "crop.png" }, { path }] }) }).toMatchObject({
+				path,
+				answer: { status: "error", error: { kind: "BadImage", reason } },
+			});
 		}
 
 		expect(run.requests.length).toBe(before);
@@ -336,5 +433,7 @@ test("AI calls take PNG and JPEG files from the workspace; a path outside it, a 
 
 		expect(kept).not.toContain(secret.toString("base64"));
 		expect(kept).not.toContain("SECRET-BYTES");
-	} finally { await run.stop(); }
+	} finally {
+		await run.stop();
+	}
 });

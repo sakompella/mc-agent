@@ -18,7 +18,11 @@ import { isoMs, readText } from "./python.ts";
 type Report = Omit<Papercut, "decision">;
 
 /** The first 12 hex digits of the sha256 of the stamp as compact JSON with sorted keys. */
-export const reportId = (stamp: Json): string => createHash("sha256").update(pythonDumps(stamp, { sortKeys: true, compact: true })).digest("hex").slice(0, 12);
+export const reportId = (stamp: Json): string =>
+	createHash("sha256")
+		.update(pythonDumps(stamp, { sortKeys: true, compact: true }))
+		.digest("hex")
+		.slice(0, 12);
 
 const lines = (path: string): ReadonlyArray<string> => contentLines(readText(path) ?? "");
 
@@ -31,7 +35,9 @@ export const readReports = (runDir: string, run: string, startedAt: number): Rea
 		const { stamp, report } = parsed.value;
 		const at = isoMs(stamp.at);
 
-		return [{ id: reportId(stamp), run, at, offsetS: Math.max(0, (at - startedAt) / 1000), summary: report.summary, expected: report.expected, happened: report.happened, reproduce: report.reproduce }];
+		return [
+			{ id: reportId(stamp), run, at, offsetS: Math.max(0, (at - startedAt) / 1000), summary: report.summary, expected: report.expected, happened: report.happened, reproduce: report.reproduce },
+		];
 	});
 
 const decodeDecision = Schema.decodeUnknownOption(Schema.fromJsonString(Decision));

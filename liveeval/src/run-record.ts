@@ -25,12 +25,14 @@ const RecordValue: Schema.Codec<RecordJson> = Schema.Union([
 	Schema.BigInt,
 	Schema.String,
 	Schema.Array(Schema.suspend(() => RecordValue)),
-	Schema.Record(Schema.String, Schema.suspend(() => RecordValue)),
+	Schema.Record(
+		Schema.String,
+		Schema.suspend(() => RecordValue),
+	),
 ]);
 
 /** A section of the trial description. Fields this reader does not know are kept, as Python keeps them in `comparison`. */
-const described = <Fields extends Schema.Struct.Fields>(fields: Fields) =>
-	Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, RecordValue)]);
+const described = <Fields extends Schema.Struct.Fields>(fields: Fields) => Schema.StructWithRest(Schema.Struct(fields), [Schema.Record(Schema.String, RecordValue)]);
 
 const Task = Schema.Struct({
 	id: Schema.String,

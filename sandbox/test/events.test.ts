@@ -39,7 +39,9 @@ test("cursor reads preserve every retained event exactly once and mark exactly t
 
 			if (missing > 0) expect(gap[0]).toMatchObject({ from: cursor + 1, to: first - 1, seq: first - 1 });
 			expect(batch.cursor).toBe(count);
-			expect(batch.events.filter((event) => event.kind === "chat").map((event) => event.seq)).toEqual(Array.from({ length: count - Math.max(cursor, first - 1) }, (_, i) => Math.max(cursor, first - 1) + i + 1));
+			expect(batch.events.filter((event) => event.kind === "chat").map((event) => event.seq)).toEqual(
+				Array.from({ length: count - Math.max(cursor, first - 1) }, (_, i) => Math.max(cursor, first - 1) + i + 1),
+			);
 		});
 	} finally {
 		await run.stop();
@@ -105,7 +107,9 @@ test("readers see grants and loss of control even without control", async () => 
 		expect(batch.events[1]).toMatchObject({ execution: second.execution });
 		second.socket.destroy();
 		await second.closed;
-		expect(unwrap(await sdk.core.events.read({ cursor: batch.cursor, waitMs: 1000 })).events).toContainEqual(expect.objectContaining({ kind: "control.lost", execution: second.execution, reason: "ended" }));
+		expect(unwrap(await sdk.core.events.read({ cursor: batch.cursor, waitMs: 1000 })).events).toContainEqual(
+			expect.objectContaining({ kind: "control.lost", execution: second.execution, reason: "ended" }),
+		);
 		first.socket.destroy();
 	} finally {
 		await run.stop();
@@ -160,20 +164,22 @@ test("screen, HUD and death changes come from the simulator's screen snapshot", 
 	}
 });
 
-
 test("event polling reads screen identity without requesting frames", async () => {
 	const paths: string[] = [];
 
-	const server = Bun.serve({ port: 0, fetch(request) {
-		const path = new URL(request.url).pathname;
-		paths.push(path);
+	const server = Bun.serve({
+		port: 0,
+		fetch(request) {
+			const path = new URL(request.url).pathname;
+			paths.push(path);
 
-		if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+			if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
 
-		if (path === "/screen") return Response.json({ screen_id: 42, screen: "death", title: "You died!" });
+			if (path === "/screen") return Response.json({ screen_id: 42, screen: "death", title: "You died!" });
 
-		return new Response(null, { status: 503 });
-	} });
+			return new Response(null, { status: 503 });
+		},
+	});
 
 	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
 
@@ -191,15 +197,18 @@ test("event polling reads screen identity without requesting frames", async () =
 test("failed screen reads preserve state and do not repeat death on recovery", async () => {
 	let failed = false;
 
-	const server = Bun.serve({ port: 0, fetch(request) {
-		const path = new URL(request.url).pathname;
+	const server = Bun.serve({
+		port: 0,
+		fetch(request) {
+			const path = new URL(request.url).pathname;
 
-		if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+			if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
 
-		if (path === "/screen") return failed ? new Response(null, { status: 503 }) : Response.json({ screen_id: 42, screen: "death", title: "You died!" });
+			if (path === "/screen") return failed ? new Response(null, { status: 503 }) : Response.json({ screen_id: 42, screen: "death", title: "You died!" });
 
-		return new Response(new Uint8Array([1]), { headers: { "X-Frame-Id": "1", "X-Screen-Id": "42", "X-Age-Ms": "0" } });
-	} });
+			return new Response(new Uint8Array([1]), { headers: { "X-Frame-Id": "1", "X-Screen-Id": "42", "X-Age-Ms": "0" } });
+		},
+	});
 
 	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
 
@@ -231,7 +240,6 @@ test("waitFor ignores matching events journaled before the call", async () => {
 		await run.stop();
 	}
 });
-
 
 test("head-only reads omit history and future cursors are refused", async () => {
 	const run = await simRun();

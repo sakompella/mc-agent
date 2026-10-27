@@ -29,36 +29,38 @@ export const createEvents = (call: EventCall): Events => {
 
 const OBSERVE_INTERVAL_MS = 250;
 
-export const createWaitFor = (events: Events, observe: () => Promise<Outcome<Observation>>): WaitFor => async (predicate, { timeoutMs }) => {
-	if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) return Result.err({ kind: "BadArgument", phase: "validation", field: "timeoutMs", message: "timeoutMs must be a nonnegative safe integer" });
-	const until = performance.now() + timeoutMs;
-	const initial = await events.read({ cursor: null });
+export const createWaitFor =
+	(events: Events, observe: () => Promise<Outcome<Observation>>): WaitFor =>
+	async (predicate, { timeoutMs }) => {
+		if (!Number.isSafeInteger(timeoutMs) || timeoutMs < 0) return Result.err({ kind: "BadArgument", phase: "validation", field: "timeoutMs", message: "timeoutMs must be a nonnegative safe integer" });
+		const until = performance.now() + timeoutMs;
+		const initial = await events.read({ cursor: null });
 
-	if (initial.isErr()) return Result.err(initial.error);
-	let cursor = initial.value.cursor;
-	let nextObservation = 0;
+		if (initial.isErr()) return Result.err(initial.error);
+		let cursor = initial.value.cursor;
+		let nextObservation = 0;
 
-	while (performance.now() < until) {
-		if (performance.now() >= nextObservation) {
-			const seen = await observe();
+		while (performance.now() < until) {
+			if (performance.now() >= nextObservation) {
+				const seen = await observe();
 
-			if (seen.isErr()) return Result.err(seen.error);
-			nextObservation = performance.now() + OBSERVE_INTERVAL_MS;
+				if (seen.isErr()) return Result.err(seen.error);
+				nextObservation = performance.now() + OBSERVE_INTERVAL_MS;
 
-			if (performance.now() < until && await predicate({ kind: "observation", observation: seen.value }) && performance.now() < until) return Result.ok({ held: true });
+				if (performance.now() < until && (await predicate({ kind: "observation", observation: seen.value })) && performance.now() < until) return Result.ok({ held: true });
+			}
+
+			const batch = await events.read({ cursor, waitMs: Math.max(0, Math.ceil(Math.min(until, nextObservation) - performance.now())) });
+
+			if (batch.isErr()) return Result.err(batch.error);
+			cursor = batch.value.cursor;
+
+			for (const event of batch.value.events) {
+				if (performance.now() >= until) break;
+
+				if ((await predicate({ kind: "event", event })) && performance.now() < until) return Result.ok({ held: true });
+			}
 		}
 
-		const batch = await events.read({ cursor, waitMs: Math.max(0, Math.ceil(Math.min(until, nextObservation) - performance.now())) });
-
-		if (batch.isErr()) return Result.err(batch.error);
-		cursor = batch.value.cursor;
-
-		for (const event of batch.value.events) {
-			if (performance.now() >= until) break;
-
-			if (await predicate({ kind: "event", event }) && performance.now() < until) return Result.ok({ held: true });
-		}
-	}
-
-	return Result.ok({ held: false });
-};
+		return Result.ok({ held: false });
+	};

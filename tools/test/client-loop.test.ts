@@ -61,7 +61,13 @@ test("the loop waits for the server before each run", async () => {
 
 test("however the client crashes, it is run at most four times, and the loop gives up with 1", () => {
 	hegel.test((tc) => {
-		const crashes = tc.draw(gs.arrays(gs.integers({ minValue: 1, maxValue: 255 }).filter((code) => code < 30 || code > 34), { maxSize: 8 }));
+		const crashes = tc.draw(
+			gs.arrays(
+				gs.integers({ minValue: 1, maxValue: 255 }).filter((code) => code < 30 || code > 34),
+				{ maxSize: 8 },
+			),
+		);
+
 		const ending = tc.draw(gs.sampledFrom([Exit.Exited({ code: 0 }), Exit.Exited({ code: 31 }), Exit.Signalled({ signal: 9 })]));
 		const fake = fakeClient([...crashes.map((code) => Exit.Exited({ code })), ending]);
 		const result = Effect.runSync(keepClientRunning(fake.client));

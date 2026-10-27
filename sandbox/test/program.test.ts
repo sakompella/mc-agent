@@ -90,13 +90,15 @@ process.exit(same ? 0 : 1);
 `;
 
 /** The real launcher, noting when each container exited. */
-const noting = (exits: number[]): LaunchProgram => async (spec) => {
-	const container = await launch(spec, "inherit");
+const noting =
+	(exits: number[]): LaunchProgram =>
+	async (spec) => {
+		const container = await launch(spec, "inherit");
 
-	if (container.isOk()) void container.value.proc.exited.then(() => exits.push(performance.now()));
+		if (container.isOk()) void container.value.proc.exited.then(() => exits.push(performance.now()));
 
-	return container;
-};
+		return container;
+	};
 
 /** Runs `source` with `program run` against the simulator, and notes when keys were held and when the container exited. */
 const runSource = async (root: string, run: string, source: string, world: World = new World(), framePng?: Uint8Array) => {

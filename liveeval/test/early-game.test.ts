@@ -4,14 +4,16 @@ import { TASKS } from "../src/tasks.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
 /** A player who gets each item in `held` at its time and keeps it, and each advancement in `granted` from its time on. */
-const game = (held: Readonly<Record<string, number>>, granted: Readonly<Record<string, number>> = {}, usedUp: Readonly<Record<string, number>> = {}) => (command: string, at: number): string => {
-	const [, , item] = command.split(" ");
-	const advancement = /advancements=\{(.+)=true\}/.exec(command)?.[1];
+const game =
+	(held: Readonly<Record<string, number>>, granted: Readonly<Record<string, number>> = {}, usedUp: Readonly<Record<string, number>> = {}) =>
+	(command: string, at: number): string => {
+		const [, , item] = command.split(" ");
+		const advancement = /advancements=\{(.+)=true\}/.exec(command)?.[1];
 
-	if (advancement !== undefined) return at >= (granted[advancement] ?? Infinity) ? "Test passed" : "Test failed";
+		if (advancement !== undefined) return at >= (granted[advancement] ?? Infinity) ? "Test passed" : "Test failed";
 
-	return at >= (held[item ?? ""] ?? Infinity) && at < (usedUp[item ?? ""] ?? Infinity) ? "Found 1 matching item(s) on player lamo" : "No items were found on player lamo";
-};
+		return at >= (held[item ?? ""] ?? Infinity) && at < (usedUp[item ?? ""] ?? Infinity) ? "Found 1 matching item(s) on player lamo" : "No items were found on player lamo";
+	};
 
 test("the verifier digest is Python's", () => {
 	expect(VERIFIER).toBe("early_game-7c45d8c20952");

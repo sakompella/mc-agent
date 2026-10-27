@@ -53,7 +53,12 @@ test("a live run is read from a copy that stops growing and keeps its files' tim
 			),
 		);
 
-		expect(await lstat(scratch).then(() => true, () => false)).toBe(false);
+		expect(
+			await lstat(scratch).then(
+				() => true,
+				() => false,
+			),
+		).toBe(false);
 	} finally {
 		await rm(logs, { recursive: true, force: true });
 	}

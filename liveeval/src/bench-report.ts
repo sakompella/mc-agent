@@ -96,7 +96,12 @@ const summary = (tally: Tally): TaskSummary => {
 	});
 
 	if (peakRates.length > 0) return { ...totals, peak_rate_per_min: round(fmean(peakRates), 3), log_peak_rate: round(fmean(peakRates.map(Math.log1p)), 3) };
-	const restricted = rmst(tally.valid.map((record) => record.verifier.time_to_done_s), tally.capS);
+
+	const restricted = rmst(
+		tally.valid.map((record) => record.verifier.time_to_done_s),
+		tally.capS,
+	);
+
 	const done = tally.valid.filter((record) => record.verifier.done).length;
 
 	return { ...totals, success_rate: round(done / tally.valid.length, 3), rmst_s: round(restricted, 1), time_score: round(1 - restricted / tally.capS, 3) };
@@ -160,10 +165,18 @@ export const benchReport = (records: ReadonlyArray<RunRecord>): BenchReport => {
 		.map(({ key: [agent, trial], tallies }): Condition => {
 			const entries = [...tallies.values()].toSorted((left, right) => byPair(left.key, right.key));
 			const names = entries.map(({ key: [name] }) => name);
-			const tasks = Object.fromEntries(entries.map(({ key: [name, version], tally }) => [names.filter((other) => other === name).length === 1 ? name : `${name}@${version.slice(0, 8)}`, summary(tally)]));
+
+			const tasks = Object.fromEntries(
+				entries.map(({ key: [name, version], tally }) => [names.filter((other) => other === name).length === 1 ? name : `${name}@${version.slice(0, 8)}`, summary(tally)]),
+			);
+
 			const goals = Object.values(tasks).flatMap((task) => (task.success_rate === undefined || task.time_score === undefined ? [] : [{ success: task.success_rate, time: task.time_score }]));
 			const missing = BENCH_TASKS.filter((name) => !names.includes(name)).toSorted(byCodePoint);
-			const unscored = Object.entries(tasks).flatMap(([name, task]) => (task.runs === 0 ? [name] : [])).toSorted(byCodePoint);
+
+			const unscored = Object.entries(tasks)
+				.flatMap(([name, task]) => (task.runs === 0 ? [name] : []))
+				.toSorted(byCodePoint);
+
 			const complete = missing.length === 0 && unscored.length === 0 && !trial.startsWith("unknown ") && !agent.startsWith("unknown ");
 			const scored = complete && goals.length > 0;
 			const means = codeMeans(entries.map(({ tally }) => tally));

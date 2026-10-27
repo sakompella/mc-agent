@@ -24,14 +24,31 @@ const run: Run = {
 	moments: [{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" }],
 };
 
-const failing: Summaries = { state: "on", model: "luna", spend: { calls: 1, inputTokens: 900, outputTokens: 0 }, capTokens: 400_000, pending: 7, error: "429 Too Many Requests", calls: [], stories: [] };
+const failing: Summaries = {
+	state: "on",
+	model: "luna",
+	spend: { calls: 1, inputTokens: 900, outputTokens: 0 },
+	capTokens: 400_000,
+	pending: 7,
+	error: "429 Too Many Requests",
+	calls: [],
+	stories: [],
+};
 
-const page = [
-	RunPageMessage.LoadedRun({ run, etag: Option.none() }),
-	RunPageMessage.LoadedSummaries({ id: run.id, summaries: failing }),
-].reduce<RunPageModel>((model, message) => runPageUpdate(model, message).model, { ...runPageInit, shown: Shown.Opening({ id: run.id, t: Option.none() }) });
+const page = [RunPageMessage.LoadedRun({ run, etag: Option.none() }), RunPageMessage.LoadedSummaries({ id: run.id, summaries: failing })].reduce<RunPageModel>(
+	(model, message) => runPageUpdate(model, message).model,
+	{ ...runPageInit, shown: Shown.Opening({ id: run.id, t: Option.none() }) },
+);
 
-const shell: Model = { route: AppRoute.Run({ run: Option.some(run.id), t: Option.none() }), sets: ["lamo", "lamo_b"], live: [], visible: true, runPage: page, papercutsPage: papercutsPageInit, heatmapPage: heatmapPageInit };
+const shell: Model = {
+	route: AppRoute.Run({ run: Option.some(run.id), t: Option.none() }),
+	sets: ["lamo", "lamo_b"],
+	live: [],
+	visible: true,
+	runPage: page,
+	papercutsPage: papercutsPageInit,
+	heatmapPage: heatmapPageInit,
+};
 
 /** The timeline's scrubber mounts with the page; a press at its left end leaves the playhead at the start. */
 const scrubberMounted = Scene.Mount.resolve(ScrubTimeline, RunPageMessage.ScrubbedTo({ fraction: 0 }));

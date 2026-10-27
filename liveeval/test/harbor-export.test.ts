@@ -77,11 +77,21 @@ test("each record becomes a trial with its reward or its error and its tokens", 
 			failed: [null, "RunFailed"],
 		});
 		const agent = trial("agent");
-		expect([agent.id, agent.task_name, agent.agent_info.model_info, agent.config.agent.override_timeout_sec]).toEqual([uuid5("5d0f1c7e-8a52-4c1b-9a3e-6f2b7c41d9a0", "agent"), "early_game-3/table", { name: "claude-opus-5-5", provider: "claude" }, 600]);
+		expect([agent.id, agent.task_name, agent.agent_info.model_info, agent.config.agent.override_timeout_sec]).toEqual([
+			uuid5("5d0f1c7e-8a52-4c1b-9a3e-6f2b7c41d9a0", "agent"),
+			"early_game-3/table",
+			{ name: "claude-opus-5-5", provider: "claude" },
+			600,
+		]);
 		expect([agent.agent_result.n_input_tokens, agent.agent_result.n_cache_tokens, agent.agent_result.n_output_tokens]).toEqual([902 + 2134 + 10, 2134, 143]);
 		expect(json(join(fixture.job, "human", "config.json")).environment).toEqual({ kwargs: expect.objectContaining({ note: HUMAN_ENVIRONMENT }) });
 		const stats = json(join(fixture.job, "result.json")).stats;
-		expect([stats.n_completed_trials, stats.n_errored_trials, stats.evals["programming__claude-opus-5-5__early_game"].metrics, stats.evals["programming__claude-opus-5-5__early_game"].reward_stats]).toEqual([4, 2, [{ mean: 1 / 3 }], { done: { "1.0": ["agent"] } }]);
+		expect([
+			stats.n_completed_trials,
+			stats.n_errored_trials,
+			stats.evals["programming__claude-opus-5-5__early_game"].metrics,
+			stats.evals["programming__claude-opus-5-5__early_game"].reward_stats,
+		]).toEqual([4, 2, [{ mean: 1 / 3 }], { done: { "1.0": ["agent"] } }]);
 	}));
 
 test("a run whose client options changed is an errored trial of its own kind naming the settings", () =>
@@ -98,7 +108,11 @@ test("a run named twice, as overlapping globs do, is one trial and leaves the jo
 		await exportRuns(fixture);
 		const once = tree(fixture.job);
 		const agent = join(fixture.root, "runs", "agent");
-		const skipped = await Effect.runPromise(exportJob([...fixture.runs, `${agent}/`, join(fixture.root, "runs", ".", "agent")], fixture.job, false, fixture.checkout, {}).pipe(Effect.provide(BunServices.layer)));
+
+		const skipped = await Effect.runPromise(
+			exportJob([...fixture.runs, `${agent}/`, join(fixture.root, "runs", ".", "agent")], fixture.job, false, fixture.checkout, {}).pipe(Effect.provide(BunServices.layer)),
+		);
+
 		expect([[...skipped.keys()].map((runDir) => relative(fixture.root, runDir)), tree(fixture.job)]).toEqual([["runs/unrecorded"], once]);
 	}));
 
@@ -138,7 +152,12 @@ test("the job names no host, address, user or absolute path, and free text shows
 				verifier: { milestones: { "secret-build-host": 1 } },
 			},
 		});
-		rewrite(fixture, { runId: "failed", task: "table", capS: 600, failure: { type: "RunFailed", message: `refused by ${hostname()} at fd7a:115c:a1e0::42 and 10.0.0.7 in ${homedir()}/x for someone` } });
+		rewrite(fixture, {
+			runId: "failed",
+			task: "table",
+			capS: 600,
+			failure: { type: "RunFailed", message: `refused by ${hostname()} at fd7a:115c:a1e0::42 and 10.0.0.7 in ${homedir()}/x for someone` },
+		});
 		await exportRuns(fixture);
 		const written = Object.values(tree(fixture.job)).join("\n");
 
@@ -151,16 +170,20 @@ test("the job names no host, address, user or absolute path, and free text shows
 
 test("scrub cuts paths, addresses and named hosts, and leaves loopback and words that only contain a name", () => {
 	const scrub = scrubber(["hp", "client-box"]);
-	expect(scrub("hp at 192.168.1.4 and 127.0.0.1, fe80::1 and ::, box.local, /tmp/a/b/ and hpx or my-hp-box")).toBe("<host> at <address> and 127.0.0.1, <address> and <address>, <host>, b and hpx or my-hp-box");
+	expect(scrub("hp at 192.168.1.4 and 127.0.0.1, fe80::1 and ::, box.local, /tmp/a/b/ and hpx or my-hp-box")).toBe(
+		"<host> at <address> and 127.0.0.1, <address> and <address>, <host>, b and hpx or my-hp-box",
+	);
 });
 
-test.skipIf(HARBOR_PYTHON === undefined)("Harbor's own models load the job and its viewer reads every trial", () =>
-	withFixture(async (fixture) => {
-		const exported = Bun.spawnSync(["bun", CLI, "export-harbor", ...fixture.runs, "--out", fixture.job]);
-		expect(exported.exitCode).toBe(0);
-		const checked = Bun.spawnSync(["bun", CLI, "harbor-check", fixture.job, "--python", HARBOR_PYTHON ?? ""]);
-		const report = JSON.parse(checked.stdout.toString());
-		expect([checked.exitCode, report.trials, report.errored, report.problems]).toEqual([0, 4, 2, []]);
-	}),
+test.skipIf(HARBOR_PYTHON === undefined)(
+	"Harbor's own models load the job and its viewer reads every trial",
+	() =>
+		withFixture(async (fixture) => {
+			const exported = Bun.spawnSync(["bun", CLI, "export-harbor", ...fixture.runs, "--out", fixture.job]);
+			expect(exported.exitCode).toBe(0);
+			const checked = Bun.spawnSync(["bun", CLI, "harbor-check", fixture.job, "--python", HARBOR_PYTHON ?? ""]);
+			const report = JSON.parse(checked.stdout.toString());
+			expect([checked.exitCode, report.trials, report.errored, report.problems]).toEqual([0, 4, 2, []]);
+		}),
 	120_000,
 );

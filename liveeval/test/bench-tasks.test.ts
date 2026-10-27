@@ -41,7 +41,9 @@ test("the night task starts armed at dusk on easy with no mobs spawning, and set
 		"execute in minecraft:bench_task run gamerule spawn_mobs false",
 	]);
 	expect(task("T7").rules.kit).toEqual(["minecraft:stone_sword 1", "minecraft:bread 3"]);
-	expect(placed([100, -20], { kind: "place", dx: 3, dz: -4, command: "summon minecraft:cow" })).toBe("execute in minecraft:bench_task positioned 103 0 -24 positioned over motion_blocking_no_leaves run summon minecraft:cow");
+	expect(placed([100, -20], { kind: "place", dx: 3, dz: -4, command: "summon minecraft:cow" })).toBe(
+		"execute in minecraft:bench_task positioned 103 0 -24 positioned over motion_blocking_no_leaves run summon minecraft:cow",
+	);
 });
 
 const places = (draw: Draw) => draw.setup.flatMap((step: Setup) => (step.kind === "place" ? [step] : []));
@@ -56,63 +58,72 @@ const inRing = (dx: number, dz: number, nearest: number, farthest: number) => {
 const seed = gs.integers({ minValue: 0, maxValue: Number.MAX_SAFE_INTEGER });
 
 test("every draw is one Python's draw could make: the same colours, counts, phrasings and rings", () => {
-	hegel.test((tc) => {
-		const s = tc.draw(seed);
-		const all = TASKS.map((each) => drawn(each.name, s));
+	hegel.test(
+		(tc) => {
+			const s = tc.draw(seed);
+			const all = TASKS.map((each) => drawn(each.name, s));
 
-		for (const draw of all) expect(Schema.encodeSync(Draw)(Schema.decodeUnknownSync(Draw)(draw))).toEqual(draw);
+			for (const draw of all) expect(Schema.encodeSync(Draw)(Schema.decodeUnknownSync(Draw)(draw))).toEqual(draw);
 
-		const meat = drawn("T3", s);
-		const animals = meat.drawn["animals"];
+			const meat = drawn("T3", s);
+			const animals = meat.drawn["animals"];
 
-		expect(places(meat).map((step) => step.command)).toEqual(Array.isArray(animals) ? animals.map((kind) => `summon minecraft:${kind}`) : []);
-		expect(places(meat).every((step) => inRing(step.dx, step.dz, 20, 60) && /^summon minecraft:(cow|pig|sheep)$/.test(step.command))).toBe(true);
+			expect(places(meat).map((step) => step.command)).toEqual(Array.isArray(animals) ? animals.map((kind) => `summon minecraft:${kind}`) : []);
+			expect(places(meat).every((step) => inRing(step.dx, step.dz, 20, 60) && /^summon minecraft:(cow|pig|sheep)$/.test(step.command))).toBe(true);
 
-		const wool = drawn("T4", s);
-		const colour = String(wool.drawn["colour"]);
-		const others = Schema.decodeUnknownSync(Schema.Array(Schema.String))(wool.drawn["others"]);
-		const lookalikes = Object.entries(LOOKALIKES).find(([each]) => each === colour)?.[1] ?? [];
-		const flock = places(wool).map((step) => COLOURS[Number(/Color:(\d+)b/.exec(step.command)?.[1])]);
+			const wool = drawn("T4", s);
+			const colour = String(wool.drawn["colour"]);
+			const others = Schema.decodeUnknownSync(Schema.Array(Schema.String))(wool.drawn["others"]);
+			const lookalikes = Object.entries(LOOKALIKES).find(([each]) => each === colour)?.[1] ?? [];
+			const flock = places(wool).map((step) => COLOURS[Number(/Color:(\d+)b/.exec(step.command)?.[1])]);
 
-		expect(Object.keys(LOOKALIKES)).toContain(colour);
-		expect(new Set(others).size === 3 && others.every((other) => other !== colour && !lookalikes.includes(other))).toBe(true);
-		expect(flock.filter((each) => each === colour)).toHaveLength(2);
-		expect(flock).toHaveLength(10);
-		expect(places(wool).every((step) => inRing(step.dx, step.dz, 8, 30))).toBe(true);
-		expect(wool.verifier).toMatchObject({ kind: "Holds", items: [`minecraft:${colour}_wool`], at_least: 1 });
+			expect(Object.keys(LOOKALIKES)).toContain(colour);
+			expect(new Set(others).size === 3 && others.every((other) => other !== colour && !lookalikes.includes(other))).toBe(true);
+			expect(flock.filter((each) => each === colour)).toHaveLength(2);
+			expect(flock).toHaveLength(10);
+			expect(places(wool).every((step) => inRing(step.dx, step.dz, 8, 30))).toBe(true);
+			expect(wool.verifier).toMatchObject({ kind: "Holds", items: [`minecraft:${colour}_wool`], at_least: 1 });
 
-		const asked = drawn("T5", s);
-		const counts = new Map([["#minecraft:logs", [3, 4, 5]], ["minecraft:cobblestone", [3, 4, 6]], ["minecraft:dirt", [8, 12, 16]]]);
-		const count = Number(asked.drawn["count"]);
+			const asked = drawn("T5", s);
 
-		expect(counts.get(String(asked.drawn["item"]))).toContain(count);
-		expect(asked.bots[0]?.lines[0]?.text).toContain(String(count));
-		expect(asked.verifier).toMatchObject({ kind: "Holds", at_least: count, holder: "tb_helper", items: [asked.drawn["item"]] });
+			const counts = new Map([
+				["#minecraft:logs", [3, 4, 5]],
+				["minecraft:cobblestone", [3, 4, 6]],
+				["minecraft:dirt", [8, 12, 16]],
+			]);
 
-		const waiting = drawn("T6", s);
+			const count = Number(asked.drawn["count"]);
 
-		expect(waiting.bots.map((bot) => inRing(bot.dx, bot.dz, 60, 120) && bot.lines.length === 10)).toEqual([true]);
+			expect(counts.get(String(asked.drawn["item"]))).toContain(count);
+			expect(asked.bots[0]?.lines[0]?.text).toContain(String(count));
+			expect(asked.verifier).toMatchObject({ kind: "Holds", at_least: count, holder: "tb_helper", items: [asked.drawn["item"]] });
 
-		const zombies = drawn("T7", s);
+			const waiting = drawn("T6", s);
 
-		expect([2, 3]).toContain(places(zombies).length);
-		expect(places(zombies).every((step) => inRing(step.dx, step.dz, 15, 30))).toBe(true);
+			expect(waiting.bots.map((bot) => inRing(bot.dx, bot.dz, 60, 120) && bot.lines.length === 10)).toEqual([true]);
 
-		const pen = drawn("T8", s);
-		const [px = 0, pz = 0] = Array.isArray(pen.drawn["pen"]) ? pen.drawn["pen"].map(Number) : [];
-		const cows = places(pen).filter((step) => step.command.startsWith("summon minecraft:cow"));
+			const zombies = drawn("T7", s);
 
-		expect(inRing(px, pz, 10, 20)).toBe(true);
-		expect(cows.length).toBe(Number(pen.drawn["cows"]));
-		expect(cows.length >= 2 && cows.length <= 6).toBe(true);
-		expect(new Set(cows.map((step) => `${step.dx},${step.dz}`)).size).toBe(cows.length);
-		expect(cows.every((step) => Math.abs(step.dx - px) <= 2 && Math.abs(step.dz - pz) <= 2)).toBe(true);
-		expect(pen.verifier).toMatchObject({ kind: "Answer", answer: cows.length });
+			expect([2, 3]).toContain(places(zombies).length);
+			expect(places(zombies).every((step) => inRing(step.dx, step.dz, 15, 30))).toBe(true);
 
-		const bed = drawn("T10", s);
-		const sheep = bed.drawn["sheep"];
+			const pen = drawn("T8", s);
+			const [px = 0, pz = 0] = Array.isArray(pen.drawn["pen"]) ? pen.drawn["pen"].map(Number) : [];
+			const cows = places(pen).filter((step) => step.command.startsWith("summon minecraft:cow"));
 
-		expect(Array.isArray(sheep) && sheep.slice(0, 6).every((each) => each === "white") && new Set(sheep.slice(6)).size === 3 && sheep.length === 9).toBe(true);
-		expect(places(bed).every((step) => inRing(step.dx, step.dz, 16, 60))).toBe(true);
-	}, { testCases: 60 });
+			expect(inRing(px, pz, 10, 20)).toBe(true);
+			expect(cows.length).toBe(Number(pen.drawn["cows"]));
+			expect(cows.length >= 2 && cows.length <= 6).toBe(true);
+			expect(new Set(cows.map((step) => `${step.dx},${step.dz}`)).size).toBe(cows.length);
+			expect(cows.every((step) => Math.abs(step.dx - px) <= 2 && Math.abs(step.dz - pz) <= 2)).toBe(true);
+			expect(pen.verifier).toMatchObject({ kind: "Answer", answer: cows.length });
+
+			const bed = drawn("T10", s);
+			const sheep = bed.drawn["sheep"];
+
+			expect(Array.isArray(sheep) && sheep.slice(0, 6).every((each) => each === "white") && new Set(sheep.slice(6)).size === 3 && sheep.length === 9).toBe(true);
+			expect(places(bed).every((step) => inRing(step.dx, step.dz, 16, 60))).toBe(true);
+		},
+		{ testCases: 60 },
+	);
 });

@@ -14,7 +14,11 @@ const checkout = (): string => {
 
 	if (copy.exitCode !== 0) throw new Error(copy.stderr.toString());
 
-	for (const git of [["init", "-q"], ["add", "-A", "server", "client", "tools"]]) Bun.spawnSync(["git", ...git], { cwd: root });
+	for (const git of [
+		["init", "-q"],
+		["add", "-A", "server", "client", "tools"],
+	])
+		Bun.spawnSync(["git", ...git], { cwd: root });
 
 	for (const modules of ["node_modules", "tools/node_modules"]) if (existsSync(join(REPO, modules))) Bun.spawnSync(["ln", "-s", join(REPO, modules), join(root, modules)]);
 

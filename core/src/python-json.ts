@@ -10,9 +10,7 @@ interface Source {
 
 /** `JSON.parse`, keeping an integer past 2^53 exact as a bigint, as Python reads it. */
 export const parseJson = (text: string): RecordJson =>
-	JSON.parse(text, (_key, value: RecordJson, context?: Source) =>
-		context?.source !== undefined && INTEGER.test(context.source) && !Number.isSafeInteger(value) ? BigInt(context.source) : value,
-	);
+	JSON.parse(text, (_key, value: RecordJson, context?: Source) => (context?.source !== undefined && INTEGER.test(context.source) && !Number.isSafeInteger(value) ? BigInt(context.source) : value));
 
 /** Python's `json.loads`: an integer stays an int (a bigint past 2^53), any other number is a `PythonFloat`. */
 export const parsePython = (text: string): PythonJson =>
@@ -74,12 +72,23 @@ export const pythonDumps = (value: PythonJson, options: DumpOptions = {}): strin
 			bigint: (int) => (floats ? pythonFloat(Number(int)) : String(int)),
 			float: (float) => pythonFloat(float.value),
 			string: pythonString,
-			list: (items) => bracket("[", items.map((each) => write(each, depth + 1)), "]", depth),
+			list: (items) =>
+				bracket(
+					"[",
+					items.map((each) => write(each, depth + 1)),
+					"]",
+					depth,
+				),
 			fields: (fields) => {
 				const entries = Object.entries(fields);
 				const ordered = options.sortKeys === true ? entries.toSorted(([left], [right]) => byCodePoint(left, right)) : entries;
 
-				return bracket("{", ordered.map(([name, each]) => `${pythonString(name)}${key}${write(each, depth + 1)}`), "}", depth);
+				return bracket(
+					"{",
+					ordered.map(([name, each]) => `${pythonString(name)}${key}${write(each, depth + 1)}`),
+					"}",
+					depth,
+				);
 			},
 		});
 

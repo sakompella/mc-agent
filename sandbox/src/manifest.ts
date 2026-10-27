@@ -23,7 +23,17 @@ const NullableString = Type.Union([Type.String(), Type.Null()]);
 const Code = Type.Object({ commit: NullableString, dirty: Type.Boolean(), diffSha256: NullableString, untrackedSha256: NullableString });
 
 /** `protocol` is the broker protocol the run's SDK speaks, which changes whenever an observation does; manifests from before it was recorded lack it. `imageId` is the id podman gave `image` when the run started; `podman` is null when no podman is on the PATH. `sdkLibraries` are the libraries the SDK vendors, with their versions, and `sdkLibrariesSha256` names the shared bundle the run mounted them from. */
-const Versions = Type.Object({ sdk: Type.String(), protocol: Type.Optional(Type.Integer()), sdkLibraries: Type.Record(Type.String(), Type.String()), sdkLibrariesSha256: Type.String(), bun: Type.String(), podman: NullableString, image: Type.String(), imageId: NullableString, seccompPin: Type.String() });
+const Versions = Type.Object({
+	sdk: Type.String(),
+	protocol: Type.Optional(Type.Integer()),
+	sdkLibraries: Type.Record(Type.String(), Type.String()),
+	sdkLibrariesSha256: Type.String(),
+	bun: Type.String(),
+	podman: NullableString,
+	image: Type.String(),
+	imageId: NullableString,
+	seccompPin: Type.String(),
+});
 
 const Limits = Type.Object({
 	resources: ResourceLimits,
@@ -80,7 +90,10 @@ export const HistoricalManifest = Type.Object({
 	...ManifestFields,
 	versions: Type.Object({ ...Versions.properties, sdkLibraries: Type.Optional(Versions.properties.sdkLibraries), sdkLibrariesSha256: Type.Optional(Type.String()) }),
 	knowledge: Type.Optional(Knowledge),
-	limits: Type.Object({ ...Limits.properties, resources: Type.Object({ ...ResourceLimits.properties, brokerRefusalsPerWindow: Type.Optional(Type.Number()), brokerRefusalWindowMs: Type.Optional(Type.Number()) }) }),
+	limits: Type.Object({
+		...Limits.properties,
+		resources: Type.Object({ ...ResourceLimits.properties, brokerRefusalsPerWindow: Type.Optional(Type.Number()), brokerRefusalWindowMs: Type.Optional(Type.Number()) }),
+	}),
 	stopFailures: Type.Optional(ManifestFields.stopFailures),
 });
 
@@ -94,7 +107,14 @@ export class ManifestInvalid extends TaggedError("ManifestInvalid")<{ message: s
 export const parseManifest = recordParser(Manifest, ManifestInvalid);
 
 /** A manifest of any run since the REPL was removed. A REPL-era manifest is the one without `tools`. */
-export const parseRecordedManifest = versionedRecordParser({ name: "manifest", version: MANIFEST_VERSION, current: Manifest, historical: HistoricalManifest, replEra: Type.Object({ tools: Type.Optional(Type.Never()) }), Invalid: ManifestInvalid });
+export const parseRecordedManifest = versionedRecordParser({
+	name: "manifest",
+	version: MANIFEST_VERSION,
+	current: Manifest,
+	historical: HistoricalManifest,
+	replEra: Type.Object({ tools: Type.Optional(Type.Never()) }),
+	Invalid: ManifestInvalid,
+});
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
 export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null };
@@ -109,7 +129,12 @@ const output = (command: string[], cwd = REPO): string | null => {
 export const codeRevision = (repo = REPO): Manifest["code"] => {
 	const commit = output(["git", "rev-parse", "HEAD"], repo)?.trim() ?? null;
 	const diff = output(["git", "diff", "HEAD", "--binary"], repo) ?? "";
-	const untracked = (output(["git", "ls-files", "--others", "--exclude-standard", "-z"], repo) ?? "").split("\0").filter((path) => path !== "").sort();
+
+	const untracked = (output(["git", "ls-files", "--others", "--exclude-standard", "-z"], repo) ?? "")
+		.split("\0")
+		.filter((path) => path !== "")
+		.sort();
+
 	const files = new Bun.CryptoHasher("sha256");
 
 	for (const path of untracked) {
@@ -132,7 +157,17 @@ export const hostVersions = (image: string, imageId: string | null, sdkLibraries
 	const pin = JSON.parse(readFileSync(join(REPO, "sandbox", "seccomp", "pin.json"), "utf8"));
 	const podman = Bun.which("podman") === null ? null : (output(["podman", "--version"])?.trim() ?? null);
 
-	return { sdk: sdkVersion(), protocol: PROTOCOL_VERSION, sdkLibraries: sdkLibraries.libraries, sdkLibrariesSha256: sdkLibraries.sha256, bun: Bun.version, podman, image, imageId, seccompPin: `${pin.tag} ${pin.commit}` };
+	return {
+		sdk: sdkVersion(),
+		protocol: PROTOCOL_VERSION,
+		sdkLibraries: sdkLibraries.libraries,
+		sdkLibrariesSha256: sdkLibraries.sha256,
+		bun: Bun.version,
+		podman,
+		image,
+		imageId,
+		seccompPin: `${pin.tag} ${pin.commit}`,
+	};
 };
 
 /** Writes the manifest whole, through a temporary file, so a reader never sees half of it. */

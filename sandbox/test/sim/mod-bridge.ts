@@ -82,7 +82,8 @@ export class ModBridge {
 
 		if (path === "/chat") return request.method === "GET" ? Response.json({ boot: "mod-boot", oldest: 1, newest: 0, events: [] }) : Response.json({ ok: true, id: "chat", duplicate: false });
 
-		if (path === "/control/status") return Response.json({ ...stamp, session: this.current?.id ?? null, generation: this.generation, lease: null, commands: this.commands.slice(-256), heldKeys: this.held, lastReleaseAtMs: null });
+		if (path === "/control/status")
+			return Response.json({ ...stamp, session: this.current?.id ?? null, generation: this.generation, lease: null, commands: this.commands.slice(-256), heldKeys: this.held, lastReleaseAtMs: null });
 
 		if (request.method !== "POST") return new Response("", { status: 404 });
 		// SAFETY: the runtime's port sends these bodies.
@@ -123,7 +124,9 @@ export class ModBridge {
 
 				if (body.input?.hold !== undefined) this.hold = body.input.hold.length === 0 ? null : { keys: body.input.hold, until: now + (body.input.hold_ms ?? 0) };
 				const look = body.input?.look;
-				this.commands.push(look === undefined ? { receipt, state: "applied", appliedAtMs: now } : { receipt, state: "applied", appliedAtMs: now, turn: { yawDeg: look.yaw_deg, pitchDeg: look.pitch_deg } });
+				this.commands.push(
+					look === undefined ? { receipt, state: "applied", appliedAtMs: now } : { receipt, state: "applied", appliedAtMs: now, turn: { yawDeg: look.yaw_deg, pitchDeg: look.pitch_deg } },
+				);
 				this.inputs.push(body.input ?? {});
 
 				return Response.json(receipt, { status: 202 });

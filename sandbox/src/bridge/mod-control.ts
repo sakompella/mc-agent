@@ -17,11 +17,19 @@ const Renewed = Type.Object({ ...Stamp, generation: Type.Integer(), lease: Lease
 
 const Stopped = Type.Object({ ...Stamp, generation: Type.Integer(), fencedAtMs: Type.Number() });
 
-const Reasons = Type.Union(["no-session", "foreign-session", "lease-expired", "stale-generation", "bad-sequence", "expired", "queue-full", "bad-request", "stale-screen", "screen-not-clickable"].map((s) => Type.Literal(s)));
+const Reasons = Type.Union(
+	["no-session", "foreign-session", "lease-expired", "stale-generation", "bad-sequence", "expired", "queue-full", "bad-request", "stale-screen", "screen-not-clickable"].map((s) => Type.Literal(s)),
+);
 
 const ControlRefusal = Type.Object({ ...Stamp, result: Type.Literal("rejected"), reason: Reasons });
 
-const Receipt = Type.Object({ ...Stamp, commandId: Type.String(), duplicate: Type.Boolean(), result: Type.Union([Type.Literal("admitted"), Type.Literal("rejected")]), reason: Type.Optional(Reasons) });
+const Receipt = Type.Object({
+	...Stamp,
+	commandId: Type.String(),
+	duplicate: Type.Boolean(),
+	result: Type.Union([Type.Literal("admitted"), Type.Literal("rejected")]),
+	reason: Type.Optional(Reasons),
+});
 
 const HoldKey = Type.Union(["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"].map((s) => Type.Literal(s)));
 
@@ -165,10 +173,7 @@ export class ModControl {
 			response.isErr() ? Result.err(response.error) : Result.tryPromise({ try: () => response.value.json(), catch: () => new PortError({ message: "renewal unreadable" }) }),
 		);
 
-		const raw = await Promise.race([
-			renewal,
-			this.clock.sleep(current.expiresAt - this.clock.now()).then(() => this.error<unknown>("renewal lease elapsed")),
-		]);
+		const raw = await Promise.race([renewal, this.clock.sleep(current.expiresAt - this.clock.now()).then(() => this.error<unknown>("renewal lease elapsed"))]);
 
 		if (epoch !== this.epoch) return;
 
@@ -207,7 +212,14 @@ export class ModControl {
 	}
 
 	private async send(command: SubmitCommand, input: InputBody): PortResult<AdmissionReceipt> {
-		const response = await this.request("/input", { session: command.session, generation: command.generation, sequence: command.sequence, commandId: command.commandId, deadlineMs: Math.floor(command.deadline), input });
+		const response = await this.request("/input", {
+			session: command.session,
+			generation: command.generation,
+			sequence: command.sequence,
+			commandId: command.commandId,
+			deadlineMs: Math.floor(command.deadline),
+			input,
+		});
 
 		if (response.isErr()) return Result.err(response.error);
 		const raw = await Result.tryPromise(() => response.value.json());
@@ -271,7 +283,14 @@ export class ModControl {
 			return status;
 		});
 
-		return Result.ok({ boot: bootId(body.boot), generation: body.generation, held: body.heldKeys.filter((key): key is BridgeKey => Value.Check(HoldKey, key)), releasedAt: body.lastReleaseAtMs == null ? null : bridgeInstant(body.lastReleaseAtMs), commands, pace: body.fps === undefined || body.tickIntervalMs === undefined ? null : { fps: body.fps, tickIntervalMs: body.tickIntervalMs } });
+		return Result.ok({
+			boot: bootId(body.boot),
+			generation: body.generation,
+			held: body.heldKeys.filter((key): key is BridgeKey => Value.Check(HoldKey, key)),
+			releasedAt: body.lastReleaseAtMs == null ? null : bridgeInstant(body.lastReleaseAtMs),
+			commands,
+			pace: body.fps === undefined || body.tickIntervalMs === undefined ? null : { fps: body.fps, tickIntervalMs: body.tickIntervalMs },
+		});
 	}
 
 	private cancel(): void {

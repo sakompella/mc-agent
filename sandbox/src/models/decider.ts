@@ -4,15 +4,7 @@
  * every question is a `choice` question. A bool question goes out as a yes/no choice and comes back as a probability.
  */
 import type { JsonValue } from "@earendil-works/chord";
-import {
-	type ClassifierAnswer,
-	type ClassifierApi,
-	type ClassifierContext,
-	type ClassifierModel,
-	type ClassifierOptions,
-	type Provider,
-	createProvider,
-} from "@earendil-works/pi-ai";
+import { type ClassifierAnswer, type ClassifierApi, type ClassifierContext, type ClassifierModel, type ClassifierOptions, type Provider, createProvider } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
@@ -103,7 +95,12 @@ export function deciderRequest(model: ClassifierModel<ClassifierApi>, context: C
 const Numeric = Type.Union([Type.Number(), Type.String()]);
 
 /** `confidence`, and the body's `model` and `provider`, are only logged, so any value passes: a reply that sends them oddly still classifies. */
-const AnswerSchema = Type.Object({ type: Type.Optional(Type.String()), noul: Type.Optional(Numeric), probabilities: Type.Optional(Type.Record(Type.String(), Numeric)), confidence: Type.Optional(Type.Unknown()) });
+const AnswerSchema = Type.Object({
+	type: Type.Optional(Type.String()),
+	noul: Type.Optional(Numeric),
+	probabilities: Type.Optional(Type.Record(Type.String(), Numeric)),
+	confidence: Type.Optional(Type.Unknown()),
+});
 
 const BodyFields = {
 	answers: Type.Optional(Type.Record(Type.String(), AnswerSchema)),
@@ -142,7 +139,10 @@ export function normalizeAnswer(id: string, ids: readonly string[], answer: Deci
 	if (answer.type === "refusal") return Result.err(new BadReply({ message: `the Decider refused to answer ${id}` }));
 
 	if (answer.type !== "noul" && answer.probabilities === undefined) return malformed("no probabilities");
-	const probs = answer.type === "noul" ? { yes: Number(answer.noul), no: 1 - Number(answer.noul) } : Object.fromEntries(Object.entries(answer.probabilities ?? {}).map(([key, value]) => [key, Number(value)]));
+
+	const probs =
+		answer.type === "noul" ? { yes: Number(answer.noul), no: 1 - Number(answer.noul) } : Object.fromEntries(Object.entries(answer.probabilities ?? {}).map(([key, value]) => [key, Number(value)]));
+
 	const keys = Object.keys(probs);
 
 	if (keys.length !== ids.length || !ids.every((choice) => choice in probs)) return malformed("choices do not match");

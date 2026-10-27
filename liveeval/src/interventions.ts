@@ -24,7 +24,11 @@ export const plan = (kill: Kill | undefined): Interventions => ({ steps: kill ==
 /**
  * Takes the next step if it is due by `at`, killing the agent with `kill`. `killed` is true once the agent was killed, which ends the run.
  */
-export const due = <E, R>(interventions: Interventions, at: number, kill: Effect.Effect<typeof Reconcile.Type, E, R>): Effect.Effect<{ readonly interventions: Interventions; readonly killed: boolean }, E, R> => {
+export const due = <E, R>(
+	interventions: Interventions,
+	at: number,
+	kill: Effect.Effect<typeof Reconcile.Type, E, R>,
+): Effect.Effect<{ readonly interventions: Interventions; readonly killed: boolean }, E, R> => {
 	const step = interventions.steps[interventions.sent.length];
 
 	if (step === undefined || step.at_s > at) return Effect.succeed({ interventions, killed: false });

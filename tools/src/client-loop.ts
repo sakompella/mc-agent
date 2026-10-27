@@ -93,7 +93,11 @@ export const keepClientRunning = (client: Client): Effect.Effect<number> =>
 	});
 
 /** One run of the client: `prepare` its command, then `start` it. A failed preparation (a stale jar, a missing launcher file) ends the run as a crash with code 1 and a line in the log, as the Python loop sees its hidden-client process fail, so the restart policy applies. */
-export const preparedRun = <Plan, Failure extends { readonly message: string }>(prepare: Effect.Effect<Plan, Failure>, start: (plan: Plan) => Effect.Effect<Exit>, log: (line: string) => Effect.Effect<void>): Effect.Effect<Exit> =>
+export const preparedRun = <Plan, Failure extends { readonly message: string }>(
+	prepare: Effect.Effect<Plan, Failure>,
+	start: (plan: Plan) => Effect.Effect<Exit>,
+	log: (line: string) => Effect.Effect<void>,
+): Effect.Effect<Exit> =>
 	prepare.pipe(
 		Effect.flatMap(start),
 		Effect.catch((failure) => Effect.as(log(`[loop] ${failure.message}`), Exit.Exited({ code: 1 }))),
@@ -112,10 +116,14 @@ export const appendRotating = (path: string, chunk: string | Uint8Array): void =
 
 /** The resident memory in MB of the process `root` and everything below it, from `ps -A -o pid=,ppid=,rss=` rows. */
 export const treeRssMb = (rows: string, root: number): number => {
-	const processes = rows.split("\n").map((row) => row.trim().split(/\s+/).map(Number)).filter((fields) => fields.length === 3 && fields.every(Number.isFinite));
+	const processes = rows
+		.split("\n")
+		.map((row) => row.trim().split(/\s+/).map(Number))
+		.filter((fields) => fields.length === 3 && fields.every(Number.isFinite));
+
 	const tree = new Set([root]);
 
-	for (let grew = true; grew; ) {
+	for (let grew = true; grew;) {
 		grew = false;
 
 		for (const [pid = 0, parent = 0] of processes) {
@@ -133,7 +141,14 @@ const processRows = (): Promise<string> => new Response(Bun.spawn(["ps", "-A", "
 
 const watchRss = (path: string, pid: number) =>
 	Effect.gen(function* () {
-		if (existsSync(path) && statSync(path).size > RSS_LOG_LIMIT) writeFileSync(path, readFileSync(path, "utf8").split(/(?<=\n)/).slice(-2000).join(""));
+		if (existsSync(path) && statSync(path).size > RSS_LOG_LIMIT)
+			writeFileSync(
+				path,
+				readFileSync(path, "utf8")
+					.split(/(?<=\n)/)
+					.slice(-2000)
+					.join(""),
+			);
 
 		const rss = treeRssMb(yield* Effect.promise(processRows), pid);
 
@@ -195,7 +210,10 @@ if (import.meta.main) {
 			const client: Client = {
 				serverUp: Effect.flatMap(sets.server(name), (address) => reachable(address.host, address.port)).pipe(Effect.orDie),
 				run: preparedRun(
-					guardPlan(CHECKOUT, instance, "world", { deadlineMs: 0, sampleMs: GUARD_TICK_MS, handshakeMs: 30_000 }).pipe(Effect.provideService(Sets, sets), Effect.provideService(FileSystem.FileSystem, fs)),
+					guardPlan(CHECKOUT, instance, "world", { deadlineMs: 0, sampleMs: GUARD_TICK_MS, handshakeMs: 30_000 }).pipe(
+						Effect.provideService(Sets, sets),
+						Effect.provideService(FileSystem.FileSystem, fs),
+					),
 					(plan) => runGuard(plan.argv, plan.cwd, log, join(logs, "client-rss.log")),
 					(line) => note(`${line}\n`),
 				),

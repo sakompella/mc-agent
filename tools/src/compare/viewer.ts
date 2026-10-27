@@ -92,7 +92,7 @@ const answer = async (server: Server, request: Request): Promise<Json> => {
 	const type = response.headers.get("content-type") ?? "";
 	const text = new TextDecoder().decode(bytes).replaceAll(server.directory, "<server>");
 	const body: Json = bytes.length === 0 ? "" : readBody(type, text, bytes);
-	const headers = Object.fromEntries(RECORDED.flatMap((name) => response.headers.has(name) ? [[name, response.headers.get(name) ?? ""]] : []));
+	const headers = Object.fromEntries(RECORDED.flatMap((name) => (response.headers.has(name) ? [[name, response.headers.get(name) ?? ""]] : [])));
 
 	return { status: response.status, headers, body };
 };
@@ -129,12 +129,14 @@ const content = (answer: Json): Json => {
 	return status === 200 && isFields(answer) && answer["body"] !== undefined ? { status, body: answer["body"] } : { status };
 };
 
-const ask = (old: Server, now: Server) => (request: Request): Effect.Effect<Asked> =>
-	OldSide.$match(request.old, {
-		Same: () => Effect.all([attempt(old, request), attempt(now, request)], { concurrency: 2 }),
-		Moved: ({ url }) => Effect.all([attempt(old, { ...request, url }), attempt(now, request)], { concurrency: 2 }),
-		File: ({ path }) => Effect.all([Effect.promise(() => fileAnswer(path)), Effect.map(attempt(now, request), content)], { concurrency: 2 }),
-	}).pipe(Effect.map(([was, is]) => ({ request, old: was, new: is })));
+const ask =
+	(old: Server, now: Server) =>
+	(request: Request): Effect.Effect<Asked> =>
+		OldSide.$match(request.old, {
+			Same: () => Effect.all([attempt(old, request), attempt(now, request)], { concurrency: 2 }),
+			Moved: ({ url }) => Effect.all([attempt(old, { ...request, url }), attempt(now, request)], { concurrency: 2 }),
+			File: ({ path }) => Effect.all([Effect.promise(() => fileAnswer(path)), Effect.map(attempt(now, request), content)], { concurrency: 2 }),
+		}).pipe(Effect.map(([was, is]) => ({ request, old: was, new: is })));
 
 const Status = Schema.Struct({ status: Schema.Int });
 
@@ -178,9 +180,16 @@ const withoutRuns = (answer: Json, dropped: ReadonlySet<string>): Json => {
 
 /** Each dropped run's items in a listing, old against new, so a whole-run entry is seen to match. */
 const droppedItems = (request: Request, old: Json, now: Json, dropped: ReadonlySet<string>): ReadonlyArray<Difference> => {
-	const of = (answer: Json) => Map.groupBy(Option.getOrElse(listingOf(answer), () => []).flatMap((item) => Option.toArray(runOf(item, dropped)).map((run) => [run, item] as const)), ([run]) => run);
+	const of = (answer: Json) =>
+		Map.groupBy(
+			Option.getOrElse(listingOf(answer), () => []).flatMap((item) => Option.toArray(runOf(item, dropped)).map((run) => [run, item] as const)),
+			([run]) => run,
+		);
+
 	const [was, is] = [of(old), of(now)];
-	const items = (found: ReadonlyMap<string, ReadonlyArray<readonly [string, Json]>>, run: string): Option.Option<Json> => Option.fromUndefinedOr(found.get(run)).pipe(Option.map((pairs) => pairs.map(([, item]) => item)));
+
+	const items = (found: ReadonlyMap<string, ReadonlyArray<readonly [string, Json]>>, run: string): Option.Option<Json> =>
+		Option.fromUndefinedOr(found.get(run)).pipe(Option.map((pairs) => pairs.map(([, item]) => item)));
 
 	return [...new Set([...was.keys(), ...is.keys()])].flatMap((run) => {
 		const [before, after] = [items(was, run), items(is, run)];
@@ -190,7 +199,9 @@ const droppedItems = (request: Request, old: Json, now: Json, dropped: ReadonlyS
 };
 
 const differences = (asked: ReadonlyArray<Asked>, dropped: ReadonlySet<string>): ReadonlyArray<Difference> => [
-	...asked.flatMap(({ request, old, new: now }) => diff(withoutRuns(old, dropped), withoutRuns(now, dropped), `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta }))),
+	...asked.flatMap(({ request, old, new: now }) =>
+		diff(withoutRuns(old, dropped), withoutRuns(now, dropped), `${request.template}#`, request.maskTimes).map((delta) => ({ run: request.run, ...delta })),
+	),
 	...asked.flatMap(({ request, old, new: now }) => droppedItems(request, old, now, dropped)),
 	...failures(asked),
 ];
@@ -300,9 +311,15 @@ const decisionRequests = (reports: ReadonlyArray<string>): ReadonlyArray<Request
 
 /** How the old server answered, e.g. `200×5600 404×190`: a comparison of two servers that both fail proves nothing. */
 const tally = (asked: ReadonlyArray<Asked>): string => {
-	const counts = Map.groupBy(asked.flatMap((one) => Option.toArray(Schema.decodeUnknownOption(Status)(one.old))), (answer) => answer.status);
+	const counts = Map.groupBy(
+		asked.flatMap((one) => Option.toArray(Schema.decodeUnknownOption(Status)(one.old))),
+		(answer) => answer.status,
+	);
 
-	return [...counts].toSorted(([left], [right]) => left - right).map(([status, answers]) => `${status}×${answers.length}`).join(" ");
+	return [...counts]
+		.toSorted(([left], [right]) => left - right)
+		.map(([status, answers]) => `${status}×${answers.length}`)
+		.join(" ");
 };
 
 const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropped: ReadonlySet<string>) =>
@@ -321,7 +338,10 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropp
 				heatmap: one(get("/api/heatmap")),
 			});
 
-			const unknown = yield* batch([get("/api/nothing"), get("/api/runs/no-such-run", "/api/runs/:run", "no-such-run"), get("/api/runs/no-such-run/summaries", "/api/runs/:run/summaries", "no-such-run")].map(optionally));
+			const unknown = yield* batch(
+				[get("/api/nothing"), get("/api/runs/no-such-run", "/api/runs/:run", "no-such-run"), get("/api/runs/no-such-run/summaries", "/api/runs/:run/summaries", "no-such-run")].map(optionally),
+			);
+
 			const ids = unique(both(Ids, overview.runs).flatMap((seen) => seen.body.map((run) => run.id)));
 			const held = yield* Effect.promise(() => runsIn(roots.runs, dropped));
 			const sets = unique(both(Names, overview.sets).flatMap((seen) => seen.body));
@@ -353,7 +373,9 @@ const compareRoot = (logs: string, oldCommand: string, newCommand: string, dropp
 			const decisions = yield* batch(decisionRequests(reports));
 
 			const decided = yield* batch(
-				[get("/api/papercuts", "/api/papercuts (after decisions)"), ...ids.slice(0, 1).map((id) => get(`/api/papercuts?run=${id}`, "/api/papercuts?run=:run (after decisions)", id))].map((request) => ({ ...request, maskTimes: true })),
+				[get("/api/papercuts", "/api/papercuts (after decisions)"), ...ids.slice(0, 1).map((id) => get(`/api/papercuts?run=${id}`, "/api/papercuts?run=:run (after decisions)", id))].map(
+					(request) => ({ ...request, maskTimes: true }),
+				),
 			);
 
 			const asked = [...Object.values(overview), ...unknown, ...filters, ...maps, ...tiles, ...perRun.flat(), ...decisions, ...decided];

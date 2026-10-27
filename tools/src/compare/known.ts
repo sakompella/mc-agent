@@ -13,7 +13,9 @@ export class Known extends Schema.Class<Known>("Known")({
 	covers(difference: Difference): boolean {
 		const { path } = this;
 
-		return (this.run === ANY_RUN || this.run === difference.run) && (path === undefined || difference.path === path || difference.path.startsWith(`${path}/`) || difference.path.startsWith(`${path}[`));
+		return (
+			(this.run === ANY_RUN || this.run === difference.run) && (path === undefined || difference.path === path || difference.path.startsWith(`${path}/`) || difference.path.startsWith(`${path}[`))
+		);
 	}
 
 	get wholeRun(): boolean {

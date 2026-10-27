@@ -91,7 +91,10 @@ const REPR: JsonCases<string> = {
 	float: (float) => pythonFloat(float.value),
 	string: stringRepr,
 	list: (items) => `[${items.map((each) => pythonRepr(each)).join(", ")}]`,
-	fields: (fields) => `{${Object.entries(fields).map(([name, each]) => `${stringRepr(name)}: ${pythonRepr(each)}`).join(", ")}}`,
+	fields: (fields) =>
+		`{${Object.entries(fields)
+			.map(([name, each]) => `${stringRepr(name)}: ${pythonRepr(each)}`)
+			.join(", ")}}`,
 };
 
 /** Python's `repr(value)` of a JSON value, a safe integer as an int and any other number as a float; a missing value is `None`, as `dict.get` gives it. */

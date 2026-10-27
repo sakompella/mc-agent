@@ -4,7 +4,20 @@ import { EventStream } from "./events.ts";
 import type { Clock } from "./bridge/clock.ts";
 import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "./bridge/domain.ts";
 import { degrees, slotOf } from "./bridge/domain.ts";
-import { type ActionId, type BridgeInstant, chatSendId, type CommandId, type ControlFence, type ControlSessionId, commandId, instant, mintId, type ObservationId, observationId, sessionId } from "./bridge/ids.ts";
+import {
+	type ActionId,
+	type BridgeInstant,
+	chatSendId,
+	type CommandId,
+	type ControlFence,
+	type ControlSessionId,
+	commandId,
+	instant,
+	mintId,
+	type ObservationId,
+	observationId,
+	sessionId,
+} from "./bridge/ids.ts";
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
@@ -82,7 +95,14 @@ const KEPT_SENDS = 256;
  * a client tick, and shown first by the frame `firstFrame` (its observation name and capture time), with the client's pace at the time.
  * A stage the bridge did not report is null.
  */
-export type ActionLatency = { bridgeSentAt: number; modReceivedAt: number | null; appliedAt: number | null; firstFrame: { frame: string; at: number } | null; fps: number | null; tickIntervalMs: number | null };
+export type ActionLatency = {
+	bridgeSentAt: number;
+	modReceivedAt: number | null;
+	appliedAt: number | null;
+	firstFrame: { frame: string; at: number } | null;
+	fps: number | null;
+	tickIntervalMs: number | null;
+};
 
 type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
@@ -259,9 +279,15 @@ export class Game {
 
 		for (const read of reads) {
 			switch (read) {
-				case "heightGrid": observation.heightGrid = frame.heightGrid; break;
-				case "crosshair": observation.crosshair = frame.crosshair; break;
-				case "entities": observation.entities = frame.entities; break;
+				case "heightGrid":
+					observation.heightGrid = frame.heightGrid;
+					break;
+				case "crosshair":
+					observation.crosshair = frame.crosshair;
+					break;
+				case "entities":
+					observation.entities = frame.entities;
+					break;
 			}
 		}
 

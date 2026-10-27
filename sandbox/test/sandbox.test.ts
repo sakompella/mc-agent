@@ -56,7 +56,10 @@ const HOST_UID = process.getuid?.() ?? -1;
 const HOST_USER = { name: userInfo().username, uid: HOST_UID, gid: userInfo().gid };
 
 /** What the launcher checks before it starts a container, checked again from inside: container uid and gid 1000 are subordinate ids of the host user, not its own. */
-const mappingRefusals = (probed: Probed) => [refusalOfMapping("uid", probed.uid_map, readFileSync("/etc/subuid", "utf8"), HOST_USER), refusalOfMapping("gid", probed.gid_map, readFileSync("/etc/subgid", "utf8"), HOST_USER)];
+const mappingRefusals = (probed: Probed) => [
+	refusalOfMapping("uid", probed.uid_map, readFileSync("/etc/subuid", "utf8"), HOST_USER),
+	refusalOfMapping("gid", probed.gid_map, readFileSync("/etc/subgid", "utf8"), HOST_USER),
+];
 
 const ENOSYS = 38;
 
@@ -86,9 +89,7 @@ const skipReason = async (): Promise<string | null> => {
 
 	if ((await checkPodman(hostEnv())).isErr()) return null;
 
-	return (await statePodman(["image", "exists", IMAGE])).code === 0
-		? null
-		: `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
+	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
 };
 
 const skip = await skipReason();
@@ -113,7 +114,11 @@ const cli = (...args: string[]): string[] => [process.execPath, "src/cli.ts", ..
 
 /** The first subordinate range /etc/subuid or /etc/subgid gives the host user. */
 const subordinateRange = (file: string) => {
-	const [, first, count] = readFileSync(file, "utf8").split("\n").map((line) => line.split(":")).find(([owner]) => owner === userInfo().username || owner === String(HOST_UID)) ?? [];
+	const [, first, count] =
+		readFileSync(file, "utf8")
+			.split("\n")
+			.map((line) => line.split(":"))
+			.find(([owner]) => owner === userInfo().username || owner === String(HOST_UID)) ?? [];
 
 	return { first: Number(first), count: Number(count) };
 };
@@ -130,7 +135,10 @@ const hostMappedNamespace = async (onHost: HostIds): Promise<Bun.Subprocess> => 
 
 	while (readFileSync(`/proc/${holder.pid}/comm`, "utf8").trim() !== "sleep") await Bun.sleep(10);
 
-	for (const [kind, tool, file, own] of [["uid", "newuidmap", "/etc/subuid", HOST_UID], ["gid", "newgidmap", "/etc/subgid", userInfo().gid]] as const) {
+	for (const [kind, tool, file, own] of [
+		["uid", "newuidmap", "/etc/subuid", HOST_UID],
+		["gid", "newgidmap", "/etc/subgid", userInfo().gid],
+	] as const) {
 		const { first, count } = subordinateRange(file);
 		const map = onHost[kind] ? [0, first, 1000, 1000, own, 1, 1001, first + 1000, count - 1000] : [0, own, 1, 1, first, count];
 		const mapped = await runIn([tool, String(holder.pid), ...map.map(String)]);
@@ -164,7 +172,8 @@ const CONTAINER_ONLY_FILESYSTEMS = ["overlay", "proc", "sysfs", "tmpfs", "devpts
 const isPodmanInfrastructure = (mount: Mount): boolean =>
 	mount.fstype === "devtmpfs"
 		? mount.root === "/null" || DEVICE_NODES.includes(mount.mountpoint)
-		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) || (/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
+		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) ||
+			(/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
 
 const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
 
@@ -200,7 +209,30 @@ const startRun = async (hostPort: number, env: NodeJS.ProcessEnv, { image = IMAG
 	if (interpreter !== undefined) symlinkSync("/bin/python3", join(workspace, interpreter));
 
 	const startedAt = Math.floor(Date.now() / 1000);
-	const ran = await runIn(cli("launch", "--workspace-root", dir, "--workspace", workspace, "--sdk", sdk, "--libraries", libraries, "--socket", socketPath, "--image", image, "--", interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`, "/work/probe.py", String(hostPort)), env);
+
+	const ran = await runIn(
+		cli(
+			"launch",
+			"--workspace-root",
+			dir,
+			"--workspace",
+			workspace,
+			"--sdk",
+			sdk,
+			"--libraries",
+			libraries,
+			"--socket",
+			socketPath,
+			"--image",
+			image,
+			"--",
+			interpreter === undefined ? "python" : `${WORKSPACE_MOUNT}/${interpreter}`,
+			"/work/probe.py",
+			String(hostPort),
+		),
+		env,
+	);
+
 	const run = { dir, workspace, sdk, libraries, socketPath, tracePath, broker };
 
 	if (ran.code !== 0) {
@@ -231,7 +263,27 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 
 	test("the runtime image runs bash, coreutils, findutils, grep, sed and procps", async () => {
-		const ran = await runIn(cli("launch", "--workspace-root", run.dir, "--workspace", run.workspace, "--sdk", run.sdk, "--libraries", run.libraries, "--socket", run.socketPath, "--image", process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest", "--", "bash", "-c", "set -euo pipefail; printf 'shell tools\\n' > /tmp/tools; cat /tmp/tools | grep shell | sed 's/shell/available/'; find /tmp -maxdepth 1 -name tools; ps -o comm= -p $$; sleep 30 & child=$!; pkill -TERM -P $$; wait \"$child\" || test \"$?\" -eq 143"));
+		const ran = await runIn(
+			cli(
+				"launch",
+				"--workspace-root",
+				run.dir,
+				"--workspace",
+				run.workspace,
+				"--sdk",
+				run.sdk,
+				"--libraries",
+				run.libraries,
+				"--socket",
+				run.socketPath,
+				"--image",
+				process.env.LAMO_SANDBOX_BUN_IMAGE ?? "localhost/lamo-sandbox:latest",
+				"--",
+				"bash",
+				"-c",
+				"set -euo pipefail; printf 'shell tools\\n' > /tmp/tools; cat /tmp/tools | grep shell | sed 's/shell/available/'; find /tmp -maxdepth 1 -name tools; ps -o comm= -p $$; sleep 30 & child=$!; pkill -TERM -P $$; wait \"$child\" || test \"$?\" -eq 143",
+			),
+		);
 
 		expect(ran.code).toBe(0);
 		expect(ran.stdout.trim().split("\n")).toEqual(["available tools", "/tmp/tools", "bash"]);
@@ -287,7 +339,11 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 	});
 
 	test("the container's /etc/hosts and /etc/passwd name neither the host, a host address nor the host user", () => {
-		const hosts = probed.etc_hosts.split("\n").map((line) => line.replace(/#.*/, "").trim().split(/\s+/)).filter((fields) => fields[0] !== "");
+		const hosts = probed.etc_hosts
+			.split("\n")
+			.map((line) => line.replace(/#.*/, "").trim().split(/\s+/))
+			.filter((fields) => fields[0] !== "");
+
 		const passwd = probed.etc_passwd.split("\n").map((line) => line.split(":"));
 
 		expect(hosts.flatMap((fields) => fields.slice(1))).not.toContain(hostname());
@@ -478,7 +534,10 @@ describe.skipIf(skip !== null)("a store directory that group and others can writ
 		for (const state of states) await removeState(state);
 	});
 
-	for (const [role, dir] of [["graphroot", "storage"], ["runroot", join("run", "containers")]] as const) {
+	for (const [role, dir] of [
+		["graphroot", "storage"],
+		["runroot", join("run", "containers")],
+	] as const) {
 		test(`as the ${role} makes the launcher refuse`, async () => {
 			const state = freshState();
 
@@ -631,7 +690,10 @@ const writeHostileConfig = (home: string) => {
 		].join("\n"),
 	);
 	writeFileSync(join(config, "mounts.conf"), `${secrets}:/run/injected\n`);
-	writeFileSync(join(hooks, "touch.json"), JSON.stringify({ version: "1.0.0", hook: { path: "/bin/sh", args: ["sh", "-c", `echo ran > ${marker}`] }, when: { always: true }, stages: ["prestart", "createRuntime"] }));
+	writeFileSync(
+		join(hooks, "touch.json"),
+		JSON.stringify({ version: "1.0.0", hook: { path: "/bin/sh", args: ["sh", "-c", `echo ran > ${marker}`] }, when: { always: true }, stages: ["prestart", "createRuntime"] }),
+	);
 
 	return { conf, marker };
 };
@@ -674,7 +736,11 @@ describe.skipIf(skip !== null)("podman reads only the configuration the launcher
 		const { probed } = entry.run;
 		const { marker } = entry;
 
-		expect(hostBackedMounts(probed).map((mount) => mount.mountpoint).sort()).toEqual(["/node_modules", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
+		expect(
+			hostBackedMounts(probed)
+				.map((mount) => mount.mountpoint)
+				.sort(),
+		).toEqual(["/node_modules", "/node_modules/mcsdk", "/run/broker.sock", "/run/launcher", "/work"]);
 		expect(probed.env_names).not.toContain("INJECTED_SECRET");
 		expect(probed.dev_entries).not.toContain("injected");
 		expect(probed.groups).toEqual([1000]);
@@ -733,7 +799,10 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	let root = "";
 	let workspace = "";
 	let socketPath = "";
-	const launchArgs = (...more: string[]) => cli("launch", "--workspace-root", root, "--sdk", join(scratch, "empty"), "--libraries", join(scratch, "empty"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
+
+	const launchArgs = (...more: string[]) =>
+		cli("launch", "--workspace-root", root, "--sdk", join(scratch, "empty"), "--libraries", join(scratch, "empty"), "--socket", socketPath, "--image", IMAGE, ...more, "--", "true");
+
 	let socket: Bun.UnixSocketListener<undefined>;
 
 	beforeAll(() => {
@@ -755,7 +824,9 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 
 		writeFileSync(file, "");
 
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--sdk", join(scratch, "empty"), "--libraries", join(scratch, "empty"), "--socket", file, "--image", IMAGE, "--", "true"));
+		const ran = await runIn(
+			cli("launch", "--workspace-root", root, "--workspace", workspace, "--sdk", join(scratch, "empty"), "--libraries", join(scratch, "empty"), "--socket", file, "--image", IMAGE, "--", "true"),
+		);
 
 		expect(ran.code).toBe(1);
 		expect(ran.stderr).toContain("is not a unix socket");
@@ -778,7 +849,26 @@ describe.skipIf(skip !== null)("the launcher's refusals, through its command lin
 	test("an image that is not in the store is not pulled: the launch fails without contacting its registry", async () => {
 		let connections = 0;
 		const registry = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: () => void (connections += 1), data: () => undefined } });
-		const ran = await runIn(cli("launch", "--workspace-root", root, "--workspace", workspace, "--sdk", join(scratch, "empty"), "--libraries", join(scratch, "empty"), "--socket", socketPath, "--image", `127.0.0.1:${registry.port}/sandbox/absent:1`, "--", "true"));
+
+		const ran = await runIn(
+			cli(
+				"launch",
+				"--workspace-root",
+				root,
+				"--workspace",
+				workspace,
+				"--sdk",
+				join(scratch, "empty"),
+				"--libraries",
+				join(scratch, "empty"),
+				"--socket",
+				socketPath,
+				"--image",
+				`127.0.0.1:${registry.port}/sandbox/absent:1`,
+				"--",
+				"true",
+			),
+		);
 
 		registry.stop(true);
 		expect(ran.code).not.toBe(0);

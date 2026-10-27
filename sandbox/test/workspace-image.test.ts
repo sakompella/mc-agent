@@ -63,30 +63,33 @@ const countReads = (change: () => void = () => {}) => {
 afterEach(() => mock.restore());
 
 test("property: a directory on the way swapped for a symlink to a twin directory while the image is read never yields the twin's image", () => {
-	hegel.test((tc) => {
-		const depth = tc.draw(gs.integers({ minValue: 1, maxValue: 4 }));
-		const swapped = tc.draw(gs.integers({ minValue: 0, maxValue: depth - 1 }));
-		const workspace = scratch();
-		const dirs = Array.from({ length: depth }, (_, index) => `d${index}`);
-		const path = [...dirs, "image.png"].join("/");
-		const twin = join(workspace, "twin");
+	hegel.test(
+		(tc) => {
+			const depth = tc.draw(gs.integers({ minValue: 1, maxValue: 4 }));
+			const swapped = tc.draw(gs.integers({ minValue: 0, maxValue: depth - 1 }));
+			const workspace = scratch();
+			const dirs = Array.from({ length: depth }, (_, index) => `d${index}`);
+			const path = [...dirs, "image.png"].join("/");
+			const twin = join(workspace, "twin");
 
-		fs.mkdirSync(join(workspace, ...dirs), { recursive: true });
-		fs.mkdirSync(join(twin, ...dirs.slice(swapped + 1)), { recursive: true });
-		fs.writeFileSync(join(workspace, path), Buffer.concat([PNG, Buffer.from("real")]));
-		fs.writeFileSync(join(twin, ...dirs.slice(swapped + 1), "image.png"), Buffer.concat([PNG, Buffer.from("twin")]));
-		const victim = join(workspace, ...dirs.slice(0, swapped + 1));
+			fs.mkdirSync(join(workspace, ...dirs), { recursive: true });
+			fs.mkdirSync(join(twin, ...dirs.slice(swapped + 1)), { recursive: true });
+			fs.writeFileSync(join(workspace, path), Buffer.concat([PNG, Buffer.from("real")]));
+			fs.writeFileSync(join(twin, ...dirs.slice(swapped + 1), "image.png"), Buffer.concat([PNG, Buffer.from("twin")]));
+			const victim = join(workspace, ...dirs.slice(0, swapped + 1));
 
-		onFirstLookup(dirs[swapped] ?? "", () => {
-			fs.rmSync(victim, { recursive: true });
-			fs.symlinkSync(twin, victim);
-		});
-		const result = read(workspace, path);
+			onFirstLookup(dirs[swapped] ?? "", () => {
+				fs.rmSync(victim, { recursive: true });
+				fs.symlinkSync(twin, victim);
+			});
+			const result = read(workspace, path);
 
-		mock.restore();
-		fs.rmSync(workspace, { recursive: true });
-		expect(result.ok && Buffer.from(result.image.data, "base64").toString().endsWith("twin")).toBe(false);
-	}, { testCases: 30 });
+			mock.restore();
+			fs.rmSync(workspace, { recursive: true });
+			expect(result.ok && Buffer.from(result.image.data, "base64").toString().endsWith("twin")).toBe(false);
+		},
+		{ testCases: 30 },
+	);
 });
 
 test("a file that grows past the cap after it was looked up is refused without reading it", () => {
@@ -99,7 +102,9 @@ test("a file that grows past the cap after it was looked up is refused without r
 		const counted = countReads();
 
 		expect({ result: read(workspace, "image.png"), read: counted.bytes }).toEqual({ result: { ok: false, reason: "too-large" }, read: 0 });
-	} finally { fs.rmSync(workspace, { recursive: true }); }
+	} finally {
+		fs.rmSync(workspace, { recursive: true });
+	}
 });
 
 test("a file that grows past the cap while it is read is refused after reading at most one byte over the cap", () => {
@@ -112,5 +117,7 @@ test("a file that grows past the cap while it is read is refused after reading a
 
 		expect(read(workspace, "image.png")).toEqual({ ok: false, reason: "too-large" });
 		expect(counted.bytes).toBeLessThanOrEqual(MAX_IMAGE_BYTES + 1);
-	} finally { fs.rmSync(workspace, { recursive: true }); }
+	} finally {
+		fs.rmSync(workspace, { recursive: true });
+	}
 });

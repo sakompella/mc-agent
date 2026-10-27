@@ -3,12 +3,15 @@ import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
 import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/public.ts";
 
-export const EventsReadSchema = Type.Object({
-	id: Type.String({ minLength: 1, maxLength: 64 }),
-	kind: Type.Literal("events.read"),
-	cursor: Type.Union([Type.Null(), Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })]),
-	waitMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 5000 })),
-}, { additionalProperties: false });
+export const EventsReadSchema = Type.Object(
+	{
+		id: Type.String({ minLength: 1, maxLength: 64 }),
+		kind: Type.Literal("events.read"),
+		cursor: Type.Union([Type.Null(), Type.Integer({ minimum: 0, maximum: Number.MAX_SAFE_INTEGER })]),
+		waitMs: Type.Optional(Type.Integer({ minimum: 0, maximum: 5000 })),
+	},
+	{ additionalProperties: false },
+);
 
 const CAPACITY = 1024;
 
@@ -103,17 +106,18 @@ export class EventStream {
 	async read(cursor: number | null, waitMs: number): Promise<EventsBatch> {
 		if (cursor === null) return { cursor: this.seq, events: [] };
 
-		if (cursor >= this.seq && waitMs > 0 && !this.stopped) await new Promise<void>((resolve) => {
-			const wake = (): void => {
-				clearTimeout(timer);
-				this.readers.delete(wake);
-				resolve();
-			};
+		if (cursor >= this.seq && waitMs > 0 && !this.stopped)
+			await new Promise<void>((resolve) => {
+				const wake = (): void => {
+					clearTimeout(timer);
+					this.readers.delete(wake);
+					resolve();
+				};
 
-			const timer = setTimeout(wake, waitMs);
+				const timer = setTimeout(wake, waitMs);
 
-			this.readers.add(wake);
-		});
+				this.readers.add(wake);
+			});
 		const oldest = this.held[0];
 		const events = this.held.filter((event) => event.seq > cursor);
 

@@ -21,7 +21,10 @@ const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name:
 
 	return new Response(
 		[
-			{ type: "message_start", message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } } },
+			{
+				type: "message_start",
+				message: { id: "msg_test", type: "message", role: "assistant", model: "claude-haiku-5-5", content: [], stop_reason: null, usage: { input_tokens: 10, output_tokens: 0 } },
+			},
 			{ type: "content_block_start", index: 0, content_block: start },
 			{ type: "content_block_delta", index: 0, delta },
 			{ type: "content_block_stop", index: 0 },
@@ -37,7 +40,9 @@ const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name:
 const IDLE_MS = 500;
 
 /** A request body to the Anthropic messages API, as far as the test reads it. */
-const RequestBody = Type.Object({ messages: Type.Array(Type.Object({ role: Type.String(), content: Type.Union([Type.String(), Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) }))]) })) });
+const RequestBody = Type.Object({
+	messages: Type.Array(Type.Object({ role: Type.String(), content: Type.Union([Type.String(), Type.Array(Type.Object({ type: Type.String(), text: Type.Optional(Type.String()) }))]) })),
+});
 
 /** The texts of the user messages in one request body. */
 const userTexts = (body: string): string[] =>
@@ -53,64 +58,117 @@ const playedS = (text: string | undefined): number => {
 };
 
 test("property: a run ends idle once neither a turn nor a bash command has run for its idle limit, and its outcome has the idle time and the time of the last turn; the objective is in the system prompt and the first message is the start of the run, at no time played; the post-run turn follows the idle end, saying the time played to it", async () => {
-	await hegel.testAsync(async (tc) => {
-		const replyMs = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }));
-		const sleepS = tc.draw(gs.sampledFrom([null, 0.2, 1.6]));
-		const bodies: string[] = [];
+	await hegel.testAsync(
+		async (tc) => {
+			const replyMs = tc.draw(gs.integers({ minValue: 0, maxValue: 1000 }));
+			const sleepS = tc.draw(gs.sampledFrom([null, 0.2, 1.6]));
+			const bodies: string[] = [];
 
-		const service = Bun.serve({ port: 0, idleTimeout: 30, fetch: async (request) => {
-			const body = await request.text();
+			const service = Bun.serve({
+				port: 0,
+				idleTimeout: 30,
+				fetch: async (request) => {
+					const body = await request.text();
 
-			bodies.push(body);
-			await Bun.sleep(replyMs);
+					bodies.push(body);
+					await Bun.sleep(replyMs);
 
-			return bodies.length === 1 && sleepS !== null ? reply({ type: "tool_use", name: "bash", input: { command: `sleep ${sleepS}`, async: true } }) : reply({ type: "text", text: "ok" });
-		} });
+					return bodies.length === 1 && sleepS !== null ? reply({ type: "tool_use", name: "bash", input: { command: `sleep ${sleepS}`, async: true } }) : reply({ type: "text", text: "ok" });
+				},
+			});
 
-		const root = realpathSync(mkdtempSync(join(tmpdir(), "idle-test-")));
-		const sim = new GameSim({ clock: systemClock, world: new World() });
+			const root = realpathSync(mkdtempSync(join(tmpdir(), "idle-test-")));
+			const sim = new GameSim({ clock: systemClock, world: new World() });
 
-		void sim.start();
+			void sim.start();
 
-		try {
-			const start = performance.now();
-			const ran = await runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } }, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" }, unshare: hostUnshare, objective: "wait", model: "main", seconds: 60, set: SIM_SET, disabled: [], idleMs: IDLE_MS, startEnv: (layout) => hostEnv(layout.workspace) });
-			const { outcome, layout, failures } = ran.unwrap();
-			const busyS = (sleepS === null ? replyMs : replyMs + Math.max(sleepS * 1000, replyMs) + replyMs) / 1000;
+			try {
+				const start = performance.now();
 
-			expect(failures).toEqual([]);
-			expect(outcome.ended).toBe("idle");
-			expect((performance.now() - start) / 1000).toBeGreaterThanOrEqual(busyS + IDLE_MS / 1000);
-			expect(outcome.idleS).toBeGreaterThanOrEqual(IDLE_MS / 1000 - 0.1);
-			expect(outcome.lastTurnS).toBeGreaterThanOrEqual(busyS - 0.1);
-			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
-			const [started] = userTexts(bodies[0] ?? "{}");
-			const over = userTexts(bodies.at(-1) ?? "{}").find((text) => untimed(text) === RUN_OVER);
+				const ran = await runAgent({
+					runsRoot: root,
+					run: "run-1",
+					image: imageRef("unused.test/image:1").unwrap(),
+					port: sim,
+					clock: systemClock,
+					aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
+					env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
+					unshare: hostUnshare,
+					objective: "wait",
+					model: "main",
+					seconds: 60,
+					set: SIM_SET,
+					disabled: [],
+					idleMs: IDLE_MS,
+					startEnv: (layout) => hostEnv(layout.workspace),
+				});
 
-			expect(userTexts(bodies[0] ?? "{}").map(untimed)).toEqual([RUN_STARTED]);
-			expect(playedS(started)).toBe(0);
-			expect(bodies[0]).toContain("Objective: wait");
-			expect(bodies.filter((body) => userTexts(body).some((text) => untimed(text) === RUN_OVER))).toHaveLength(1);
-			expect(Math.abs(playedS(over) - ((outcome.lastTurnS ?? 0) + IDLE_MS / 1000))).toBeLessThanOrEqual(1.5);
-		} finally {
-			sim.stop();
-			await service.stop(true);
-			rmSync(root, { recursive: true, force: true });
-		}
-	}, { testCases: 5 });
+				const { outcome, layout, failures } = ran.unwrap();
+				const busyS = (sleepS === null ? replyMs : replyMs + Math.max(sleepS * 1000, replyMs) + replyMs) / 1000;
+
+				expect(failures).toEqual([]);
+				expect(outcome.ended).toBe("idle");
+				expect((performance.now() - start) / 1000).toBeGreaterThanOrEqual(busyS + IDLE_MS / 1000);
+				expect(outcome.idleS).toBeGreaterThanOrEqual(IDLE_MS / 1000 - 0.1);
+				expect(outcome.lastTurnS).toBeGreaterThanOrEqual(busyS - 0.1);
+				expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
+				const [started] = userTexts(bodies[0] ?? "{}");
+				const over = userTexts(bodies.at(-1) ?? "{}").find((text) => untimed(text) === RUN_OVER);
+
+				expect(userTexts(bodies[0] ?? "{}").map(untimed)).toEqual([RUN_STARTED]);
+				expect(playedS(started)).toBe(0);
+				expect(bodies[0]).toContain("Objective: wait");
+				expect(bodies.filter((body) => userTexts(body).some((text) => untimed(text) === RUN_OVER))).toHaveLength(1);
+				expect(Math.abs(playedS(over) - ((outcome.lastTurnS ?? 0) + IDLE_MS / 1000))).toBeLessThanOrEqual(1.5);
+			} finally {
+				sim.stop();
+				await service.stop(true);
+				rmSync(root, { recursive: true, force: true });
+			}
+		},
+		{ testCases: 5 },
+	);
 }, 120_000);
 
 test("a run whose bash command could not start, as its environment threw, still ends idle", async () => {
 	let requests = 0;
-	const service = Bun.serve({ port: 0, idleTimeout: 30, fetch: () => (++requests === 1 ? reply({ type: "tool_use", name: "bash", input: { command: "true", async: false } }) : reply({ type: "text", text: "ok" })) });
+
+	const service = Bun.serve({
+		port: 0,
+		idleTimeout: 30,
+		fetch: () => (++requests === 1 ? reply({ type: "tool_use", name: "bash", input: { command: "true", async: false } }) : reply({ type: "text", text: "ok" })),
+	});
+
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "idle-test-")));
 	const sim = new GameSim({ clock: systemClock, world: new World() });
 
 	void sim.start();
 
 	try {
-		const throwing = async (workspace: string) => Object.assign(await hostEnv(workspace), { exec: () => { throw new Error("the environment's channel closed"); } });
-		const ran = await runAgent({ runsRoot: root, run: "run-1", image: imageRef("unused.test/image:1").unwrap(), port: sim, clock: systemClock, aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } }, env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" }, unshare: hostUnshare, objective: "wait", model: "main", seconds: 30, set: SIM_SET, disabled: [], idleMs: IDLE_MS, startEnv: (layout) => throwing(layout.workspace) });
+		const throwing = async (workspace: string) =>
+			Object.assign(await hostEnv(workspace), {
+				exec: () => {
+					throw new Error("the environment's channel closed");
+				},
+			});
+
+		const ran = await runAgent({
+			runsRoot: root,
+			run: "run-1",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
+			env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
+			unshare: hostUnshare,
+			objective: "wait",
+			model: "main",
+			seconds: 30,
+			set: SIM_SET,
+			disabled: [],
+			idleMs: IDLE_MS,
+			startEnv: (layout) => throwing(layout.workspace),
+		});
 
 		expect(requests).toBeGreaterThanOrEqual(2);
 		expect(ran.unwrap().outcome.ended).toBe("idle");

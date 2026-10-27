@@ -1,7 +1,23 @@
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
-import { type CompactionPolicy, createRegistry, defineDoc, defineExtension, defineTool, GenerationTask, Harness, hook, type ModelRef, type Storage, type ConversationId, type ToolExecutionApi, type ToolExecutionResult, type ToolRegistration, ToolTask } from "@earendil-works/pi-durable";
+import {
+	type CompactionPolicy,
+	createRegistry,
+	defineDoc,
+	defineExtension,
+	defineTool,
+	GenerationTask,
+	Harness,
+	hook,
+	type ModelRef,
+	type Storage,
+	type ConversationId,
+	type ToolExecutionApi,
+	type ToolExecutionResult,
+	type ToolRegistration,
+	ToolTask,
+} from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
@@ -19,12 +35,19 @@ import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
 import { type Json, spanId } from "./trace.ts";
 import type { ToolName } from "./tool-names.ts";
 
-
 /**
  * The tool policy of one conversation: the tools disabled in it. A disabled tool stays in the conversation's tool list, and a call of it
  * returns `ToolDisabled` and does nothing. A fork starts with the policy of the conversation it forks.
  */
-export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({ kind: "lamo.tool-policy", version: 1, scope: "conversation", history: "latest", fork: "current", initial: () => ({ disabled: [] }), checkpointWhen: () => false });
+export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({
+	kind: "lamo.tool-policy",
+	version: 1,
+	scope: "conversation",
+	history: "latest",
+	fork: "current",
+	initial: () => ({ disabled: [] }),
+	checkpointWhen: () => false,
+});
 
 /** pi-durable's compaction thresholds for the main conversation, sized for a 1M-token window. */
 const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, keepRecentTokens: 40_000, backgroundTokens: 120_000 };
@@ -33,7 +56,12 @@ const COMPACTION: CompactionPolicy = { enabled: true, reserveTokens: 64_000, kee
 export const MAX_RESULT_CHARS = 20_000;
 
 /** What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
-export type MainLoopEvent = { kind: "run-started" } | { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> } | { kind: "bash-ended"; record: EndedBash } | { kind: "env-restarted"; restart: number } | { kind: "death"; death: Death };
+export type MainLoopEvent =
+	| { kind: "run-started" }
+	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
+	| { kind: "bash-ended"; record: EndedBash }
+	| { kind: "env-restarted"; restart: number }
+	| { kind: "death"; death: Death };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
@@ -89,7 +117,16 @@ export const RUN_OVER = "The run is over, and game input is closed. If the SDK, 
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
-const requestIdOf = (event: MainLoopEvent): string => (event.kind === "chat" ? `chat-${event.event.seq}` : event.kind === "bash-ended" ? `bash-${event.record.id}` : event.kind === "env-restarted" ? `env-restarted-${event.restart}` : event.kind === "death" ? `death-${event.death.seq}` : "run-started");
+const requestIdOf = (event: MainLoopEvent): string =>
+	event.kind === "chat"
+		? `chat-${event.event.seq}`
+		: event.kind === "bash-ended"
+			? `bash-${event.record.id}`
+			: event.kind === "env-restarted"
+				? `env-restarted-${event.restart}`
+				: event.kind === "death"
+					? `death-${event.death.seq}`
+					: "run-started";
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -112,7 +149,11 @@ const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): str
 
 /** Seconds as the prompt says them, in hours, minutes and seconds: "8 hours", "1 hour 30 minutes", "45 seconds". */
 const duration = (seconds: number): string => {
-	const parts: [number, string][] = [[Math.floor(seconds / 3600), "hour"], [Math.floor((seconds % 3600) / 60), "minute"], [seconds % 60, "second"]];
+	const parts: [number, string][] = [
+		[Math.floor(seconds / 3600), "hour"],
+		[Math.floor((seconds % 3600) / 60), "minute"],
+		[seconds % 60, "second"],
+	];
 
 	return parts.flatMap(([count, unit]) => (count === 0 ? [] : [`${count} ${unit}${count === 1 ? "" : "s"}`])).join(" ");
 };
@@ -124,7 +165,12 @@ const duration = (seconds: number): string => {
  */
 export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number; idleS: number }): string => {
 	const aliases = Object.entries(options.aliases);
-	const named = (kind: "llm" | "decision") => aliases.filter(([, alias]) => alias.kind === kind).map(([name]) => name).join(", ") || "none";
+
+	const named = (kind: "llm" | "decision") =>
+		aliases
+			.filter(([, alias]) => alias.kind === kind)
+			.map(([name]) => name)
+			.join(", ") || "none";
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
@@ -132,7 +178,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with an example program, package.json and tsconfig.json.",
-		"Code imports one package as one object: `import { mcsdk } from \"mcsdk\"`. Its source, with its doc comments, is at /node_modules/mcsdk.",
+		'Code imports one package as one object: `import { mcsdk } from "mcsdk"`. Its source, with its doc comments, is at /node_modules/mcsdk.',
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
 		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
@@ -190,7 +236,9 @@ const exportLines = (message: Message): string[] => {
 
 	if (message.role !== "assistant") return [];
 
-	return message.content.map((block) => (block.type === "text" ? `[assistant] ${block.text}` : block.type === "thinking" ? `[thinking] ${block.thinking}` : `[call ${block.name}] ${JSON.stringify(block.arguments)}`));
+	return message.content.map((block) =>
+		block.type === "text" ? `[assistant] ${block.text}` : block.type === "thinking" ? `[thinking] ${block.thinking}` : `[call ${block.name}] ${JSON.stringify(block.arguments)}`,
+	);
 };
 
 /** The main loop failed part way through opening: why, and the cleanup steps of what had opened that failed in turn. */
@@ -228,7 +276,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	/** Traces a tool call that started at `start` and ends now, under its conversation's current turn. */
 	const traceToolCall = (call: { span: string; name: string; conversation: ConversationId; start: string; ok: boolean; attrs: Record<string, Json> }) =>
-		runtime.trace({ execution: null, span: call.span, parent: forkTurns.get(call.conversation) ?? turn, kind: "tool-call", name: call.name, start: call.start, end: new Date().toISOString(), status: call.ok ? "ok" : "error", attrs: call.attrs });
+		runtime.trace({
+			execution: null,
+			span: call.span,
+			parent: forkTurns.get(call.conversation) ?? turn,
+			kind: "tool-call",
+			name: call.name,
+			start: call.start,
+			end: new Date().toISOString(),
+			status: call.ok ? "ok" : "error",
+			attrs: call.attrs,
+		});
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
 	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
@@ -302,25 +360,33 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return restarting;
 	};
 
-	const bash = openBashCommands({ records: runtime.layout.bash, waitMs: options.bashWaitMs ?? BASH_WAIT_MS, trace: runtime.trace, activity: options.activity, lastInFlight: runtime.bashCalls.end, started: (record) => {
-		runtime.bashCalls.start(record.span);
-		const conversation = bashConversations.get(record.parent);
-		const task = conversation === undefined ? undefined : forkTasks.get(conversation);
+	const bash = openBashCommands({
+		records: runtime.layout.bash,
+		waitMs: options.bashWaitMs ?? BASH_WAIT_MS,
+		trace: runtime.trace,
+		activity: options.activity,
+		lastInFlight: runtime.bashCalls.end,
+		started: (record) => {
+			runtime.bashCalls.start(record.span);
+			const conversation = bashConversations.get(record.parent);
+			const task = conversation === undefined ? undefined : forkTasks.get(conversation);
 
-		if (task !== undefined) runtime.recordForkParent(record.span, task.fork);
-	}, ended: async (record) => {
-		const conversation = bashConversations.get(record.parent);
+			if (task !== undefined) runtime.recordForkParent(record.span, task.fork);
+		},
+		ended: async (record) => {
+			const conversation = bashConversations.get(record.parent);
 
-		bashConversations.delete(record.parent);
+			bashConversations.delete(record.parent);
 
-		if (conversation === root.id) return submit({ kind: "bash-ended", record });
-		const fork = [...forkConversations].find((entry) => entry.id === conversation);
+			if (conversation === root.id) return submit({ kind: "bash-ended", record });
+			const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
-		if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
-		await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs()), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+			if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
+			await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs()), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
-		return true;
-	} });
+			return true;
+		},
+	});
 
 	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
 
@@ -331,7 +397,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		tool(
 			"bash",
 			`Runs a bash command in /work in the sandbox and waits up to ${waitS} s. A command that ends by then answers with its exit code and the tail of its output. One still running answers \`running, id N\`, and its end (exit code and output tail) arrives later as a message. \`async: true\` answers \`running, id N\` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A command owns every process it starts: whatever it leaves running when it ends is killed, so start long-running work as its own command with \`async: true\`, not with \`&\`. Stop a command with kill or pkill. \`timeout\` (seconds) ends the command after that long.`,
-			Type.Object({ command: Type.String({ minLength: 1, description: "Bash command to execute" }), timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Timeout in seconds (optional, no default timeout)" })), async: Type.Optional(Type.Boolean({ description: "default false" })) }),
+			Type.Object({
+				command: Type.String({ minLength: 1, description: "Bash command to execute" }),
+				timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Timeout in seconds (optional, no default timeout)" })),
+				async: Type.Optional(Type.Boolean({ description: "default false" })),
+			}),
 			async (args, span, { abortSignal }, api) => {
 				if (api.env === undefined) return { text: "No execution environment in this conversation", ok: false };
 				bashConversations.set(span, api.conversationId);
@@ -340,7 +410,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				if (answer.kind === "ended") bashConversations.delete(span);
 
-				if (answer.kind === "running") return { text: `running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, ok: true, attrs: { bash: record.id, running: true } };
+				if (answer.kind === "running")
+					return { text: `running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, ok: true, attrs: { bash: record.id, running: true } };
 				const { status } = answer.record.end;
 
 				return { text: endedText(answer.record), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
@@ -373,7 +444,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 			finishedForks.add(api.conversationId);
 			const at = new Date().toISOString();
-			await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? task.parent, kind: "tool-call", name: "fork_answer", start: at, end: at, status: "ok", attrs: { fork: task.fork } });
+			await runtime.trace({
+				execution: null,
+				span: spanId(),
+				parent: forkTurns.get(api.conversationId) ?? task.parent,
+				kind: "tool-call",
+				name: "fork_answer",
+				start: at,
+				end: at,
+				status: "ok",
+				attrs: { fork: task.fork },
+			});
 			await runtime.forkAnswer(task.fork, { ok: true, value: answer });
 
 			return { output: [{ type: "text", text: "answered" }], control: { terminate: true } };
@@ -398,7 +479,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						if (!endedFork && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
 						const at = new Date().toISOString();
 
-						await runtime.trace({ execution: null, span: spanId(), parent: forkTurns.get(api.conversationId) ?? turn, kind: "tool-call", name: call.name, start: at, end: at, status: "refused", attrs: { error: "ToolDisabled", reason: endedFork ? "fork-ended-or-missing" : "tool-policy", conversation: api.conversationId } });
+						await runtime.trace({
+							execution: null,
+							span: spanId(),
+							parent: forkTurns.get(api.conversationId) ?? turn,
+							kind: "tool-call",
+							name: call.name,
+							start: at,
+							end: at,
+							status: "refused",
+							attrs: { error: "ToolDisabled", reason: endedFork ? "fork-ended-or-missing" : "tool-policy", conversation: api.conversationId },
+						});
 
 						return { block: `ToolDisabled: ${call.name} is disabled in this conversation` };
 					},
@@ -423,7 +514,16 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
 							end: end.toISOString(),
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
-							attrs: { alias: options.alias, model: message.model, stopReason: message.stopReason, latencyMs: message.durationMs ?? null, tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite }, cost: message.usage.cost.total, error: message.errorMessage ?? null, toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])) },
+							attrs: {
+								alias: options.alias,
+								model: message.model,
+								stopReason: message.stopReason,
+								latencyMs: message.durationMs ?? null,
+								tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
+								cost: message.usage.cost.total,
+								error: message.errorMessage ?? null,
+								toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
+							},
 						});
 
 						if (api.conversationId !== root.id || postRun === null) return;
@@ -436,7 +536,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
-	const harness = await Harness.open(options.storage, { models: options.models, registry, settings: { compaction: COMPACTION, steeringMode: "all", followUpMode: "all" }, env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)) }, context);
+	const harness = await Harness.open(
+		options.storage,
+		{
+			models: options.models,
+			registry,
+			settings: { compaction: COMPACTION, steeringMode: "all", followUpMode: "all" },
+			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
+		},
+		context,
+	);
+
 	opened.push({ name: "harness", run: () => harness.close(context) });
 	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
 
@@ -493,7 +603,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		try {
 			if (!open || task.signal.aborted) return;
-			await fork.submit({ type: "input", content: `${task.task}\nReturn your final answer with fork_answer${task.schema === undefined ? ", as text." : `, as JSON that fits this JSON Schema: ${JSON.stringify(task.schema)}`}`, requestId: task.fork }, context);
+			await fork.submit(
+				{
+					type: "input",
+					content: `${task.task}\nReturn your final answer with fork_answer${task.schema === undefined ? ", as text." : `, as JSON that fits this JSON Schema: ${JSON.stringify(task.schema)}`}`,
+					requestId: task.fork,
+				},
+				context,
+			);
 			await fork.waitForIdle(context);
 			await runtime.forkAnswer(task.fork, { ok: false, error: "the fork ended without fork_answer" });
 		} finally {
@@ -510,7 +627,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	};
 
 	runtime.forks.listen((task) => {
-		const work = runFork(task).catch(async () => runtime.forkAnswer(task.fork, { ok: false, error: "the fork failed" })).finally(() => activeForks.delete(work));
+		const work = runFork(task)
+			.catch(async () => runtime.forkAnswer(task.fork, { ok: false, error: "the fork failed" }))
+			.finally(() => activeForks.delete(work));
+
 		activeForks.add(work);
 	});
 	opened.push({ name: "fork intake", run: () => runtime.forks.listen(null) });
@@ -560,7 +680,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				const ended = await Promise.race([root.waitForIdle(context).then((): PostRunEnd => "turn-ended"), phase.spent.promise, stopped.promise]);
 
 				if (ended !== "turn-ended") await root.abort(context);
-				await runtime.trace({ execution: null, span: phase.span, parent: null, kind: "phase", name: "post-run", start, end: new Date().toISOString(), status: "ok", attrs: { ended, outputTokens: phase.outputTokens, limits } });
+				await runtime.trace({
+					execution: null,
+					span: phase.span,
+					parent: null,
+					kind: "phase",
+					name: "post-run",
+					start,
+					end: new Date().toISOString(),
+					status: "ok",
+					attrs: { ended, outputTokens: phase.outputTokens, limits },
+				});
 			} finally {
 				clearTimeout(timer);
 				signal.removeEventListener("abort", stop);
@@ -578,7 +708,13 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				{ name: "turn watch", run: stopWatch },
 				{ name: "bash commands", run: () => bash.stop() },
 				{ name: "environment", run: () => env.cleanup(context) },
-				{ name: "forks", run: async () => { await Promise.all([...forkConversations].map((fork) => fork.abort(context))); await Promise.all(activeForks); } },
+				{
+					name: "forks",
+					run: async () => {
+						await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
+						await Promise.all(activeForks);
+					},
+				},
 				{
 					name: "conversation export",
 					run: async () => {

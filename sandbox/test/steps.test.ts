@@ -24,7 +24,9 @@ test("property: every step runs in order whichever steps throw, and each failure
 		const failures = await runSteps(steps);
 
 		expect(ran).toEqual(plans.map((_, i) => `s${i}`));
-		expect(failures).toEqual(plans.flatMap((plan, i) => (plan.fails ? [{ step: `s${i}`, message: `boom ${i}` }] : plan.inner.flatMap((fails, j) => (fails ? [{ step: `s${i}: t${j}`, message: `inner ${i}.${j}` }] : [])))));
+		expect(failures).toEqual(
+			plans.flatMap((plan, i) => (plan.fails ? [{ step: `s${i}`, message: `boom ${i}` }] : plan.inner.flatMap((fails, j) => (fails ? [{ step: `s${i}: t${j}`, message: `inner ${i}.${j}` }] : [])))),
+		);
 	});
 });
 

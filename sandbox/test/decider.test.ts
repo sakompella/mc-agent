@@ -20,7 +20,8 @@ const json = (body: JsonValue, init: ResponseInit = {}) => new Response(JSON.str
 const asFetch = (call: (url: string | URL | Request, init?: RequestInit) => Promise<Response>): typeof globalThis.fetch => Object.assign(call, { preconnect: () => undefined });
 
 /** A copy of a response that can be read again. Bun's type of `clone()` is not its type of `Response`, so the copy is built anew. */
-const copyOf = async (response: Response): Promise<Response> => new Response(await response.clone().arrayBuffer(), { status: response.status, headers: Object.fromEntries(response.headers.entries()) });
+const copyOf = async (response: Response): Promise<Response> =>
+	new Response(await response.clone().arrayBuffer(), { status: response.status, headers: Object.fromEntries(response.headers.entries()) });
 
 /** A fetch that answers from a script, in order, and keeps what it was sent. */
 function scriptedFetch(script: (Response | ((request: SentRequest) => Response))[]) {
@@ -95,7 +96,10 @@ describe("decider service", () => {
 	test("a reply that leaves them out or sends them as something else still classifies, and notes nothing for them", async () => {
 		const bare = Object.fromEntries(Object.entries(good).map(([id, { type, choice, probabilities }]) => [id, { type, choice, probabilities }]));
 
-		const bodies: JsonValue[] = [{ answers: bare, usage }, { model: null, provider: 7, answers: { ...bare, action: { ...bare.action, confidence: "high" } }, usage }];
+		const bodies: JsonValue[] = [
+			{ answers: bare, usage },
+			{ model: null, provider: 7, answers: { ...bare, action: { ...bare.action, confidence: "high" } }, usage },
+		];
 
 		for (const body of bodies) {
 			const { result } = await classifyWith([json(body)]);
@@ -194,7 +198,12 @@ describe("decider service", () => {
 	});
 
 	test("it does not retry other statuses, a spent quota, or a long wait", async () => {
-		for (const response of [new Response("no", { status: 400 }), new Response("no", { status: 500 }), new Response('{"error":"quota_exceeded"}', { status: 429, headers: { "retry-after": "1" } }), new Response("busy", { status: 429, headers: { "retry-after": "60" } })]) {
+		for (const response of [
+			new Response("no", { status: 400 }),
+			new Response("no", { status: 500 }),
+			new Response('{"error":"quota_exceeded"}', { status: 429, headers: { "retry-after": "1" } }),
+			new Response("busy", { status: 429, headers: { "retry-after": "60" } }),
+		]) {
 			const { sent, result } = await classifyWith([response, json({ answers: good, usage })]);
 			expect(sent).toHaveLength(1);
 			expect(result.stopReason).toBe("error");
@@ -203,7 +212,9 @@ describe("decider service", () => {
 
 	test("the state text is the objective first, then one line for each other field", () => {
 		expect(stateText({ objective: "go", input_held: "nothing", last_outcomes: ["a", "b"] })).toBe('Objective: go\nInput held: nothing\nLast outcomes: ["a","b"]');
-		expect(deciderRequest(deciderModel(), { state: { objective: "go" }, questions: { ok: { type: "bool", instructions: "?", criteria: { true: "t", false: "f" } } } }).state).toEqual(["Objective: go"]);
+		expect(deciderRequest(deciderModel(), { state: { objective: "go" }, questions: { ok: { type: "bool", instructions: "?", criteria: { true: "t", false: "f" } } } }).state).toEqual([
+			"Objective: go",
+		]);
 	});
 });
 

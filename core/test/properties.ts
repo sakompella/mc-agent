@@ -38,11 +38,19 @@ const numbers = gs.oneOf(
 
 const characters = ["a", "z", "\x00", "\x1f", "\x7f", "\u0080", "\u00e9", "\ud7ff", "\ue000", "\uffff", "\u{10000}", "\u{1f600}", '"', "'", "\\", "\n", "\r", "\t", " "];
 
-const text = (maxSize: number) => gs.oneOf(gs.arrays(gs.sampledFrom(characters), { maxSize }).map((parts) => parts.join("")), gs.text({ maxSize }));
+const text = (maxSize: number) =>
+	gs.oneOf(
+		gs.arrays(gs.sampledFrom(characters), { maxSize }).map((parts) => parts.join("")),
+		gs.text({ maxSize }),
+	);
 
 const jsonOf = (leaf: gs.Generator<Json>): gs.Generator<Json> => {
 	const nested = (inner: gs.Generator<Json>): gs.Generator<Json> =>
-		gs.oneOf<Json>(inner, gs.arrays(inner, { maxSize: 4 }), gs.arrays(gs.tuples(text(4), inner), { maxSize: 4 }).map((pairs) => Object.fromEntries(pairs)));
+		gs.oneOf<Json>(
+			inner,
+			gs.arrays(inner, { maxSize: 4 }),
+			gs.arrays(gs.tuples(text(4), inner), { maxSize: 4 }).map((pairs) => Object.fromEntries(pairs)),
+		);
 
 	return nested(nested(nested(leaf)));
 };
@@ -51,15 +59,30 @@ const json = jsonOf(gs.oneOf<Json>(gs.just(null), gs.booleans(), numbers, text(8
 
 /** Python's values as `json.dumps` writes them, ints (some past 2^53) apart from floats, which `parsePython` must keep apart. */
 const pythonText = (() => {
-	const leaf = gs.oneOf<PythonJson>(gs.just(null), gs.booleans(), numbers, text(8), gs.integers({ minValue: 0, maxValue: 2 ** 40 }).map((x) => 2n ** 60n * BigInt(x) + 7n), numbers.map((x) => new PythonFloat(x)));
+	const leaf = gs.oneOf<PythonJson>(
+		gs.just(null),
+		gs.booleans(),
+		numbers,
+		text(8),
+		gs.integers({ minValue: 0, maxValue: 2 ** 40 }).map((x) => 2n ** 60n * BigInt(x) + 7n),
+		numbers.map((x) => new PythonFloat(x)),
+	);
 
 	const nested = (inner: gs.Generator<PythonJson>): gs.Generator<PythonJson> =>
-		gs.oneOf<PythonJson>(inner, gs.arrays(inner, { maxSize: 4 }), gs.arrays(gs.tuples(text(4), inner), { maxSize: 4 }).map((pairs) => Object.fromEntries(pairs)));
+		gs.oneOf<PythonJson>(
+			inner,
+			gs.arrays(inner, { maxSize: 4 }),
+			gs.arrays(gs.tuples(text(4), inner), { maxSize: 4 }).map((pairs) => Object.fromEntries(pairs)),
+		);
 
 	return nested(nested(nested(leaf))).map((value) => pythonDumps(value));
 })();
 
-const lines = gs.arrays(gs.oneOf(gs.sampledFrom(["a", "\u00e9", "\u{1f600}", "\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\u00a0", "\u2028", "\u2029", "\ufeff", "\t", " "]), text(3)), { maxSize: 10 }).map((parts) => parts.join(""));
+const lines = gs
+	.arrays(gs.oneOf(gs.sampledFrom(["a", "\u00e9", "\u{1f600}", "\n", "\r", "\r\n", "\v", "\f", "\x1c", "\x1d", "\x1e", "\x1f", "\x85", "\u00a0", "\u2028", "\u2029", "\ufeff", "\t", " "]), text(3)), {
+		maxSize: 10,
+	})
+	.map((parts) => parts.join(""));
 
 export const PROPERTIES: ReadonlyArray<Property> = [
 	{
@@ -131,22 +154,50 @@ export const PROPERTIES: ReadonlyArray<Property> = [
 			const xs = Array.isArray(values) ? values.map(Number) : [];
 			const [x = 0] = xs;
 
-			return [fixed(x, 0), fixed(x, 1), fixed(x, 3), general(x), pythonFloat(x), pythonFloat(round(x, 0)), pythonFloat(round(x, 2)), pythonFloat(round(x, 3)), pythonFloat(sum(xs)), pythonFloat(fsum(xs)), pythonFloat(fmean(xs)), pythonFloat(median(xs))];
+			return [
+				fixed(x, 0),
+				fixed(x, 1),
+				fixed(x, 3),
+				general(x),
+				pythonFloat(x),
+				pythonFloat(round(x, 0)),
+				pythonFloat(round(x, 2)),
+				pythonFloat(round(x, 3)),
+				pythonFloat(sum(xs)),
+				pythonFloat(fsum(xs)),
+				pythonFloat(fmean(xs)),
+				pythonFloat(median(xs)),
+			];
 		},
 	},
 ];
 
 export const drawCases = (property: Property, testCases: number): Json[] => {
 	const cases: Json[] = [];
-	hegel.test((tc) => {
-		cases.push(tc.draw(property.draw));
-	}, { testCases });
+	hegel.test(
+		(tc) => {
+			cases.push(tc.draw(property.draw));
+		},
+		{ testCases },
+	);
 
 	return cases;
 };
 
 const textOf = (value: PythonJson): string =>
-	matchJson(value, { null: () => "", boolean: () => "", number: () => "", bigint: () => "", float: () => "", string: (text) => text, list: (items) => items.map(textOf).join(""), fields: (fields) => Object.entries(fields).map(([key, each]) => key + textOf(each)).join("") });
+	matchJson(value, {
+		null: () => "",
+		boolean: () => "",
+		number: () => "",
+		bigint: () => "",
+		float: () => "",
+		string: (text) => text,
+		list: (items) => items.map(textOf).join(""),
+		fields: (fields) =>
+			Object.entries(fields)
+				.map(([key, each]) => key + textOf(each))
+				.join(""),
+	});
 
 /**
  * `cases` without those holding a character this Bun's Unicode assigns and the compared Python's does not: Bun can be on a newer Unicode version than
@@ -154,7 +205,14 @@ const textOf = (value: PythonJson): string =>
  */
 export const knownToPython = (cases: ReadonlyArray<Json>): Json[] => {
 	const characters = [...new Set(cases.flatMap((each) => Array.from(textOf(each))))];
-	const run = Bun.which("python3") === null ? undefined : Bun.spawnSync(["python3", "-c", "import json, sys, unicodedata\nprint(json.dumps([c for c in json.load(sys.stdin) if unicodedata.category(c) == 'Cn']))"], { stdin: new TextEncoder().encode(JSON.stringify(characters)), env: { ...process.env, PYTHONUTF8: "1" } });
+
+	const run =
+		Bun.which("python3") === null
+			? undefined
+			: Bun.spawnSync(["python3", "-c", "import json, sys, unicodedata\nprint(json.dumps([c for c in json.load(sys.stdin) if unicodedata.category(c) == 'Cn']))"], {
+					stdin: new TextEncoder().encode(JSON.stringify(characters)),
+					env: { ...process.env, PYTHONUTF8: "1" },
+				});
 
 	if (run === undefined) return [...cases];
 
@@ -174,5 +232,9 @@ export const askPython = (property: Property, cases: ReadonlyArray<Json>): Json[
 
 	if (run.exitCode !== 0) throw new Error(`python3 failed on ${property.name}: ${run.stderr.toString()}`);
 
-	return run.stdout.toString().trim().split("\n").map((line) => JSON.parse(line));
+	return run.stdout
+		.toString()
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
 };

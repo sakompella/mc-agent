@@ -43,15 +43,19 @@ const Key = Type.Union([
 	Type.Literal("hotbar-9"),
 ]);
 
-const SlotGroup = Type.Union([Type.Literal("hotbar"), Type.Literal("inventory"), Type.Literal("armor"), Type.Literal("offhand"), Type.Literal("crafting"), Type.Literal("result"), Type.Literal("container")]);
+const SlotGroup = Type.Union([
+	Type.Literal("hotbar"),
+	Type.Literal("inventory"),
+	Type.Literal("armor"),
+	Type.Literal("offhand"),
+	Type.Literal("crafting"),
+	Type.Literal("result"),
+	Type.Literal("container"),
+]);
 
 const closedObject = <P extends Parameters<typeof Type.Object>[0]>(properties: P) => Type.Object(properties, { additionalProperties: false });
 
-const InteractInput = Type.Union([
-	closedObject({ click: Button }),
-	closedObject({ hold: Button, durationMs: Type.Integer({ minimum: 1, maximum: MAX_HOLD_MS }) }),
-	closedObject({ key: Key }),
-]);
+const InteractInput = Type.Union([closedObject({ click: Button }), closedObject({ hold: Button, durationMs: Type.Integer({ minimum: 1, maximum: MAX_HOLD_MS }) }), closedObject({ key: Key })]);
 
 const GuiTarget = Type.Union([
 	closedObject({ group: SlotGroup, index: Type.Integer({ minimum: 0, maximum: 999 }) }),
@@ -62,7 +66,12 @@ const GuiTarget = Type.Union([
 export const InteractArgs = { input: InteractInput };
 
 /** The arguments of `gui.click`: a slot by group and index or a point, the mouse button, shift, and the screen id of the observation the click was chosen on. */
-export const GuiClickArgs = { target: GuiTarget, button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])), shift: Type.Optional(Type.Boolean()), screen: Type.Integer({ minimum: 1 }) };
+export const GuiClickArgs = {
+	target: GuiTarget,
+	button: Type.Optional(Type.Union([Type.Literal("left"), Type.Literal("right")])),
+	shift: Type.Optional(Type.Boolean()),
+	screen: Type.Integer({ minimum: 1 }),
+};
 
 const GuiClickSchema = closedObject(GuiClickArgs);
 

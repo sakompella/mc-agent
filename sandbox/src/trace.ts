@@ -16,7 +16,19 @@ export const TraceLine = Type.Object({
 	execution: Type.Union([Type.String(), Type.Null()]),
 	span: Type.String(),
 	parent: Type.Union([Type.String(), Type.Null()]),
-	kind: Type.Union([Type.Literal("turn"), Type.Literal("tool-call"), Type.Literal("execution"), Type.Literal("model-call"), Type.Literal("game-action"), Type.Literal("observation"), Type.Literal("event"), Type.Literal("log"), Type.Literal("papercut"), Type.Literal("bash"), Type.Literal("phase")]),
+	kind: Type.Union([
+		Type.Literal("turn"),
+		Type.Literal("tool-call"),
+		Type.Literal("execution"),
+		Type.Literal("model-call"),
+		Type.Literal("game-action"),
+		Type.Literal("observation"),
+		Type.Literal("event"),
+		Type.Literal("log"),
+		Type.Literal("papercut"),
+		Type.Literal("bash"),
+		Type.Literal("phase"),
+	]),
 	name: Type.String(),
 	start: Type.String(),
 	end: Type.Union([Type.String(), Type.Null()]),
@@ -61,8 +73,7 @@ export const openTraceFile = (path: string, workspace: string): Result<TraceFile
 
 	return Result.ok({
 		close: () => closeSync(fd.value),
-		write: (line) =>
-			Result.try(() => void writeSync(fd.value, `${JSON.stringify(line)}\n`)).mapError(() => new TraceNotWritten({ message: "the trace file could not be written" })),
+		write: (line) => Result.try(() => void writeSync(fd.value, `${JSON.stringify(line)}\n`)).mapError(() => new TraceNotWritten({ message: "the trace file could not be written" })),
 	});
 };
 

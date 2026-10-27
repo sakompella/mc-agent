@@ -53,7 +53,9 @@ const objectProblem = (node: JsonSchema, at: string): SchemaProblem | undefined 
 	const properties = node.properties !== undefined && isObject(node.properties) ? Object.keys(node.properties) : [];
 	const optional = properties.find((key) => !required.includes(key));
 
-	return optional === undefined ? undefined : { pointer: `${at}/properties/${escapePointer(optional)}`, message: "every property must be listed in required; allow null with anyOf for a value that may be absent" };
+	return optional === undefined
+		? undefined
+		: { pointer: `${at}/properties/${escapePointer(optional)}`, message: "every property must be listed in required; allow null with anyOf for a value that may be absent" };
 };
 
 /**
@@ -65,10 +67,21 @@ export const strictSchema = (schema: JsonSchema, unsupported: ReadonlySet<string
 
 	const walk = (node: JsonSchema, at: string): JsonSchema => {
 		const refused = Object.keys(node).find((key) => REFUSED.has(key));
-		const problem = refused === undefined ? (describesObjects(node) ? objectProblem(node, at) : undefined) : { pointer: `${at}/${refused}`, message: `strict structured output does not take ${refused}; use anyOf, or check the answer after the call` };
+
+		const problem =
+			refused === undefined
+				? describesObjects(node)
+					? objectProblem(node, at)
+					: undefined
+				: { pointer: `${at}/${refused}`, message: `strict structured output does not take ${refused}; use anyOf, or check the answer after the call` };
 
 		if (problem !== undefined) problems.push(problem);
-		const kept = Object.fromEntries(Object.entries(node).filter(([key]) => !unsupported.has(key)).map(([key, value]) => [key, inner(key, value, `${at}/${escapePointer(key)}`)]));
+
+		const kept = Object.fromEntries(
+			Object.entries(node)
+				.filter(([key]) => !unsupported.has(key))
+				.map(([key, value]) => [key, inner(key, value, `${at}/${escapePointer(key)}`)]),
+		);
 
 		return describesObjects(node) ? { ...kept, additionalProperties: false } : kept;
 	};

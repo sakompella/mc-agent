@@ -40,7 +40,12 @@ export const conclude = (knownPath: string, all: ReadonlyArray<Findings>) =>
 		const known = yield* readKnown(knownPath);
 		const judged = all.map((findings) => ({ findings, ...judge(known, findings.differences) }));
 		yield* Effect.forEach(judged, ({ findings, ...verdict }) => print(findings, verdict));
-		const idle = unused(known, all.flatMap((findings) => findings.differences));
+
+		const idle = unused(
+			known,
+			all.flatMap((findings) => findings.differences),
+		);
+
 		yield* Console.log(idle.length === 0 ? "every known entry matched" : `known entries nothing matched:\n${idle.map(describe).join("\n")}`);
 		const unlisted = judged.reduce((count, one) => count + one.unlisted.length, 0);
 

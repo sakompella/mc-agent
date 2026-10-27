@@ -265,10 +265,7 @@ export function validResult(method: string, value: WireValue): boolean {
 		case "next":
 			return Value.Check(Type.Object({ entries: Type.Array(Info), done: Type.Boolean() }, { additionalProperties: false }), body);
 		case "watch":
-			return Value.Check(
-				Type.Object({ handle: Type.Integer({ minimum: 1 }), mode: Type.Union([Type.Literal("native"), Type.Literal("polling")]) }, { additionalProperties: false }),
-				body,
-			);
+			return Value.Check(Type.Object({ handle: Type.Integer({ minimum: 1 }), mode: Type.Union([Type.Literal("native"), Type.Literal("polling")]) }, { additionalProperties: false }), body);
 		case "openBinaryReader":
 		case "openTextLineReader":
 		case "openDirReader":

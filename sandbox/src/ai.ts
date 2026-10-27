@@ -18,7 +18,18 @@ export type ModelAlias = { route: string; model: string; paid: boolean } & ({ ki
  * `fetchAs` is the run's fetch for one model call of a service (`RateLimits` in `rate-limits.ts`), which waits out refusals with the run paused.
  * Each attempt has `attemptMs` (default 60 s) for headers, then the same deadline to finish the body; waits between attempts do not count.
  */
-export type AiOptions = { aliases: Readonly<Record<string, ModelAlias>>; models: Models; images: Images; records: string; fetchAs: RateLimits["fetchAs"]; secrets?: readonly string[]; spendUsd?: number; callsPerRun?: number; callsPerExecution?: number; attemptMs?: number };
+export type AiOptions = {
+	aliases: Readonly<Record<string, ModelAlias>>;
+	models: Models;
+	images: Images;
+	records: string;
+	fetchAs: RateLimits["fetchAs"];
+	secrets?: readonly string[];
+	spendUsd?: number;
+	callsPerRun?: number;
+	callsPerExecution?: number;
+	attemptMs?: number;
+};
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
@@ -61,7 +72,8 @@ export const createAi = (options: AiOptions) => {
 		// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
 		const answerFormat = request.kind === "ai.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
 
-		if (answerFormat.isErr()) return refuseWith({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
+		if (answerFormat.isErr())
+			return refuseWith({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
 		const images: ImageContent[] = [];
 
 		for (const [index, ref] of (request.images ?? []).entries()) {
@@ -76,7 +88,8 @@ export const createAi = (options: AiOptions) => {
 		if (alias.paid && spend >= (options.spendUsd ?? AI_LIMITS.spendUsd)) return refuse("spend-cap", "the run's paid model spend cap was reached");
 		const active = executions.get(execution) ?? 0;
 
-		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution)) return refuse("busy", "the run or execution has no free model call slot");
+		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution))
+			return refuse("busy", "the run or execution has no free model call slot");
 		inFlight++;
 
 		if (alias.paid) paidInFlight = true;
@@ -104,13 +117,26 @@ export const createAi = (options: AiOptions) => {
 
 			if (request.kind === "ai.generate" && alias.kind === "llm") {
 				const schema = request.schema;
-				const answer = await options.models.completeSimple(alias.target, { messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] }, { fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload: answerFormat.value });
+
+				const answer = await options.models.completeSimple(
+					alias.target,
+					{ messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] },
+					{ fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload: answerFormat.value },
+				);
+
 				usage = answer.usage;
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
 				charge(alias.paid ? usage.cost.total : 0);
 
 				if (answer.stopReason === "error" || answer.stopReason === "aborted") return refuse("model-error", "the model call failed");
-				const text = scrub(answer.content.filter((part) => part.type === "text").map((part) => part.text).join(""));
+
+				const text = scrub(
+					answer.content
+						.filter((part) => part.type === "text")
+						.map((part) => part.text)
+						.join(""),
+				);
+
 				attrs.answerBlob = blob(text);
 
 				if (schema === undefined) value = text;
@@ -121,7 +147,12 @@ export const createAi = (options: AiOptions) => {
 					value = parsed;
 				}
 			} else if (request.kind === "ai.decide" && alias.kind === "decision") {
-				const answer = await options.models.classify(alias.target, { state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } }, { fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS });
+				const answer = await options.models.classify(
+					alias.target,
+					{ state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } },
+					{ fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS },
+				);
+
 				usage = answer.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
 				charge(alias.paid ? usage.cost.total : 0);
@@ -131,7 +162,13 @@ export const createAi = (options: AiOptions) => {
 				const keys = Object.keys(request.choices);
 				const probabilities = chosen.probabilities;
 
-				if (!Object.hasOwn(request.choices, chosen.choice) || Object.keys(probabilities).length !== keys.length || keys.some((key) => !Object.hasOwn(probabilities, key) || !Number.isFinite(probabilities[key]) || probabilities[key]! < 0 || probabilities[key]! > 1) || Math.abs(Object.values(probabilities).reduce((sum, p) => sum + p, 0) - 1) > 0.002) return refuse("model-error", "the decision probabilities do not fit the choices");
+				if (
+					!Object.hasOwn(request.choices, chosen.choice) ||
+					Object.keys(probabilities).length !== keys.length ||
+					keys.some((key) => !Object.hasOwn(probabilities, key) || !Number.isFinite(probabilities[key]) || probabilities[key]! < 0 || probabilities[key]! > 1) ||
+					Math.abs(Object.values(probabilities).reduce((sum, p) => sum + p, 0) - 1) > 0.002
+				)
+					return refuse("model-error", "the decision probabilities do not fit the choices");
 				value = { choice: chosen.choice, probabilities };
 				attrs.answerBlob = blob(JSON.stringify(value));
 			} else return refuse("bad-request", "the alias does not support this AI API");
@@ -154,7 +191,8 @@ export const createAi = (options: AiOptions) => {
 	const reserveFork = (execution: string): Result<() => void, Refusal> => {
 		const active = executions.get(execution) ?? 0;
 
-		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
+		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution))
+			return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
 		inFlight++;
 		executions.set(execution, active + 1);
 

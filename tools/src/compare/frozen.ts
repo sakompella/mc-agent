@@ -20,7 +20,10 @@ const copyable = async (path: string): Promise<boolean> => {
 
 	if (found.isSocket()) return false;
 
-	return access(path, found.isDirectory() ? constants.R_OK | constants.X_OK : constants.R_OK).then(() => true, () => false);
+	return access(path, found.isDirectory() ? constants.R_OK | constants.X_OK : constants.R_OK).then(
+		() => true,
+		() => false,
+	);
 };
 
 /** Gives each directory copied from `from` to `to` its source's times back, which `cp` keeps only for files. */
@@ -54,7 +57,12 @@ export const frozenRoots = (logs: string) =>
 		const live = new Set(yield* Effect.promise(async () => (await Promise.all(ids.map(async (id) => ((await isLive(roots.runs, id)) ? [id] : [])))).flat()));
 
 		if (live.size === 0) return { roots, live };
-		const scratch = yield* Effect.acquireRelease(Effect.promise(() => mkdtemp(join(tmpdir(), "compare-frozen-"))), (made) => Effect.promise(() => rm(made, { recursive: true, force: true })));
+
+		const scratch = yield* Effect.acquireRelease(
+			Effect.promise(() => mkdtemp(join(tmpdir(), "compare-frozen-"))),
+			(made) => Effect.promise(() => rm(made, { recursive: true, force: true })),
+		);
+
 		const frozen: Roots = rootsOf(scratch);
 
 		yield* Effect.promise(async () => {

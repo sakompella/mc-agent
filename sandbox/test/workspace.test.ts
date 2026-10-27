@@ -18,7 +18,14 @@ describe.skipIf(!available)("the example program in /work/code, in a sandbox con
 	test("passes tsrs under its own package settings and runs with bun, while tsrs refuses a type error beside it", async () => {
 		const t = await simRuntime();
 		const { layout } = t.runtime;
-		const env = await ContainerExecutionEnv.start({ workspace: workspaceUnder(t.root, layout.workspace).unwrap(), sdk: hostPath(layout.sdk).unwrap(), libraries: hostPath(layout.libraries).unwrap(), brokerSocket: brokerSocketAt(layout.socket).unwrap(), image: imageRef(IMAGE).unwrap() });
+
+		const env = await ContainerExecutionEnv.start({
+			workspace: workspaceUnder(t.root, layout.workspace).unwrap(),
+			sdk: hostPath(layout.sdk).unwrap(),
+			libraries: hostPath(layout.libraries).unwrap(),
+			brokerSocket: brokerSocketAt(layout.socket).unwrap(),
+			image: imageRef(IMAGE).unwrap(),
+		});
 
 		const run = async (command: string) => {
 			let output = "";
