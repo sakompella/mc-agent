@@ -148,6 +148,7 @@ export type EventBody =
 	| { kind: "death" }
 	| { kind: "control.granted"; execution: string }
 	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
+	| { kind: "note"; execution: string; program: string | null; text: string }
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
@@ -156,9 +157,22 @@ export type EventsArgs = { cursor: number | null; waitMs?: number };
 
 export type EventsBatch = { cursor: number; events: GameEvent[] };
 
+/** A drop in health between two HUD readings, derived from `hud.changed`: health went `from` one value `to` a lower one. `seq` and `time` are those of the `hud.changed` that showed the drop. */
+export type DamageEvent = { kind: "damage"; from: number; to: number; seq: number; time: string };
+
+/** What `events.on` hands a handler: a journal event, or a `damage` derived from the journal. */
+export type SubscribedEvent = GameEvent | DamageEvent;
+
+export type SubscribedKind = SubscribedEvent["kind"];
+
+/** A running `events.on`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends: `Ok` once stopped, `Err` on a plumbing error; it rejects with what a handler threw. */
+export type Subscription = { stop(): void; readonly ended: Promise<Outcome<void>> };
+
 export type Events = {
 	read(args: EventsArgs): Promise<Outcome<EventsBatch>>;
 	stream(args?: { cursor?: number }): AsyncGenerator<Outcome<GameEvent>>;
+	/** Runs `handler` for each event of the `kinds` that comes after the call, one at a time and in order: each waits for the handler before it to settle. */
+	on<K extends SubscribedKind>(kinds: readonly K[], handler: (event: Extract<SubscribedEvent, { kind: K }>) => void | Promise<void>): Subscription;
 };
 
 export type WaitInput = { kind: "event"; event: GameEvent } | { kind: "observation"; observation: Observation };
@@ -261,6 +275,7 @@ export type BrokerRequests = {
 	"control.release": { args: {}; result: ControlStatus };
 	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
 	papercut: { args: Papercut; result: { recorded: true } };
+	notify: { args: { text: string }; result: { seq: number } };
 	"ai.generate": { args: GenerateArgs; result: AiJson };
 	"ai.decide": { args: DecisionArgs; result: Decision };
 	"ai.fork": { args: ForkArgs; result: AiJson };
@@ -284,6 +299,8 @@ export type Core = InteractCore & {
 	look(args: LookArgs): Promise<Outcome<Applied>>;
 	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
 	say(text: string): Promise<Outcome<Applied>>;
+	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. The run takes at most 10 notes a minute; more are `Busy`. */
+	notify(text: string): Promise<Outcome<{ seq: number }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
 	/** Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends. */

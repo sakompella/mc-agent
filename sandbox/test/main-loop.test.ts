@@ -7,6 +7,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
+import { connect } from "../../mcsdk/src/client.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
@@ -251,6 +252,20 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a program's note arrives labelled with the program that sent it", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch-damage.ts", source: null } }));
+
+		(await program.core.notify("health 20 -> 14 at 12:00:00 UTC")).unwrap();
+		await until(() => model.heard.length === 1);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Note from /work/code/watch-damage.ts: health 20 -> 14 at 12:00:00 UTC"]);
+		await t.stop();
+	}, 60_000);
+
 	test("a bash command's end, a server message and a death that come during one tool call all go in at the next boundary, each with the time it happened and the time played", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
@@ -348,6 +363,33 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(heardWhileConnected).toBe(1);
 		expect(model.heard.slice(1).every((heard) => heard.startsWith(NUDGE))).toBe(true);
+		await t.stop();
+	}, 60_000);
+
+	test("a running watch-damage.ts holds off the nudge, its note starts a turn like any message, and the nudge comes once it ends", async () => {
+		const world = new World();
+		const t = await simRuntime({ about: ABOUT }, world);
+		const model = scriptedModel(() => []);
+		const watcher = join(t.root, "watch-damage.ts");
+
+		writeFileSync(watcher, readFileSync(join(import.meta.dir, "..", "code-template", "watch-damage.ts"), "utf8"));
+		const watching = Bun.spawn(["bun", "run", watcher], { cwd: t.root, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "pipe" });
+		const loop = await openTimed(t, model);
+
+		await new Response(watching.stdout).body?.getReader().read();
+		await loop.deliver({ kind: "run-started" });
+		await until(() => model.answers() === 1);
+		world.health = 14;
+		await until(() => model.heard.length === 2);
+		await Bun.sleep(500);
+		const heardWhileWatching = [...model.heard];
+
+		watching.kill();
+		await until(() => model.heard.length >= 3);
+		await loop.stop();
+
+		expect(heardWhileWatching).toEqual([RUN_STARTED, expect.stringMatching(new RegExp(`^Note from ${watcher}: health 20 -> 14 at \\d{2}:\\d{2}:\\d{2} UTC$`))]);
+		expect(model.heard[2]).toStartWith(NUDGE);
 		await t.stop();
 	}, 60_000);
 
@@ -584,7 +626,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await loop.stop();
 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
-			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "walk.ts"]);
+			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "events.jsonl", "walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);
@@ -738,7 +780,7 @@ describe("the agent's own docs and code folders", () => {
 		const { t, listing, manifest } = await play({});
 
 		try {
-			expect(listing).toEndWith("code:\nmain.ts\npackage.json\ntsconfig.json\n\ndocs:\nHARNESS.md\nREADME.md\n");
+			expect(listing).toEndWith("code:\ninventory.ts\nmain.ts\npackage.json\nstatus.ts\ntsconfig.json\nwalk-until.ts\nwatch-damage.ts\n\ndocs:\nHARNESS.md\nREADME.md\n");
 			expect(manifest.knowledge).toEqual({ seedSha256: null });
 			expect(readFileSync(join(t.runtime.layout.savedWorkspace, "docs", "new.md"), "utf8")).toBe("learned\n");
 		} finally {

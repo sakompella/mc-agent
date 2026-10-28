@@ -6,6 +6,8 @@ import { systemClock } from "../src/bridge/clock.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
+import { createEvents } from "../../mcsdk/src/events.ts";
+import type { DamageEvent, EventsArgs, GameEvent, Outcome } from "../../mcsdk/src/public.ts";
 import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { rawExecution, simRun } from "./support.ts";
@@ -250,6 +252,100 @@ test("head-only reads omit history and future cursors are refused", async () => 
 		expect(all.events.length).toBeGreaterThan(0);
 		expect(unwrap(await sdk.core.events.read({ cursor: null, waitMs: 5000 }))).toEqual({ cursor: all.cursor, events: [] });
 		expect(await sdk.core.events.read({ cursor: all.cursor + 1 })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+	} finally {
+		await run.stop();
+	}
+});
+
+/** `events.read` over a fixed journal whose head is `head`: each read hands over at most `per` events, and one past the last event ends the journal with `ClientGone`. */
+const fixedJournal =
+	(events: readonly GameEvent[], head: number, per: number) =>
+	async (request: EventsArgs): Promise<Outcome<unknown>> => {
+		if (request.cursor === null) return Result.ok({ cursor: head, events: [] });
+		const after = events.filter((event) => event.seq > (request.cursor ?? 0)).slice(0, per);
+		const last = after.at(-1);
+
+		return last === undefined ? Result.err({ kind: "ClientGone", phase: "dispatch" }) : Result.ok({ cursor: last.seq, events: after });
+	};
+
+const HUD = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
+
+test("property: on(['damage']) hands over each drop of the HUD's health after the call, from the last health shown before it, however the reads are batched", async () => {
+	await hegel.testAsync(async (tc) => {
+		/** -2 is a chat line, -1 a HUD not shown, and the rest the health a HUD shows. */
+		const readings = tc.draw(gs.arrays(gs.integers({ minValue: -2, maxValue: 20 }), { maxSize: 40 }));
+		const time = "2026-10-28T12:00:00.000Z";
+
+		const events = readings.map((reading, i): GameEvent =>
+			reading === -2 ? { kind: "chat", sender: "Alex", own: false, text: "hi", seq: i + 1, time } : { kind: "hud.changed", hud: reading === -1 ? null : { ...HUD, health: reading }, seq: i + 1, time },
+		);
+
+		const head = tc.draw(gs.integers({ minValue: 0, maxValue: events.length }));
+		const seen: DamageEvent[] = [];
+		const subscription = createEvents(fixedJournal(events, head, tc.draw(gs.integers({ minValue: 1, maxValue: 5 })))).on(["damage"], (damage) => void seen.push(damage));
+
+		expect(await subscription.ended).toMatchObject({ status: "error", error: { kind: "ClientGone" } });
+		const drops: DamageEvent[] = [];
+		let shown: number | null = null;
+
+		for (const event of events) {
+			if (event.kind !== "hud.changed" || event.hud === null) continue;
+
+			if (shown !== null && event.hud.health < shown && event.seq > head) drops.push({ kind: "damage", from: shown, to: event.hud.health, seq: event.seq, time });
+			shown = event.hud.health;
+		}
+
+		expect(seen).toEqual(drops);
+	});
+});
+
+test("on hands over only the kinds asked for, in order, from after the call; nothing after stop, and ended is Ok", async () => {
+	const world = new World();
+	const run = await simRun(world);
+
+	try {
+		const sdk = connect(run.layout.socket);
+
+		run.sim.chat.arrive("Alex", "before");
+		await sdk.core.events.read({ cursor: unwrap(await sdk.core.events.read({ cursor: null })).cursor, waitMs: 2000 });
+		const seen: string[] = [];
+
+		const subscription = sdk.core.events.on(["chat", "damage"], async (event) => {
+			await Bun.sleep(20);
+			seen.push(event.kind === "chat" ? event.text : `${event.from} -> ${event.to}`);
+		});
+
+		await Bun.sleep(300);
+		run.sim.chat.arrive("Alex", "one");
+		run.sim.chat.arrive(null, "two");
+		await Bun.sleep(400);
+		world.health = 14;
+		await Bun.sleep(600);
+		subscription.stop();
+		run.sim.chat.arrive("Alex", "after");
+		world.health = 9;
+		await Bun.sleep(600);
+
+		expect(await subscription.ended).toEqual(Result.ok(undefined));
+		expect(seen).toEqual(["one", "two", "20 -> 14"]);
+	} finally {
+		await run.stop();
+	}
+});
+
+test("a handler's exception rejects ended", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = connect(run.layout.socket);
+
+		const subscription = sdk.core.events.on(["chat"], () => {
+			throw new Error("handler failed");
+		});
+
+		await Bun.sleep(300);
+		run.sim.chat.arrive("Alex", "hi");
+		await expect(subscription.ended).rejects.toThrow("handler failed");
 	} finally {
 		await run.stop();
 	}

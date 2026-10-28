@@ -1,14 +1,72 @@
 import { Result } from "better-result";
-import type { Observation, WaitFor, EventsArgs, EventsBatch, Events, Outcome } from "./public.ts";
+import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Outcome } from "./public.ts";
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<Outcome<unknown>>;
+
+/** The health the HUD last showed, null before it showed one, and the drop the last event showed from the health before it, if any. */
+type HealthSeen = { health: number | null; damage: DamageEvent | null };
+
+/** What the HUD has shown after `event`, given it last showed `health`: a `hud.changed` with lower health is a drop. */
+export const damageAfter = (health: number | null, event: GameEvent): HealthSeen => {
+	if (event.kind !== "hud.changed" || event.hud === null) return { health, damage: null };
+	const to = event.hud.health;
+
+	return { health: to, damage: health !== null && to < health ? { kind: "damage", from: health, to, seq: event.seq, time: event.time } : null };
+};
 
 export const createEvents = (call: EventCall): Events => {
 	// SAFETY: hello checked the broker protocol; events.read answers with EventsBatch.
 	const read: Events["read"] = async (args) => (await call({ kind: "events.read", ...args })).map((result) => result as EventsBatch);
 
+	const on: Events["on"] = (kinds, handler) => {
+		const wanted = new Set<string>(kinds);
+		const stopped = Promise.withResolvers<null>();
+		let running = true;
+
+		const follow = async (): Promise<Outcome<void>> => {
+			const head = await read({ cursor: null });
+
+			if (head.isErr()) return Result.err(head.error);
+			let cursor = 0;
+			let health: number | null = null;
+
+			while (running) {
+				const batch = await Promise.race([read({ cursor, waitMs: 5000 }), stopped.promise]);
+
+				if (batch === null) break;
+
+				if (batch.isErr()) return Result.err(batch.error);
+				cursor = batch.value.cursor;
+
+				for (const event of batch.value.events) {
+					const after = damageAfter(health, event);
+
+					health = after.health;
+
+					for (const seen of after.damage === null ? [event] : [event, after.damage]) {
+						if (!running || seen.seq <= head.value.cursor || !wanted.has(seen.kind)) continue;
+
+						// SAFETY: `wanted` holds the kinds `K` the handler takes, so an event of one of them is one of `Extract<SubscribedEvent, { kind: K }>`.
+						await handler(seen as Parameters<typeof handler>[0]);
+					}
+				}
+			}
+
+			return Result.ok(undefined);
+		};
+
+		return Object.freeze({
+			stop: () => {
+				running = false;
+				stopped.resolve(null);
+			},
+			ended: follow(),
+		});
+	};
+
 	return Object.freeze({
 		read,
+		on,
 		async *stream({ cursor = 0 } = {}) {
 			for (;;) {
 				const result = await read({ cursor, waitMs: 5000 });

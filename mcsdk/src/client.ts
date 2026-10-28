@@ -11,7 +11,7 @@ import { refusalError, type Refusal } from "./refusal.ts";
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 5;
+const PROTOCOL = 6;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -125,6 +125,8 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		move: (args) => act({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
 		say: (text) => act({ kind: "say", text }),
+		// SAFETY: the broker answers `notify` with the note's `seq`, and `hello` checked it speaks this protocol.
+		notify: async (text) => (await call({ kind: "notify", text })).map((result) => result as { seq: number }),
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act),
 		takeControl: () => controlCall("control.take"),

@@ -54,13 +54,14 @@ export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({
 export const MAX_RESULT_CHARS = 20_000;
 
 /**
- * What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * What reaches the main conversation as an event: the start of the run, a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
  * or nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left.
  */
 export type MainLoopEvent =
 	| { kind: "run-started" }
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
+	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
 	| { kind: "bash-ended"; record: EndedBash }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death };
@@ -86,6 +87,8 @@ const eventText = (event: MainLoopEvent, playedMs: number): string => {
 			return at(now, RUN_STARTED);
 		case "chat":
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
+		case "note":
+			return at(event.event.time, `Note from ${event.event.program ?? event.event.execution}: ${event.event.text}`);
 		case "bash-ended":
 			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record)}`);
 		case "env-restarted":
@@ -122,8 +125,8 @@ type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
 const requestIdOf = (event: MainLoopEvent): string =>
-	event.kind === "chat"
-		? `chat-${event.event.seq}`
+	event.kind === "chat" || event.kind === "note"
+		? `${event.kind}-${event.event.seq}`
 		: event.kind === "bash-ended"
 			? `bash-${event.record.id}`
 			: event.kind === "env-restarted"
@@ -188,7 +191,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		'Code imports one package as one object: `import { mcsdk } from "mcsdk"`. Its source, with its doc comments, is at /node_modules/mcsdk.',
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, \`The run is still going:\` when your turn has ended and nothing of yours runs, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
+		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`Note from PROGRAM:\` a note a program sent with \`mcsdk.core.notify\`, \`bash N ended:\` the end of a bash command that answered running, \`The run is still going:\` when your turn has ended and nothing of yours runs, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 		"/work/docs/HARNESS.md says how turns, bash commands and these messages work.",
 	].join("\n\n");
@@ -682,7 +685,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	let reading = true;
 	const head = await runtime.events.read(null, 0);
 
-	/** Chat from others reaches the conversation as it arrives; the player's own chat does not. */
+	/** Chat from others and the programs' notes reach the conversation as they arrive; the player's own chat does not. */
 	const readChat = async (): Promise<void> => {
 		let cursor = head.cursor;
 
@@ -691,7 +694,13 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 			cursor = batch.cursor;
 
-			for (const event of batch.events) if (reading && event.kind === "chat" && !event.own) await deliver({ kind: "chat", event });
+			for (const event of batch.events) {
+				if (!reading) break;
+
+				if (event.kind === "chat" && !event.own) await deliver({ kind: "chat", event });
+
+				if (event.kind === "note") await deliver({ kind: "note", event });
+			}
 		}
 	};
 
