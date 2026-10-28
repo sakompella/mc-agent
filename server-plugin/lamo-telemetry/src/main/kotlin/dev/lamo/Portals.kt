@@ -1,8 +1,13 @@
 package dev.lamo
 
+import kotlin.random.Random
+import org.bukkit.GameRules
+import org.bukkit.HeightMap
 import org.bukkit.Location
 import org.bukkit.Server
 import org.bukkit.World
+import org.bukkit.block.BlockFace
+import org.bukkit.block.BlockSupport
 import org.bukkit.event.EventHandler
 import org.bukkit.event.Listener
 import org.bukkit.event.entity.EntityPortalEvent
@@ -39,6 +44,13 @@ internal fun respawnWorld(from: String, vanilla: String): String? {
     return if (TrioWorld.of(vanilla)?.base == trio) null else trio.of(Dimension.OVERWORLD)
 }
 
+/**
+ * Where a player respawns at a world's spawn, picked as the server picks it: the first column, in a random order, of the square [radius] blocks around ([x],
+ * [z]) where [standAt] finds a place to stand. Null when no column has one.
+ */
+internal fun spreadSpawn(x: Int, z: Int, radius: Int, random: Random, standAt: (x: Int, z: Int) -> Location?): Location? =
+    (-radius..radius).flatMap { dx -> (-radius..radius).map { dz -> x + dx to z + dz } }.shuffled(random).firstNotNullOfOrNull { (cx, cz) -> standAt(cx, cz) }
+
 /** Keeps players and entities inside their trio: portals lead to its worlds, and respawns land in it. Worlds outside a trio keep the server's behaviour. */
 internal class TrioRouting(private val server: Server) : Listener {
     @EventHandler(ignoreCancelled = true)
@@ -57,7 +69,23 @@ internal class TrioRouting(private val server: Server) : Listener {
     @EventHandler
     fun onRespawn(event: PlayerRespawnEvent) {
         val world = respawnWorld(event.player.world.name, event.respawnLocation.world.name) ?: return
-        server.getWorld(world)?.let { event.respawnLocation = spawnOf(it) }
+        server.getWorld(world)?.let { event.respawnLocation = respawnAt(it) }
+    }
+
+    private fun respawnAt(world: World): Location {
+        val spawn = world.spawnLocation
+        val radius = maxOf(0, world.getGameRuleValue(GameRules.RESPAWN_RADIUS) ?: 0)
+        return spreadSpawn(spawn.blockX, spawn.blockZ, radius, Random.Default) { x, z -> standingPlace(world, x, z) } ?: spawnOf(world)
+    }
+
+    /** Above the highest block of the column with a full top face, under no fluid, with room for a player above it; as the server's respawn search. */
+    private fun standingPlace(world: World, x: Int, z: Int): Location? {
+        val floor =
+            generateSequence(world.getHighestBlockAt(x, z, HeightMap.MOTION_BLOCKING)) { it.getRelative(BlockFace.DOWN) }
+                .takeWhile { it.y >= world.minHeight && !it.isLiquid }
+                .firstOrNull { it.blockData.isFaceSturdy(BlockFace.UP, BlockSupport.FULL) } ?: return null
+        val roomAbove = (1..2).all { floor.getRelative(BlockFace.UP, it).isPassable }
+        return if (roomAbove) floor.location.add(0.5, 1.0, 0.5) else null
     }
 
     /** Null when the trio's world is not loaded; the portal then does nothing rather than leave the trio. */

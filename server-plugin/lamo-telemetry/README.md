@@ -36,7 +36,7 @@ The server sends a portal in any world to its own Nether, End or main world. For
 - A Nether portal leads to the trio's Nether or overworld, at the coordinates the server worked out (scaled 8:1); the server then finds or builds the portal there.
 - An End portal leads to the trio's End, at the obsidian platform the server builds there. Paper runs a dragon fight in every `THE_END` world, so the dragon spawns and its death opens the exit portal.
 - An entity through the End's exit portal lands at the trio overworld's spawn. A player through it respawns instead (`PlayerRespawnEvent`, reason `END_PORTAL`; no portal event fires).
-- A player who respawns after a death in a trio, or after the End's exit portal, keeps the server's place when it is in the trio (a bed, an anchor or a spawnpoint there). Otherwise the player respawns at the trio overworld's spawn, never in the server's main world.
+- A player who respawns after a death in a trio, or after the End's exit portal, keeps the server's place when it is in the trio (a bed, an anchor or a spawnpoint there). Otherwise the player respawns near the trio overworld's spawn, never in the server's main world: as the server does at a world spawn, at a random column within the `respawn_radius` game rule of the spawn with a full block to stand on, no fluid above it and room for the player; at the spawn block itself when no column has one.
 - A portal whose trio world is not loaded does nothing.
 
 Worlds outside a trio keep the server's behaviour.
@@ -102,5 +102,5 @@ With no run open, the sampler returns at its first line and the handlers return 
 
 - `GoldenTest` compares the wire output with the files in `src/test/resources/golden/`: the run and idle files, the events the real handlers write (driven through Bukkit interfaces answered by `Fakes`), and the replies to `/lamo`. The fixtures were generated from the Java plugin before the port. `GOLDEN_UPDATE=1 ./gradlew test` rewrites them; a diff in them is a change to what `liveeval` reads. `InventoryType` cannot load without a server, so the inventory events carry a null `inventory` there.
 - Example tests cover the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full, idle rollover).
-- `TrioTest` checks the trio's names, where a portal from each of its worlds leads, and where a player respawns, against independent predicates (Hegel).
+- `TrioTest` checks the trio's names, where a portal from each of its worlds leads, and where a player respawns, against independent predicates, and that respawns at a world spawn land on a place to stand within the radius and spread over those places (Hegel).
 - Hegel property tests read `Json` output back with a strict parser (any string, any record, number rounding), check run ids and command parsing against independent predicates, and check the recorder's ordering, completeness, idle routing and drop accounting over generated events.
