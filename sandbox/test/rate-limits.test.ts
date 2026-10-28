@@ -1,7 +1,8 @@
-import { expect, test } from "bun:test";
+import { describe, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -15,6 +16,8 @@ import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { type PauseLine, parsePauseLine, runRateLimits } from "../src/rate-limits.ts";
 import { connect } from "../../mcsdk/src/client.ts";
+import { messageText } from "../src/records.ts";
+import type { Runtime } from "../src/runtime.ts";
 import { hostEnv, hostUnshare, rawExecution, readTrace, SIM_SET, simRun, simRuntime, tempRun, testerSays } from "./support.ts";
 
 /** One Anthropic messages stream answering `text` and ending the turn. */
@@ -338,6 +341,119 @@ test("a wait past the pause bound ends the agent's run as rate-limited, with no 
 		run.remove();
 		service.stop();
 	}
+});
+
+const FAUX_MAIN = { provider: "faux-main", modelId: "faux" } as const;
+
+/** The main loop's model on the faux provider: `reply` answers the user messages since its last reply, and after tool results it answers "ok". It keeps when each request came and what it heard. */
+const fauxMain = (reply: (heard: string[]) => AssistantMessage | Promise<AssistantMessage>) => {
+	const faux = fauxProvider({ provider: FAUX_MAIN.provider, models: [{ id: FAUX_MAIN.modelId }] });
+	const requests: { at: number; heard: string[] }[] = [];
+
+	const respond = async (context: TranscriptContext): Promise<AssistantMessage> => {
+		faux.appendResponses([respond]);
+		const fresh = context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1);
+		const heard = fresh.flatMap((message) => (message.role === "user" ? [messageText(message.content)] : []));
+
+		requests.push({ at: Date.now(), heard });
+
+		return fresh.some((message) => message.role === "toolResult") ? fauxAssistantMessage(fauxText("ok")) : reply(heard);
+	};
+
+	faux.setResponses([respond]);
+	const models = createModels();
+
+	models.setProvider(faux.provider);
+
+	return { models, requests };
+};
+
+const openFaux = (runtime: Runtime, main: ReturnType<typeof fauxMain>) =>
+	openMainLoop({
+		playedMs: () => 0,
+		leftMs: () => 0,
+		runtime,
+		storage: new MemoryStorage(),
+		models: main.models,
+		model: FAUX_MAIN,
+		alias: "main",
+		instructions: "You play.",
+		startEnv: () => hostEnv(runtime.layout.workspace),
+		disabled: [],
+	});
+
+/** Pauses the run with a call of agent code on the `main` alias that the service refuses once, for `retryAfter` seconds; resolves once the run is paused, with the call in progress. */
+const aiRoutePause = async (runtime: Runtime, service: ReturnType<typeof scriptedService>, retryAfter = "2") => {
+	service.script.refusals = 1;
+	service.script.retryAfter = retryAfter;
+	const generated = connect(runtime.layout.socket).ai.generate({ model: "main", prompt: "hi" });
+
+	await until(() => runtime.pause.paused());
+
+	return { generated };
+};
+
+const lineAt = (file: string, kind: PauseLine["kind"]): number => Date.parse(pauseLines(file).find((line) => line.kind === kind)?.t ?? "");
+
+describe("the main conversation while the run is paused", () => {
+	test("an ai-route pause holds a new main turn until the resume; the events that came meanwhile go in after it, in order, each with its own time", async () => {
+		const service = scriptedService();
+		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+		const main = fauxMain(() => fauxAssistantMessage(fauxText("ok")));
+		const loop = await openFaux(t.runtime, main);
+
+		try {
+			const { generated } = await aiRoutePause(t.runtime, service);
+			const events = [testerSays("one"), testerSays("two")];
+			const delivered = Promise.all(events.map((event) => loop.deliver(event)));
+
+			await Bun.sleep(500);
+			expect(main.requests).toEqual([]);
+			expect(await generated).toMatchObject({ status: "ok" });
+			await delivered;
+			await until(() => main.requests.flatMap((request) => request.heard).length === 2);
+			const resumedAt = lineAt(t.runtime.layout.rateLimits, "rate-limit-resume");
+
+			expect(main.requests.every((request) => request.at >= resumedAt)).toBe(true);
+			expect(main.requests.flatMap((request) => request.heard)).toEqual(
+				events.map((event) => (event.kind === "chat" ? expect.stringMatching(new RegExp(`^\\[${event.event.time.slice(11, 19)}, .*\\] Chat from tester: ${event.event.text}$`)) : null)),
+			);
+		} finally {
+			await loop.stop();
+			await t.stop();
+			service.stop();
+		}
+	});
+
+	test("a reply in progress when the run pauses gets its answer, and its tool calls wait for the resume", async () => {
+		const service = scriptedService();
+		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+		let repliedAt = 0;
+
+		const main = fauxMain(async () => {
+			await aiRoutePause(t.runtime, service);
+			repliedAt = Date.now();
+
+			return fauxAssistantMessage([fauxToolCall("bash", { command: "echo ran" })], { stopReason: "toolUse" });
+		});
+
+		const loop = await openFaux(t.runtime, main);
+
+		try {
+			await loop.deliver(testerSays("go"));
+			await until(() => main.requests.length === 2 && pauseLines(t.runtime.layout.rateLimits).length === 2);
+			const resumedAt = lineAt(t.runtime.layout.rateLimits, "rate-limit-resume");
+			const calls = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "tool-call");
+
+			expect(repliedAt).toBeLessThan(resumedAt);
+			expect(calls.map((line) => [line.name, line.status])).toEqual([["bash", "ok"]]);
+			expect(Date.parse(calls[0]?.start ?? "")).toBeGreaterThanOrEqual(resumedAt);
+		} finally {
+			await loop.stop();
+			await t.stop();
+			service.stop();
+		}
+	});
 });
 
 type Step = { kind: "take" | "release"; who: number } | { kind: "pause" | "resume" };

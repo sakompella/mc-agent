@@ -70,6 +70,19 @@ describe("the stops of a run", () => {
 		expect(stops.stoppedMs()).toBe(0);
 	});
 
+	test("a pause is no stop: a turn that ends while the run is paused is nudged at the resume, and the pause is not stopped time", () => {
+		const { stops, at, pass, turn } = stopsAt();
+
+		stops.paused(true);
+		turn();
+		pass(5_000);
+		stops.paused(false);
+		pass(1_000);
+
+		expect(at).toEqual([5_000]);
+		expect(stops.stoppedMs()).toBe(1_000);
+	});
+
 	test("a nudge that could not be sent is not counted, and none is asked for after stop", () => {
 		let send = false;
 		const { stops, at, turn } = stopsAt(() => send);

@@ -340,21 +340,34 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	});
 
 	let open = true;
+	const closing = new AbortController();
 	let submitting = 0;
 	let queued = 0;
 
-	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
+	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. During a pause it waits for the resume, its text stamped with its own time. */
 	const submit = async (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return false;
+		const content = eventText(event, options.playedMs());
+
 		submitting += 1;
 
 		try {
-			await root.submit({ type: "input", content: eventText(event, options.playedMs()), whenBusy: "steer", requestId: requestIdOf(event) }, context);
+			await runtime.pause.resumed(closing.signal);
+
+			if (!open) return false;
+			await root.submit({ type: "input", content, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 		} finally {
 			submitting -= 1;
 		}
 
 		return true;
+	};
+
+	/** The main conversation starts no model call and no tool call while the run is paused, except in the post-run turn. */
+	const unpaused = async (conversation: ConversationId, signal: AbortSignal | undefined): Promise<void> => {
+		if (conversation !== root.id || postRun !== null) return;
+		await runtime.pause.resumed(signal);
+		signal?.throwIfAborted();
 	};
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
@@ -395,6 +408,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	}, options.activity);
 
 	opened.push({ name: "stops", run: stops.stop });
+	stops.paused(runtime.pause.paused());
+	const unlistenPause = runtime.pause.listen(stops.paused);
+
+	opened.push({ name: "pause watch", run: unlistenPause });
 	runtime.executions.listen(stops.executions);
 	opened.push({ name: "execution watch", run: () => runtime.executions.listen(null) });
 
@@ -508,7 +525,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			tools: [...tools, answerTool],
 			hooks: [
 				hook(ToolTask, {
-					beforeTool: async (call, api) => {
+					beforeTool: async (call, api, { abortSignal }) => {
+						await unpaused(api.conversationId, abortSignal);
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
@@ -534,6 +552,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					},
 				}),
 				hook(GenerationTask, {
+					beforeRequest: async (_request, api, { abortSignal }) => void (await unpaused(api.conversationId, abortSignal)),
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
 
@@ -757,6 +776,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		},
 		stop: once(() => {
 			open = false;
+			closing.abort();
+			unlistenPause();
 			stops.stop();
 			runtime.executions.listen(null);
 			reading = false;
