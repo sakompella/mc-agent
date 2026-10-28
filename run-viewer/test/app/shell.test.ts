@@ -87,6 +87,25 @@ test("a story paragraph links its time range to the timeline and none of the too
 	);
 });
 
+test("the Steps tab renders a thought's Markdown as nodes and shows raw HTML as text", () => {
+	const thinking = "I will **check** the `door`:\n\n- first\n- second\n\n<script>alert(1)</script>";
+	const thinker: Run = { ...run, moments: [{ kind: "words", at: START + 1000, text: "", thinking }] };
+	const thinkerPage = runPageUpdate(page, RunPageMessage.LoadedRun({ run: thinker, etag: Option.none() })).model;
+
+	Scene.scene(
+		{ update, view },
+		Scene.given({ ...shell, runPage: thinkerPage }),
+		scrubberMounted,
+		Scene.tap(({ html }) => {
+			expect(textIn(html, ".th strong")).toBe("check");
+			expect(textIn(html, ".th code")).toBe("door");
+			expect(textIn(html, ".th li")).toBe("first");
+			expect(textIn(html, ".th")).toContain("<script>alert(1)</script>");
+			expect(Option.isNone(Scene.find(html, ".th script"))).toBe(true);
+		}),
+	);
+});
+
 test("a set's live screen streams only while its button is on", () => {
 	Scene.scene(
 		{ update, view },

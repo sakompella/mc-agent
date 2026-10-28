@@ -2,6 +2,7 @@ import { Option, Predicate } from "effect";
 import { createKeyedLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { codeHTML } from "../../../view/code-display.ts";
 import { jsonHTML, outputHTML } from "../../../view/json-view.ts";
+import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
 import { type CallStep, type MomentOf, type Program, pathOf, type Step, stepKey, steps } from "../../../view/steps.ts";
 import type { Run } from "../../../wire.ts";
@@ -197,7 +198,10 @@ const stepView = (h: H, run: Run, step: Step, state: StepState): Html => {
 			return row(h, run, step, state, "step event row", [h.span([h.Class("who")], ["event"]), h.span([h.Class("text")], [step.text])]);
 		case "words":
 			return row(h, run, step, state, "step thought row", [
-				h.div([h.Class("body")], [...(step.thinking ? [h.div([h.Class("th")], [step.thinking])] : []), ...(step.text ? [h.div([h.Class("said")], [step.text])] : [])]),
+				h.div(
+					[h.Class("body")],
+					[...(step.thinking ? [h.div([h.Class("th md")], markdownView(h, step.thinking))] : []), ...(step.text ? [h.div([h.Class("said md")], markdownView(h, step.text))] : [])],
+				),
 			]);
 		case "look":
 			return row(h, run, step, state, "step row", [lookChip(h, step)]);

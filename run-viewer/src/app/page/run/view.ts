@@ -3,6 +3,7 @@ import { AsyncData } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
+import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
 import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
@@ -428,7 +429,7 @@ const storyOf = (h: H, run: Run, reached: number, summaries: Option.Option<Summa
 						[
 							...(inside ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []),
 							timeView(h, run, paragraph.start, `${clockText(paragraph.start - run.startedAt)}–${clockText(paragraph.end - run.startedAt)}`),
-							h.div([h.Class("text")], [paragraph.text]),
+							h.div([h.Class("text md")], markdownView(h, paragraph.text)),
 						],
 					);
 				}),
