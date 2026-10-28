@@ -1,4 +1,4 @@
-# 0005. The agent player's name is per set; today it is `lamo`
+# 0005. The agent player's name is per set; the default set's is `lamo`
 
 - Status: accepted
 - Date: 2026-10-09

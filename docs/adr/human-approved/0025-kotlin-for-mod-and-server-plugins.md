@@ -12,7 +12,7 @@ Fabric's Kotlin guide says mixin classes cannot be Kotlin files, and Mixin docum
 
 ## Decision
 
-JVM code in this project is Kotlin, the mod's mixins included. New code is written in Kotlin. A file may stay Java only where Kotlin can't be made to work, and that file says why; today no file needs to.
+JVM code in this project is Kotlin, the mod's mixins included. New code is written in Kotlin. A file may stay Java only where Kotlin can't be made to work, and that file says why; no file needs to.
 
 Kotlin mixins follow the rules in `mod/README.md` ("Kotlin mixins"), which keep them in the shapes Mixin accepts: for example, a mixin for static targets is a file facade with only private functions, never a `companion object`.
 

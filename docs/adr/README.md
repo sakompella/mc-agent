@@ -18,7 +18,7 @@ Rules:
 |---|---|---|
 | [0003](human-approved/0003-paper-vanilla-server.md) | Paper server that plays like vanilla | user |
 | [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included | user |
-| [0005](human-approved/0005-player-name.md) | The agent player's name is per set; today it is `lamo` | user |
+| [0005](human-approved/0005-player-name.md) | The agent player's name is per set; the default set's is `lamo` | user |
 | [0007](human-approved/0007-model-route.md) | Model calls go through three configured endpoints | user |
 | [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval | user |
 | [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring | user |
