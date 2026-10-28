@@ -1,10 +1,10 @@
-# Runbook: Minecraft server on server-box, hidden client on the M4
+# Runbook: the Minecraft stack
 
 To check the stack, run a short live eval (`bun run liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
 
-Current machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (measurements: `docs/results/2026-10-19-hp-client-test.md`).
+Machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/results/2026-10-19-hp-client-test.md`). The agent, the sets' clients and the run viewer run there too. `docs/ARCHITECTURE.md` says what the parts are.
 
-The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit there. See "Server on server-box". The M4 itself can host the server too, and "Switch the server host" says how to move. The hidden client runs on the M4 as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`, and joins the server over Tailscale. The agent runs on the M4 beside the client. The M5 currently runs user-approved Python inference in `~/sandbox`; this assignment is not a strict inference-host restriction.
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit ("Server on server-box"). The M4 can host the server too ("Switch the server host"). The M4 can run a hidden client as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 
@@ -23,9 +23,7 @@ The second line makes `git blame` skip the formatter commits listed in `.git-bla
 
 The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/` with one `bun.lock`, so the root install covers all four; its `catalog` pins the versions they share. `sandbox/`, `mcsdk/` and `testbots/` sit outside it with their own lockfiles. After a merge or branch checkout, the hooks run `bun install` in each of the root, `sandbox/`, `mcsdk/` and `testbots/` whose `package.json` or `bun.lock` changed. File checkouts do not install. Without Bun on PATH they use `nix develop -c`. Install failures print a warning but do not fail Git; retry the named install before running code.
 
-Pre-commit runs `tools/verify.sh --staged`, the checks of the merge gate without its tests (AGENTS.md, "Checks"). It checks staged whitespace and lints staged contents in one batch per language: `.ts` and `.tsx` with Oxlint and the Oxfmt format check, using the staged `.oxlintrc.json`, `.oxfmtrc.json` and `tools/oxlint/`, `.kt` and `.kts` with the ktfmt format check (Kotlin style, the staged `.editorconfig`), and `.sh` files and the tracked hooks with ShellCheck. A staged lint or format config, or a staged root `package.json` or `bun.lock`, checks every tracked `.ts` and `.tsx` file. Files are copied from the index to a temporary directory under `.scratch/`, then removed. Unstaged edits are not linted. ShellCheck checks error-severity findings; the tree has existing lower-severity findings.
-
-Tools come from the root `node_modules/.bin`, then PATH, then `nix develop`. In the hook an unavailable tool prints one skip line; in the merge gate it fails the step. The dev shell supplies ShellCheck and ktfmt. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. The hook also runs `bun run check` (the `tsrs` type check) once in each TS package with a staged `.ts`, `.tsx`, `package.json`, `bun.lock` or `tsconfig*.json`: `sandbox/` (also for `mcsdk/`, which it type-checks), `core/`, `liveeval/`, `run-viewer/`, `testbots/` and `tools/` (not `tools/oxlint/`); a root `package.json` or `bun.lock` checks the four workspace packages. A type check needs the whole package, so it reads the working tree, not the index, and needs the package's `bun install`. Tests run in the merge gate, not the fast pre-commit hook. No pre-push hook is installed.
+Pre-commit runs `tools/verify.sh --staged`, the merge gate's checks without its tests (AGENTS.md, "Checks"; `tools/verify.sh` lists them). It reads staged contents, copied from the index to a temporary directory under `.scratch/`, so unstaged edits are not linted; the type check needs the whole package, so it reads the working tree and the package's `bun install`. A staged lint or format config, or a staged root `package.json` or `bun.lock`, checks every tracked `.ts` and `.tsx` file. Tools come from the root `node_modules/.bin`, then PATH, then `nix develop`; in the hook an unavailable tool prints one skip line, in the merge gate it fails the step. Run commits inside `nix develop` when the installed Oxlint needs Bun for its JavaScript plugins. No pre-push hook is installed.
 
 Run `(cd tools && bun test test/git-hooks.test.ts)` inside `nix develop` to test the hooks against scratch Git repositories.
 
@@ -37,6 +35,7 @@ tools/mc.sh down         # stop the client, then the server (run.sh stop; SIGTER
 tools/mc.sh status       # client launchd state, server state, bridge /health, client RSS, latest guard events, any breach
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on the M4)
 tools/mc.sh reset        # put lamo back at the spawn
+tools/mc.sh stop-client     # stop only the hidden client; start-client starts it again without touching the server
 tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
@@ -47,10 +46,10 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
-`up` does not install the client mod. After the mod changes (`mod/`), rebuild it and the instances, then restart:
+`up` does not install the client mod. After the mod changes (`mod/`), rebuild it and the instances, then restart (on a Mac, build with `cd mod && ./gradlew build` instead of `build-mod`):
 
 ```sh
-(cd mod && ./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build) && bun tools/src/setup-instances.ts && tools/mc.sh down && tools/mc.sh up
+client/linux/run.sh build-mod && bun tools/src/setup-instances.ts && tools/mc.sh down && tools/mc.sh up
 ```
 
 `setup-instances` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`.
@@ -70,21 +69,16 @@ The model endpoints are pairs in the repo root `.env`, as `.env.example` lists t
 
 ## Inventory, container and crafting live check
 
-After installing the slot-click bridge mod, run from the shared checkout with the stack already up and no other agent playing:
+A scripted check of slot clicks in the inventory, a chest and the 2x2 crafting grid, with no model call, normally 10 to 30 seconds. Run it from the shared checkout with the stack up and no other agent playing:
 
 ```sh
-bun tools/src/inventory-check.ts
-bun tools/src/inventory-check.ts --out logs/runs/inventory-check-unique-name
-bun tools/src/inventory-check.ts --restore  # recover an interrupted inventory check
+bun tools/src/inventory-check.ts [--out logs/runs/NEW-DIR]
+bun tools/src/inventory-check.ts --restore  # recover an interrupted check
 ```
 
-This scripted check makes no model calls and normally takes 10 to 30 seconds. Each state/input wait is capped at 5 seconds. It tests left-click transfers from hotbar to main inventory to a single chest and back, right-click splitting, shift-click merging, stale-screen and absent-slot refusals, and one oak log crafted into four oak planks in the inventory's 2×2 grid. The final result is checked by RCON too. The command exits 0 only on success, including cleanup, and 1 on failure.
+It takes the arena lock, saves the arena through the evaluator's clone and restore path, and builds a stone floor and a chest in it; two barrels in the saved arena hold copies of the player's slots, and the player's pose, mode and hotbar slot are put back at the end. `--bridge` and `--token-file` default to the set's. It writes a new run directory with `summary.json`, `checks.jsonl` and the evidence (`--out` must not exist) and exits 0 only on success, cleanup included. Run it in the shared checkout, not a worktree, so the lock and recovery records are shared.
 
-The check takes the evaluator's arena lock, saves the arena through its normal clone/restore path, and builds a small stone floor and chest inside that box. Two barrels elsewhere inside the saved arena hold exact copies of all occupied player slots, including armor and offhand. The check records the player's pose, dimension, game mode and selected hotbar slot before clearing the inventory for the fixture. It restores those items and settings before restoring the arena. Game mode is checked from `playerGameType`, so a successful no-op is accepted. The saved hotbar selection is restored in survival before returning to the saved game mode, then verified, including spectator starts. It does not change time, weather, difficulty or spawnpoint. It assumes the English item names used by the client. No coordinates, RCON data or other privileged state goes to a model, and the script never opens F3.
-
-Every run creates a new directory under `logs/runs/` with `frames/`, screen snapshots, `actions.jsonl`, `checks.jsonl`, evaluator-only `fixture.jsonl` and `saved-player.json`, plus `summary.json`. `--out` must name a directory that does not exist. Credentials come from `run/bridge-token` and `run/site.env`; `--bridge` and `--token-file` can override the bridge connection. Do not run from a separate worktree with its own runtime files, because the lock and recovery records must be shared.
-
-Cleanup runs on ordinary failure and Ctrl-C. If the process is killed or the server/client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both fixture barrels intact, then run `--restore` when the stack is healthy. Restore is repeatable after a partial item copy. The generic `bun run liveeval restore` and new arena runs refuse to restore while the inventory recovery record exists, because restoring the arena first would remove the barrels that hold the inventory copies. Run the inventory check's `--restore` first. The script refuses to start over any unrestored arena, inventory or respawn record. It does not recover unrelated live-eval records. Never delete the run logs to reset a failed check.
+If the process is killed, or the server or client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both barrels, and run `--restore` once the stack is healthy. While that record exists, `bun run liveeval restore` and new arena runs refuse, since restoring the arena first would remove the barrels. Never delete run logs to reset a failed check.
 
 ## Test bots
 
@@ -97,7 +91,7 @@ bun tools/src/rcon.ts "whitelist add tb_alpha"            # a bot must be whitel
 bun tools/src/rcon.ts "whitelist remove tb_alpha"         # when the test is over
 ```
 
-The live check takes the server of the set `LAMO_SET` names from `tools/src/site.ts` and needs the server up (`tools/mc.sh up` starts it). It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Only one live check runs at a time on the shared stack.
+The live check takes the set `LAMO_SET` names and needs its server up. It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Run one at a time per set.
 
 ## Run viewer
 
@@ -140,9 +134,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 | LaunchAgent plists | `run/launchd/` (symlinked into `~/Library/LaunchAgents` while up) |
 | Logs | Server: `tools/mc.sh logs server` (server-box: `~/lamo/server/server/logs/console-paper.log` and `latest.log` beside it). Client: `run/logs/client.log` (rotated, 3 x 10 MB), `run/logs/client-rss.log`, `logs/hidden-client/guard-world-*.jsonl` |
 
-The bridge listens on `127.0.0.1:8766` only and needs the token in `run/bridge-token`: `setup-instances` writes `token_file` and a loopback-only `allow` but no `bind`, so the bind stays loopback. The agent and `liveeval` send the token; a request without it, `/health` included, gets 401.
-
-Call the bridge: `curl http://127.0.0.1:8766/health` on the M4. API: see `mod/README.md`.
+A request without the token, `/health` included, gets 401; the agent and `liveeval` send it. API: `mod/README.md`.
 
 To reach it from another machine, give `lamo.json` a non-loopback `bind`, a `token_file` (needed for any non-loopback bind) and an `allow` list, as in `client/lamo.example.json`, then restart the client. `setup-instances` rewrites the file, so redo it after each run of that tool.
 
@@ -225,8 +217,6 @@ MC_CLIENT_PORT=8766
 ```
 
 `up`, `down`, `status` and `logs client` then use `run.sh` there; the player name is `client/player_name.txt` of the checkout `mc.sh` runs from (`MC_PLAYER` for a named set). `MC_CLIENT_TOKEN_FILE` passes a token file of your own. Without `MC_CLIENT_SSH` nothing changes on the M4; on a Linux host without it, `mc.sh` runs this checkout's `client/linux/run.sh` directly.
-
-Checked on server-box on 2026-10-22, in a singleplayer world, without joining the game server: the client started on `renderD128` (`OpenGL / NVE7 / Mesa / 4.3 (Core Profile) Mesa 26.2.5`), `/health` answered on loopback with the token (401 without it), the frame was 854x480, and over 60 s of walking the bridge's `/stats` read a mean of 29.76 FPS (p99 frame time 33.7 ms) at the 30 FPS cap. Two sets at once, one per card, each held 29.8 FPS. `stop` left no process.
 
 Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window mode of `HiddenMode.kt`; cage's output is the hidden screen here), the LaunchAgent plists, `run/logs/client-rss.log`, and `tools/src/hidden-client.ts`. `mc.sh status` leaves the guard and memory sections out when the client is remote.
 
@@ -397,25 +387,11 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
 - Tools: on a Linux host with Nix, `run.sh` takes Java 21 (`jdk21_headless`) and `bun` from the nixpkgs revision pinned in `server/run.sh` (`NIXPKGS`), built with `nix build --out-link` into `.nix/` in the server directory; those links are the GC roots, so `nix-collect-garbage` keeps them. The first start fetches that nixpkgs source (about 30 s). Nothing is installed in a Nix profile. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
 - No unit and no linger. The server lives in the ssh session's scope after the session ends (logind `KillUserProcesses=false` there). After a reboot of server-box it is not running; `tools/mc.sh up` starts it.
 - `server-ip` is the Tailscale IP only, so game port and RCON listen on it only; the whitelist is on. Check from the M4: `nc -z 100.64.0.7 25565` and `nc -z 100.64.0.7 25575`. The host firewall already lets tailnet traffic reach both ports.
-- The world was made fresh from seed 424242 on the first start; the scenes rebuild their arenas, so no world was copied.
-- Moving an existing server into `~/lamo` (done on server-box on 2026-10-19, from `~/mc-server`). Keep the world and logs; never start a second server beside the old one:
-
-  ```sh
-  cp -p run/site.env run/site.env.pre-lamo                     # back up the settings
-  tools/mc.sh down                                              # stops the client and the old server (Paper saves the worlds)
-  ssh server-box 'mkdir -p ~/lamo && mv ~/mc-server ~/lamo/server'   # world, logs and config move as they are
-  # in run/site.env: MC_SERVER_DIR=lamo/server and MC_SERVER_ENV=lamo/env.sh (~/lamo/env.sh must exist there first)
-  tools/mc.sh up                                                # syncs, builds java and bun into .nix/, starts the server and the client
-  ssh server-box 'readlink /proc/$(cat lamo/server/server/run.pid)/exe'   # a /nix/store path, the pinned OpenJDK
-  ssh server-box nix profile remove jdk21_headless python3      # the old profile installs, once the server runs without them
-  ```
-
-- Client test (2026-10-18 and 2026-10-19, approved by the user as an exception to clients only on the M4): both Quadro K420 cards ran the 1.21.11 client headless at 854x480 with hardware GL, each holding the 30 FPS cap, under `cage` in `~/lamo/sandbox/`. Report: `_research/hp_client_test.md` (local only). The tracked launcher (`client/linux/run.sh`, "Client on server-box") replaces that wrapper. The agent and its clients now run on server-box.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
 ## Host tools
 
-The host tools are TypeScript in `tools/src/`; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them, and a client host's checkout needs `bun install` for that. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET`. `frame-soak`, `inventory-check`, `idle-live`, `plugin-overhead` and the control session need the live game, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`. The Python versions are at tag `python-final`.
+The host tools are TypeScript in `tools/src/`; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them, and a client host's checkout needs `bun install` for that. Run one with `bun tools/src/NAME.ts --help` from the repo root. They read the set from `LAMO_SET`. `frame-soak`, `inventory-check`, `idle-live`, `plugin-overhead` and the control session need the live game, so a live check of them takes the set's lock: `flock ~/lamo/tmp/live-<set>.lock bun tools/src/frame-soak.ts --out logs/soak/NAME.jsonl`.
 
 ## Sandbox on server-box
 

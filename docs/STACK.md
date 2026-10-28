@@ -2,10 +2,6 @@
 
 Server, client and bridge. Commands live in `../RUNBOOK.md`.
 
-## Where it runs
-
-The current setup uses three roles: the client machine runs the hidden client, the bridge and the guard; the server host runs Paper, whichever host `run/site.env` names; the inference host runs local model inference when asked. Which machine holds which role, and how to move the server, is in `../RUNBOOK.md` and `../CONTEXT.md`.
-
 ## Server
 
 Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build and its sha256.
@@ -29,12 +25,12 @@ The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `t
 
 - Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` on the server host.
 - `liveeval/` marks every run and pulls the file over the server host's ssh target (`MC_SERVER_SSH`), or reads it on disk for a server on the client machine. The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
-- Cost. Measured 2026-10-09: capture took about 55 us of main-thread time per tick, and inside one server process tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (mean of 5 s `tick query` windows, 24 to 36 per state). `bun tools/src/plugin-overhead.ts` measures the tick time again.
+- Cost: about 55 us of main-thread time per tick (`../server-plugin/lamo-telemetry/README.md`, "Overhead").
 - A run left open by a dead process is closed by the next `liveeval` run. The server needs a restart to load a changed jar. Restart it only while holding `run/arena.lock` (see LIVE_TESTS.md).
 
 ## Client
 
-A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The instance is `client/sodium-min` (built by `tools/src/setup-instances.ts`, not tracked). The window guard is in `tools/guard/`.
+A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The instance is `client/sodium-min` on a Mac, `run/client/<name>/instance/` for each set on a Linux host (built by `tools/src/setup-instances.ts`, not tracked). The window guard is in `tools/guard/`.
 
 | Setting | Value | Source |
 | --- | --- | --- |
@@ -46,19 +42,15 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 
 ## Bridge
 
-An HTTP server inside the client mod. The agent reaches it at `127.0.0.1:8766`. The config `tools/src/setup-instances.ts` writes binds loopback only and needs the token in `run/bridge-token`; a LAN bind also needs an allowlist (`../mod/README.md`, "Config"; `../RUNBOOK.md`).
+An HTTP server inside the client mod, on loopback at the set's port (8766 for `lamo`). The config `tools/src/setup-instances.ts` writes needs the set's token; a LAN bind also needs an allowlist (`../mod/README.md`, "Config"; `../RUNBOOK.md`). The mod README lists every endpoint. In outline:
 
-- `GET /frame` returns the newest frame (PNG by default, zlib level per request, `--png-level`) with frame id, screen id, age and `Server-Timing` headers.
-- `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039), inside a control-session envelope (ADR-0013). It answers 202 (queued); `GET /control/status` says which inputs the game thread applied or refused.
-  - `hold_ms` (1 to 5000) releases the held keys by itself after that time.
-  - `respawn` is a tap that works only on the death screen.
+- `GET /frame` returns the newest frame (PNG or JPEG, `size=source` for the full size) with frame id, screen id, age and `Server-Timing` headers.
+- `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039), inside a control-session envelope (ADR-0013). It answers 202 (queued); `GET /control/status` says which inputs the game thread applied or refused. If no `/input` arrives for 3 s, the mod releases every key.
 - `GET /chat` and `POST /chat` read the chat the client received and send the agent's messages (ADR-0024).
-- `/stats` and `/health` report timing and status.
-- `/screen` reports the open screen and the HUD as shown.
-- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`, with `X-Frame-Id: N` back, 503 when the mod has none for it). The agent may request the helpers enabled for that run with `agent --reads entities,crosshair,heightGrid`; the broker refuses any others with `read-off` (`../sandbox/README.md` "Helper reads"; ADR-0030). The grid can carry the names of what its rays met (`&names=1`) and K columns ahead instead of 5 (`&ahead=K`, 5 to 10, after `names`; `../mod/README.md` "How far ahead"). The mod computes one only while someone asks for it.
-- Watchdog. If no `/input` arrives for 3 s, the mod releases every key.
+- `/screen`, `/stats` and `/health` report the open screen and HUD, timing and status.
+- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`), only for the helpers a run enables with `agent --reads` (`../sandbox/README.md`, "Helper reads"; ADR-0030).
 
-The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows: ground heights, the name of what is under the crosshair with its distance in whole blocks up to 12, and the kinds of entities in view with the box of the frame each covers.
+The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows.
 
 ## Watch as a spectator
 

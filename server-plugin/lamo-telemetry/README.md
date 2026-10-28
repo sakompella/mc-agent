@@ -85,14 +85,7 @@ This adds no listener, port or token. RCON replies are cut at 4096 bytes, too sm
 
 ## Overhead
 
-Measured 2026-10-09 (the walking case on the old `gold:0` stone floor; `moving` now walks on `early_game:0`), on the server host of the time, with `bench/plugin_overhead.py` (now `tools/src/plugin-overhead.ts`), which turns recording on and off every 10 s inside one server process, so JVM warm-up and drift hit both states. Tick time is the mean of `tick query` windows of 5 s.
-
-| Case | On | Off | On minus off |
-| --- | --- | --- | --- |
-| lamo idle, 36 and 35 windows | 1.292 ms (p95 1.78) | 1.249 ms (p95 1.79) | +0.038 +/- 0.031 ms |
-| Sonnet agent walking, 24 and 24 windows | 1.317 ms (p95 2.05) | 1.317 ms (p95 1.99) | 0.000 +/- 0.064 ms |
-
-The plugin's own meter agrees. In three 60 s runs the capture took 54 to 58 us per call on the main thread (a sample every tick), with a worst call of 0.5 to 4 ms. That is 0.11% of the 50 ms tick. A 60 s run writes about 400 KB.
+Capture takes about 55 us of main-thread time per tick (0.11% of the 50 ms tick) and a 60 s run writes about 400 KB. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (measured 2026-10-09). `bun tools/src/plugin-overhead.ts idle|moving` measures it again: it turns recording on and off every 10 s and compares the mean of 5 s `tick query` windows.
 
 With no run open, the sampler returns at its first line and the handlers return before reading anything.
 
@@ -100,7 +93,4 @@ With no run open, the sampler returns at its first line and the handlers return 
 
 `./gradlew test` runs on JDK 25, because Hegel needs Java 22 or newer. The plugin itself targets 21.
 
-- `GoldenTest` compares the wire output with the files in `src/test/resources/golden/`: the run and idle files, the events the real handlers write (driven through Bukkit interfaces answered by `Fakes`), and the replies to `/lamo`. The fixtures were generated from the Java plugin before the port. `GOLDEN_UPDATE=1 ./gradlew test` rewrites them; a diff in them is a change to what `liveeval` reads. `InventoryType` cannot load without a server, so the inventory events carry a null `inventory` there.
-- Example tests cover the JSON writer, run ids, command parsing, the tracked-player list and the recorder (ordering, completeness at stop, idle routing, refusal of reused ids, dropping when full, idle rollover).
-- `TrioTest` checks the trio's names, where a portal from each of its worlds leads, and where a player respawns, against independent predicates, and that respawns at a world spawn land on a place to stand within the radius and spread over those places (Hegel).
-- Hegel property tests read `Json` output back with a strict parser (any string, any record, number rounding), check run ids and command parsing against independent predicates, and check the recorder's ordering, completeness, idle routing and drop accounting over generated events.
+`GoldenTest` compares the wire output with the files in `src/test/resources/golden/`. `GOLDEN_UPDATE=1 ./gradlew test` rewrites them, and a diff in them is a change to what `liveeval` reads.
