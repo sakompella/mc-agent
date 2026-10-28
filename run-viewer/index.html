@@ -79,6 +79,7 @@
   .thought { padding:6px 6px 2px } .thought .body { min-width:0 }
   .thought .th { color:var(--dim); font-style:italic; white-space:pre-wrap; overflow-wrap:anywhere }
   .thought .said { color:var(--fg); white-space:pre-wrap; overflow-wrap:anywhere }
+  .md > :first-child { margin-top:0 } .md > :last-child { margin-bottom:0 } .md p { margin:0 0 .5em } .md ul, .md ol { margin:0 0 .5em; padding-left:1.5em } .md pre { margin:.3em 0 .5em; padding:4px 8px; background:var(--panel2); border-radius:5px; overflow-x:auto; white-space:pre } .md code { font:12px var(--mono); background:var(--panel2); border-radius:3px; padding:0 3px } .md pre code { padding:0; background:none } .md a { color:var(--acc) } .th code, .th a { font-style:normal }
   .event .text { color:var(--acc); white-space:pre-wrap; overflow-wrap:anywhere } .event .who { flex:none; font:11px var(--mono); color:var(--faint) }
   details.step > summary { list-style:none; cursor:pointer } details.step > summary::-webkit-details-marker { display:none }
   details.step > summary:hover { background:#18181e }
@@ -108,7 +109,7 @@
   .jk { color:#82aaff } .js { color:#c3e88d } .jnum { color:#f78c6c } .jc { color:var(--faint) }
 
   .sum { margin:10px 0; padding-left:10px; border-left:2px solid #2b3b58 } .sum.future { opacity:.4 } .sum.now { border-left-color:var(--acc) }
-  .sum .text { color:var(--fg); font-size:14.5px; line-height:1.6 } .sum .ev:empty { display:none }
+  .sum .text { color:var(--fg); font-size:14.5px; line-height:1.6 }
   .looks { display:grid; grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows:max-content; gap:8px; align-content:start }
   .looks figure { margin:0; cursor:pointer; border:2px solid transparent; border-radius:5px; overflow:hidden; background:#000; position:relative }
   .looks figure.future { opacity:.4 } .looks figure.on { border-color:var(--acc) }

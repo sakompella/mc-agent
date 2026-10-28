@@ -233,16 +233,6 @@ export type Papercut = typeof Papercut.Type;
 
 export const Papercuts = Schema.Array(Papercut);
 
-/** What a story paragraph summarizes. Windows frozen before files were dropped from the links still name them in `files`. */
-export const Links = Schema.Struct({
-	bash: Schema.Array(Schema.Int),
-	executions: Schema.Array(Schema.String),
-	frames: Schema.Array(Schema.String),
-	files: Schema.optionalKey(Schema.Array(Schema.String)),
-});
-
-export type Links = typeof Links.Type;
-
 /** `state` is `on`, `off` (no endpoint, or `--no-summaries`) or `capped` (the run's tokens reached `capTokens`). */
 export const Summaries = Schema.Struct({
 	state: Schema.Literals(["on", "off", "capped"]),
@@ -252,7 +242,7 @@ export const Summaries = Schema.Struct({
 	pending: Schema.Int,
 	error: Text,
 	calls: Schema.Array(Schema.Struct({ call: Schema.String, text: Schema.String })),
-	stories: Schema.Array(Schema.Struct({ start: Ms, end: Ms, text: Schema.String, links: Links })),
+	stories: Schema.Array(Schema.Struct({ start: Ms, end: Ms, text: Schema.String })),
 });
 
 export type Summaries = typeof Summaries.Type;

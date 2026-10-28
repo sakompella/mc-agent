@@ -3,6 +3,7 @@ import { AsyncData } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
+import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
 import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
@@ -411,34 +412,6 @@ export const storyNotice = (summaries: Summaries): Option.Option<string> => {
 
 const story = createLazy();
 
-/** The raw evidence a story paragraph links to, as chips that jump to each moment. */
-const evidenceView = (h: H, run: Run, paragraph: Summaries["stories"][number]): ReadonlyArray<Html> => {
-	const firstAt = (pick: (moment: Run["moments"][number]) => boolean): Option.Option<number> => Option.map(Option.fromUndefinedOr(run.moments.find(pick)), (moment) => moment.at);
-
-	const chip = (key: string, at: Option.Option<number>, text: string): ReadonlyArray<Html> =>
-		Option.toArray(Option.map(at, (when) => h.keyed("span")(key, [h.Class("chip"), h.OnClick(Message.ClickedTime({ at: when }))], [text])));
-
-	const looks = run.moments.filter((moment) => moment.kind === "look" && moment.at > paragraph.start && moment.at <= paragraph.end && paragraph.links.frames.includes(moment.image));
-
-	return [
-		...paragraph.links.bash.flatMap((id) =>
-			chip(
-				`bash:${id}`,
-				firstAt((moment) => moment.kind === "bash" && moment.id === id),
-				`bash ${id}`,
-			),
-		),
-		...paragraph.links.executions.flatMap((execution) =>
-			chip(
-				`program:${execution}`,
-				firstAt((moment) => moment.kind === "execution" && moment.execution === execution),
-				`program ${execution}`,
-			),
-		),
-		...looks.flatMap((look, index) => chip(`look:${look.at}:${look.kind === "look" ? look.image : ""}`, Option.some(look.at), `look ${index + 1}`)),
-	];
-};
-
 const storyOf = (h: H, run: Run, reached: number, summaries: Option.Option<Summaries>): Html =>
 	h.div(
 		[h.Class("pane story")],
@@ -456,8 +429,7 @@ const storyOf = (h: H, run: Run, reached: number, summaries: Option.Option<Summa
 						[
 							...(inside ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []),
 							timeView(h, run, paragraph.start, `${clockText(paragraph.start - run.startedAt)}–${clockText(paragraph.end - run.startedAt)}`),
-							h.div([h.Class("text")], [paragraph.text]),
-							h.div([h.Class("ev")], evidenceView(h, run, paragraph)),
+							h.div([h.Class("text md")], markdownView(h, paragraph.text)),
 						],
 					);
 				}),

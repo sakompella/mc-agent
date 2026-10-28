@@ -75,8 +75,8 @@ const kindOf = (body: Json): string => (JSON.stringify(body).includes('"name":"c
 
 const answerTo = (body: Json): Json => (kindOf(body) === "call" ? { line: "It writes a step." } : { paragraph: "The agent wrote its steps." });
 
-const viewWith = <A>(root: string, cap: number, model: Layer.Layer<SummaryModel> | undefined, use: (view: Effect.Effect<Summaries>) => Effect.Effect<A>): Promise<A> =>
-	Summarizer.use((summarizer) => use(summarizer.view(RUN))).pipe(
+const viewWith = <A>(root: string, cap: number, model: Layer.Layer<SummaryModel> | undefined, use: (view: Effect.Effect<Summaries>) => Effect.Effect<A>, run: Run = RUN): Promise<A> =>
+	Summarizer.use((summarizer) => use(summarizer.view(run))).pipe(
 		Effect.provide(model === undefined ? Summarizer.layer(root, cap) : Summarizer.layerWithModel(root, cap).pipe(Layer.provide(model))),
 		Effect.runPromise,
 	);
@@ -96,6 +96,53 @@ test("with a model, every call line and story paragraph is made once, even for p
 	expect(new Set(model.asked.map((body) => JSON.stringify(body))).size).toBe(model.asked.length);
 	expect(model.asked.length).toBe(summaries.calls.length + summaries.stories.length);
 	expect(summaries.spend).toEqual({ calls: model.asked.length, inputTokens: 10 * model.asked.length, outputTokens: 5 * model.asked.length });
+});
+
+/** A finished run that wrote a program every minute for an hour: a call line each and a story paragraph about every three minutes. */
+const LONG: Run = {
+	...RUN,
+	id: "20261026-summaries-long",
+	endedAt: START + 60 * MINUTE,
+	moments: Array.from({ length: 60 }, (_, index) => ({
+		kind: "tool" as const,
+		id: `call-${index}`,
+		at: START + index * MINUTE + 1000,
+		end: START + index * MINUTE + 2000,
+		name: "write",
+		args: { path: `/work/step-${index}.ts`, content: Array.from({ length: 30 }, (_, line) => `console.log("step ${index} line ${line}");`).join("\n") },
+		ok: true,
+		result: "written",
+	})),
+};
+
+test("windows are summarized independently, several calls at once, and all of them complete", async () => {
+	let inFlight = 0;
+	let widest = 0;
+	const answers: Array<string> = [];
+
+	const model = fakeModel((body, asked) =>
+		Effect.gen(function* () {
+			inFlight += 1;
+			widest = Math.max(widest, inFlight);
+			yield* Effect.sleep("20 millis");
+			inFlight -= 1;
+			const text = `Paragraph ${asked}.`;
+			answers.push(text);
+
+			return { output: JSON.stringify(kindOf(body) === "call" ? { line: `Line ${asked}.` } : { paragraph: text }), inputTokens: 10, outputTokens: 5 };
+		}),
+	);
+
+	const summaries = await viewWith(cacheRoot(), 1_000_000, model.layer, settled, LONG);
+	const stories = model.asked.filter((body) => kindOf(body) === "story");
+
+	expect(summaries.stories.length).toBeGreaterThan(6);
+	expect(summaries.calls.length).toBe(60);
+	expect(widest).toBeGreaterThan(1);
+	expect(widest).toBeLessThanOrEqual(6);
+	expect(stories.length).toBe(summaries.stories.length);
+	expect(stories.every((body) => answers.every((text) => !JSON.stringify(body).includes(text)))).toBe(true);
+	expect(stories.every((body) => JSON.stringify(body).includes("Build a house."))).toBe(true);
 });
 
 test("summaries already in the cache are served from it, without asking the model again, and with summaries off", async () => {
@@ -179,6 +226,7 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 				TestClock.adjust(wait).pipe(
 					Effect.andThen(summarizer.view(RUN)),
 					Effect.andThen(TestClock.adjust(0)),
+					Effect.andThen(TestClock.adjust(0)),
 					Effect.tap(() => Effect.sync(() => asked.push(model.asked.length))),
 				);
 
@@ -188,7 +236,7 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 			yield* step("2 minutes");
 			yield* step("10 minutes");
 			yield* step("1 hour");
-			yield* summarizer.view(later).pipe(Effect.andThen(TestClock.adjust(0)));
+			yield* summarizer.view(later).pipe(Effect.andThen(TestClock.adjust(0)), Effect.andThen(TestClock.adjust(0)));
 			asked.push(model.asked.length);
 
 			return asked;
