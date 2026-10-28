@@ -157,8 +157,9 @@ const duration = (seconds: number): string => {
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
- * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it, and its end, at the
- * time cap or when the objective is met. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
+ * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it or reads the
+ * replies, and its end, at the time cap or when the objective is met. Its one line of advice is to start experimenting right away (Aditya, 2026-10-28). It names the sandbox, the SDK, the
+ * workspace, the model aliases and the labels of the messages.
  */
 export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number }): string => {
 	const aliases = Object.entries(options.aliases);
@@ -171,7 +172,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time cap or when the objective is met.`,
+		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. No one reads your replies during the run; only your tool calls act. The run ends at the time cap or when the objective is met. Start experimenting right away.`,
 		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with an example program, package.json and tsconfig.json.",
