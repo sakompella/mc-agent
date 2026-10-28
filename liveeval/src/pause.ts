@@ -113,6 +113,11 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			unresumed: Effect.map(follow, (followed) => followed.waiting),
 			end,
 			played,
-			pausedS: Effect.map(Ref.get(state), (followed) => pausedS(followed.spans)),
+			pausedS: Effect.gen(function* () {
+				const { spans, since } = yield* Ref.get(state);
+				const now = yield* elapsed;
+
+				return pausedS(since === undefined ? spans : [...spans, [since, now]]);
+			}),
 		};
 	});
