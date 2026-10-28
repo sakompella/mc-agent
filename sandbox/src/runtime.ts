@@ -375,6 +375,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		mainModel: about.mainModel,
 		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
 		tools: about.tools,
+		imageWindow: about.imageWindow,
 		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,
 		outcome: null,

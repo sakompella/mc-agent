@@ -9,6 +9,7 @@ import { chmodSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync
 import { tmpdir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
+import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { type BashRecord, type EndedBash, openBashCommands, parseBashRecord } from "../src/bash.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { openRunPause, type RunPause } from "../src/run-pause.ts";
@@ -26,7 +27,7 @@ type Call = ReturnType<typeof fauxToolCall>;
 
 const MODEL = { provider: "faux-bash", modelId: "faux" } as const;
 
-const ABOUT = { harness: "programming-agent", objective: "bash", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
+const ABOUT = { harness: "programming-agent", objective: "bash", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW } as const;
 
 const textOf = (message: Message): string => (message.role === "assistant" ? "" : messageText(message.content));
 

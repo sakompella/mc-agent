@@ -210,7 +210,7 @@ export const SIM_IMAGE_ID = "sim-image-id";
 /** The set of a run against the simulator. */
 export const SIM_SET = { player: "sim", server: null, client: null };
 
-export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null, tools: null };
+export const SIM_ABOUT: RunAbout = { harness: "program-run", objective: "a test", set: SIM_SET, mainModel: null, timeCapS: null, tools: null, imageWindow: null };
 
 /** `stop` stops the runtime and removes the run; `remove` only removes it, after a test stopped the runtime itself to read what it left. */
 export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: (program: string, source: string) => void; stop: () => Promise<void>; remove: () => void };

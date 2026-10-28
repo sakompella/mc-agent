@@ -30,6 +30,7 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { compactionFor } from "./compaction.ts";
+import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -566,7 +567,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					},
 				}),
 				hook(GenerationTask, {
-					beforeRequest: async (_request, api, { abortSignal }) => void (await unpaused(api.conversationId, abortSignal)),
+					beforeRequest: async (request, api, { abortSignal }) => {
+						await unpaused(api.conversationId, abortSignal);
+
+						return { messages: windowImages(request.messages) };
+					},
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
 

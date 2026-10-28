@@ -74,6 +74,7 @@ export const Manifest = Schema.Struct({
 	limits: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	pause: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
+	imageWindow: Schema.optionalKey(Schema.NullOr(Schema.Struct({ min: Schema.Int, max: Schema.Int }))),
 	outcome: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 });
 
@@ -124,6 +125,7 @@ export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): 
 	pause: manifest.pause ?? null,
 	switches: manifest.switches ?? null,
 	knowledge: manifest.knowledge ?? null,
+	image_window: manifest.imageWindow ?? null,
 	args,
 });
 

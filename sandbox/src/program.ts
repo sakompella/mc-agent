@@ -22,7 +22,7 @@ export const runProgram = async (
 ): Promise<Result<{ layout: RunLayout; code: number; infrastructure: InfrastructureResult | null; failures: StepFailure[] }, RuntimeFailed>> => {
 	const runtime = await startRuntime({
 		...options,
-		about: { harness: "program-run", objective: `program run ${basename(options.program)}`, set: options.set, mainModel: null, timeCapS: null, tools: null },
+		about: { harness: "program-run", objective: `program run ${basename(options.program)}`, set: options.set, mainModel: null, timeCapS: null, tools: null, imageWindow: null },
 	});
 
 	if (runtime.isErr()) return Result.err(runtime.error);
