@@ -1,12 +1,47 @@
 # mcsdk
 
-The SDK your programs import to play: observations, input, chat, events, notes to the main conversation and model calls. It is plumbing only; it says nothing on how to play. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`. Small working programs are in `/work/code` at the start of a run (see "Examples").
+The SDK your programs import to play: observations, input, chat, events, notes to the main conversation and model calls. It is plumbing only; it says nothing on how to play.
 
 ```ts
 import { mcsdk } from "mcsdk";
 ```
 
 `mcsdk` is one frozen object: `core` is the plumbing, `waitFor` and `reflex` are the two supplied helpers, `ai` holds the model calls `generate`, `decide` and `fork`, and `log` writes to the run's trace.
+
+## Overview
+
+`/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsrs --noEmit` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
+
+What a program can know without looking at a frame:
+
+| what | from | when |
+|---|---|---|
+| health, hunger, armor, air, XP level | `core.observe()`'s `hud`; `hud.changed` events | null while a menu hides the HUD |
+| stacks in each slot, the stack on the cursor | `observe()`'s `slots` and `carried` | only while an inventory, container or crafting screen is open; `[]` and `null` in the game world |
+| the open screen, its kind and title | `observe()`'s `screen`; `screen.changed` events | always |
+| where the camera points | `observe()`'s `camera` | null when the client shows no world |
+| where the feet are within their block | `observe()`'s `inBlock` | null without a player |
+| how far a move or a held button moved the player | `moved` in the result of `move` and `interact({ hold })` | when the client reports it |
+| how far a look turned | `turn` in the result of `look` | when the client reports it |
+| a drop in health | `core.events.on("damage", handler)` | derived from `hud.changed` |
+| deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
+| a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
+| the block under the crosshair and its distance, a height grid, entity boxes | `observe({ reads })`'s `crosshair`, `heightGrid`, `entities` | only in a run started with them; asking for one that is off is `ReadOff`, whose message names those on |
+
+Examples, each run from `/work` with `bun run code/FILE`:
+
+- `main.ts` writes one log line.
+- `status.ts` prints the open screen, the HUD and the camera, and an open menu's stacks.
+- `inventory.ts` takes control, opens the inventory, prints its stacks and closes it.
+- `walk-until.ts [SECONDS]` takes control and walks forward until health drops, another screen opens or the seconds pass.
+- `watch-damage.ts` notes each drop in health to the main conversation with its time; run it with `async: true`.
+
+## Libraries
+
+These are vendored beside the SDK in `/node_modules`, read-only, and code imports them by name. Nothing can be installed in the container.
+
+- `better-result` 3.0.1: the SDK's result type (`import { Result } from "better-result"`).
+- `sharp` 0.35.5: image decoding, encoding and pixel work on libvips (`import sharp from "sharp"`).
 
 ## Programs and executions
 
@@ -18,7 +53,7 @@ When the SDK is first imported it tells the broker, as a claim kept for people r
 
 ## Results
 
-Every call returns a promise of a better-result `Result`: an `Ok` with its `value`, or an `Err` with its `error`. `isOk()`, `isErr()` and `status` (`"ok"` or `"error"`) tell them apart; `map`, `andThen`, `match`, `unwrap` and `Result.gen` are better-result's own. An expected failure is an `Err`; a call throws only for a bug in the SDK or a broker that speaks another protocol.
+Every call returns a promise of a better-result `Result`: an `Ok` with its `value`, or an `Err` with its `error`. `isOk()`, `isErr()` and `status` (`"ok"` or `"error"`) tell them apart; `map`, `andThen`, `match`, `unwrap` and `Result.gen` are better-result's own. An expected failure is an `Err`; a call throws only for a bug in the SDK or a broker that speaks another protocol. `console.log(result)` prints `Ok(value)` or `Err(error)`, and `JSON.stringify` gives `{ status, value }` or `{ status, error }`.
 
 A game action (`move`, `look`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended?, turn?, moved? }`: the input went out and the client applied it. No result says anything about the game's response to the input. `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold ended: `duration`, `replaced` by a newer hold, or `stopped`. `turn` and `moved` are under `look` and `move`.
 
@@ -38,6 +73,32 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |
 
 Each execution may be refused 32 times in a fixed 1000 ms window; refusals of the protocol and failed game actions count alike. The next request in that window is `Busy`, and the broker disconnects the execution and releases its control. The SDK does not reconnect: every later call is `ClientGone`. Other executions are unaffected.
+
+## Events
+
+The broker keeps the run's events in one journal. Each event has a sequence number `seq` and a UTC `time` from when the broker recorded it. The broker polls the client's chat and screen every 250 ms without fetching a frame, so a screen or HUD state that comes and goes between polls may not appear; a failed poll leaves the last screen and HUD unchanged. Chat already in the client when the run started is not replayed.
+
+| kind | fields |
+|---|---|
+| `chat` | `sender`, or null for a line from the server; `own`, true for the player's own; `text` |
+| `chat.gap` | `lost`, the number of chat messages dropped before they were read, or null after a client restart |
+| `screen.changed` | `screen`: `{ id, kind, title }`, or null when unreported |
+| `hud.changed` | `hud`, or null when not shown |
+| `death` | none. The runtime presses `respawn` about a second later |
+| `control.granted` | `execution`, which now holds control; also when a pause ends and the holder gets it back |
+| `control.lost` | `execution`; `reason`: `preempted`, `ended` (the holder let go or ended, or the run is over) or `paused` (a model rate limit is waited out) |
+| `note` | `execution`, `program` (its path, or null) and `text` of a `notify` |
+| `gap` | `from` and `to`, an inclusive range of events no longer kept |
+
+The journal keeps the newest 1024 events. A read from before them gets a `gap` first: its `seq` is the last dropped sequence and its `time` the oldest kept event's. Every event, also those no longer kept, is a line of `/work/events.jsonl`, appended as the journal grows, up to 16 MiB; `tail -f` and `grep` work on it.
+
+- `events.on(kinds, handler)` runs `handler` for each event of `kinds` (one kind or an array) that comes after the call, one at a time and in order: each waits for the handler before it to settle. Besides the journal's kinds it takes `damage`, `{ kind: "damage", from, to, seq, time }`: a `hud.changed` that shows lower health than the HUD showed before, with its `seq` and `time`; a HUD that is not shown in between does not reset it. It returns `{ stop, ended }`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends, `Ok` once stopped or `Err` with the plumbing error that ended it; it rejects with what a handler threw.
+- `events.read({ cursor, waitMs? })` returns `{ cursor, events }`, the events after `cursor`, the last sequence read, starting at 0. A null cursor returns the head cursor with no events and no wait; one past the head is `BadArgument`. `waitMs`, an integer from 0 (the default) to 5000, is how long to wait when no newer event is there. A read removes nothing.
+- `events.stream({ cursor? })` is an async generator of the events from `cursor` (0 by default) as outcomes; it stops after a plumbing error.
+
+## `mcsdk.waitFor`
+
+`waitFor(predicate, { timeoutMs })` resolves with `{ held: true }` when the predicate holds before `timeoutMs` (a nonnegative safe integer) and `{ held: false }` when time runs out, and adds no game outcome. The predicate gets `{ kind: "event", event }` for each event after the call and `{ kind: "observation", observation }` every 250 ms, and may return a boolean or a promise of one. Its exceptions propagate to the caller. The timeout interrupts no running observation or predicate, but a result after the deadline does not count as held.
 
 ## Control
 
@@ -85,32 +146,6 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 
 `send(request)` sends one request of any kind the broker takes, `{ kind, ...args }`, and resolves with the broker's answer as it is: `Ok` with its result, or `Err` with its refusal, `{ code, message, field?, reason? }`. A game action's result is its outcome as JSON, `{ ok, value }` or `{ ok, error }`, and an observation's pixels stay base64. `BrokerRequests` in `src/public.ts` lists every kind with its arguments and result. The broker checks a sent request as it checks every other.
 
-## Events
-
-The broker keeps the run's events in one journal. Each event has a sequence number `seq` and a UTC `time` from when the broker recorded it. The broker polls the client's chat and screen every 250 ms without fetching a frame, so a screen or HUD state that comes and goes between polls may not appear; a failed poll leaves the last screen and HUD unchanged. Chat already in the client when the run started is not replayed.
-
-| kind | fields |
-|---|---|
-| `chat` | `sender`, or null for a line from the server; `own`, true for the player's own; `text` |
-| `chat.gap` | `lost`, the number of chat messages dropped before they were read, or null after a client restart |
-| `screen.changed` | `screen`: `{ id, kind, title }`, or null when unreported |
-| `hud.changed` | `hud`, or null when not shown |
-| `death` | none. The runtime presses `respawn` about a second later |
-| `control.granted` | `execution`, which now holds control; also when a pause ends and the holder gets it back |
-| `control.lost` | `execution`; `reason`: `preempted`, `ended` (the holder let go or ended, or the run is over) or `paused` (a model rate limit is waited out) |
-| `note` | `execution`, `program` (its path, or null) and `text` of a `notify` |
-| `gap` | `from` and `to`, an inclusive range of events no longer kept |
-
-The journal keeps the newest 1024 events. A read from before them gets a `gap` first: its `seq` is the last dropped sequence and its `time` the oldest kept event's. Every event, also those no longer kept, is a line of `/work/events.jsonl`, appended as the journal grows, up to 16 MiB; `tail -f` and `grep` work on it.
-
-- `events.on(kinds, handler)` runs `handler` for each event of `kinds` (one kind or an array) that comes after the call, one at a time and in order: each waits for the handler before it to settle. Besides the journal's kinds it takes `damage`, `{ kind: "damage", from, to, seq, time }`: a `hud.changed` that shows lower health than the HUD showed before, with its `seq` and `time`; a HUD that is not shown in between does not reset it. It returns `{ stop, ended }`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends, `Ok` once stopped or `Err` with the plumbing error that ended it; it rejects with what a handler threw.
-- `events.read({ cursor, waitMs? })` returns `{ cursor, events }`, the events after `cursor`, the last sequence read, starting at 0. A null cursor returns the head cursor with no events and no wait; one past the head is `BadArgument`. `waitMs`, an integer from 0 (the default) to 5000, is how long to wait when no newer event is there. A read removes nothing.
-- `events.stream({ cursor? })` is an async generator of the events from `cursor` (0 by default) as outcomes; it stops after a plumbing error.
-
-## `mcsdk.waitFor`
-
-`waitFor(predicate, { timeoutMs })` resolves with `{ held: true }` when the predicate holds before `timeoutMs` (a nonnegative safe integer) and `{ held: false }` when time runs out, and adds no game outcome. The predicate gets `{ kind: "event", event }` for each event after the call and `{ kind: "observation", observation }` every 250 ms, and may return a boolean or a promise of one. Its exceptions propagate to the caller. The timeout interrupts no running observation or predicate, but a result after the deadline does not count as held.
-
 ## `mcsdk.reflex.run`
 
 `reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `ai.decide` calls on alias `model` (by default `decision`, which must take decisions) and this execution's control: each decision chooses a held walking direction, a jump, a relative look or a stop, and the drive stays held while the next waits. Decisions start at most twice a second, with no retries. It resolves with `{ ended: "handed-back", reason }` (a non-game screen, `not-movement` or `ask-main`), `{ ended: "expired" }` after `maxMs` (a nonnegative safe integer) or `{ ended: "cancelled" }` by `signal` or by lost control; plumbing and model failures are errors. It stops its input before it resolves and never takes or gives up control.
@@ -134,23 +169,6 @@ Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `Un
 ## The `papercut` command
 
 `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]`, on the sandbox's `PATH`, files a report for the user about something in the SDK or the harness that got in the way: a confusing interface, a missing affordance, a suspected bug. The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the execution and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
-
-## Examples
-
-`/work/code` starts with these, each run from bash (which starts in `/work`) with `bun run code/FILE` and checked by `tsrs --noEmit` in `/work/code`:
-
-- `main.ts` writes one log line.
-- `status.ts` prints the open screen, the HUD and the camera, and an open menu's stacks.
-- `inventory.ts` takes control, opens the inventory, prints its stacks and closes it.
-- `walk-until.ts [SECONDS]` takes control and walks forward until health drops, another screen opens or the seconds pass.
-- `watch-damage.ts` notes each drop in health to the main conversation with its time; run it with `async: true`.
-
-## Libraries
-
-These are vendored beside the SDK in `/node_modules`, read-only, and code imports them by name. Nothing can be installed in the container.
-
-- `better-result` 3.0.1: the SDK's result type (`import { Result } from "better-result"`).
-- `sharp` 0.35.5: image decoding, encoding and pixel work on libvips (`import sharp from "sharp"`).
 
 ## Outside the sandbox
 
