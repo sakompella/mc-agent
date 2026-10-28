@@ -1,12 +1,14 @@
 import type { CompactionPolicy } from "@earendil-works/pi-durable";
 
 /**
- * pi-durable's compaction thresholds for a conversation whose model has `contextWindow` tokens, as shares of the window: for a 1M-token
- * window, 64k kept free for the answer, 40k of recent context kept verbatim, and background compaction from 120k below the blocking
- * threshold. pi-durable compacts in the background above `contextWindow - reserveTokens - backgroundTokens`, 81.6% of the window.
+ * pi-durable's compaction thresholds for a conversation whose model accepts `maxInput` tokens of input (the model's `contextWindow`, which
+ * `OPENAI_LIMITS` and `claude.ts` set to the input limit). The turn blocks on a compaction above `maxInput - reserveTokens`, with the
+ * reserve, 128k at most, kept free for the answer and the summary request. Compaction starts in the background above 80% of `maxInput`, or
+ * above 500k tokens where that is lower, and 40k of recent context is kept verbatim.
  */
-export const compactionFor = (contextWindow: number): CompactionPolicy => {
-	const share = (perMillion: number): number => Math.floor((contextWindow * perMillion) / 1_000_000);
+export const compactionFor = (maxInput: number): CompactionPolicy => {
+	const reserveTokens = Math.min(128_000, Math.floor(maxInput * 0.15));
+	const backgroundStart = Math.min(500_000, Math.floor(maxInput * 0.8));
 
-	return { enabled: true, reserveTokens: share(64_000), keepRecentTokens: share(40_000), backgroundTokens: share(120_000) };
+	return { enabled: true, reserveTokens, keepRecentTokens: Math.min(40_000, Math.floor(maxInput * 0.04)), backgroundTokens: maxInput - reserveTokens - backgroundStart };
 };
