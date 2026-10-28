@@ -30,6 +30,7 @@ import {
 	writeRecord,
 	writeResult,
 } from "./run-files.ts";
+import { closeScreen } from "./client-screen.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";
 import { serverEvents, serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
@@ -520,6 +521,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 							yield* sendAll(["scoreboard objectives add deaths deathCount", "gamerule immediate_respawn false"]);
 							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
+							yield* closeScreen;
 							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
 
 							yield* Ref.set(pausesRef, Option.some(pauses));
