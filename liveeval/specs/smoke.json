@@ -1,0 +1,21 @@
+{
+  "label": "smoke",
+  "set": "lamo_b",
+  "play": {
+    "kind": "early_game",
+    "task": "table",
+    "seed": 3
+  },
+  "seconds": 120,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "anthropic",
+          "model": "claude-haiku-5-5"
+        }
+      },
+      "spendUsd": 1
+    }
+  }
+}

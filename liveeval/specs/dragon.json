@@ -1,0 +1,24 @@
+{
+  "label": "terra-medium-dragon",
+  "set": "lamo",
+  "play": {
+    "kind": "free",
+    "objective": "Beat Minecraft: kill the ender dragon. The run ends 3 hours after it starts. A server message tells you the time left every 10 minutes.",
+    "template": "dragon",
+    "advancement": "minecraft:end/kill_dragon"
+  },
+  "seconds": 10800,
+  "reminder_every_s": 600,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "openai",
+          "model": "gpt-6.1-terra",
+          "effort": "medium"
+        }
+      },
+      "spendUsd": 20
+    }
+  }
+}

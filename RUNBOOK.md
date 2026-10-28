@@ -1,6 +1,6 @@
 # Runbook: the Minecraft stack
 
-To check the stack, run a short live eval (`bun run liveeval early_game:3 --task table --seconds 60`). Historical setup notes remain in `docs/history/`.
+To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`). Historical setup notes remain in `docs/history/`.
 
 Machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/results/2026-10-19-hp-client-test.md`). The agent, the sets' clients and the run viewer run there too. `docs/ARCHITECTURE.md` says what the parts are.
 
@@ -57,9 +57,9 @@ client/linux/run.sh build-mod && bun tools/src/setup-instances.ts && tools/mc.sh
 ## Score the agent live
 
 ```sh
-bun run liveeval early_game:3 --task table|pickaxe [--human human_a]   # make a crafting table or a stone pickaxe, the programming agent or a human (docs/LIVE_TESTS.md)
+bun run liveeval run SPEC.json        # the run a spec names: an early-game, reach or bench task, or free play, by the agent or a human (docs/LIVE_TESTS.md, "The run spec"; examples in liveeval/specs/)
 bun run liveeval restore               # put the arena back after a run that was cut short
-bun run liveeval bench T3:7 [--human human_a]   # a bench task on natural terrain; `bench template T3` makes its world first (docs/LIVE_TESTS.md, "Bench tasks")
+bun run liveeval bench template T3     # a bench task's world, made once before its runs (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
 
@@ -218,7 +218,7 @@ A set is one Paper server with its own world, ports, RCON password and arena, an
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
 client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
-bun run liveeval --set lamo_b early_game:3 --task table --seconds 60   # the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
+bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs on the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/src/site.ts` and `client/linux/run.sh` read, so `rcon`, `setup-server`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.

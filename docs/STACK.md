@@ -48,7 +48,7 @@ An HTTP server inside the client mod, on loopback at the set's port (8766 for `l
 - `POST /input` takes hold, tap, look, `release_all` and a `click` at a point of the open screen (ADR-0039), inside a control-session envelope (ADR-0013). It answers 202 (queued); `GET /control/status` says which inputs the game thread applied or refused. If no `/input` arrives for 3 s, the mod releases every key.
 - `GET /chat` and `POST /chat` read the chat the client received and send the agent's messages (ADR-0024).
 - `/screen`, `/stats` and `/health` report the open screen and HUD, timing and status.
-- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`), only for the helpers a run enables with `agent --reads` (`../sandbox/README.md`, "Helper reads"; ADR-0030).
+- `/height-grid`, `/crosshair` and `/entities` answer for one frame (`?frame=N`), only for the helpers a run enables in its spec's `agent.reads` (`../sandbox/README.md`, "Helper reads"; ADR-0030).
 
 The API never returns coordinates, exact distances or server state. What it says about blocks and entities is what the frame shows.
 
