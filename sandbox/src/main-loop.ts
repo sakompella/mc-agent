@@ -209,6 +209,7 @@ export type MainLoopOptions = {
 	models: Models;
 	model: ModelRef;
 	alias: string;
+	effort?: "low" | "medium" | "high";
 	instructions: string;
 	/** The tools disabled in the main conversation. */
 	disabled: readonly ToolName[];
@@ -625,7 +626,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	);
 
 	opened.push({ name: "harness", run: () => harness.close(context) });
-	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: "medium", instructions: options.instructions, tools } });
+	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: options.effort ?? "medium", instructions: options.instructions, tools } });
 
 	await root.commit(async (tx) => {
 		(await tx.doc(ToolPolicy, root.id)).disabled = [...options.disabled];

@@ -65,7 +65,10 @@ const ManifestFields = {
 	knowledge: Knowledge,
 	switches: Type.Object({ heightGrid: Type.Boolean(), crosshair: Type.Boolean(), entities: Type.Boolean(), pngLevel: Type.Union([Type.Number(), Type.Null()]) }),
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
-	models: Type.Record(Type.String(), Type.Object({ route: Type.String(), model: Type.String() })),
+	models: Type.Record(
+		Type.String(),
+		Type.Object({ route: Type.String(), model: Type.String(), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])) }),
+	),
 	mainModel: NullableString,
 	limits: Limits,
 	tools: Tools,

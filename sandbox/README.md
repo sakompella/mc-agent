@@ -311,7 +311,7 @@ The broker accepts `ai.fork` and keeps its request open. The runtime forks the m
 
 ## AI routes
 
-`program run --ai-config FILE` enables `ai.generate` and `ai.decide`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "anthropic" | "openai" | "typesafeai", "model": "upstream-id" }`. A route's endpoint is a pair of host variables (ADR-0007):
+`program run --ai-config FILE` enables `ai.generate` and `ai.decide`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "anthropic" | "openai" | "typesafeai", "model": "upstream-id" }`, with optional `effort` of `low`, `medium` or `high`. The main loop uses its alias's effort, defaulting to `medium`; the manifest records the configured effort beside the model. A route's endpoint is a pair of host variables (ADR-0007):
 
 | Route | API | Variables |
 | --- | --- | --- |

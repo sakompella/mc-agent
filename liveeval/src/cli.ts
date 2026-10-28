@@ -90,6 +90,7 @@ const onSelectedSet = <A, E, R>(program: (site: Site) => Effect.Effect<A, E, R>)
 	});
 
 const trialFlags = {
+	aiConfig: Flag.String("ai-config").pipe(Flag.optional, Flag.withDescription("host-side AI alias and spend configuration (default sandbox/ai-defaults.json)")),
 	seconds: Flag.Finite("seconds").pipe(Flag.optional, Flag.withDescription("the run's time limit (default the task's)")),
 	label: Flag.String("label").pipe(Flag.optional, Flag.withDescription(`names the agent in the run id and the result (default ${LABEL})`)),
 	human: Flag.String("human").pipe(Flag.optional, Flag.withDescription("a person plays as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")),
@@ -103,14 +104,21 @@ const trialFlags = {
 /** Words of `--agent-args`, split as a shell splits plain words and quotes. */
 const words = (text: string): string[] => [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
 
-const contestantOf = (site: Site, options: { readonly human: Option.Option<string>; readonly label: Option.Option<string>; readonly agentArgs: string }) =>
+const contestantOf = (site: Site, options: { readonly human: Option.Option<string>; readonly label: Option.Option<string>; readonly agentArgs: string; readonly aiConfig: Option.Option<string> }) =>
 	Effect.gen(function* () {
 		const sets = yield* Sets;
 		const server = yield* sets.server(site.set.name);
 
 		if (Option.isSome(options.human)) return yield* human(options.human.value, server);
 
-		return yield* programmingAgent({ root: ROOT, set: site.set, server, label: Option.getOrElse(options.label, () => LABEL), args: words(options.agentArgs) });
+		return yield* programmingAgent({
+			root: ROOT,
+			set: site.set,
+			server,
+			label: Option.getOrElse(options.label, () => LABEL),
+			args: words(options.agentArgs),
+			aiConfig: Option.getOrUndefined(Option.map(options.aiConfig, (path) => resolve(path))),
+		});
 	});
 
 let trialRunning = false;
@@ -249,8 +257,8 @@ const liveeval = Command.make(
 
 					if (Option.isSome(flags.stallSeconds) && taskName !== "reach") return yield* usage("--stall-seconds is for --task reach");
 
-					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.label) || Option.isSome(flags.killAt))) {
-						return yield* usage("--human runs no agent: leave --agent-args, --label and --kill-at out");
+					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.aiConfig) || Option.isSome(flags.label) || Option.isSome(flags.killAt))) {
+						return yield* usage("--human runs no agent: leave --agent-args, --ai-config, --label and --kill-at out");
 					}
 
 					const kill = yield* Option.match(flags.killAt, {
@@ -360,7 +368,8 @@ const bench = Command.make(
 
 					if (task === undefined) return yield* usage(`${name}: no such bench task`);
 
-					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.label))) return yield* usage("--human runs no agent: leave --agent-args and --label out");
+					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.aiConfig) || Option.isSome(flags.label)))
+						return yield* usage("--human runs no agent: leave --agent-args, --ai-config and --label out");
 					const draw = yield* drawTask(task, seed);
 
 					yield* onSelectedSet((site) =>
