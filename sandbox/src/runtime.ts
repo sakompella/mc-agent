@@ -35,7 +35,7 @@ const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 /** Where under the runs root the SDK library bundles are kept, shared by the runs. */
 export const LIBRARY_STORE = ".sdk-libraries";
 
-/** The example program `/work/code` starts with, and the package and compiler settings it is run and checked under. */
+/** The example programs `/work/code` starts with, and the package and compiler settings it is run and checked under. */
 const CODE_TEMPLATE = resolve(import.meta.dir, "..", "code-template");
 
 /** The harness's own doc for the agent, which `/work/docs` starts with beside the SDK's readme. */
@@ -226,7 +226,7 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace after seeding: the SDK's readme and the harness doc in `docs`, over any a seed had, and the example program in `code` unless a seed gave one. */
+/** Fills the workspace after seeding: the SDK's readme and the harness doc in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
 const fillWorkspace = (workspace: string): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	copyFileSync(HARNESS_DOC, join(workspace, KNOWLEDGE_DIR, "HARNESS.md"));
@@ -246,7 +246,7 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
- * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example program.
+ * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example programs.
  * `reads` is the run's helper allow-list, empty by default, recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
