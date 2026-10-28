@@ -94,4 +94,34 @@ describe.skipIf(!available)("the example programs in /work/code, in a sandbox co
 			await close();
 		}
 	}, 120_000);
+
+	test("hold-until.ts ends a hold at a drop in health or air and at its time limit, and alert.ts notes each event of the kinds it names and no other", async () => {
+		const world = new World();
+		const { runtime, run, close } = await codeRun(world);
+		const later = (change: () => void) => setTimeout(change, 2000);
+
+		try {
+			expect((await run("tsrs --noEmit")).code).toBe(0);
+
+			later(() => void (world.health = 14));
+			expect(await run("bun run hold-until.ts attack 10000")).toEqual({ code: 0, output: expect.stringMatching(/^damage 20 -> 14; moved \{/m) });
+
+			later(() => void (world.air = 7));
+			expect(await run("bun run hold-until.ts move forward 20000")).toEqual({ code: 0, output: expect.stringMatching(/^air 7; moved \{/m) });
+
+			expect(await run("bun run hold-until.ts use 1500")).toEqual({ code: 0, output: expect.stringMatching(/^time; moved \{/m) });
+
+			later(() => {
+				world.screen = "inventory";
+				world.health = 8;
+			});
+			const watched = await run("timeout 6 bun run alert.ts damage death");
+			const notes = (await runtime.events.read(0, 0)).events.filter((event) => event.kind === "note" && event.program === "/work/code/alert.ts");
+
+			expect(watched.output).toMatch(/^alerting on damage, death\ndamage: health 14 -> 8 at \d{2}:\d{2}:\d{2} UTC\n$/);
+			expect(notes).toEqual([expect.objectContaining({ text: expect.stringMatching(/^damage: health 14 -> 8 at /) })]);
+		} finally {
+			await close();
+		}
+	}, 120_000);
 });

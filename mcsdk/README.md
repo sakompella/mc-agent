@@ -34,6 +34,8 @@ Examples, each run from `/work` with `bun run code/FILE`:
 - `status.ts` prints the open screen, the HUD and the camera, and an open menu's stacks.
 - `inventory.ts` takes control, opens the inventory, prints its stacks and closes it.
 - `walk-until.ts [SECONDS]` takes control and walks forward until health drops, another screen opens or the seconds pass.
+- `hold-until.ts attack|use MS` or `move [forward|back] [left|right] MS` takes control and holds the button or move keys until health or air falls, another screen opens or the time passes; it ends the hold at once and prints which came first and the hold's `moved`.
+- `alert.ts KIND...` notes each event of the kinds named (`damage`, `chat`, `death`, `screen.changed`, `hud.changed`, `control.granted`, `control.lost`) to the main conversation, one line each; run it with `async: true`.
 - `watch-damage.ts` notes each drop in health to the main conversation with its time; run it with `async: true`.
 
 ## Libraries
