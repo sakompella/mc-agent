@@ -85,7 +85,7 @@ const NIGHT: Rules = { difficulty: "easy", time: 13000, daylight_cycle: false, m
 const DUSK: Rules = { ...RULES, difficulty: "easy", time: 9000, daylight_cycle: true };
 
 /** Sunrise, so the first night falls about 10 minutes in. */
-const SURVIVAL: Rules = { difficulty: "normal", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
+const SURVIVAL: Rules = { difficulty: "easy", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
 
 export const rulesCommands = (rules: Rules, key: string = WORLD_KEY): string[] => [
 	`execute in ${key} run difficulty ${rules.difficulty}`,
@@ -330,7 +330,7 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		revision: 2,
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
-	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 1, play: ironSword },
+	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword },
 ];
 
 export const taskNamed = (name: string): BenchTask | undefined => TASKS.find((task) => task.name === name);
