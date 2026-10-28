@@ -47,6 +47,12 @@ test("one fall is one however often the player jumps in the pit, until back on t
 	expect(feed(reach(SCENE, reachTask()), polls).score.fields.reach?.falls).toBe(2);
 });
 
+test("arriving at the sample where the stall bound runs out is done, not stalled", () => {
+	const atGold: Position = [GOLD_X, GROUND, GOLD_Z];
+
+	expect(feed(reach(SCENE, reachTask(1)), still(1, POLL_S, atGold)).end).toBe("done");
+});
+
 const position = gs.oneOf(
 	gs.just(START),
 	gs
@@ -69,7 +75,7 @@ test("over random walks a stall comes exactly when no sample got nearer for the 
 		const reached = score.fields.reach;
 
 		expect(reached?.min_distance ?? 0).toBeLessThanOrEqual(Math.min(reached?.start_distance ?? 0, reached?.final_distance ?? 0));
-		expect(end === "stalled").toBe((gaps.at(-1) ?? 0) >= stallS);
+		expect(end === "stalled").toBe(end !== "done" && (gaps.at(-1) ?? 0) >= stallS);
 		expect(gaps.slice(0, -1).every((gap) => gap < stallS)).toBe(true);
 		expect(score.fields.done).toBe(end === "done");
 
