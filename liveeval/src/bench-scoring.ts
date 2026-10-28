@@ -44,7 +44,7 @@ const Milestone = Schema.Struct({ name: Schema.String, advancement: Schema.Strin
 
 /**
  * Done once the player carries a `goal`, and never ends the run: at its cap, what the player carries of `bonus.item` is the bonus, recorded
- * as `bonus.field`. Each of `milestones` records when the player first had it.
+ * as `bonus.field` in the rewards and the bench fields. Each of `milestones` records when the player first had it.
  */
 const GoalAndBonus = Schema.Struct({
 	kind: Schema.Literal("GoalAndBonus"),
@@ -287,7 +287,7 @@ const goalAndBonusScoring = (spec: Spec<"GoalAndBonus">, progress: Progress = { 
 			return goalAndBonusScoring(spec, { doneAt, held, seen: { ...progress.seen, ...Object.fromEntries(had.map((milestone) => [milestone.name, round(at, 1)])) } });
 		}),
 	end: () => undefined,
-	fields: { done: progress.doneAt !== null, time_to_done_s: progress.doneAt, milestones: progress.seen, bench: { [spec.bonus.field]: progress.held } },
+	fields: { done: progress.doneAt !== null, time_to_done_s: progress.doneAt, milestones: progress.seen, rewards: { [spec.bonus.field]: progress.held }, bench: { [spec.bonus.field]: progress.held } },
 });
 
 /** The score a verifier starts a run with. `chat` feeds the verifiers that read what players say. */

@@ -184,6 +184,7 @@ test("the goal is done at the first poll that sees the sword, the run goes on, t
 			done: swordAt >= 0,
 			time_to_done_s: swordAt >= 0 ? swordAt : null,
 			milestones: Object.fromEntries(granted.flatMap((each) => (each.at <= last ? [[each.name, each.at]] : []))),
+			rewards: { iron_ingots_held: polls[last]?.[1] ?? 0 },
 			bench: { iron_ingots_held: polls[last]?.[1] ?? 0 },
 		});
 		expect(asked("minecraft:iron_sword")).toBe(swordAt >= 0 ? swordAt + 1 : polls.length);
