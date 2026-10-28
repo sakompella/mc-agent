@@ -2,7 +2,7 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
-import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/public.ts";
+import type { EventBody, EventsBatch, GameEvent, Hotbar } from "../../mcsdk/src/public.ts";
 
 export const EventsReadSchema = Type.Object(
 	{
@@ -41,6 +41,9 @@ export const openEventLog = (path: string): EventLog => {
 
 const POLL_MS = 250;
 
+/** The hotbar the last poll read, and its JSON to compare the next one with. */
+type ShownHotbar = { json: string; value: Hotbar | null };
+
 /** One run's bounded journal. Bridge chat cursors never escape into the journal's sequence space. */
 export class EventStream {
 	private seq = 0;
@@ -48,6 +51,7 @@ export class EventStream {
 	private chat: ChatCursor | null = null;
 	private screen: string | undefined;
 	private hud: string | undefined;
+	private hotbar: ShownHotbar = { json: "null", value: null };
 	private timer: ReturnType<typeof setTimeout> | null = null;
 	private stopped = false;
 	private readonly readers = new Set<() => void>();
@@ -126,6 +130,13 @@ export class EventStream {
 		if (nextHud !== this.hud) {
 			this.hud = nextHud;
 			this.append({ kind: "hud.changed", hud: screen.hud });
+		}
+
+		const nextHotbar = JSON.stringify(screen.hotbar);
+
+		if (nextHotbar !== this.hotbar.json) {
+			this.append({ kind: "hotbar.changed", from: this.hotbar.value, to: screen.hotbar });
+			this.hotbar = { json: nextHotbar, value: screen.hotbar };
 		}
 	}
 

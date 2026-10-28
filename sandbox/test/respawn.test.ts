@@ -86,6 +86,7 @@ const observation = (frame: string): Observation => ({
 	capturedAt: new Date(0).toISOString(),
 	screen: null,
 	hud: null,
+	hotbar: null,
 	slots: [],
 	carried: null,
 	camera: null,

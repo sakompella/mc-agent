@@ -120,7 +120,7 @@ export class World {
 		return { x: part(this.feet.x), y: part(this.feet.y), z: part(this.feet.z) };
 	}
 
-	/** What the mod would report from the client: the open screen and the HUD. No hotbar, no world data, and no chat: chat is not drawn. */
+	/** What the mod would report from the client: the open screen, the HUD and the hotbar, with the wood in its first slot. No world data, and no chat: chat is not drawn. */
 	screenState(): ScreenState {
 		const base = initialScreen();
 		const open = this.screen === "inventory";
@@ -130,6 +130,7 @@ export class World {
 			kind: this.screen,
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
 			hud: { ...FULL_HUD, health: Math.max(0, this.health), air: this.air },
+			hotbar: this.screen === "game" ? { selected: 0, slots: [this.wood > 0 ? { name: "Oak Log", count: this.wood } : null, ...Array.from({ length: 8 }, () => null)] } : null,
 			slots: open
 				? PLAYER_MENU.map((place, slot) =>
 						place.group === "hotbar" && place.index === 0 && this.wood > 0

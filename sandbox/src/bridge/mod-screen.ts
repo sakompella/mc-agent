@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import { BadScreenState, type Hud, parseScreenState, SLOT_GROUPS, type ScreenKind, type ScreenState } from "./screen.ts";
+import { BadScreenState, type HotbarStack, type Hud, parseScreenState, SLOT_GROUPS, type ScreenKind, type ScreenState } from "./screen.ts";
 
 /**
  * The body of the mod's `GET /screen` (mod/README.md, "Screen state"): snake_case keys, each absent while the game does not show
@@ -20,6 +20,12 @@ const ModScreenSchema = Type.Object({
 			armor: Type.Optional(Type.Number()),
 			air: Type.Optional(Type.Number()),
 			experience_level: Type.Optional(Type.Number()),
+		}),
+	),
+	hotbar: Type.Optional(
+		Type.Object({
+			selected: Type.Integer(),
+			slots: Type.Array(Type.Union([Type.Null(), Type.Object({ name: Type.String(), count: Type.Integer(), durability: Type.Optional(Type.Number()) })])),
 		}),
 	),
 	slots: Type.Optional(
@@ -58,6 +64,14 @@ function hudOf(raw: { health?: number; hunger?: number; armor?: number; air?: nu
 	return { health: raw.health, hunger: raw.hunger, armor: raw.armor ?? 0, air: raw.air ?? null, xpLevel: raw.experience_level ?? 0 };
 }
 
+function hotbarStackOf(raw: { name: string; count: number; durability?: number }): HotbarStack {
+	const stack: HotbarStack = { name: clip(raw.name), count: raw.count };
+
+	if (raw.durability !== undefined) stack.durability = raw.durability;
+
+	return stack;
+}
+
 export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenState> {
 	if (!Value.Check(ModScreenSchema, raw)) return Result.err(new BadScreenState({ message: "GET /screen did not answer a screen state" }));
 	const kind: ScreenKind = KIND[raw.screen];
@@ -67,6 +81,13 @@ export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenSta
 		kind,
 		title: raw.title === undefined ? null : clip(raw.title),
 		hud: hudOf(raw.hud),
+		hotbar:
+			raw.hotbar === undefined
+				? null
+				: {
+						selected: raw.hotbar.selected,
+						slots: raw.hotbar.slots.map((stack) => (stack === null ? null : hotbarStackOf(stack))),
+					},
 		slots: slotted
 			? (raw.slots ?? []).slice(0, 120).map((s) => ({
 					slot: s.index,

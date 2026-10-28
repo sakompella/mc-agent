@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Outcome } from "./public.ts";
+import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Hotbar, HotbarSlotEvent, Outcome } from "./public.ts";
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<Outcome<unknown>>;
 
@@ -12,6 +12,28 @@ export const damageAfter = (health: number | null, event: GameEvent): HealthSeen
 	const to = event.hud.health;
 
 	return { health: to, damage: health !== null && to < health ? { kind: "damage", from: health, to, seq: event.seq, time: event.time } : null };
+};
+
+/** The hotbar last drawn, null before one was, and the slot changes the last event showed from the one drawn before it. */
+type HotbarSeen = { hotbar: Hotbar | null; changes: HotbarSlotEvent[] };
+
+/** What the hotbar has shown after `event`, given it last showed `hotbar`: a `hotbar.changed` that draws a hotbar gives a change for each item whose count in a slot differs. */
+export const hotbarSlotsAfter = (hotbar: Hotbar | null, event: GameEvent): HotbarSeen => {
+	if (event.kind !== "hotbar.changed" || event.to === null) return { hotbar, changes: [] };
+
+	if (hotbar === null) return { hotbar: event.to, changes: [] };
+
+	const change = (slot: number, item: string, from: number, to: number): HotbarSlotEvent => ({ kind: "hotbar.slot", slot, item, from, to, seq: event.seq, time: event.time });
+
+	const changes = event.to.slots.flatMap((now, slot) => {
+		const before = hotbar.slots[slot] ?? null;
+
+		if (before !== null && now !== null && before.name === now.name) return before.count === now.count ? [] : [change(slot, now.name, before.count, now.count)];
+
+		return [...(before === null ? [] : [change(slot, before.name, before.count, 0)]), ...(now === null ? [] : [change(slot, now.name, 0, now.count)])];
+	});
+
+	return { hotbar: event.to, changes };
 };
 
 export const createEvents = (call: EventCall): Events => {
@@ -29,6 +51,7 @@ export const createEvents = (call: EventCall): Events => {
 			if (head.isErr()) return Result.err(head.error);
 			let cursor = 0;
 			let health: number | null = null;
+			let hotbar: Hotbar | null = null;
 
 			while (running) {
 				const batch = await Promise.race([read({ cursor, waitMs: 5000 }), stopped.promise]);
@@ -40,10 +63,12 @@ export const createEvents = (call: EventCall): Events => {
 
 				for (const event of batch.value.events) {
 					const after = damageAfter(health, event);
+					const slots = hotbarSlotsAfter(hotbar, event);
 
 					health = after.health;
+					hotbar = slots.hotbar;
 
-					for (const seen of after.damage === null ? [event] : [event, after.damage]) {
+					for (const seen of [event, ...(after.damage === null ? [] : [after.damage]), ...slots.changes]) {
 						if (!running || seen.seq <= head.value.cursor || !wanted.has(seen.kind)) continue;
 
 						// SAFETY: `wanted` holds the kinds `K` the handler takes, so an event of one of them is one of `Extract<SubscribedEvent, { kind: K }>`.
