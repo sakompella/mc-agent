@@ -10,6 +10,9 @@ import { tmpdir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { type BashRecord, type EndedBash, openBashCommands, parseBashRecord } from "../src/bash.ts";
+import { systemClock } from "../src/bridge/clock.ts";
+import { openRunPause, type RunPause } from "../src/run-pause.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
@@ -229,9 +232,9 @@ describe("bash in the main loop, on a host environment", () => {
 });
 
 describe("bash commands, their answer and their end event", () => {
-	const commandsIn = (dir: string, waitMs: number, ended: (record: EndedBash) => Promise<boolean>) => {
+	const commandsIn = (dir: string, waitMs: number, ended: (record: EndedBash) => Promise<boolean>, pause: RunPause = openRunPause(systemClock)) => {
 		const traced: Parameters<Runtime["trace"]>[0][] = [];
-		const commands = openBashCommands({ records: join(dir, "records"), waitMs, trace: async (line) => void traced.push(line), ended });
+		const commands = openBashCommands({ records: join(dir, "records"), waitMs, trace: async (line) => void traced.push(line), pause, ended });
 
 		return { commands, traced, record: (id: number): BashRecord => parseBashRecord(readFileSync(join(dir, "records", `${id}.json`), "utf8")).unwrap() };
 	};
@@ -274,6 +277,32 @@ describe("bash commands, their answer and their end event", () => {
 			[1, false],
 			[2, true],
 		]);
+		rmSync(dir, { recursive: true, force: true });
+	});
+
+	test("a timeout counts only time outside the run's pauses: 120 s with a 100 s pause in the middle has not passed at 120 s, and passes at 220 s", async () => {
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "bash-pause-")));
+		const clock = new VirtualClock();
+		const pause = openRunPause(clock);
+		const heard: EndedBash[] = [];
+		const { commands, record } = commandsIn(dir, 0, async (ended) => heard.push(ended) > 0, pause);
+
+		await commands.run({ command: "sleep 600", timeout: 120, async: true }, "call", await hostEnv(dir), undefined);
+		await clock.advance(20_000);
+		pause.pause();
+		await clock.advance(100_000);
+		pause.resume();
+		await Bun.sleep(200);
+		expect(record(1).end).toBeNull();
+		await clock.advance(99_000);
+		await Bun.sleep(200);
+		expect(record(1).end).toBeNull();
+		await clock.advance(1_000);
+
+		for (let tries = 0; tries < 200 && heard.length === 0; tries++) await Bun.sleep(10);
+
+		expect(heard.map((ended) => ended.end.status)).toEqual([{ kind: "timed-out" }]);
+		await commands.stop();
 		rmSync(dir, { recursive: true, force: true });
 	});
 });

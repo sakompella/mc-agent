@@ -340,21 +340,47 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	});
 
 	let open = true;
+	const closing = new AbortController();
 	let submitting = 0;
 	let queued = 0;
+	let inbox = Promise.resolve();
 
-	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
-	const submit = async (event: MainLoopEvent): Promise<boolean> => {
-		if (!open) return false;
+	/**
+	 * Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came,
+	 * each stamped with its time as it comes; during a pause they wait for the resume.
+	 */
+	const submit = (event: MainLoopEvent): Promise<boolean> => {
+		if (!open) return Promise.resolve(false);
+		const content = eventText(event, options.playedMs());
+
 		submitting += 1;
 
-		try {
-			await root.submit({ type: "input", content: eventText(event, options.playedMs()), whenBusy: "steer", requestId: requestIdOf(event) }, context);
-		} finally {
-			submitting -= 1;
-		}
+		const submitted = inbox
+			.then(async () => {
+				await runtime.pause.resumed(closing.signal);
 
-		return true;
+				if (!open) return false;
+				await root.submit({ type: "input", content, whenBusy: "steer", requestId: requestIdOf(event) }, context);
+
+				return true;
+			})
+			.finally(() => {
+				submitting -= 1;
+			});
+
+		inbox = submitted.then(
+			() => undefined,
+			() => undefined,
+		);
+
+		return submitted;
+	};
+
+	/** The main conversation starts no model call and no tool call while the run is paused, except in the post-run turn. */
+	const unpaused = async (conversation: ConversationId, signal: AbortSignal | undefined): Promise<void> => {
+		if (conversation !== root.id || postRun !== null) return;
+		await runtime.pause.resumed(signal);
+		signal?.throwIfAborted();
 	};
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
@@ -395,6 +421,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	}, options.activity);
 
 	opened.push({ name: "stops", run: stops.stop });
+	stops.paused(runtime.pause.paused());
+	const unlistenPause = runtime.pause.listen(stops.paused);
+
+	opened.push({ name: "pause watch", run: unlistenPause });
 	runtime.executions.listen(stops.executions);
 	opened.push({ name: "execution watch", run: () => runtime.executions.listen(null) });
 
@@ -402,6 +432,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		records: runtime.layout.bash,
 		waitMs: options.bashWaitMs ?? BASH_WAIT_MS,
 		trace: runtime.trace,
+		pause: runtime.pause,
 		activity: stops,
 		lastInFlight: runtime.bashCalls.end,
 		started: (record) => {
@@ -507,7 +538,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			tools: [...tools, answerTool],
 			hooks: [
 				hook(ToolTask, {
-					beforeTool: async (call, api) => {
+					beforeTool: async (call, api, { abortSignal }) => {
+						await unpaused(api.conversationId, abortSignal);
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
@@ -533,6 +565,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					},
 				}),
 				hook(GenerationTask, {
+					beforeRequest: async (_request, api, { abortSignal }) => void (await unpaused(api.conversationId, abortSignal)),
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
 
@@ -697,9 +730,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			for (const event of batch.events) {
 				if (!reading) break;
 
-				if (event.kind === "chat" && !event.own) await deliver({ kind: "chat", event });
+				if (event.kind === "chat" && !event.own) void deliver({ kind: "chat", event });
 
-				if (event.kind === "note") await deliver({ kind: "note", event });
+				if (event.kind === "note") void deliver({ kind: "note", event });
 			}
 		}
 	};
@@ -756,6 +789,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		},
 		stop: once(() => {
 			open = false;
+			closing.abort();
+			unlistenPause();
 			stops.stop();
 			runtime.executions.listen(null);
 			reading = false;
