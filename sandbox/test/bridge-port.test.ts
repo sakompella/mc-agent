@@ -12,6 +12,7 @@ import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridg
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
+import type { JsonValue } from "@earendil-works/chord";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
 
 const FRAME = new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png")));
@@ -281,7 +282,7 @@ describe("BridgePort over the current bridge", () => {
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
 		const frame = (await port.newestFrame()).unwrap("frame");
-		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, slots: [{ slot: 3, place: null, item: "Oak Log", count: 4, tooltip: null }], carried: null });
+		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, hotbar: null, slots: [{ slot: 3, place: null, item: "Oak Log", count: 4, tooltip: null }], carried: null });
 		bridge.stop();
 	});
 
@@ -713,6 +714,7 @@ describe("live pixels and the mod's screen", () => {
 			kind: "game",
 			title: null,
 			hud: { health: 18, hunger: 20, armor: 0, air: null, xpLevel: 0 },
+			hotbar: null,
 			slots: [],
 			carried: null,
 		});
@@ -720,6 +722,26 @@ describe("live pixels and the mod's screen", () => {
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);
 		expect(parseModScreen({ kind: "game" }).isErr()).toBe(true);
+	});
+
+	test("the mod's hotbar comes through with its nine stacks, durability only where the bar is drawn, and only where the hotbar is drawn", () => {
+		const slots: JsonValue[] = [{ name: "Stone Pickaxe", count: 1, durability: 0.62 }, { name: "Cobblestone", count: 12 }, ...Array.from({ length: 7 }, () => null)];
+		const hotbar = { selected: 1, slots };
+
+		const inWorld: unknown = parseModScreen({ screen: "world", hotbar }).unwrap("world").hotbar;
+		const inChat: unknown = parseModScreen({ screen: "chat", title: "Chat", hotbar }).unwrap("chat").hotbar;
+
+		expect(inWorld).toEqual(hotbar);
+		expect(inChat).toEqual(hotbar);
+		expect(parseModScreen({ screen: "inventory", title: "Inventory", hotbar }).isErr()).toBe(true);
+		expect(parseModScreen({ screen: "world", hotbar: { selected: 9, slots } }).isErr()).toBe(true);
+		expect(parseModScreen({ screen: "world", hotbar: { selected: 0, slots: slots.slice(1) } }).isErr()).toBe(true);
+		expect(
+			parseModScreen({ screen: "world", hotbar: { selected: 0, slots: [{ name: "Diamond Sword", count: 1, enchantments: ["Sharpness V"] }, ...slots.slice(1)] } }).unwrap("extra").hotbar?.slots[0],
+		).toEqual({
+			name: "Diamond Sword",
+			count: 1,
+		});
 	});
 });
 

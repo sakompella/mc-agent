@@ -7,7 +7,7 @@ import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { createEvents } from "../../mcsdk/src/events.ts";
-import type { DamageEvent, EventsArgs, GameEvent, Outcome } from "../../mcsdk/src/public.ts";
+import type { DamageEvent, EventsArgs, GameEvent, Hotbar, HotbarSlotEvent, Outcome } from "../../mcsdk/src/public.ts";
 import { EventStream } from "../src/events.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { rawExecution, simRun } from "./support.ts";
@@ -228,6 +228,56 @@ test("failed screen reads preserve state and do not repeat death on recovery", a
 	}
 });
 
+/** Part of the mod's `GET /screen` body. */
+type ModScreen = { screen: string; title?: string; hotbar?: Hotbar };
+
+/** A bridge whose `/screen` answers `screen()`, read again on every poll. */
+const screenServer = (screen: () => ModScreen) =>
+	Bun.serve({
+		port: 0,
+		fetch(request) {
+			const path = new URL(request.url).pathname;
+
+			if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+
+			if (path === "/screen") return Response.json({ screen_id: 42, ...screen() });
+
+			return new Response(null, { status: 503 });
+		},
+	});
+
+test("the journal gets hotbar.changed with the hotbar before and after; a mod without the hotbar gives none", async () => {
+	const empty = Array.from({ length: 9 }, () => null);
+	let screen: ModScreen = { screen: "world" };
+	const server = screenServer(() => screen);
+	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
+
+	try {
+		await stream.start();
+		const start = await stream.read(0, 0);
+
+		expect(start.events.map((event) => event.kind)).not.toContain("hotbar.changed");
+		const first: Hotbar = { selected: 0, slots: [{ name: "Oak Log", count: 3 }, ...empty.slice(1)] };
+		const second: Hotbar = { selected: 2, slots: [{ name: "Oak Log", count: 2 }, ...empty.slice(1)] };
+
+		screen = { screen: "world", hotbar: first };
+		const shown = await stream.read(start.cursor, 1000);
+		screen = { screen: "world", hotbar: second };
+		const changed = await stream.read(shown.cursor, 1000);
+		screen = { screen: "inventory", title: "Inventory" };
+		const hidden = await stream.read(changed.cursor, 1000);
+
+		expect([...shown.events, ...changed.events, ...hidden.events].filter((event) => event.kind === "hotbar.changed")).toEqual([
+			expect.objectContaining({ from: null, to: first }),
+			expect.objectContaining({ from: first, to: second }),
+			expect.objectContaining({ from: second, to: null }),
+		]);
+	} finally {
+		stream.stop();
+		await server.stop(true);
+	}
+});
+
 test("waitFor ignores matching events journaled before the call", async () => {
 	const run = await simRun();
 
@@ -299,6 +349,48 @@ test("property: on(['damage']) hands over each drop of the HUD's health after th
 	});
 });
 
+const NAMES = ["Oak Log", "Cobblestone", "Dirt"] as const;
+
+test("property: on(['hotbar.slot']) hands over changes that, applied to the hotbar drawn before the call, give each hotbar drawn after it, however the reads are batched", async () => {
+	await hegel.testAsync(async (tc) => {
+		const time = "2026-10-28T12:00:00.000Z";
+		/** null is a hotbar not drawn; a slot is empty, or a name and a count. */
+		const slot = gs.oneOf(gs.just(null), gs.tuples(gs.sampledFrom([...NAMES]), gs.integers({ minValue: 1, maxValue: 64 })));
+		const readings = tc.draw(gs.arrays(gs.oneOf(gs.just(null), gs.tuples(gs.arrays(slot, { minSize: 9, maxSize: 9 }), gs.integers({ minValue: 0, maxValue: 8 }))), { maxSize: 30 }));
+
+		const hotbars = readings.map((reading): Hotbar | null =>
+			reading === null ? null : { selected: reading[1], slots: reading[0].map((stack) => (stack === null ? null : { name: stack[0], count: stack[1] })) },
+		);
+
+		const events = hotbars.map((to, i): GameEvent => ({ kind: "hotbar.changed", from: hotbars[i - 1] ?? null, to, seq: i + 1, time }));
+		const head = tc.draw(gs.integers({ minValue: 0, maxValue: events.length }));
+		const seen: HotbarSlotEvent[] = [];
+		const subscription = createEvents(fixedJournal(events, head, tc.draw(gs.integers({ minValue: 1, maxValue: 5 })))).on(["hotbar.slot"], (change) => void seen.push(change));
+
+		expect(await subscription.ended).toMatchObject({ status: "error", error: { kind: "ClientGone" } });
+		const counts = (hotbar: Hotbar) => hotbar.slots.map((stack) => (stack === null ? new Map<string, number>() : new Map([[stack.name, stack.count]])));
+		const drawn = hotbars.flatMap((hotbar, i) => (hotbar === null ? [] : [{ hotbar, seq: i + 1 }]));
+		const base = drawn.findLast(({ seq }) => seq <= head) ?? drawn[0];
+
+		if (base === undefined) return void expect(seen).toEqual([]);
+		const held = counts(base.hotbar);
+
+		for (const later of drawn.filter(({ seq }) => seq > base.seq)) {
+			for (const change of seen.filter(({ seq }) => seq === later.seq)) {
+				expect(change.from).not.toBe(change.to);
+				expect(held[change.slot]?.get(change.item) ?? 0).toBe(change.from);
+
+				if (change.to === 0) held[change.slot]?.delete(change.item);
+				else held[change.slot]?.set(change.item, change.to);
+			}
+
+			expect(held).toEqual(counts(later.hotbar));
+		}
+
+		expect(seen.every(({ seq }) => seq > head && drawn.some((d) => d.seq === seq))).toBe(true);
+	});
+});
+
 test("on hands over only the kinds asked for, in order, from after the call; nothing after stop, and ended is Ok", async () => {
 	const world = new World();
 	const run = await simRun(world);
@@ -328,6 +420,30 @@ test("on hands over only the kinds asked for, in order, from after the call; not
 
 		expect(await subscription.ended).toEqual(Result.ok(undefined));
 		expect(seen).toEqual(["one", "two", "20 -> 14"]);
+	} finally {
+		await run.stop();
+	}
+});
+
+test("observations carry the hotbar, and on(['hotbar.slot']) sees a block come into it and leave it", async () => {
+	const world = new World();
+	const run = await simRun(world);
+
+	try {
+		const sdk = connect(run.layout.socket);
+		const seen: string[] = [];
+		const subscription = sdk.core.events.on(["hotbar.slot"], (change) => void seen.push(`${change.slot} ${change.item} ${change.from} -> ${change.to}`));
+
+		await Bun.sleep(300);
+		world.wood = 2;
+		await Bun.sleep(600);
+		expect(unwrap(await sdk.core.observe()).hotbar).toEqual({ selected: 0, slots: [{ name: "Oak Log", count: 2 }, ...Array.from({ length: 8 }, () => null)] });
+		world.wood = 0;
+		await Bun.sleep(600);
+		subscription.stop();
+
+		expect(await subscription.ended).toEqual(Result.ok(undefined));
+		expect(seen).toEqual(["0 Oak Log 0 -> 2", "0 Oak Log 2 -> 0"]);
 	} finally {
 		await run.stop();
 	}

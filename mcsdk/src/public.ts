@@ -70,6 +70,12 @@ export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting
 /** What a stack shows: its name as displayed and its size. */
 export type Stack = { name: string; count: number };
 
+/** A hotbar stack as drawn: its name as displayed (as in `slots`), its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
+export type HotbarStack = Stack & { durability?: number };
+
+/** The hotbar as drawn: its nine slots left to right, each a stack or null when empty, and the `selected` one, 0 to 8. */
+export type Hotbar = { slots: readonly (HotbarStack | null)[]; selected: number };
+
 /** One visible slot of the open menu: its group, its index in the group, and its stack, or null when it is empty. */
 export type Slot = { group: SlotGroup; index: number; item: Stack | null };
 
@@ -99,7 +105,8 @@ export type InBlock = { x: number; y: number; z: number };
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
  * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
  * at the frame, null when there is no player or the client does not report it.
- * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown.
+ * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown,
+ * and `hotbar` while the hotbar is not drawn (a menu is open, the HUD is hidden, in spectator mode) or the client does not report it.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  */
 export type Observation = {
@@ -108,6 +115,7 @@ export type Observation = {
 	capturedAt: string;
 	screen: { id: number | null; kind: ScreenKind; title: string | null } | null;
 	hud: Hud | null;
+	hotbar: Hotbar | null;
 	slots: Slot[];
 	carried: Stack | null;
 	camera: Camera | null;
@@ -145,6 +153,7 @@ export type EventBody =
 	| { kind: "chat.gap"; lost: number | null }
 	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
 	| { kind: "hud.changed"; hud: Hud | null }
+	| { kind: "hotbar.changed"; from: Hotbar | null; to: Hotbar | null }
 	| { kind: "death" }
 	| { kind: "control.granted"; execution: string }
 	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
@@ -160,8 +169,14 @@ export type EventsBatch = { cursor: number; events: GameEvent[] };
 /** A drop in health between two HUD readings, derived from `hud.changed`: health went `from` one value `to` a lower one. `seq` and `time` are those of the `hud.changed` that showed the drop. */
 export type DamageEvent = { kind: "damage"; from: number; to: number; seq: number; time: string };
 
-/** What `events.on` hands a handler: a journal event, or a `damage` derived from the journal. */
-export type SubscribedEvent = GameEvent | DamageEvent;
+/**
+ * A change in how many of `item` one hotbar `slot` holds between two hotbar readings, derived from `hotbar.changed`: the count went `from` one value `to` another,
+ * 0 when the item is not there. A slot whose item changed gives one for the item that left and one for the item that came. `seq` and `time` are those of the `hotbar.changed`.
+ */
+export type HotbarSlotEvent = { kind: "hotbar.slot"; slot: number; item: string; from: number; to: number; seq: number; time: string };
+
+/** What `events.on` hands a handler: a journal event, or a `damage` or `hotbar.slot` derived from the journal. */
+export type SubscribedEvent = GameEvent | DamageEvent | HotbarSlotEvent;
 
 export type SubscribedKind = SubscribedEvent["kind"];
 

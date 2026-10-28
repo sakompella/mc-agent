@@ -273,6 +273,7 @@ export class Game {
 			capturedAt: capturedAtUtc,
 			screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title },
 			hud: screen?.hud ?? null,
+			hotbar: screen?.hotbar ?? null,
 			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
 			camera,

@@ -7,6 +7,7 @@
 - Amended by the user, 2026-10-25: structured reads of what is on screen, and the test each must pass.
 - Amended by the user, 2026-10-26: the camera's absolute pitch and yaw, an exception to the F3 ban (#203).
 - Amended by the user, 2026-10-26: the feet's position within their block, the other exception (#210).
+- Amended by the user, 2026-10-28: the hotbar is read while it is drawn.
 
 ## Context
 
@@ -22,7 +23,8 @@ Allowed examples:
 
 - the rendered frame;
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
-- the HUD as shown: health, hunger, armor, air, experience level. The hotbar is on screen too, but for now it stays in the frame only, with no text hint;
+- the HUD as shown: health, hunger, armor, air, experience level;
+- the hotbar while it is drawn (the game world or chat in front, the HUD not hidden, not in spectator mode), with every observation: its nine stacks, each by the name an open menu's slots give it and its count, the item's durability bar as the fraction drawn only while the bar is drawn, and the selected slot (the user, 2026-10-28: "run hotbar read cmds + events", after the T13 run analysis showed 23 inventory checks spent learning what the hotbar showed). It passes the four tests of "Structured reads": it is drawn in every such frame; a player sees each stack's icon, count and bar at a glance and learns its name by selecting it or opening the inventory, so nothing is more precise than what is drawn; it is no coordinate, facing or debug data; and it changes no input. It carries no enchantments, NBT or exact damage. The rest of the inventory is not on screen, so it stays unread outside the menus that draw it;
 - inventory and container contents while that screen is open;
 - chat and system messages while they are on screen, such as death messages;
 - information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory. Making the agent hover just to read it would be pointless, so it counts as visible.
@@ -74,7 +76,7 @@ The effect of names on play is measured, as for the height grid: the switch is p
 
 ## Consequences
 
-Screen and HUD state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
+Screen, HUD and hotbar state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 
 ## Evidence
 
