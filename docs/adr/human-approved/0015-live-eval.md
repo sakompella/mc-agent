@@ -16,7 +16,7 @@ An early-game run records the server's telemetry (`server.jsonl`) and, for the p
 
 ## Consequences
 
-Scenes come in seeded families (`liveeval/scene.py`), so a suite can run many layouts and each run is still rebuilt from the same seed.
+Scenes come in seeded families (`liveeval/src/scene.ts`), so a suite can run many layouts and each run is still rebuilt from the same seed.
 
 ## Evidence
 

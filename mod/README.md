@@ -18,11 +18,11 @@ Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known
 
 ## Install
 
-Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/lamo-run`, not the mounted source folder. `python3 client/setup_instances.py` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+Build with `./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build`. Gradle downloads dependencies to `~/.gradle`. The dev game directory is `~/lamo-run`, not the mounted source folder. `bun tools/src/setup-instances.ts` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
 
 ## Config
 
-The first launch writes `config/lamo.json` with these defaults (loopback, no token). `client/setup_instances.py` writes each instance's port, a `token_file` pointing to the checkout's `run/bridge-token`, and the loopback allowlist `["127.0.0.0/8", "::1"]`. The bind stays on loopback. Remote access needs an explicit bind and a real remote allowlist; the example's placeholders are not copied.
+The first launch writes `config/lamo.json` with these defaults (loopback, no token). `tools/src/setup-instances.ts` writes each instance's port, a `token_file` pointing to the checkout's `run/bridge-token`, and the loopback allowlist `["127.0.0.0/8", "::1"]`. The bind stays on loopback. Remote access needs an explicit bind and a real remote allowlist; the example's placeholders are not copied.
 
 ```json
 {"bind":"127.0.0.1","port":8766,"token":"","capture_interval_ms":50}
@@ -276,7 +276,7 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 ## Verification
 
-`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build` checks input parsing, statistics and mixin targets. `python3 tests/replay_protocol.py --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+`./gradlew --project-cache-dir "$HOME/.cache/lamo-gradle" build` checks input parsing, statistics and mixin targets. `bun ../tools/src/replay-protocol.ts --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
 Measurements and renderer results are in `../docs/results/2026-10-07-hidden-renderer-timing.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 
@@ -290,7 +290,7 @@ Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the co
 - It cancels `setMode`, `toggleFullScreen`, `updateFullscreen`, `changeFullscreenVideoMode`, `setIcon`, `selectCursor`, raw mouse input and `InputConstants.grabOrReleaseMouse` (no OS cursor warp or capture), forces swap interval 0, and sends every `tinyfd_messageBox` dialog to stderr.
 - `Minecraft.isWindowActive()` returns true (virtual focus), so the game does not pause or throttle for lost focus.
 
-Use `tools/guard/guard` around every hidden launch; see `tools/run_hidden_client.py`. `./gradlew offlineMixinProbe` (part of `check`) checks the mixin targets.
+Use `tools/guard/guard` around every hidden launch; see `tools/src/hidden-client.ts`. `./gradlew offlineMixinProbe` (part of `check`) checks the mixin targets.
 
 The macOS parts (Accessory policy, menu bar hint, NSWindow checks, the critical frame timer) run only on macOS (`IS_MAC` in `HiddenMode.kt`). On Linux the same GLFW hints apply and the limiter sleeps with `parkNanos`. The guard is a macOS tool. The client test on the server host ran under `cage`, a headless Wayland compositor, without the guard (`../RUNBOOK.md`).
 

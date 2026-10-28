@@ -29,9 +29,9 @@ export const AGENT_FILES = {
 	workspace: "records/workspace",
 } as const;
 
-/** What `client_options.RESTORE` says to do when a guarded client setting changed. */
+/** What to do when a guarded client setting changed. */
 export const CLIENT_OPTIONS_RESTORE =
-	"Stop the set's client, rebuild its instance (client/setup_instances.py rewrites options.txt from the template) and start it again. " +
+	"Stop the set's client, rebuild its instance (tools/src/setup-instances.ts rewrites options.txt from the template) and start it again. " +
 	"If the new GUI scale or key binds are meant, delete run/client/NAME/options.baseline.txt so the next run stores them.";
 
 export type Record = typeof RunRecord.Type;

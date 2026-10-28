@@ -251,7 +251,7 @@ const decide = (request: HttpServerRequest.HttpServerRequest, site: Site) =>
 		return yield* json(Decision, decision);
 	}).pipe(Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))));
 
-/** The viewer's answer to one request: the same routes, headers and refusals as `server.py`. */
+/** The viewer's answer to one request. */
 export const app = (site: Site) =>
 	Effect.gen(function* () {
 		const request = yield* HttpServerRequest.HttpServerRequest;

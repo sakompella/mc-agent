@@ -134,3 +134,21 @@ test("a server that stops answering fails the command after the timeout", async 
 test("an encoded command is what the protocol says: length, id, kind, body, two NULs", () => {
 	expect(encodePacket({ id: 7, kind: KIND_COMMAND, body: "list" })).toEqual(Buffer.from([14, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 108, 105, 115, 116, 0, 0]));
 });
+
+test("the command line sends its words as one command to the selected set's server and prints the reply", async () => {
+	const [printed, commands] = await Effect.gen(function* () {
+		const server = yield* fakeRcon("secret", (command) => ({ text: `re: ${command}` }));
+		const environment = { ...process.env, LAMO_SET: "lamo", MC_SERVER_HOST: "127.0.0.1", MC_RCON_PORT: String(server.port), MC_RCON_PASSWORD: "secret" };
+
+		const run = yield* Effect.promise(async () => {
+			const child = Bun.spawn(["bun", `${import.meta.dir}/../src/rcon.ts`, "whitelist", "add tb_alpha"], { env: environment, stdout: "pipe" });
+
+			return [await new Response(child.stdout).text(), await child.exited] as const;
+		});
+
+		return [run, server.commands] as const;
+	}).pipe(Effect.scoped, Effect.runPromise);
+
+	expect(printed).toEqual(["re: whitelist add tb_alpha\n", 0]);
+	expect(commands).toEqual(["whitelist add tb_alpha"]);
+});

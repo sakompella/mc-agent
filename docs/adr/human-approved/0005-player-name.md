@@ -17,8 +17,8 @@ The default set's name is `lamo`, a play on "LM" (language model). It lives in `
 
 ## Consequences
 
-Offline-mode UUIDs come from the name, so renaming makes a new player. Several sets need a name per set in the telemetry plugin, liveeval and `tools/mc.sh`, and a whitelist entry on each server: `tools/mc.sh` and liveeval take it from the set's settings file, `sync-server` gives it to the telemetry plugin, and `server/setup_server.py` whitelists it.
+Offline-mode UUIDs come from the name, so renaming makes a new player. Several sets need a name per set in the telemetry plugin, liveeval and `tools/mc.sh`, and a whitelist entry on each server: `tools/mc.sh` and liveeval take it from the set's settings file, `sync-server` gives it to the telemetry plugin, and `tools/src/setup-server.ts` whitelists it.
 
 ## Evidence
 
-client/player_name.txt, run/set.env.example, tools/site_env.py
+client/player_name.txt, run/set.env.example, tools/src/site.ts

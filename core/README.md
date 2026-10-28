@@ -10,4 +10,4 @@ Python-compatible JSON, numbers and text for the TypeScript packages. It has no 
 
 ## Tests
 
-`core/test/properties.ts` lists each property: a Python expression and what core answers for the same case. `bun test` checks each against the answers Python gave, kept in `test/vectors/`, and, when `python3` is on PATH (`nix develop`), against Python on newly drawn cases. Both leave out a drawn case that holds a character Bun's Unicode assigns and that Python's does not know, since Python escapes such a character in `repr`. `bun core/test/freeze.ts [NAME...]` draws new cases and writes Python's answers to the vectors of the named properties (all without names); run it for a property after changing it.
+`core/test/properties.ts` lists each property: a Python expression and what core answers for the same case. `bun test` checks each against the answers Python 3.14 gave on Hegel-drawn cases, kept in `test/vectors/`. The vectors were frozen before Python left the repo (tag `python-final` has `core/test/freeze.ts`, which drew them); they are not regenerated.

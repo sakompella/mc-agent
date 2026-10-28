@@ -1,6 +1,8 @@
 import net from "node:net";
-import { Cause, Context, Duration, Effect, FileSystem, Layer, Queue, Redacted, Schema, Semaphore } from "effect";
-import type { GameSet } from "./site.ts";
+import { Cause, Console, Context, Duration, Effect, FileSystem, Layer, Queue, Redacted, Schema, Semaphore } from "effect";
+import { Argument, Command } from "effect/cli";
+import { type GameSet, Sets } from "./site.ts";
+import { CHECKOUT, fail, runTool } from "./tool.ts";
 
 export const KIND_AUTH = 3;
 
@@ -173,4 +175,21 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 				});
 			}),
 		);
+}
+
+if (import.meta.main) {
+	const command = Command.make("rcon", { words: Argument.String("command").pipe(Argument.variadic({ min: 1 })) }, ({ words }) =>
+		Effect.gen(function* () {
+			const set = yield* (yield* Sets).selected;
+			const target = yield* rconTarget(set, CHECKOUT);
+			const reply = yield* Rcon.use((rcon) => rcon.command(words.join(" "))).pipe(Effect.provide(Rcon.layer(target)));
+
+			yield* Console.log(reply);
+		}).pipe(
+			Effect.catchTag("RconUnavailable", (error) => Effect.fail(fail("rcon", error.message))),
+			Effect.provide(Sets.layer(CHECKOUT, process.env)),
+		),
+	);
+
+	runTool(Command.run(command, { version: "0.0.0" }));
 }

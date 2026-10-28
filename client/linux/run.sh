@@ -17,7 +17,7 @@ ROOT=$(cd "$HERE/../.." && pwd)
 # nixos-unstable of 2026-10-20: glibc 2.44, the glibc of server-box's /run/opengl-driver Mesa (26.2.5). A JDK built against an older
 # glibc cannot load that Mesa, so move this pin when the system's glibc moves.
 NIXPKGS=github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944
-GCROOT=$LAMO/gcroots/lamo-client  # tools/ (cage, wlr-randr, xdotool, curl, python3, portablemc, X and GL libraries) and jdk/
+GCROOT=$LAMO/gcroots/lamo-client  # tools/ (cage, wlr-randr, xdotool, curl, bun, portablemc, X and GL libraries) and jdk/
 FABRIC=fabric:1.21.11:0.19.5
 INSTANCE=sodium-min
 MOD_JAR=$ROOT/mod/build/libs/lamo-0.1.0.jar
@@ -89,7 +89,7 @@ build_tools() {
     pkgs.linkFarm \"lamo-client\" [
       { name = \"jdk\"; path = pkgs.jdk21_headless; }
       { name = \"tools\"; path = pkgs.symlinkJoin { name = \"lamo-client-tools\"; paths = with pkgs; [
-        cage wlr-randr xdotool curl python3 portablemc libglvnd libx11 libxext libxcursor libxrandr libxxf86vm libxi libxrender
+        cage wlr-randr xdotool curl bun portablemc libglvnd libx11 libxext libxcursor libxrandr libxxf86vm libxi libxrender
         libxfixes libxcb libpulseaudio alsa-lib ]; }; }
     ]"
   TOOLS=$GCROOT/tools
@@ -139,9 +139,9 @@ case "${1:-}" in
     build_tools
     if [[ ! -f $TOKEN_FILE ]]; then
       [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
-      (umask 077; "$TOOLS/bin/python3" -c 'import secrets; print(secrets.token_urlsafe(32))' > "$TOKEN_FILE")
+      (umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > "$TOKEN_FILE")
     fi
-    "$TOOLS/bin/python3" "$ROOT/client/setup_instances.py" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
+    "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
     if [[ -n $WORLD ]]; then join=(--join-world "$WORLD"); else join=(--join-server "${SERVER%:*}" --join-server-port "${SERVER##*:}"); fi
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE

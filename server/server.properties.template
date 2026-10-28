@@ -1,4 +1,4 @@
-# Rendered to server.properties by setup_server.py with the MC_* keys of run/site.env (the environment overrides them).
+# Rendered to server.properties by tools/src/setup-server.ts with the MC_* keys of run/site.env (the environment overrides them).
 # Only keys that differ from Paper's defaults are listed. Paper adds the rest on start.
 server-ip=${MC_SERVER_HOST}
 server-port=${MC_SERVER_PORT}

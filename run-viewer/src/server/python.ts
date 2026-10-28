@@ -4,7 +4,7 @@ import type { Json } from "@lamo/core/json";
 import { pythonLength, pythonSlice } from "@lamo/core/python-text";
 
 /**
- * What the viewer's answers need to say exactly as `server.py` said them, beside `@lamo/core`'s Python text: times, clipped text, text files and truth.
+ * What the viewer's answers need to say exactly as the Python viewer (`run-viewer/server.py` at tag `python-final`) said them, beside `@lamo/core`'s Python text: times, clipped text, text files and truth.
  * Request keys and report ids are hashes of that text, so a cached summary or a decision stays found.
  */
 

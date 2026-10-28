@@ -12,7 +12,7 @@ const PauseEvent = Type.Union([
 	Type.Object({ kind: Type.Literal("rate-limit-give-up"), service: Type.String(), status: Type.Number() }),
 ]);
 
-/** A line of the run's `rate-limits.jsonl`, stamped `t` when it was written: the lines the evaluator follows (`liveeval/pause.py`). */
+/** A line of the run's `rate-limits.jsonl`, stamped `t` when it was written: the lines the evaluator follows (`liveeval/src/pause.ts`). */
 export const PauseLine = Type.Intersect([Type.Object({ t: Type.String() }), PauseEvent]);
 
 export type PauseLine = Static<typeof PauseLine>;

@@ -2,7 +2,7 @@
 
 Where agent-written code runs, and the one process it may talk to (ADR-0045): a launcher, a broker that drives the game for the run's programs, a pinned seccomp profile, the runtime that runs agent code through them, `program run`, which runs one program with `bun run` in a container, and `agent`, the programming agent's main loop on that runtime. AI calls go through the broker and pi-ai, with the route credentials held outside the container. The SDK the programs import is `../mcsdk/`.
 
-It is a package at the repo root because it is the agent and its runtime, and it is TypeScript on bun, so it does not belong in `tools/` (shell and Python).
+It is a package at the repo root because it is the agent and its runtime, and it is TypeScript on bun, so it does not belong in `tools/` (the host tools).
 
 ```
 src/seccomp.ts     the hardened seccomp profile, generated from the vendored container-libs profile
@@ -54,7 +54,7 @@ test/sim/          the game simulator the tests play against (`GameSim`)
 
 ## Commands
 
-Enter `nix develop` from the repo root, then run from `sandbox/`. The locked shell supplies Bun and Python, plus libstdc++ on Linux for Hegel. Run `bun install` once here and `bun install --frozen-lockfile` once in `../mcsdk`, whose libraries every run copies. On server-box the host settings are in `RUNBOOK.md` ("Sandbox on server-box").
+Enter `nix develop` from the repo root, then run from `sandbox/`. The locked shell supplies Bun, plus libstdc++ on Linux for Hegel. Run `bun install` once here and `bun install --frozen-lockfile` once in `../mcsdk`, whose libraries every run copies. On server-box the host settings are in `RUNBOOK.md` ("Sandbox on server-box").
 
 ```sh
 bun src/cli.ts seccomp                # print the hardened profile podman is given
