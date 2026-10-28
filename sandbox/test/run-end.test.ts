@@ -88,7 +88,7 @@ test.each([undefined, "low", "medium", "high"] as const)(
 			expect(bodies[0]).toContain("Objective: wait");
 			expect(JSON.parse(bodies[0] ?? "{}").output_config.effort).toBe(effort ?? "medium");
 			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).models.main.effort).toBe(effort);
-			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).imageWindow).toBe(IMAGE_WINDOW);
+			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).imageWindow).toEqual(IMAGE_WINDOW);
 		} finally {
 			sim.stop();
 			await service.stop(true);

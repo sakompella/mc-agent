@@ -4,6 +4,7 @@ import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
@@ -74,7 +75,12 @@ console.log(seen.isOk() ? "saved" : seen.error.kind);
 
 describe.skipIf(!available)("the main loop's file tools and the papercut command, in a sandbox container on the run's broker", () => {
 	test("write, edit and read act on /work; read shows a frame a program saved; papercut runs by name and its report is stamped, with the parent its execution claimed, where the sandbox cannot read it", async () => {
-		const t = await simRuntime({ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: null, imageWindow: 8 } }, new World(), FRAME_PNG);
+		const t = await simRuntime(
+			{ about: { harness: "programming-agent", objective: "files", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: null, imageWindow: IMAGE_WINDOW } },
+			new World(),
+			FRAME_PNG,
+		);
+
 		const { layout } = t.runtime;
 
 		const spec = {

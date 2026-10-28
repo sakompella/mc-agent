@@ -6,6 +6,7 @@ import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { IMAGE_WINDOW } from "../src/image-window.ts";
 import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED } from "../src/main-loop.ts";
@@ -120,7 +121,7 @@ const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Prom
 		disabled: [],
 	});
 
-const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: 8 } as const;
+const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW } as const;
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
 	test("its tools write, run, edit and read files; a chat message arrives while a program runs, and its bash command's end arrives as an event; the trace, the manifest and the records follow", async () => {

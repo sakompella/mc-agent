@@ -51,6 +51,8 @@ const Knowledge = Type.Object({ seedSha256: NullableString });
 /** The main conversation's tools and those disabled in it; null when no main loop ran. */
 const Tools = Type.Union([Type.Object({ available: Type.Immutable(Type.Array(Type.String())), disabled: Type.Immutable(Type.Array(Type.String())) }), Type.Null()]);
 
+const ImageWindow = Type.Object({ min: Type.Integer(), max: Type.Integer() });
+
 const ManifestFields = {
 	run: Type.String(),
 	traceSchema: Type.Number(),
@@ -72,8 +74,8 @@ const ManifestFields = {
 	mainModel: NullableString,
 	limits: Limits,
 	tools: Tools,
-	/** How many of the newest image-bearing tool results keep their images in the main loop's model requests; null when no main loop ran. Manifests from before images were windowed lack it. */
-	imageWindow: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
+	/** Between how many of the newest image-bearing tool results keep their images in the main loop's model requests (`IMAGE_WINDOW`); null when no main loop ran. Manifests from before images were windowed lack it. */
+	imageWindow: Type.Optional(Type.Union([ImageWindow, Type.Null()])),
 	/** How long the run waits out a rate limit with the game paused. */
 	pause: RateLimitPolicy,
 	objective: Type.String(),
@@ -122,7 +124,7 @@ export const parseRecordedManifest = versionedRecordParser({
 });
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
-export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null; imageWindow: number | null };
+export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null; imageWindow: Static<typeof ImageWindow> | null };
 
 const output = (command: string[], cwd = REPO): string | null => {
 	const ran = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "ignore" });

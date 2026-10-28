@@ -21,7 +21,7 @@ const imagesOf = (message: Message): number => (message.role === "toolResult" ? 
 
 /** A conversation of turns, each a user message and an assistant message whose calls each read an image or a text file, followed by their results. */
 const conversation = gs.composite((tc): Message[] => {
-	const turns = tc.draw(gs.arrays(gs.arrays(gs.booleans(), { maxSize: 4 }), { maxSize: 12 }));
+	const turns = tc.draw(gs.arrays(gs.arrays(gs.booleans(), { minSize: 1, maxSize: 4 }), { maxSize: 40 }));
 	let call = 0;
 
 	return turns.flatMap((reads, turn): Message[] => {
@@ -44,32 +44,35 @@ const conversation = gs.composite((tc): Message[] => {
 	});
 });
 
-test("property: a request keeps the images of only the newest image-bearing results; the others become a line naming the path, and everything else is unchanged", () => {
+test("property: a request keeps the images of only the newest image-bearing results, all of them up to the window's max and at least its min; the others become a line naming the path, and everything else is unchanged", () => {
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const stored = structuredClone(messages);
 		const sent = windowImages(messages);
 		const bearing = messages.flatMap((message, index) => (imagesOf(message) > 0 ? [index] : []));
-		const kept = new Set(bearing.slice(-IMAGE_WINDOW));
+		const kept = sent.reduce((sum, message) => sum + imagesOf(message), 0);
+		const newest = new Set(bearing.slice(bearing.length - kept));
 
 		expect(messages).toEqual(stored);
+		expect(kept).toBe(bearing.length <= IMAGE_WINDOW.max ? bearing.length : kept);
+		expect(kept).toBeLessThanOrEqual(IMAGE_WINDOW.max);
+		expect(kept).toBeGreaterThanOrEqual(Math.min(bearing.length, IMAGE_WINDOW.min));
 		expect(sent.map((message) => [message.role, message.role === "toolResult" ? message.toolCallId : null])).toEqual(
 			messages.map((message) => [message.role, message.role === "toolResult" ? message.toolCallId : null]),
 		);
 		messages.forEach((original, index) => {
 			const message = sent[index];
 
-			if (imagesOf(original) === 0 || kept.has(index)) expect(message).toEqual(original);
+			if (imagesOf(original) === 0 || newest.has(index)) expect(message).toEqual(original);
 			else
 				expect(message?.role === "toolResult" ? message.content.map((block) => (block.type === "text" ? PLACEHOLDER.exec(block.text)?.[1] : null)) : message).toEqual([
 					`/work/frame-${original.role === "toolResult" ? original.toolCallId.slice(5) : ""}.png`,
 				]);
 		});
-		expect(sent.reduce((sum, message) => sum + imagesOf(message), 0)).toBe(Math.min(bearing.length, IMAGE_WINDOW));
 	});
 });
 
-test("property: a request's prefix changes only when a new image comes, so the provider's cache of it holds", () => {
+test("property: as images come, a request's prefix changes first at the image past the window's max and then at most once per max - min + 1 new images, and never without a new image", () => {
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const cut = tc.draw(gs.integers({ minValue: 0, maxValue: messages.length }));
@@ -78,10 +81,22 @@ test("property: a request's prefix changes only when a new image comes, so the p
 
 		if (!newImages) expect(windowImages(messages).slice(0, cut)).toEqual([...before]);
 		expect(windowImages(before)).toEqual([...before]);
+
+		const requests = messages.flatMap((message, index) => (imagesOf(message) > 0 ? [windowImages(messages.slice(0, index + 1))] : []));
+
+		const changedAt = requests.flatMap((request, image) => {
+			const previous = requests[image - 1];
+
+			return previous !== undefined && !Bun.deepEquals(request.slice(0, previous.length), previous) ? [image + 1] : [];
+		});
+
+		expect(changedAt.every((image, i) => image - (changedAt[i - 1] ?? 0) >= (i === 0 ? IMAGE_WINDOW.max + 1 : IMAGE_WINDOW.max - IMAGE_WINDOW.min + 1))).toBe(true);
+
+		if (requests.length > IMAGE_WINDOW.max) expect(changedAt[0]).toBe(IMAGE_WINDOW.max + 1);
 	});
 });
 
-test("the main loop sends a conversation of 20 frame reads with the newest 8 frames and 12 lines in their places, and keeps all 20 in the stored conversation", async () => {
+test("the main loop sends a conversation of 20 frame reads, past the window's max of 16 once, with the newest 11 frames and 9 lines in their places, and keeps all 20 in the stored conversation", async () => {
 	const t = await simRuntime({
 		about: { harness: "programming-agent", objective: "look", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW },
 	});
@@ -138,8 +153,8 @@ test("the main loop sends a conversation of 20 frame reads with the newest 8 fra
 			(requests.at(-1) ?? []).flatMap((message) => (message.role === "assistant" ? message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : [])) : [])),
 		);
 		expect(results.map((result) => (result.content[0]?.type === "image" ? "image" : PLACEHOLDER.exec(result.content[0]?.text ?? "")?.[1]))).toEqual([
-			...frames.slice(0, 12),
-			...Array.from({ length: 8 }, () => "image"),
+			...frames.slice(0, 9),
+			...Array.from({ length: 11 }, () => "image"),
 		]);
 		expect(readFileSync(t.runtime.layout.conversation, "utf8").match(/^\[result read\] \[image\] /gm)).toHaveLength(20);
 	} finally {
