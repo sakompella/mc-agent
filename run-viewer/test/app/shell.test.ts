@@ -21,7 +21,12 @@ const run: Run = {
 	frameSize: null,
 	evaluator: null,
 	latency: {},
-	moments: [{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" }],
+	moments: [
+		{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" },
+		{ kind: "bash", at: START + 2000, end: START + 3000, id: 1, command: "ls", mode: "run", span: "span-1", status: "exit 0", tail: "", output: "" },
+		{ kind: "execution", at: START + 2500, end: START + 2800, execution: "x-1", program: "look.ts", source: null, claimedParent: "span-1", bash: 1, spendUsd: null },
+		{ kind: "look", at: START + 2600, image: "frame-1", via: "screenshot", label: "frame-1", call: null },
+	],
 };
 
 const failing: Summaries = {
@@ -62,6 +67,23 @@ test("the Story tab says the last summary call failed and how many are still to 
 		scrubberMounted,
 		Scene.click(Scene.role("tab", { name: /story/i })),
 		Scene.tap(({ html }) => expect(textIn(html, ".pane")).toContain("The last summary call failed: 429 Too Many Requests. 7 to come.")),
+	);
+});
+
+test("a story paragraph links its time range to the timeline and none of the tool calls it covers", () => {
+	const told: Summaries = { ...failing, error: null, pending: 0, stories: [{ start: START, end: START + 60_000, text: "It looked around and listed the files." }] };
+	const storyPage = runPageUpdate(page, RunPageMessage.LoadedSummaries({ id: run.id, summaries: told })).model;
+
+	Scene.scene(
+		{ update, view },
+		Scene.given({ ...shell, runPage: storyPage }),
+		scrubberMounted,
+		Scene.click(Scene.role("tab", { name: /story/i })),
+		Scene.tap(({ html }) => {
+			expect(textIn(html, ".pane")).toContain("It looked around and listed the files.");
+			expect(textIn(html, ".pane")).toContain("0:00–1:00");
+			expect(Option.isNone(Scene.find(html, ".pane .chip"))).toBe(true);
+		}),
 	);
 });
 

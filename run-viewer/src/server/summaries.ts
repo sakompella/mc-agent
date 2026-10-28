@@ -1,12 +1,12 @@
 import { createHash } from "node:crypto";
 import { mkdirSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { Clock, Context, Duration, Effect, Layer, Option, Predicate, Queue, Redacted, Schema } from "effect";
+import { Clock, Context, Duration, Effect, Layer, Option, Predicate, Queue, Redacted, type Scope, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 import { fieldOf, isFields, type Json } from "@lamo/core/json";
 import { pythonDumps } from "@lamo/core/python-json";
 import { pythonLength, pythonStr, splitLines } from "@lamo/core/python-text";
-import { Links, type Moment, type Run, type Summaries, type ToolMoment } from "../wire.ts";
+import type { Moment, Run, Summaries, ToolMoment } from "../wire.ts";
 import { clip, readText, truthy } from "./python.ts";
 import { unifiedDiff } from "./unified-diff.ts";
 
@@ -34,6 +34,11 @@ const STORY_MAX_MS = 180_000;
 
 const EVIDENCE_CHARS = 24_000;
 
+const OBJECTIVE_CHARS = 1_000;
+
+/** Calls to the model at once, across calls and stories and across runs. */
+const CONCURRENCY = 6;
+
 /** A high guess, so the estimate of a call's tokens before it is made errs high. */
 const CHARS_PER_TOKEN = 3;
 
@@ -51,12 +56,9 @@ interface Entry {
 	readonly at: number;
 	readonly text: string;
 	readonly boundary: boolean;
-	readonly bash: ReadonlyArray<number>;
-	readonly executions: ReadonlyArray<string>;
-	readonly frames: ReadonlyArray<string>;
 }
 
-const entry = (at: number, text: string, more: Partial<Omit<Entry, "at" | "text">> = {}): Entry => ({ at, text, boundary: false, bash: [], executions: [], frames: [], ...more });
+const entry = (at: number, text: string, boundary = false): Entry => ({ at, text, boundary });
 
 interface Window {
 	readonly start: number;
@@ -176,7 +178,7 @@ export const timeline = (run: Run): Timeline => {
 		switch (m.kind) {
 			case "event":
 				conversation.push(m.at);
-				entries.push(entry(m.at, `event: ${clip(m.text, 800)}`, { boundary: true }));
+				entries.push(entry(m.at, `event: ${clip(m.text, 800)}`, true));
 				break;
 			case "words":
 				conversation.push(m.at);
@@ -197,29 +199,27 @@ export const timeline = (run: Run): Timeline => {
 			}
 
 			case "look":
-				entries.push(entry(m.at, `looked at an image (${m.via} ${m.label})`, { frames: [m.image] }));
+				entries.push(entry(m.at, `looked at an image (${m.via} ${m.label})`));
 				break;
 			case "execution": {
 				const program = m.program || m.execution;
 				const via = m.bash === null ? "" : ` by bash ${m.bash}`;
-				entries.push(entry(m.at, `program ${program} started${via}`, { bash: m.bash === null ? [] : [m.bash], executions: [m.execution] }));
+				entries.push(entry(m.at, `program ${program} started${via}`));
 
 				if (m.end !== null) {
 					const source = m.source === null || files.has(program) ? "" : `, its source:\n${clip(m.source, 3000)}`;
-					entries.push(entry(m.end, `program ${program} ended${source}`, { executions: [m.execution] }));
+					entries.push(entry(m.end, `program ${program} ended${source}`));
 				}
 
 				break;
 			}
 
 			case "bash":
-				entries.push(entry(m.at, "", { bash: [m.id] }));
-
-				if (m.end !== null) entries.push(entry(m.end, `bash ${m.id} ended: ${pythonStr(m.status)}`, { bash: [m.id], boundary: true }));
+				if (m.end !== null) entries.push(entry(m.end, `bash ${m.id} ended: ${pythonStr(m.status)}`, true));
 
 				break;
 			case "llm":
-				entries.push(entry(m.end, `code asked ${m.name}: ${clip(m.prompt ?? "", 600)}\n-> ${clip(m.answer || m.status, 400)}`, { frames: m.images }));
+				entries.push(entry(m.end, `code asked ${m.name}: ${clip(m.prompt ?? "", 600)}\n-> ${clip(m.answer || m.status, 400)}`));
 				break;
 			case "log":
 				entries.push(entry(m.at, `program log ${m.level} ${m.event} ${clip(pythonDumps(m.fields), 300)}`));
@@ -281,12 +281,6 @@ const evidence = (line: Timeline, window: Window): string =>
 		EVIDENCE_CHARS,
 	);
 
-const links = (line: Timeline, window: Window): Links => {
-	const found = inside(line, window);
-
-	return { bash: [...new Set(found.flatMap((one) => one.bash))], executions: [...new Set(found.flatMap((one) => one.executions))], frames: [...new Set(found.flatMap((one) => one.frames))] };
-};
-
 const ABOUT =
 	"You watch a programming agent that plays Minecraft by writing TypeScript programs against an SDK and running them with bash in a " +
 	"sandbox. You get one stretch of its activity from its records: files it wrote or changed, commands and programs it ran and their " +
@@ -301,8 +295,8 @@ const INSTRUCTIONS: Readonly<Record<Kind, string>> = {
 		"words, on what the call does, or for a file it writes, what that code is meant to do. Say how it went only when its result shows it.",
 	story:
 		ABOUT +
-		" Continue the story of the run with one short paragraph, two to four sentences: what the agent tried, what happened and what it " +
-		"learned or changed. The previous paragraph, if any, is there for continuity; do not repeat it. Answer with `paragraph`.",
+		" Tell this stretch of the run's story in one short paragraph, two to four sentences: what the agent tried, what happened and what it " +
+		"learned or changed. The objective the agent was given is there for context. Answer with `paragraph`.",
 };
 
 const FIELD: Readonly<Record<Kind, string>> = { call: "line", story: "paragraph" };
@@ -310,8 +304,8 @@ const FIELD: Readonly<Record<Kind, string>> = { call: "line", story: "paragraph"
 const MAX_OUTPUT_TOKENS: Readonly<Record<Kind, number>> = { call: 100, story: 500 };
 
 /** The Responses request for a call or a story window: strict structured output (#150), thinking off. */
-export const request = (kind: Kind, evidenceText: string, previous?: string) => {
-	const context = previous ? `Previous paragraph:\n${previous}\n\n` : "";
+export const request = (kind: Kind, evidenceText: string, objective?: string) => {
+	const context = objective ? `Objective:\n${objective}\n\n` : "";
 	const schema = { type: "object", properties: { [FIELD[kind]]: { type: "string" } }, required: [FIELD[kind]], additionalProperties: false };
 
 	return {
@@ -343,20 +337,18 @@ const answerText = (kind: Kind, answer: Json): string | undefined => {
 	return Predicate.isString(text) ? text : undefined;
 };
 
-const Frozen = Schema.Struct({ kind: Schema.String, start: Schema.Number, end: Schema.Number, evidence: Schema.String, links: Schema.Json });
+const Frozen = Schema.Struct({ kind: Schema.String, start: Schema.Number, end: Schema.Number, evidence: Schema.String });
 
 const Attempt = Schema.Struct({ key: Schema.String, at: Schema.Number, inputTokens: Schema.Number, outputTokens: Schema.Number, estimated: Schema.Boolean, error: Schema.NullOr(Schema.String) });
 
 type Attempt = typeof Attempt.Type;
 
-/** A run's cache file. Caches written before call lines also hold `intent` windows, which nothing reads. */
+/** A run's cache file. Caches written before call lines also hold `intent` windows, which nothing reads; those from before the Story dropped its links hold `links` in their windows, ignored. */
 const Cache = Schema.Struct({ windows: Schema.Array(Frozen), answers: Schema.Record(Schema.String, Schema.Struct({ kind: Schema.String, answer: Schema.Json })), attempts: Schema.Array(Attempt) });
 
 type Cache = typeof Cache.Type;
 
 const decodeCache = Schema.decodeUnknownSync(Schema.fromJsonString(Cache));
-
-const decodeLinks = Schema.decodeUnknownSync(Links);
 
 /** The tokens the provider reported for an attempt. Older caches hold guesses for calls it reported none for (`estimated`); those count 0. */
 const reported = (attempt: Attempt): Attempt => (attempt.estimated ? { ...attempt, inputTokens: 0, outputTokens: 0 } : attempt);
@@ -423,7 +415,7 @@ interface Wanted {
 	error: string | null;
 }
 
-/** Serves a run's summaries from its cache file and, with a model, makes the missing ones one at a time on a worker fiber, oldest first, never twice for one request and never past the run's cap. */
+/** Serves a run's summaries from its cache file and, with a model, makes the missing ones oldest first, `CONCURRENCY` at a time, never twice for one request and never past the run's cap, counting the calls in flight at their estimates. */
 export class Summarizer extends Context.Service<Summarizer, { view(run: Run): Effect.Effect<Summaries> }>()("run-viewer/Summarizer") {
 	static readonly layer = (root: string, capTokens: number): Layer.Layer<Summarizer, never, never> => Layer.effect(Summarizer, summarizer(root, capTokens, Option.none()));
 
@@ -434,6 +426,7 @@ export class Summarizer extends Context.Service<Summarizer, { view(run: Run): Ef
 const summarizer = (root: string, capTokens: number, model: Option.Option<SummaryModel["Service"]>) =>
 	Effect.gen(function* () {
 		const wanted = new Map<string, Wanted>();
+		const inFlight = new Map<string, { readonly run: string; readonly tokens: number }>();
 		const wake = yield* Queue.sliding<void>(1);
 		const fileOf = (run: string): string => join(root, `${run}.json`);
 
@@ -458,7 +451,7 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				const ready = line.stopped ? line : { ...line, settled: Math.min(line.settled, now - SETTLE_MS) };
 				const ends = cache.windows.filter((one) => one.kind === "story").map((one) => one.end);
 				const last = ends.length === 0 ? run.startedAt : ends.reduce((most, end) => Math.max(most, end), Number.NEGATIVE_INFINITY);
-				const frozen = storyWindows(ready, last).map((one) => ({ kind: "story", start: one.start, end: one.end, evidence: evidence(ready, one), links: { ...links(ready, one) } }));
+				const frozen = storyWindows(ready, last).map((one) => ({ kind: "story", start: one.start, end: one.end, evidence: evidence(ready, one) }));
 				const current = frozen.length === 0 ? cache : { ...cache, windows: [...cache.windows, ...frozen] };
 
 				if (frozen.length > 0) save(run.id, current);
@@ -480,29 +473,20 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				}
 
 				const stories: Array<Summaries["stories"][number]> = [];
-				let previous: string | undefined;
-				let missing = false;
 
 				for (const window of current.windows.filter((one) => one.kind === "story").toSorted((a, b) => a.end - b.end)) {
-					if (missing) {
-						pending += 1;
-						continue;
-					}
-
-					const body = request("story", window.evidence, previous);
+					const body = request("story", window.evidence, run.objective === null ? undefined : clip(run.objective, OBJECTIVE_CHARS));
 					const key = requestKey(body);
 					const answer = current.answers[key];
 					const text = answer === undefined ? undefined : answerText("story", answer.answer);
 
 					if (text === undefined) {
 						pending += 1;
-						missing = true;
 						asked.push([window.end, key, "story", body]);
 						continue;
 					}
 
-					previous = text;
-					stories.push({ start: window.start, end: window.end, text, links: decodeLinks(window.links) });
+					stories.push({ start: window.start, end: window.end, text });
 				}
 
 				const bodies = asked.toSorted((a, b) => a[0] - b[0]).map(([, key, kind, body]) => [key, kind, body] as const);
@@ -527,19 +511,23 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				return { state, model: MODEL, spend, capTokens, pending, error, calls, stories };
 			});
 
-		/** The next call to make: the oldest wanted request not already answered that fits under its run's cap, or how long to wait for one. */
+		const flightId = (run: string, key: string): string => `${run}/${key}`;
+
+		/** The next call to make: the oldest wanted request not answered or in flight that fits under its run's cap, or how long to wait for one. */
 		const next = (now: number): { readonly run: string; readonly key: string; readonly kind: Kind; readonly body: ModelRequest } | { readonly waitMs: number | undefined } => {
 			for (const [run, one] of wanted) {
 				if (one.retryAt > now) continue;
 				const cache = load(run);
 				one.bodies = one.bodies.filter(([key]) => cache.answers[key] === undefined);
-				const head = one.bodies[0];
+				const head = one.bodies.find(([key]) => !inFlight.has(flightId(run, key)));
+				const reserved = [...inFlight.values()].filter((call) => call.run === run).reduce((sum, call) => sum + call.tokens, 0);
 
-				if (head !== undefined && spent(cache) + estimate(head[2]) <= capTokens) return { run, key: head[0], kind: head[1], body: head[2] };
-				wanted.delete(run);
+				if (head !== undefined && spent(cache) + reserved + estimate(head[2]) <= capTokens) return { run, key: head[0], kind: head[1], body: head[2] };
+
+				if (reserved === 0) wanted.delete(run);
 			}
 
-			const waits = [...wanted.values()].flatMap((one) => (Number.isFinite(one.retryAt) ? [one.retryAt - now] : []));
+			const waits = [...wanted.values()].flatMap((one) => (one.retryAt > now && Number.isFinite(one.retryAt) ? [one.retryAt - now] : []));
 
 			return { waitMs: waits.length === 0 ? undefined : Math.min(...waits) };
 		};
@@ -559,10 +547,39 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				Effect.catchTag("SummaryCallFailed", (failed) => Effect.succeed([{ key, at, inputTokens: 0, outputTokens: 0, estimated: false, error: failed.reason } satisfies Attempt, undefined] as const)),
 			);
 
-		const work = (ask: SummaryModel["Service"]) =>
+		const settle = (ask: SummaryModel["Service"], chosen: { readonly run: string; readonly key: string; readonly kind: Kind; readonly body: ModelRequest }, now: number) =>
+			Effect.gen(function* () {
+				const failuresBefore = wanted.get(chosen.run)?.failures;
+				const [tried, answer] = yield* attempt(ask, chosen.key, chosen.kind, chosen.body, now);
+				const cache = load(chosen.run);
+				save(chosen.run, { ...cache, attempts: [...cache.attempts, tried], answers: answer === undefined ? cache.answers : { ...cache.answers, [chosen.key]: { kind: chosen.kind, answer } } });
+				const one = wanted.get(chosen.run);
+
+				if (one === undefined) return;
+				one.error = tried.error;
+
+				if (answer !== undefined) {
+					one.failures = 0;
+
+					return;
+				}
+
+				if (one.failures === failuresBefore) one.failures += 1;
+				one.retryAt = (yield* Clock.currentTimeMillis) + (RETRY_MS[one.failures - 1] ?? Number.POSITIVE_INFINITY);
+			}).pipe(
+				Effect.ensuring(
+					Effect.suspend(() => {
+						inFlight.delete(flightId(chosen.run, chosen.key));
+
+						return Queue.offer(wake, undefined);
+					}),
+				),
+			);
+
+		const dispatch = (ask: SummaryModel["Service"], scope: Scope.Scope) =>
 			Effect.gen(function* () {
 				const now = yield* Clock.currentTimeMillis;
-				const chosen = next(now);
+				const chosen = inFlight.size >= CONCURRENCY ? { waitMs: undefined } : next(now);
 
 				if ("waitMs" in chosen) {
 					yield* chosen.waitMs === undefined ? Queue.take(wake) : Queue.take(wake).pipe(Effect.timeoutOption(Duration.millis(chosen.waitMs)));
@@ -570,22 +587,14 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 					return;
 				}
 
-				const [tried, answer] = yield* attempt(ask, chosen.key, chosen.kind, chosen.body, now);
-				const cache = load(chosen.run);
-				save(chosen.run, { ...cache, attempts: [...cache.attempts, tried], answers: answer === undefined ? cache.answers : { ...cache.answers, [chosen.key]: { kind: chosen.kind, answer } } });
-				const one = wanted.get(chosen.run);
-
-				if (one !== undefined) {
-					const failures = answer === undefined ? one.failures + 1 : 0;
-					const wait = failures === 0 ? 0 : (RETRY_MS[failures - 1] ?? Number.POSITIVE_INFINITY);
-
-					one.error = tried.error;
-					one.failures = failures;
-					one.retryAt = (yield* Clock.currentTimeMillis) + wait;
-				}
+				inFlight.set(flightId(chosen.run, chosen.key), { run: chosen.run, tokens: estimate(chosen.body) });
+				yield* Effect.forkIn(settle(ask, chosen, now), scope);
 			});
 
-		if (Option.isSome(model)) yield* Effect.forkScoped(Effect.forever(work(model.value)));
+		if (Option.isSome(model)) {
+			const scope = yield* Effect.scope;
+			yield* Effect.forkScoped(Effect.forever(dispatch(model.value, scope)));
+		}
 
 		return Summarizer.of({ view });
 	});
