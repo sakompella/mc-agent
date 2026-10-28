@@ -54,15 +54,17 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 	const route = new ClaudeRoute(script);
 	const tokenFile = join(root, `${run}.token`);
 	const aiConfig = join(root, `${run}.ai.json`);
+	const spec = join(root, `${run}.spec.json`);
 	const program = join(root, `${run}.ts`);
 	const layout = runLayout(root, run);
 
 	writeFileSync(tokenFile, TOKEN);
 	writeFileSync(aiConfig, JSON.stringify({ aliases: { main: { route: "anthropic", model: "claude-opus-5-5" } } }));
+	writeFileSync(spec, JSON.stringify({ play: { kind: "free", objective: "walk" }, seconds: 600 }));
 	writeFileSync(program, source);
 	const common = ["--runs-root", root, "--run-id", run, "--image", IMAGE, "--bridge", bridge.url, "--token-file", tokenFile, "--liveeval-set", "crash_set"];
 
-	const proc = Bun.spawn(["bun", "src/cli.ts", ...(command === "agent" ? ["agent", ...common, "--ai-config", aiConfig, "--seconds", "600", "walk"] : ["program", "run", ...common, program])], {
+	const proc = Bun.spawn(["bun", "src/cli.ts", ...(command === "agent" ? ["agent", ...common, "--config", spec, "--ai-config", aiConfig] : ["program", "run", ...common, program])], {
 		cwd: SANDBOX_DIR,
 		env: { ...process.env, ANTHROPIC_BASE_URL: route.url, ANTHROPIC_API_KEY: "fake-key" },
 		stdin: "pipe",
@@ -147,6 +149,11 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 
 			expect(first.report.manifest).toBe("running");
 			expect(t.manifest()).toMatchObject({ status: "interrupted", outcome: { interrupted: { reconciledAt: expect.any(String) } } });
+			expect(t.manifest()).toMatchObject({
+				objective: "walk",
+				spec: { play: { kind: "free", objective: "walk" }, seconds: 600, agent: { ai_config: { aliases: { main: { model: "claude-opus-5-5" } } } } },
+				compaction: null,
+			});
 			await settledTwice(t, first);
 		} finally {
 			t.close();

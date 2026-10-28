@@ -12,6 +12,12 @@ export const RESULT = "result.json";
 /** The trial description, written before the attempt and again once the agent's manifest is read; the record copies it. */
 export const DESCRIPTION = "description.json";
 
+/** The run's spec as it was played: a spec `liveeval run` takes again. */
+export const SPEC = "spec.json";
+
+/** The spec the programming agent was given: the run's, playing the drawn objective for the run's time cap. */
+export const AGENT_SPEC = "agent-spec.json";
+
 export const CLIENT_FRAMES_DIR = "client-frames";
 
 const CLIENT_FRAMES = `${CLIENT_FRAMES_DIR}/index.jsonl`;
@@ -75,6 +81,7 @@ export const Manifest = Schema.Struct({
 	pause: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	imageWindow: Schema.optionalKey(Schema.NullOr(Schema.Struct({ min: Schema.Int, max: Schema.Int }))),
+	compaction: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	outcome: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 });
 
@@ -116,18 +123,25 @@ export const agentRecord = (options: {
 	};
 };
 
-export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): AgentSettings => ({
-	image_id: manifest.versions?.imageId ?? null,
-	models: manifest.models === undefined ? null : modelsOf(manifest),
-	main_model: manifest.mainModel ?? null,
-	tools: manifest.tools ?? null,
-	resources: manifest.limits ?? null,
-	pause: manifest.pause ?? null,
-	switches: manifest.switches ?? null,
-	knowledge: manifest.knowledge ?? null,
-	image_window: manifest.imageWindow ?? null,
-	args,
-});
+/** The agent's settings for the trial description; `compaction` only when the run's spec set thresholds of its own. */
+export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): AgentSettings => {
+	const settings: Types.Mutable<AgentSettings> = {
+		image_id: manifest.versions?.imageId ?? null,
+		models: manifest.models === undefined ? null : modelsOf(manifest),
+		main_model: manifest.mainModel ?? null,
+		tools: manifest.tools ?? null,
+		resources: manifest.limits ?? null,
+		pause: manifest.pause ?? null,
+		switches: manifest.switches ?? null,
+		knowledge: manifest.knowledge ?? null,
+		image_window: manifest.imageWindow ?? null,
+		args,
+	};
+
+	if (manifest.compaction !== undefined && manifest.compaction !== null) settings.compaction = manifest.compaction;
+
+	return settings;
+};
 
 /** What the evaluator knows of an attempt as it ends: the score and validity for a scored one, why it failed for a failed one. */
 export type Ending =
@@ -152,6 +166,7 @@ export const recordOf = (options: {
 	readonly startedAt: string;
 	readonly endedAt: string;
 	readonly description: Description;
+	readonly spec: Schema.JsonObject;
 	readonly ending: Ending;
 }) =>
 	Effect.gen(function* () {
@@ -185,6 +200,7 @@ export const recordOf = (options: {
 			files,
 			evaluator_files: [...new Set([...listed, ...beside])].toSorted(),
 			description: options.description,
+			spec: options.spec,
 		};
 
 		if (options.ending.outcome === "failed") return { ...common, outcome: "failed", failure: options.ending.failure } satisfies Record;
@@ -258,6 +274,8 @@ const encodeDescribed = (described: typeof Described.Type): RecordJson => Schema
 export const writeRecord = (runDir: string, record: Record) => writeAtomic(`${runDir}/${RECORD}`, `${jsonText(encodeRecord(record), 2)}\n`);
 
 export const writeResult = (runDir: string, row: typeof ResultRow.Type) => writeAtomic(`${runDir}/${RESULT}`, jsonText(encodeRow(row)));
+
+export const writeSpec = (runDir: string, spec: Schema.JsonObject) => writeAtomic(`${runDir}/${SPEC}`, `${JSON.stringify(spec, null, 2)}\n`);
 
 export const writeDescription = (runDir: string, described: typeof Described.Type) => writeAtomic(`${runDir}/${DESCRIPTION}`, `${jsonText(encodeDescribed(described), 2)}\n`);
 

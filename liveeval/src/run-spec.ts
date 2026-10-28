@@ -1,0 +1,135 @@
+import { readFileSync } from "node:fs";
+import { dirname, resolve } from "node:path";
+import { Effect, Result, Schema, type Types } from "effect";
+import { type AiConfig as AiConfigType, isAiConfig } from "../../sandbox/src/ai-config.ts";
+import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
+import { HELPER_READS } from "../../sandbox/src/helper-reads.ts";
+import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
+import { digest } from "./run-record.ts";
+import { TASKS as EARLY_GAME_TASKS, type TaskName as EarlyGameTask } from "./tasks.ts";
+
+/** The sandbox's own `AiConfig`, the table `--ai-config` takes: model aliases with route, model and effort, and the spend caps. */
+export const AiConfig = Schema.declare((value: unknown): value is AiConfigType => isAiConfig(value), {
+	expected: "an AI config: aliases of { route, model, effort? }, and spendUsd, callsPerRun, callsPerExecution (sandbox/src/ai-config.ts)",
+});
+
+const Seconds = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
+
+const NonNegative = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0)));
+
+const Seed = Schema.Int;
+
+const EARLY_GAME: ReadonlyArray<EarlyGameTask> = ["table", "pickaxe"] satisfies ReadonlyArray<keyof typeof EARLY_GAME_TASKS>;
+
+/** What the run plays: an early-game or reach scene, a bench task on its template, or free play of an objective on a template. */
+export const Play = Schema.Union([
+	Schema.Struct({ kind: Schema.Literal("early_game"), task: Schema.Literals(EARLY_GAME), seed: Seed }),
+	Schema.Struct({ kind: Schema.Literal("reach"), seed: Seed, stall_s: Schema.optionalKey(Seconds) }),
+	Schema.Struct({ kind: Schema.Literal("bench"), task: Schema.NonEmptyString, seed: Seed, template: Schema.optionalKey(Schema.NonEmptyString) }),
+	Schema.Struct({ kind: Schema.Literal("free"), objective: Schema.NonEmptyString, template: Schema.optionalKey(Schema.NonEmptyString), advancement: Schema.optionalKey(Schema.NonEmptyString) }),
+]);
+
+export type Play = typeof Play.Type;
+
+const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) => schema.pipe(Schema.withDecodingDefaultKey(Effect.succeed(value)));
+
+const Tokens = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
+
+/**
+ * The main conversation's compaction thresholds in tokens of context: the background compaction's start, the recent context kept verbatim, and
+ * the reserve below the model's input limit above which a turn blocks on a compaction. Each left out is `compactionFor`'s for the model (sandbox/src/compaction.ts).
+ */
+export const CompactionSettings = Schema.Struct({
+	background_start_tokens: Schema.optionalKey(Tokens),
+	keep_recent_tokens: Schema.optionalKey(Tokens),
+	reserve_tokens: Schema.optionalKey(Tokens),
+});
+
+export type CompactionSettings = typeof CompactionSettings.Type;
+
+/** The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge and compaction thresholds. */
+export const AgentSpec = Schema.Struct({
+	ai_config: Schema.optionalKey(AiConfig),
+	ai_config_file: Schema.optionalKey(Schema.NonEmptyString),
+	model: withDefault(Schema.NonEmptyString, "main"),
+	reads: withDefault(Schema.Array(Schema.Literals(HELPER_READS)), []),
+	disabled_tools: withDefault(Schema.Array(Schema.Literals(TOOL_NAMES)), []),
+	max_pause_minutes: withDefault(NonNegative, 15),
+	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
+	compaction: Schema.optionalKey(CompactionSettings),
+});
+
+/**
+ * A run (`liveeval run SPEC`, `agent --config SPEC`): its set, what it plays, its time cap in seconds of play (the task's own when left out),
+ * the agent, or a human test player instead, a planned kill, server reminders of the time left, and how often a rate-limited run is played again.
+ * `label` names the run and is not a condition of it.
+ */
+export const RunSpec = Schema.Struct({
+	label: withDefault(Schema.NonEmptyString, "programming"),
+	set: withDefault(Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/))), "lamo"),
+	play: Play,
+	seconds: Schema.optionalKey(Seconds),
+	human: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isPattern(/^human_[a-z0-9]{1,10}$/)))),
+	agent: withDefault(AgentSpec, {}),
+	kill_at_s: Schema.optionalKey(NonNegative),
+	reminder_every_s: Schema.optionalKey(Seconds),
+	retry_rate_limited: withDefault(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))), 0),
+});
+
+export type RunSpec = typeof RunSpec.Type;
+
+/** A spec as a run plays it, its AI config inline. */
+export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never } };
+
+export const encodeSpec = Schema.encodeSync(RunSpec);
+
+export class SpecInvalid extends Schema.TaggedError<SpecInvalid>()("SpecInvalid", { file: Schema.String, reason: Schema.String }) {
+	override get message(): string {
+		return `${this.file}: ${this.reason}`;
+	}
+}
+
+const readText = (file: string): Result.Result<string, SpecInvalid> =>
+	Result.try({ try: () => readFileSync(file, "utf8"), catch: (error) => new SpecInvalid({ file, reason: error instanceof Error ? error.message : String(error) }) });
+
+const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string): Result.Result<S["Type"], SpecInvalid> =>
+	Result.flatMap(readText(file), (text) => Result.mapError(Schema.decodeUnknownResult(Schema.fromJsonString(schema))(text), (error) => new SpecInvalid({ file, reason: error.message })));
+
+/**
+ * `spec`, the spec of `file`, as the run plays it: its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
+ * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge an absolute path. Paths in the spec are relative to `file`. Two
+ * AI configs at once are refused.
+ */
+export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> =>
+	Result.gen(function* () {
+		const { ai_config: inline, ai_config_file: named, seed_knowledge: knowledge, ...agent } = spec.agent;
+		const given = [inline, named, aiConfigFile].filter((each) => each !== undefined);
+
+		if (given.length > 1) return yield* Result.fail(new SpecInvalid({ file, reason: "gives more than one AI config (ai_config, ai_config_file, --ai-config): keep one" }));
+		const from = aiConfigFile === undefined ? (named === undefined ? undefined : resolve(dirname(file), named)) : resolve(aiConfigFile);
+		const resolved: Types.Mutable<LoadedSpec["agent"]> = { ...agent, ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)) };
+
+		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
+
+		return { ...spec, agent: resolved };
+	});
+
+/** A spec written in code, named `file` in its errors, as `resolveSpec` makes it. */
+export const specOf = (encoded: typeof RunSpec.Encoded, file: string): Result.Result<LoadedSpec, SpecInvalid> =>
+	Result.flatMap(
+		Result.mapError(Schema.decodeResult(RunSpec)(encoded), (error) => new SpecInvalid({ file, reason: error.message })),
+		(spec) => resolveSpec(spec, file),
+	);
+
+/** The spec in `file`, as `resolveSpec` makes it. */
+export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> => Result.flatMap(decodeJson(RunSpec, file), (spec) => resolveSpec(spec, file, aiConfigFile));
+
+/**
+ * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays (the record's
+ * task section names that) and how often a rate-limited run is played again.
+ */
+export const conditionsDigest = (spec: RunSpec): string => {
+	const { label: _label, play: _play, retry_rate_limited: _retries, ...conditions } = encodeSpec(spec);
+
+	return digest(conditions);
+};

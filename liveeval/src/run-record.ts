@@ -216,6 +216,7 @@ const AgentSettings = described({
 	switches: Schema.NullOr(Schema.JsonObject),
 	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
 	image_window: Schema.optionalKey(Schema.NullOr(described({ min: Schema.Int, max: Schema.Int }))),
+	compaction: Schema.optionalKey(Schema.JsonObject),
 	args: Schema.Array(Schema.String),
 });
 
@@ -235,6 +236,7 @@ export const Description = described({
 	restoration: Restoration,
 	interventions: Schema.optionalKey(Schema.Array(Intervention)),
 	agent_manifest: Schema.NullOr(Schema.Struct({ path: Schema.String, sha256: Sha256 })),
+	spec_digest: Schema.optionalKey(Schema.String),
 });
 
 export type Description = typeof Description.Type;
@@ -250,6 +252,7 @@ const commonFields = {
 	files: Schema.Record(Schema.String, Schema.String),
 	evaluator_files: Schema.Array(Schema.String),
 	description: Schema.optionalKey(Description),
+	spec: Schema.optionalKey(Schema.JsonObject),
 };
 
 export const Scored = Schema.Struct({

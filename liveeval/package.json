@@ -23,6 +23,7 @@
     "./run-record": "./src/run-record.ts",
     "./run-records": "./src/run-records.ts",
     "./runner": "./src/runner.ts",
+    "./run-spec": "./src/run-spec.ts",
     "./scene": "./src/scene.ts",
     "./scoring": "./src/scoring.ts",
     "./tasks": "./src/tasks.ts",

@@ -1,0 +1,141 @@
+import { expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { Result, Schema } from "effect";
+import { conditionsDigest, encodeSpec, loadSpec, RunSpec } from "../src/run-spec.ts";
+import { agentSettings } from "../src/run-files.ts";
+import { comparison, RunRecord } from "../src/run-record.ts";
+import { description, runRecord } from "./fixtures.ts";
+
+type Encoded = typeof RunSpec.Encoded;
+
+const decode = Schema.decodeUnknownSync(RunSpec);
+
+const drawSpec = (tc: hegel.TestCase): Encoded => {
+	const maybe = <A>(value: A): A | undefined => (tc.draw(gs.booleans()) ? value : undefined);
+	const seed = tc.draw(gs.integers({ minValue: -1000, maxValue: 1000 }));
+
+	const play = tc.draw(
+		gs.sampledFrom<Encoded["play"]>([
+			{ kind: "early_game", task: "table", seed },
+			{ kind: "early_game", task: "pickaxe", seed },
+			{ kind: "reach", seed, stall_s: 30 },
+			{ kind: "bench", task: "T13", seed, template: "T13-heldout" },
+			{ kind: "free", objective: "Beat Minecraft.", template: "dragon", advancement: "minecraft:end/kill_dragon" },
+		]),
+	);
+
+	const agent = {
+		model: maybe(tc.draw(gs.sampledFrom(["main", "opus"]))),
+		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid"] as const), { maxSize: 3 }))),
+		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
+		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
+		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } }, spendUsd: tc.draw(gs.integers({ minValue: 0, maxValue: 50 })) }),
+		compaction: maybe({ background_start_tokens: tc.draw(gs.integers({ minValue: 1, maxValue: 900_000 })) }),
+	};
+
+	const spec = {
+		label: maybe("probe"),
+		set: maybe(tc.draw(gs.sampledFrom(["lamo", "lamo_b"]))),
+		play,
+		seconds: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 10_800 }))),
+		agent: maybe(Object.fromEntries(Object.entries(agent).filter(([, value]) => value !== undefined))),
+		kill_at_s: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 600 }))),
+		reminder_every_s: maybe(600),
+		retry_rate_limited: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 3 }))),
+	};
+
+	return Schema.decodeUnknownSync(Schema.toEncoded(RunSpec))(Object.fromEntries(Object.entries(spec).filter(([, value]) => value !== undefined)));
+};
+
+test("a spec read back from what it encodes to is the same spec, its defaults written out", () => {
+	hegel.test((tc) => {
+		const spec = decode(drawSpec(tc));
+		const written = encodeSpec(spec);
+
+		expect(decode(written)).toEqual(spec);
+		expect(encodeSpec(decode(written))).toEqual(written);
+	});
+});
+
+const BASE = decode({
+	set: "lamo_b",
+	play: { kind: "early_game", task: "table", seed: 3 },
+	seconds: 120,
+	agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } } },
+});
+
+/** One change to each field that changes what a run does. */
+const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
+	["set", { ...encodeSpec(BASE), set: "lamo" }],
+	["seconds", { ...encodeSpec(BASE), seconds: 121 }],
+	["human", { ...encodeSpec(BASE), human: "human_a" }],
+	["kill_at_s", { ...encodeSpec(BASE), kill_at_s: 60 }],
+	["reminder_every_s", { ...encodeSpec(BASE), reminder_every_s: 60 }],
+	...(
+		[
+			["ai_config", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5", effort: "high" } } } }],
+			["ai_config spend cap", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } }, spendUsd: 2 } }],
+			["model", { model: "haiku" }],
+			["reads", { reads: ["entities"] }],
+			["disabled_tools", { disabled_tools: ["edit"] }],
+			["max_pause_minutes", { max_pause_minutes: 0 }],
+			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
+			["compaction", { compaction: { reserve_tokens: 1000 } }],
+		] as const
+	).map(([name, change]): readonly [string, Encoded] => [`agent.${name}`, { ...encodeSpec(BASE), agent: { ...encodeSpec(BASE).agent, ...change } }]),
+];
+
+test("the conditions digest changes with each field that changes the run, and not with the label, the play or the retries", () => {
+	const base = conditionsDigest(BASE);
+
+	for (const [name, changed] of CHANGES) expect([name, conditionsDigest(decode(changed))]).not.toEqual([name, base]);
+	expect(conditionsDigest(decode({ ...encodeSpec(BASE), label: "another" }))).toBe(base);
+	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, retry_rate_limited: 2 }))).toBe(base);
+});
+
+test("an AI config is decoded with the sandbox's AiConfig when the spec is read, from the spec or a file beside it, and two at once are refused", () => {
+	const dir = mkdtempSync(join(tmpdir(), "run-spec-"));
+
+	const write = (name: string, value: Schema.Json): string => {
+		writeFileSync(join(dir, name), JSON.stringify(value));
+
+		return join(dir, name);
+	};
+
+	const play = { kind: "free", objective: "Make a crafting table." };
+	const good = write("ai.json", { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 20 });
+	const bad = write("bad-ai.json", { aliases: { main: { route: "nowhere", model: "m" } } });
+
+	const named = loadSpec(write("named.json", { play, agent: { ai_config_file: "ai.json" } }));
+
+	expect(Result.isSuccess(named) && named.success.agent.ai_config).toEqual({ aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 20 });
+	expect(Result.isFailure(loadSpec(write("bad-named.json", { play, agent: { ai_config_file: "bad-ai.json" } })))).toBe(true);
+	expect(Result.isFailure(loadSpec(write("bad-inline.json", { play, agent: { ai_config: { aliases: { main: { route: "anthropic" } } } } })))).toBe(true);
+	expect(Result.isFailure(loadSpec(write("plain.json", { play }), bad))).toBe(true);
+	expect(Result.isFailure(loadSpec(join(dir, "named.json"), good))).toBe(true);
+
+	const defaults = loadSpec(join(dir, "plain.json"));
+
+	expect(Result.isSuccess(defaults) && defaults.success.agent.ai_config.aliases["main"]?.model).toBe("claude-opus-5-5");
+});
+
+test("a record from before run specs still reads, and its description compares as it did", () => {
+	const old = Schema.decodeUnknownSync(RunRecord)(runRecord({ runId: "20261020-120000-early_game-3-pickaxe-programming", description: description() }));
+
+	expect(old.spec).toBeUndefined();
+	expect(comparison(description())).toBe(comparison(old.description));
+	expect(comparison({ ...description(), spec_digest: conditionsDigest(BASE) })).not.toBe(comparison(description()));
+});
+
+test("a spec's compaction thresholds, as the manifest records them, join the description's agent settings and set runs apart", () => {
+	const compaction = { background_start_tokens: 20_000 };
+
+	expect(agentSettings({ compaction }, []).compaction).toEqual(compaction);
+	expect(agentSettings({ compaction: null }, []).compaction).toBeUndefined();
+	expect(comparison(description({ agent: { compaction } }))).not.toBe(comparison(description()));
+	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
+});

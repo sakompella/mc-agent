@@ -3,8 +3,8 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, type PlatformError, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, verifierId } from "./bench-scoring.ts";
-import { at, type BenchTask, type Bot, type Draw, placed, rulesCommands, WORLD_KEY } from "./bench-tasks.ts";
+import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
+import { at, type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, WORLD_KEY } from "./bench-tasks.ts";
 import { changedByRun, expected, optionsFiles, STATUS as OPTIONS_CHANGED } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
@@ -15,6 +15,7 @@ import { followPauses, UNFREEZE } from "./pause.ts";
 import { type ReachTask, reach, verifierOf } from "./reach.ts";
 import { deathCount, PlayerOffline, readPosition, UnexpectedReply } from "./replies.ts";
 import { type Description, digest, taskVersion } from "./run-record.ts";
+import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
 import {
 	type Ending,
 	type Record as RunRecordValue,
@@ -29,6 +30,7 @@ import {
 	writeDescription,
 	writeRecord,
 	writeResult,
+	writeSpec,
 } from "./run-files.ts";
 import { closeScreen } from "./client-screen.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
@@ -244,9 +246,16 @@ export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 /** A bench task on its template's natural terrain, in the task world that is copied back from the template for every run. */
 export const benchStage = (
 	site: Site,
-	bench: { readonly task: BenchTask; readonly seed: number; readonly draw: Draw; readonly template: Template; readonly templates: string; readonly server: string },
+	bench: {
+		readonly task: Pick<BenchTask, "cap_s" | "revision" | "rules"> & { readonly name: string };
+		readonly seed: number;
+		readonly draw: Draw;
+		readonly template: Template;
+		readonly templates: string;
+		readonly server: string;
+	},
 	contestant: Contestant,
-	options: { readonly seconds?: number; readonly runId?: string },
+	options: { readonly seconds?: number; readonly kill?: Kill; readonly runId?: string },
 ) =>
 	Effect.gen(function* () {
 		const { task, seed, draw, template } = bench;
@@ -288,7 +297,7 @@ export const benchStage = (
 			restoration: { method: "world-template", template: { name: template.name, seed: template.seed, sha256: template.sha256 }, world_settings: WORLD_SETTINGS },
 			scoring: benchScoring(draw.verifier, chat, [sx + 0.5, sz + 0.5], task.rules.one_life),
 			region: undefined,
-			plan: planOf(undefined),
+			plan: planOf(options.kill),
 			bots: draw.bots,
 			frozenMark: site.places.benchWorld,
 			setUp: (runDir) =>
@@ -347,6 +356,41 @@ export const benchStage = (
 		} satisfies Stage;
 	});
 
+/** Free play's world: the game's own rules from noon, nothing carried. */
+const FREE_RULES: Rules = { difficulty: "normal", time: 6000, daylight_cycle: true, mobs: true, kit: [], one_life: false };
+
+/** Bump when what free play sets up or how it scores changes. */
+const FREE_REVISION = 1;
+
+/** Free play of an objective on a template's natural terrain: done once the player has `advancement` if one is named, else played to its cap. */
+export const freeStage = (
+	site: Site,
+	free: { readonly objective: string; readonly advancement: string | undefined; readonly template: Template; readonly templates: string; readonly server: string },
+	contestant: Contestant,
+	options: { readonly seconds: number; readonly kill?: Kill },
+) =>
+	Effect.gen(function* () {
+		const verifier = free.advancement === undefined ? unscored : advancement(free.advancement);
+		const scenario = `free/${free.template.name}`;
+		const runId = runIdOf(`${yield* site.stamp}-free-${free.template.name}-${contestant.label}`);
+		const task = { name: "free", cap_s: options.seconds, revision: FREE_REVISION, rules: FREE_RULES };
+		const draw: Draw = { objective: free.objective, setup: [], bots: [], drawn: {}, verifier };
+		const stage = yield* benchStage(site, { task, seed: 0, draw, template: free.template, templates: free.templates, server: free.server }, contestant, { ...options, runId });
+
+		return {
+			...stage,
+			task: { ...stage.task, id: scenario, scenario, family: "free", version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION]) },
+			verifier: `free-${digest([FREE_REVISION, verifier])}`,
+		} satisfies Stage;
+	});
+
+/** A server message to the player of the time left, as `1 h 20 min left`. */
+export const reminder = (player: string, leftS: number): string => {
+	const minutes = Math.max(0, Math.ceil(leftS / 60));
+
+	return `tellraw ${player} ${JSON.stringify({ text: `${Math.floor(minutes / 60)} h ${minutes % 60} min left`, color: "yellow" })}`;
+};
+
 interface Watched {
 	readonly end: string;
 	readonly runS: number;
@@ -360,12 +404,13 @@ interface Watched {
  * stopped by itself (`contestant-ended`, after one last poll), the planned kill (`killed`) or Ctrl-C (`stopped`). Each poll freezes or
  * unfreezes the game as the agent's rate-limit pauses say; times are seconds of play, paused time left out.
  */
-const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<ReturnType<typeof followPauses>>) =>
+const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<ReturnType<typeof followPauses>>, remindEveryS: number | undefined) =>
 	Effect.gen(function* () {
 		const { requested } = yield* Stop;
 		let scoring = stage.scoring;
 		let interventions = stage.plan;
 		let left: number | null = null;
+		let nextReminder = remindEveryS ?? Infinity;
 		const watched = (end: string) => Effect.map(pauses.played, (runS): Watched => ({ end, runS, leftRegionS: left, scoring, interventions }));
 
 		while (true) {
@@ -375,6 +420,12 @@ const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<Retu
 			const at = yield* pauses.played;
 
 			yield* pauses.poll;
+
+			if (at >= nextReminder && at < stage.seconds) {
+				yield* send(reminder(contestant.player, stage.seconds - at));
+				nextReminder += remindEveryS ?? Infinity;
+			}
+
 			const position = yield* readPosition(contestant.player);
 
 			scoring = yield* scoring.poll(contestant.player, at, position);
@@ -438,7 +489,7 @@ const serverRecording = (runId: string, runDir: string) =>
  * the run ends, and puts everything back with every step attempted, once set-up has begun, however the attempt ends. Writes the run record,
  * and `result.json` beside a scored one. An attempt that fails or is interrupted once its run directory is made leaves a failed record.
  */
-export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
+export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec: RunSpec) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
@@ -457,6 +508,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 					verifier: stage.verifier,
 					restoration: stage.restoration,
 					agent_manifest: yield* contestant.manifest,
+					spec_digest: conditionsDigest(spec),
 				};
 
 				if (stage.plan.steps.length > 0) description.interventions = stage.plan.steps.map(({ kind, at_s }) => ({ kind, at_s }));
@@ -465,6 +517,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 			});
 
 			const writeDescribed = Effect.flatMap(describe, (description) => writeDescription(runDir, { task: stage.task, description }));
+			const recorded = encodeSpec(spec);
 			const startedAt = yield* Ref.make<string | undefined>(undefined);
 			const now = Effect.map(Clock.currentTimeMillis, utc);
 
@@ -480,6 +533,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 						startedAt: (yield* Ref.get(startedAt)) ?? (yield* now),
 						endedAt: yield* now,
 						description: yield* describe,
+						spec: recorded,
 						ending,
 					});
 				});
@@ -500,6 +554,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 						yield* Ref.set(facts, { server: yield* serverVersions, client: yield* contestant.client });
 						const optionsBefore = yield* expected(files);
 
+						yield* writeSpec(runDir, recorded);
 						yield* writeDescribed;
 						const bots: Array<TestBot> = [];
 						const pausesRef = yield* Ref.make<Option.Option<Effect.Success<ReturnType<typeof followPauses>>>>(Option.none());
@@ -534,7 +589,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 								yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
 								yield* writeDescribed;
 
-								return yield* watch(stage, contestant, pauses);
+								return yield* watch(stage, contestant, pauses, spec.reminder_every_s);
 							}).pipe(Effect.exit);
 
 							const server = yield* recording.server;

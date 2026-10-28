@@ -2,7 +2,8 @@ import { basename, join } from "node:path";
 import { arenaLock } from "@lamo/liveeval/arena-lock";
 import type { Contestant } from "@lamo/liveeval/contestant";
 import { GameConnection, overNewConnection } from "@lamo/liveeval/game";
-import { LABEL, programmingAgent } from "@lamo/liveeval/programming-agent";
+import { programmingAgent } from "@lamo/liveeval/programming-agent";
+import { specOf } from "@lamo/liveeval/run-spec";
 import { fmean, fsum, round } from "@lamo/core/python-numbers";
 import { arenaStage, attemptAll, PartialCleanup, type Site } from "@lamo/liveeval/runner";
 import { drawScene } from "@lamo/liveeval/scene";
@@ -155,7 +156,8 @@ if (import.meta.main) {
 					const rows = yield* GameConnection.use(({ rcon }) =>
 						Effect.gen(function* () {
 							if (args.mode === "idle") return yield* windows(args.seconds, Effect.succeed(false));
-							const contestant = yield* programmingAgent({ root: CHECKOUT, set, server: yield* sets.server(set.name), label: LABEL, args: [] });
+							const spec = yield* Effect.fromResult(specOf({ set: set.name, play: { kind: "free", objective: WALK } }, TOOL));
+							const contestant = yield* programmingAgent({ root: CHECKOUT, set, server: yield* sets.server(set.name), spec });
 
 							return yield* moving(args.seconds, site, contestant);
 						}).pipe(Effect.provide(rcon)),

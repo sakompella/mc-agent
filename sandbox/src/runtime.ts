@@ -7,8 +7,7 @@ import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
 import type { GamePort } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
-import { Value } from "typebox/value";
-import { AiConfig, aiLimits, configuredAiOptions } from "./ai-config.ts";
+import { aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
@@ -351,7 +350,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
 	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
-	const config = aiConfig === undefined ? undefined : Value.Check(AiConfig, aiConfig) ? aiConfig : null;
+	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
 	let manifest: Manifest = {
 		schemaVersion: MANIFEST_VERSION,
@@ -376,6 +375,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
 		tools: about.tools,
 		imageWindow: about.imageWindow,
+		compaction: about.compaction ?? null,
+		spec: about.spec ?? null,
 		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,
 		outcome: null,

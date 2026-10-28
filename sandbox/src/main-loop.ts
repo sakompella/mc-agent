@@ -30,6 +30,7 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { compactionFor } from "./compaction.ts";
+import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
@@ -226,6 +227,8 @@ export type MainLoopOptions = {
 	playedMs: () => number;
 	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
 	leftMs: () => number;
+	/** The run spec's compaction thresholds, over `compactionFor`'s for the model. */
+	compaction?: CompactionSettings;
 };
 
 export type MainLoop = {
@@ -624,7 +627,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		{
 			models: options.models,
 			registry,
-			settings: { compaction: compactionFor(mainModel.contextWindow), steeringMode: "all", followUpMode: "all" },
+			settings: { compaction: compactionFor(mainModel.contextWindow, options.compaction), steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
 		},
 		context,

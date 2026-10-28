@@ -13,6 +13,7 @@ import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from
 import { runSteps, type Step, type StepFailure } from "./steps.ts";
 import { openIdleClock } from "./idle.ts";
 import type { Json } from "./trace.ts";
+import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
@@ -24,6 +25,10 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & {
 	seconds: number;
 	set: Manifest["set"];
 	disabled: readonly ToolName[];
+	/** The run spec's compaction thresholds, over `compactionFor`'s. */
+	compaction?: CompactionSettings;
+	/** The run spec it was given, encoded, for the manifest. */
+	spec?: Json;
 	postRun?: PostRunLimits;
 	startEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
 	startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
@@ -44,9 +49,6 @@ export const containerEnv =
 				)
 				.unwrap(),
 		);
-
-/** The AI configuration of an `agent` run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
-export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
 
 /**
  * How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped or it was paused for rate limits for the policy's `maxPauseMs` in all. `idleS` is the time in which nothing ran, in all, and `lastTurnS` when the main conversation's last reply came; both in seconds from the start of the run, up to its end.
@@ -84,6 +86,8 @@ export const runAgent = async (
 			timeCapS: options.seconds,
 			tools: { available: TOOL_NAMES, disabled: options.disabled },
 			imageWindow: IMAGE_WINDOW,
+			compaction: options.compaction ?? null,
+			spec: options.spec ?? null,
 		},
 		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
 	});
@@ -119,6 +123,7 @@ export const runAgent = async (
 			activity: idle,
 			playedMs: limit.playedMs,
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
+			compaction: options.compaction,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });

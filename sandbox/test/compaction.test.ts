@@ -33,6 +33,19 @@ test("for any input limit, compaction starts at 500k tokens or at 80% of the lim
 	});
 });
 
+test("a spec's compaction thresholds replace those it names and leave the others as the model's", () => {
+	hegel.test((tc) => {
+		const maxInput = tc.draw(gs.integers({ minValue: 100_000, maxValue: 4_000_000 }));
+		const start = tc.draw(gs.integers({ minValue: 1_000, maxValue: 50_000 }));
+		const policy = compactionFor(maxInput, { background_start_tokens: start });
+		const own = compactionFor(maxInput);
+
+		expect(maxInput - policy.reserveTokens - policy.backgroundTokens).toBe(start);
+		expect([policy.reserveTokens, policy.keepRecentTokens]).toEqual([own.reserveTokens, own.keepRecentTokens]);
+		expect(compactionFor(maxInput, { reserve_tokens: 5_000, keep_recent_tokens: 500 })).toMatchObject({ reserveTokens: 5_000, keepRecentTokens: 500 });
+	});
+});
+
 test("the models with a 1M window start compacting at 500k and block below their input limit, whichever route they are on", () => {
 	const raw = Value.Parse(AiConfig, {
 		aliases: {

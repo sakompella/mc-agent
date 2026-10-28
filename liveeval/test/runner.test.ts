@@ -8,12 +8,13 @@ import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { fakeMod } from "@lamo/tools/testing/fake-control";
-import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
+import { Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
 import { arenaStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
+import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
 import { drawScene } from "../src/scene.ts";
 import { TASKS } from "../src/tasks.ts";
 import { Telemetry } from "../src/telemetry.ts";
@@ -29,6 +30,19 @@ const mod = await Effect.runPromise(fakeMod().pipe(Scope.provide(modScope)));
 afterAll(() => Effect.runPromise(Scope.close(modScope, Exit.void)));
 
 const STARTED = "<contestant started>";
+
+const loaded = specOf(
+	{
+		label: "test",
+		set: "lamo_t",
+		play: { kind: "early_game", task: "table", seed: 0 },
+		seconds: 30,
+		agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } }, spendUsd: 20 } },
+	},
+	"runner.test.ts",
+);
+
+const SPEC: LoadedSpec = Result.getOrThrow(loaded);
 
 /** A server that has the player on it, carrying nothing, and takes every command; `refuse` names commands it answers with an error. */
 const fakeGame = (refuse: (command: string) => boolean = () => false) => {
@@ -138,7 +152,7 @@ const trial = (twist: Twist = {}) => {
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
-		const run = yield* Effect.forkChild(runTrial(site, stage, player));
+		const run = yield* Effect.forkChild(runTrial(site, stage, player, SPEC));
 
 		if (twist.interruptOnStart === true) {
 			yield* Deferred.await(began);
@@ -153,10 +167,8 @@ const trial = (twist: Twist = {}) => {
 
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
 
-test("a programming run copies its selected AI config and records its model and effort in the comparison settings (#208)", async () => {
+test("a programming run gives the agent its spec playing the drawn objective, and records its model and effort in the comparison settings (#208)", async () => {
 	const { site, services } = rig();
-	const config = { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } }, spendUsd: 20 };
-	const configFile = join(site.root, "sonnet.json");
 	const sandbox = join(site.root, "sandbox");
 	const runDir = join(site.runsDir, "config-test");
 	const fs = await import("node:fs/promises");
@@ -164,13 +176,12 @@ test("a programming run copies its selected AI config and records its model and 
 	await fs.mkdir(sandbox, { recursive: true });
 	await fs.mkdir(runDir, { recursive: true });
 	writeFileSync(join(sandbox, "image.json"), JSON.stringify({ name: "unused.test/image", tag: "1" }));
-	writeFileSync(configFile, JSON.stringify(config));
 
 	const script = `
 		const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
-		const config = await Bun.file(flag("--ai-config")).json();
+		const spec = await Bun.file(flag("--config")).json();
 		const records = flag("--runs-root") + "/" + flag("--run-id") + "/records";
-		await Bun.write(records + "/manifest.json", JSON.stringify({ models: config.aliases, mainModel: "main" }));
+		await Bun.write(records + "/manifest.json", JSON.stringify({ models: spec.agent.ai_config.aliases, mainModel: spec.agent.model }));
 	`;
 
 	const frames = Bun.serve({
@@ -182,15 +193,7 @@ test("a programming run copies its selected AI config and records its model and 
 	const frameSet = fixtureSet({ ...site.set, bridgeUrl: `http://127.0.0.1:${frames.port}` });
 
 	const observed = await Effect.gen(function* () {
-		const player = yield* programmingAgent({
-			root: site.root,
-			set: frameSet,
-			server: { host: "localhost", port: 25565 },
-			label: "test",
-			args: [],
-			aiConfig: configFile,
-			command: [process.execPath, "-e", script, "--"],
-		});
+		const player = yield* programmingAgent({ root: site.root, set: frameSet, server: { host: "localhost", port: 25565 }, spec: SPEC, command: [process.execPath, "-e", script, "--"] });
 
 		yield* player.client;
 
@@ -207,9 +210,20 @@ test("a programming run copies its selected AI config and records its model and 
 		Effect.runPromise,
 	);
 
-	expect(JSON.parse(readFileSync(join(runDir, "ai-config.json"), "utf8"))).toEqual(config);
+	expect(JSON.parse(readFileSync(join(runDir, "agent-spec.json"), "utf8"))).toEqual(encodeSpec({ ...SPEC, seconds: 1, play: { kind: "free", objective: "wait" } }));
 	expect(observed.agent.models).toEqual({ main: "anthropic/claude-sonnet-5-5@high" });
 	expect(observed.settings?.models).toEqual(observed.agent.models);
+});
+
+test("a run's record holds the spec it played, its run directory the spec as a file, and its description the spec's conditions digest (#208)", async () => {
+	const { exit, runDir } = await trial();
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	const record = recordOf(runDir);
+
+	expect(record.spec).toEqual(encodeSpec(SPEC));
+	expect(JSON.parse(readFileSync(join(runDir, "spec.json"), "utf8"))).toEqual(record.spec);
+	expect(record.description.spec_digest).toBe(conditionsDigest(SPEC));
 });
 
 test("the player's deaths are reset after the set-up and before the contestant starts, and the record counts the run's deaths (#192)", async () => {
