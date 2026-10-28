@@ -58,7 +58,7 @@ internal object ScreenReader {
         val player = mc.player
         if (screen == null) {
             if (player == null || mc.overlay != null) return ScreenReport(ScreenKind.OTHER, null, null, null, screenId = screenId)
-            return ScreenReport(ScreenKind.WORLD, null, hud(mc, player), null, screenId = screenId)
+            return ScreenReport(ScreenKind.WORLD, null, hud(mc, player), null, hotbar = hotbar(mc, player, ScreenKind.WORLD), screenId = screenId)
         }
         val kind = kindOf(screen.javaClass)
         val title = screen.title.string
@@ -68,6 +68,7 @@ internal object ScreenReader {
             hud = if (kind.showsHud && player != null) hud(mc, player) else null,
             slots = if (kind.showsSlots) slots(screen) else null,
             carried = if (kind.showsSlots) carried(screen) else null,
+            hotbar = player?.let { hotbar(mc, it, kind) },
             screenId = screenId,
         )
     }
@@ -89,6 +90,17 @@ internal object ScreenReader {
             )
         return hud.takeUnless { it.isEmpty() }
     }
+
+    private fun hotbar(mc: Minecraft, player: LocalPlayer, kind: ScreenKind): Hotbar? =
+        Hotbar.drawn(kind, mc.options.hideGui, player.isSpectator) {
+            val inventory = player.inventory
+            val slots =
+                (0 until Hotbar.SIZE).map { slot ->
+                    val stack = inventory.getItem(slot)
+                    if (stack.isEmpty) null else HotbarStack.of(stack.hoverName.string, stack.count, stack.isBarVisible, stack.barWidth)
+                }
+            Hotbar(slots, inventory.selectedSlot)
+        }
 
     private fun slots(screen: Screen): List<SlotItem> {
         return ContainerSlots.visible(screen).map { slot ->

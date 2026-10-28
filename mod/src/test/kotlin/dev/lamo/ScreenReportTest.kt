@@ -2,6 +2,7 @@ package dev.lamo
 
 import com.google.gson.Gson
 import com.google.gson.JsonObject
+import dev.hegel.Generators.booleans
 import dev.hegel.Generators.integers
 import dev.hegel.Generators.text
 import dev.hegel.HegelTest
@@ -15,6 +16,7 @@ import org.junit.jupiter.api.assertThrows
 class ScreenReportTest {
     private val fullHud = Hud(health = 18, hunger = 17, armor = 5, air = 7, experienceLevel = 3)
     private val slots = listOf(SlotItem(9, SlotPlace(SlotGroup.INVENTORY, 0), "Oak Log", 12))
+    private val hotbar = Hotbar(listOf(HotbarStack("Stone Pickaxe", 1, 0.62)) + List(8) { null }, selected = 0)
 
     private fun report(kind: ScreenKind) =
         ScreenReport(
@@ -22,6 +24,7 @@ class ScreenReportTest {
             title = if (kind == ScreenKind.WORLD) null else "A title",
             hud = if (kind.showsHud) fullHud else null,
             slots = if (kind.showsSlots) slots else null,
+            hotbar = if (kind.showsHud) hotbar else null,
             screenId = 42,
         )
 
@@ -40,7 +43,7 @@ class ScreenReportTest {
 
     @Test
     fun everyKindUsesOnlyTheAllowedKeys() {
-        val allowed = setOf("screen_id", "screen", "title", "hud", "slots", "carried")
+        val allowed = setOf("screen_id", "screen", "title", "hud", "hotbar", "slots", "carried")
         for (kind in ScreenKind.entries) {
             val keys = keys(json(report(kind)))
             assertTrue(allowed.containsAll(keys), "$kind has keys outside the allowed set: $keys")
@@ -50,8 +53,10 @@ class ScreenReportTest {
     @Test
     fun theWorldWithAFullHudHasExactlyTheseKeys() {
         val world = json(report(ScreenKind.WORLD))
-        assertEquals(setOf("screen_id", "screen", "hud"), keys(world))
+        assertEquals(setOf("screen_id", "screen", "hud", "hotbar"), keys(world))
         assertEquals(setOf("health", "hunger", "armor", "air", "experience_level"), keys(world.getAsJsonObject("hud")))
+        assertEquals(setOf("selected", "slots"), keys(world.getAsJsonObject("hotbar")))
+        assertEquals(setOf("name", "count", "durability"), keys(world.getAsJsonObject("hotbar").getAsJsonArray("slots")[0].asJsonObject))
     }
 
     @Test
@@ -66,7 +71,7 @@ class ScreenReportTest {
     @Test
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
-        assertEquals(setOf("screen_id", "screen", "title", "hud", "slots"), union)
+        assertEquals(setOf("screen_id", "screen", "title", "hud", "hotbar", "slots"), union)
         assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, fullHud, null, Stack("Oak Log", 1), screenId = 42) }
     }
 
@@ -134,7 +139,9 @@ class ScreenReportTest {
     @Test
     fun anAddedPropertyFailsUntilItIsReviewed() {
         fun fields(type: Class<*>) = type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
-        assertEquals(setOf("kind", "title", "hud", "slots", "carried", "screenId"), fields(ScreenReport::class.java))
+        assertEquals(setOf("kind", "title", "hud", "slots", "carried", "hotbar", "screenId"), fields(ScreenReport::class.java))
+        assertEquals(setOf("slots", "selected"), fields(Hotbar::class.java))
+        assertEquals(setOf("name", "count", "durability"), fields(HotbarStack::class.java))
         assertEquals(setOf("health", "hunger", "armor", "air", "experienceLevel"), fields(Hud::class.java))
         assertEquals(setOf("index", "place", "name", "count"), fields(SlotItem::class.java))
         assertEquals(setOf("group", "index"), fields(SlotPlace::class.java))
@@ -147,6 +154,8 @@ class ScreenReportTest {
             val okHud = fullHud.takeIf { kind.showsHud }
             val okSlots = slots.takeIf { kind.showsSlots }
             if (!kind.showsHud) assertThrows<IllegalArgumentException>("$kind hud") { ScreenReport(kind, null, fullHud, okSlots, screenId = 42) }
+            if (!kind.showsHud)
+                assertThrows<IllegalArgumentException>("$kind hotbar") { ScreenReport(kind, null, null, okSlots, hotbar = hotbar, screenId = 42) }
             if (kind.showsSlots) assertThrows<IllegalArgumentException>("$kind without slots") { ScreenReport(kind, null, okHud, null, screenId = 42) }
             else assertThrows<IllegalArgumentException>("$kind slots") { ScreenReport(kind, null, okHud, slots, screenId = 42) }
         }
@@ -163,5 +172,60 @@ class ScreenReportTest {
         val bare = ScreenReport(ScreenKind.WORLD, null, Hud(health = 20, hunger = 20, armor = null, air = null, experienceLevel = null), null, screenId = 42)
         assertEquals(setOf("health", "hunger"), keys(json(bare).getAsJsonObject("hud")))
         assertEquals(setOf("screen", "screen_id"), keys(json(ScreenReport(ScreenKind.WORLD, null, null, null, screenId = 42))))
+    }
+
+    @HegelTest
+    fun theHotbarIsReadOnlyWhileTheGameDrawsIt(tc: TestCase) {
+        val kind = ScreenKind.entries[tc.draw(integers().min(0).max(ScreenKind.entries.size - 1), "kind")]
+        val hudHidden = tc.draw(booleans(), "HUD hidden")
+        val spectator = tc.draw(booleans(), "spectator")
+        var reads = 0
+        val drawn =
+            Hotbar.drawn(kind, hudHidden, spectator) {
+                reads += 1
+                hotbar
+            }
+        val shown = kind.showsHud && !hudHidden && !spectator
+        assertEquals(shown, drawn != null, "$kind, HUD hidden $hudHidden, spectator $spectator")
+        assertEquals(if (shown) 1 else 0, reads)
+    }
+
+    @HegelTest
+    fun theHotbarCarriesItsNineStacksAndTheSelectedSlot(tc: TestCase) {
+        val stacks =
+            List(Hotbar.SIZE) { slot ->
+                if (tc.draw(booleans(), "slot $slot empty")) null
+                else
+                    HotbarStack.of(
+                        tc.draw(text().minSize(1).maxSize(20), "name $slot"),
+                        tc.draw(integers().min(1).max(99), "count $slot"),
+                        tc.draw(booleans(), "bar $slot"),
+                        tc.draw(integers().min(0).max(HotbarStack.BAR_STEPS), "bar width $slot"),
+                    )
+            }
+        val selected = tc.draw(integers().min(0).max(8), "selected")
+        val wire = json(ScreenReport(ScreenKind.WORLD, null, null, null, hotbar = Hotbar(stacks, selected), screenId = 42)).getAsJsonObject("hotbar")
+        assertEquals(selected, wire["selected"].asInt)
+        val slots = wire.getAsJsonArray("slots")
+        assertEquals(Hotbar.SIZE, slots.size())
+        for ((slot, stack) in stacks.withIndex()) {
+            val sent = slots[slot]
+            if (stack == null) {
+                assertTrue(sent.isJsonNull, "slot $slot")
+                continue
+            }
+            assertEquals(stack.name, sent.asJsonObject["name"].asString)
+            assertEquals(stack.count, sent.asJsonObject["count"].asInt)
+            assertEquals(stack.durability, sent.asJsonObject["durability"]?.asDouble)
+        }
+    }
+
+    @HegelTest
+    fun durabilityIsTheDrawnBarOnly(tc: TestCase) {
+        val width = tc.draw(integers().min(0).max(HotbarStack.BAR_STEPS), "bar width")
+        assertEquals(null, HotbarStack.of("Iron Pickaxe", 1, barVisible = false, barWidth = width).durability)
+        val durability = HotbarStack.of("Iron Pickaxe", 1, barVisible = true, barWidth = width).durability!!
+        assertTrue(durability in 0.0..1.0)
+        assertEquals(width, Math.round(durability * HotbarStack.BAR_STEPS).toInt())
     }
 }

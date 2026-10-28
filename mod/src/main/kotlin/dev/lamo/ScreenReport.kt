@@ -3,9 +3,9 @@ package dev.lamo
 /**
  * What GET /screen may say about the player's screen (ADR-0030).
  *
- * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [SlotItem], [SlotPlace] or [Stack] and not written by their
- * `wire` functions cannot reach the wire, so coordinates, facing, the targeted block or entity, entity data, debug-screen data and server data have no place to
- * go. A field that is on screen only sometimes is null or absent the rest of the time.
+ * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [Hotbar], [HotbarStack], [SlotItem], [SlotPlace] or [Stack] and
+ * not written by their `wire` functions cannot reach the wire, so coordinates, facing, the targeted block or entity, entity data, debug-screen data and server
+ * data have no place to go. A field that is on screen only sometimes is null or absent the rest of the time.
  */
 enum class ScreenKind(
     val wire: String,
@@ -28,7 +28,7 @@ enum class ScreenKind(
     OTHER("other"),
 }
 
-/** The HUD as drawn. Each number is null while the game does not draw it. The hotbar stays in the frame only. */
+/** The HUD as drawn. Each number is null while the game does not draw it. */
 class Hud(
     /** Hearts drawn, in half-hearts: 20 is a full bar. */
     val health: Int?,
@@ -49,6 +49,42 @@ class Hud(
         armor?.let { put("armor", it) }
         air?.let { put("air", it) }
         experienceLevel?.let { put("experience_level", it) }
+    }
+}
+
+/** A hotbar stack as drawn: its displayed name, its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
+class HotbarStack(val name: String, val count: Int, val durability: Double?) {
+    init {
+        require(count > 0) { "a stack has at least one item" }
+        require(durability == null || durability in 0.0..1.0) { "durability is a fraction of the bar" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf<String, Any>("name" to name, "count" to count).also { out -> durability?.let { out["durability"] = it } }
+
+    companion object {
+        const val BAR_STEPS = 13
+
+        /** [barWidth] is the drawn bar's width in its [BAR_STEPS] steps; no bar is drawn unless [barVisible]. */
+        fun of(name: String, count: Int, barVisible: Boolean, barWidth: Int): HotbarStack =
+            HotbarStack(name, count, if (barVisible) Math.round(barWidth.coerceIn(0, BAR_STEPS) * 100.0 / BAR_STEPS) / 100.0 else null)
+    }
+}
+
+/** The hotbar as drawn: its nine slots left to right, null where empty, and the [selected] one. Nothing else of the inventory is on screen. */
+class Hotbar(val slots: List<HotbarStack?>, val selected: Int) {
+    init {
+        require(slots.size == SIZE) { "the hotbar has $SIZE slots" }
+        require(selected in 0 until SIZE) { "the selected slot is one of the $SIZE" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf("selected" to selected, "slots" to slots.map { it?.wire() })
+
+    companion object {
+        const val SIZE = 9
+
+        /** The hotbar the screen draws: none on a screen that covers the HUD, while the HUD is hidden (F1), or in spectator mode, which draws no hotbar. */
+        fun drawn(kind: ScreenKind, hudHidden: Boolean, spectator: Boolean, read: () -> Hotbar): Hotbar? =
+            if (kind.showsHud && !hudHidden && !spectator) read() else null
     }
 }
 
@@ -119,12 +155,15 @@ class ScreenReport(
     val slots: List<SlotItem>?,
     /** The stack on the mouse cursor, drawn under it; only on slot screens, null while nothing is carried. */
     val carried: Stack? = null,
+    /** Only where the HUD may show; see [Hotbar.drawn]. */
+    val hotbar: Hotbar? = null,
     val screenId: Long,
 ) {
     init {
         require(screenId > 0) { "screen identity must be positive" }
         require(kind != ScreenKind.WORLD || title == null) { "no screen is open in the world" }
         require(hud == null || (kind.showsHud && !hud.isEmpty())) { "no HUD to report for $kind" }
+        require(hotbar == null || kind.showsHud) { "no hotbar is drawn on $kind" }
         require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
         require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
     }
@@ -133,6 +172,7 @@ class ScreenReport(
         linkedMapOf<String, Any>("screen" to kind.wire, "screen_id" to screenId).also { out ->
             title?.let { out["title"] = it }
             hud?.let { out["hud"] = it.wire() }
+            hotbar?.let { out["hotbar"] = it.wire() }
             slots?.let { out["slots"] = it.map(SlotItem::wire) }
             carried?.let { out["carried"] = it.wire() }
         }
