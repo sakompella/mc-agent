@@ -120,7 +120,7 @@ const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Prom
 		disabled: [],
 	});
 
-const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
+const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: 8 } as const;
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
 	test("its tools write, run, edit and read files; a chat message arrives while a program runs, and its bash command's end arrives as an event; the trace, the manifest and the records follow", async () => {

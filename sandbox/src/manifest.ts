@@ -72,6 +72,8 @@ const ManifestFields = {
 	mainModel: NullableString,
 	limits: Limits,
 	tools: Tools,
+	/** How many of the newest image-bearing tool results keep their images in the main loop's model requests; null when no main loop ran. Manifests from before images were windowed lack it. */
+	imageWindow: Type.Optional(Type.Union([Type.Integer(), Type.Null()])),
 	/** How long the run waits out a rate limit with the game paused. */
 	pause: RateLimitPolicy,
 	objective: Type.String(),
@@ -120,7 +122,7 @@ export const parseRecordedManifest = versionedRecordParser({
 });
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
-export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null };
+export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null; imageWindow: number | null };
 
 const output = (command: string[], cwd = REPO): string | null => {
 	const ran = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "ignore" });

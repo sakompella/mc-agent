@@ -3,6 +3,7 @@ import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
+import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
@@ -82,6 +83,7 @@ export const runAgent = async (
 			mainModel: options.model,
 			timeCapS: options.seconds,
 			tools: { available: TOOL_NAMES, disabled: options.disabled },
+			imageWindow: IMAGE_WINDOW,
 		},
 		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
 	});

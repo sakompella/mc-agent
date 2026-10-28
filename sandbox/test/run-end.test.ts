@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemClock } from "../src/bridge/clock.ts";
 import { runAgent } from "../src/agent.ts";
+import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { imageRef } from "../src/launcher.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
@@ -87,6 +88,7 @@ test.each([undefined, "low", "medium", "high"] as const)(
 			expect(bodies[0]).toContain("Objective: wait");
 			expect(JSON.parse(bodies[0] ?? "{}").output_config.effort).toBe(effort ?? "medium");
 			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).models.main.effort).toBe(effort);
+			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).imageWindow).toBe(IMAGE_WINDOW);
 		} finally {
 			sim.stop();
 			await service.stop(true);
