@@ -4,10 +4,12 @@
   "type": "module",
   "exports": {
     "./bridge": "./src/bridge.ts",
+    "./bridge-control": "./src/bridge-control.ts",
     "./rcon": "./src/rcon.ts",
     "./remote": "./src/remote.ts",
     "./site": "./src/site.ts",
     "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
+    "./testing/fake-control": "./src/testing/fake-control.ts",
     "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts",
     "./testing/fixture-set": "./src/testing/fixture-set.ts",
     "./testing/scripted-rcon": "./src/testing/scripted-rcon.ts"

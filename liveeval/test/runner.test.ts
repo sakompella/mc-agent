@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test";
+import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -7,7 +7,8 @@ import { Bridge } from "@lamo/tools/bridge";
 import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { Deferred, Effect, Exit, Fiber, Layer } from "effect";
+import { fakeMod } from "@lamo/tools/testing/fake-control";
+import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
@@ -19,6 +20,12 @@ import { TestBots } from "../src/test-bots.ts";
 import { placesOf, RunFailed } from "../src/world-backup.ts";
 
 const PLAYER = "human_t";
+
+const modScope = Effect.runSync(Scope.make());
+
+const mod = await Effect.runPromise(fakeMod().pipe(Scope.provide(modScope)));
+
+afterAll(() => Effect.runPromise(Scope.close(modScope, Exit.void)));
 
 const STARTED = "<contestant started>";
 
@@ -64,7 +71,7 @@ const rig = (refuse?: (command: string) => boolean) => {
 	const tokenFile = join(root, "bridge.token");
 
 	writeFileSync(tokenFile, "token");
-	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeTokenFile: tokenFile });
+	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeUrl: mod.url, bridgeTokenFile: tokenFile });
 	const site: Site = { root, set, places: placesOf(root, set), runsDir: join(root, "logs", "runs"), stamp: Effect.succeed("20261027-120000-lamo_t") };
 	const game = fakeGame(refuse);
 
@@ -80,7 +87,7 @@ const rig = (refuse?: (command: string) => boolean) => {
 };
 
 /** A human contestant that is done once started, so the run ends after one poll, and marks its start among the commands. */
-const contestant = (commands: Array<string>, began: Deferred.Deferred<void>, stop: Effect.Effect<void> = Effect.void) =>
+const contestant = (commands: Array<string>, began: Deferred.Deferred<void>, stop: Effect.Effect<void> = Effect.void, screens: Array<string> = []) =>
 	Effect.map(human(PLAYER, { host: "127.0.0.1", port: 25565 }), (person): Contestant => {
 		let started = false;
 
@@ -92,6 +99,7 @@ const contestant = (commands: Array<string>, began: Deferred.Deferred<void>, sto
 					Effect.sync(() => {
 						started = true;
 						commands.push(STARTED);
+						screens.push(mod.screen());
 					}),
 					Deferred.succeed(began, undefined),
 				),
@@ -108,17 +116,24 @@ interface Twist {
 	readonly contestant?: (person: Contestant) => Contestant;
 	readonly stage?: (stage: Stage) => Stage;
 	readonly interruptOnStart?: boolean;
+	/** The client's open screen when the run begins, and how the tick treats the close. */
+	readonly screen?: string;
+	readonly closeIs?: "applied" | "rejected";
 }
 
 const trial = (twist: Twist = {}) => {
 	const { site, game, services } = rig(twist.refuse);
+	const screens: Array<string> = [];
+
+	mod.screenIs(twist.screen ?? "world");
+	mod.tickGives(twist.closeIs ?? "applied");
 
 	return Effect.gen(function* () {
 		const scene = yield* drawScene("early_game", 0);
 		// SAFETY: scriptedRcon keeps the commands in this array and only appends to it.
 		const commands = game.commands as Array<string>;
 		const began = yield* Deferred.make<void>();
-		const ordinary = yield* contestant(commands, began, twist.stop);
+		const ordinary = yield* contestant(commands, began, twist.stop, screens);
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
@@ -131,7 +146,7 @@ const trial = (twist: Twist = {}) => {
 
 		const exit = yield* Fiber.await(run);
 
-		return { exit, commands, runDir: join(site.runsDir, stage.runId), site };
+		return { exit, commands, screens, runDir: join(site.runsDir, stage.runId), site };
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
 
@@ -232,6 +247,28 @@ test("attemptAll runs every step and names each that failed or died", async () =
 	expect(ran).toEqual(["a", "b", "c", "d"]);
 	expect(failures.map(({ step: name }) => name)).toEqual(["b", "c"]);
 	expect(failures[1]?.reason).toBe("boom");
+});
+
+test("a screen left open by the previous run is closed before the contestant starts (#219)", async () => {
+	const { exit, screens } = await trial({ screen: "inventory" });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(screens).toEqual(["world"]);
+});
+
+test("a death screen left by the previous run is respawned from and closed before the contestant starts (#219)", async () => {
+	const { exit, screens } = await trial({ screen: "death" });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(screens).toEqual(["world"]);
+});
+
+test("a run whose screen will not close fails before the contestant starts (#219)", async () => {
+	const { exit, commands, screens } = await trial({ screen: "inventory", closeIs: "rejected" });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(commands).not.toContain(STARTED);
+	expect(screens).toEqual([]);
 });
 
 test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
