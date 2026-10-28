@@ -215,6 +215,7 @@ const AgentSettings = described({
 	pause: Schema.NullOr(Schema.JsonObject),
 	switches: Schema.NullOr(Schema.JsonObject),
 	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
+	image_window: Schema.optionalKey(Schema.NullOr(described({ min: Schema.Int, max: Schema.Int }))),
 	args: Schema.Array(Schema.String),
 });
 

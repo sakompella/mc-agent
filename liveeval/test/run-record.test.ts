@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { Schema } from "effect";
+import { Effect, Schema } from "effect";
 import { agentVersion, canonical, comparison, Described, digest, parseJson, pythonJson, RunRecord, taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
+import { agentSettings, decodeManifest } from "../src/run-files.ts";
 import { runRecord } from "./fixtures.ts";
 
 test("numbers, strings and key order match texts Python wrote", () => {
@@ -73,6 +74,26 @@ test("agent settings from before the knowledge seed was recorded still compare",
 	};
 
 	expect(comparison({ ...description, agent })).toBe("fb39ae94518a");
+});
+
+test("the image window the manifest names is a condition: windowed runs do not compare with runs from before it, and a manifest without one makes it unknown", () => {
+	const manifest = {
+		versions: { imageId: `sha256:${"f".repeat(64)}` },
+		models: { main: { route: "anthropic", model: "claude-haiku-5-5" } },
+		mainModel: "main",
+		tools: { available: ["bash"], disabled: [] },
+		limits: { timeCapS: 300 },
+		pause: { maxS: 60 },
+		switches: { crosshair: false },
+		knowledge: { seedSha256: null },
+	};
+
+	const compared = (imageWindow?: { min: number; max: number }) =>
+		comparison({ ...description, agent: agentSettings(Effect.runSync(decodeManifest(JSON.stringify(imageWindow === undefined ? manifest : { ...manifest, imageWindow }))), []) });
+
+	expect(compared({ min: 8, max: 16 })).toMatch(/^[0-9a-f]{12}$/);
+	expect(compared({ min: 8, max: 16 })).not.toBe(compared({ min: 4, max: 16 }));
+	expect(compared()).toBeNull();
 });
 
 test("counts from the REPL era are not part of the record", () => {
