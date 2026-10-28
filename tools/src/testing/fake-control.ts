@@ -11,7 +11,7 @@ export interface FakeMod {
 	/** What `GET /stats` answers, and how many times `POST /stats/reset` was sent. */
 	statsAre(stats: Json): void;
 	resets(): number;
-	/** What `GET /screen` says is open, and a `close_screen` tap the tick applies closes it. */
+	/** What `GET /screen` says is open, and a `close_screen` tap the tick applies closes it, except the death screen, which `respawn` closes. */
 	screenIs(kind: string): void;
 	screen(): string;
 	/** The state the tick gives each input from now on. */
@@ -67,7 +67,11 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 
 						commands.push({ receipt, state: tick });
 
-						if (tick === "applied" && JSON.stringify(JSON.parse(text).input?.tap ?? []).includes("close_screen")) screen = "world";
+						const taps: ReadonlyArray<string> = JSON.parse(text).input?.tap ?? [];
+
+						if (tick === "applied" && taps.includes("respawn") && screen === "death") screen = "world";
+
+						if (tick === "applied" && taps.includes("close_screen") && screen !== "death") screen = "world";
 
 						return Response.json(receipt, { status: 202 });
 					}

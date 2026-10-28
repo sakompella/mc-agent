@@ -256,6 +256,13 @@ test("a screen left open by the previous run is closed before the contestant sta
 	expect(screens).toEqual(["world"]);
 });
 
+test("a death screen left by the previous run is respawned from and closed before the contestant starts (#219)", async () => {
+	const { exit, screens } = await trial({ screen: "death" });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(screens).toEqual(["world"]);
+});
+
 test("a run whose screen will not close fails before the contestant starts (#219)", async () => {
 	const { exit, commands, screens } = await trial({ screen: "inventory", closeIs: "rejected" });
 
