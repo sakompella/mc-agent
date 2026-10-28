@@ -66,7 +66,7 @@ export const Manifest = Schema.Struct({
 			}),
 		),
 	),
-	models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ route: Schema.String, model: Schema.String }))),
+	models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ route: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.Literals(["low", "medium", "high"])) }))),
 	switches: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.Union([Schema.Boolean, Schema.Number])))),
 	versions: Schema.optionalKey(Schema.Struct({ imageId: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 	mainModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
@@ -81,7 +81,10 @@ export type Manifest = typeof Manifest.Type;
 
 export const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest));
 
-const modelsOf = (manifest: Manifest): globalThis.Record<string, string> => Object.fromEntries(Object.entries(manifest.models ?? {}).map(([alias, model]) => [alias, `${model.route}/${model.model}`]));
+const modelsOf = (manifest: Manifest): globalThis.Record<string, string> =>
+	Object.fromEntries(
+		Object.entries(manifest.models ?? {}).map(([alias, model]) => [alias, `${model.route}/${model.model}${model.effort === undefined || model.effort === "medium" ? "" : `@${model.effort}`}`]),
+	);
 
 /** Who played: for an agent, the code, models and switches its manifest names, if it got as far as writing one. */
 export const agentRecord = (options: {

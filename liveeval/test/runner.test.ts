@@ -10,6 +10,7 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { fakeMod } from "@lamo/tools/testing/fake-control";
 import { Deferred, Effect, Exit, Fiber, Layer, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
 import { arenaStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
@@ -151,6 +152,65 @@ const trial = (twist: Twist = {}) => {
 };
 
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
+
+test("a programming run copies its selected AI config and records its model and effort in the comparison settings (#208)", async () => {
+	const { site, services } = rig();
+	const config = { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } }, spendUsd: 20 };
+	const configFile = join(site.root, "sonnet.json");
+	const sandbox = join(site.root, "sandbox");
+	const runDir = join(site.runsDir, "config-test");
+	const fs = await import("node:fs/promises");
+
+	await fs.mkdir(sandbox, { recursive: true });
+	await fs.mkdir(runDir, { recursive: true });
+	writeFileSync(join(sandbox, "image.json"), JSON.stringify({ name: "unused.test/image", tag: "1" }));
+	writeFileSync(configFile, JSON.stringify(config));
+
+	const script = `
+		const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
+		const config = await Bun.file(flag("--ai-config")).json();
+		const records = flag("--runs-root") + "/" + flag("--run-id") + "/records";
+		await Bun.write(records + "/manifest.json", JSON.stringify({ models: config.aliases, mainModel: "main" }));
+	`;
+
+	const frames = Bun.serve({
+		port: 0,
+		fetch: () =>
+			new Response(new Uint8Array([1]), { headers: { "x-frame-id": "1", "x-screen-id": "1", "x-captured-at-ms": "1", "x-encode-ms": "1", "x-source-width": "640", "x-source-height": "480" } }),
+	});
+
+	const frameSet = fixtureSet({ ...site.set, bridgeUrl: `http://127.0.0.1:${frames.port}` });
+
+	const observed = await Effect.gen(function* () {
+		const player = yield* programmingAgent({
+			root: site.root,
+			set: frameSet,
+			server: { host: "localhost", port: 25565 },
+			label: "test",
+			args: [],
+			aiConfig: configFile,
+			command: [process.execPath, "-e", script, "--"],
+		});
+
+		yield* player.client;
+
+		return yield* Effect.gen(function* () {
+			yield* player.start("wait", 1, runDir);
+
+			return { agent: yield* player.agent(runDir), settings: yield* player.settings };
+		}).pipe(Effect.ensuring(player.stop));
+	}).pipe(
+		Effect.scoped,
+		Effect.provide(Bridge.layer(frameSet).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(BunServices.layer))),
+		Effect.provide(services),
+		Effect.ensuring(Effect.promise(() => frames.stop(true))),
+		Effect.runPromise,
+	);
+
+	expect(JSON.parse(readFileSync(join(runDir, "ai-config.json"), "utf8"))).toEqual(config);
+	expect(observed.agent.models).toEqual({ main: "anthropic/claude-sonnet-5-5@high" });
+	expect(observed.settings?.models).toEqual(observed.agent.models);
+});
 
 test("the player's deaths are reset after the set-up and before the contestant starts, and the record counts the run's deaths (#192)", async () => {
 	const { exit, commands, runDir } = await trial();

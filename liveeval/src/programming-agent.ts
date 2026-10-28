@@ -135,6 +135,7 @@ export interface ProgrammingAgentOptions {
 	readonly server: { readonly host: string; readonly port: number };
 	readonly label: string;
 	readonly args: ReadonlyArray<string>;
+	readonly aiConfig?: string;
 	readonly command?: ReadonlyArray<string>;
 	readonly reconcileCommand?: ReadonlyArray<string>;
 	readonly runsRoot?: string;
@@ -218,7 +219,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				if (sourceFrameSize === null) return yield* new RunFailed({ reason: "client did not report its source frame size" });
 				const aiConfig = `${dir}/ai-config.json`;
 
-				yield* fs.copyFile(`${sandbox}/ai-defaults.json`, aiConfig).pipe(Effect.orDie);
+				yield* fs.copyFile(options.aiConfig ?? `${sandbox}/ai-defaults.json`, aiConfig).pipe(Effect.orDie);
 				yield* fs.makeDirectory(runsRoot, { recursive: true }).pipe(Effect.orDie);
 
 				const flags = [
