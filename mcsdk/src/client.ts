@@ -1,3 +1,4 @@
+import "./result-display.ts";
 import { logMember } from "./log.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
