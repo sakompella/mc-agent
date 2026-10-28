@@ -7,6 +7,7 @@ import { type Static, Type } from "typebox";
 import { InFlightCall } from "./broker.ts";
 import type { Activity } from "./idle.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
+import type { RunPause } from "./run-pause.ts";
 import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
@@ -16,7 +17,7 @@ export const BASH_WAIT_MS = 60_000;
 /** The most of a log's end that an answer or an end event shows, so it fits the main loop's result cap. */
 const TAIL_BYTES = 16 * 1024;
 
-/** How a command ended: it exited (a signal shows as 128 + its number), its `timeout` passed, the tool call waiting on it was aborted, the run ended, the environment failed, or the runtime died first and `reconcile` ended it. */
+/** How a command ended: it exited (a signal shows as 128 + its number), its `timeout` passed outside the run's pauses, the tool call waiting on it was aborted, the run ended, the environment failed, or the runtime died first and `reconcile` ended it. */
 export const BashStatus = Type.Union([
 	Type.Object({ kind: Type.Literal("exited"), code: Type.Number() }),
 	Type.Object({ kind: Type.Literal("timed-out") }),
@@ -106,14 +107,14 @@ export const endedText = ({ end, log, timeoutS }: EndedBash): string =>
 
 const RUN_END = "run-end";
 
+const TIMED_OUT = "timed-out";
+
 const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 const statusOf = (result: Result<ShellExecResult, ExecutionError>, signal: AbortSignal): BashStatus => {
 	if (result.ok) return { kind: "exited", code: result.value.exitCode };
 
-	if (result.error.code === "timeout") return { kind: "timed-out" };
-
-	if (result.error.code === "aborted") return signal.reason === RUN_END ? { kind: "run-ended" } : { kind: "aborted" };
+	if (result.error.code === "aborted") return signal.reason === RUN_END ? { kind: "run-ended" } : signal.reason === TIMED_OUT ? { kind: "timed-out" } : { kind: "aborted" };
 
 	return { kind: "failed", message: result.error.message };
 };
@@ -146,12 +147,13 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
  * The run's bash commands. Each runs as `bash -c` in the environment with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
- * Each command is marked running in `activity` from its start until its process ends.
+ * A command's `timeout` counts only time outside the run's `pause`. Each command is marked running in `activity` from its start until its process ends.
  */
 export const openBashCommands = (options: {
 	records: string;
 	waitMs: number;
 	trace: Runtime["trace"];
+	pause: RunPause;
 	activity?: Activity;
 	lastInFlight?: (span: string) => InFlightCall | null;
 	started?: (record: BashRecord) => void;
@@ -197,11 +199,13 @@ export const openBashCommands = (options: {
 		let exec: ReturnType<typeof env.exec>;
 
 		try {
-			exec = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true, timeout: args.timeout }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+			exec = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
 		} catch (error) {
 			release?.();
 			throw error;
 		}
+
+		const timedOut = args.timeout === undefined ? undefined : options.pause.deadline(args.timeout * 1000, () => controller.abort(TIMED_OUT));
 
 		const done = exec
 			.then(async (result): Promise<void> => {
@@ -234,7 +238,10 @@ export const openBashCommands = (options: {
 				});
 				running.delete(id);
 			})
-			.finally(() => release?.());
+			.finally(() => {
+				timedOut?.();
+				release?.();
+			});
 
 		running.set(id, { controller, done });
 

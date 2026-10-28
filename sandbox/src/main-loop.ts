@@ -402,6 +402,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		records: runtime.layout.bash,
 		waitMs: options.bashWaitMs ?? BASH_WAIT_MS,
 		trace: runtime.trace,
+		pause: runtime.pause,
 		activity: stops,
 		lastInFlight: runtime.bashCalls.end,
 		started: (record) => {

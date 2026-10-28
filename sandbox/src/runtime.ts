@@ -23,6 +23,7 @@ import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launc
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
+import { openRunPause, type RunPause } from "./run-pause.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
@@ -276,6 +277,8 @@ export type Runtime = {
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
+	/** The run's rate-limit pause: paused once control is held back, until control is back. */
+	readonly pause: RunPause;
 	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** Hears how many programs are connected to the broker: at once, and again each time one connects or ends. One listener at a time; null stops it. */
@@ -395,6 +398,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (trace.isErr()) return failed(trace.error.message);
 
+	const pause = openRunPause(options.clock);
+
 	const rateLimits = runRateLimits(
 		layout.rateLimits,
 		{
@@ -402,12 +407,14 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				const answered = await ask<"control.pause">({ kind: "control.pause" });
 
 				if (answered.isErr()) return false;
+				pause.pause();
 				options.onRateLimit?.pause?.();
 
 				return true;
 			},
 			resume: async () => {
 				await ask<"control.resume">({ kind: "control.resume" });
+				pause.resume();
 				options.onRateLimit?.resume?.();
 			},
 			giveUp: () => options.onRateLimit?.giveUp?.(),
@@ -550,6 +557,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			await ask<"fork.answer">({ kind: "fork.answer", fork, answer });
 		},
 		events: game.events,
+		pause,
 		deaths: {
 			listen: (hear) => {
 				hearDeath = hear;
