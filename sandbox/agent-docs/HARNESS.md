@@ -24,4 +24,4 @@ When you die, the harness keeps a frame of the death screen and presses respawn 
 
 ## The end of the run
 
-The run ends at its time limit, after the idle time the prompt gives in which no turn and no bash command runs, or early when the objective is done. Game input then closes, and one last message, that the run is over, starts the post-run turn. That turn is short and bounded. Bash commands still running keep running there, without game input, and their ends still arrive.
+The run ends at its time cap or when the objective is met. Game input then closes, and one last message, that the run is over, starts the post-run turn. That turn is short and bounded. Bash commands still running keep running there, without game input, and their ends still arrive.
