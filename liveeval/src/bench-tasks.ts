@@ -1,6 +1,6 @@
 import { Effect, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { answer, advancement, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
+import { answer, advancement, goalAndBonus, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
 import type { Family } from "./scene.ts";
@@ -66,7 +66,7 @@ export type Criterion = typeof Criterion.Type;
 /** A task draws nothing (`fixed`), or its draw comes from the generator of its name, seed and revision. */
 export type Play = { readonly kind: "fixed"; readonly draw: Draw } | { readonly kind: "drawn"; readonly draw: (random: DrawRandom) => Draw };
 
-export type TaskName = Exclude<DrawName, Family>;
+export type TaskName = Exclude<DrawName, Family> | "T13";
 
 export interface BenchTask {
 	readonly name: TaskName;
@@ -83,6 +83,9 @@ const RULES: Rules = { difficulty: "peaceful", time: 6000, daylight_cycle: false
 const NIGHT: Rules = { difficulty: "easy", time: 13000, daylight_cycle: false, mobs: false, kit: ["minecraft:stone_sword 1", "minecraft:bread 3"], one_life: true };
 
 const DUSK: Rules = { ...RULES, difficulty: "easy", time: 9000, daylight_cycle: true };
+
+/** Sunrise, so the first night falls about 10 minutes in. */
+const SURVIVAL: Rules = { difficulty: "normal", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
 
 export const rulesCommands = (rules: Rules, key: string = WORLD_KEY): string[] => [
 	`execute in ${key} run difficulty ${rules.difficulty}`,
@@ -291,6 +294,18 @@ const mined = (blocks: ReadonlyArray<string>): string[] => blocks.map((block) =>
 
 const drawn = (play: (random: DrawRandom) => Draw): Play => ({ kind: "drawn", draw: play });
 
+const IRON_MILESTONES = [
+	{ name: "stone_age", advancement: "minecraft:story/mine_stone" },
+	{ name: "getting_an_upgrade", advancement: "minecraft:story/upgrade_tools" },
+	{ name: "acquire_hardware", advancement: "minecraft:story/smelt_iron" },
+	{ name: "isnt_it_iron_pick", advancement: "minecraft:story/iron_tools" },
+];
+
+const ironSword = fixed(
+	"Make an iron sword. After that, each iron ingot in your inventory when the run ends counts too.",
+	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
+);
+
 /**
  * The bench tasks (#144). TypeScript draws every task that draws at a revision past Python's last (`draw-revision.ts`); the fixed ones keep
  * their revisions, since the language that plays them changes nothing a run plays.
@@ -315,6 +330,7 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		revision: 2,
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
+	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 1, play: ironSword },
 ];
 
 export const taskNamed = (name: string): BenchTask | undefined => TASKS.find((task) => task.name === name);

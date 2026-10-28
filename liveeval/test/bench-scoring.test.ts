@@ -3,7 +3,7 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
-import { answer, benchScoring, type ChatLine, clear, numbersIn, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
+import { answer, benchScoring, type ChatLine, clear, goalAndBonus, numbersIn, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
 const noChat = Effect.succeed([]);
@@ -146,4 +146,48 @@ test("a one-life run ends at the first death, and every bench run reports how fa
 
 	expect(fed.end).toBe("died");
 	expect(fed.score.fields).toEqual({ milestones: {}, done: false, time_to_done_s: null, bench: { max_distance_from_start: 12.7 } });
+});
+
+const MILESTONES = [
+	{ name: "stone_age", advancement: "minecraft:story/mine_stone" },
+	{ name: "acquire_hardware", advancement: "minecraft:story/smelt_iron" },
+];
+
+const ironSword = goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, MILESTONES);
+
+const found = (count: number) => (count > 0 ? `Found ${count} matching item(s) on player lamo` : "No items were found on player lamo");
+
+/** A poll's inventory: whether the sword is carried, and how many ingots. */
+const inventory = gs.tuples(gs.booleans(), gs.integers({ minValue: 0, maxValue: 64 }));
+
+test("the goal is done at the first poll that sees the sword, the run goes on, the bonus is what the last poll counted, and each milestone keeps its first time", () => {
+	hegel.test((tc) => {
+		const polls = tc.draw(gs.arrays(inventory, { minSize: 1, maxSize: 20 }));
+		const granted = MILESTONES.map((each) => ({ ...each, at: tc.draw(gs.integers({ minValue: 0, maxValue: 25 })) }));
+		const last = polls.length - 1;
+
+		const reply = (command: string, at: number): string => {
+			const [sword = false, ingots = 0] = polls[at] ?? [];
+			const milestone = granted.find((each) => command.includes(`{${each.advancement}=true}`));
+
+			if (milestone !== undefined) return milestone.at <= at ? "Test passed" : "Test failed";
+
+			return found(command.startsWith("clear lamo minecraft:iron_sword") ? Number(sword) : ingots);
+		};
+
+		const fed = feed(scoringOf(ironSword, noChat), still(last, 1, [0, 0, 0]), reply);
+		const swordAt = polls.findIndex(([sword]) => sword);
+		const asked = (text: string) => fed.commands.filter((command) => command.includes(text)).length;
+
+		expect([fed.end, fed.played]).toEqual([undefined, polls.length]);
+		expect(fed.score.fields).toEqual({
+			done: swordAt >= 0,
+			time_to_done_s: swordAt >= 0 ? swordAt : null,
+			milestones: Object.fromEntries(granted.flatMap((each) => (each.at <= last ? [[each.name, each.at]] : []))),
+			rewards: { iron_ingots_held: polls[last]?.[1] ?? 0 },
+			bench: { iron_ingots_held: polls[last]?.[1] ?? 0 },
+		});
+		expect(asked("minecraft:iron_sword")).toBe(swordAt >= 0 ? swordAt + 1 : polls.length);
+		expect(granted.map((each) => asked(each.advancement))).toEqual(granted.map((each) => Math.min(each.at, last) + 1));
+	});
 });

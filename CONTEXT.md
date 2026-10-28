@@ -75,7 +75,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **intervention**: a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Kills mid-run").
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `bun run liveeval`.
-- **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T12), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
+- **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T13), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
 - **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.
 - **template**: a task's saved world from a scored seed, with the start, the border and the area round the start generated, and the sha256 of its files.
 - **draw**: what a bench run's seed chose for it: a colour, a count, a request, where a bot stands. The same task and run seed give the same draw.
