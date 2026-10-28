@@ -13,7 +13,7 @@ import { type AiOptions, createAi } from "./ai.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
-import type { EventStream } from "./events.ts";
+import { type EventStream, openEventLog } from "./events.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
@@ -46,6 +46,9 @@ const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
 
 const WORKSPACE_IMAGE = resolve(import.meta.dir, "workspace-image.ts");
 
+/** The event log's name in the workspace: `/work/events.jsonl`. */
+const EVENT_LOG = "events.jsonl";
+
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
  * and the agent records: the manifest, the SDK the run used (mounted read-only), a record per bash command, blobs named by their sha256,
@@ -74,6 +77,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		forkSocket: join(dir, "control", "fork.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
 		trace: join(dir, "control", "trace.jsonl"),
+		events: join(dir, "workspace", EVENT_LOG),
 		host: join(dir, "control", "host.json"),
 	};
 };
@@ -423,11 +427,20 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed("the AI configuration or route credentials are invalid");
 	}
 
-	const game = new Game(options.port, options.clock);
+	const eventLog = Result.try(() => openEventLog(layout.events));
+
+	if (eventLog.isErr()) {
+		trace.value.close();
+
+		return failed(`cannot open the event log ${layout.events}: ${String(eventLog.error)}`);
+	}
+
+	const game = new Game(options.port, options.clock, eventLog.value.append);
 	const started = await game.start();
 
 	if (started.isErr()) {
 		trace.value.close();
+		eventLog.value.close();
 
 		return failed(`the game's control session: ${started.error.message}`);
 	}
@@ -489,6 +502,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		const closed = await runSteps([
 			{ name: "game", run: () => game.close() },
 			{ name: "trace", run: () => trace.value.close() },
+			{ name: "event log", run: () => eventLog.value.close() },
 		]);
 
 		return failed([broker.error.message, ...closed.map(({ step, message }) => `${step}: ${message}`)].join("; "));
@@ -565,6 +579,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 					{ name: "workspace copy", run: saveWorkspace },
 					{ name: "broker", run: broker.value.stop },
 					{ name: "trace", run: () => trace.value.close() },
+					{ name: "event log", run: () => eventLog.value.close() },
 				]);
 
 				const all = [...failures, ...own];

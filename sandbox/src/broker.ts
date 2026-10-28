@@ -21,6 +21,7 @@ import {
 	type Papercut,
 	PROTOCOL_VERSION,
 	LOG_LIMITS,
+	NOTE_LIMITS,
 	parseRuntimeRequest,
 	parseSandboxRequest,
 	type ProtocolError,
@@ -236,6 +237,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const logUsage = { records: 0, bytes: 0 };
 
+	/** When each note of the last `NOTE_LIMITS.windowMs` was taken, in milliseconds. */
+	let notedAt: number[] = [];
+
 	const reserveLog = (text: string): boolean => {
 		const bytes = Buffer.byteLength(text, "utf8");
 
@@ -320,8 +324,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
-		if (connection.capability === "fork" && ["control.take", "control.release", "say"].includes(request.kind))
-			return refused(id, { code: "no-control", message: "this socket cannot control the player or send chat" }, request.kind);
+		if (connection.capability === "fork" && ["control.take", "control.release", "say", "notify"].includes(request.kind))
+			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat or notify the main conversation" }, request.kind);
 
 		if (control.closed && ["control.take", "say", "move", "look", "stop", "interact", "gui.click"].includes(request.kind))
 			return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
@@ -426,6 +430,19 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const outcome = await game.say(`${execution.id}.say${++execution.said}`, request.text);
 
 				return { response: ok<"say">(outcome), kind: "game-action", name: request.kind, status: outcomeStatus(outcome), attrs: { request: id, text: request.text, ...outcomeAttrs(outcome) } };
+			}
+
+			case "notify": {
+				const at = now().getTime();
+
+				notedAt = notedAt.filter((noted) => at - noted < NOTE_LIMITS.windowMs);
+
+				if (notedAt.length >= NOTE_LIMITS.notes) return refused(id, { code: "busy", message: `the run takes at most ${NOTE_LIMITS.notes} notes in ${NOTE_LIMITS.windowMs / 1000} s` }, request.kind);
+				notedAt.push(at);
+				game.events.append({ kind: "note", execution: execution.id, program: execution.program, text: request.text });
+				const seq = game.events.cursor;
+
+				return { response: ok<"notify">({ seq }), kind: "event", name: request.kind, status: "ok", attrs: { seq, text: request.text } };
 			}
 
 			case "papercut": {

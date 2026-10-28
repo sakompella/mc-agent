@@ -7,6 +7,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
+import { connect } from "../../mcsdk/src/client.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
@@ -248,6 +249,20 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await loop.stop();
 
 		expect(model.heard).toEqual(["Chat from aditya: hello there", "Server message: The server restarts in 5 minutes"]);
+		await t.stop();
+	}, 60_000);
+
+	test("a program's note arrives labelled with the program that sent it", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch-damage.ts", source: null } }));
+
+		(await program.core.notify("health 20 -> 14 at 12:00:00 UTC")).unwrap();
+		await until(() => model.heard.length === 1);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Note from /work/code/watch-damage.ts: health 20 -> 14 at 12:00:00 UTC"]);
 		await t.stop();
 	}, 60_000);
 
@@ -584,7 +599,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await loop.stop();
 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
-			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "walk.ts"]);
+			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "events.jsonl", "walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);

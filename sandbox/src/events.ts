@@ -1,3 +1,4 @@
+import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
@@ -15,6 +16,29 @@ export const EventsReadSchema = Type.Object(
 
 const CAPACITY = 1024;
 
+/** The longest the event log grows, in bytes; it takes no event past it. */
+export const EVENT_LOG_BYTES = 16 * 1024 * 1024;
+
+/** Where the journal's events are written as they come, and how it is closed. */
+export type EventLog = { append: (event: GameEvent) => void; close: () => void };
+
+/** The event log: every event of the journal as one JSON line, appended to a new file at `path`, mode 0644, through the descriptor it opened without following a symlink, until it holds `EVENT_LOG_BYTES`. */
+export const openEventLog = (path: string): EventLog => {
+	const fd = openSync(path, constants.O_WRONLY | constants.O_APPEND | constants.O_CREAT | constants.O_TRUNC | constants.O_NOFOLLOW, 0o644);
+	let bytes = 0;
+
+	return {
+		append: (event) => {
+			const line = `${JSON.stringify(event)}\n`;
+
+			bytes += Buffer.byteLength(line);
+
+			if (bytes <= EVENT_LOG_BYTES) writeSync(fd, line);
+		},
+		close: () => closeSync(fd),
+	};
+};
+
 const POLL_MS = 250;
 
 /** One run's bounded journal. Bridge chat cursors never escape into the journal's sequence space. */
@@ -28,10 +52,16 @@ export class EventStream {
 	private stopped = false;
 	private readonly readers = new Set<() => void>();
 
-	constructor(private readonly port: GamePort) {}
+	constructor(
+		private readonly port: GamePort,
+		private readonly journal?: (event: GameEvent) => void,
+	) {}
 
 	append(body: EventBody): void {
-		this.held.push({ ...body, seq: ++this.seq, time: new Date().toISOString() });
+		const event: GameEvent = { ...body, seq: ++this.seq, time: new Date().toISOString() };
+
+		this.held.push(event);
+		this.journal?.(event);
 
 		if (this.held.length > CAPACITY) this.held.shift();
 

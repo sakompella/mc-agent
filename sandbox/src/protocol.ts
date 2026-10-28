@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 5;
+export const PROTOCOL_VERSION = 6;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -29,6 +29,9 @@ const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crossha
 export const MAX_MOVE_MS = 30_000;
 
 export const LOG_LIMITS = { logRecords: 10_000, logBytes: 50_000_000 } as const;
+
+/** A run takes at most `notes` notes in any `windowMs`, each of 1 to `chars` characters. */
+export const NOTE_LIMITS = { notes: 10, windowMs: 60_000, chars: 1000 } as const;
 
 const MoveArgs = {
 	forward: Axis,
@@ -78,6 +81,7 @@ const SANDBOX_SCHEMAS = [
 	closed("look", LookArgs),
 	closed("say", { text: ChatText }),
 	closed("papercut", PapercutArgs),
+	closed("notify", { text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("gui.click", GuiClickArgs),
@@ -142,6 +146,8 @@ export type SandboxResults = AiResults & {
 	look: ActionOutcome;
 	say: ActionOutcome;
 	papercut: { recorded: true };
+	/** The note's sequence number in the run's events. */
+	notify: { seq: number };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
 	"gui.click": ActionOutcome;

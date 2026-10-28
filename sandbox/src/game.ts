@@ -121,11 +121,13 @@ export class Game {
 	/** When each applied input's command went to the bridge, on the game's clock, until `latency` reads it. */
 	private readonly sentAt = new Map<CommandId, number>();
 
+	/** `journal` hears each event as the journal takes it. */
 	constructor(
 		private readonly port: GamePort,
 		private readonly clock: Clock,
+		journal?: (event: sdk.GameEvent) => void,
 	) {
-		this.events = new EventStream(port);
+		this.events = new EventStream(port, journal);
 		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null });
 	}
 
