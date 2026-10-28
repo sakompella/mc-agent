@@ -1,6 +1,6 @@
 # Live tests
 
-`liveeval/` runs the programming agent, or seats a human, on an early-game task or the reach task in a built scene and scores it over RCON. It can also kill the agent at a set time of a run. The model never sees the scoring or the plan.
+`liveeval/` runs the programming agent, or seats a human, on an early-game, reach or bench task and scores it over RCON. It can also kill the agent at a set time of a run. The model never sees the scoring or the plan.
 
 ```sh
 bun run liveeval early_game:3 --task table                                      # the programming agent, 600 s
@@ -13,13 +13,13 @@ bun run liveeval history early_game-3/pickaxe                                   
 bun run liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs       # the runs as a Harbor job (LOGS.md, "Harbor export")
 ```
 
-The runners and the readers of their records are TypeScript, in `liveeval/src/`; run them from the repo root (`bun run liveeval --help`).
+Run from the repo root inside `nix develop`; `bun run liveeval --help` lists every command and flag. The bench has its own section below.
 
 ## Rate limits
 
-The model services answer HTTP 429 (rate limited) or 529 (overloaded) when they have no capacity. The agent waits each one out and pauses the run (`sandbox/README.md`, "Rate limits"): it holds control back from its code, its time cap stands still, and it writes a `rate-limit-wait` line to its `records/rate-limits.jsonl`, and a `rate-limit-resume` line when the wait ends. The evaluator follows those lines and freezes the server for the pause (`tick freeze`, then `tick unfreeze`; `liveeval/src/pause.ts`), so the world does not move on while the agent cannot act. The freeze is noted in the world-change record, and every end of a run, Ctrl-C and `restore` included, unfreezes the server. Paused time is left out of the cap and the scored times and reported as `paused_s`. Once the run has been paused for 15 minutes in all (the agent's `--max-pause-minutes`, given through `--agent-args`), the agent ends with outcome `rate-limited`.
+The model services answer HTTP 429 (rate limited) or 529 (overloaded) when they have no capacity. The agent waits them out and pauses the run (`sandbox/README.md`, "Rate limits"). The evaluator follows the `rate-limit-wait` and `rate-limit-resume` lines of `records/rate-limits.jsonl` and freezes the server for the pause (`tick freeze`, then `tick unfreeze`; `liveeval/src/pause.ts`), so the world does not move on while the agent cannot act. Every end of a run, Ctrl-C and `restore` included, unfreezes it. Paused time is left out of the cap and the scored times and reported as `paused_s`. After 15 minutes of pause in all (`--max-pause-minutes` through `--agent-args`) the agent ends with outcome `rate-limited`.
 
-A run whose waits all resumed is a valid score: the game was frozen while the agent could not act. A run is not a valid score when its outcome is `rate-limited`, when a turn or a model call got a 429 or 529 as its answer (`rate_limited_calls` above 0), or when it ended during a wait that never resumed (`unresumed_wait`). Its `status` is then `rate-limited`. `--retry-rate-limited N` waits 2 minutes, doubling up to 15, and runs it again, up to N times; each run keeps its directory, and the last result is printed.
+A run whose waits all resumed is a valid score. A run is not when its outcome is `rate-limited`, when a turn or a model call got a 429 or 529 as its answer (`rate_limited_calls` above 0), or when it ended during a wait that never resumed (`unresumed_wait`). Its `status` is then `rate-limited`. `--retry-rate-limited N` waits 2 minutes, doubling up to 15, and runs it again, up to N times; each run keeps its directory, and the last result is printed.
 
 ## Client options
 
@@ -39,13 +39,11 @@ Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHM
 
 ## Test bots
 
-Some live tests need another player: chat, or the agent around people. A scripted bot (`testbots/`, ADR-0026) plays that part the same way every time. It is a separate TypeScript package of mineflayer bots, not part of the agent or of `liveeval`.
+Some live tests need another player: chat, or the agent around people. A scripted bot (`testbots/`, ADR-0026) plays that part the same way every time; `testbots/README.md` has the script API and the live check.
 
-- A bot's name starts with `tb_`. Add it to the whitelist before it joins: `bun tools/src/rcon.ts "whitelist add tb_alpha"`.
+- A bot's name starts with `tb_` and is whitelisted before it joins: `bun tools/src/rcon.ts "whitelist add tb_alpha"`.
 - A bot may read any game state it needs. None of that reaches the agent's models. The agent sees a bot only as it appears on screen and in chat.
-- `liveeval` never scores a bot as `lamo`: it matches the player name exactly, so `tb_lamo` is not `lamo`. `tools/mc.sh` does the same when it waits for the player to come online.
-- Mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167), so the package carries a small patch. A test that expects a bot to be pushed needs it. `testbots/README.md` says when to drop it.
-- The live check is `cd testbots && bun run live-check --name tb_alpha`, on the set `LAMO_SET` names. The bot joins, says a line, waits to hear a chat line and leaves. It writes `logs/testbots/<UTC timestamp>-<name>/` with `events.jsonl` and `summary.json`.
+- `liveeval` matches the player name exactly, so `tb_lamo` is never scored as `lamo`.
 - A bench task's bot is started, whitelisted, placed and stopped by the evaluator ("Bench tasks" below).
 
 ## Early-game tasks
@@ -145,15 +143,13 @@ The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programmi
 
 Each run writes `run.json`, the run record ([LOGS.md](LOGS.md), "The run record"), and `result.json` is written from it. A run that fails once its directory is made (`RunFailed`, `StartNotClean`, an RCON error, an agent's records that cannot be read after the run) still writes a record, with the error and no score; one stopped by a second Ctrl-C writes one of type `Interrupted`. `bun run liveeval history` lists the tasks that have records and how many runs each has. `bun run liveeval history early_game-3/pickaxe` prints one row per task version (scene, objective and cap), agent version (commit, tracked diff and untracked files) and trial description (set, server and client versions, renderer, frame size and FOV, the agent's image id, models, tools, limits and pause policy, the verifier and the restoration; [LOGS.md](LOGS.md), "The run record"), in the order each first ran: `attempts`, `failed` attempts, `valid` runs and `completed` runs, the completion rate over valid runs, `median_completed_s` and the best time to done over completed valid runs, and the first and last start. The `trial` column is the description's hash, `unknown:` and the fields not known, or `none` for a record without one. A run whose agent version or trial description is not known, in whole or part, gets a row of its own. The `settings` column shows frame size, models, switches and flags. `--runs DIR` reads another runs directory.
 
-`bun run liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, a trial per run, and names the others with the reason. `JOB_DIR` must be new, empty or an earlier export, which it replaces; `--include-raw` adds the agent's own logs and the full text of failure messages, flags and labels, only scrubbed ([LOGS.md](LOGS.md), "Harbor export"). `harbor view` takes the directory above `JOB_DIR`. Harbor never joins liveeval's environment. `harbor-check` checks an export with Harbor's own Python code (`liveeval/harbor_check.py`), run by an interpreter that has the pinned release (`HARBOR_VERSION` in `liveeval/src/harbor-export.ts`), or by `uv run` without `--python`. The Harbor test of `liveeval/test/harbor-export.test.ts` runs when `HARBOR_PYTHON` names such an interpreter:
+`bun run liveeval export-harbor RUN_DIR... --out JOB_DIR [--include-raw]` writes the runs that have a `run.json` as one Harbor job, and names the others with the reason; the mapping and what it leaves out are in [LOGS.md](LOGS.md), "Harbor export". `harbor view` takes the directory above `JOB_DIR`. `harbor-check` checks an export with Harbor's own Python code (`liveeval/harbor_check.py`, ADR-0046), in an interpreter that has the pinned release (`HARBOR_VERSION` in `liveeval/src/harbor-export.ts`), or through `uv run` without `--python`. The Harbor test of `liveeval/test/harbor-export.test.ts` runs when `HARBOR_PYTHON` names such an interpreter:
 
 ```sh
 uv venv -p 3.12 ~/lamo/tmp/harbor-0.24.0 && VIRTUAL_ENV=~/lamo/tmp/harbor-0.24.0 uv pip install harbor==0.24.0
 bun run liveeval harbor-check JOB_DIR --python ~/lamo/tmp/harbor-0.24.0/bin/python    # Harbor's models, stats and viewer API; exits 1 on a problem
 (cd liveeval && HARBOR_PYTHON=~/lamo/tmp/harbor-0.24.0/bin/python bun test test/harbor-export.test.ts)
 ```
-
-`harbor-check` sets `HARBOR_TELEMETRY=off`, which keeps Harbor from reporting to its telemetry service.
 
 ### A human player
 
@@ -167,8 +163,7 @@ Over RCON the run holds the arena lock, adds the name to the whitelist unless it
 
 ## Bench tasks
 
-The bench (#144) is a set of short tasks on natural terrain, most of which need a model to perceive something: animals, colours, a player who talks, a count, a village. `liveeval/src/bench-tasks.ts` holds them as data, `liveeval/src/runner.ts` runs them. The design and its reasons are in the bench design proposal and the decisions after Aditya's review (local working notes, `.audit/reports/bench-design-proposal.md` and `bench-tasks-decisions.md`).
-
+The bench (#144) is a set of short tasks on natural terrain, most of which need a model to perceive something: animals, colours, a player who talks, a count, a village. `liveeval/src/bench-tasks.ts` holds them as data, `liveeval/src/runner.ts` runs them.
 ### The task world
 
 A task is played in a second world on the set's server, `bench_task`, beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it (`/lamo world`, `server-plugin/lamo-telemetry/README.md`), so a server needs that plugin build, loaded at a restart, before the bench runs on it.
@@ -192,7 +187,7 @@ bun run liveeval bench report logs/runs/*bench*    # success rate, censored time
 
 `--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`, `died`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
 
-The draw comes from `random.Random("<task>:<run seed>")`, as scenes do: the same run seed plays the same task again, and a program that passed one draw does not pass every draw.
+The draw is seeded by `<task>:<run seed>` (`liveeval/DRAW_RANDOM.md`), as scenes are: the same run seed plays the same task again, and a program that passed one draw does not pass every draw.
 
 | Task | Objective | Cap | Draw | Done when |
 | --- | --- | --- | --- | --- |
@@ -253,35 +248,6 @@ The result has `milestones` `{}` and a `reach` entry: `start_distance`, `min_dis
 
 The time is seconds of play, as the scored times are, so a rate-limit pause puts it off; the kill goes at the first poll at or after its time. It is not for `--human`. The agent is told nothing of the plan: the trial description lists it under `interventions` (so a run with a plan compares only with runs with the same plan), and the result's `interventions` says what the kill did: `sent_s`, `signal` and `reconcile` (`exit_code`, and `settled`, the JSON reconcile printed). Nothing resumes a killed run: starting again is a new run.
 
-### A first live check
-
-Before the first run of a changed task, look at these, with no model call: (1) a `--human human_a` run of `table`, checking the scene (grass, oak trees, a stone block, leaves not floating), that the polls see a log, planks and the table, and that `story/root` flips only after the table; (2) whether the world below the grass is what a dig down should meet, and after a run that dug, that the shaft is gone (look under the floor and 24 blocks down, and at `left_region`), and that the bedrock shell at x 2871 to 2929, y 199 to 241, z 81 to 149 stands during the run (look for holes at its bottom layer and any fire, lava or cobblestone round it) and is gone after the restore; (3) in the `pickaxe` task, that the outcrop gives cobblestone only with a wooden pickaxe, and that dropped items are gone after the restore. Then run the agent.
-
 ## Results
 
-Results are dated files in `results/`. They are frozen records and are never edited; a new test gets a new file. Results of 2026-10-09 and 2026-10-10 are in history/live-results-2026-10-09.md. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones. Frames from server-box's Mesa renderer differ from the M4's: compare a new result with a baseline rerun on server-box, not with old M4 runs.
-
-| File | What it holds |
-| --- | --- |
-| 2026-10-09-rcon-sampler-check.md | Server events against the RCON sampler |
-| 2026-10-15-modes-jump-instinct.md | Modes, jump and the instinct model |
-| 2026-10-18-claims.md | Claim checks on test branches |
-| 2026-10-18-height-grid-names.md | Height-grid names A/B |
-| 2026-10-19-cliff-ledge.md | Cliff ledge |
-| 2026-10-19-grid-ahead-cliff-ledge.md | `--grid-ahead` on the cliff ledge |
-| 2026-10-19-open-session-first-trial.md | First open session |
-| 2026-10-20-at-target-focused.md | At-target test, focused |
-| 2026-10-20-at-target-six-arms.md | At-target test, six arms, stopped early |
-| 2026-10-20-doorways.md | Doorway pilots and the partial A/B |
-| 2026-10-20-inventory-crafting-check.md | Inventory and crafting check |
-| 2026-10-20-longer-play.md | Eight 10-minute open sessions |
-| 2026-10-23-test-switch-evidence.md | Every test switch and what live runs showed |
-| 2026-10-23-early-game-pickaxe.md | Early-game stone pickaxe: the controller agent against a human |
-| 2026-10-23-early-game-pickaxe-reruns.md | Early-game stone pickaxe: controller agent reruns p2 (not valid) and p3 |
-| 2026-10-23-early-game-pickaxe-programming-agent.md | Early-game stone pickaxe: the programming agent's first runs |
-| 2026-10-24-programming-agent-frame-size.md | The programming agent at three frame sizes (854x480, 1280x720, 1920x1080) |
-| 2026-10-24-five-minute-comparison.md | Five-minute pickaxe runs: three programming-agent frame sizes on hp and within-set controller comparisons |
-
-Plus the dated files of the sandbox, server-box and version checks (`results/2026-10-22-sandbox-probes.md`, `results/2026-10-19-hp-client-test.md`, `results/2026-10-22-version-check.md`).
-
-The results up to 2026-10-24 are mostly the controller agent's (tag `controller-agent-final`), run with the scenes, suites, comparisons and open sessions that went with it. Its test switches, and what live runs showed for each, are in `results/2026-10-23-test-switch-evidence.md`.
+Results are dated files in `results/`, frozen and never edited; a new test gets a new file. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones. Frames from server-box's Mesa renderer differ from the M4's: compare a new result with a baseline rerun on server-box, not with old M4 runs. Results up to 2026-10-24 are mostly the controller agent's (tag `controller-agent-final`); its test switches and what live runs showed for each are in `results/2026-10-23-test-switch-evidence.md`. Results of 2026-10-09 and 2026-10-10 are in history/live-results-2026-10-09.md.
