@@ -146,7 +146,8 @@
   .mark.low { padding-top:13px }
   .died { position:absolute; top:5px; transform:translateX(-50%); color:var(--bad); font:bold 13px var(--mono) }
   .clients { position:absolute; bottom:1px; height:0; border-top:2px dashed var(--eval); opacity:.6 }
-  .fold { position:absolute; top:0; height:100%; background:repeating-linear-gradient(135deg, #24242c 0 4px, #18181d 4px 9px); border:1px solid #2c2c35; border-radius:3px; display:grid; place-items:center; font:10.5px var(--mono); color:var(--dim); overflow:hidden; white-space:nowrap; z-index:1 }
+  .fold { container-type:inline-size; position:absolute; top:0; height:100%; background:repeating-linear-gradient(135deg, #24242c 0 4px, #18181d 4px 9px); border:1px solid #2c2c35; border-radius:3px; display:grid; place-items:center; font:10.5px var(--mono); color:var(--dim); overflow:hidden; white-space:nowrap; z-index:1 }
+  @container (max-width:64px) { .fold span { display:none } }
   .fill { position:absolute; left:0; top:0; height:24px; background:rgba(255,255,255,.05); border-radius:4px 0 0 4px; pointer-events:none }
   .playhead { position:absolute; top:-3px; bottom:-3px; width:2px; background:var(--fg); transform:translateX(-1px); pointer-events:none; z-index:2 }
   .outcome { grid-column:4; grid-row:2; font:12px var(--mono); color:var(--eval); white-space:nowrap }
@@ -178,13 +179,14 @@
 
   @media (max-width: 760px) {
     body { font-size:13px }
-    .page.run { grid-template-columns:100%; grid-template-rows:auto auto auto auto minmax(0,1fr); grid-template-areas:"top" "lives" "stage" "timeline" "side" }
+    body:has(.page.run) { overflow:auto }
+    .page.run { height:auto; grid-template-columns:100%; grid-template-rows:auto auto auto auto 100dvh; grid-template-areas:"top" "lives" "stage" "timeline" "side" }
     header.top { flex-wrap:wrap; gap:4px 10px; padding:6px 10px }
     .who { flex:1 1 60% }
     .who .t { font-size:14px }
     .nav { order:3 }
-    .stats { order:4; width:100%; gap:10px; font-size:11px; overflow:hidden; white-space:nowrap }
-    .stats b { font-size:11.5px }
+    .stats { order:4; width:100%; gap:2px 10px; flex-wrap:wrap; font-size:11px }
+    .stats b { font-size:11.5px } .stats > span { white-space:nowrap }
     .nav { gap:6px } .nav a.button { padding:2px 7px; font-size:12px }
     .page.run .lives { grid-area:lives; position:static; padding:6px 10px 0; pointer-events:auto }
     .lives figure, .page.list .lives figure { width:100%; box-shadow:none }
@@ -206,7 +208,7 @@
     .sidehead { flex-wrap:wrap; padding:6px 10px; gap:4px 10px }
     .tabs { overflow-x:auto }
     .summeta { flex-basis:100%; text-align:left }
-    .pane { padding:4px 10px 24px }
+    .pane { padding:4px 10px 24px; overscroll-behavior:auto }
     .picker { top:48px; left:6px; width:calc(100vw - 12px); max-height:calc(100dvh - 60px) }
     .runlist { padding:6px 10px 16px }
     .cutlist { padding:4px 10px 24px } .decide input { flex-basis:100% } .decide select, .decide button { flex:1 1 auto }

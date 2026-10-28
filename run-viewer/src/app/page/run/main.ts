@@ -270,7 +270,14 @@ export const KeepInView = Mount.define("KeepInView", {
 	messages: [Message.CompletedKeepInView],
 	execute: ({ element }) =>
 		Effect.sync(() => {
-			element.parentElement?.scrollIntoView({ block: "nearest" });
+			const row = element.parentElement;
+			const pane = row?.closest(".pane");
+
+			if (row && pane) {
+				const above = row.getBoundingClientRect().top - pane.getBoundingClientRect().top;
+				const below = row.getBoundingClientRect().bottom - pane.getBoundingClientRect().bottom;
+				pane.scrollTop += above < 0 ? above : Math.max(0, Math.min(below, above));
+			}
 
 			return Message.CompletedKeepInView();
 		}),

@@ -63,7 +63,7 @@ export const lanesView = (h: H, run: Run, bar: Scale): ReadonlyArray<Html> => {
 		h.keyed("div")(
 			`fold:${fold.start}`,
 			[h.Class("fold"), h.Style(between(bar, fold.start, fold.end)), h.Title(`nothing happened for ${clockText(fold.end - fold.start)}`)],
-			[`idle ${clockText(fold.end - fold.start)}`],
+			[h.span([], [`idle ${clockText(fold.end - fold.start)}`])],
 		),
 	);
 
