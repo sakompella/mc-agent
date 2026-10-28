@@ -22,4 +22,4 @@ The comparison of candidates (Decider, Mercury Decide, d1-ultra, Decider Flash, 
 
 ## Evidence
 
-`eval/DECISION_MODELS.md` and `eval/results/2026-10-19-local-policy-exp1.md` at tag `eval-final`, and `.audit/ticket-program/reports/local-policy-exp1.md`.
+`eval/DECISION_MODELS.md` and `eval/results/2026-10-19-local-policy-exp1.md` at tag `eval-final`.

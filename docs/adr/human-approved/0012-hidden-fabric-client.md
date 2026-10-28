@@ -20,4 +20,4 @@ Renderer and mod choices are benchmarked in `bench/RESULTS.md`. The version chec
 
 ## Evidence
 
-bench/RESULTS.md, _research/stealth_design.md
+bench/RESULTS.md, docs/research/stealth_design.md

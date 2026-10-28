@@ -51,7 +51,7 @@ name because the evaluator clears its inventory and advancements.
 
 The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep the configured 30 FPS cap. Minecraft still limits iconified windows, but cage does not iconify the game. The hidden-mode throttle mixin applies only to launches with `-Dlamo.hidden=true`, not the Linux cage launcher.
 
-`linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, and stops it again. It takes the player name, bridge port, token file and render node per set, so several clients can run side by side, one per card: `run.sh start --name lamo_a --port 8767 --node 129 --server HOST:PORT`. `--world NAME` joins a singleplayer world instead. Other commands: `setup`, `build-mod`, `stop`, `status`, `health`. `RUNBOOK.md` ("Client on server-box") has the setup, the pinned nixpkgs, and `tools/mc.sh`'s `MC_CLIENT_*` keys.
+`linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of server-box, detached with a pid file and logs, with its own player name, bridge port, token file and render node per set. `RUNBOOK.md` ("Client on server-box") has the commands, the pinned nixpkgs and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
 - Each set gets its own instance in `run/client/<name>/instance/`, built by `setup-instances.ts --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start; for the default set (the player in `client/player_name.txt`) it is `run/bridge-token`.
 - `client/main/` is shared, and holds Linux natives on the Linux host. `in_cage.sh` is what runs inside cage: it sets the output to 854x480, points the JVM at the system Mesa and focuses the game window, which XWayland input needs.
@@ -60,5 +60,5 @@ The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep th
 ## Notes
 - `graphicsPreset` is `custom`, with each fast setting written out. 1.21.11 has no `graphicsMode` key.
   Clouds use `renderClouds:"false"`.
-- Version choices: pack pins, except where `_research/mods.md` has a newer 1.21.11 build. The newer Sodium build is a beta.
+- Version choices: pack pins, except where `docs/research/mods.md` has a newer 1.21.11 build. The newer Sodium build is a beta.
   Stable Sodium is 0.8.14. The user decided on 2026-10-19 to keep 0.8.15-beta.1: no glaring issues, so no need for the release.

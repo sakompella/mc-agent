@@ -4,18 +4,18 @@
 
 Start with:
 
+- `docs/ARCHITECTURE.md` for the parts of the stack, how a run flows through them and where each lives.
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `README.md` for the idea of the programming agent, the project's one agent, and ADR-0042 to ADR-0045 for its design.
 - `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
-Layout in one line each:
+Where code is, beyond `docs/ARCHITECTURE.md`:
 
-- `sandbox/` holds the programming agent (`src/cli.ts agent`), the rootless-container launcher, the broker and the pinned seccomp profile that agent-written code runs behind (ADR-0045), and `program run`. `mcsdk/` is the SDK that code imports; `sandbox/` type-checks and tests it. Tag `controller-agent-final` has the controller agent (`agent-ts/`), tag `harnesses-final` the earlier harnesses (ADR-0020), tag `spatial-probe-final` the offline spatial probe and the controller agent's scene families, tag `eval-final` the offline eval set (`eval/`, ADR-0017) and its generators, tag `v0.1` the Python loop, and tag `python-final` the last commit with Python (the evaluator, viewer and host tools before TypeScript, ADR-0046).
-- `core/` (`@lamo/core`) holds the Python-compatible JSON, numbers and text the TypeScript packages share, with no dependencies, so the sandbox and testbots may import it by relative path (`core/README.md`).
-- `liveeval/` is the evaluator. Its runners score the programming agent or a human on early-game, reach and bench tasks in the real game (`bun run liveeval early_game:0 --task table`), and its readers of their run records give history, bench report, Harbor export and code metrics; all TypeScript in `liveeval/src/` (`bun run liveeval --help`).
-- `mod/` is the `lamo` bridge mod, `client/` the hidden client's instance setup, `tools/` the stack supervisor (`tools/mc.sh`), the guard, and in `tools/src/` the set settings reader and RCON client every tool shares (`site.ts`, `rcon.ts`, `remote.ts`, `bridge.ts`, Effect services with fakes in `tools/src/testing/`). The host tools are there too, each run as `bun tools/src/NAME.ts`: `setup-server`, `setup-instances`, `check-mods`, `make-launch-cmd`, `human-client`, `hidden-client`, `mc-plists`, `client-loop`, `frame-soak`, `tick-query`, `inventory-check`, `idle-live`, `plugin-overhead`, `rcon` and `replay-protocol`, with `bridge-control.ts` (the control session) as a library. `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them.
-- `testbots/` are scripted players for live tests, `run-viewer/` the user's page for watching or replaying a programming-agent run.
+- `mcsdk/` is the SDK that agent code imports; `sandbox/` type-checks and tests it.
+- `core/` (`@lamo/core`) has no dependencies, so `sandbox/` and `testbots/` may import it by relative path (`core/README.md`).
+- `tools/src/` holds the host tools, each run as `bun tools/src/NAME.ts` (`--help` lists its flags; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them), and the set settings reader and RCON client they share: `site.ts`, `rcon.ts`, `remote.ts`, `bridge.ts`, Effect services with fakes in `tools/src/testing/`.
+- Tags keep what left the tree: `controller-agent-final` the controller agent (`agent-ts/`), `harnesses-final` the earlier harnesses (ADR-0020), `spatial-probe-final` the offline spatial probe and the controller agent's scene families, `eval-final` the offline eval set (`eval/`, ADR-0017) and its generators, `v0.1` the Python loop, `python-final` the last commit with Python (ADR-0046).
 
 Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
 
