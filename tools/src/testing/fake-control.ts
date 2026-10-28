@@ -11,6 +11,9 @@ export interface FakeMod {
 	/** What `GET /stats` answers, and how many times `POST /stats/reset` was sent. */
 	statsAre(stats: Json): void;
 	resets(): number;
+	/** What `GET /screen` says is open, and a `close_screen` tap the tick applies closes it. */
+	screenIs(kind: string): void;
+	screen(): string;
 	/** The state the tick gives each input from now on. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
 }
@@ -31,6 +34,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 			let renewAnswer: Json | undefined;
 			let tick: "applied" | "queued" | "rejected" = "applied";
 			let stats: Json = {};
+			let screen = "world";
 			const stamp = { boot: "b", nowMs: 1000 };
 
 			const server = Bun.serve({
@@ -39,7 +43,11 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 				async fetch(request) {
 					const path = new URL(request.url).pathname;
 
-					if (request.method === "GET") return new URL(request.url).pathname === "/stats" ? Response.json(stats) : Response.json({ ...stamp, commands });
+					if (request.method === "GET") {
+						if (path === "/stats") return Response.json(stats);
+
+						return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
+					}
 
 					const text = await request.text();
 					const body = Schema.decodeUnknownSync(Schema.fromJsonString(Body))(text);
@@ -59,6 +67,8 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 
 						commands.push({ receipt, state: tick });
 
+						if (tick === "applied" && JSON.stringify(JSON.parse(text).input?.tap ?? []).includes("close_screen")) screen = "world";
+
 						return Response.json(receipt, { status: 202 });
 					}
 
@@ -74,6 +84,8 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					inputs: () => calls.flatMap((call) => (call.path === "/input" ? [Schema.decodeUnknownSync(Input)(call.body)] : [])),
 					sessions: () => sessions,
 					renewWith: (answer: Json | undefined) => void (renewAnswer = answer),
+					screenIs: (kind: string) => void (screen = kind),
+					screen: () => screen,
 					tickGives: (state: "applied" | "queued" | "rejected") => void (tick = state),
 					statsAre: (answer: Json) => void (stats = answer),
 					resets: () => calls.filter((call) => call.path === "/stats/reset").length,
