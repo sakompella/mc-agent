@@ -3,7 +3,7 @@ import { byCodePoint } from "@lamo/core/python-text";
 import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
 
 /** The bench tasks a complete condition has a valid score for, as `bench-tasks.ts` names them. */
-export const BENCH_TASKS = ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"];
+export const BENCH_TASKS = ["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12", "T13"];
 
 /** The parts of a bench run's trial description that follow its task: they split tasks, not conditions. */
 const TASK_OWN = ["verifier", "restoration"] as const;

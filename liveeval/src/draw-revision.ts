@@ -31,10 +31,14 @@ export class RevisionDrawnByPython extends Schema.TaggedError<RevisionDrawnByPyt
 	}
 }
 
-export const drawRandomForRevision = (task: DrawName, seed: number, revision: number): Effect.Effect<DrawRandom, RevisionDrawnByPython> => {
-	if (!Number.isSafeInteger(revision) || revision < 0) throw new RangeError("revision must be a nonnegative safe integer");
+const lastByName: ReadonlyMap<string, number> = new Map(Object.entries(lastPythonRevision));
 
-	if (revision <= lastPythonRevision[task]) {
+/** The generator of `revision` of `task`, past the revisions Python drew; it drew none of a task it never had. */
+export const drawRandomForRevision = (task: string, seed: number, revision: number): Effect.Effect<DrawRandom, RevisionDrawnByPython> => {
+	if (!Number.isSafeInteger(revision) || revision < 0) throw new RangeError("revision must be a nonnegative safe integer");
+	const last = lastByName.get(task);
+
+	if (last !== undefined && revision <= last) {
 		return Effect.fail(
 			new RevisionDrawnByPython({
 				task,
