@@ -42,17 +42,18 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 });
 
 /**
- * The context window and the longest answer of each GPT model, in tokens, as OpenAI's model pages give them on 2026-10-28
- * (developers.openai.com/api/docs/models/MODEL). A model not listed gets a 200k window, so its conversation compacts early rather than overflows.
+ * The most input tokens and the longest answer of each GPT model, as OpenAI's model pages give them on 2026-10-28
+ * (developers.openai.com/api/docs/models/MODEL): a 1,050,000-token window, of which 922,000 may be input. A model's `contextWindow` is what
+ * pi-durable compacts against, so it is set to `maxInput`. A model not listed gets 200k, so its conversation compacts early rather than overflows.
  */
-const OPENAI_LIMITS = new Map<string, { contextWindow: number; maxTokens: number }>([
-	["gpt-6.1-terra", { contextWindow: 1_050_000, maxTokens: 128_000 }],
-	["gpt-6.1-sol", { contextWindow: 1_050_000, maxTokens: 128_000 }],
-	["gpt-6-luna", { contextWindow: 1_050_000, maxTokens: 128_000 }],
-	["gpt-6-astra", { contextWindow: 1_050_000, maxTokens: 128_000 }],
+const OPENAI_LIMITS = new Map<string, { maxInput: number; maxTokens: number }>([
+	["gpt-6.1-terra", { maxInput: 922_000, maxTokens: 128_000 }],
+	["gpt-6.1-sol", { maxInput: 922_000, maxTokens: 128_000 }],
+	["gpt-6-luna", { maxInput: 922_000, maxTokens: 128_000 }],
+	["gpt-6-astra", { maxInput: 922_000, maxTokens: 128_000 }],
 ]);
 
-const UNLISTED_OPENAI_LIMITS = { contextWindow: 200_000, maxTokens: 32_768 };
+const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
 
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
@@ -115,6 +116,8 @@ export const configuredAiOptions = (
 		} else if (alias.route === "openai") {
 			const { baseUrl, apiKey } = endpoint("openai");
 
+			const limits = OPENAI_LIMITS.get(alias.model) ?? UNLISTED_OPENAI_LIMITS;
+
 			const target: Model<"openai-responses"> = {
 				id: alias.model,
 				name: alias.model,
@@ -124,7 +127,8 @@ export const configuredAiOptions = (
 				reasoning: true,
 				input: ["text", "image"],
 				cost: price("openai", alias.model),
-				...(OPENAI_LIMITS.get(alias.model) ?? UNLISTED_OPENAI_LIMITS),
+				contextWindow: limits.maxInput,
+				maxTokens: limits.maxTokens,
 			};
 
 			const previous = models.getModels("openai");
