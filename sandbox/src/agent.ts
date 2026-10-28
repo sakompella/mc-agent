@@ -109,6 +109,7 @@ export const runAgent = async (
 			models: ai.models,
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
+			effort: alias.effort,
 			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),

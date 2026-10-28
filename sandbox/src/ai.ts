@@ -12,7 +12,10 @@ import { type JsonSchema, structuredOutput } from "./models/structured-output.ts
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { Json } from "./trace.ts";
 
-export type ModelAlias = { route: string; model: string; paid: boolean } & ({ kind: "llm"; target: Model<Api> } | { kind: "decision"; target: ClassifierModel<ClassifierApi> });
+export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high"; paid: boolean } & (
+	| { kind: "llm"; target: Model<Api> }
+	| { kind: "decision"; target: ClassifierModel<ClassifierApi> }
+);
 
 /**
  * `fetchAs` is the run's fetch for one model call of a service (`RateLimits` in `rate-limits.ts`), which waits out refusals with the run paused.

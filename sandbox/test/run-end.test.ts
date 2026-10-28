@@ -34,58 +34,64 @@ const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name:
 
 const END_SENTENCE = "The run ends at the time cap or when the objective is met.";
 
-test("a run with no activity after its first turn runs to its time cap, and its system prompt states the end of the run once and no idle end", async () => {
-	const bodies: string[] = [];
+test.each([undefined, "low", "medium", "high"] as const)(
+	"a run keeps its alias effort %s, runs to its cap without an idle end, and states the end once",
+	async (effort) => {
+		const bodies: string[] = [];
 
-	const service = Bun.serve({
-		port: 0,
-		idleTimeout: 30,
-		fetch: async (request) => {
-			bodies.push(await request.text());
+		const service = Bun.serve({
+			port: 0,
+			idleTimeout: 30,
+			fetch: async (request) => {
+				bodies.push(await request.text());
 
-			return reply({ type: "text", text: "ok" });
-		},
-	});
-
-	const root = realpathSync(mkdtempSync(join(tmpdir(), "run-end-test-")));
-	const sim = new GameSim({ clock: systemClock, world: new World() });
-
-	void sim.start();
-
-	try {
-		const start = performance.now();
-
-		const ran = await runAgent({
-			runsRoot: root,
-			run: "run-1",
-			image: imageRef("unused.test/image:1").unwrap(),
-			port: sim,
-			clock: systemClock,
-			aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
-			env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
-			unshare: hostUnshare,
-			objective: "wait",
-			model: "main",
-			seconds: 3,
-			set: SIM_SET,
-			disabled: [],
-			startEnv: (layout) => hostEnv(layout.workspace),
+				return reply({ type: "text", text: "ok" });
+			},
 		});
 
-		const { outcome, layout, failures } = ran.unwrap();
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "run-end-test-")));
+		const sim = new GameSim({ clock: systemClock, world: new World() });
 
-		expect(failures).toEqual([]);
-		expect(outcome.ended).toBe("time");
-		expect((performance.now() - start) / 1000).toBeGreaterThanOrEqual(3);
-		expect(outcome.idleS).toBeGreaterThan(2);
-		expect(outcome.lastTurnS).not.toBeNull();
-		expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
-		expect(bodies[0]?.split(END_SENTENCE)).toHaveLength(2);
-		expect(bodies[0]).not.toMatch(/idle|in which no turn/i);
-		expect(bodies[0]).toContain("Objective: wait");
-	} finally {
-		sim.stop();
-		await service.stop(true);
-		rmSync(root, { recursive: true, force: true });
-	}
-}, 60_000);
+		void sim.start();
+
+		try {
+			const start = performance.now();
+
+			const ran = await runAgent({
+				runsRoot: root,
+				run: "run-1",
+				image: imageRef("unused.test/image:1").unwrap(),
+				port: sim,
+				clock: systemClock,
+				aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5", effort } } },
+				env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
+				unshare: hostUnshare,
+				objective: "wait",
+				model: "main",
+				seconds: 3,
+				set: SIM_SET,
+				disabled: [],
+				startEnv: (layout) => hostEnv(layout.workspace),
+			});
+
+			const { outcome, layout, failures } = ran.unwrap();
+
+			expect(failures).toEqual([]);
+			expect(outcome.ended).toBe("time");
+			expect((performance.now() - start) / 1000).toBeGreaterThanOrEqual(3);
+			expect(outcome.idleS).toBeGreaterThan(2);
+			expect(outcome.lastTurnS).not.toBeNull();
+			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
+			expect(bodies[0]?.split(END_SENTENCE)).toHaveLength(2);
+			expect(bodies[0]).not.toMatch(/idle|in which no turn/i);
+			expect(bodies[0]).toContain("Objective: wait");
+			expect(JSON.parse(bodies[0] ?? "{}").output_config.effort).toBe(effort ?? "medium");
+			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).models.main.effort).toBe(effort);
+		} finally {
+			sim.stop();
+			await service.stop(true);
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+	60_000,
+);

@@ -17,7 +17,13 @@ const ENV_PREFIX = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPE
 
 export const AiConfig = Type.Object(
 	{
-		aliases: Type.Record(Type.String(), Type.Object({ route: Route, model: Type.String({ minLength: 1 }) }, { additionalProperties: false })),
+		aliases: Type.Record(
+			Type.String(),
+			Type.Object(
+				{ route: Route, model: Type.String({ minLength: 1 }), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])) },
+				{ additionalProperties: false },
+			),
+		),
 		spendUsd: Type.Optional(Type.Number({ minimum: 0 })),
 		callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })),
 		callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })),
