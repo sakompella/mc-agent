@@ -78,16 +78,16 @@ test("a condition is judged on the bench of its first attempt", () => {
 	expect([after?.headline, after?.bench, after?.missing_tasks, after?.bench_score]).toEqual(["incomplete", "13 tasks", ["T13"], null]);
 });
 
-test("a condition's required tasks are those that joined by its first attempt", () => {
+test("a condition's required tasks are the original twelve and any later task joined by its first attempt", () => {
 	hegel.test(
 		(tc) => {
-			const start = (name: string) => Date.parse(`${BENCH.find((task) => task.name === name)?.joined}T00:00:00Z`);
-			const startedAt = new Date(start("T1") + tc.draw(gs.integers({ minValue: 0, maxValue: 6 * 86_400_000 }))).toISOString();
+			const startedAt = new Date(Date.parse("2026-10-01T00:00:00Z") + tc.draw(gs.integers({ minValue: 0, maxValue: 40 * 86_400_000 }))).toISOString();
 			const supplied = BENCH_TASKS.filter((task) => task === "T1" || tc.draw(gs.booleans()));
 			const [condition] = benchReport(supplied.map((task) => bench(task, 10, { startedAt }))).conditions;
-			const required = BENCH.filter((task) => Date.parse(task.joined) <= Date.parse(startedAt)).map((task) => task.name);
+			const t13Joined = Date.parse(startedAt) >= Date.parse("2026-10-28T00:00:00Z");
+			const required = BENCH_TASKS.filter((task) => task !== "T13" || t13Joined);
 			expect(condition?.missing_tasks.toSorted()).toEqual(required.filter((task) => !supplied.includes(task)).toSorted());
-			expect(condition?.bench.startsWith(`${required.length} tasks`)).toBe(true);
+			expect(condition?.bench).toBe(t13Joined ? "13 tasks" : "12 tasks (before T13)");
 		},
 		{ testCases: 50 },
 	);

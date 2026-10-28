@@ -2,10 +2,13 @@ import { fmean, round } from "@lamo/core/python-numbers";
 import { byCodePoint } from "@lamo/core/python-text";
 import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
 
-const FIRST_BENCH = "2026-10-25";
+interface BenchTask {
+	readonly name: string;
+	readonly joined?: string;
+}
 
-/** The bench tasks as `bench-tasks.ts` names them, each with the UTC date it joined the bench. A condition is judged on the tasks that joined on or before its first attempt. */
-export const BENCH = [...["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"].map((name) => ({ name, joined: FIRST_BENCH })), { name: "T13", joined: "2026-10-28" }] as const;
+/** The bench tasks as `bench-tasks.ts` names them. The original twelve are always required; a task added later has the UTC date it joined, and a condition is judged on the tasks that had joined by its first attempt. */
+export const BENCH: ReadonlyArray<BenchTask> = [...["T1", "T3", "T4", "T5", "T6", "T7", "T8", "T9a", "T9b", "T10", "T11", "T12"].map((name) => ({ name })), { name: "T13", joined: "2026-10-28" }];
 
 export const BENCH_TASKS: ReadonlyArray<string> = BENCH.map(({ name }) => name);
 
@@ -150,9 +153,9 @@ interface BenchAt {
 }
 
 const benchAt = (startedAt: number): BenchAt => {
-	const had = (date: string) => Date.parse(date) <= startedAt;
-	const joined = BENCH.flatMap((task) => (had(task.joined) ? [task.name] : []));
-	const later = BENCH.flatMap((task) => (had(task.joined) ? [] : [task.name]));
+	const had = ({ joined }: BenchTask) => joined === undefined || Date.parse(joined) <= startedAt;
+	const joined = BENCH.flatMap((task) => (had(task) ? [task.name] : []));
+	const later = BENCH.flatMap((task) => (had(task) ? [] : [task.name]));
 
 	return { required: joined, label: `${joined.length} tasks${later.length === 0 ? "" : ` (before ${later.join(", ")})`}` };
 };
