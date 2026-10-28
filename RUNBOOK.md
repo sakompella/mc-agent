@@ -82,16 +82,7 @@ If the process is killed, or the server or client disconnects during cleanup, ke
 
 ## Test bots
 
-Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the script API and the knockback patch note.
-
-```sh
-(cd testbots && bun install && bun run check && bun test)    # offline: a local protocol server, no game
-bun tools/src/rcon.ts "whitelist add tb_alpha"            # a bot must be whitelisted; names start with tb_
-(cd testbots && bun run live-check --name tb_alpha)          # joins the real server, chats, leaves (LAMO_SET=lamo_b for that set's server)
-bun tools/src/rcon.ts "whitelist remove tb_alpha"         # when the test is over
-```
-
-The live check takes the set `LAMO_SET` names and needs its server up. It writes `logs/testbots/<UTC timestamp>-<name>/` with an events file and a summary, and exits 0 when the bot joined, chatted, heard a chat line and left. Run one at a time per set.
+Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the live check (`cd testbots && bun run live-check --name tb_alpha`, on the set `LAMO_SET` names, the bot whitelisted first), the script API and the knockback patch note. Run one live check at a time per set.
 
 ## Run viewer
 

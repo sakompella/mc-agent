@@ -80,21 +80,8 @@ Two rules from the vendoring notes:
 
 ## Pins
 
-`package.json` pins mineflayer, minecraft-protocol, minecraft-data and the prismarine packages to exact versions, with `overrides` for the ones mineflayer only depends on indirectly. The versions come from `_research/mineflayer_vendoring.md` (local only). Check what resolved with `bun pm ls --all`.
+`package.json` pins mineflayer, minecraft-protocol, minecraft-data and the prismarine packages to exact versions, with `overrides` for the ones mineflayer only depends on indirectly. Check what resolved with `bun pm ls --all`.
 
-| Package | Version |
-| --- | --- |
-| mineflayer | 4.39.0 |
-| minecraft-protocol | 1.68.0 |
-| minecraft-data | 3.117.0 |
-| prismarine-registry | 1.12.0 |
-| prismarine-chunk | 1.41.0 |
-| prismarine-block | 1.23.0 |
-| prismarine-entity | 2.6.0 |
-| prismarine-physics | 1.11.1 |
-| prismarine-chat | 1.13.0 |
-| prismarine-item | 1.18.0 |
-| prismarine-windows | 2.10.0 |
 
 ## The knockback patch
 
@@ -114,7 +101,7 @@ The knockback test fails without the patch and passes with it. If it still fails
 
 ## Tests
 
-The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine. They cover joining, chat in both directions, leaving, walking, standing still, blocking a path, knockback, the bot-name rules, a bench bot's script, the set's server from `tools/src/site.ts`, and the live check against the local server.
+The tests use a local `minecraft-protocol` server on `127.0.0.1` (`test/local-server.ts`): version `1.21.11`, offline mode, an ephemeral port, one stone chunk to stand on. Nothing leaves the machine.
 
 mineflayer fires `spawn` only on the first `update_health` packet, so the local server sends one after the position, as a real server does.
 
