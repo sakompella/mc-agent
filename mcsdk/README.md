@@ -17,6 +17,7 @@ What a program can know without looking at a frame:
 | what | from | when |
 |---|---|---|
 | health, hunger, armor, air, XP level | `core.observe()`'s `hud`; `hud.changed` events | null while a menu hides the HUD |
+| the hotbar's nine stacks and the selected slot | `observe()`'s `hotbar`; `hotbar.changed` events | while the hotbar is drawn; null while a menu is open or the HUD is hidden |
 | stacks in each slot, the stack on the cursor | `observe()`'s `slots` and `carried` | only while an inventory, container or crafting screen is open; `[]` and `null` in the game world |
 | the open screen, its kind and title | `observe()`'s `screen`; `screen.changed` events | always |
 | where the camera points | `observe()`'s `camera` | null when the client shows no world |
@@ -24,6 +25,7 @@ What a program can know without looking at a frame:
 | how far a move or a held button moved the player | `moved` in the result of `move` and `interact({ hold })` | when the client reports it |
 | how far a look turned | `turn` in the result of `look` | when the client reports it |
 | a drop in health | `core.events.on("damage", handler)` | derived from `hud.changed` |
+| a change in a hotbar slot's count, such as a mined block that dropped or a placed one that left the hand | `core.events.on("hotbar.slot", handler)` | derived from `hotbar.changed` |
 | deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
 | a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
 | the block under the crosshair and its distance, a height grid, entity boxes | `observe({ reads })`'s `crosshair`, `heightGrid`, `entities` | only in a run started with them; asking for one that is off is `ReadOff`, whose message names those on |
@@ -86,6 +88,7 @@ The broker keeps the run's events in one journal. Each event has a sequence numb
 | `chat.gap` | `lost`, the number of chat messages dropped before they were read, or null after a client restart |
 | `screen.changed` | `screen`: `{ id, kind, title }`, or null when unreported |
 | `hud.changed` | `hud`, or null when not shown |
+| `hotbar.changed` | `from` and `to`, the hotbar before and after (`observe()`'s `hotbar`), each null when not drawn |
 | `death` | none. The runtime presses `respawn` about a second later |
 | `control.granted` | `execution`, which now holds control; also when a pause ends and the holder gets it back |
 | `control.lost` | `execution`; `reason`: `preempted`, `ended` (the holder let go or ended, or the run is over) or `paused` (a model rate limit is waited out) |
@@ -94,7 +97,7 @@ The broker keeps the run's events in one journal. Each event has a sequence numb
 
 The journal keeps the newest 1024 events. A read from before them gets a `gap` first: its `seq` is the last dropped sequence and its `time` the oldest kept event's. Every event, also those no longer kept, is a line of `/work/events.jsonl`, appended as the journal grows, up to 16 MiB; `tail -f` and `grep` work on it.
 
-- `events.on(kinds, handler)` runs `handler` for each event of `kinds` (one kind or an array) that comes after the call, one at a time and in order: each waits for the handler before it to settle. Besides the journal's kinds it takes `damage`, `{ kind: "damage", from, to, seq, time }`: a `hud.changed` that shows lower health than the HUD showed before, with its `seq` and `time`; a HUD that is not shown in between does not reset it. It returns `{ stop, ended }`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends, `Ok` once stopped or `Err` with the plumbing error that ended it; it rejects with what a handler threw.
+- `events.on(kinds, handler)` runs `handler` for each event of `kinds` (one kind or an array) that comes after the call, one at a time and in order: each waits for the handler before it to settle. Besides the journal's kinds it takes `damage`, `{ kind: "damage", from, to, seq, time }`: a `hud.changed` that shows lower health than the HUD showed before, with its `seq` and `time`; a HUD that is not shown in between does not reset it. It also takes `hotbar.slot`, `{ kind: "hotbar.slot", slot, item, from, to, seq, time }`: a `hotbar.changed` in which the count of `item` in hotbar `slot` (0 to 8) went `from` one number `to` another, 0 when the item is not there, compared with the hotbar last drawn, so a menu opened in between does not reset it; a slot whose item changed gives one for the item that left and one for the one that came. It returns `{ stop, ended }`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends, `Ok` once stopped or `Err` with the plumbing error that ended it; it rejects with what a handler threw.
 - `events.read({ cursor, waitMs? })` returns `{ cursor, events }`, the events after `cursor`, the last sequence read, starting at 0. A null cursor returns the head cursor with no events and no wait; one past the head is `BadArgument`. `waitMs`, an integer from 0 (the default) to 5000, is how long to wait when no newer event is there. A read removes nothing.
 - `events.stream({ cursor? })` is an async generator of the events from `cursor` (0 by default) as outcomes; it stops after a plumbing error.
 
@@ -121,6 +124,7 @@ The newest frame and what the client showed with it:
 - `frame`, the frame's id, and `png`, its bytes in base64: the full source frame, 854x480 at the default window size. `capturedAt` is its UTC time.
 - `screen`: `{ id, kind, title }`, the open screen. `id` numbers it and changes whenever another screen opens, the game world included. `kind` is `game`, `inventory`, `container`, `crafting`, `chat`, `death`, `disconnect`, `menu` or `other`.
 - `hud`: health, hunger, armor, air and XP level, or null while the HUD is not shown.
+- `hotbar`: `{ slots, selected }`, the hotbar as drawn: nine slots left to right, each `{ name, count, durability? }` or null when empty, and the selected slot, 0 to 8. `name` is the item's name as `slots` gives it; `durability`, from 0 to 1 in the bar's 13 steps, is there only while the item's durability bar is drawn. Null while it is not drawn: a menu is open, the HUD is hidden, in spectator mode, or the client does not report it. The rest of the inventory is not on screen, so only an open inventory's `slots` show it.
 - `slots` and `carried`: on an open inventory, container or crafting screen, its visible slots and the stack on the mouse cursor; elsewhere `[]` and `null`. A slot is `{ group, index, item }`, `item` being `{ name, count }` or null when empty. `group` names the part of the menu, the same in every menu: `hotbar` (0 to 8) and `inventory` (0 to 26, row by row) for the player's own inventory, `armor` (0 feet to 3 head), `offhand`, `crafting` (a crafting grid, row by row), `result` (a result slot), and `container` for any other container (a chest, a furnace), each counted in that container's own order.
 - `camera`: where the frame's camera pointed, `{ pitch, yaw }` in degrees to a tenth, with the signs of `look`: pitch from -90 (straight up) to 90 (straight down), yaw from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north. Null when the client shows no world.
 - `inBlock`: where the player's feet were within their block, `{ x, y, z }`, each coordinate mod 1 to a hundredth, 0 to 0.99. Null without a player.
