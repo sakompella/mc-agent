@@ -129,6 +129,7 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime,
 			storage: new MemoryStorage(),
 			models: ai.models,

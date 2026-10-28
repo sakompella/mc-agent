@@ -16,7 +16,11 @@ Messages arrive at any time, also while a turn runs. One that arrives during a t
 
 Each message starts with when it happened: `[17:36:08, 1:48:30 into the run]` is 17:36:08 UTC, 1 hour 48 minutes 30 seconds of play into the run. A message can reach you a while after it happened; its time is when it happened, not when it arrived. A bash end's time is when the command ended. Play time is what the run's time limit counts; it stands still while the run waits out a model provider's rate limit.
 
-The messages are: the start of the run, `Chat from NAME:` for chat from another player, `Server message:` for a line from the server, `bash N ended:`, a restart of the sandbox environment, each death, and the end of the run.
+The messages are: the start of the run, `Chat from NAME:` for chat from another player, `Server message:` for a line from the server, `bash N ended:`, `The run is still going:`, a restart of the sandbox environment, each death, and the end of the run.
+
+## Stops
+
+When your turn ends and nothing of yours runs, no bash command and no program connected to the SDK's broker (one started with `&` or nohup counts), and no message is waiting to start the next turn, the message `The run is still going: T left. Nothing of yours is running.` arrives at once, `T` being the run's time left. It comes at each such stop, at most 3 times in a row; after the third, none comes until you make a tool call.
 
 ## Deaths
 

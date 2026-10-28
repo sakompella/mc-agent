@@ -150,6 +150,8 @@ const usageFields = {
 	executions: Schema.optionalKey(Count),
 	idle_s: Schema.optionalKey(Seconds),
 	last_turn_s: Schema.optionalKey(Schema.NullOr(Seconds)),
+	quiet_s: Schema.optionalKey(Seconds),
+	nudges: Schema.optionalKey(Count),
 };
 
 const Usage = Schema.Struct(usageFields);

@@ -111,6 +111,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,

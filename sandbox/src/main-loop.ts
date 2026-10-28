@@ -28,6 +28,7 @@ import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bas
 import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
+import { openStops } from "./stops.ts";
 import { compactionFor } from "./compaction.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
@@ -52,9 +53,13 @@ export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
-/** What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, or a death. */
+/**
+ * What reaches the main conversation as an event: the start of the run, a chat message from the game, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * or nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left.
+ */
 export type MainLoopEvent =
 	| { kind: "run-started" }
+	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "bash-ended"; record: EndedBash }
 	| { kind: "env-restarted"; restart: number }
@@ -87,6 +92,8 @@ const eventText = (event: MainLoopEvent, playedMs: number): string => {
 			return at(now, "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.");
 		case "death":
 			return at(event.death.at, deathText(event.death));
+		case "nudge":
+			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Nothing of yours is running.`);
 	}
 };
 
@@ -123,7 +130,9 @@ const requestIdOf = (event: MainLoopEvent): string =>
 				? `env-restarted-${event.restart}`
 				: event.kind === "death"
 					? `death-${event.death.seq}`
-					: "run-started";
+					: event.kind === "nudge"
+						? `nudge-${event.nudge}`
+						: "run-started";
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -157,8 +166,9 @@ const duration = (seconds: number): string => {
 
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
- * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it, and its end, at the
- * time cap or when the objective is met. It names the sandbox, the SDK, the workspace, the model aliases and the labels of the messages.
+ * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it or reads the
+ * replies, and its end, at the time cap or when the objective is met. Its one line of advice is to start experimenting right away (Aditya, 2026-10-28). It names the sandbox, the SDK, the
+ * workspace, the model aliases and the labels of the messages.
  */
 export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number }): string => {
 	const aliases = Object.entries(options.aliases);
@@ -171,14 +181,14 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 
 	return [
 		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. The run ends at the time cap or when the objective is met.`,
+		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. No one reads your replies during the run; only your tool calls act. The run ends at the time cap or when the objective is met. Start experimenting right away.`,
 		`Objective: ${options.objective}`,
 		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with an example program, package.json and tsconfig.json.",
 		'Code imports one package as one object: `import { mcsdk } from "mcsdk"`. Its source, with its doc comments, is at /node_modules/mcsdk.',
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
+		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`bash N ended:\` the end of a bash command that answered running, \`The run is still going:\` when your turn has ended and nothing of yours runs, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
 		"/work/docs/HARNESS.md says how turns, bash commands and these messages work.",
 	].join("\n\n");
@@ -209,6 +219,8 @@ export type MainLoopOptions = {
 	activity?: Activity;
 	/** How much of the run's time has been played, which each event says beside its time. */
 	playedMs: () => number;
+	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
+	leftMs: () => number;
 };
 
 export type MainLoop = {
@@ -216,6 +228,10 @@ export type MainLoop = {
 	deliver(event: MainLoopEvent): Promise<void>;
 	/** When the main conversation's last reply before the post-run turn came; null before the first. */
 	lastTurnAt(): Date | null;
+	/** How many nudges were sent at the run's stops. */
+	nudges(): number;
+	/** How long the run was stopped, in all: its turn ended and nothing of the agent's running (`openStops`). */
+	stoppedMs(): number;
 	/**
 	 * The post-run turn, at a natural end of the run: stops the intake of chat, deaths and forks, closes game input, ends the forks and the turn in progress, and sends the conversation the end of the run as an event.
 	 * It ends when the conversation ends its turn, at `limits`, or when `signal` aborts, and is one `phase` span `post-run` of the trace, which its turns hang under.
@@ -321,11 +337,19 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	});
 
 	let open = true;
+	let submitting = 0;
+	let queued = 0;
 
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. */
 	const submit = async (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return false;
-		await root.submit({ type: "input", content: eventText(event, options.playedMs()), whenBusy: "steer", requestId: requestIdOf(event) }, context);
+		submitting += 1;
+
+		try {
+			await root.submit({ type: "input", content: eventText(event, options.playedMs()), whenBusy: "steer", requestId: requestIdOf(event) }, context);
+		} finally {
+			submitting -= 1;
+		}
 
 		return true;
 	};
@@ -357,11 +381,25 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return restarting;
 	};
 
+	/** A nudge goes in at a stop unless a message is already on its way to start the next turn, or no time is left. */
+	const stops = openStops((nudge) => {
+		const leftMs = options.leftMs();
+
+		if (submitting > 0 || queued > 0 || leftMs <= 0) return false;
+		void deliver({ kind: "nudge", nudge, leftMs });
+
+		return true;
+	}, options.activity);
+
+	opened.push({ name: "stops", run: stops.stop });
+	runtime.executions.listen(stops.executions);
+	opened.push({ name: "execution watch", run: () => runtime.executions.listen(null) });
+
 	const bash = openBashCommands({
 		records: runtime.layout.bash,
 		waitMs: options.bashWaitMs ?? BASH_WAIT_MS,
 		trace: runtime.trace,
-		activity: options.activity,
+		activity: stops,
 		lastInFlight: runtime.bashCalls.end,
 		started: (record) => {
 			runtime.bashCalls.start(record.span);
@@ -502,6 +540,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						else forkTurns.set(api.conversationId, span);
 
 						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
+
+						if (api.conversationId === root.id && message.content.some((block) => block.type === "toolCall")) stops.toolCalled();
 						await runtime.trace({
 							execution: null,
 							span,
@@ -562,7 +602,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const unwatch = view.subscribe((value) => {
 		const busy = value.docs["pi.live"]?.run !== undefined;
 
-		if (busy && releaseTurn === null) releaseTurn = options.activity?.begin() ?? null;
+		const inbox = value.docs["pi.inbox"]?.items;
+
+		queued = Array.isArray(inbox) ? inbox.length : 0;
+
+		if (busy && releaseTurn === null) releaseTurn = stops.begin();
 		else if (!busy && releaseTurn !== null) {
 			releaseTurn();
 			releaseTurn = null;
@@ -658,7 +702,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	return {
 		deliver,
 		lastTurnAt: () => lastTurnAt,
+		nudges: stops.sent,
+		stoppedMs: stops.stoppedMs,
 		postRun: async (limits, signal) => {
+			stops.stop();
+			runtime.executions.listen(null);
 			reading = false;
 			runtime.deaths.listen(null);
 			runtime.forks.listen(null);
@@ -699,6 +747,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		},
 		stop: once(() => {
 			open = false;
+			stops.stop();
+			runtime.executions.listen(null);
 			reading = false;
 			runtime.forks.listen(null);
 			runtime.deaths.listen(null);

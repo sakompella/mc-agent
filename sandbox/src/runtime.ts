@@ -274,6 +274,8 @@ export type Runtime = {
 	readonly events: Pick<EventStream, "read">;
 	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
+	/** Hears how many programs are connected to the broker: at once, and again each time one connects or ends. One listener at a time; null stops it. */
+	readonly executions: { listen(hear: ((live: number) => void) | null): void };
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`. */
@@ -442,6 +444,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const forks = createForks();
 	let hearDeath: ((death: Death) => void) | null = null;
+	let liveExecutions = 0;
+	let hearExecutions: ((live: number) => void) | null = null;
 	let unheard: Death[] = [];
 
 	const onDeath = (death: Death): void => {
@@ -467,6 +471,10 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		images,
 		papercut,
 		deaths: { onDeath },
+		onExecutions: (live) => {
+			liveExecutions = live;
+			hearExecutions?.(live);
+		},
 		ai,
 		blob,
 		run: options.run,
@@ -536,6 +544,12 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 				for (const death of unheard) hear(death);
 				unheard = [];
+			},
+		},
+		executions: {
+			listen: (hear) => {
+				hearExecutions = hear;
+				hear?.(liveExecutions);
 			},
 		},
 		ai: aiOptions.value,

@@ -7,10 +7,11 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BashRecord } from "../src/bash.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED } from "../src/main-loop.ts";
+import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
-import { hostEnv, MCSDK_DIR, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
+import { hostEnv, MCSDK_DIR, rawConnection, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
 import { RATE_LIMIT_POLICY } from "../src/models/rate-limit.ts";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -90,6 +91,7 @@ console.log("walked");
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models: model.models,
@@ -98,6 +100,23 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 		instructions: "You play.",
 		startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
 		disabled,
+	});
+
+const NUDGE = "The run is still going:";
+
+/** A main loop with an hour of its run left. */
+const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Promise<MainLoop> =>
+	openMainLoop({
+		playedMs: () => 0,
+		leftMs: () => 3_600_000,
+		runtime: t.runtime,
+		storage: new MemoryStorage(),
+		models: model.models,
+		model: MODEL,
+		alias: "main",
+		instructions: "You play.",
+		startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
+		disabled: [],
 	});
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] } } as const;
@@ -254,6 +273,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 6_515_000,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models,
@@ -285,6 +305,72 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a turn that ends with nothing of the agent's running brings a nudge at once; three come in a row with no tool call, and a tool call starts the count again", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		let nudged = 0;
+
+		const model = scriptedModel((heard) => {
+			if (!heard.startsWith(NUDGE)) return [];
+			nudged += 1;
+
+			return nudged === 3 ? [fauxToolCall("write", { path: "note.txt", content: "x" })] : [];
+		});
+
+		const loop = await openTimed(t, model);
+
+		await loop.deliver({ kind: "run-started" });
+		await until(() => model.heard.length === 7);
+		await Bun.sleep(500);
+		await loop.stop();
+
+		expect(model.heard).toEqual([RUN_STARTED, ...Array.from({ length: 6 }, () => `${NUDGE} 1 hour left. Nothing of yours is running.`)]);
+		expect(loop.nudges()).toBe(6);
+		expect(loop.stoppedMs()).toBeGreaterThan(400);
+		await t.stop();
+	}, 60_000);
+
+	test("a program connected to the broker keeps the run from a stop: the nudge comes once it hangs up", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const program = rawConnection(t.runtime.layout.socket);
+
+		expect(await program.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
+		const loop = await openTimed(t, model);
+
+		await loop.deliver({ kind: "run-started" });
+		await until(() => model.answers() === 1);
+		await Bun.sleep(500);
+		const heardWhileConnected = model.heard.length;
+
+		program.socket.end();
+		await until(() => model.heard.length === 4);
+		await loop.stop();
+
+		expect(heardWhileConnected).toBe(1);
+		expect(model.heard.slice(1).every((heard) => heard.startsWith(NUDGE))).toBe(true);
+		await t.stop();
+	}, 60_000);
+
+	test("a message on its way when a turn ends starts the next turn, and the nudge comes only after that one", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		let loop: MainLoop | null = null;
+
+		const model = scriptedModel((heard) => {
+			if (heard === "Chat from tester: a") void loop?.deliver(testerSays("b"));
+
+			return [];
+		});
+
+		loop = await openTimed(t, model);
+		await loop.deliver(testerSays("a"));
+		await until(() => model.heard.length === 5);
+		await loop.stop();
+
+		expect(model.heard.slice(0, 2)).toEqual(["Chat from tester: a", "Chat from tester: b"]);
+		expect(model.heard.slice(2).every((heard) => heard.startsWith(NUDGE))).toBe(true);
+		await t.stop();
+	}, 60_000);
+
 	test("a death arrives as an event naming the kept frame, after the respawn press", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
@@ -311,6 +397,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models,
@@ -347,6 +434,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,
@@ -385,6 +473,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,
@@ -688,6 +777,7 @@ test("a main loop that fails to open after its environment started cleans the en
 	try {
 		const opening = openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage,
 			models: scriptedModel(() => []).models,
@@ -717,6 +807,7 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 	try {
 		const opening = openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: t.runtime,
 			storage,
 			models: scriptedModel(() => []).models,
