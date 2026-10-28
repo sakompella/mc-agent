@@ -164,6 +164,8 @@ interface Stage {
 	/** The steps over the cleanup connection that put this kind's world back. */
 	readonly putBack: (player: string) => ReadonlyArray<Step<Rcon | FileSystem.FileSystem>>;
 	readonly settle: Duration.Input;
+	/** Run once the contestant has started. */
+	readonly started: Effect.Effect<void, RconUnavailable, Rcon>;
 }
 
 /** A scene family's task: build the scene in the arena, which is saved and cloned back. */
@@ -217,6 +219,7 @@ export const arenaStage = (site: Site, scene: Scene, task: Task | ReachTask, con
 				...[...WORLD_SETTINGS, "scoreboard objectives remove deaths"].map((command): Step<Rcon> => [command, send(command)]),
 			],
 			settle: SETTLE.arena,
+			started: Effect.void,
 		} satisfies Stage;
 	});
 
@@ -339,6 +342,7 @@ export const benchStage = (
 				["task world", takeDownTaskWorld(site.places, false)],
 			],
 			settle: SETTLE.bench,
+			started: Effect.asVoid(send(`execute in ${WORLD_KEY} run time set ${task.rules.time}`)),
 		} satisfies Stage;
 	});
 
@@ -524,6 +528,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant) =>
 
 							const watched = yield* Effect.gen(function* () {
 								yield* contestant.start(stage.objective, stage.seconds, runDir);
+								yield* stage.started;
 								yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
 								yield* writeDescribed;
 
