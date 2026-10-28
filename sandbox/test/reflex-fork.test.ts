@@ -176,6 +176,7 @@ test("SDK ai.fork sees committed main history, returns through fork.answer, and 
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: run.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -237,6 +238,7 @@ test("a fork with a schema answers JSON that fits it, objects closed: an answer 
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: run.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -313,6 +315,7 @@ test("a fork whose answers keep missing its schema ends after three with ModelEr
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: run.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -370,6 +373,7 @@ test("a fork runs selected bash without blocking the caller's awaiting execution
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: run.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -414,6 +418,7 @@ test("ending the caller cancels a pending fork and releases its broker slot", as
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: run.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -498,6 +503,7 @@ for (const disableRead of [false, true])
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: run.runtime,
 			storage: new MemoryStorage(),
 			models,

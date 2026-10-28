@@ -98,6 +98,8 @@ export type BrokerOptions = {
 	forks?: Forks;
 	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay, and tell `onDeath`. */
 	deaths?: { onDeath: (death: Death) => void };
+	/** Hears how many executions are connected each time one starts or ends. */
+	onExecutions?: (live: number) => void;
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
 	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it, the report's span and the run's phase (`post-run` once game input is closed), with the parent its execution claimed beside the stamp. */
@@ -304,6 +306,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			};
 
 			executions.set(started.id, started);
+			options.onExecutions?.(executions.size);
 			connection.execution = started;
 
 			return {
@@ -581,6 +584,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		forks.cancel(execution.id);
 		executions.delete(execution.id);
+		options.onExecutions?.(executions.size);
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all([...execution.modelCalls, ...execution.calls]);

@@ -164,6 +164,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			leftMs: () => 0,
 			runtime: run.runtime,
 			storage: new MemoryStorage(),
 			models,

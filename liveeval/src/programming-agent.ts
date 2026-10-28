@@ -321,7 +321,16 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
 				const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
 				const { usage, rateLimitedCalls } = traceUse(trace);
-				const idle = outcome !== null && "idleS" in outcome ? { idle_s: numberOr(outcome["idleS"], 0), last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null } : {};
+
+				const idle =
+					outcome !== null && "idleS" in outcome
+						? {
+								idle_s: numberOr(outcome["idleS"], 0),
+								last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null,
+								quiet_s: numberOr(outcome["quietS"], 0),
+								nudges: numberOr(outcome["nudges"], 0),
+							}
+						: {};
 
 				return {
 					usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },

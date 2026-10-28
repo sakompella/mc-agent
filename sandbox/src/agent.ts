@@ -49,8 +49,10 @@ export { default as DEFAULT_AI_CONFIG } from "../ai-defaults.json";
 
 /**
  * How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped or it was paused for rate limits for the policy's `maxPauseMs` in all. `idleS` is the time in which nothing ran, in all, and `lastTurnS` when the main conversation's last reply came; both in seconds from the start of the run, up to its end.
+ * `quietS` is the time the run was stopped, its turn ended and nothing of the agent's running, no bash command and no program connected to the broker, in seconds in all;
+ * `nudges` is how many nudges the main conversation got at those stops.
  */
-export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited"; idleS: number; lastTurnS: number | null };
+export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited"; idleS: number; quietS: number; lastTurnS: number | null; nudges: number };
 
 /** The ends after which the main loop gets its post-run turn: the run is over, not cut short. */
 const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finished"]);
@@ -113,6 +115,7 @@ export const runAgent = async (
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
 			activity: idle,
 			playedMs: limit.playedMs,
+			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });
@@ -130,7 +133,14 @@ export const runAgent = async (
 
 		limit.pause();
 		const lastTurnAt = loop.lastTurnAt();
-		const outcome: AgentOutcome = { ended: why, idleS: seconds(idle.idleMs()), lastTurnS: lastTurnAt === null ? null : seconds(lastTurnAt.getTime() - startedAt) };
+
+		const outcome: AgentOutcome = {
+			ended: why,
+			idleS: seconds(idle.idleMs()),
+			quietS: seconds(loop.stoppedMs()),
+			lastTurnS: lastTurnAt === null ? null : seconds(lastTurnAt.getTime() - startedAt),
+			nudges: loop.nudges(),
+		};
 
 		idle.stop();
 

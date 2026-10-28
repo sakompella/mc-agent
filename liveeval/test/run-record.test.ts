@@ -112,7 +112,7 @@ test("counts from the REPL era are not part of the record", () => {
 	expect(encoded).toEqual(record);
 });
 
-test("an agent's idle time and last turn are kept when a record is written again", () => {
+test("an agent's idle time, last turn, stopped time and nudges are kept when a record is written again", () => {
 	const record = runRecord({ runId: "r", agent: "programming" });
 
 	const usage = {
@@ -125,9 +125,11 @@ test("an agent's idle time and last turn are kept when a record is written again
 		papercuts: 0,
 		idle_s: 12.5,
 		last_turn_s: 290.1,
+		quiet_s: 4.5,
+		nudges: 2,
 	};
 
 	const written = Schema.encodeSync(RunRecord)(Schema.decodeUnknownSync(RunRecord)({ ...record, usage }));
 
-	expect(written).toMatchObject({ usage: { idle_s: 12.5, last_turn_s: 290.1 } });
+	expect(written).toMatchObject({ usage: { idle_s: 12.5, last_turn_s: 290.1, quiet_s: 4.5, nudges: 2 } });
 });

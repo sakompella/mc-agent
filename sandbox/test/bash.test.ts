@@ -65,6 +65,7 @@ const until = async (held: () => boolean, ms = 20_000): Promise<void> => {
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs: number): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
+		leftMs: () => 0,
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models: model.models,
