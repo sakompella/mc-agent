@@ -39,8 +39,23 @@ const Answer = Schema.Struct({ kind: Schema.Literal("Answer"), poll_s: Schema.Nu
 /** A throughput score: the sum of `criteria` statistics and its best `window_s` rate per minute. Never done: the run goes to its cap. */
 const PeakRate = Schema.Struct({ kind: Schema.Literal("PeakRate"), poll_s: Schema.Number, criteria: Schema.Array(Schema.String), window_s: Schema.Number });
 
+/** An advancement a player would see, named for the record. */
+const Milestone = Schema.Struct({ name: Schema.String, advancement: Schema.String });
+
+/**
+ * Done once the player carries a `goal`, and never ends the run: at its cap, what the player carries of `bonus.item` is the bonus, recorded
+ * as `bonus.field`. Each of `milestones` records when the player first had it.
+ */
+const GoalAndBonus = Schema.Struct({
+	kind: Schema.Literal("GoalAndBonus"),
+	poll_s: Schema.Number,
+	goal: Schema.String,
+	bonus: Schema.Struct({ item: Schema.String, field: Schema.String }),
+	milestones: Schema.Array(Milestone),
+});
+
 /** A bench verifier as data, as `python_draws.py` exports it. */
-export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate]);
+export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate, GoalAndBonus]);
 
 export type VerifierSpec = typeof VerifierSpec.Type;
 
@@ -65,6 +80,18 @@ export const near = (other: string, within: number): VerifierSpec => ({ kind: "N
 export const answer = (asker: string, question: string, expected: number): VerifierSpec => ({ kind: "Answer", poll_s: 1.0, asker, question, answer: expected });
 
 export const peakRate = (criteria: ReadonlyArray<string>): VerifierSpec => ({ kind: "PeakRate", poll_s: 5.0, criteria, window_s: WINDOW_S });
+
+export const goalAndBonus = (
+	goal: string,
+	bonus: { readonly item: string; readonly field: string },
+	milestones: ReadonlyArray<{ readonly name: string; readonly advancement: string }>,
+): VerifierSpec => ({
+	kind: "GoalAndBonus",
+	poll_s: 1.0,
+	goal,
+	bonus,
+	milestones,
+});
 
 /** A line of chat in server order, from the run's telemetry. */
 export interface ChatLine {
@@ -242,6 +269,27 @@ const peakRateScoring = (spec: Spec<"PeakRate">, samples: ReadonlyArray<Sample> 
 	};
 };
 
+interface Progress {
+	readonly doneAt: number | null;
+	readonly held: number;
+	readonly seen: Readonly<Record<string, number>>;
+}
+
+const goalAndBonusScoring = (spec: Spec<"GoalAndBonus">, progress: Progress = { doneAt: null, held: 0, seen: {} }): Scoring => ({
+	pollS: spec.poll_s,
+	poll: (player, at) =>
+		Effect.gen(function* () {
+			const doneAt = progress.doneAt ?? ((yield* countItem(player, spec.goal)) > 0 ? round(at, 1) : null);
+			const held = yield* countItem(player, spec.bonus.item);
+			const unseen = spec.milestones.filter((milestone) => !(milestone.name in progress.seen));
+			const had = yield* Effect.filter(unseen, (milestone) => hasAdvancement(player, milestone.advancement));
+
+			return goalAndBonusScoring(spec, { doneAt, held, seen: { ...progress.seen, ...Object.fromEntries(had.map((milestone) => [milestone.name, round(at, 1)])) } });
+		}),
+	end: () => undefined,
+	fields: { done: progress.doneAt !== null, time_to_done_s: progress.doneAt, milestones: progress.seen, bench: { [spec.bonus.field]: progress.held } },
+});
+
 /** The score a verifier starts a run with. `chat` feeds the verifiers that read what players say. */
 export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 	Match.value(spec).pipe(
@@ -252,6 +300,7 @@ export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 			Near: (nearSpec) => nearScoring(nearSpec),
 			Answer: (answerSpec) => answerScoring(answerSpec, chat),
 			PeakRate: (rateSpec) => peakRateScoring(rateSpec),
+			GoalAndBonus: (bonusSpec) => goalAndBonusScoring(bonusSpec),
 		}),
 	);
 
