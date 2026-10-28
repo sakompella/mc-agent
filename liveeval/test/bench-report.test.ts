@@ -2,13 +2,17 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Schema } from "effect";
-import { BENCH_TASKS, benchReport } from "../src/bench-report.ts";
+import { BENCH, BENCH_TASKS, benchReport } from "../src/bench-report.ts";
 import { RunRecord } from "../src/run-record.ts";
 import { type Attempt, description, runRecord } from "./fixtures.ts";
 
 const decode = Schema.decodeUnknownSync(RunRecord);
 
 const PEAK_TASKS = ["T11", "T12"];
+
+const AFTER_T13 = "2026-10-29T00:00:00.000Z";
+
+const BEFORE_T13 = "2026-10-27T12:00:00.000Z";
 
 const bench = (task: string, doneS: number | null, changes: Partial<Attempt> = {}) =>
 	decode(
@@ -18,6 +22,7 @@ const bench = (task: string, doneS: number | null, changes: Partial<Attempt> = {
 			task,
 			doneS,
 			description: { ...description(), verifier: `bench-${task}`, restoration: { method: "world-template", world_settings: [] } },
+			startedAt: AFTER_T13,
 			...changes,
 		}),
 	);
@@ -62,6 +67,30 @@ test("a headline needs a valid score for every task, and averages the tasks", ()
 	const records = everyTask(10).map((record, index) => (index === 0 ? bench("T1", 10, { status: "rate-limited" }) : record));
 	const [invalid] = benchReport(records).conditions;
 	expect([invalid?.headline, invalid?.time_score, invalid?.unscored_tasks]).toEqual(["incomplete", null, ["T1"]]);
+});
+
+const withoutT13 = (startedAt: string) => BENCH_TASKS.filter((task) => task !== "T13").map((task) => (PEAK_TASKS.includes(task) ? peak(task, 1) : bench(task, 10, { startedAt })));
+
+test("a condition is judged on the bench of its first attempt", () => {
+	const [before] = benchReport(withoutT13(BEFORE_T13)).conditions;
+	expect([before?.headline, before?.bench, before?.missing_tasks]).toEqual(["complete", "12 tasks (before T13)", []]);
+	const [after] = benchReport(withoutT13(AFTER_T13)).conditions;
+	expect([after?.headline, after?.bench, after?.missing_tasks, after?.bench_score]).toEqual(["incomplete", "13 tasks", ["T13"], null]);
+});
+
+test("a condition's required tasks are those that joined by its first attempt", () => {
+	hegel.test(
+		(tc) => {
+			const start = (name: string) => Date.parse(`${BENCH.find((task) => task.name === name)?.joined}T00:00:00Z`);
+			const startedAt = new Date(start("T1") + tc.draw(gs.integers({ minValue: 0, maxValue: 6 * 86_400_000 }))).toISOString();
+			const supplied = BENCH_TASKS.filter((task) => task === "T1" || tc.draw(gs.booleans()));
+			const [condition] = benchReport(supplied.map((task) => bench(task, 10, { startedAt }))).conditions;
+			const required = BENCH.filter((task) => Date.parse(task.joined) <= Date.parse(startedAt)).map((task) => task.name);
+			expect(condition?.missing_tasks.toSorted()).toEqual(required.filter((task) => !supplied.includes(task)).toSorted());
+			expect(condition?.bench.startsWith(`${required.length} tasks`)).toBe(true);
+		},
+		{ testCases: 50 },
+	);
 });
 
 test("an unknown agent version or description never makes a headline", () => {
