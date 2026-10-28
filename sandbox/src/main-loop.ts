@@ -343,24 +343,37 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const closing = new AbortController();
 	let submitting = 0;
 	let queued = 0;
+	let inbox = Promise.resolve();
 
-	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. During a pause it waits for the resume, its text stamped with its own time. */
-	const submit = async (event: MainLoopEvent): Promise<boolean> => {
-		if (!open) return false;
+	/**
+	 * Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came,
+	 * each stamped with its time as it comes; during a pause they wait for the resume.
+	 */
+	const submit = (event: MainLoopEvent): Promise<boolean> => {
+		if (!open) return Promise.resolve(false);
 		const content = eventText(event, options.playedMs());
 
 		submitting += 1;
 
-		try {
-			await runtime.pause.resumed(closing.signal);
+		const submitted = inbox
+			.then(async () => {
+				await runtime.pause.resumed(closing.signal);
 
-			if (!open) return false;
-			await root.submit({ type: "input", content, whenBusy: "steer", requestId: requestIdOf(event) }, context);
-		} finally {
-			submitting -= 1;
-		}
+				if (!open) return false;
+				await root.submit({ type: "input", content, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
-		return true;
+				return true;
+			})
+			.finally(() => {
+				submitting -= 1;
+			});
+
+		inbox = submitted.then(
+			() => undefined,
+			() => undefined,
+		);
+
+		return submitted;
 	};
 
 	/** The main conversation starts no model call and no tool call while the run is paused, except in the post-run turn. */
@@ -717,9 +730,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			for (const event of batch.events) {
 				if (!reading) break;
 
-				if (event.kind === "chat" && !event.own) await deliver({ kind: "chat", event });
+				if (event.kind === "chat" && !event.own) void deliver({ kind: "chat", event });
 
-				if (event.kind === "note") await deliver({ kind: "note", event });
+				if (event.kind === "note") void deliver({ kind: "note", event });
 			}
 		}
 	};

@@ -368,9 +368,9 @@ const fauxMain = (reply: (heard: string[]) => AssistantMessage | Promise<Assista
 	return { models, requests };
 };
 
-const openFaux = (runtime: Runtime, main: ReturnType<typeof fauxMain>) =>
+const openFaux = (runtime: Runtime, main: ReturnType<typeof fauxMain>, playedMs = () => 0) =>
 	openMainLoop({
-		playedMs: () => 0,
+		playedMs,
 		leftMs: () => 0,
 		runtime,
 		storage: new MemoryStorage(),
@@ -396,27 +396,27 @@ const aiRoutePause = async (runtime: Runtime, service: ReturnType<typeof scripte
 const lineAt = (file: string, kind: PauseLine["kind"]): number => Date.parse(pauseLines(file).find((line) => line.kind === kind)?.t ?? "");
 
 describe("the main conversation while the run is paused", () => {
-	test("an ai-route pause holds a new main turn until the resume; the events that came meanwhile go in after it, in order, each with its own time", async () => {
+	test("an ai-route pause holds a new main turn until the resume; the chat that came meanwhile goes in after it, in order, each message stamped with its own time", async () => {
 		const service = scriptedService();
 		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
 		const main = fauxMain(() => fauxAssistantMessage(fauxText("ok")));
-		const loop = await openFaux(t.runtime, main);
+		const loop = await openFaux(t.runtime, main, () => 60_000);
 
 		try {
 			const { generated } = await aiRoutePause(t.runtime, service);
-			const events = [testerSays("one"), testerSays("two")];
-			const delivered = Promise.all(events.map((event) => loop.deliver(event)));
 
-			await Bun.sleep(500);
+			t.sim.chat.arrive("aditya", "one");
+			await Bun.sleep(300);
+			t.sim.chat.arrive("aditya", "two");
+			await Bun.sleep(300);
 			expect(main.requests).toEqual([]);
 			expect(await generated).toMatchObject({ status: "ok" });
-			await delivered;
 			await until(() => main.requests.flatMap((request) => request.heard).length === 2);
 			const resumedAt = lineAt(t.runtime.layout.rateLimits, "rate-limit-resume");
 
 			expect(main.requests.every((request) => request.at >= resumedAt)).toBe(true);
 			expect(main.requests.flatMap((request) => request.heard)).toEqual(
-				events.map((event) => (event.kind === "chat" ? expect.stringMatching(new RegExp(`^\\[${event.event.time.slice(11, 19)}, .*\\] Chat from tester: ${event.event.text}$`)) : null)),
+				["one", "two"].map((text) => expect.stringMatching(new RegExp(`^\\[[\\d:]{8}, 0:0(0:59|1:00) into the run\\] Chat from aditya: ${text}$`))),
 			);
 		} finally {
 			await loop.stop();
