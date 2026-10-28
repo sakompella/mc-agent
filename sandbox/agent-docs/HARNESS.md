@@ -20,7 +20,7 @@ The messages are: the start of the run, `Chat from NAME:` for chat from another 
 
 ## Stops
 
-When your turn ends and nothing of yours runs, no bash command and no program connected to the SDK's broker (one started with `&` or nohup counts), and no message is waiting to start the next turn, the message `The run is still going: T left. Nothing of yours is running.` arrives at once, `T` being the run's time left. It comes at each such stop, at most 3 times in a row; after the third, none comes until you make a tool call.
+When your turn ends and nothing of yours runs, no bash command and no program connected to the SDK's broker (one started with `&`, nohup or `async: true`, such as a watcher, counts), and no message is waiting to start the next turn, the message `The run is still going: T left. Nothing of yours is running.` arrives at once, `T` being the run's time left. It comes at each such stop, at most 3 times in a row; after the third, none comes until you make a tool call.
 
 ## Deaths
 

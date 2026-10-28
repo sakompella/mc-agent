@@ -366,6 +366,33 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a running watch-damage.ts holds off the nudge, its note starts a turn like any message, and the nudge comes once it ends", async () => {
+		const world = new World();
+		const t = await simRuntime({ about: ABOUT }, world);
+		const model = scriptedModel(() => []);
+		const watcher = join(t.root, "watch-damage.ts");
+
+		writeFileSync(watcher, readFileSync(join(import.meta.dir, "..", "code-template", "watch-damage.ts"), "utf8"));
+		const watching = Bun.spawn(["bun", "run", watcher], { cwd: t.root, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "pipe" });
+		const loop = await openTimed(t, model);
+
+		await new Response(watching.stdout).body?.getReader().read();
+		await loop.deliver({ kind: "run-started" });
+		await until(() => model.answers() === 1);
+		world.health = 14;
+		await until(() => model.heard.length === 2);
+		await Bun.sleep(500);
+		const heardWhileWatching = [...model.heard];
+
+		watching.kill();
+		await until(() => model.heard.length >= 3);
+		await loop.stop();
+
+		expect(heardWhileWatching).toEqual([RUN_STARTED, expect.stringMatching(new RegExp(`^Note from ${watcher}: health 20 -> 14 at \\d{2}:\\d{2}:\\d{2} UTC$`))]);
+		expect(model.heard[2]).toStartWith(NUDGE);
+		await t.stop();
+	}, 60_000);
+
 	test("a message on its way when a turn ends starts the next turn, and the nudge comes only after that one", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		let loop: MainLoop | null = null;
