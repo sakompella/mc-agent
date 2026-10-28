@@ -48,6 +48,8 @@ export class World {
 	scene = 1;
 	wood = 0;
 	health = MAX_HEALTH;
+	/** The HUD's air, null while it is not shown. */
+	air: number | null = null;
 	target: Rendered["target"] = "tree";
 	distance = TREE_DISTANCES[0] ?? 12;
 	private treeNo = 0;
@@ -127,7 +129,7 @@ export class World {
 			...base,
 			kind: this.screen,
 			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
-			hud: { ...FULL_HUD, health: Math.max(0, this.health) },
+			hud: { ...FULL_HUD, health: Math.max(0, this.health), air: this.air },
 			slots: open
 				? PLAYER_MENU.map((place, slot) =>
 						place.group === "hotbar" && place.index === 0 && this.wood > 0
