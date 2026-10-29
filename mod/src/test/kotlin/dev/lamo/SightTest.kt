@@ -1,5 +1,6 @@
 package dev.lamo
 
+import dev.hegel.Generators.booleans
 import dev.hegel.Generators.composite
 import dev.hegel.Generators.doubles
 import dev.hegel.Generators.fromRegex
@@ -95,6 +96,8 @@ class SightTest {
             Behind(wallZ, Rig.looking(eye, centre + Vector3(jitter[0] * reach, jitter[1] * reach, 0.0)), centre)
         }
 
+    private val REACH = 4.5
+
     private fun wallAt(layer: Int, block: BlockView) = VoxelWorld { _, _, z -> if (z == layer) block else BlockView.EMPTY }
 
     // The 12-block cutoff
@@ -103,7 +106,7 @@ class SightTest {
     fun theCrosshairGivesWholeBlocksExactlyUpToTwelve(tc: TestCase) {
         val length = tc.draw(range(0.0, 80.0), "length")
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), length, RayEnd.NotGround, Stop.Block(0, 0, 1))
-        val report = Sight.crosshair(sample) { "Stone" }!!
+        val report = Sight.crosshair(sample, nameOf = { "Stone" }, reachOf = { REACH })!!
         val rounded = Math.round(length).toInt()
         assertEquals("Stone", report.name)
         if (rounded <= 12) assertEquals(maxOf(1, rounded), report.blocks) else assertNull(report.blocks)
@@ -115,7 +118,7 @@ class SightTest {
         val eye = Vector3(0.5, 0.5, 0.5)
         val world = wallAt(wallBlock, FULL_BLOCK)
         val sample = RayCaster.cast(world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), 100.0)
-        val report = Sight.crosshair(sample) { "Stone" }!!
+        val report = Sight.crosshair(sample, nameOf = { "Stone" }, reachOf = { REACH })!!
         val rounded = Math.round(wallBlock - 0.5).toInt()
         assertEquals(if (rounded <= 12) rounded else null, report.blocks)
     }
@@ -133,25 +136,37 @@ class SightTest {
                 is Stop.Entity -> "Zombie"
             }
         }
-        fun report(world: VoxelWorld, entities: List<Box>) = Sight.crosshair(RayCaster.cast(world, entities, eye, ahead, 100.0), names)!!.wire()
+        fun report(world: VoxelWorld, entities: List<Box>) = Sight.crosshair(RayCaster.cast(world, entities, eye, ahead, 100.0), names) { REACH }!!.wire()
 
-        assertEquals(mapOf("name" to "Stone", "blocks" to 5), report(wallAt(5, FULL_BLOCK), emptyList()))
+        assertEquals(mapOf("name" to "Stone", "blocks" to 5, "in_reach" to true), report(wallAt(5, FULL_BLOCK), emptyList()))
         assertEquals(mapOf("name" to null), report(OPEN, emptyList()))
         val mobAt3 = Box(0.2, 0.0, 2.7, 0.8, 1.8, 3.3)
-        assertEquals(mapOf("name" to "Zombie", "blocks" to 2), report(wallAt(5, FULL_BLOCK), listOf(mobAt3)))
-        assertEquals(mapOf("name" to "Stone", "blocks" to 5), report(wallAt(5, FULL_BLOCK), listOf(mobAt3.moved(0.0, 0.0, 9.0))))
+        assertEquals(mapOf("name" to "Zombie", "blocks" to 2, "in_reach" to true), report(wallAt(5, FULL_BLOCK), listOf(mobAt3)))
+        assertEquals(mapOf("name" to "Stone", "blocks" to 5, "in_reach" to true), report(wallAt(5, FULL_BLOCK), listOf(mobAt3.moved(0.0, 0.0, 9.0))))
         assertEquals(
-            mapOf("name" to "Water", "blocks" to 2),
+            mapOf("name" to "Water", "blocks" to 2, "in_reach" to true),
             report(wallAt(2, BlockView(emptyList(), emptyList(), FluidView(FluidKind.WATER, 1.0))), emptyList()),
         )
+    }
+
+    @HegelTest
+    fun theCrosshairIsInReachExactlyWithinThePlayersRangeForWhatItHits(tc: TestCase) {
+        val length = tc.draw(range(0.0, 12.0), "length")
+        val blockRange = tc.draw(range(0.0, 8.0), "block range")
+        val entityRange = tc.draw(range(0.0, 8.0), "entity range")
+        val hitsEntity = tc.draw(booleans(), "hits an entity")
+        val stop = if (hitsEntity) Stop.Entity(0) else Stop.Block(0, 0, 1)
+        val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), length, RayEnd.NotGround, stop)
+        val report = Sight.crosshair(sample, nameOf = { "Stone" }, reachOf = { if (it is Stop.Entity) entityRange else blockRange })!!
+        assertEquals(length <= (if (hitsEntity) entityRange else blockRange), report.inReach)
     }
 
     @Test
     fun aNameThatIsNotAPlainDisplayNameGivesNoRead() {
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), 3.0, RayEnd.NotGround, Stop.Block(0, 0, 3))
-        assertNull(Sight.crosshair(sample) { "Piedra 2" })
-        assertNull(Sight.crosshair(sample) { "Pierre à feu" })
-        assertNull(Sight.crosshair(sample) { null })
+        assertNull(Sight.crosshair(sample, nameOf = { "Piedra 2" }, reachOf = { REACH }))
+        assertNull(Sight.crosshair(sample, nameOf = { "Pierre à feu" }, reachOf = { REACH }))
+        assertNull(Sight.crosshair(sample, nameOf = { null }, reachOf = { REACH }))
     }
 
     // Hidden entities are left out
@@ -353,7 +368,7 @@ class SightTest {
 
     @Test
     fun theCrosshairWireHasExactlyTheseKeys() {
-        assertEquals(setOf("name", "blocks"), CrosshairReport::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("name", "blocks", "inReach"), CrosshairReport::class.java.declaredFields.map { it.name }.toSet())
         assertEquals("{\"name\":null}", CrosshairReport(null, null).json())
         assertEquals("{\"name\":\"Stone\"}", CrosshairReport("Stone", null).json())
         assertEquals("{\"name\":\"Stone\",\"blocks\":4}", CrosshairReport("Stone", 4).json())
@@ -361,6 +376,8 @@ class SightTest {
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport("Stone", 13) }
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport(null, 3) }
         assertThrows(IllegalArgumentException::class.java) { CrosshairReport("Stone 3", null) }
+        assertEquals("{\"name\":\"Stone\",\"blocks\":5,\"in_reach\":false}", CrosshairReport("Stone", 5, inReach = false).json())
+        assertThrows(IllegalArgumentException::class.java) { CrosshairReport(null, null, inReach = true) }
     }
 
     @HegelTest

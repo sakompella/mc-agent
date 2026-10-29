@@ -462,7 +462,7 @@ describe("BridgePort over the current bridge", () => {
 	});
 
 	describe.each([
-		{ switch: "crosshair", path: "/crosshair", body: { name: "Stone", blocks: 4 }, parsed: { kind: "target", name: "Stone", blocks: 4 } },
+		{ switch: "crosshair", path: "/crosshair", body: { name: "Stone", blocks: 4, in_reach: true }, parsed: { kind: "target", name: "Stone", blocks: 4, inReach: true } },
 		{
 			switch: "entities",
 			path: "/entities",

@@ -1107,7 +1107,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 
 	const helpers = {
 		heightGrid: { turn: "grid lined up with your view", rows: [["0"]] },
-		crosshair: { kind: "target", name: "Stone", blocks: 3 } as const,
+		crosshair: { kind: "target", name: "Stone", blocks: 3, inReach: true } as const,
 		entities: [{ kind: "Pig", box: { left: 10, top: 20, right: 30, bottom: 40 } }],
 	};
 

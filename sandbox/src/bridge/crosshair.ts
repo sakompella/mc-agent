@@ -7,18 +7,17 @@ import { Blocks, Name } from "./sight.ts";
 
 /**
  * What the crosshair is on, from the lamo mod (ADR-0030, `mod/README.md` "Crosshair target"): the display name of the block, fluid or
- * entity under it and, up to 12 blocks away, how far in whole blocks. Past that it is the name only. Sky, or anything the frame does not
- * draw, is `nothing`.
+ * entity under it, up to 12 blocks away how far in whole blocks, and whether it is within the player's reach. Sky, or anything the frame
+ * does not draw, is `nothing`.
  */
 export type { Crosshair } from "../../../mcsdk/src/public.ts";
 
 class BadCrosshair extends TaggedError("BadCrosshair")<{ message: string }> {}
 
-/** The body of `GET /crosshair`. Exactly one of these three, with no other key. */
+/** The body of `GET /crosshair`: nothing, or a name with an optional distance and reach, with no other key. */
 const CrosshairSchema = Type.Union([
 	Type.Object({ name: Type.Null() }, { additionalProperties: false }),
-	Type.Object({ name: Name }, { additionalProperties: false }),
-	Type.Object({ name: Name, blocks: Blocks }, { additionalProperties: false }),
+	Type.Object({ name: Name, blocks: Type.Optional(Blocks), in_reach: Type.Optional(Type.Boolean()) }, { additionalProperties: false }),
 ]);
 
 export function parseCrosshair(raw: JsonValue): Result<Crosshair, BadCrosshair> {
@@ -26,5 +25,5 @@ export function parseCrosshair(raw: JsonValue): Result<Crosshair, BadCrosshair> 
 
 	if (raw.name === null) return Result.ok({ kind: "nothing" });
 
-	return Result.ok({ kind: "target", name: raw.name, blocks: "blocks" in raw ? raw.blocks : null });
+	return Result.ok({ kind: "target", name: raw.name, blocks: raw.blocks ?? null, inReach: raw.in_reach ?? null });
 }

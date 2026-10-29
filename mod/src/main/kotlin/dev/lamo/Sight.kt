@@ -8,17 +8,20 @@ private val KEEPING_NULLS = GsonBuilder().serializeNulls().create()
 
 /**
  * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the name of what is drawn under the crosshair, or null for sky
- * and nothing drawn, and its distance in whole blocks only up to [Sight.NEAR].
+ * and nothing drawn, its distance in whole blocks only up to [Sight.NEAR], and whether it is within the player's reach, where the game outlines a block and an
+ * attack or use lands.
  */
-class CrosshairReport(val name: String?, val blocks: Int?) {
+class CrosshairReport(val name: String?, val blocks: Int?, val inReach: Boolean? = null) {
     init {
         require(name == null || Sight.isName(name)) { "not a display name: $name" }
         require(blocks == null || (name != null && blocks in 1..Sight.NEAR)) { "a distance is whole blocks from 1 to ${Sight.NEAR}, and only for a name" }
+        require(inReach == null || name != null) { "only something named is in reach or not" }
     }
 
     fun wire(): Map<String, Any?> = buildMap {
         put("name", name)
         blocks?.let { put("blocks", it) }
+        inReach?.let { put("in_reach", it) }
     }
 
     /** The body as sent: `{"name":null}` keeps its null, which the game's shared Gson would leave out. */
@@ -81,13 +84,14 @@ object Sight {
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
 
     /**
-     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, and [nameOf] gives the display name of what
-     * stopped it. Null when that name is not a plain display name (say, in a language with accents): no read.
+     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the display name of what
+     * stopped it, and [reachOf] the player's interaction range for it, in blocks (the game's block or entity range). Null when that name is not a plain display
+     * name (say, in a language with accents): no read.
      */
-    fun crosshair(sample: RaySample, nameOf: (Stop) -> String?): CrosshairReport? {
+    fun crosshair(sample: RaySample, nameOf: (Stop) -> String?, reachOf: (Stop) -> Double): CrosshairReport? {
         val stop = sample.stop ?: return CrosshairReport(null, null)
         val name = nameOf(stop)?.takeIf(::isName) ?: return null
-        return CrosshairReport(name, wholeBlocks(sample.length))
+        return CrosshairReport(name, wholeBlocks(sample.length), inReach = sample.length <= reachOf(stop))
     }
 
     /**

@@ -223,7 +223,7 @@ class ScreenReport(
     val effects: List<Effect>? = null,
     /** The player's occupied slots, whatever screen is open: the inventory screen shows them at any moment. */
     val inventory: List<InventoryStack>? = null,
-    /** What the sky shows, only where the world is drawn ([ScreenKind.showsHud]) and in a dimension with a sky. */
+    /** What the sky shows, only while the player sees the sky: the world drawn, a dimension with a sky, nothing above the eyes. */
     val sky: SkyTime? = null,
     val weather: Weather? = null,
 ) {

@@ -1,8 +1,5 @@
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot } from "./public.ts";
 
-/** The farthest whole-block distance at which the game outlines what the crosshair meets: a survival player's reach is 4.5 blocks. */
-const REACH_BLOCKS = 4;
-
 /** The source frame's size when its PNG header cannot be read: the default window's. */
 const DEFAULT_FRAME = { width: 854, height: 480 };
 
@@ -34,7 +31,11 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 const inReach = (crosshair: Observation["crosshair"]): InReach | null => {
 	if (crosshair === undefined || crosshair === null) return null;
 
-	return crosshair.kind === "target" && crosshair.blocks !== null && crosshair.blocks <= REACH_BLOCKS ? { kind: "target", name: crosshair.name, blocks: crosshair.blocks } : { kind: "nothing" };
+	if (crosshair.kind === "nothing") return crosshair;
+
+	if (crosshair.inReach === null) return null;
+
+	return crosshair.inReach && crosshair.blocks !== null ? { kind: "target", name: crosshair.name, blocks: crosshair.blocks } : { kind: "nothing" };
 };
 
 /** The highest a cell's ground can be, in blocks from the feet, or null when the rays prove no upper bound. */

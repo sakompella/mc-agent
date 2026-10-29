@@ -94,8 +94,11 @@ export type Slot = { group: SlotGroup; index: number; item: Stack | null };
 /** The visible ground-height grid, with optional block and fluid names. */
 export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
 
-/** What the crosshair meets, with whole-block distance only up to twelve blocks. */
-export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null };
+/**
+ * What the crosshair meets, with whole-block distance only up to twelve blocks, and whether it is within the player's reach (the game's block or entity
+ * interaction range, 4.5 and 3 blocks in survival), where the game outlines it and an attack or use lands; null from a mod that does not say.
+ */
+export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null; inReach: boolean | null };
 
 /** A visible entity's kind and bounding rectangle in whole pixels of the source frame. */
 export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
@@ -128,7 +131,7 @@ export type ChatLine = { sender: string | null; text: string };
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
 export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
-/** What the crosshair meets within reach, about four blocks, where the game outlines it; `nothing` beyond. */
+/** What the crosshair meets within the player's reach ([Crosshair]'s `inReach`); `nothing` beyond. */
 export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
 
 /**
@@ -166,7 +169,7 @@ export type StateDump = { state: FairState; text: string };
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
  * `effects` are the status effects whose icons are drawn, null while the HUD is not shown. `inventory` is the player's own inventory as its screen (key E)
  * shows it at any moment, open or not: the occupied slots of the hotbar, inventory, armor and off hand groups. `sky` and `weather` are what the sky shows,
- * null where there is none (the Nether, the End) or while a screen covers the world. Each is null when the client does not report it.
+ * null while the player cannot see it: a screen covers the world, the Nether, the End, underground or under a roof. Each is null when the client does not report it.
  */
 export type Observation = {
 	frame: string;
