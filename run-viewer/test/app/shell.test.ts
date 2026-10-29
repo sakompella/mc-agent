@@ -130,6 +130,62 @@ test("the Steps tab renders a thought's Markdown as nodes and shows raw HTML as 
 	);
 });
 
+const gistedRun: Run = {
+	...run,
+	moments: [
+		{ kind: "tool", id: "bash-1", at: START + 1000, end: START + 2000, name: "bash", args: { command: "ls" }, ok: true, result: "a" },
+		{
+			kind: "tool",
+			id: "read-1",
+			at: START + 2000,
+			end: START + 2100,
+			name: "read",
+			args: { path: "/work/frame.png" },
+			ok: true,
+			result: "<harness>\n[info] Read image file [image/png].\n</harness>",
+		},
+		{ kind: "look", at: START + 2100, image: "frame-9", via: "read", label: "/work/frame.png", call: "read-1" },
+		{ kind: "tool", id: "read-2", at: START + 3000, end: START + 3100, name: "read", args: { path: "/work/notes.md" }, ok: true, result: "the notes" },
+	],
+};
+
+const gisted = (open: ReadonlyArray<string>): Model => {
+	const calls = [{ call: "bash-1", text: "It listed the files." }];
+	const summaries: Summaries = { ...failing, calls };
+
+	const stepsPage = [
+		RunPageMessage.LoadedRun({ run: gistedRun, etag: Option.none() }),
+		RunPageMessage.LoadedSummaries({ id: gistedRun.id, summaries }),
+		...open.map((key) => RunPageMessage.ToggledStep({ key, open: true })),
+	].reduce<RunPageModel>((model, message) => runPageUpdate(model, message).model, page);
+
+	return { ...shell, runPage: stepsPage };
+};
+
+test("the Steps tab shows a call's summary line without the model that wrote it", () => {
+	Scene.scene(
+		{ update, view },
+		Scene.given(gisted([])),
+		scrubberMounted,
+		Scene.tap(({ html }) => expect(textIn(html, ".gist")).toBe("It listed the files.")),
+	);
+});
+
+test("an unfolded read of an image shows the image, not its result text or its arguments, and a read of text keeps them", () => {
+	Scene.scene(
+		{ update, view },
+		Scene.given(gisted(["call:read-1", "call:read-2"])),
+		scrubberMounted,
+		Scene.tap(({ html }) => {
+			const image = Option.getOrThrow(Scene.find(html, "img.seen"));
+			expect(Scene.attr(image, "src")).toEqual(Option.some("/api/runs/replay/frames/frame-9"));
+			expect(Scene.findAll(html, ".body.expanded")).toHaveLength(2);
+			expect(Scene.findAll(html, "img.seen")).toHaveLength(1);
+			expect(Scene.findAll(html, ".body.expanded .lbl").map(Scene.textContent)).toEqual(["RESULT"]);
+		}),
+	);
+});
+
 test("a set's live screen streams only while its button is on", () => {
 	Scene.scene(
 		{ update, view },

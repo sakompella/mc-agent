@@ -11,7 +11,7 @@ import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
 import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, spanOf, type Tab, type Watch, ZOOMS, Zoom } from "./main.ts";
 import { pathView, stayedAt } from "./path.ts";
 import { endOf, reachedAt, timelineOf, windowAt } from "./playback.ts";
-import { clockText, firstLine, stepsView, timeView } from "./steps.ts";
+import { clockText, firstLine, frameUrl, stepsView, timeView } from "./steps.ts";
 import { lanesView, overviewTicksView, overviewView, tracksView } from "./timeline.ts";
 
 type H = HtmlBuilder<Message>;
@@ -21,8 +21,6 @@ export interface ViewInputs {
 	readonly nav: () => Html;
 	readonly lives: () => Html;
 }
-
-const frameUrl = (run: Run, image: string): string => `/api/runs/${encodeURIComponent(run.id)}/frames/${image}`;
 
 const clientFrameUrl = (run: Run, image: string): string => `/api/runs/${encodeURIComponent(run.id)}/client-frames/${image}`;
 
@@ -395,7 +393,7 @@ const openSet = (open: ReadonlyArray<string>): ReadonlySet<string> => memo(openS
 const gistsOf = (summaries: Summaries): ReadonlyMap<string, string> => memo(gistMaps, summaries, (shown) => new Map(shown.calls.map((line) => [line.call, line.text] as const)));
 
 const stepListOf = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, summaries: Option.Option<Summaries>): Html =>
-	stepsView(h, run, reached, openSet(open), Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }), Option.match(summaries, { onNone: () => "", onSome: (shown) => shown.model }));
+	stepsView(h, run, reached, openSet(open), Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }));
 
 /** What the Story tab says above its paragraphs, or instead of them: summaries off, the cap reached, the last call failed, or how many windows are summarized while none is shown yet. */
 export const storyNotice = (summaries: Summaries): Option.Option<string> => {
