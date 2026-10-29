@@ -15,9 +15,10 @@ The agent plays from text first, RuneBench style, with input at keyboard-and-mou
 - **Text first.** What the agent reads first is structured text: each observation's open screen, HUD, hotbar, menu slots and carried stack, camera and in-block position; what each action reports (`turn`, `moved`, `blocked`); chat and the other events; and the helper reads (crosshair target, entities in view, height grid), on unless a run spec turns them off (ADR-0030, ADR-0042).
 - **Keyboard-and-mouse input**, a little richer than RuneBench's actions: `move`, `look`, `aim`, `interact` and `gui.click` (ADR-0034, ADR-0039). The agent still writes its own behaviour on top (ADR-0042).
 - **Frames stay available.** Every observation carries its frame, and its pixels on request; the main loop sees one when its code saves it and `read` opens it (ADR-0042, "Images").
+- **Core reports plumbing; porcelain may report state.** ADR-0044's rule, that an action reports that its input went out and not its effect, covers `mcsdk.core`. Results in two stages, the input and then the state and changes that followed, are porcelain, in a new tier, `mcsdk.bot` (Aditya, 2026-10-29).
 - **The fairness line is unchanged** (ADR-0030): only what a player sees on screen. No coordinates, nothing out of view or behind what is drawn, and nothing F3 shows beyond the camera's pitch and yaw and the in-block position. A new text read passes ADR-0030's structured-read tests and needs the user's approval.
 
-This changes no production default; it states the stance the defaults already have. Human-approved ADRs that still frame the frame as the main input (ADR-0012, ADR-0030, ADR-0042, ADR-0044) keep their decisions until the user approves new wording.
+Apart from `mcsdk.bot`, this changes no production default; it states the stance the defaults already have. The human-approved ADRs it touches (ADR-0012, ADR-0030, ADR-0042, ADR-0044) keep their wording until the user approves new wording.
 
 ## Consequences
 
