@@ -23,6 +23,12 @@ const TREE_DISTANCES = [12, 9, 15, 8, 11];
 
 const WALK_PER_MS = 0.0043;
 
+/** What part of its speed a player keeps from one 50 ms tick to the next on the ground without a key held, the game's friction of 0.6 times 0.91. */
+const SLIDE_KEEP_PER_TICK = 0.546;
+
+/** The speed under which the game stops a player: 0.003 blocks a tick. */
+const REST_PER_MS = 0.003 / 50;
+
 const OWNER_DRIFT_PER_MS = 0.003;
 
 const NEAR_BLOCKS = 1.5;
@@ -75,6 +81,8 @@ export class World {
 	travelled = 0;
 	/** Where the player's feet are, in blocks: x east, y up, z south. The mod never reports it, only parts of it. */
 	feet = { x: 8.3, y: 64, z: -3.6 };
+	/** How fast the feet move along the camera's facing and to its right, in blocks a millisecond: a held key sets it, and without one it slides to rest. */
+	private velocity = { along: 0, aside: 0 };
 
 	constructor(
 		private readonly script: readonly WorldEvent[] = [],
@@ -177,9 +185,25 @@ export class World {
 			return;
 		}
 
-		if (this.screen !== "game") return;
-		const walked = ((held.has("forward") ? 1 : 0) - (held.has("back") ? 1 : 0)) * WALK_PER_MS * dtMs;
-		const aside = ((held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0)) * WALK_PER_MS * dtMs;
+		if (this.screen !== "game") {
+			this.velocity = { along: 0, aside: 0 };
+
+			return;
+		}
+
+		const keep = SLIDE_KEEP_PER_TICK ** (dtMs / 50);
+
+		const speed = (plus: BridgeKey, minus: BridgeKey, now: number): number => {
+			const pressed = (held.has(plus) ? 1 : 0) - (held.has(minus) ? 1 : 0);
+
+			if (pressed !== 0) return pressed * WALK_PER_MS;
+
+			return Math.abs(now * keep) < REST_PER_MS ? 0 : now * keep;
+		};
+
+		this.velocity = { along: speed("forward", "back", this.velocity.along), aside: speed("right", "left", this.velocity.aside) };
+		const walked = this.velocity.along * dtMs;
+		const aside = this.velocity.aside * dtMs;
 		this.travelled += Math.abs(walked);
 		const yaw = (this.yaw * Math.PI) / 180;
 
