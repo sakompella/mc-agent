@@ -30,7 +30,7 @@ import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
-import { compactionFor } from "./compaction.ts";
+import { compactionFor, reportingSummaries } from "./compaction.ts";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
@@ -634,7 +634,27 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const harness = await Harness.open(
 		options.storage,
 		{
-			models: options.models,
+			models: reportingSummaries(options.models, ({ message, start, end }) =>
+				runtime.trace({
+					execution: null,
+					span: spanId(),
+					parent: turn,
+					kind: "compaction",
+					name: "summary",
+					start: start.toISOString(),
+					end: end.toISOString(),
+					status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
+					attrs: {
+						alias: options.alias,
+						model: message.model,
+						stopReason: message.stopReason,
+						latencyMs: end.getTime() - start.getTime(),
+						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
+						cost: message.usage.cost.total,
+						error: message.errorMessage ?? null,
+					},
+				}),
+			),
 			registry,
 			settings: { compaction: compactionFor(mainModel.contextWindow, options.compaction), steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),

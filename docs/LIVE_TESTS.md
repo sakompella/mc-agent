@@ -122,9 +122,9 @@ Once the run has ended and been scored, the evaluator tells the agent the run is
 | `region`, `left_region`, `left_region_s` | The restored region (x0 y0 z0 x1 y1 z1), whether the player was ever outside it, and the first poll that saw it outside (seconds after the start; a step out and back within one poll is missed). A run with `left_region` true may have changed the world where nothing is put back |
 | `agent`, `agent_run_dir` | `programming`, and the agent's run directory |
 | `mind_turns` | `turn` lines of the agent's trace, the main loop's replies |
-| `tokens` | `input`, `output`, `cache_read` and `cache_write` tokens of the turns and of the model calls below, summed |
-| `model_calls` | The turns as `mind`, and by API (`ai.generate`, `ai.decide`) the model calls agent code made that reached the route |
-| `cost_usd` | The cost the turns and those calls recorded, else `null`. Calls on a route the machine declares zero-priced (`<PREFIX>_PRICE_ZERO=1`) record 0 |
+| `tokens` | `input`, `output`, `cache_read` and `cache_write` tokens of the turns, the compaction summaries and the model calls below, summed |
+| `model_calls` | The turns as `mind`, the summary requests of the main conversation's compactions as `compaction` (absent with none), and by API (`ai.generate`, `ai.decide`) the model calls agent code made that reached the route |
+| `cost_usd` | The cost the turns, the compaction summaries and those calls recorded, else `null`. Calls on a route the machine declares zero-priced (`<PREFIX>_PRICE_ZERO=1`) record 0 |
 | `inputs_applied`, `inputs_refused` | Game actions answered `Applied`, and those answered with a plumbing error or refused by the broker (no control). One whose application is unknown counts as neither |
 | `bash_commands`, `executions`, `papercuts` | Bash command records, `execution` lines of the trace (broker connections of agent code that ended), and lines of `papercut.jsonl` |
 | `idle_s`, `last_turn_s`, `quiet_s`, `nudges` | From the agent's manifest outcome: the seconds with no turn of the main conversation and no bash command running, in all; when the main conversation's last reply before the post-run turn came, in seconds from the agent's start (`null` with none); the seconds stopped, with the turn ended and no bash command or program connected to the broker; and how many nudges it got at those stops (`sandbox/agent-docs/HARNESS.md`, "Stops"). Not in a killed run. The code metrics' `idle_s` below counts from the trace instead, and also counts a program running as busy |

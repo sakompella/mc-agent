@@ -1,9 +1,10 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
-import { compactionFor } from "../src/compaction.ts";
+import { compactionFor, reportingSummaries, type SummaryCall } from "../src/compaction.ts";
 
 /** The context sizes at which pi-durable compacts: in the background above the first, blocking the turn above the second. */
 const thresholds = (maxInput: number) => {
@@ -72,4 +73,23 @@ test("the models with a 1M window start compacting at 500k and block below their
 	expect(at("sol").blocking).toBeLessThan(922_000);
 	expect(at("terra").blocking).toBeLessThan(922_000);
 	expect(at("other").background).toBe(160_000);
+});
+
+test("a summary request through the reporting models is reported with its reply, and a streamed turn is not", async () => {
+	const faux = fauxProvider({ provider: "faux", models: [{ id: "m" }] });
+	const models = createModels();
+	const reported: SummaryCall[] = [];
+
+	faux.setResponses([fauxAssistantMessage(fauxText("summary")), fauxAssistantMessage(fauxText("turn"))]);
+	models.setProvider(faux.provider);
+	const watched = reportingSummaries(models, async (call) => void reported.push(call));
+	const model = watched.getModel("faux", "m");
+
+	if (model === undefined) throw new Error("no model");
+	const context = { messages: [{ role: "user" as const, content: "go", timestamp: 0 }] };
+	const summary = await watched.completeSimple(model, context);
+
+	await watched.streamSimple(model, context).result();
+	expect(reported.map((call) => call.message)).toEqual([summary]);
+	expect(reported[0]?.end.getTime()).toBeGreaterThanOrEqual(reported[0]?.start.getTime() ?? Number.POSITIVE_INFINITY);
 });

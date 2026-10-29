@@ -1,3 +1,4 @@
+import type { AssistantMessage, Models } from "@earendil-works/pi-ai";
 import type { CompactionPolicy } from "@earendil-works/pi-durable";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
@@ -14,3 +15,28 @@ export const compactionFor = (maxInput: number, settings: CompactionSettings = {
 
 	return { enabled: true, reserveTokens, keepRecentTokens, backgroundTokens: maxInput - reserveTokens - backgroundStart };
 };
+
+/** A summary request pi-durable made to the model, once it settled. */
+export interface SummaryCall {
+	readonly message: AssistantMessage;
+	readonly start: Date;
+	readonly end: Date;
+}
+
+/**
+ * `models` that report each summary request. pi-durable asks `completeSimple` for nothing but a compaction's summary (a turn streams),
+ * and keeps the spend of those requests out of the conversation's entries, so the trace would not see them otherwise.
+ */
+export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall) => Promise<void>): Models =>
+	Object.create(models, {
+		completeSimple: {
+			value: async (...request: Parameters<Models["completeSimple"]>): Promise<AssistantMessage> => {
+				const start = new Date();
+				const message = await models.completeSimple(...request);
+
+				await onSummary({ message, start, end: new Date() });
+
+				return message;
+			},
+		},
+	});

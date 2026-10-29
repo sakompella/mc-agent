@@ -18,6 +18,7 @@ export const TraceLine = Type.Object({
 	parent: Type.Union([Type.String(), Type.Null()]),
 	kind: Type.Union([
 		Type.Literal("turn"),
+		Type.Literal("compaction"),
 		Type.Literal("tool-call"),
 		Type.Literal("execution"),
 		Type.Literal("model-call"),
