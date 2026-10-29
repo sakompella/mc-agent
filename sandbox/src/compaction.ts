@@ -1,5 +1,6 @@
-import type { AssistantMessage, Models } from "@earendil-works/pi-ai";
-import type { CompactionPolicy } from "@earendil-works/pi-durable";
+import type { Context } from "@earendil-works/chord";
+import type { AssistantMessage, Message, Models, SimpleStreamOptions, ThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
+import type { CompactionPolicy, ModelRef } from "@earendil-works/pi-durable";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
@@ -40,3 +41,118 @@ export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall
 			},
 		},
 	});
+
+/** The longest tool result a summary's transcript keeps, in characters, as pi-durable's stock summary keeps. */
+const TOOL_RESULT_MAX_CHARS = 2_000;
+
+const GAME_SUMMARY_SYSTEM = `You write the record a Minecraft-playing agent continues its run from once the older part of its conversation is cut. Do not continue the conversation and do not answer anything in it. Write only the record.`;
+
+const gameSummaryPrompt = (
+	objective: string,
+	timeLeft: string,
+): string => `The conversation above is the older part of a run of an agent that plays Minecraft by writing TypeScript programs in /work/code and running them with bash in a sandbox. The run's objective, from the agent's system prompt, which the conversation does not show:
+
+<objective>
+${objective}
+</objective>
+
+Time left in the run: ${timeLeft}.
+
+The agent continues from your record and the newest part of the conversation, which it keeps. If the conversation starts with an earlier record, carry its facts forward and bring them up to date with the newer messages. Write facts the conversation shows. Do not give advice on how to play. Where two observations disagree, give the newer one and say it is the newer. Where something was never observed, say it is unknown. Mark a plan that later messages overtook as stale.
+
+Use this format:
+
+## Objective
+[The objective above, word for word.]
+Time left: [as given above]
+
+## Inventory and hotbar
+[The newest observed hotbar, slot by slot with the indices the observation gave, which slot is selected, the rest of the inventory, health and hunger, and which message they come from.]
+
+## Programs in /work/code
+[Each program: its path, what it does, its arguments, and what it assumes, such as paths, files it reads or writes, hotbar slots and headings. Say which are known to fail.]
+
+## Running
+[Bash commands and programs still running at the end of the conversation, with their bash ids and log paths, or "none".]
+
+## Recent actions
+[The last outcome of each recent action: the command or program, and what it reported.]
+
+## Open failures
+[Errors and problems not resolved yet, with their exact error text.]
+
+## Deaths
+[Each death: when, its cause as the message gave it, and what was lost. Or "none".]
+
+## Where things are
+[What the agent knows about where things are, in its own terms: landmarks, directions and distances from the player or from each other, headings it used. No coordinates.]
+
+## Next step
+[The concrete next step the agent chose last, in its words.]`;
+
+const contentText = (content: string | readonly { type: string; text?: string }[]): string =>
+	Array.isArray(content) ? content.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : [])).join("\n") : String(content);
+
+const truncated = (text: string): string =>
+	text.length <= TOOL_RESULT_MAX_CHARS ? text : `${text.slice(0, TOOL_RESULT_MAX_CHARS)}\n\n[... ${text.length - TOOL_RESULT_MAX_CHARS} more characters truncated]`;
+
+const toolCallText = (call: ToolCall): string =>
+	`${call.name}(${Object.entries(call.arguments)
+		.map(([key, value]) => `${key}=${JSON.stringify(value)}`)
+		.join(", ")})`;
+
+const transcriptParts = (message: Message): string[] => {
+	if (message.role === "system") return [];
+
+	if (message.role !== "assistant") {
+		const text = contentText(message.content);
+
+		if (text.length === 0) return [];
+
+		return [message.role === "user" ? `[User]: ${text}` : `[Tool result]: ${truncated(text)}`];
+	}
+
+	const text = contentText(message.content);
+	const calls = message.content.flatMap((block) => (block.type === "toolCall" ? [toolCallText(block)] : []));
+
+	return [...(text.length > 0 ? [`[Assistant]: ${text}`] : []), ...(calls.length > 0 ? [`[Assistant tool calls]: ${calls.join("; ")}`] : [])];
+};
+
+/** `messages` as the plain-text transcript pi-durable's stock summary reads: no system messages, thinking or images, each tool result cut at 2,000 characters. */
+const transcript = (messages: readonly Message[]): string => messages.flatMap(transcriptParts).join("\n\n");
+
+/** A game run as its compaction summaries are told it: the objective, word for word, and the play time left when a summary is asked for. */
+export type GameRun = { readonly objective: string; readonly timeLeft: () => string };
+
+/** The summarizer: the main loop's model, at its effort, with the stock summary's answer limit. */
+export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };
+
+/**
+ * A summary of `messages`, the older part of a game run's conversation, from the game prompt, which states the run's objective and time left; a decline
+ * when the model gives no summary, so the compaction ends without one and the next turn over the threshold starts another.
+ */
+export const gameSummary = async (messages: readonly Message[], run: GameRun, summarizer: Summarizer, { abortSignal }: Context): Promise<{ summary: string } | { decline: true }> => {
+	const model = summarizer.models.getModel(summarizer.model.provider, summarizer.model.modelId);
+
+	if (model === undefined) return { decline: true };
+	const now = Date.now();
+
+	const options: SimpleStreamOptions = { cacheRetention: "none", maxTokens: summarizer.maxTokens, reasoning: summarizer.effort };
+
+	if (abortSignal !== undefined) options.signal = abortSignal;
+
+	const message = await summarizer.models.completeSimple(
+		model,
+		{
+			messages: [
+				{ role: "system", content: GAME_SUMMARY_SYSTEM, timestamp: now },
+				{ role: "user", content: [{ type: "text", text: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(run.objective, run.timeLeft())}` }], timestamp: now },
+			],
+		},
+		options,
+	);
+
+	const summary = contentText(message.content).trim();
+
+	return message.stopReason === "stop" && summary.length > 0 ? { summary } : { decline: true };
+};

@@ -76,10 +76,15 @@ const ManifestFields = {
 	tools: Tools,
 	/** Between how many of the newest image-bearing tool results since the last compaction keep their images in the main loop's model requests (`IMAGE_WINDOW`); null when no main loop ran. Manifests from before images were windowed lack it. */
 	imageWindow: Type.Optional(Type.Union([ImageWindow, Type.Null()])),
-	/** The run spec's compaction thresholds the main loop used over `compactionFor`'s; null for none. Manifests from before run specs lack it. */
+	/** The run spec's compaction settings the main loop used: thresholds over `compactionFor`'s and the summary prompt; null for none. Manifests from before run specs lack it. */
 	compaction: Type.Optional(
 		Type.Union([
-			Type.Object({ background_start_tokens: Type.Optional(Type.Integer()), keep_recent_tokens: Type.Optional(Type.Integer()), reserve_tokens: Type.Optional(Type.Integer()) }),
+			Type.Object({
+				background_start_tokens: Type.Optional(Type.Integer()),
+				keep_recent_tokens: Type.Optional(Type.Integer()),
+				reserve_tokens: Type.Optional(Type.Integer()),
+				prompt: Type.Optional(Type.Union([Type.Literal("stock"), Type.Literal("game")])),
+			}),
 			Type.Null(),
 		]),
 	),
