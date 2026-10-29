@@ -2,7 +2,7 @@
 
 How the parts fit, for a new reader. Vocabulary is in `../CONTEXT.md`, decisions in `adr/`, commands in `../RUNBOOK.md`.
 
-An agent plays Minecraft from what a player sees. The programming agent writes TypeScript programs and runs them against the game from a sandbox. An evaluator sets up a task, runs the agent on it and scores it from server state the agent never sees.
+An agent plays Minecraft from what a player sees on screen, read first as text with the frame beside it (ADR-0047). The programming agent writes TypeScript programs and runs them against the game from a sandbox. An evaluator sets up a task, runs the agent on it and scores it from server state the agent never sees.
 
 ```
                       RCON, telemetry: evaluator only
@@ -27,13 +27,13 @@ An agent plays Minecraft from what a player sees. The programming agent writes T
 1. `liveeval` saves the arena, builds the scene over RCON, opens a telemetry run on the server and starts `sandbox/src/cli.ts agent` with the objective and a time cap.
 2. The agent's main loop, one durable conversation on the host, calls the model. Its tools are `read`, `write`, `edit` and `bash`, which act inside a rootless container that has only the workspace, the SDK and the broker's socket.
 3. The agent writes TypeScript files and runs them with `bash`. A program imports `mcsdk`, which talks to the broker over that socket.
-4. The broker is the only process that holds the bridge token and the model keys. It carries out game actions (`observe`, `move`, `look`, `interact`, `gui.click`, `say`) and AI calls for the program that holds control, and traces every request.
+4. The broker is the only process that holds the bridge token and the model keys. It carries out game actions (`observe`, `move`, `look`, `aim`, `interact`, `gui.click`, `say`) and AI calls for the program that holds control, and traces every request.
 5. The bridge in the client mod serves frames and applies input on the game thread; the hidden client is `lamo`, a player on the Paper server.
 6. While the agent plays, `liveeval` polls the server for milestones, records the client's screen and freezes the game while a model rate limit pauses the run.
 7. At done or the time cap `liveeval` tells the agent the run is over (SIGUSR1); the agent gets one post-run turn to file papercuts and stops. `liveeval` scores, restores the arena and writes `run.json`.
 8. The run viewer replays the run from its records; `liveeval history`, `bench report` and `export-harbor` read `run.json`.
 
-The agent sees only what a player's screen shows (ADR-0030): no coordinates, F3 data, server state or evaluator data.
+The agent gets only what a player's screen shows (ADR-0030): no coordinates, F3 data beyond the camera's pitch and yaw and the in-block position, server state or evaluator data.
 
 ## Where each part lives
 

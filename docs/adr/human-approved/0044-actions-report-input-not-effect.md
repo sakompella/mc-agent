@@ -4,6 +4,7 @@
 - Date: 2026-10-22
 - Approved by: the user, 2026-10-23; the look exception by the user, 2026-10-26 (#196); the hold displacement by the user, 2026-10-26 (#210)
 - Amended by Aditya, 2026-10-29: when the next observation is drawn (#214)
+- See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context
 

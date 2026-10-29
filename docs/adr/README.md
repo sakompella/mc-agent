@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0047.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0048.
 - Update a decision in place when it changes. An ADR merged into another is deleted and its references repointed; git history keeps it. ADRs list current decisions only.
 - ADRs govern production defaults and record why (the user, 2026-10-20). A test may break any ADR behind a switch that is off by default; decisions need test evidence. Ask the user only when a change would make such a test the default.
 - ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
@@ -44,3 +44,4 @@ Rules:
 | [0044](human-approved/0044-actions-report-input-not-effect.md) | Actions report that input was sent, never its effect | user |
 | [0045](human-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret | user |
 | [0046](ai-approved/0046-typescript-only.md) | The project is TypeScript; Python left at tag `python-final` | agent |
+| [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames stay available | agent |
