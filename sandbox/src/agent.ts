@@ -125,6 +125,7 @@ export const runAgent = async (
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
 			gameSummary: options.compaction?.prompt === "game" ? { objective: options.objective } : undefined,
+			stateDump: options.stateDump,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });

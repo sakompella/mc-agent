@@ -1,4 +1,4 @@
-import type { HelperRead } from "../../mcsdk/src/public.ts";
+import type { HelperRead, StateDump } from "../../mcsdk/src/public.ts";
 import {
 	appendFileSync,
 	chmodSync,
@@ -281,6 +281,8 @@ export type RuntimeOptions = {
 	onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>;
 	knowledgeSeed?: string;
 	reads?: readonly HelperRead[];
+	/** Whether the main loop ends bash results, deaths and nudges with the state, recorded in the manifest's switches. */
+	stateDump?: boolean;
 	host?: HostLaunch;
 };
 
@@ -299,6 +301,8 @@ export type Runtime = {
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** Hears how many programs are connected to the broker: at once, and again each time one connects or ends. One listener at a time; null stops it. */
 	readonly executions: { listen(hear: ((live: number) => void) | null): void };
+	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */
+	state(): Promise<StateDump | null>;
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`. */
@@ -386,6 +390,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			crosshair: options.reads?.includes("crosshair") ?? false,
 			entities: options.reads?.includes("entities") ?? false,
 			pngLevel: null,
+			stateDump: options.stateDump ?? false,
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
@@ -593,6 +598,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				hear?.(liveExecutions);
 			},
 		},
+		state: () => game.state(options.reads ?? []),
 		ai: aiOptions.value,
 		closeGame: async () => {
 			const closed = await ask<"control.close">({ kind: "control.close" });

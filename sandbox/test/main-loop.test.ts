@@ -414,6 +414,39 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows", async () => {
+		const world = new World([], { autoRespawnMs: null });
+		const t = await simRuntime({ about: ABOUT }, world);
+		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("bash", { command: "echo hi" })] : []));
+
+		const loop = await openMainLoop({
+			playedMs: () => 0,
+			leftMs: () => 3_600_000,
+			runtime: t.runtime,
+			storage: new MemoryStorage(),
+			models: model.models,
+			model: MODEL,
+			alias: "main",
+			instructions: "You play.",
+			startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
+			disabled: [],
+			stateDump: true,
+		});
+
+		await loop.deliver({ kind: "run-started" });
+		await until(() => model.heard.some((heard) => heard.startsWith(NUDGE)));
+		world.screen = "death";
+		await until(() => model.heard.some((heard) => heard.startsWith("You died.")));
+		await loop.stop();
+
+		const stated = /\n\nState: screen (game|death); health \d+\/20[^]*$/;
+
+		expect(model.results.find(({ tool }) => tool === "bash")?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
+		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(stated);
+		expect(model.heard.find((heard) => heard.startsWith("You died."))).toMatch(stated);
+		await t.stop();
+	}, 60_000);
+
 	test("a death arrives as an event naming the kept frame, after the respawn press", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
