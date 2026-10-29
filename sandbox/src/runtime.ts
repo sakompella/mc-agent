@@ -242,10 +242,12 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[]): void => {
+/** Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads and whether it has the state dump off, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
-	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n`);
+	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
+
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}`);
 
 	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
@@ -366,7 +368,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
-	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? []));
+	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false));
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
