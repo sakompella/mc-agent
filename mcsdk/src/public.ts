@@ -191,6 +191,51 @@ export type Observation = {
 	entities?: readonly SeenEntity[] | null;
 };
 
+/** A value as the frame before an input showed it and as the frame that shows the input does. */
+export type Change<T> = { from: T; to: T };
+
+/** A stack of the open menu that changed, by its group and index. */
+export type SlotChange = { group: SlotGroup; index: number } & Change<Stack | null>;
+
+/**
+ * What a player sees change between the frame before an input and the frame that shows it. A key is there only when its value changed and both frames show it:
+ * `hotbar` while the hotbar is drawn in both, `selected` the selected hotbar slot, the HUD's values while it is shown in both, `screen` when another screen opened
+ * (its kind and title, null when the client did not report it), `slots` and `carried` while the same menu is open in both, `inventory` the player's own slots
+ * (`Observation.inventory`, an empty slot being absent there), and `crosshair` when the run has that read on.
+ */
+export type Changed = { [K in keyof Hud]?: Change<Hud[K]> } & {
+	hotbar?: HotbarCount[];
+	selected?: Change<number>;
+	screen?: Change<{ kind: ScreenKind; title: string | null } | null>;
+	slots?: SlotChange[];
+	carried?: Change<Stack | null>;
+	inventory?: SlotChange[];
+	crosshair?: Change<Crosshair>;
+};
+
+/**
+ * What a bot action's `after` resolves to: the id of the frame that shows the input, what that frame shows a player, what changed since the frame before the input,
+ * and for a move or a held button its `settled` (`moved`, and a move's `blocked`). `state.chat` is empty: chat is in the events.
+ */
+export type After = { frame: string; state: FairState; changed: Changed } & Settled;
+
+/** A bot action's result: the core result, and `after`, which resolves once a frame shows the input (after a hold, once its `settled` did). It never rejects. */
+export type BotResult<T> = T & { readonly after: Promise<Outcome<After>> };
+
+/**
+ * The porcelain tier, built on `core` alone. Each action observes, sends the core action, resolves when the core action does, and observes again once a frame shows its input:
+ * `after` starts at once, so an input sent before it resolves can show in its frame.
+ */
+export type Bot = {
+	/** The newest frame's id and what it shows a player, with every helper read the run has on. */
+	observe(): Promise<Outcome<{ frame: string; state: FairState }>>;
+	move(args: MoveArgs): Promise<Outcome<BotResult<Held>>>;
+	look(args: LookArgs): Promise<Outcome<BotResult<Applied>>>;
+	aim(args: AimArgs): Promise<Outcome<BotResult<Applied>>>;
+	interact<I extends InteractInput>(input: I): Promise<Outcome<BotResult<I extends { hold: Button } ? Held : Applied>>>;
+	readonly gui: { click(args: ClickArgs): Promise<Outcome<BotResult<Applied>>> };
+};
+
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
 
 /**
@@ -235,11 +280,14 @@ export type EventsBatch = { cursor: number; events: GameEvent[] };
 /** A drop in health between two HUD readings, derived from `hud.changed`: health went `from` one value `to` a lower one. `seq` and `time` are those of the `hud.changed` that showed the drop. */
 export type DamageEvent = { kind: "damage"; from: number; to: number; seq: number; time: string };
 
+/** How many of `item` hotbar `slot` (0 to 8) held went `from` one number `to` another, 0 when the item is not there. */
+export type HotbarCount = { slot: number; item: string; from: number; to: number };
+
 /**
  * A change in how many of `item` one hotbar `slot` holds between two hotbar readings, derived from `hotbar.changed`: the count went `from` one value `to` another,
  * 0 when the item is not there. A slot whose item changed gives one for the item that left and one for the item that came. `seq` and `time` are those of the `hotbar.changed`.
  */
-export type HotbarSlotEvent = { kind: "hotbar.slot"; slot: number; item: string; from: number; to: number; seq: number; time: string };
+export type HotbarSlotEvent = { kind: "hotbar.slot" } & HotbarCount & { seq: number; time: string };
 
 /** What `events.on` hands a handler: a journal event, or a `damage` or `hotbar.slot` derived from the journal. */
 export type SubscribedEvent = GameEvent | DamageEvent | HotbarSlotEvent;
@@ -417,6 +465,7 @@ export type Reflex = {
 
 export type Mcsdk = {
 	readonly core: Core;
+	readonly bot: Bot;
 	readonly log: Log;
 	readonly waitFor: WaitFor;
 	readonly ai: Ai;

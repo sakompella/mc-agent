@@ -45,8 +45,8 @@ export type SimOptions = {
 	framePng?: Uint8Array;
 	/** Serve this height grid with every frame in the game world, as the mod does on a run that switches it on. */
 	heightGrid?: HeightGrid;
-	/** Serve this crosshair target with every frame in the game world, as the mod does on a run that switches it on. */
-	crosshair?: Crosshair;
+	/** Serve this crosshair target with every frame in the game world, as the mod does on a run that switches it on; `world` serves the world's own. */
+	crosshair?: Crosshair | "world";
 	/** Serve these entities in view with every frame in the game world, as the mod does on a run that switches it on. */
 	entities?: Entities;
 	/** Serve a frame this many ticks after it is captured, as the mod serves one only once it has read it back. */
@@ -221,7 +221,7 @@ export class GameSim implements GamePort {
 			camera: this.options.world.camera(),
 			inBlock: this.options.world.inBlock(),
 			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
-			crosshair: inGame ? (this.options.crosshair ?? null) : null,
+			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
 		};
 

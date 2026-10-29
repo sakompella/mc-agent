@@ -6,7 +6,7 @@ The SDK your programs import to play: observations, input, chat, events, notes t
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object: `core` is the plumbing, `waitFor` and `reflex` are the two supplied helpers, `ai` holds the model calls `generate`, `decide` and `fork`, and `log` writes to the run's trace.
+`mcsdk` is one frozen object: `core` is the plumbing, `bot` the actions that say what happened, built on `core`, `waitFor` and `reflex` are the two supplied helpers, `ai` holds the model calls `generate`, `decide` and `fork`, and `log` writes to the run's trace.
 
 ## Overview
 
@@ -28,6 +28,7 @@ What a program can know without looking at a frame:
 | a drop in health | `core.events.on(["damage"], handler)` | derived from `hud.changed` |
 | a change in a hotbar slot's count, such as a mined block that dropped or a placed one that left the hand | `core.events.on(["hotbar.slot"], handler)` | derived from `hotbar.changed` |
 | deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
+| what an action changed on screen: hotbar counts, HUD values, the screen, an open menu's stacks, the crosshair target | `changed` in the `after` of a `mcsdk.bot` action | once a frame shows the input |
 | a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
 | status effects, the whole inventory, the sky's time of day and weather | `observe()`'s `effects`, `inventory`, `sky`, `weather` | the inventory always, as its screen (E) shows it at any moment; effects and sky while they are drawn; null from an older client |
 | all of it a player sees now, in one call, as an object and as a few lines of text | `core.state()` | always; the main conversation gets the same text after each bash result (see "State") |
@@ -62,7 +63,7 @@ When the SDK is first imported it tells the broker, as a claim kept for people r
 
 Every call returns a promise of a better-result `Result`: an `Ok` with its `value`, or an `Err` with its `error`. `isOk()`, `isErr()` and `status` (`"ok"` or `"error"`) tell them apart; `map`, `andThen`, `match`, `unwrap` and `Result.gen` are better-result's own. An expected failure is an `Err`; a call throws only for a bug in the SDK or a broker that speaks another protocol. `console.log(result)` prints `Ok(value)` or `Err(error)`, and `JSON.stringify` gives `{ status, value }` or `{ status, error }`.
 
-A game action (`move`, `look`, `aim`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended?, turn? }`: the input went out and the client applied it, and a hold (`move`, `interact({ hold })`) with `Held`, `Applied` and its `settled`. No result says anything about the game's response to the input but a hold's `moved` and a move's `blocked`. `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold ended: `duration`, `replaced` by a newer hold, or `stopped`. `turn` is under `look` and `aim`; `moved` is in a hold's `settled`, and `blocked` in a move's.
+A game action (`move`, `look`, `aim`, `interact`, `gui.click`, `say`, `stop`) resolves with `Applied`, `{ command, appliedAt, ended?, turn? }`: the input went out and the client applied it, and a hold (`move`, `interact({ hold })`) with `Held`, `Applied` and its `settled`. No `core` result says anything about the game's response to the input but a hold's `moved` and a move's `blocked`; a `bot` action's `after` says what a frame showed of it (`mcsdk.bot`). `appliedAt` is milliseconds on the broker's clock. `ended` says how a hold ended: `duration`, `replaced` by a newer hold, or `stopped`. `turn` is under `look` and `aim`; `moved` is in a hold's `settled`, and `blocked` in a move's.
 
 A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed in:
 
@@ -103,6 +104,16 @@ The journal keeps the newest 1024 events. A read from before them gets a `gap` f
 - `events.on(kinds, handler)` runs `handler` for each event of `kinds` (one kind or an array) that comes after the call, one at a time and in order: each waits for the handler before it to settle. Besides the journal's kinds it takes `damage`, `{ kind: "damage", from, to, seq, time }`: a `hud.changed` that shows lower health than the HUD showed before, with its `seq` and `time`; a HUD that is not shown in between does not reset it. It also takes `hotbar.slot`, `{ kind: "hotbar.slot", slot, item, from, to, seq, time }`: a `hotbar.changed` in which the count of `item` in hotbar `slot` (0 to 8) went `from` one number `to` another, 0 when the item is not there, compared with the hotbar last drawn, so a menu opened in between does not reset it; a slot whose item changed gives one for the item that left and one for the one that came. It returns `{ stop, ended }`. `stop()` ends it at once: no handler starts after it. `ended` resolves when it ends, `Ok` once stopped or `Err` with the plumbing error that ended it; it rejects with what a handler threw.
 - `events.read({ cursor, waitMs? })` returns `{ cursor, events }`, the events after `cursor`, the last sequence read, starting at 0. A null cursor returns the head cursor with no events and no wait; one past the head is `BadArgument`. `waitMs`, an integer from 0 (the default) to 5000, is how long to wait when no newer event is there. A read removes nothing.
 - `events.stream({ cursor? })` is an async generator of the events from `cursor` (0 by default) as outcomes; it stops after a plumbing error.
+
+## `mcsdk.bot`
+
+`bot` has `move`, `look`, `aim`, `interact` and `gui.click`, which take the arguments of `core`'s, and `observe()`. Each action observes, sends `core`'s action, and resolves with `core`'s result (a hold's with its `settled`) plus `after`, a promise that never rejects: an `Ok` once a frame shows the input (after a move or a held button, once its `settled` resolved, where the player came to rest) with `{ frame, state, changed, moved?, blocked? }`. A failed observation before the input is the action's `Err`, and nothing is sent.
+
+- `frame` is the id of that frame, which `ai.generate` takes as an image; `state` is what it shows a player, the `FairState` of `core.state()` with every helper read the run has on, except `chat`, which is empty (chat is in the events).
+- `changed` holds what differs from the frame before the input, each as `{ from, to }`, a key only when it changed and both frames show it: `health`, `hunger`, `armor`, `air` and `xpLevel` while the HUD is shown; `hotbar`, a list of `{ slot, item, from, to }` as `hotbar.slot` events give them, and `selected` while the hotbar is drawn; `screen`, `{ kind, title }` or null, when another screen opened; `slots`, a list of `{ group, index, from, to }`, and `carried` while the same menu stays open; `inventory`, a list like `slots` over `observe()`'s `inventory`; `crosshair`, the read's value, when the run has it on. A log mined with `interact({ hold: "attack", durationMs })` gives `hotbar: [{ slot: 0, item: "Oak Log", from: 0, to: 1 }]`, `inventory: [{ group: "hotbar", index: 0, from: null, to: { name: "Oak Log", count: 1 } }]` and `crosshair: { from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } }`.
+- `moved` and `blocked` are those of the hold's `settled`.
+
+`after` starts once the action resolves, so an input sent before it resolves can show in its frame. The two observations cost time: for the speed of the bare input, call `core`. `bot.observe()` resolves with `{ frame, state }`.
 
 ## `mcsdk.waitFor`
 

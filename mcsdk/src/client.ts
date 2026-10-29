@@ -1,5 +1,6 @@
 import "./result-display.ts";
 import { logMember } from "./log.ts";
+import { botMember } from "./bot.ts";
 import { reflexMember } from "./reflex.ts";
 import { createConnection, type Socket } from "node:net";
 import { Result } from "better-result";
@@ -165,6 +166,7 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 
 	return Object.freeze({
 		core: Object.freeze(core),
+		bot: botMember(core),
 		log: logMember(exchange),
 		waitFor: createWaitFor(events, core.observe),
 		ai,
