@@ -3,7 +3,7 @@ import { dirname, resolve } from "node:path";
 import { Effect, Result, Schema, type Types } from "effect";
 import { type AiConfig as AiConfigType, isAiConfig } from "../../sandbox/src/ai-config.ts";
 import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
-import { HELPER_READS } from "../../sandbox/src/helper-reads.ts";
+import { DEFAULT_READS, HELPER_READS } from "../../sandbox/src/helper-reads.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
 import { Rules } from "./bench-tasks.ts";
@@ -59,7 +59,7 @@ export const AgentSpec = Schema.Struct({
 	ai_config: Schema.optionalKey(AiConfig),
 	ai_config_file: Schema.optionalKey(Schema.NonEmptyString),
 	model: withDefault(Schema.NonEmptyString, "main"),
-	reads: withDefault(Schema.Array(Schema.Literals(HELPER_READS)), []),
+	reads: withDefault(Schema.Array(Schema.Literals(HELPER_READS)), DEFAULT_READS),
 	disabled_tools: withDefault(Schema.Array(Schema.Literals(TOOL_NAMES)), []),
 	max_pause_minutes: withDefault(NonNegative, 15),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),

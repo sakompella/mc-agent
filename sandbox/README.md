@@ -106,7 +106,7 @@ Keep the workspace and `control/` apart: only the workspace is mounted, so the t
 
 ## Helper reads
 
-A run spec's `agent.reads` (`["entities", "crosshair", "heightGrid"]`) enables exactly the named helper reads for that run. Leave it out for the base environment, with all helpers off. An unknown name refuses the spec. The broker checks the allow-list on both sandbox sockets, so a fork cannot bypass it. Code requests the selected data with `mcsdk.core.observe({ reads: ["entities"] })`. Height-grid names follow the grid's default.
+A run spec's `agent.reads` (`["entities", "crosshair", "heightGrid"]`) enables exactly the named helper reads for that run. Leave it out and all three are on (the base environment, ADR-0042); `[]` turns them all off. An unknown name refuses the spec. The broker checks the allow-list on both sandbox sockets, so a fork cannot bypass it. Code requests the selected data with `mcsdk.core.observe({ reads: ["entities"] })`. Height-grid names follow the grid's default.
 
 The manifest records each selection in `switches.heightGrid`, `switches.crosshair` and `switches.entities`. Liveeval copies those switches into the trial description. Runs with different selections do not compare.
 

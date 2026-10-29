@@ -19,7 +19,7 @@ export type Displacement = { dx: number; dy: number; dz: number };
  */
 export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement };
 
-/** A helper read of the mod. Every one is off in the base environment. */
+/** A helper read of the mod. Every one is on in the base environment, and a run's spec can turn them off. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities";
 
 export type PlumbingError =
