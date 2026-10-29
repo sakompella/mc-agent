@@ -43,13 +43,16 @@ const withDefault = <S extends Schema.Top>(schema: S, value: S["Encoded"]) => sc
 const Tokens = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
 
 /**
- * The main conversation's compaction thresholds in tokens of context: the background compaction's start, the recent context kept verbatim, and
- * the reserve below the model's input limit above which a turn blocks on a compaction. Each left out is `compactionFor`'s for the model (sandbox/src/compaction.ts).
+ * The main conversation's compaction: its thresholds in tokens of context (the background compaction's start, the recent context kept verbatim, and
+ * the reserve below the model's input limit above which a turn blocks on a compaction; each left out is `compactionFor`'s for the model,
+ * sandbox/src/compaction.ts), and the prompt of its summaries: `stock`, pi-durable's, which is not told the objective, or `game`, which is
+ * given the run's objective and time left (`gameSummary`). Left out, it is `stock`.
  */
 export const CompactionSettings = Schema.Struct({
 	background_start_tokens: Schema.optionalKey(Tokens),
 	keep_recent_tokens: Schema.optionalKey(Tokens),
 	reserve_tokens: Schema.optionalKey(Tokens),
+	prompt: Schema.optionalKey(Schema.Literals(["stock", "game"])),
 });
 
 export type CompactionSettings = typeof CompactionSettings.Type;

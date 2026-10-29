@@ -123,7 +123,7 @@ export const agentRecord = (options: {
 	};
 };
 
-/** The agent's settings for the trial description; `compaction` only when the run's spec set thresholds of its own. */
+/** The agent's settings for the trial description; `compaction` only when the run's spec set compaction settings of its own (thresholds, summary prompt). */
 export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): AgentSettings => {
 	const settings: Types.Mutable<AgentSettings> = {
 		image_id: manifest.versions?.imageId ?? null,

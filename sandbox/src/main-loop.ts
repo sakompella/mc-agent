@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import type { Context, JsonValue } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models } from "@earendil-works/pi-ai";
 import {
+	CompactionTask,
 	createRegistry,
 	defineDoc,
 	defineExtension,
@@ -30,7 +31,7 @@ import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
-import { compactionFor, reportingSummaries } from "./compaction.ts";
+import { compactionFor, gameSummary, reportingSummaries } from "./compaction.ts";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
@@ -238,6 +239,8 @@ export type MainLoopOptions = {
 	leftMs: () => number;
 	/** The run spec's compaction thresholds, over `compactionFor`'s for the model. */
 	compaction?: CompactionSettings;
+	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries. */
+	gameSummary?: { objective: string } | undefined;
 };
 
 export type MainLoop = {
@@ -630,6 +633,27 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const mainModel = options.models.getModel(options.model.provider, options.model.modelId);
 
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
+	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
+	const game = options.gameSummary;
+
+	if (game !== undefined) {
+		const run = { objective: game.objective, timeLeft: () => duration(Math.max(0, Math.ceil(options.leftMs() / 1000))) || "none" };
+		const maxTokens = Math.min(Math.floor(0.8 * compaction.reserveTokens), mainModel.maxTokens);
+
+		registry.install(
+			defineExtension({
+				name: "game-summary",
+				hooks: [
+					hook(CompactionTask, {
+						beforeCompact: (summarized, api, hookContext) =>
+							api.conversationId === root.id
+								? gameSummary(summarized.messages, run, { models: api.models, model: options.model, effort: options.effort ?? "medium", maxTokens }, hookContext)
+								: undefined,
+					}),
+				],
+			}),
+		);
+	}
 
 	const harness = await Harness.open(
 		options.storage,
@@ -656,7 +680,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				}),
 			),
 			registry,
-			settings: { compaction: compactionFor(mainModel.contextWindow, options.compaction), steeringMode: "all", followUpMode: "all" },
+			settings: { compaction, steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
 		},
 		context,

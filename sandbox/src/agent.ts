@@ -25,7 +25,7 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit"> & {
 	seconds: number;
 	set: Manifest["set"];
 	disabled: readonly ToolName[];
-	/** The run spec's compaction thresholds, over `compactionFor`'s. */
+	/** The run spec's compaction thresholds, over `compactionFor`'s, and summary prompt. */
 	compaction?: CompactionSettings;
 	/** The run spec it was given, encoded, for the manifest. */
 	spec?: Json;
@@ -124,6 +124,7 @@ export const runAgent = async (
 			playedMs: limit.playedMs,
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
+			gameSummary: options.compaction?.prompt === "game" ? { objective: options.objective } : undefined,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });
