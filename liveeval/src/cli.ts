@@ -215,7 +215,10 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant) =>
 			if (play.template === undefined) return yield* usage("free play needs a template (bun run liveeval bench template TASK --as NAME makes one)");
 			const template = yield* loadTemplate(play.template, templates);
 
-			return yield* freeStage(site, { objective: play.objective, advancement: play.advancement, template, templates, server }, contestant, { seconds: spec.seconds ?? FREE_PLAY_S, kill });
+			return yield* freeStage(site, { objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server }, contestant, {
+				seconds: spec.seconds ?? FREE_PLAY_S,
+				kill,
+			});
 		}
 
 		const task = taskNamed(play.task);

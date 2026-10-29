@@ -13,7 +13,7 @@ import { FetchHttpClient } from "effect/http";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
-import { arenaStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
+import { arenaStage, freeStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
 import { drawScene } from "../src/scene.ts";
 import { TASKS } from "../src/tasks.ts";
@@ -48,6 +48,10 @@ const SPEC: LoadedSpec = Result.getOrThrow(loaded);
 const fakeGame = (refuse: (command: string) => boolean = () => false) => {
 	const game = scriptedRcon((command) => {
 		if (refuse(command)) return "That position is not loaded";
+
+		if (command.includes("forceload add")) return "Marked chunk as force loaded";
+
+		if (command.includes(" if loaded ")) return "Test passed";
 
 		if (command.startsWith("clone ")) return "Successfully cloned 10 block(s)";
 
@@ -164,6 +168,34 @@ const trial = (twist: Twist = {}) => {
 		return { exit, commands, screens, runDir: join(site.runsDir, stage.runId), site };
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
+
+test("free play applies its rules, defaults to normal/noon, and versions different rules separately", async () => {
+	const { site, game, services } = rig();
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+	const rules = { difficulty: "easy", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
+
+	const observed = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
+		const ordinary = yield* freeStage(site, free, person, { seconds: 10800 });
+		const custom = yield* freeStage(site, { ...free, rules }, person, { seconds: 10800 });
+
+		yield* ordinary.build(PLAYER, site.root, () => Effect.void);
+		yield* ordinary.started;
+		const defaults = [...game.commands];
+
+		yield* custom.build(PLAYER, site.root, () => Effect.void);
+		yield* custom.started;
+
+		return { defaults, custom: game.commands.slice(defaults.length), ordinary, overridden: custom };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(observed.defaults).toContain("execute in minecraft:bench_task run difficulty normal");
+	expect(observed.defaults).toContain("execute in minecraft:bench_task run time set 6000");
+	expect(observed.custom).toContain("execute in minecraft:bench_task run difficulty easy");
+	expect(observed.custom).toContain("execute in minecraft:bench_task run time set 0");
+	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
+});
 
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
 
