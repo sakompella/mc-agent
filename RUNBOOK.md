@@ -96,7 +96,7 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
-On server-box that is servers and clients for `lamo` and `lamo_b`, the `lamo_c` server and its tunnel, and the viewer. The `lamo_c` client is a LaunchAgent on the Mac and stays there.
+`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. On server-box the units are servers and clients for `lamo` and `lamo_b`, the `lamo_c` server and its tunnel, and the viewer. The `lamo_c` client is a LaunchAgent on the Mac and stays there.
 
 ```sh
 tools/mc.sh install-units          # writes the files, daemon-reload, enable; starts nothing. Run again after a pull that changes a unit
@@ -108,7 +108,7 @@ A new set's units are enabled by running `install-units` again after its setting
 
 Servers and clients have `CPUWeight=400` (the default is 100) because hp's CPU was saturated by other jobs and client fps fell to 22 to 29 (`.audit/reports/lag-scan-2026-10-29.md`). The tunnel and the viewer keep the default.
 
-The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` or `down` ends the process the unit supervises; a stop that exits cleanly (the server's exit 143) does not restart it, but check `systemctl --user status` after one. Use `systemctl --user stop` to take a set down for long. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. The `lamo_c` Mac client survives an hp reboot but keeps a dead server connection: `tools/mc.sh --set lamo_c restart-client` after it.
+The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` and `down` end the process a unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts; cage exits 0); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. The `lamo_c` Mac client survives an hp reboot but keeps a dead server connection: `tools/mc.sh --set lamo_c restart-client` after it.
 
 ## Run viewer
 
