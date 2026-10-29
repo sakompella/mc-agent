@@ -126,7 +126,7 @@ export class World {
 
 	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before. */
 	crosshair(): Crosshair {
-		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: 1 } : { kind: "nothing" };
+		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: 1, inReach: true } : { kind: "nothing" };
 	}
 
 	/** Where the feet are within their block, as the mod reports it: each coordinate mod 1, to a hundredth. */

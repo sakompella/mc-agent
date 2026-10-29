@@ -29,7 +29,16 @@ const hotbar: gs.Generator<Hotbar> = gs.record({ slots: gs.arrays(gs.optional(st
 
 const crosshair: gs.Generator<Crosshair> = gs.oneOf<Crosshair>(
 	gs.just({ kind: "nothing" }),
-	gs.record({ kind: gs.just("target" as const), name: gs.sampledFrom(["Iron Ore", "Stone"]), blocks: gs.optional(small) }),
+	gs.record({ kind: gs.just("target" as const), name: gs.sampledFrom(["Iron Ore", "Stone"]), blocks: gs.optional(small), inReach: gs.optional(gs.booleans()) }),
+);
+
+/** The player's own slots as `Observation.inventory` lists them: only the occupied ones. */
+const inventory = gs.composite((tc): Slot[] =>
+	MENU_PLACES.filter((place) => place.group !== "container").flatMap((place) => {
+		const item = tc.draw(gs.optional(stack));
+
+		return item === null ? [] : [{ ...place, item }];
+	}),
 );
 
 /** A frame's state, drawn from small pools so that two draws often agree on a part. */
@@ -47,6 +56,10 @@ const seen = gs.composite((tc): Seen => {
 		carried: menu ? tc.draw(gs.optional(stack)) : null,
 		camera: null,
 		inBlock: null,
+		effects: null,
+		inventory: tc.draw(gs.optional(inventory)),
+		sky: null,
+		weather: null,
 		crosshair: tc.draw(gs.optional(crosshair)),
 	};
 });
@@ -68,6 +81,17 @@ const replaySlots = (slots: readonly Slot[], changes: NonNullable<Changed["slots
 
 		return change === undefined ? slot : { ...slot, item: change.to };
 	});
+
+/** An inventory as a map from `group:index` to its stack, after `changes`: a slot that became empty leaves it. */
+const replayInventory = (slots: readonly Slot[], changes: NonNullable<Changed["inventory"]>): Map<string, Stack | null> => {
+	const next = new Map(slots.map((slot) => [`${slot.group}:${slot.index}`, slot.item]));
+
+	for (const change of changes)
+		if (change.to === null) next.delete(`${change.group}:${change.index}`);
+		else next.set(`${change.group}:${change.index}`, change.to);
+
+	return next;
+};
 
 const shown = (screen: Seen["screen"]) => (screen === null ? null : { kind: screen.kind, title: screen.title });
 
@@ -112,6 +136,9 @@ describe("what an action changed", () => {
 
 				expect(changed.screen).toEqual(Bun.deepEquals(from, to) ? undefined : { from, to });
 			}
+
+			if (before.inventory !== null && after.inventory !== null) expect(replayInventory(before.inventory, changed.inventory ?? [])).toEqual(replayInventory(after.inventory, []));
+			else expect(changed.inventory).toBeUndefined();
 
 			if (before.crosshair != null && after.crosshair != null) expect(changed.crosshair?.to ?? before.crosshair).toEqual(after.crosshair);
 			else expect(changed.crosshair).toBeUndefined();

@@ -16,14 +16,17 @@ const shown = (screen: Seen["screen"]) => (screen === null ? null : { kind: scre
 
 const slotKey = ({ group, index }: sdk.Slot): string => `${group}:${index}`;
 
-/** The stacks that differ between two readings of one menu, in the order the later one lists its slots. */
+/** The stacks that differ between two lists of slots, a slot missing from one being empty there: the later list's slots in its order, then those only the earlier one has. */
 const slotChanges = (before: readonly sdk.Slot[], after: readonly sdk.Slot[]): sdk.SlotChange[] => {
-	const was = new Map(before.map((slot) => [slotKey(slot), slot.item]));
+	const was = new Map(before.map((slot) => [slotKey(slot), slot]));
+	const is = new Map(after.map((slot) => [slotKey(slot), slot]));
+	const places = [...after, ...before.filter((slot) => !is.has(slotKey(slot)))];
 
-	return after.flatMap((slot) => {
-		const from = was.get(slotKey(slot)) ?? null;
+	return places.flatMap(({ group, index }) => {
+		const from = was.get(`${group}:${index}`)?.item ?? null;
+		const to = is.get(`${group}:${index}`)?.item ?? null;
 
-		return same(from, slot.item) ? [] : [{ group: slot.group, index: slot.index, from, to: slot.item }];
+		return same(from, to) ? [] : [{ group, index, from, to }];
 	});
 };
 
@@ -40,6 +43,7 @@ export const changesBetween = (before: Seen, after: Seen): sdk.Changed => {
 		screen: sameScreen ? undefined : changeOf(shown(before.screen), shown(after.screen)),
 		slots: sameScreen ? nonEmpty(slotChanges(before.slots, after.slots)) : undefined,
 		carried: sameScreen ? changeOf(before.carried, after.carried) : undefined,
+		inventory: before.inventory === null || after.inventory === null ? undefined : nonEmpty(slotChanges(before.inventory, after.inventory)),
 		crosshair: before.crosshair == null || after.crosshair == null ? undefined : changeOf(before.crosshair, after.crosshair),
 	};
 
