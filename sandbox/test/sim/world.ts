@@ -1,3 +1,4 @@
+import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
 import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
@@ -121,6 +122,11 @@ export class World {
 		const yawTenths = ((((Math.round(this.yaw * 10) + 1800) % 3600) + 3600) % 3600) - 1800;
 
 		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
+	}
+
+	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before. */
+	crosshair(): Crosshair {
+		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: 1 } : { kind: "nothing" };
 	}
 
 	/** Where the feet are within their block, as the mod reports it: each coordinate mod 1, to a hundredth. */

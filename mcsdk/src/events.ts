@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Hotbar, HotbarSlotEvent, Outcome } from "./public.ts";
+import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Hotbar, HotbarCount, HotbarSlotEvent, Outcome } from "./public.ts";
 
 type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<Outcome<unknown>>;
 
@@ -23,17 +23,20 @@ export const hotbarSlotsAfter = (hotbar: Hotbar | null, event: GameEvent): Hotba
 
 	if (hotbar === null) return { hotbar: event.to, changes: [] };
 
-	const change = (slot: number, item: string, from: number, to: number): HotbarSlotEvent => ({ kind: "hotbar.slot", slot, item, from, to, seq: event.seq, time: event.time });
+	return { hotbar: event.to, changes: hotbarCounts(hotbar, event.to).map((count) => ({ kind: "hotbar.slot", ...count, seq: event.seq, time: event.time })) };
+};
 
-	const changes = event.to.slots.flatMap((now, slot) => {
-		const before = hotbar.slots[slot] ?? null;
+/** Each item whose count in a hotbar slot differs between two hotbars, 0 when the item is not there: a slot whose item changed gives one for the item that left and one for the one that came. */
+export const hotbarCounts = (from: Hotbar, to: Hotbar): HotbarCount[] => {
+	const count = (slot: number, item: string, was: number, is: number): HotbarCount => ({ slot, item, from: was, to: is });
 
-		if (before !== null && now !== null && before.name === now.name) return before.count === now.count ? [] : [change(slot, now.name, before.count, now.count)];
+	return to.slots.flatMap((now, slot) => {
+		const before = from.slots[slot] ?? null;
 
-		return [...(before === null ? [] : [change(slot, before.name, before.count, 0)]), ...(now === null ? [] : [change(slot, now.name, 0, now.count)])];
+		if (before !== null && now !== null && before.name === now.name) return before.count === now.count ? [] : [count(slot, now.name, before.count, now.count)];
+
+		return [...(before === null ? [] : [count(slot, before.name, before.count, 0)]), ...(now === null ? [] : [count(slot, now.name, 0, now.count)])];
 	});
-
-	return { hotbar: event.to, changes };
 };
 
 export const createEvents = (call: EventCall): Events => {
