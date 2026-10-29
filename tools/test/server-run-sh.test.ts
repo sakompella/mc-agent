@@ -321,6 +321,32 @@ test("a server that dies at launch fails start, leaves no pid file and keeps its
 	expect(console).toContain("Unrecognized option");
 });
 
+test("run is the server itself: the pid file names the process that runs java, and the console log is its output", async () => {
+	const server = starting();
+	const supervised = Bun.spawn(["bash", RUN_SH, "run"], { env: server.env({ JAVA_HOME: server.jdk }), stdout: "pipe", stderr: "pipe" });
+
+	try {
+		const args = await server.javaRan();
+
+		expect(args).toContain("-Dterminal.jline=false");
+		expect(args[args.indexOf("-jar") + 1]).toBe("paper-1.21.11-132.jar");
+		expect(Number(readFileSync(join(server.server, "run.pid"), "utf8"))).toBe(supervised.pid);
+		expect(supervised.killed).toBe(false);
+	} finally {
+		supervised.kill("SIGKILL");
+	}
+});
+
+test("java-home is JAVA_HOME when set, and else the JDK of the pinned nixpkgs", () => {
+	const linux = host();
+
+	linux.os("Linux");
+
+	expect(linux.runSh(["java-home"], { JAVA_HOME: "/some/jdk" }).stdout).toBe("/some/jdk\n");
+	expect(linux.runSh(["java-home"]).stdout).toBe(`${linux.server}/.nix/jdk21_headless\n`);
+	expect(linux.called()).toContain(`build --out-link .nix/jdk21_headless ${pinned("NIXPKGS")}#jdk21_headless`);
+});
+
 test("stop sends SIGTERM to the pid in the server directory and waits for it", async () => {
 	const server = temporary();
 	const script = `trap "touch ${server}/got-sigterm; exit 0" TERM; touch ${server}/ready; while :; do sleep 0.1; done`;
@@ -356,7 +382,10 @@ const syncing = () => {
 	symlinkSync(join(REPO, "tools", "node_modules"), join(root, "tools", "node_modules"));
 	mkdirSync(join(root, "client"));
 	writeFileSync(join(root, "client", "player_name.txt"), "lamo\n");
-	executable(join(root, "server-plugin", "lamo-telemetry", "gradlew"), "#!/bin/sh\nmkdir -p build/libs && echo plugin-jar > build/libs/lamo-telemetry.jar\n");
+	executable(
+		join(root, "server-plugin", "lamo-telemetry", "gradlew"),
+		'#!/bin/sh\necho "gradlew JAVA_HOME=$JAVA_HOME" >> "$CALLS"\nmkdir -p build/libs && echo plugin-jar > build/libs/lamo-telemetry.jar\n',
+	);
 	run(["sh", "-c", "git init -q && git add -A"], cleanEnvironment(), root);
 	executable(join(bin, "curl"), '#!/bin/sh\nwhile [ $# -gt 0 ]; do [ "$1" = -o ] && echo jar > "$2"; shift; done\n');
 
@@ -403,6 +432,26 @@ test("sync-server on this host builds the given directory, or by default the ser
 
 	expect(checkout.mc(["sync-server"], localSettings(elsewhere)).code).toBe(0);
 	expect(existsSync(join(elsewhere, "server", "server.properties"))).toBe(true);
+}, 60_000);
+
+test("sync-server builds the plugin on the server's own JDK, so a shell without JAVA_HOME needs none, and keeps a JAVA_HOME it is given", () => {
+	const checkout = syncing();
+	const target = join(checkout.directory, "server");
+	const withoutJavaHome = { ...checkout.env() };
+
+	delete withoutJavaHome["JAVA_HOME"];
+
+	const mc = (extra: Environment) => run(["bash", join(checkout.root, "tools", "mc.sh"), "sync-server", target], { ...withoutJavaHome, ...extra });
+
+	checkout.mc(["status"], localSettings(checkout.root));
+
+	expect(mc({}).code).toBe(0);
+	expect(mc({ JAVA_HOME: "/given/jdk" }).code).toBe(0);
+	expect(
+		readFileSync(checkout.calls, "utf8")
+			.split("\n")
+			.filter((call) => call.startsWith("gradlew")),
+	).toEqual([`gradlew JAVA_HOME=${checkout.root}/server/.nix/jdk21_headless`, "gradlew JAVA_HOME=/given/jdk"]);
 }, 60_000);
 
 test("run.sh setup takes the ports and the password from the environment over run/site.env", () => {
