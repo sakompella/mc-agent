@@ -144,12 +144,14 @@ const batchMoments = (call: Call, content: ReadonlyArray<ResultPart>, end: numbe
 	});
 };
 
+/** Calls from one message run in order, so a call waits for those before it; its own run is the `durationMs` the tool measured, ending at the result. */
 const toolMoments = (call: Call, result: ToolResultMessage): ReadonlyArray<Moment> => {
 	const content = result.content;
 	const end = result.timestamp;
-	const tool: ToolMoment = { kind: "tool", id: call.id, at: call.at, end, name: call.name, args: call.arguments, ok: !result.isError, result: messageText(content) };
+	const began = result.durationMs === undefined ? call.at : Math.max(call.at, end - result.durationMs);
+	const tool: ToolMoment = { kind: "tool", id: call.id, at: began, end, name: call.name, args: call.arguments, ok: !result.isError, result: messageText(content) };
 
-	if (call.name === "parallel") return [tool, ...batchMoments(call, content, end)];
+	if (call.name === "parallel") return [tool, ...batchMoments({ ...call, at: began }, content, end)];
 	const label = pythonStr(call.arguments["path"] ?? "");
 
 	return [tool, ...content.flatMap((part) => (part.type === "image" ? [imageLook(end, part, call.name, label, call.id)] : []))];
@@ -179,7 +181,7 @@ const records = (path: string, query: string): ReadonlyArray<EntryRecord> => {
 };
 
 /** The main conversation: events, the model's words and thinking, and each tool call joined to its result. A run that has not made its store yet has none. */
-const readSession = (path: string): Array<Moment> => {
+export const readSession = (path: string): Array<Moment> => {
 	if (!existsSync(path)) return [];
 	const calls = new Map<string, Call>();
 	const messages: ReadonlyArray<Message> = records(path, MAIN_CONVERSATION).flatMap((entry) => entry.model ?? []);
