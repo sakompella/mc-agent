@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
-import { BENCH, BENCH_TASKS, benchReport } from "../src/bench-report.ts";
+import { BENCH_TASKS, benchReport } from "../src/bench-report.ts";
 import { taskNamed } from "../src/bench-tasks.ts";
 import { RunRecord } from "../src/run-record.ts";
 import { conditionsDigest, specOf } from "../src/run-spec.ts";
