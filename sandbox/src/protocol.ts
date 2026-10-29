@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 8;
+export const PROTOCOL_VERSION = 10;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -78,6 +78,7 @@ const SANDBOX_SCHEMAS = [
 	closed("ping", {}),
 	closed("hello", HelloArgs),
 	closed("observe", ObserveArgs),
+	closed("state", {}),
 	EventsReadSchema,
 	closed("move", MoveArgs),
 	closed("look", LookArgs),
@@ -144,6 +145,7 @@ export type SandboxResults = AiResults & {
 	ping: { pong: true };
 	hello: { run: string; execution: string; protocol: number };
 	observe: WireObservation;
+	state: sdk.StateDump;
 	"events.read": EventsBatch;
 	move: ActionOutcome;
 	look: ActionOutcome;

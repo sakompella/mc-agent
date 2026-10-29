@@ -26,6 +26,10 @@ class ScreenReportTest {
             slots = if (kind.showsSlots) slots else null,
             hotbar = if (kind.showsHud) hotbar else null,
             screenId = 42,
+            effects = if (kind.showsEffects) listOf(Effect("Speed", 2)) else null,
+            inventory = listOf(InventoryStack(SlotPlace(SlotGroup.ARMOR, 3), Stack("Iron Helmet", 1))),
+            sky = if (kind.showsHud) SkyTime.DUSK else null,
+            weather = if (kind.showsHud) Weather.RAIN else null,
         )
 
     private fun json(report: ScreenReport) = Gson().toJsonTree(report.wire()).asJsonObject
@@ -43,7 +47,7 @@ class ScreenReportTest {
 
     @Test
     fun everyKindUsesOnlyTheAllowedKeys() {
-        val allowed = setOf("screen_id", "screen", "title", "hud", "hotbar", "slots", "carried")
+        val allowed = setOf("screen_id", "screen", "title", "hud", "hotbar", "slots", "carried", "effects", "inventory", "sky", "weather")
         for (kind in ScreenKind.entries) {
             val keys = keys(json(report(kind)))
             assertTrue(allowed.containsAll(keys), "$kind has keys outside the allowed set: $keys")
@@ -53,7 +57,9 @@ class ScreenReportTest {
     @Test
     fun theWorldWithAFullHudHasExactlyTheseKeys() {
         val world = json(report(ScreenKind.WORLD))
-        assertEquals(setOf("screen_id", "screen", "hud", "hotbar"), keys(world))
+        assertEquals(setOf("screen_id", "screen", "hud", "hotbar", "effects", "inventory", "sky", "weather"), keys(world))
+        assertEquals(setOf("name", "level"), keys(world.getAsJsonArray("effects")[0].asJsonObject))
+        assertEquals(setOf("group", "group_index", "name", "count"), keys(world.getAsJsonArray("inventory")[0].asJsonObject))
         assertEquals(setOf("health", "hunger", "armor", "air", "experience_level"), keys(world.getAsJsonObject("hud")))
         assertEquals(setOf("selected", "slots"), keys(world.getAsJsonObject("hotbar")))
         assertEquals(setOf("name", "count", "durability"), keys(world.getAsJsonObject("hotbar").getAsJsonArray("slots")[0].asJsonObject))
@@ -62,7 +68,7 @@ class ScreenReportTest {
     @Test
     fun anInventoryHasExactlyTheseKeys() {
         val inventory = json(report(ScreenKind.INVENTORY))
-        assertEquals(setOf("screen_id", "screen", "title", "slots"), keys(inventory))
+        assertEquals(setOf("screen_id", "screen", "title", "slots", "effects", "inventory"), keys(inventory))
         assertEquals(setOf("index", "group", "group_index", "name", "count"), keys(inventory.getAsJsonArray("slots")[0].asJsonObject))
         val carrying = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1), screenId = 42)
         assertEquals(setOf("name", "count"), keys(json(carrying).getAsJsonObject("carried")))
@@ -71,7 +77,7 @@ class ScreenReportTest {
     @Test
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
-        assertEquals(setOf("screen_id", "screen", "title", "hud", "hotbar", "slots"), union)
+        assertEquals(setOf("screen_id", "screen", "title", "hud", "hotbar", "slots", "effects", "inventory", "sky", "weather"), union)
         assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, fullHud, null, Stack("Oak Log", 1), screenId = 42) }
     }
 
@@ -139,7 +145,12 @@ class ScreenReportTest {
     @Test
     fun anAddedPropertyFailsUntilItIsReviewed() {
         fun fields(type: Class<*>) = type.declaredFields.filterNot { Modifier.isStatic(it.modifiers) }.map { it.name }.toSet()
-        assertEquals(setOf("kind", "title", "hud", "slots", "carried", "hotbar", "screenId"), fields(ScreenReport::class.java))
+        assertEquals(
+            setOf("kind", "title", "hud", "slots", "carried", "hotbar", "screenId", "effects", "inventory", "sky", "weather"),
+            fields(ScreenReport::class.java),
+        )
+        assertEquals(setOf("name", "level"), fields(Effect::class.java))
+        assertEquals(setOf("place", "stack"), fields(InventoryStack::class.java))
         assertEquals(setOf("slots", "selected"), fields(Hotbar::class.java))
         assertEquals(setOf("name", "count", "durability"), fields(HotbarStack::class.java))
         assertEquals(setOf("health", "hunger", "armor", "air", "experienceLevel"), fields(Hud::class.java))
@@ -227,5 +238,33 @@ class ScreenReportTest {
         val durability = HotbarStack.of("Iron Pickaxe", 1, barVisible = true, barWidth = width).durability!!
         assertTrue(durability in 0.0..1.0)
         assertEquals(width, Math.round(durability * HotbarStack.BAR_STEPS).toInt())
+    }
+
+    @HegelTest
+    fun theSkyNamesThePartOfTheDayEveryTickFallsIn(tc: TestCase) {
+        val day = tc.draw(integers().min(-1_000_000).max(1_000_000), "day").toLong()
+        val tick = tc.draw(integers().min(0).max(23999), "tick").toLong()
+        val expected =
+            when {
+                tick < 12000 -> SkyTime.DAY
+                tick < 13800 -> SkyTime.DUSK
+                tick < 22200 -> SkyTime.NIGHT
+                else -> SkyTime.DAWN
+            }
+        assertEquals(expected, SkyTime.of(day * 24000 + tick))
+    }
+
+    @Test
+    fun noSkyIsReportedWhereTheWorldIsNotDrawnAndNoEffectsWhereTheyAreNot() {
+        for (kind in ScreenKind.entries.filterNot { it.showsHud }) {
+            val slots = if (kind.showsSlots) slots else null
+            assertThrows<IllegalArgumentException>("$kind sky") { ScreenReport(kind, null, null, slots, screenId = 42, sky = SkyTime.DAY) }
+            assertThrows<IllegalArgumentException>("$kind weather") { ScreenReport(kind, null, null, slots, screenId = 42, weather = Weather.CLEAR) }
+        }
+        for (kind in ScreenKind.entries.filterNot { it.showsEffects }) {
+            val slots = if (kind.showsSlots) slots else null
+            assertThrows<IllegalArgumentException>("$kind effects") { ScreenReport(kind, null, null, slots, screenId = 42, effects = emptyList()) }
+        }
+        assertThrows<IllegalArgumentException> { InventoryStack(SlotPlace(SlotGroup.CONTAINER, 0), Stack("Oak Log", 1)) }
     }
 }

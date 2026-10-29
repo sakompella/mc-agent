@@ -8,7 +8,7 @@ A turn starts when a message arrives while no turn is running. In it you reply, 
 
 ## bash
 
-A bash call waits up to 60 seconds for its command. A command that ends by then answers with its exit code and the tail of its output. One still running answers `running, id N` and goes on running; when it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. `async: true` answers `running, id N` at once. Each command's whole output is in `/work/.bash/N.log`, readable while it runs. A program meant to run beside others, such as a watcher that notifies you, is started with `async: true`; `kill` stops it.
+A bash call waits up to 60 seconds for its command. A command that ends by then answers with its exit code and the tail of its output. One still running answers `running, id N` and goes on running; when it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. `async: true` answers `running, id N` at once. Every bash answer, `bash N ended` message, death message and `The run is still going:` message ends with `State:` and a few lines of what the screen shows then, as `mcsdk.core.state()` gives it. Each command's whole output is in `/work/.bash/N.log`, readable while it runs. A program meant to run beside others, such as a watcher that notifies you, is started with `async: true`; `kill` stops it.
 
 ## Messages
 

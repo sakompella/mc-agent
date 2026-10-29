@@ -22,6 +22,7 @@ import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
 import type { ActionOutcome as Outcome } from "./protocol.ts";
+import { fairState, stateText } from "../../mcsdk/src/state.ts";
 
 export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSize">): BridgePort => new BridgePort({ ...options, frameSize: "source" });
 
@@ -327,6 +328,11 @@ export class Game {
 			frame = await this.newestFrame();
 		}
 
+		if (frame !== null && frame.screen?.kind === "game" && reads.some((read) => frame?.[read] === null) && this.port.warmReads !== undefined) {
+			await this.port.warmReads();
+			frame = (await this.newestFrame()) ?? frame;
+		}
+
 		if (frame === null) return null;
 		const { ref, screenId, png, capturedAtUtc, screen, camera, inBlock } = frame;
 
@@ -341,6 +347,10 @@ export class Game {
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
 			camera,
 			inBlock,
+			effects: screen?.effects ?? null,
+			inventory: screen?.inventory ?? null,
+			sky: screen?.sky ?? null,
+			weather: screen?.weather ?? null,
 		};
 
 		for (const read of reads) {
@@ -358,6 +368,18 @@ export class Game {
 		}
 
 		return observation;
+	}
+
+	/** What the newest frame shows a player, with `reads` and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */
+	async state(reads: readonly sdk.HelperRead[]): Promise<sdk.StateDump | null> {
+		const observation = await this.observe(reads);
+
+		if (observation === null) return null;
+		const { events } = await this.events.read(0, 0);
+		const chat = events.flatMap((event) => (event.kind === "chat" ? [{ sender: event.sender, text: event.text }] : []));
+		const state = fairState(observation, chat);
+
+		return { state, text: stateText(state) };
 	}
 
 	/**

@@ -241,6 +241,8 @@ export type MainLoopOptions = {
 	compaction?: CompactionSettings;
 	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries. */
 	gameSummary?: { objective: string } | undefined;
+	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`. */
+	stateDump?: boolean;
 };
 
 export type MainLoop = {
@@ -377,7 +379,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				await runtime.pause.resumed(closing.signal);
 
 				if (!open) return false;
-				await root.submit({ type: "input", content, whenBusy: "steer", requestId: requestIdOf(event) }, context);
+				const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content) : content;
+
+				await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
 				return true;
 			})
@@ -401,6 +405,13 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	};
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
+
+	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers. */
+	const withState = async (text: string): Promise<string> => {
+		const dump = options.stateDump === true ? await runtime.state() : null;
+
+		return dump === null ? text : `${text}\n\nState: ${dump.text}`;
+	};
 
 	let env = await options.startEnv();
 
@@ -497,10 +508,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				if (answer.kind === "ended") bashConversations.delete(span);
 
 				if (answer.kind === "running")
-					return { text: `running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, ok: true, attrs: { bash: record.id, running: true } };
+					return { text: await withState(`running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`), ok: true, attrs: { bash: record.id, running: true } };
 				const { status } = answer.record.end;
 
-				return { text: endedText(answer.record), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
+				return { text: await withState(endedText(answer.record)), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
 			},
 		),
 	];

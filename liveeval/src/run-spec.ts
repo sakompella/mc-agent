@@ -57,7 +57,10 @@ export const CompactionSettings = Schema.Struct({
 
 export type CompactionSettings = typeof CompactionSettings.Type;
 
-/** The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge and compaction thresholds. */
+/**
+ * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge,
+ * compaction thresholds, and `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player (on unless the spec turns it off).
+ */
 export const AgentSpec = Schema.Struct({
 	ai_config: Schema.optionalKey(AiConfig),
 	ai_config_file: Schema.optionalKey(Schema.NonEmptyString),
@@ -67,6 +70,7 @@ export const AgentSpec = Schema.Struct({
 	max_pause_minutes: withDefault(NonNegative, 15),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
 	compaction: Schema.optionalKey(CompactionSettings),
+	state_dump: withDefault(Schema.Boolean, true),
 });
 
 /**

@@ -65,7 +65,14 @@ const ManifestFields = {
 	versions: Versions,
 	set: Type.Object({ player: NullableString, server: NullableString, client: NullableString }),
 	knowledge: Knowledge,
-	switches: Type.Object({ heightGrid: Type.Boolean(), crosshair: Type.Boolean(), entities: Type.Boolean(), pngLevel: Type.Union([Type.Number(), Type.Null()]) }),
+	/** The helper reads on, the PNG level, and whether bash results, deaths and nudges end with the state (`stateDump`, which manifests from before it lack). */
+	switches: Type.Object({
+		heightGrid: Type.Boolean(),
+		crosshair: Type.Boolean(),
+		entities: Type.Boolean(),
+		pngLevel: Type.Union([Type.Number(), Type.Null()]),
+		stateDump: Type.Optional(Type.Boolean()),
+	}),
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: Type.Record(
 		Type.String(),

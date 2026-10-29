@@ -199,6 +199,7 @@ const runAgentCommand = async (): Promise<number> => {
 			host: hostOf(bridge, tokenFile),
 			disabled: agent.disabled_tools,
 			compaction: agent.compaction,
+			stateDump: agent.state_dump,
 			spec: encodeSpec(spec),
 		},
 		({ finish, stop }) => {
