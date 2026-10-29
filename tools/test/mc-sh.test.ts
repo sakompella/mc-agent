@@ -429,3 +429,56 @@ test("the player is online only when the list names it exactly, not a test bot w
 	expect(playerOnline("There are 2 of a max of 20 players online: lamo2, tb_lamo")).toBe(false);
 	expect(playerOnline("There are 0 of a max of 20 players online: ")).toBe(false);
 });
+
+test("run-server sets the server directory up and then runs the server in the foreground, in the set's own directory", () => {
+	const host = checkout(LOCAL);
+	const run = host.mc(["run-server"]);
+
+	expect(run.code).toBe(0);
+	expect(host.recorded()).toEqual(["run.sh setup", `SERVER_DIR=${host.serverDir}/server`, "run.sh run", `SERVER_DIR=${host.serverDir}/server`]);
+});
+
+test("run-server and tunnel stop where the set does not have what they run", () => {
+	const remote = checkout(`MC_SERVER_SSH="ssh serverhost"\nMC_SERVER_DIR=mc\n`);
+	const local = checkout(LOCAL);
+
+	expect(remote.mc(["run-server"]).code).toBe(2);
+	expect(local.mc(["tunnel"]).code).toBe(2);
+	expect([...remote.recorded(), ...local.recorded()]).toEqual([]);
+});
+
+test("tunnel forwards the set's bridge port to the same port on this host through the ssh command of its client host", () => {
+	const host = checkout(`${LOCAL}MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh -i /k mac"\nMC_CLIENT_DIR=/mac/checkout\nMC_CLIENT_PORT=8773\n`);
+	const tunnel = host.mc(["tunnel"]);
+
+	expect(tunnel.code).toBe(0);
+	expect(host.recorded()).toEqual(["ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -L 127.0.0.1:8773:127.0.0.1:8773 -i /k mac"]);
+});
+
+test("wait-server returns once the server answers RCON, whatever an earlier run left in the console log", () => {
+	const host = checkout(LOCAL);
+
+	executable(join(host.bin, "bun"), `#!/bin/sh\necho "bun $*" >> "$CALLS"\n[ "$(wc -l < "$CALLS")" -ge 3 ] && echo "There are 0 of a max of 20 players online:"\n[ "$(wc -l < "$CALLS")" -ge 3 ]\n`);
+
+	expect(host.mc(["wait-server"]).code).toBe(0);
+	expect(host.recorded().length).toBe(3);
+});
+
+test("without Bun on PATH, wait-server runs RCON with the Bun server/run.sh pins", () => {
+	const host = checkout(LOCAL);
+	const system = join(host.directory, "system");
+
+	for (const tool of ["bash", "dirname", "sleep", "seq", "cat", "tr", "env", "id", "grep", "cut", "head", "tail"]) executable(join(system, tool), `#!/bin/sh\nexec ${Bun.which(tool) ?? tool} "$@"\n`);
+	executable(join(host.root, "server", "run.sh"), '#!/bin/sh\necho "run.sh $*" >> "$CALLS"\ncase "$1" in bun-path) echo "$(dirname "$CALLS")/pinned-bun" ;; esac\n');
+	executable(join(host.directory, "pinned-bun"), '#!/bin/sh\necho "pinned-bun $*" >> "$CALLS"\n');
+
+	const waited = run([Bun.which("bash") ?? "bash", join(host.root, "tools", "mc.sh"), "wait-server"], {
+		...cleanEnvironment(),
+		PATH: `${system}:${host.bin}`,
+		CALLS: host.calls,
+		HOME: host.directory,
+	});
+
+	expect(waited.code).toBe(0);
+	expect(host.recorded()).toEqual(["run.sh bun-path", `pinned-bun ${host.root}/tools/src/rcon.ts list`]);
+});

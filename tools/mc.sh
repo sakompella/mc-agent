@@ -1,6 +1,8 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. Settings and host roles are in RUNBOOK.md.
 # Usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
+#        tools/mc.sh [--set NAME] run-server | wait-server | tunnel      what the boot units run (RUNBOOK.md, "Boot units")
+#        tools/mc.sh install-units                              install and enable the boot units
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
@@ -8,6 +10,8 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
+bun_path() { type -P bun || SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" bun-path; }  # outside nix develop, the Bun server/run.sh pins
+bun() { BUN_PATH=${BUN_PATH:-$(bun_path)}; "$BUN_PATH" "$@"; }
 RCON="bun $ROOT/tools/src/rcon.ts"
 if [[ ${1:-} == --set ]]; then
   [[ -n ${2:-} ]] || { echo "--set needs a set name" >&2; exit 2; }
@@ -164,6 +168,7 @@ wait_for() {  # seconds, description, command...
   echo "timed out waiting for $what" >&2; return 1
 }
 
+server_answers() { $RCON list >/dev/null 2>&1; }  # unlike the console log, which an earlier run leaves, only a server that is up answers
 server_done() { server_log | grep 'Done (' >/dev/null; }  # grep -q would close the pipe early; pipefail then fails
 bridge_up() { bridge_health | grep -q '"ok":true'; }
 
@@ -233,9 +238,10 @@ esac
 # Build the lamo-telemetry plugin (the jar is reproducible), copy it next to its sha256 check, then move it into
 # plugins/ in one rename so a running server never sees a half-written jar. Paper loads it on the next restart.
 install_plugin() {
-  local src=$ROOT/server-plugin/lamo-telemetry plugins sha remote_sha
+  local src=$ROOT/server-plugin/lamo-telemetry plugins sha remote_sha jdk
   plugins=$(quoted "$1/plugins")  # quoted for the shell on the server, which reads the on_server strings
-  (cd "$src" && ./gradlew --no-daemon -q jar)
+  jdk=$(SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" java-home) || return  # the JDK the server runs on, so the build needs no JAVA_HOME
+  (cd "$src" && JAVA_HOME=$jdk ./gradlew --no-daemon -q jar)
   sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
   on_server "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
   remote_sha=$(on_server "sha256sum $plugins/lamo-telemetry.jar.new 2>/dev/null || shasum -a 256 $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
@@ -280,6 +286,22 @@ cmd_sync_server() {
   echo synced
 }
 
+# The server of this host in the foreground, for its boot unit. Set up first, as start does.
+cmd_run_server() {
+  [[ -z ${MC_SERVER_SSH:-} ]] || { echo "set $LAMO_SET's server runs over ssh; run this on the server host" >&2; return 2; }
+  run_sh setup
+  SERVER_DIR=$SERVER exec "$ROOT/server/run.sh" run
+}
+
+# The bridge port of a client on a Mac, forwarded to this host over ssh, in the foreground, for its boot unit.
+cmd_tunnel() {
+  local ssh_command
+  [[ -n ${MC_CLIENT_SSH:-} && ${MC_CLIENT_PLATFORM:-} == Darwin ]] || { echo "set $LAMO_SET's client is not on a Mac over ssh; there is no tunnel" >&2; return 2; }
+  read -ra ssh_command <<< "$MC_CLIENT_SSH"
+  exec "${ssh_command[0]}" -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    -L "127.0.0.1:${MC_CLIENT_PORT:?}:127.0.0.1:${MC_CLIENT_PORT}" "${ssh_command[@]:1}"
+}
+
 cmd_logs() {
   local follow=() which=all
   [[ ${1:-} == -f ]] && { follow=(-F); shift; }
@@ -306,6 +328,10 @@ case ${1:-} in
   client-status) client_state ;;
   restart-client) client_restart ;;
   sync-server) shift; cmd_sync_server "$@" ;;
+  run-server) cmd_run_server ;;
+  wait-server) wait_for 240 "server RCON" server_answers ;;
+  tunnel) cmd_tunnel ;;
+  install-units) shift; exec "$(bun_path)" "$ROOT/tools/src/boot-units.ts" "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]" >&2; exit 2 ;;
+  *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | run-server | wait-server | tunnel | logs [-f] [server|client|guard]; $0 install-units" >&2; exit 2 ;;
 esac

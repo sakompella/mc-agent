@@ -168,6 +168,34 @@ test("cage runs the game at the requested resolution", () => {
 	expect(readFileSync(log, "utf8").trim()).toBe("game started");
 });
 
+test("run is cage itself: the pid file names the process that runs cage, which joins the set's server as its player", async () => {
+	const host = checkout();
+	const tools = join(host.env["LAMO"] ?? "", "gcroots", "lamo-client", "tools", "bin");
+	const seen = join(host.root, "cage-args");
+
+	mkdirSync(host.setDir("lamo_b"), { recursive: true });
+	executable(join(tools, "cage"), `#!/bin/sh\necho "$$ $*" > '${seen}'\nexec sleep 30\n`);
+
+	const supervised = Bun.spawn(["bash", join(host.root, "client", "linux", "run.sh"), "run", "--name", "lamo_b", "--port", "8767", "--server", "100.1.2.3:25566"], {
+		env: host.env,
+		stdout: "pipe",
+		stderr: "pipe",
+	});
+
+	try {
+		for (let tries = 0; tries < 100 && !existsSync(seen); tries += 1) await Bun.sleep(50);
+
+		const [pid = "", ...args] = readFileSync(seen, "utf8").trim().split(" ");
+
+		expect(Number(pid)).toBe(supervised.pid);
+		expect(readFileSync(join(host.setDir("lamo_b"), "run.pid"), "utf8").trim()).toBe(pid);
+		expect(args.join(" ")).toContain("-u lamo_b");
+		expect(args.join(" ")).toContain("--join-server 100.1.2.3 --join-server-port 25566");
+	} finally {
+		supervised.kill("SIGKILL");
+	}
+});
+
 test("a relative token file is made absolute, and the default token is inside the set directory of a symlinked checkout", () => {
 	const host = checkout();
 	const link = join(host.directory, "link");
