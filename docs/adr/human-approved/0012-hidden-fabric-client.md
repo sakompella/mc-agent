@@ -3,6 +3,7 @@
 - Status: accepted
 - Date: 2026-10-09
 - Approved by: the user, 2026-10-15
+- See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context
 

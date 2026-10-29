@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`mc-agent-tampering` is the whole project: a Minecraft agent that plays from screenshots, plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context. The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/`; the other TypeScript packages keep their own lockfiles. The repo is private.
+`mc-agent-tampering` is the whole project: a Minecraft agent that plays from what a player sees on screen, read first as text (ADR-0047), plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context. The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/`; the other TypeScript packages keep their own lockfiles. The repo is private.
 
 Start with:
 

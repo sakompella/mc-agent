@@ -10,7 +10,7 @@ The project had grown across two repos.
 
 ## Decision
 
-Everything lives in `mc-agent-tampering` (private, `sakompella/mc-agent-tampering`), as one context without workspace tooling. Work is tracked in GitHub Issues through `gh`, with the default triage labels. ADRs are split into `human-approved/` and `ai-approved/`.
+Everything lives in `mc-agent-tampering` (private, `sakompella/mc-agent-tampering`), as one context; some of its TypeScript packages share one root Bun workspace (#176). Work is tracked in GitHub Issues through `gh`, with the default triage labels. ADRs are split into `human-approved/` and `ai-approved/`.
 
 ## Consequences
 

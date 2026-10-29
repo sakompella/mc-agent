@@ -10,7 +10,7 @@ An agent plays Minecraft from what a player sees. The programming agent (`sandbo
 
 In the controller agent a mind gave an instruction, and a controller chose each input. The programming agent writes TypeScript instead. It writes TypeScript files, runs them with `bun run` from its shell, reads their logs, and changes them when they fail. The harness gives it fair plumbing, model access and persistence, and almost nothing else. Navigation, gathering, crafting and recovery are the agent's own code. The failures measured with the controller agent (reached but never claimed, scanning at doorways, search drift, water) are its first test cases: the question is what the agent writes to get past them.
 
-The limit stays the fair player's (ADR-0030): the agent may do what a human player could do fairly, and sees no coordinates, F3 data, absolute facing, server state or evaluator data.
+The limit stays the fair player's (ADR-0030): the agent may do what a human player could do fairly, and sees no coordinates, F3 data (beyond the camera's pitch and yaw and the in-block position), server state or evaluator data.
 
 The decisions are ADR-0042 to ADR-0045 (`docs/adr/human-approved/`). The specs are issues [#75](https://github.com/sakompella/mc-agent-tampering/issues/75), [#76](https://github.com/sakompella/mc-agent-tampering/issues/76), [#77](https://github.com/sakompella/mc-agent-tampering/issues/77), [#78](https://github.com/sakompella/mc-agent-tampering/issues/78) and [#117](https://github.com/sakompella/mc-agent-tampering/issues/117). `sandbox/README.md` and `mcsdk/README.md` hold the commands and the SDK.
 
