@@ -16,8 +16,9 @@ export type Displacement = { dx: number; dy: number; dz: number };
  * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
  * `turn` is the turn a look or an aim made, to a hundredth of a degree: less than a look asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
  * `moved` is how far a move or a held button moved the player, from the client tick that applied it until the player was at rest after its hold ended. It is absent when the client did not report it.
+ * `blocked` is on a `move` that held a forward, back or strafe key for its whole duration (`ended` is `duration`) and has `moved`: true when the feet's horizontal displacement was under 0.1 block, so the player did not move.
  */
-export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement };
+export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement; blocked?: boolean };
 
 /** A helper read of the mod. Every one is on in the base environment, and a run's spec can turn them off. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities";
@@ -48,7 +49,7 @@ export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolea
 /** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
 export type LookArgs = Turn;
 
-/** Where `aim` points the camera, as `Observation.camera` gives it: yaw -180 to 180 (0 faces south, 90 west), pitch -90 (straight up) to 90 (straight down). */
+/** Where `aim` points the camera, as `Observation.camera` gives it: pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
 export type AimArgs = Camera;
 
 /** `pixels: true` adds the frame's decoded `pixels` to the observation. */

@@ -410,7 +410,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 				const angle = (max: number) => tc.draw(gs.floats({ minValue: -max, maxValue: max }));
 
 				await sdk.core.look({ yaw: angle(180), pitch: angle(90) });
-				const target = { yaw: angle(180), pitch: angle(90) };
+				const target = { yaw: angle(3600), pitch: angle(90) };
 				const turn = (await sdk.core.aim(target)).unwrap("aim").turn;
 				const seen = await camera();
 
@@ -988,6 +988,59 @@ describe("the trace file", () => {
 		expect(() => statSync(join(workspace, "trace.jsonl"))).toThrow();
 		expect(openTraceFile(join(elsewhere, "trace.jsonl"), workspace).isOk()).toBe(true);
 		run.remove();
+	});
+});
+
+describe("a move that held walking keys", () => {
+	const walk = (tc: hegel.TestCase) => ({
+		forward: tc.draw(gs.sampledFrom([-1, 0, 1] as const)),
+		strafe: tc.draw(gs.sampledFrom([-1, 0, 1] as const)),
+		jump: tc.draw(gs.booleans()),
+		durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 400 })),
+	});
+
+	const holdsWalkingKey = (move: { forward: number; strafe: number }) => move.forward !== 0 || move.strafe !== 0;
+
+	test("property: is blocked when the player is boxed in, and is not blocked when it walks", async () => {
+		const boxed = await simRun(new World([], { boxedIn: true }));
+		const open = await simRun();
+
+		try {
+			const [boxedSdk, openSdk] = [await boxed.control(), await open.control()];
+
+			await hegel.testAsync(
+				async (tc) => {
+					const move = walk(tc);
+					const stuck = (await boxedSdk.core.move(move)).unwrap("move");
+					const walked = (await openSdk.core.move(move)).unwrap("move");
+
+					expect(stuck.blocked).toBe(holdsWalkingKey(move) ? true : undefined);
+					expect(walked.blocked).toBe(holdsWalkingKey(move) ? false : undefined);
+				},
+				{ testCases: 8 },
+			);
+		} finally {
+			await boxed.stop();
+			await open.stop();
+		}
+	}, 60_000);
+
+	test("says nothing of blocked when a newer move replaced it", async () => {
+		const run = await simRun(new World([], { boxedIn: true }));
+
+		try {
+			const sdk = await run.control();
+			const replaced = sdk.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
+
+			await Bun.sleep(150);
+			const next = sdk.core.move({ forward: 1, strafe: 0, durationMs: 200 });
+
+			expect((await replaced).unwrap("move")).toMatchObject({ ended: "replaced" });
+			expect((await replaced).unwrap("move").blocked).toBeUndefined();
+			expect((await next).unwrap("move").blocked).toBe(true);
+		} finally {
+			await run.stop();
+		}
 	});
 });
 
