@@ -12,6 +12,7 @@ import dev.hegel.HegelTest
 import dev.hegel.TestCase
 import kotlin.random.Random
 import org.bukkit.Location
+import org.bukkit.Material
 import org.bukkit.World
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertNull
@@ -115,5 +116,60 @@ class TrioTest {
         val random = Random(tc.draw(longs()))
         val spots = List(64) { spreadSpawn(ground.x, ground.z, ground.radius, random, ground::standAt)?.let { it.blockX to it.blockZ } }.toSet()
         assertTrue(spots.size > 1 && ground.standing.containsAll(spots))
+    }
+
+    private fun solid(material: Material) = ColumnBlock(material, sturdyTop = true, passable = false, liquid = false)
+
+    private fun open(material: Material) = ColumnBlock(material, sturdyTop = false, passable = true, liquid = false)
+
+    private fun fluid(material: Material) = ColumnBlock(material, sturdyTop = false, passable = true, liquid = true)
+
+    private val air = open(Material.AIR)
+    private val height = integers().min(-64).max(300)
+
+    /** A column with [blocks] from [floor] up, stone under them and air over them, with the server's highest motion-blocking block at [top]. */
+    private fun standingHeightIn(floor: Int, top: Int, vararg blocks: ColumnBlock): Int? =
+        standingHeight(top, -64) { y -> if (y < floor) solid(Material.STONE) else blocks.getOrElse(y - floor) { air } }
+
+    @HegelTest
+    fun aPlayerRespawnsOnOrdinaryGround(tc: TestCase) {
+        val floor = tc.draw(height)
+        val ground = solid(tc.draw(sampledFrom(Material.GRASS_BLOCK, Material.DIRT, Material.STONE, Material.SAND)))
+        val plant = tc.draw(sampledFrom(air, open(Material.SHORT_GRASS), open(Material.DANDELION)))
+        assertEquals(floor + 1, standingHeightIn(floor, floor, ground, plant))
+    }
+
+    @HegelTest
+    fun aPlayerDoesNotRespawnInOrUnderAFluid(tc: TestCase) {
+        val floor = tc.draw(height)
+        val depth = tc.draw(integers().min(1).max(20))
+        val liquid = fluid(tc.draw(sampledFrom(Material.WATER, Material.LAVA)))
+        assertNull(standingHeightIn(floor, floor + depth, solid(Material.STONE), *Array(depth) { liquid }))
+    }
+
+    @HegelTest
+    fun aPlayerDoesNotRespawnOnMagma(tc: TestCase) {
+        val floor = tc.draw(height)
+        assertNull(standingHeightIn(floor, floor, solid(Material.MAGMA_BLOCK)))
+    }
+
+    @HegelTest
+    fun aPlayerDoesNotRespawnInABlockThatHurts(tc: TestCase) {
+        val floor = tc.draw(height)
+        val hurts =
+            tc.draw(
+                sampledFrom(
+                    open(Material.SWEET_BERRY_BUSH),
+                    open(Material.FIRE),
+                    open(Material.SOUL_FIRE),
+                    open(Material.POWDER_SNOW),
+                    open(Material.WITHER_ROSE),
+                    ColumnBlock(Material.CAMPFIRE, sturdyTop = false, passable = false, liquid = false),
+                    ColumnBlock(Material.CACTUS, sturdyTop = false, passable = false, liquid = false),
+                )
+            )
+        val atHead = tc.draw(booleans())
+        val blocks = if (atHead) arrayOf(solid(Material.GRASS_BLOCK), air, hurts) else arrayOf(solid(Material.GRASS_BLOCK), hurts)
+        assertNull(standingHeightIn(floor, if (hurts.passable) floor else floor + blocks.size - 1, *blocks))
     }
 }

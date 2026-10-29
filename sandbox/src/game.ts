@@ -129,6 +129,8 @@ export class Game {
 	private readonly sentAt = new Map<CommandId, number>();
 	/** The latest input the client applied and, once the bridge names it, the first frame captured after it, which `observe` waits for. */
 	private lastApplied: { command: CommandId; shownBy: BridgeFrameRef | null } | null = null;
+	/** The bridge's clock once it had measured the latest ended hold, release and slide included: `observe` waits for a frame captured after it. */
+	private settledAt: BridgeInstant | null = null;
 
 	/** `journal` hears each event as the journal takes it. */
 	constructor(
@@ -192,7 +194,14 @@ export class Game {
 			const status = await this.port.status(session);
 			const moved = status.isOk() ? status.value.commands.find((c) => c.commandId === command)?.moved : undefined;
 
-			if (moved !== undefined) return { ok: true, value: { ...value, moved } };
+			if (moved !== undefined) {
+				const now = await this.port.time();
+
+				if (now.isOk()) this.settledAt = now.value;
+
+				return { ok: true, value: { ...value, moved } };
+			}
+
 			await this.clock.sleep(25);
 		}
 
@@ -293,14 +302,17 @@ export class Game {
 
 	/**
 	 * The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. The frame shows every input
-	 * the client applied before the call: until the bridge serves the first frame captured after the latest, the call waits, up to `FIRST_FRAME_WAIT_MS`.
+	 * the client applied before the call, and where every ended hold left the player once at rest: until the bridge serves the first frame captured
+	 * after the latest input and after the latest hold's measurement, the call waits, up to `FIRST_FRAME_WAIT_MS`.
 	 */
 	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
 		const shownBy = await this.shownByLatest(until);
+		const settledAt = this.settledAt;
+		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || (settledAt !== null && Date.parse(f.capturedAtUtc) < settledAt);
 		let frame = await this.newestFrame();
 
-		while (frame !== null && shownBy !== null && frame.ref.boot === shownBy.boot && frame.ref.seq < shownBy.seq && this.clock.now() < until) {
+		while (frame !== null && stale(frame) && this.clock.now() < until) {
 			await this.clock.sleep(25);
 			frame = await this.newestFrame();
 		}

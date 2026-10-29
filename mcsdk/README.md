@@ -24,8 +24,8 @@ What a program can know without looking at a frame:
 | where the feet are within their block | `observe()`'s `inBlock` | null without a player |
 | how far a move or a held button moved the player | `moved` in the result of `move` and `interact({ hold })` | when the client reports it |
 | how far a look or an aim turned | `turn` in the result of `look` and `aim` | when the client reports it |
-| a drop in health | `core.events.on("damage", handler)` | derived from `hud.changed` |
-| a change in a hotbar slot's count, such as a mined block that dropped or a placed one that left the hand | `core.events.on("hotbar.slot", handler)` | derived from `hotbar.changed` |
+| a drop in health | `core.events.on(["damage"], handler)` | derived from `hud.changed` |
+| a change in a hotbar slot's count, such as a mined block that dropped or a placed one that left the hand | `core.events.on(["hotbar.slot"], handler)` | derived from `hotbar.changed` |
 | deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
 | a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
 | the block under the crosshair and its distance, a height grid, entity boxes | `observe({ reads })`'s `crosshair`, `heightGrid`, `entities` | in a run that has them on, as every run does unless its spec says otherwise; asking for one that is off is `ReadOff`, whose message names those on |
@@ -119,7 +119,7 @@ While the run is paused for a model rate limit, no execution holds control: the 
 
 ### `observe({ reads?, pixels? })`
 
-The newest frame and what the client showed with it. The frame shows every input the client applied before the call: until the client serves the first frame captured after the latest, `observe` waits for it, up to 500 ms, so code needs no sleep between an input and the observation of its effect.
+The newest frame and what the client showed with it. The frame shows every input the client applied before the call, and after an awaited move where the player came to rest: until the client serves the first frame captured after the latest input and after the move's slide, `observe` waits for it, up to 500 ms, so code needs no sleep between an input and the observation of its effect.
 
 - `frame`, the frame's id, and `png`, its bytes in base64: the full source frame, 854x480 at the default window size. `capturedAt` is its UTC time.
 - `screen`: `{ id, kind, title }`, the open screen. `id` numbers it and changes whenever another screen opens, the game world included. `kind` is `game`, `inventory`, `container`, `crafting`, `chat`, `death`, `disconnect`, `menu` or `other`.

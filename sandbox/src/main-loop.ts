@@ -79,10 +79,10 @@ const deathText = ({ frame, respawn }: Death): string => {
 
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
 
-/** An event's text, with the time it happened in front, given `playedMs` played by now; an event that carries no time of its own happened as it is put in. */
-const eventText = (event: MainLoopEvent, playedMs: number): string => {
+/** An event's text, with the time it happened in front, given `playedMs` played by then; an event that carries no time of its own happened as it is put in. */
+const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): string => {
 	const nowMs = Date.now();
-	const at = (time: string, text: string): string => timed(time, Math.max(0, playedMs - (nowMs - Date.parse(time))), text);
+	const at = (time: string, text: string): string => timed(time, playedMs(Math.max(0, nowMs - Date.parse(time))), text);
 	const now = new Date(nowMs).toISOString();
 
 	switch (event.kind) {
@@ -232,8 +232,8 @@ export type MainLoopOptions = {
 	bashWaitMs?: number;
 	/** Where the main conversation's turns and the bash commands are marked running, for the run's idle time, which is only measured. */
 	activity?: Activity;
-	/** How much of the run's time has been played, which each event says beside its time. */
-	playedMs: () => number;
+	/** How much of the run's time had been played `agoMs` ago, which each event says beside the time it happened. */
+	playedMs: (agoMs: number) => number;
 	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
 	leftMs: () => number;
 	/** The run spec's compaction thresholds, over `compactionFor`'s for the model. */
@@ -365,7 +365,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	 */
 	const submit = (event: MainLoopEvent): Promise<boolean> => {
 		if (!open) return Promise.resolve(false);
-		const content = eventText(event, options.playedMs());
+		const content = eventText(event, options.playedMs);
 
 		submitting += 1;
 
@@ -465,7 +465,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
 			if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
-			await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs()), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+			await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 			return true;
 		},
@@ -785,7 +785,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			if (signal.aborted) stop();
 
 			try {
-				await root.submit({ type: "input", content: timed(new Date().toISOString(), options.playedMs(), RUN_OVER), requestId: "run-over" }, context);
+				await root.submit({ type: "input", content: timed(new Date().toISOString(), options.playedMs(0), RUN_OVER), requestId: "run-over" }, context);
 				const ended = await Promise.race([root.waitForIdle(context).then((): PostRunEnd => "turn-ended"), phase.spent.promise, stopped.promise]);
 
 				if (ended !== "turn-ended") await root.abort(context);
