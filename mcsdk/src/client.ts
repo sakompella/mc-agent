@@ -5,14 +5,30 @@ import { createConnection, type Socket } from "node:net";
 import { Result } from "better-result";
 import { aiMember } from "./ai.ts";
 import { interactCore } from "./interact.ts";
-import type { BrokerRequest, BrokerRequests, Mcsdk, Core, Applied, ControlStatus, Hello, HelperRead, ObservationFor, ObserveArgs, Outcome, Papercut, WireObservation, WireOutcome } from "./public.ts";
+import type {
+	BrokerRequest,
+	BrokerRequests,
+	Mcsdk,
+	Core,
+	Applied,
+	ControlStatus,
+	Hello,
+	HelperRead,
+	ObservationFor,
+	ObserveArgs,
+	Outcome,
+	Papercut,
+	StateDump,
+	WireObservation,
+	WireOutcome,
+} from "./public.ts";
 import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 8;
+const PROTOCOL = 9;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "aim" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -123,6 +139,8 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 				// SAFETY: see above; `value` has `pixels` exactly when `args` asked for them.
 				return value as ObservationFor<A>;
 			}),
+		// SAFETY: the broker answers `state` with a `StateDump`, and `hello` checked it speaks this protocol.
+		state: async () => (await call({ kind: "state" })).map((result) => result as StateDump),
 		move: (args) => act({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
 		aim: (args) => act({ kind: "aim", ...args }),

@@ -416,6 +416,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				};
 			}
 
+			case "state": {
+				const dump = await game.state(options.reads ?? []);
+
+				if (dump === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "state");
+
+				return { response: ok<"state">(dump), kind: "observation", name: "state", status: "ok", attrs: { request: id } };
+			}
+
 			case "control.status":
 				return { response: ok<"control.status">({ held: control.holds(execution) }), kind: "event", name: request.kind, status: "ok", attrs: {} };
 

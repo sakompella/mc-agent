@@ -11,6 +11,7 @@ import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { connect, filePapercut } from "../../mcsdk/src/client.ts";
 import { startBroker } from "../src/broker.ts";
+import { fairState, stateText } from "../../mcsdk/src/state.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import type { BridgeKey } from "../src/bridge/port.ts";
@@ -288,6 +289,16 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(
 			Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair", message: expect.stringMatching(/fixed when the run starts.*On in this run: none$/) }),
 		);
+	});
+
+	test("state is what the newest frame shows a player, as the builder makes it from that observation, with its text; it needs no control", async () => {
+		const sdk = connect(run.layout.socket);
+		const dump = (await sdk.core.state()).unwrap("state");
+		const seen = (await sdk.core.observe()).unwrap("observe");
+
+		expect(dump.state).toEqual(fairState(seen));
+		expect(dump.text).toBe(stateText(dump.state));
+		expect(dump.text).toStartWith("screen game; health 20/20");
 	});
 
 	test("a move holds forward, strafe and sprint together until its duration ends, then lets go", async () => {
