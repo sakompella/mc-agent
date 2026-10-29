@@ -8,6 +8,7 @@ import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
 import type { TraceLine } from "../../sandbox/src/records.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
+import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
 import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
@@ -343,6 +344,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			player,
 			admitted: () => Effect.void,
 			client,
+			ready: closeScreen,
 			start,
 			pauseEvents: (dir) => `${agentDir(dir)}/${AGENT_FILES.rate_limits}`,
 			ended,

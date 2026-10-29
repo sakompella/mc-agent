@@ -34,6 +34,8 @@ export interface Contestant {
 	readonly admitted: (objective: string) => Effect.Effect<void, RconUnavailable | UnexpectedReply | PlayerOffline, Scope.Scope | Rcon | Needs>;
 	/** The client it plays through, as that client reports itself before the run starts. */
 	readonly client: Effect.Effect<Client, never, Needs>;
+	/** Brings its client to the game screen after the set-up: the agent's through the set's bridge (`client-screen.ts`); a person sees to their own. */
+	readonly ready: Effect.Effect<void, RunFailed, Needs>;
 	readonly start: (objective: string, seconds: number, runDir: string) => Effect.Effect<void, RunFailed, Scope.Scope | Needs>;
 	/** The file its `rate-limit-wait` and `rate-limit-resume` lines go to (`pause.ts`). */
 	readonly pauseEvents: (runDir: string) => string;
@@ -132,6 +134,7 @@ export const human = (player: string, server: { readonly host: string; readonly 
 						yield* send(`tellraw ${player} ${JSON.stringify({ text: `Objective: ${objective} The run ends when you have it, or at the time limit.`, color: "yellow" })}`);
 					}),
 				client: Effect.succeed(UNKNOWN_CLIENT),
+				ready: Effect.void,
 				start: (objective, seconds) => Effect.logInfo(`${player}: ${objective}  (${seconds} s; Ctrl-C ends it early)`),
 				pauseEvents: (runDir) => `${runDir}/events.jsonl`,
 				ended: Effect.succeed(false),
