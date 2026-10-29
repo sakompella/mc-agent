@@ -124,9 +124,12 @@ export const ClientMoment = Schema.Struct({ kind: Schema.Literal("client"), at: 
 
 export const TurnMoment = Schema.Struct({ kind: Schema.Literal("turn"), at: Ms, end: Ms, model: Text, tokens: Schema.Json, cost: Schema.Number, error: Schema.Json });
 
+/** A summary request of the main conversation's compaction: spends tokens like a turn, but is not one. */
+export const CompactionMoment = Schema.Struct({ ...TurnMoment.fields, kind: Schema.Literal("compaction") });
+
 export const LogMoment = Schema.Struct({ kind: Schema.Literal("log"), at: Ms, execution: Text, event: Schema.String, level: Schema.String, fields: Schema.Json });
 
-export const Moment = Schema.Union([EventMoment, WordsMoment, ToolMoment, LookMoment, LlmMoment, BashMoment, ExecutionMoment, FrameMoment, ClientMoment, TurnMoment, LogMoment]);
+export const Moment = Schema.Union([EventMoment, WordsMoment, ToolMoment, LookMoment, LlmMoment, BashMoment, ExecutionMoment, FrameMoment, ClientMoment, TurnMoment, CompactionMoment, LogMoment]);
 
 export type Moment = typeof Moment.Type;
 

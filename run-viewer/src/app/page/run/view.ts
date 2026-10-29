@@ -48,16 +48,17 @@ const tokenCount = (tokens: Schema.Json, key: keyof typeof TokenCounts.Type): nu
 		() => 0,
 	);
 
-const spent = new WeakMap<Run, ReadonlyArray<Extract<Run["moments"][number], { readonly kind: "turn" | "llm" }>>>();
+const spent = new WeakMap<Run, ReadonlyArray<Extract<Run["moments"][number], { readonly kind: "turn" | "compaction" | "llm" }>>>();
 
-/** The run's turns and model calls from code, the moments that spend tokens. */
-const spentOf = (run: Run) => memo(spent, run, ({ moments }) => moments.flatMap((moment) => (moment.kind === "turn" || moment.kind === "llm" ? [moment] : [])));
+/** The run's turns, compaction summaries and model calls from code, the moments that spend tokens. */
+const spentOf = (run: Run) => memo(spent, run, ({ moments }) => moments.flatMap((moment) => (moment.kind === "turn" || moment.kind === "compaction" || moment.kind === "llm" ? [moment] : [])));
 
-/** Turns, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown. */
+/** Turns, compaction summaries, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown. */
 const statsView = (h: H, run: Run, reached: number): Html => {
 	const counted = spentOf(run).filter((moment) => moment.at <= reached);
 	const sum = (pick: (moment: (typeof counted)[number]) => number): number => counted.reduce((total, moment) => total + pick(moment), 0);
 	const turns = counted.filter((moment) => moment.kind === "turn").length;
+	const summaries = counted.filter((moment) => moment.kind === "compaction").length;
 	const cost = sum((moment) => moment.cost);
 	const stat = (name: string, value: string, title = ""): Html => h.span(title === "" ? [] : [h.Title(title)], [`${name} `, h.b([], [value])]);
 
@@ -65,7 +66,8 @@ const statsView = (h: H, run: Run, reached: number): Html => {
 		[h.Class("stats")],
 		[
 			stat("turns", String(turns)),
-			stat("AI calls from code", String(counted.length - turns), "model calls the agent's programs made, apart from its own turns"),
+			...(summaries > 0 ? [stat("compactions", String(summaries), "summary requests that shortened the agent's conversation; their tokens and spend are counted below")] : []),
+			stat("AI calls from code", String(counted.length - turns - summaries), "model calls the agent's programs made, apart from its own turns"),
 			h.span(
 				[],
 				[

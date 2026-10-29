@@ -125,6 +125,7 @@ export function steps(r: Run): Step[] {
 			case "frame":
 			case "client":
 			case "turn":
+			case "compaction":
 				return null;
 		}
 	};

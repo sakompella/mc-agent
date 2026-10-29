@@ -69,7 +69,7 @@ Each answer is cached by the hash of its request in `--summaries-root` (default 
 | Moment | Source |
 |---|---|
 | user, words, tool calls (those inside an older run's `parallel` too) and the images their results showed | `records/session.sqlite`, the main conversation, with each tool call joined to its result and a `bash` call to the command it started; an image is served from it |
-| turns and their spend, model calls from code and the images they sent | `control/trace.jsonl` (`turn` and `model-call` spans) and the blobs they name |
+| turns and their spend, compaction summaries and theirs, model calls from code and the images they sent | `control/trace.jsonl` (`turn`, `compaction` and `model-call` spans) and the blobs they name |
 | agent logs with severity and execution | `control/trace.jsonl` (`log` spans) |
 | bash commands | `records/bash/<id>.json`, and `records/workspace/.bash/<id>.log` once the run saved its workspace; one with no end in a finished run was interrupted |
 | executions | `control/trace.jsonl`: the `hello` event while open, the `execution` span with its source blob once ended; the bash command is the one whose span the execution claimed as its parent |

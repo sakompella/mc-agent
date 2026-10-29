@@ -269,9 +269,9 @@ const readTrace = (path: string, blobs: string) => {
 		} else if (span.kind === "log") {
 			const fields = Object.fromEntries(Object.entries(attrs).filter(([key]) => key !== "level"));
 			moments.push({ kind: "log", at: isoMs(span.start), execution: span.execution, event: span.name, level: pythonStr(attrs["level"] ?? "info"), fields });
-		} else if (span.kind === "turn") {
+		} else if (span.kind === "turn" || span.kind === "compaction") {
 			moments.push({
-				kind: "turn",
+				kind: span.kind,
 				at: isoMs(span.start),
 				end,
 				model: textOr(attrs["model"]),
