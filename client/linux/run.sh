@@ -65,6 +65,7 @@ parse_set() {
   [[ -z $SERVER || $SERVER =~ ^[^:[:space:]]+:[0-9]+$ ]] || die "--server must be HOST:PORT: $SERVER"
   SET_DIR=$(realpath -m "$ROOT/run/client/$NAME")
   if [[ $NAME == "$DEFAULT_NAME" ]]; then DEFAULT_TOKEN_FILE=$ROOT/run/bridge-token; else DEFAULT_TOKEN_FILE=$SET_DIR/bridge-token; fi
+  if [[ $NAME == "$DEFAULT_NAME" ]]; then GC_LOG=$ROOT/run/logs/client-gc.log; else GC_LOG=$SET_DIR/logs/client-gc.log; fi  # clientGcLog in tools/src/site.ts
   DEFAULT_TOKEN_FILE=$(realpath -m "$DEFAULT_TOKEN_FILE")  # resolved like TOKEN_FILE, so the two compare equal
   TOKEN_FILE=$(realpath -m "${TOKEN_FILE:-$DEFAULT_TOKEN_FILE}")
   PIDFILE=$SET_DIR/run.pid
@@ -146,6 +147,9 @@ case "${1:-}" in
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
     export LAMO_TOOLS=$TOOLS LAMO_CLIENT_RESOLUTION=$RESOLUTION
+    mkdir -p "$(dirname "$GC_LOG")"
+    # In the environment, not --jvm-arg: portablemc splits that at commas.
+    export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xlog:gc*:file=$GC_LOG:time,uptime,level,tags:filecount=3,filesize=10m"
     user_scope setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
       --jvm-arg=-Xms500M,-Xmx2560M -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \

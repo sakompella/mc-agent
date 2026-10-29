@@ -46,6 +46,9 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	}
 }
 
+/** Where the client of `set` logs its garbage collection, below the checkout that starts it (tools/src/make-launch-cmd.ts, client/linux/run.sh). */
+export const clientGcLog = (root: string, set: GameSet): string => (set.isDefault ? join(root, "run", "logs", "client-gc.log") : join(root, "run", "client", set.player, "logs", "client-gc.log"));
+
 export const settingsFile = (root: string, name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(root, "run", "sets", `${name}.env`));
 
 export interface ServerAddress {
