@@ -4,7 +4,7 @@ To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/
 
 Machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/results/2026-10-19-hp-client-test.md`). The agent, the sets' clients and the run viewer run there too. `docs/ARCHITECTURE.md` says what the parts are.
 
-The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started over ssh with `server/run.sh` in `~/lamo/server/server`; there is no systemd unit ("Server on server-box"). The M4 can host the server too ("Switch the server host"). The M4 can run a hidden client as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
+The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started with `server/run.sh` in `~/lamo/server/server`, by a boot unit or by `tools/mc.sh up` ("Boot units", "Server on server-box"). The M4 can host the server too ("Switch the server host"). The M4 can run a hidden client as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
 
 Machine-specific values (server address, ports, RCON password, ssh command) live in `run/site.env`, which is not in git. `run/site.env.example` documents every key.
 
@@ -85,16 +85,38 @@ If the process is killed, or the server or client disconnects during cleanup, ke
 
 Scripted mineflayer bots that act as other players in live tests (ADR-0026). The package is `testbots/`; its README has the live check (`cd testbots && bun run live-check --name tb_alpha`, on the set `LAMO_SET` names, the bot whitelisted first), the script API and the knockback patch note. Run one live check at a time per set.
 
-## Run viewer
+## Boot units
 
-A read-only page per programming-agent run, live or replayed, for the user, with a stream of each set's client screen when turned on (`run-viewer/README.md`). On server-box it runs as a transient service of the user manager, so it survives T3 restarts, and listens on loopback and the tailnet address, port 8771:
+On a Linux host with a systemd user manager and linger (`loginctl enable-linger $USER`; on for USER on server-box), user units bring the stack back after a reboot. `tools/src/boot-units.ts` writes them into `~/.config/systemd/user/`, so they hold this checkout's path and `~/lamo/env.sh` (sourced by `tools/with-env.sh` when the file exists):
+
+| Unit | Runs | For |
+| --- | --- | --- |
+| `lamo-server@SET.service` | `tools/mc.sh --set SET run-server` (`run.sh setup`, then `server/run.sh run`); up once the server answers RCON | each set whose server runs on this host (no `MC_SERVER_SSH`) |
+| `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set whose client runs on this host (no `MC_CLIENT_SSH`) |
+| `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
+| `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
+
+On server-box that is servers and clients for `lamo` and `lamo_b`, the `lamo_c` server and its tunnel, and the viewer. The `lamo_c` client is a LaunchAgent on the Mac and stays there.
 
 ```sh
-cd ~/lamo/mc-agent-tampering
-XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --unit=lamo-stand --working-directory="$PWD" \
-  nix develop --command bun run-viewer/src/server/main.ts --host 127.0.0.1 --host "$(tailscale ip -4)"
-XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status lamo-stand      # journalctl --user -u lamo-stand for its log
-XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-stand        # before starting it again after a pull
+tools/mc.sh install-units          # writes the files, daemon-reload, enable; starts nothing. Run again after a pull that changes a unit
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user start lamo-server@lamo.service lamo-client@lamo.service
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status 'lamo-*'
+```
+
+A new set's units are enabled by running `install-units` again after its settings file exists. To remove one: `systemctl --user disable --now NAME`.
+
+Servers and clients have `CPUWeight=400` (the default is 100) because hp's CPU was saturated by other jobs and client fps fell to 22 to 29 (`.audit/reports/lag-scan-2026-10-29.md`). The tunnel and the viewer keep the default.
+
+The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` or `down` ends the process the unit supervises; a stop that exits cleanly (the server's exit 143) does not restart it, but check `systemctl --user status` after one. Use `systemctl --user stop` to take a set down for long. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. The `lamo_c` Mac client survives an hp reboot but keeps a dead server connection: `tools/mc.sh --set lamo_c restart-client` after it.
+
+## Run viewer
+
+A read-only page per programming-agent run, live or replayed, for the user, with a stream of each set's client screen when turned on (`run-viewer/README.md`). On server-box it runs as the boot unit `lamo-viewer.service` ("Boot units"), so it survives T3 restarts and reboots, and listens on loopback and the tailnet address, port 8771. By hand, from the repo root: `nix develop --command bun run-viewer/src/server/main.ts --host 127.0.0.1 --host "$(tailscale ip -4)"`.
+
+```sh
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user status lamo-viewer      # journalctl --user -u lamo-viewer for its log
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart lamo-viewer     # after a pull
 ```
 
 Open `http://<server-box tailnet address>:8771/`.
@@ -108,7 +130,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 - sha256: `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`
 - Source: `https://fill-data.papermc.io/v1/objects/<sha256>/paper-1.21.11-132.jar` (PaperMC downloads service, `/v3/projects/paper/versions/1.21.11/builds/latest`).
 - `server/run.sh` pins the build and the hash. `run.sh setup` (and `start`, which calls it first) downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
-- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`. Seed 424242.
+- Java 21, Aikar's flags with `-Xms256M -Xmx3G` (`AIKAR_FLAGS` in `server/run.sh`). On server-box the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`. `mc.sh sync-server` builds the telemetry plugin with that same JDK (`run.sh java-home`), so no `JAVA_HOME` is needed in the shell. Seed 424242.
 - On first start Paper moves the nether and end into `world_nether` and `world_the_end`.
 - The hidden client stays Fabric 1.21.11 with Sodium, lamo and spark 1.10.170. `client/mods.json` pins spark and its sha512; every instance installs it on Linux and the Mac, with Fabric API for spark's command API dependency.
 
@@ -255,14 +277,12 @@ The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server
 
 Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. The default Mac client keeps its original priority and `kickstart -k` restart path. Starting a named client also prints load and free-memory readings.
 
-Run these steps on server-box. The transient tunnel service runs in hp's user manager, outside T3's service cgroup. It creates no persistent unit. Restart it after a lost SSH connection. `status` and `up` check the bridge on hp through this tunnel, not only on the Mac.
+Run these steps on server-box. The tunnel is the boot unit `lamo-tunnel@lamo_c.service` ("Boot units"), which runs in hp's user manager, outside T3's service cgroup, and restarts after a lost SSH connection. `status` and `up` check the bridge on hp through this tunnel, not only on the Mac.
 
-1. Start the tunnel.
+1. Start the tunnel (it starts at boot).
 
    ```sh
-   XDG_RUNTIME_DIR=/run/user/1000 systemd-run --user --quiet --collect --unit=lamo-c-bridge \
-     ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-     -L 127.0.0.1:8773:127.0.0.1:8773 mac-a
+   XDG_RUNTIME_DIR=/run/user/1000 systemctl --user start lamo-tunnel@lamo_c.service
    ```
 
 2. Start this set and check it. Hold its lock for the whole live check.
@@ -281,7 +301,7 @@ Run these steps on server-box. The transient tunnel service runs in hp's user ma
 4. Stop only the tunnel service.
 
    ```sh
-   XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-c-bridge.service
+   XDG_RUNTIME_DIR=/run/user/1000 systemctl --user stop lamo-tunnel@lamo_c.service
    ```
 
 Use `tools/mc.sh --set lamo_c start-client` to start it again without resetting the server world. Never stop `lamo` or `lamo_b` to use this set. Do not restart the Mac's T3 or OrbStack services. Mac client shutdown boots out only this set's LaunchAgent; the loop signals its child guard, which kills only the game process group it started. It never kills by process-name pattern. A bound bridge port refuses another start with `BridgePortInUse` and the listener PID when available. A SIGKILL cannot run cleanup; do not kill the guard or loop that way.
@@ -363,7 +383,7 @@ Early-game runs (`bun run liveeval ...`) do not need the old world files. They r
 
 The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Tailscale IP (`100.64.0.7`), `MC_SERVER_SSH="ssh -o ConnectTimeout=10 server-box"`, `MC_SERVER_DIR=lamo/server`, `MC_SERVER_ENV=lamo/env.sh`. `tools/mc.sh` runs the copy of `server/run.sh` that `sync-server` put in `~/lamo/server/server` there, over ssh: `up` runs `run.sh start` (detached with `setsid`), `down` runs `run.sh stop` (SIGTERM; Paper saves the worlds), `status` runs `run.sh status`, and `logs server` reads `~/lamo/server/server/logs/console-paper.log` there. Every one of those ssh commands sources `~/lamo/env.sh` first. liveeval pulls the telemetry run file over the same ssh command.
 
-- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`, for `liveeval harbor-check`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no systemd units, no crontab. `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
+- One directory: everything of ours on server-box lives in `~/lamo`: the server (`~/lamo/server`), client tests and benchmarks (`~/lamo/sandbox/<task>`), caches (`~/lamo/cache`), uv's Pythons (`~/lamo/share/uv/python`, for `liveeval harbor-check`), temp files (`~/lamo/tmp`) and Nix GC roots (`~/lamo/gcroots` for the client tests; the server's are in `~/lamo/server/server/.nix/`). Nothing else in `~`, no Nix profile installs, no crontab. The one thing outside `~/lamo` is the boot units in `~/.config/systemd/user` ("Boot units"). `~/lamo/env.sh` is not in git; make it on a new host with these lines (source it before any work there):
 
   ```sh
   export LAMO="$HOME/lamo" XDG_CACHE_HOME="$HOME/lamo/cache" XDG_DATA_HOME="$HOME/lamo/share" TMPDIR="$HOME/lamo/tmp"
@@ -377,7 +397,7 @@ The current server host. `run/site.env` sets `MC_SERVER_HOST` to server-box's Ta
   Paper picks up `JAVA_TOOL_OPTIONS` too: its console log starts with a "Picked up JAVA_TOOL_OPTIONS" line, and `-XX:+PerfDisableSharedMem` appears twice. Both are harmless.
 
 - Tools: on a Linux host with Nix, `run.sh` takes Java 21 (`jdk21_headless`) and `bun` from the nixpkgs revision pinned in `server/run.sh` (`NIXPKGS`), built with `nix build --out-link` into `.nix/` in the server directory; those links are the GC roots, so `nix-collect-garbage` keeps them. The first start fetches that nixpkgs source (about 30 s). Nothing is installed in a Nix profile. curl, perl, tar and sha256sum come from the system. Nothing in the NixOS system configuration was changed.
-- No unit and no linger. The server lives in the ssh session's scope after the session ends (logind `KillUserProcesses=false` there). After a reboot of server-box it is not running; `tools/mc.sh up` starts it.
+- The server's boot unit, `lamo-server@<set>.service`, starts it after a reboot ("Boot units"); a server started by `tools/mc.sh up` outlives its ssh session in a systemd scope (logind `KillUserProcesses=false` there).
 - `server-ip` is the Tailscale IP only, so game port and RCON listen on it only; the whitelist is on. Check from the M4: `nc -z 100.64.0.7 25565` and `nc -z 100.64.0.7 25575`. The host firewall already lets tailnet traffic reach both ports.
 - Undo: `tools/mc.sh down` (or `ssh server-box '. lamo/env.sh && bash lamo/server/server/run.sh stop'`), then remove `~/lamo` there. That removes the world too; copy `~/lamo/server/server/world*` and `logs/` off first.
 
