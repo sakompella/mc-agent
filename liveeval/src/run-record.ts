@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import { Schema } from "effect";
 import type { RecordJson } from "@lamo/core/json";
 import { parseJson, pythonDumps } from "@lamo/core/python-json";
+import { ResourcesSummary } from "./resource-record.ts";
 
 export { parseJson, type RecordJson };
 
@@ -159,6 +160,7 @@ const Usage = Schema.Struct(usageFields);
 const Recordings = Schema.Struct({
 	server: Schema.NullOr(Schema.JsonObject),
 	client_frames: Schema.NullOr(Schema.JsonObject),
+	resources: Schema.optionalKey(ResourcesSummary),
 });
 
 /** One latency stage over a run, nearest-rank, in milliseconds (`fps` in frames per second). */

@@ -12,7 +12,8 @@
     "./testing/fake-control": "./src/testing/fake-control.ts",
     "./testing/fixture-checkout": "./src/testing/fixture-checkout.ts",
     "./testing/fixture-set": "./src/testing/fixture-set.ts",
-    "./testing/scripted-rcon": "./src/testing/scripted-rcon.ts"
+    "./testing/scripted-rcon": "./src/testing/scripted-rcon.ts",
+    "./tick-query": "./src/tick-query.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

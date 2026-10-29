@@ -275,6 +275,16 @@ test("a run's record holds the spec it played, its run directory the spec as a f
 	expect(record.description.spec_digest).toBe(conditionsDigest(SPEC));
 });
 
+test("a scored run's record summarizes the resources the evaluator sampled while it played", async () => {
+	const { exit, runDir } = await trial();
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	const { resources } = recordOf(runDir).recordings;
+
+	expect(resources).toMatchObject({ load_over_cpus_s: expect.any(Number), gc: null });
+	expect(resources.samples).toBe(existsSync(join(runDir, "resources.jsonl")) ? readFileSync(join(runDir, "resources.jsonl"), "utf8").trim().split("\n").length : 0);
+});
+
 test("the player's deaths are reset after the set-up and before the contestant starts, and the record counts the run's deaths (#192)", async () => {
 	const { exit, commands, runDir } = await trial();
 

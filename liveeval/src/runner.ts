@@ -1,5 +1,5 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import type { GameSet } from "@lamo/tools/site";
+import { clientGcLog, type GameSet } from "@lamo/tools/site";
 import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, type PlatformError, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
@@ -15,6 +15,7 @@ import { followPauses, UNFREEZE } from "./pause.ts";
 import { type ReachTask, reach, verifierOf } from "./reach.ts";
 import { deathCount, PlayerOffline, readPosition, UnexpectedReply } from "./replies.ts";
 import { type Description, digest, taskVersion } from "./run-record.ts";
+import { hostRoots, recordResources, type Targets } from "./resources.ts";
 import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
 import {
 	type Ending,
@@ -484,6 +485,13 @@ const serverRecording = (runId: string, runDir: string) =>
 		return { server: stop };
 	});
 
+/** The set's client and server where they run on this host, by their pid files (client/linux/run.sh, server/run.sh), and the agent's runtime. */
+const resourceTargets = (site: Site, contestant: Contestant): Targets => ({
+	clientPidFile: site.set.clientSsh === undefined ? `${site.root}/run/client/${site.set.player}/run.pid` : undefined,
+	serverPidFile: site.set.serverSsh === undefined ? `${site.set.serverDir ?? site.root}/server/run.pid` : undefined,
+	agent: contestant.process,
+});
+
 /**
  * Plays one attempt: takes the arena, sets the world up, puts the player on the start with nothing, starts the contestant, scores until
  * the run ends, and puts everything back with every step attempted, once set-up has begun, however the attempt ends. Writes the run record,
@@ -583,6 +591,13 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							yield* send(`scoreboard players set ${player} deaths 0`);
 							const recording = yield* serverRecording(stage.runId, runDir);
 
+							const resources = yield* recordResources(
+								runDir,
+								hostRoots(site.root),
+								resourceTargets(site, contestant),
+								site.set.clientSsh === undefined ? clientGcLog(site.root, site.set) : undefined,
+							);
+
 							const watched = yield* Effect.gen(function* () {
 								yield* contestant.start(stage.objective, stage.seconds, runDir);
 								yield* stage.started;
@@ -593,6 +608,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							}).pipe(Effect.exit);
 
 							const server = yield* recording.server;
+							const resourceUse = yield* resources.stop;
 							const result = yield* watched;
 							const deaths = yield* overNewConnection(deathCount(player));
 							const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
@@ -600,7 +616,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-							return { watched: result, server, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
+							return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
 						});
 
 						return yield* Effect.onExit(played, () => putBack);
@@ -622,7 +638,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const scoredTrial = Effect.gen(function* () {
-				const { watched, server, deaths, optionsChanged, unresumed, pausedS } = yield* attempt;
+				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS } = yield* attempt;
 				const report = yield* contestant.report(runDir);
 				const fields = watched.scoring.fields;
 				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
@@ -659,7 +675,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 					verifier,
 					validity: { status, client_options_changed: optionsChanged, paused_s: round(pausedS, 1), unresumed_wait: unresumed, rate_limited_calls: rateLimitedCalls, agent_outcome: agentOutcome },
 					usage: report?.usage ?? null,
-					recordings: { server, client_frames: report?.clientFrames ?? null },
+					recordings: { server, client_frames: report?.clientFrames ?? null, resources: resourceUse },
 					extra,
 				});
 
