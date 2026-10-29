@@ -24,7 +24,7 @@ const withLongPromptTier = (price: Price): Price => ({
 /**
  * List prices in USD per million tokens, as Anthropic's and OpenAI's pricing pages give them on 2026-10-28
  * (platform.claude.com/docs/en/about-claude/pricing and the model pages developers.openai.com/api/docs/models/gpt-6.1-sol, gpt-6.1-terra,
- * gpt-6-luna and gpt-6-astra). Haiku is priced at its rate for prompts up to 100K tokens and Claude cache writes at the 5-minute rate; GPT
+ * gpt-6-luna and gpt-6-astra). Haiku is priced at its rate for prompts up to 100K tokens and Claude cache writes at the 5-minute rate (pi-ai charges a write the route reports at 1-hour retention at twice the input rate); GPT
  * cache writes at the 30-minute rate. `claude-opus-5-5-long` is Opus 5.5 with the long context window; Anthropic publishes no separate rate
  * for it, so it takes Opus 5.5's. Each GPT page says a prompt of more than 272K input tokens is billed at 2x input and cache rates and 1.5x
  * output for the whole request, so those models carry that tier.
