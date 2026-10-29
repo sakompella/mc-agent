@@ -40,6 +40,14 @@ const ModScreenSchema = Type.Object({
 		),
 	),
 	carried: Type.Optional(Type.Object({ name: Type.String(), count: Type.Integer() })),
+	effects: Type.Optional(Type.Array(Type.Object({ name: Type.String(), level: Type.Integer() }))),
+	inventory: Type.Optional(
+		Type.Array(
+			Type.Object({ group: Type.Union((["hotbar", "inventory", "armor", "offhand"] as const).map((g) => Type.Literal(g))), group_index: Type.Integer(), name: Type.String(), count: Type.Integer() }),
+		),
+	),
+	sky: Type.Optional(Type.Union((["day", "dusk", "night", "dawn"] as const).map((t) => Type.Literal(t)))),
+	weather: Type.Optional(Type.Union((["clear", "rain", "thunder"] as const).map((t) => Type.Literal(t)))),
 });
 
 const KIND = {
@@ -98,5 +106,9 @@ export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenSta
 				}))
 			: [],
 		carried: slotted && raw.carried !== undefined ? { item: clip(raw.carried.name), count: raw.carried.count } : null,
+		effects: raw.effects?.slice(0, 64).map(({ name, level }) => ({ name: clip(name), level })) ?? null,
+		inventory: raw.inventory?.slice(0, 41).map(({ group, group_index, name, count }) => ({ group, index: group_index, item: { name: clip(name), count } })) ?? null,
+		sky: raw.sky ?? null,
+		weather: raw.weather ?? null,
 	});
 }

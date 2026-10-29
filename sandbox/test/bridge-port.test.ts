@@ -282,7 +282,18 @@ describe("BridgePort over the current bridge", () => {
 		const port = portOf(bridge);
 		expect((await port.capabilities()).unwrap("caps").screenReported).toBe(true);
 		const frame = (await port.newestFrame()).unwrap("frame");
-		expect(frame?.screen).toEqual({ kind: "inventory", title: "Inventory", hud: null, hotbar: null, slots: [{ slot: 3, place: null, item: "Oak Log", count: 4, tooltip: null }], carried: null });
+		expect(frame?.screen).toEqual({
+			kind: "inventory",
+			title: "Inventory",
+			hud: null,
+			hotbar: null,
+			slots: [{ slot: 3, place: null, item: "Oak Log", count: 4, tooltip: null }],
+			carried: null,
+			effects: null,
+			inventory: null,
+			sky: null,
+			weather: null,
+		});
 		bridge.stop();
 	});
 
@@ -717,7 +728,20 @@ describe("live pixels and the mod's screen", () => {
 			hotbar: null,
 			slots: [],
 			carried: null,
+			effects: null,
+			inventory: null,
+			sky: null,
+			weather: null,
 		});
+		expect(
+			parseModScreen({
+				screen: "world",
+				effects: [{ name: "Speed", level: 2 }],
+				inventory: [{ group: "armor", group_index: 3, name: "Iron Helmet", count: 1 }],
+				sky: "dusk",
+				weather: "rain",
+			}).unwrap("world"),
+		).toMatchObject({ effects: [{ name: "Speed", level: 2 }], inventory: [{ group: "armor", index: 3, item: { name: "Iron Helmet", count: 1 } }], sky: "dusk", weather: "rain" });
 		expect(parseModScreen({ screen: "furnace", title: "Furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);

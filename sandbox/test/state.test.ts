@@ -1,0 +1,252 @@
+import { expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { fairState, STATE_LINE_CHARS, STATE_TEXT_CHARS, stateText } from "../../mcsdk/src/state.ts";
+import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, SeenEntity, Slot } from "../../mcsdk/src/public.ts";
+import { Game } from "../src/game.ts";
+import { fence } from "../src/bridge/ids.ts";
+import { GameSim } from "./sim/game-sim.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
+import { World } from "./sim/world.ts";
+
+/** A PNG's signature and IHDR chunk, which is all of the frame `fairState` reads. */
+const pngHeader = (width: number, height: number): string => {
+	const bytes = Buffer.alloc(24);
+
+	Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0, 0, 0, 13, 0x49, 0x48, 0x44, 0x52]).copy(bytes);
+	bytes.writeUInt32BE(width, 16);
+	bytes.writeUInt32BE(height, 20);
+
+	return bytes.toString("base64");
+};
+
+/** Names as long as the mod lets through, so the size bound is tested at its worst. */
+const name = gs.text({ minSize: 1, maxSize: 200 });
+
+const tenth = (tc: hegel.TestCase, min: number, max: number): number => tc.draw(gs.integers({ minValue: min * 10, maxValue: max * 10 })) / 10;
+
+const stack = gs.composite((tc) => ({ name: tc.draw(name), count: tc.draw(gs.integers({ minValue: 1, maxValue: 64 })) }));
+
+const inventorySlot = gs.composite((tc): Slot => ({
+	group: tc.draw(gs.sampledFrom(["hotbar", "inventory", "armor", "offhand"] as const)),
+	index: tc.draw(gs.integers({ minValue: 0, maxValue: 26 })),
+	item: tc.draw(stack),
+}));
+
+const CELLS = ["0", "+0.5", "-6", "-3", "-2..+1.5?", ">=+2?", "<=-3.5?", "?"];
+
+const grid = gs.composite((tc): HeightGrid => {
+	const width = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
+	const fluid = (): string | null => tc.draw(gs.optional(gs.sampledFrom(["Water", "Lava"])));
+	const names = Array.from({ length: 5 }, () => Array.from({ length: width }, fluid));
+
+	return {
+		turn: tc.draw(gs.sampledFrom(["grid lined up with your view", "grid turned 30° left of your view", "grid turned 15° right of your view"])),
+		rows: names.map((row) => row.map((fluidName) => (fluidName === null ? tc.draw(gs.sampledFrom(CELLS)) : null))),
+		names,
+	};
+});
+
+const entity = (frame: { width: number; height: number }) =>
+	gs.composite((tc): SeenEntity => {
+		const left = tc.draw(gs.integers({ minValue: 0, maxValue: frame.width - 8 }));
+		const top = tc.draw(gs.integers({ minValue: 0, maxValue: frame.height - 8 }));
+
+		return {
+			kind: tc.draw(name),
+			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 8, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 8, maxValue: frame.height })) },
+		};
+	});
+
+/** Numbers and names a server or the debug screen knows and a player does not, smuggled beside the observation's own fields. */
+const SMUGGLED = { position: { x: 81234.5, y: 64, z: -97531.25 }, biome: "SMUGGLED_BIOME", light: { block: 13, sky: 15 }, seed: 424242 };
+
+/** An observation the mod could send, with smuggled fields beside it, and the size of its frame. */
+type Drawn = { observation: Observation; frame: { width: number; height: number } };
+
+const observation = gs.composite((tc): Drawn => {
+	const frame = { width: tc.draw(gs.integers({ minValue: 320, maxValue: 2560 })), height: tc.draw(gs.integers({ minValue: 180, maxValue: 1440 })) };
+	const inGame = tc.draw(gs.booleans());
+
+	const observation: Observation = {
+		...SMUGGLED,
+		frame: "b:1",
+		png: pngHeader(frame.width, frame.height),
+		capturedAt: new Date(0).toISOString(),
+		screen: { id: 1, kind: inGame ? "game" : tc.draw(gs.sampledFrom(["inventory", "container", "death", "menu"] as const)), title: inGame ? null : tc.draw(name) },
+		hud: tc.draw(
+			gs.optional(
+				gs.composite((d) => ({
+					health: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
+					hunger: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
+					armor: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
+					air: d.draw(gs.optional(gs.integers({ minValue: 0, maxValue: 10 }))),
+					xpLevel: d.draw(gs.integers({ minValue: 0, maxValue: 100 })),
+				})),
+			),
+		),
+		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(stack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+		slots: [],
+		carried: null,
+		camera: tc.draw(gs.optional(gs.composite((d) => ({ yaw: tenth(d, -180, 179.9), pitch: tenth(d, -90, 90) })))),
+		inBlock: tc.draw(
+			gs.optional(
+				gs.composite((d) => ({
+					x: d.draw(gs.integers({ minValue: 0, maxValue: 99 })) / 100,
+					y: d.draw(gs.integers({ minValue: 0, maxValue: 99 })) / 100,
+					z: d.draw(gs.integers({ minValue: 0, maxValue: 99 })) / 100,
+				})),
+			),
+		),
+		effects: tc.draw(
+			gs.optional(
+				gs.arrays(
+					gs.composite((d) => ({ name: d.draw(name), level: d.draw(gs.integers({ minValue: 1, maxValue: 12 })) })),
+					{ maxSize: 12 },
+				),
+			),
+		),
+		inventory: tc.draw(gs.optional(gs.arrays(inventorySlot, { maxSize: 41 }))),
+		sky: tc.draw(gs.optional(gs.sampledFrom(["day", "dusk", "night", "dawn"] as const))),
+		weather: tc.draw(gs.optional(gs.sampledFrom(["clear", "rain", "thunder"] as const))),
+		crosshair: tc.draw(
+			gs.optional(
+				gs.oneOf<Crosshair>(
+					gs.just({ kind: "nothing" } as const),
+					gs.composite((d) => ({ kind: "target" as const, name: d.draw(name), blocks: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))) })),
+				),
+			),
+		),
+		entities: tc.draw(gs.optional(gs.arrays(entity(frame), { maxSize: 8 }))),
+		heightGrid: tc.draw(gs.optional(grid)),
+	};
+
+	return { observation, frame };
+});
+
+const chatLines = gs.arrays(
+	gs.composite((tc): ChatLine => ({ sender: tc.draw(gs.optional(name)), text: tc.draw(gs.text({ maxSize: 256 })) })),
+	{ maxSize: 8 },
+);
+
+test("property: the state copies what the observation shows and derives the rest from it, with nothing else; its text stays within its bounds", () =>
+	hegel.test((tc) => {
+		const { observation: seen, frame } = tc.draw(observation);
+		const chat = tc.draw(chatLines);
+		const state = fairState(seen, chat);
+		const text = stateText(state);
+
+		expect(state.screen).toEqual(seen.screen === null ? null : { kind: seen.screen.kind, title: seen.screen.title });
+		expect([state.hud, state.hotbar, state.camera, state.inBlock, state.effects, state.inventory, state.sky, state.weather]).toEqual([
+			seen.hud,
+			seen.hotbar,
+			seen.camera,
+			seen.inBlock,
+			seen.effects,
+			seen.inventory,
+			seen.sky,
+			seen.weather,
+		]);
+		expect(state.chat).toEqual(chat.slice(-3));
+
+		const crosshair = seen.crosshair ?? null;
+
+		const inReach: InReach | null =
+			crosshair === null
+				? null
+				: crosshair.kind === "target" && crosshair.blocks !== null && crosshair.blocks <= 4
+					? { kind: "target", name: crosshair.name, blocks: crosshair.blocks }
+					: { kind: "nothing" };
+
+		expect(state.crosshair).toEqual(inReach);
+		expect(state.entities?.map(({ kind }) => kind) ?? null).toEqual(seen.entities?.map(({ kind }) => kind) ?? null);
+
+		for (const [i, { side }] of (state.entities ?? []).entries()) {
+			const box = seen.entities?.[i]?.box;
+			const centre = box === undefined ? 0 : (box.left + box.right) / 2;
+
+			expect(side === "left" ? centre < frame.width / 3 : side === "right" ? centre > (frame.width * 2) / 3 : centre >= frame.width / 3 && centre <= (frame.width * 2) / 3).toBe(true);
+		}
+
+		expect(state.ground === null).toBe((seen.heightGrid ?? null) === null);
+
+		const everything = `${JSON.stringify(state)}\n${text}`;
+
+		for (const smuggled of ["81234", "97531", "SMUGGLED_BIOME", "424242", "position", "biome", "light", "seed"]) expect(everything).not.toContain(smuggled);
+		expect(Object.keys(state).toSorted()).toEqual(["camera", "chat", "crosshair", "effects", "entities", "ground", "hotbar", "hud", "inBlock", "inventory", "screen", "sky", "weather"]);
+		expect(text.length).toBeLessThanOrEqual(STATE_TEXT_CHARS);
+
+		for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
+	}));
+
+const fairStateBase: Observation = {
+	frame: "b:1",
+	png: pngHeader(854, 480),
+	capturedAt: new Date(0).toISOString(),
+	screen: { id: 1, kind: "game", title: null },
+	hud: null,
+	hotbar: null,
+	slots: [],
+	carried: null,
+	camera: null,
+	inBlock: null,
+	effects: null,
+	inventory: null,
+	sky: null,
+	weather: null,
+};
+
+test("the ground names the cells straight ahead, then the fluids and deep drops beside them, nearest first", () => {
+	const ground: HeightGrid = {
+		turn: "grid turned 30° left of your view",
+		rows: [
+			["0", "0", "0", "-6", "0"],
+			["0", null, "0", "0", "0"],
+			["0", "0", "+1", ">=+2?", "?"],
+			["0", "0", "0", "0", "0"],
+			["0", "0", "<=-3.5?", "0", "0"],
+		],
+		names: [
+			[null, null, null, null, null],
+			[null, "Lava", null, null, null],
+			[null, null, null, null, null],
+			[null, null, null, null, null],
+			[null, null, null, null, null],
+		],
+	};
+
+	const seen = fairState({ ...fairStateBase, heightGrid: ground });
+
+	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); Lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
+});
+
+test("property: over the simulator's states, the state matches the observation and its entities are placed and sized in the frame", () =>
+	hegel.testAsync(
+		async (tc) => {
+			const clock = new VirtualClock(0);
+			const world = new World();
+			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 } }];
+			const sim = new GameSim({ clock, world, crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })) }, entities });
+			void sim.start();
+			await clock.advance(200);
+			const game = new Game(sim, clock);
+			(await clock.until(game.start())).unwrap();
+
+			for (const _ of Array.from({ length: tc.draw(gs.integers({ minValue: 0, maxValue: 3 })) })) {
+				await clock.until(game.look("t", fence(1), { yaw: tc.draw(gs.integers({ minValue: -90, maxValue: 90 })), pitch: 0 }));
+				await clock.until(game.move("t", fence(1), { forward: 1, strafe: 0, gait: "walk", durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 1500 })) }));
+			}
+
+			const dump = await clock.until(game.state(["crosshair", "entities"]));
+			const seen = await clock.until(game.observe(["crosshair", "entities"]));
+
+			expect(dump?.state).toEqual(seen === null ? undefined : fairState(seen));
+			expect(dump?.state.camera).toEqual(world.camera());
+			expect(dump?.state.inBlock).toEqual(world.inBlock());
+			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", side: "ahead", size: "large" }]);
+			expect(dump?.text).toContain("in view: Skeleton ahead large");
+
+			sim.stop();
+		},
+		{ testCases: 15 },
+	));

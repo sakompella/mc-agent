@@ -101,6 +101,8 @@ export interface GamePort {
 	time(): PortResult<BridgeInstant>;
 	/** Null while the bridge has no frame yet or is busy. */
 	newestFrame(): PortResult<BridgeFrame | null>;
+	/** Starts the lease of each helper read that is on, which lapses when no frame asks for it for two seconds, and waits for a frame that has them all, up to a second. */
+	warmReads?(): Promise<void>;
 	/** Null when the mod does not support screen reports; failures are errors. No frame encoding. */
 	readScreen(): PortResult<BridgeScreen | null>;
 	acquire(session: SessionId): PortResult<ControlSession>;

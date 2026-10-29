@@ -105,6 +105,50 @@ export type Camera = { pitch: number; yaw: number };
  */
 export type InBlock = { x: number; y: number; z: number };
 
+/** A status effect whose icon is drawn: its display name and its level, 1 for I, as the inventory screen names it. */
+export type Effect = { name: string; level: number };
+
+/** The time of day as the sky shows it, in four parts: `day`, `dusk` (sunset), `night` and `dawn` (sunrise). */
+export type SkyTime = "day" | "dusk" | "night" | "dawn";
+
+/** The weather as the sky shows it. */
+export type Weather = "clear" | "rain" | "thunder";
+
+/** A chat line as the chat shows it: `sender` null for a line from the server. */
+export type ChatLine = { sender: string | null; text: string };
+
+/** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
+export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+
+/** What the crosshair meets within reach, about four blocks, where the game outlines it; `nothing` beyond. */
+export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
+
+/**
+ * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
+ * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
+ * entities in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
+ * light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or the run has its
+ * helper read off (`crosshair`, `entities`, `ground`).
+ */
+export type FairState = {
+	screen: { kind: ScreenKind; title: string | null } | null;
+	hud: Hud | null;
+	effects: readonly Effect[] | null;
+	hotbar: Hotbar | null;
+	inventory: readonly Slot[] | null;
+	camera: Camera | null;
+	inBlock: InBlock | null;
+	crosshair: InReach | null;
+	entities: readonly EntityInView[] | null;
+	ground: string | null;
+	sky: SkyTime | null;
+	weather: Weather | null;
+	chat: readonly ChatLine[];
+};
+
+/** `core.state()`'s answer: the state, and the few lines of `text` the main conversation gets after each bash result. */
+export type StateDump = { state: FairState; text: string };
+
 /**
  * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
  * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
@@ -112,6 +156,9 @@ export type InBlock = { x: number; y: number; z: number };
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown,
  * and `hotbar` while the hotbar is not drawn (a menu is open, the HUD is hidden, in spectator mode) or the client does not report it.
  * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
+ * `effects` are the status effects whose icons are drawn, null while the HUD is not shown. `inventory` is the player's own inventory as its screen (key E)
+ * shows it at any moment, open or not: the occupied slots of the hotbar, inventory, armor and off hand groups. `sky` and `weather` are what the sky shows,
+ * null where there is none (the Nether, the End) or while a screen covers the world. Each is null when the client does not report it.
  */
 export type Observation = {
 	frame: string;
@@ -124,6 +171,10 @@ export type Observation = {
 	carried: Stack | null;
 	camera: Camera | null;
 	inBlock: InBlock | null;
+	effects: readonly Effect[] | null;
+	inventory: readonly Slot[] | null;
+	sky: SkyTime | null;
+	weather: Weather | null;
 	heightGrid?: HeightGrid | null;
 	crosshair?: Crosshair | null;
 	entities?: readonly SeenEntity[] | null;
@@ -282,6 +333,7 @@ export type BrokerRequests = {
 	ping: { args: {}; result: { pong: true } };
 	hello: { args: { protocol: number } & Hello; result: { run: string; execution: string; protocol: number } };
 	observe: { args: ObserveArgs; result: WireObservation };
+	state: { args: {}; result: StateDump };
 	"events.read": { args: EventsArgs; result: EventsBatch };
 	move: { args: MoveArgs; result: WireOutcome<Applied> };
 	look: { args: LookArgs; result: WireOutcome<Applied> };
@@ -313,6 +365,8 @@ export type Core = InteractCore & {
 	readonly events: Events;
 	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
+	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines, as a `FairState` and as the few lines of text the main conversation gets after each bash result. */
+	state(): Promise<Outcome<StateDump>>;
 	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended and how far the player moved over it as `moved`. */
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn, with the turn it made as `turn`. */

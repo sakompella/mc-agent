@@ -6,7 +6,7 @@ import type * as sdk from "../../../mcsdk/src/public.ts";
 
 /**
  * What is on the player's screen at one moment, as the lamo mod reads it from the client (ADR-0030). It is a closed type: there is no
- * field for coordinates, for what is where in the world, for distances, for mob health, for the inventory beyond the hotbar or for anything out of view,
+ * field for coordinates, for what is where in the world, for distances, for mob health or for anything out of view (the inventory is in it because its screen shows it at any moment),
  * and `parseScreenState` refuses a value that carries one. A model may be told only what this type can hold.
  */
 const SCREEN_KINDS = ["game", "inventory", "container", "crafting", "chat", "death", "disconnect", "menu", "other"] as const;
@@ -36,8 +36,23 @@ export type SlotState = { slot: number; place: { group: SlotGroup; index: number
 /** The stack on the mouse cursor while a menu is open. */
 type CarriedStack = { item: string; count: number };
 
-/** `hud` and `hotbar` are null while they are not shown, or when the mod does not report them. `carried` is null while nothing is carried. */
-export type ScreenState = { kind: ScreenKind; title: string | null; hud: Hud | null; hotbar: Hotbar | null; slots: readonly SlotState[]; carried: CarriedStack | null };
+/**
+ * `hud` and `hotbar` are null while they are not shown, or when the mod does not report them. `carried` is null while nothing is carried.
+ * `effects`, the status effects drawn, `inventory`, the player's own occupied slots as the inventory screen (key E) shows them at any moment, and
+ * `sky` and `weather`, what the sky shows, are null where they are not shown and from a mod older than them.
+ */
+export type ScreenState = {
+	kind: ScreenKind;
+	title: string | null;
+	hud: Hud | null;
+	hotbar: Hotbar | null;
+	slots: readonly SlotState[];
+	carried: CarriedStack | null;
+	effects: readonly sdk.Effect[] | null;
+	inventory: readonly sdk.Slot[] | null;
+	sky: sdk.SkyTime | null;
+	weather: sdk.Weather | null;
+};
 
 export class BadScreenState extends TaggedError("BadScreenState")<{ message: string }> {}
 
@@ -72,6 +87,17 @@ const HotbarSchema = Type.Object({ slots: Type.Array(Nullable(HotbarStackSchema)
 
 const CarriedSchema = Type.Object({ item: Line, count: Type.Integer({ minimum: 1, maximum: 99 }) }, { additionalProperties: false });
 
+const EffectSchema = Type.Object({ name: Line, level: Type.Integer({ minimum: 1, maximum: 256 }) }, { additionalProperties: false });
+
+const InventorySlotSchema = Type.Object(
+	{
+		group: Type.Union((["hotbar", "inventory", "armor", "offhand"] as const).map((g) => Type.Literal(g))),
+		index: Type.Integer({ minimum: 0, maximum: 26 }),
+		item: Type.Object({ name: Line, count: Type.Integer({ minimum: 1, maximum: 99 }) }, { additionalProperties: false }),
+	},
+	{ additionalProperties: false },
+);
+
 /** The whole contract of a screen state. `additionalProperties: false` at every level is what keeps coordinates, world data and the rest of the inventory out. */
 const ScreenSchema = Type.Object(
 	{
@@ -81,6 +107,10 @@ const ScreenSchema = Type.Object(
 		hotbar: Nullable(HotbarSchema),
 		slots: Type.Array(SlotSchema, { maxItems: 120 }),
 		carried: Nullable(CarriedSchema),
+		effects: Nullable(Type.Array(EffectSchema, { maxItems: 64 })),
+		inventory: Nullable(Type.Array(InventorySlotSchema, { maxItems: 41 })),
+		sky: Nullable(Type.Union((["day", "dusk", "night", "dawn"] as const).map((t) => Type.Literal(t)))),
+		weather: Nullable(Type.Union((["clear", "rain", "thunder"] as const).map((t) => Type.Literal(t)))),
 	},
 	{ additionalProperties: false },
 );
@@ -108,4 +138,4 @@ export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenS
 
 export const FULL_HUD: Hud = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
 
-export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: FULL_HUD, hotbar: null, slots: [], carried: null });
+export const initialScreen = (): ScreenState => ({ kind: "game", title: null, hud: FULL_HUD, hotbar: null, slots: [], carried: null, effects: null, inventory: null, sky: null, weather: null });
