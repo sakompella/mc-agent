@@ -24,6 +24,7 @@ const RUN: Run = {
 	frameSize: null,
 	evaluator: null,
 	latency: {},
+	resources: [],
 	moments: Array.from({ length: 5 }, (_, index) => ({
 		kind: "tool" as const,
 		id: `call-${index}`,

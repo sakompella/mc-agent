@@ -5,7 +5,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { stamp } from "./local-time.ts";
 import { buildLaunch } from "./make-launch-cmd.ts";
-import { Sets } from "./site.ts";
+import { clientGcLog, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool } from "./tool.ts";
 
 const TOOL = "hidden-client";
@@ -88,7 +88,7 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 		const out = join(root, "logs/hidden-client");
 		const when = stamp(new Date(yield* Clock.currentTimeMillis));
 		const handshake = join(out, `handshake-${stage}-${when}`);
-		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: set.isDefault ? undefined : join(root, "run", "client", set.player, "logs", "client-gc.log") });
+		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: clientGcLog(root, set) });
 		const command = yield* hiddenCommand(launch, stage, handshake);
 
 		yield* fs.makeDirectory(out, { recursive: true });

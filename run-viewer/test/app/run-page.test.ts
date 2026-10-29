@@ -23,6 +23,7 @@ const replay: Run = {
 	frameSize: null,
 	evaluator: null,
 	latency: {},
+	resources: [],
 	moments: [
 		{ kind: "words", at: second(1), text: "Looking around.", thinking: "" },
 		{ kind: "tool", id: "call-1", at: second(5), end: second(6), name: "bash", args: { command: "ls" }, ok: true, result: "" },

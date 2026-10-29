@@ -21,6 +21,7 @@ const run: Run = {
 	frameSize: null,
 	evaluator: null,
 	latency: {},
+	resources: [],
 	moments: [
 		{ kind: "words", at: START + 1000, text: "Looking around.", thinking: "" },
 		{ kind: "bash", at: START + 2000, end: START + 3000, id: 1, command: "ls", mode: "run", span: "span-1", status: "exit 0", tail: "", output: "" },

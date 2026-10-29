@@ -51,6 +51,8 @@ export interface Contestant {
 	/** What its agent runs with, as fixed when `start` returned; null when no agent runs. */
 	readonly settings: Effect.Effect<AgentSettings | null>;
 	readonly manifest: Effect.Effect<ManifestRead | null>;
+	/** The agent's runtime process and the workspace its sandbox containers mount, once it started; null for a human. */
+	readonly process: Effect.Effect<{ readonly pid: number; readonly workspace: string } | null>;
 	/** Its records' counts, after the arena is restored; none for a human. Fails when an agent left no score. */
 	readonly report: (runDir: string) => Effect.Effect<AgentReport | undefined, RunFailed, Needs>;
 }
@@ -144,6 +146,7 @@ export const human = (player: string, server: { readonly host: string; readonly 
 				agent: () => Effect.succeed(agentRecord({ name: "human", label: "human", cmd: [], args: [], sourceFrameSize: null, agentDir: null, manifest: {} })),
 				settings: Effect.succeed(null),
 				manifest: Effect.succeed(null),
+				process: Effect.succeed(null),
 				report: () => Effect.succeed(undefined),
 			})
 		: Effect.fail(new NotATestName({ player }));

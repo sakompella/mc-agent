@@ -1,12 +1,12 @@
 import { homedir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { dirname, resolve } from "node:path";
 import { Clock, Duration, Effect, FileSystem, Option, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { Bridge } from "./bridge.ts";
 import { lastGcPause, processUse } from "./host-stats.ts";
 import { Remote } from "./remote.ts";
-import { GameSet, Sets } from "./site.ts";
+import { clientGcLog, GameSet, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool } from "./tool.ts";
 
 /** The bridge's frame statistics since the last reset (mod/README.md, `GET /stats`). */
@@ -104,7 +104,7 @@ if (import.meta.main) {
 					minutes: flags.minutes,
 					windowSeconds: flags.window,
 					out: resolve(flags.out),
-					gcLog: Option.getOrElse(flags.gcLog, () => join(CHECKOUT, "run", set.isDefault ? "logs" : `client/${set.player}/logs`, "client-gc.log")),
+					gcLog: Option.getOrElse(flags.gcLog, () => clientGcLog(CHECKOUT, set)),
 					pid: Option.getOrUndefined(flags.pid),
 				}).pipe(Effect.provide(Bridge.layer(set)), Effect.provide(Remote.layer(local)));
 			}).pipe(Effect.provide(Sets.layer(CHECKOUT, process.env)), Effect.provide(FetchHttpClient.layer)),

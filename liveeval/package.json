@@ -20,6 +20,7 @@
     "./python-numbers": "./src/python-numbers.ts",
     "./reach": "./src/reach.ts",
     "./replies": "./src/replies.ts",
+    "./resource-record": "./src/resource-record.ts",
     "./run-record": "./src/run-record.ts",
     "./run-records": "./src/run-records.ts",
     "./runner": "./src/runner.ts",

@@ -136,7 +136,24 @@ export type Moment = typeof Moment.Type;
 /** Per latency stage with samples, its nearest-rank percentiles over the run, in milliseconds (`fps` in frames per second; `docs/LOGS.md`, "Latency"). */
 export const Latency = Schema.Record(Schema.String, Schema.Struct({ count: Schema.Int, p50: Schema.Number, p90: Schema.Number, p99: Schema.Number }));
 
-/** A run: what it was, the evaluator's score if it scored it, its latency, and everything that happened, sorted by `at`. */
+const Level = Schema.NullOr(Schema.Number);
+
+/** One of the evaluator's resource samples (docs/LOGS.md, "Resources"): CPU in cores, `busy` the host's share of CPUs not idle, `load` its 1-minute load per CPU, `tickMs` the server's tick p99 of a 5 s window. */
+export const ResourcePoint = Schema.Struct({
+	at: Ms,
+	client: Level,
+	server: Level,
+	busy: Schema.Number,
+	load: Schema.Number,
+	fps: Level,
+	loopFps: Level,
+	loopMsMax: Level,
+	tickMs: Level,
+});
+
+export type ResourcePoint = typeof ResourcePoint.Type;
+
+/** A run: what it was, the evaluator's score if it scored it, its latency, the evaluator's resource samples, and everything that happened, sorted by `at`. */
 export const Run = Schema.Struct({
 	id: Schema.String,
 	startedAt: Ms,
@@ -148,6 +165,7 @@ export const Run = Schema.Struct({
 	frameSize: Schema.NullOr(FrameSize),
 	evaluator: Schema.NullOr(Evaluator),
 	latency: Latency,
+	resources: Schema.Array(ResourcePoint),
 	moments: Schema.Array(Moment),
 });
 

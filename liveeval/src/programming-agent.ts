@@ -360,6 +360,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				),
 			settings: Effect.sync(() => started?.settings ?? agentSettings({}, [])),
 			manifest: Effect.sync(() => started?.manifest ?? null),
+			process: Effect.sync(() => (child?.pid === undefined || runDir === undefined ? null : { pid: child.pid, workspace: `${agentDir(runDir)}/workspace` })),
 			report,
 		} satisfies Contestant;
 	});
