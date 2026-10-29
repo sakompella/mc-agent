@@ -17,6 +17,7 @@ const run = (moments: Moment[]): Run => ({
 	frameSize: null,
 	evaluator: null,
 	latency: {},
+	resources: [],
 	moments: moments.toSorted((a, b) => a.at - b.at),
 });
 

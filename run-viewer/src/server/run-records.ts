@@ -4,6 +4,7 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { latency } from "@lamo/liveeval/code-metrics";
+import { RESOURCES, resourceSamples } from "@lamo/liveeval/resource-record";
 import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
 import { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { fieldOf, isFields, type Json } from "@lamo/core/json";
@@ -23,7 +24,7 @@ import {
 	type RecordedManifest,
 	type ToolResultMessage,
 } from "../../../sandbox/src/records.ts";
-import type { Evaluator, Moment, Run, RunSummary, ToolMoment } from "../wire.ts";
+import type { Evaluator, Moment, ResourcePoint, Run, RunSummary, ToolMoment } from "../wire.ts";
 import { isoMs, readText, truthy } from "./python.ts";
 import { trackOf } from "./tracks.ts";
 
@@ -436,6 +437,20 @@ const evaluatorOf = (result: ResultRow | undefined, startedAt: number, evalDir: 
 	};
 };
 
+/** The evaluator's resource samples, as the timeline's resources lane draws them. */
+export const readResources = (evalDir: string): ReadonlyArray<ResourcePoint> =>
+	resourceSamples(readText(join(evalDir, RESOURCES)) ?? "").map((sample) => ({
+		at: sample.at,
+		client: sample.parts.client?.cpu ?? null,
+		server: sample.parts.server?.cpu ?? null,
+		busy: sample.host.busy,
+		load: sample.host.cpus > 0 ? sample.host.load1 / sample.host.cpus : 0,
+		fps: sample.frames?.fps ?? null,
+		loopFps: sample.frames?.loop_fps ?? null,
+		loopMsMax: sample.frames?.loop_ms_max ?? null,
+		tickMs: sample.tick?.p99_ms ?? null,
+	}));
+
 export const summarize = (runDir: string, evalDir: string, manifest: RecordedManifest): RunSummary => {
 	const result = readResult(evalDir);
 
@@ -484,6 +499,7 @@ export const readRun = (runDir: string, evalDir: string, manifest: RecordedManif
 		frameSize: frameSizeOf(result),
 		evaluator: evaluatorOf(result, startedAt, evalDir),
 		latency: traced.latency,
+		resources: readResources(evalDir),
 		moments: moments.toSorted((a, b) => a.at - b.at),
 	};
 };
@@ -502,6 +518,7 @@ export const version = (runDir: string, evalDir: string): string => {
 		join(evalDir, "result.json"),
 		join(evalDir, "client-frames", "index.jsonl"),
 		join(evalDir, "server.jsonl"),
+		join(evalDir, RESOURCES),
 	];
 
 	return createHash("sha256").update(paths.map(stamp).join("|")).digest("hex").slice(0, 16);

@@ -324,7 +324,7 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 	const hasEvaluatorLane = run.evaluator !== null || run.moments.some((moment) => moment.kind === "client");
 
 	return h.footer(
-		[h.Class(hasEvaluatorLane ? "timeline with-eval" : "timeline")],
+		[h.Class(["timeline", ...(hasEvaluatorLane ? ["with-eval"] : []), ...(run.resources.length > 0 ? ["with-res"] : [])].join(" "))],
 		[
 			h.div(
 				[h.Class("controls")],
@@ -352,6 +352,7 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 			tracksView(h, lanes(lanesOf, [h, run, end, shown.start, span]), shown, watch.playhead),
 			outcomeView(h, run),
 			...(hasEvaluatorLane ? [h.span([h.Class("lanelbl eval")], ["EVAL"])] : []),
+			...(run.resources.length > 0 ? [h.span([h.Class("lanelbl res")], ["RES"])] : []),
 			...(shown === bar ? [] : [h.span([h.Class("lanelbl run")], ["RUN"]), overviewView(h, overviewTicks(overviewTicksOf, [h, run, end]), bar, shown, watch.playhead)]),
 		],
 	);

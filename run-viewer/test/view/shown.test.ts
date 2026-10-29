@@ -22,6 +22,7 @@ const run = (moments: Run["moments"]): Run => ({
 	frameSize: null,
 	evaluator: null,
 	latency: {},
+	resources: [],
 	moments,
 });
 
