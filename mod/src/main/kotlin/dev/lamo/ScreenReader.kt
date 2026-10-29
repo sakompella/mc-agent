@@ -18,6 +18,7 @@ import net.minecraft.client.gui.screens.options.OptionsSubScreen
 import net.minecraft.client.gui.screens.worldselection.CreateWorldScreen
 import net.minecraft.client.gui.screens.worldselection.SelectWorldScreen
 import net.minecraft.client.player.LocalPlayer
+import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.util.Mth
 import net.minecraft.world.entity.LivingEntity
@@ -68,8 +69,8 @@ internal object ScreenReader {
                 screenId = screenId,
                 effects = effects(mc, player, kind),
                 inventory = inventory(player),
-                sky = sky(mc, kind),
-                weather = weather(mc, kind),
+                sky = sky(mc, player, kind),
+                weather = weather(mc, player, kind),
             )
         }
         val kind = kindOf(screen.javaClass)
@@ -84,8 +85,8 @@ internal object ScreenReader {
             screenId = screenId,
             effects = player?.let { effects(mc, it, kind) },
             inventory = player?.let(::inventory),
-            sky = sky(mc, kind),
-            weather = weather(mc, kind),
+            sky = sky(mc, player, kind),
+            weather = weather(mc, player, kind),
         )
     }
 
@@ -101,16 +102,21 @@ internal object ScreenReader {
         }
     }
 
-    /** The sky is drawn only with the world in front, and only a dimension with sky light and no ceiling has one (not the Nether or the End). */
-    private fun hasSky(mc: Minecraft, kind: ScreenKind): Boolean {
-        val type = mc.level?.dimensionType() ?: return false
-        return kind.showsHud && type.hasSkyLight() && !type.hasCeiling()
+    /**
+     * Whether the player sees the sky: the world is drawn, the dimension has one (sky light and no ceiling: not the Nether or the End), and nothing stands
+     * above the player's eyes. Underground or under a roof the sky is unknown.
+     */
+    private fun hasSky(mc: Minecraft, player: LocalPlayer?, kind: ScreenKind): Boolean {
+        val level = mc.level ?: return false
+        val type = level.dimensionType()
+        return kind.showsHud && type.hasSkyLight() && !type.hasCeiling() && player != null && level.canSeeSky(BlockPos.containing(player.eyePosition))
     }
 
-    private fun sky(mc: Minecraft, kind: ScreenKind): SkyTime? = mc.level?.takeIf { hasSky(mc, kind) }?.let { SkyTime.of(it.dayTime) }
+    private fun sky(mc: Minecraft, player: LocalPlayer?, kind: ScreenKind): SkyTime? =
+        mc.level?.takeIf { hasSky(mc, player, kind) }?.let { SkyTime.of(it.dayTime) }
 
-    private fun weather(mc: Minecraft, kind: ScreenKind): Weather? =
-        mc.level?.takeIf { hasSky(mc, kind) }?.let { Weather.of(it.getRainLevel(1f), it.getThunderLevel(1f)) }
+    private fun weather(mc: Minecraft, player: LocalPlayer?, kind: ScreenKind): Weather? =
+        mc.level?.takeIf { hasSky(mc, player, kind) }?.let { Weather.of(it.getRainLevel(1f), it.getThunderLevel(1f)) }
 
     /** Null when the HUD is hidden (F1) or none of it is drawn. */
     private fun hud(mc: Minecraft, player: LocalPlayer): Hud? {
