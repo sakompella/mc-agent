@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
-# Usage: run.sh setup | build-mod | start | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
+# Usage: run.sh setup | build-mod | start | prepare | run | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
 #                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT]   (start only)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
@@ -8,6 +8,7 @@
 # MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
 # The token file defaults to run/bridge-token for the player in client/player_name.txt (the default set) and to run/client/NAME/bridge-token for any other.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
+# start does prepare, then detaches run. run is cage in the foreground, for a service manager that supervises it (prepare first).
 # Source ~/lamo/env.sh first. The tools come from one pinned nixpkgs, kept alive by a GC root in ~/lamo/gcroots.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
@@ -84,6 +85,9 @@ session_members() {
 
 is_running() { [[ -f $PIDFILE ]] && session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
 
+TOOLS=$GCROOT/tools
+JDK=$GCROOT/jdk
+
 build_tools() {
   nix --extra-experimental-features 'nix-command flakes' build --out-link "$GCROOT" --expr "
     let pkgs = (builtins.getFlake \"$NIXPKGS\").legacyPackages.x86_64-linux; in
@@ -93,8 +97,6 @@ build_tools() {
         cage wlr-randr xdotool curl bun portablemc libglvnd libx11 libxext libxcursor libxrandr libxxf86vm libxi libxrender
         libxfixes libxcb libpulseaudio alsa-lib ]; }; }
     ]"
-  TOOLS=$GCROOT/tools
-  JDK=$GCROOT/jdk
 }
 
 # A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
@@ -111,6 +113,19 @@ user_scope() {
     XDG_RUNTIME_DIR=$manager exec systemd-run --user --scope --quiet --collect -- env "${keep[@]}" "$@"
   fi
   exec "$@"
+}
+
+# What a start needs in place: the render node, the mod jar, the tools, the token and the instance.
+prepare() {
+  mkdir -p "$SET_DIR"; chmod 700 "$SET_DIR"
+  [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
+  [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
+  build_tools
+  if [[ ! -f $TOKEN_FILE ]]; then
+    [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
+    (umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > "$TOKEN_FILE")
+  fi
+  "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
 }
 
 install_game() {
@@ -135,14 +150,21 @@ case "${1:-}" in
     flock -n 9 || die "another start of $NAME is running"
     is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 0; }
     [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
-    [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
-    [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
-    build_tools
-    if [[ ! -f $TOKEN_FILE ]]; then
-      [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
-      (umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > "$TOKEN_FILE")
-    fi
-    "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
+    prepare "$@"
+    user_scope setsid "$HERE/run.sh" run "$@" 9>&- &
+    pid=$!
+    until ! kill -0 "$pid" 2>/dev/null || [[ $(ps -o pgid= -p "$pid" | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
+    sleep 1
+    is_running || { rm -f "$PIDFILE"; echo "cage exited at start; see $SET_DIR/cage.log" >&2; exit 1; }
+    echo "started $NAME pid $pid on renderD$NODE, bridge 127.0.0.1:$PORT"
+    ;;
+  prepare)
+    shift; parse_set "$@"
+    prepare "$@"
+    ;;
+  run)
+    shift; parse_set "$@"
+    [[ -n $SERVER || -n $WORLD ]] || die "run needs --server HOST:PORT or --world NAME"
     if [[ -n $WORLD ]]; then join=(--join-world "$WORLD"); else join=(--join-server "${SERVER%:*}" --join-server-port "${SERVER##*:}"); fi
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
@@ -150,16 +172,11 @@ case "${1:-}" in
     mkdir -p "$(dirname "$GC_LOG")"
     # In the environment, not --jvm-arg: portablemc splits that at commas.
     export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xlog:gc*:file=$GC_LOG:time,uptime,level,tags:filecount=3,filesize=10m"
-    user_scope setsid "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
+    echo "$$" > "$PIDFILE"
+    exec "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
       --jvm-arg=-Xms500M,-Xmx2560M -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
-      > "$SET_DIR/cage.log" 2>&1 < /dev/null 9>&- &
-    pid=$!
-    echo "$pid" > "$PIDFILE"
-    until ! kill -0 "$pid" 2>/dev/null || [[ $(ps -o pgid= -p "$pid" | tr -d ' ') == "$pid" ]]; do sleep 0.05; done
-    sleep 1
-    is_running || { rm -f "$PIDFILE"; echo "cage exited at start; see $SET_DIR/cage.log" >&2; exit 1; }
-    echo "started $NAME pid $pid on renderD$NODE, bridge 127.0.0.1:$PORT"
+      > "$SET_DIR/cage.log" 2>&1 < /dev/null
     ;;
   stop)
     shift; parse_set "$@"
@@ -181,5 +198,5 @@ case "${1:-}" in
     [[ -x $GCROOT/tools/bin/curl ]] || die "no tools in $GCROOT; run: $0 setup"
     "$GCROOT/tools/bin/curl" -fsS -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
     ;;
-  *) echo "usage: $0 setup | build-mod | start | stop | status | health [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
+  *) echo "usage: $0 setup | build-mod | start | prepare | run | stop | status | health [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
 esac
