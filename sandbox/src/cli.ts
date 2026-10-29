@@ -1,5 +1,5 @@
 import { encodeSpec, loadSpec } from "../../liveeval/src/run-spec.ts";
-import { helperReadOptions } from "./helper-reads.ts";
+import { DEFAULT_READS, helperReadOptions } from "./helper-reads.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
@@ -22,7 +22,7 @@ const USAGE = `usage:
   bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
-                                   The program takes control itself (mcsdk.core.takeControl()) before it acts.
+                                   The program takes control itself (mcsdk.core.takeControl()) before it acts. Every helper read is on.
                                    The broker presses respawn a second after each death.
   bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME]
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
@@ -121,11 +121,20 @@ const runProgramCommand = async (): Promise<number> => {
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
-	const port = programmingBridgePort({ baseUrl: bridge, token: token.value, clock: systemClock, onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })) });
+
+	const port = programmingBridgePort({
+		...helperReadOptions(DEFAULT_READS),
+		baseUrl: bridge,
+		token: token.value,
+		clock: systemClock,
+		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
+	});
+
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
 	const ran = await runProgram(
 		{
+			reads: DEFAULT_READS,
 			runsRoot: realpathSync(runsRoot),
 			run,
 			program,
