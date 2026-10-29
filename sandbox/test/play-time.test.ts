@@ -35,4 +35,23 @@ describe("playTime", () => {
 			expect(ended).toEqual([1_000 + limitMs + pausedMs]);
 		});
 	});
+
+	test("playedMs some time ago is what playedMs was then, however the play and the pauses since went", async () => {
+		await hegel.testAsync(async (tc) => {
+			const steps = tc.draw(gs.arrays(gs.tuples(gs.booleans(), gs.integers({ minValue: 0, maxValue: 5_000 })), { maxSize: 8 }));
+			const clock = new VirtualClock();
+			const limit = playTime(1_000_000, clock, () => {});
+			const seen: { at: number; playedMs: number }[] = [];
+			limit.start();
+
+			for (const [pause, forMs] of steps) {
+				if (pause) limit.pause();
+				else limit.resume();
+				await clock.advance(forMs);
+				seen.push({ at: clock.now(), playedMs: limit.playedMs() });
+			}
+
+			expect(seen.map(({ at }) => ({ at, playedMs: limit.playedMs(clock.now() - at) }))).toEqual(seen);
+		});
+	});
 });

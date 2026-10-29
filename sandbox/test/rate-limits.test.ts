@@ -8,6 +8,8 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { Static } from "typebox";
 import { systemClock } from "../src/bridge/clock.ts";
+import { playTime } from "../src/bridge/play-time.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { imageRef } from "../src/launcher.ts";
@@ -422,6 +424,30 @@ describe("the main conversation while the run is paused", () => {
 			await loop.stop();
 			await t.stop();
 			service.stop();
+		}
+	});
+
+	test("an event that waited through a pause before it went in is stamped with the time played when it happened, not that less the pause", async () => {
+		const clock = new VirtualClock();
+		const limit = playTime(3_600_000, clock, () => {});
+
+		limit.start();
+		await clock.advance(60_000);
+		limit.pause();
+		await clock.advance(120_000);
+		limit.resume();
+		await clock.advance(10_000);
+		const t = await simRuntime({});
+		const main = fauxMain(() => fauxAssistantMessage(fauxText("ok")));
+		const loop = await openFaux(t.runtime, main, limit.playedMs);
+
+		try {
+			await loop.deliver({ kind: "chat", event: { kind: "chat", seq: 1, time: new Date(Date.now() - 130_000).toISOString(), sender: "aditya", own: false, text: "before the pause" } });
+			await until(() => main.requests.length === 1);
+			expect(main.requests[0]?.heard).toEqual([expect.stringMatching(/^\[[\d:]{8}, 0:0(0:59|1:00) into the run\] Chat from aditya: before the pause$/)]);
+		} finally {
+			await loop.stop();
+			await t.stop();
 		}
 	});
 
