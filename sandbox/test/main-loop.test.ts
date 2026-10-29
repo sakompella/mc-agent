@@ -9,7 +9,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED, systemPrompt } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
@@ -871,4 +871,17 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 	} finally {
 		await t.stop();
 	}
+});
+
+describe("the run's fixed messages", () => {
+	const prompt = (reads: readonly ("entities" | "crosshair" | "heightGrid")[]) => systemPrompt({ player: "lamo", aliases: {}, objective: "wait", seconds: 60, reads });
+
+	test("the system prompt says which helper reads are on", () => {
+		expect(prompt([])).toContain("Helper reads on in this run: none.");
+		expect(prompt(["entities", "heightGrid"])).toContain("Helper reads on in this run: entities, heightGrid.");
+	});
+
+	test("the post-run message asks for any other issues or complaints beside the SDK, tools and docs", () => {
+		expect(RUN_OVER).toContain("any other issues or complaints, file each with `papercut`");
+	});
 });

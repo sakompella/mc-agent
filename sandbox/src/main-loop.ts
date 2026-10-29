@@ -22,9 +22,10 @@ import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
-import type { GameEvent } from "../../mcsdk/src/public.ts";
+import type { GameEvent, HelperRead } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
+import { helperReadsFact } from "./helper-reads.ts";
 import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
@@ -120,7 +121,8 @@ export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_00
 export const RUN_STARTED = "The run has started. The objective is in the system prompt.";
 
 /** The one event of the post-run turn. */
-export const RUN_OVER = "The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with `papercut`, one report per problem. Then end your turn.";
+export const RUN_OVER =
+	"The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, or you have any other issues or complaints, file each with `papercut`, one report per problem. Then end your turn.";
 
 /** How the post-run turn ended: the conversation ended its turn, a limit of `PostRunLimits` passed, or the run was stopped. */
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
@@ -175,7 +177,13 @@ const duration = (seconds: number): string => {
  * replies, and its end, at the time cap or when the objective is met. Its one line of advice is to start experimenting right away (Aditya, 2026-10-28). It names the sandbox, the SDK, the
  * workspace, the model aliases and the labels of the messages.
  */
-export const systemPrompt = (options: { player: string | null; aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>; objective: string; seconds: number }): string => {
+export const systemPrompt = (options: {
+	player: string | null;
+	aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>;
+	objective: string;
+	seconds: number;
+	reads: readonly HelperRead[];
+}): string => {
 	const aliases = Object.entries(options.aliases);
 
 	const named = (kind: "llm" | "decision") =>
@@ -192,6 +200,7 @@ export const systemPrompt = (options: { player: string | null; aliases: Readonly
 		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with example programs, which /work/docs/README.md names at its top, and package.json and tsconfig.json.",
 		'Code imports one package as one object: `import { mcsdk } from "mcsdk"`. Its source, with its doc comments, is at /node_modules/mcsdk.',
 		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
+		helperReadsFact(options.reads),
 		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
 		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`Note from PROGRAM:\` a note a program sent with \`mcsdk.core.notify\`, \`bash N ended:\` the end of a bash command that answered running, \`The run is still going:\` when your turn has ended and nothing of yours runs, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
 		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,

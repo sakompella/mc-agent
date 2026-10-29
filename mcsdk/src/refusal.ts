@@ -64,7 +64,7 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 		}
 
 		case "NoControl":
-			return { kind, phase: "ownership" };
+			return { kind, phase: "ownership", message: refusal.message };
 		case "Busy":
 		case "ClientGone":
 			return { kind, phase: "dispatch" };

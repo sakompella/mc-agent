@@ -10,7 +10,7 @@ import { mcsdk } from "mcsdk";
 
 ## Overview
 
-`/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsrs --noEmit` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
+Each process (each `bun run`) takes control itself with `core.takeControl()`, and its control ends when the process ends. `/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsrs --noEmit` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
 
 What a program can know without looking at a frame:
 
@@ -66,8 +66,8 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 | kind | phase | when |
 |---|---|---|
 | `BadArgument` | validation | an argument is out of its range; `field` names it |
-| `ReadOff` | validation | `observe` asked for a helper read this run has off; `message` names the reads that are on |
-| `NoControl` | ownership | this execution does not hold control, or its socket may not make the request (a fork's) |
+| `ReadOff` | validation | `observe` asked for a helper read this run has off; reads are set when the run starts, and `message` names the reads that are on |
+| `NoControl` | ownership | this execution does not hold control, or its socket may not make the request (a fork's); `message` says each process takes control itself |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
 | `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen none. Do not retry it |
@@ -124,8 +124,8 @@ The newest frame and what the client showed with it:
 - `frame`, the frame's id, and `png`, its bytes in base64: the full source frame, 854x480 at the default window size. `capturedAt` is its UTC time.
 - `screen`: `{ id, kind, title }`, the open screen. `id` numbers it and changes whenever another screen opens, the game world included. `kind` is `game`, `inventory`, `container`, `crafting`, `chat`, `death`, `disconnect`, `menu` or `other`.
 - `hud`: health, hunger, armor, air and XP level, or null while the HUD is not shown.
-- `hotbar`: `{ slots, selected }`, the hotbar as drawn: nine slots left to right, each `{ name, count, durability? }` or null when empty, and the selected slot, 0 to 8. `name` is the item's name as `slots` gives it; `durability`, from 0 to 1 in the bar's 13 steps, is there only while the item's durability bar is drawn. Null while it is not drawn: a menu is open, the HUD is hidden, in spectator mode, or the client does not report it. The rest of the inventory is not on screen, so only an open inventory's `slots` show it.
-- `slots` and `carried`: on an open inventory, container or crafting screen, its visible slots and the stack on the mouse cursor; elsewhere `[]` and `null`. A slot is `{ group, index, item }`, `item` being `{ name, count }` or null when empty. `group` names the part of the menu, the same in every menu: `hotbar` (0 to 8) and `inventory` (0 to 26, row by row) for the player's own inventory, `armor` (0 feet to 3 head), `offhand`, `crafting` (a crafting grid, row by row), `result` (a result slot), and `container` for any other container (a chest, a furnace), each counted in that container's own order.
+- `hotbar`: `{ slots, selected }`, the hotbar as drawn: nine slots left to right, each `{ name, count, durability? }` or null when empty, and the selected slot, 0 to 8. `name` is the item's display name as the game shows it ("Oak Log"), not a registry id, the same as in `slots`; `durability`, from 0 to 1 in the bar's 13 steps, is there only while the item's durability bar is drawn. Null while it is not drawn: a menu is open, the HUD is hidden, in spectator mode, or the client does not report it. The rest of the inventory is not on screen, so only an open inventory's `slots` show it.
+- `slots` and `carried`: on an open inventory, container or crafting screen, its visible slots and the stack on the mouse cursor; elsewhere `[]` and `null`. A slot is `{ group, index, item }`, `item` being `{ name, count }` or null when empty; `name` is the item's display name as the game shows it ("Oak Log"), not a registry id. `group` names the part of the menu, the same in every menu: `hotbar` (0 to 8) and `inventory` (0 to 26, row by row) for the player's own inventory, `armor` (0 feet to 3 head), `offhand`, `crafting` (a crafting grid, row by row), `result` (a result slot), and `container` for any other container (a chest, a furnace), each counted in that container's own order.
 - `camera`: where the frame's camera pointed, `{ pitch, yaw }` in degrees to a tenth, with the signs of `look`: pitch from -90 (straight up) to 90 (straight down), yaw from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north. Null when the client shows no world.
 - `inBlock`: where the player's feet were within their block, `{ x, y, z }`, each coordinate mod 1 to a hundredth, 0 to 0.99. Null without a player.
 - `pixels`, with `pixels: true`: the frame decoded by the broker, `{ width, height, rgba }`, `rgba` a `Uint8Array` of 4 bytes per pixel (red, green, blue, alpha), row by row from the top left. A frame the broker cannot decode is `ClientGone`.
