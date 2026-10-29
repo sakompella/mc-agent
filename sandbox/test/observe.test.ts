@@ -1,0 +1,33 @@
+import { expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import { Game } from "../src/game.ts";
+import { fence } from "../src/bridge/ids.ts";
+import { GameSim } from "./sim/game-sim.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
+import { World } from "./sim/world.ts";
+
+test("observe right after a look answers a frame that shows the look, however many ticks the bridge takes to read a frame back, and waits no more once one does", () =>
+	hegel.testAsync(
+		async (tc) => {
+			const readbackTicks = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }));
+			const yaw = tc.draw(gs.integers({ minValue: -170, maxValue: 170 }));
+			const clock = new VirtualClock(0);
+			const world = new World();
+			const sim = new GameSim({ clock, world, readbackTicks });
+			void sim.start();
+			await clock.advance(200);
+			const game = new Game(sim, clock);
+			(await clock.until(game.start())).unwrap();
+
+			await clock.until(game.look("t", fence(1), { yaw, pitch: 0 }));
+			const seen = await clock.until(game.observe());
+			expect(seen?.camera).toEqual(world.camera());
+
+			const askedAt = clock.now();
+			await clock.until(game.observe(), 60_000, 1);
+			expect(clock.now() - askedAt).toBeLessThan(25);
+			sim.stop();
+		},
+		{ testCases: 20 },
+	));
