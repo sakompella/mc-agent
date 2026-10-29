@@ -29,7 +29,11 @@ internal object SightReader {
         val pickable = frame.level.getEntities(null, alongRay).filter { drawnToPlayer(mc, frame, it) && it.isPickable && !it.isSpectator }
         val boxes = pickable.map { box(it, frame.partialTick).inflated(it.pickRadius.toDouble()) }
         val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), boxes, eye, ahead, frame.range)
-        Sight.crosshair(sample) { stop -> if (stop is Stop.Entity) kind(pickable[stop.index]) else surfaceName(frame.level, stop) }
+        Sight.crosshair(
+            sample,
+            nameOf = { stop -> if (stop is Stop.Entity) kind(pickable[stop.index]) else surfaceName(frame.level, stop) },
+            reachOf = { stop -> if (stop is Stop.Entity) frame.player.entityInteractionRange() else frame.player.blockInteractionRange() },
+        )
     }
 
     /** The display name of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */

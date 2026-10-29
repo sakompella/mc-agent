@@ -9,10 +9,9 @@ const name = gs.fromRegex("[A-Za-z][A-Za-z '-]{0,47}");
 
 const blocks = gs.integers({ minValue: 1, maxValue: 12 });
 
-const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number }>(
+const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number; in_reach?: boolean }>(
 	gs.just({ name: null }),
-	name.map((n) => ({ name: n })),
-	gs.record({ name, blocks }),
+	gs.composite((tc) => ({ name: tc.draw(name), blocks: tc.draw(gs.optional(blocks)) ?? undefined, in_reach: tc.draw(gs.optional(gs.booleans())) ?? undefined })),
 );
 
 type BoxBody = { left: number; top: number; right: number; bottom: number };
@@ -33,7 +32,7 @@ const frameSizes = gs.record({ width: gs.integers({ minValue: 1, maxValue: 1920 
 /** What the parsers get is what came off the wire: JSON, with no key whose value is undefined. */
 const wire = <T>(value: T): JsonValue => JSON.parse(JSON.stringify(value));
 
-const KEYS = ["name", "blocks", "kind", "box", "left", "top", "right", "bottom", "entities"];
+const KEYS = ["name", "blocks", "in_reach", "kind", "box", "left", "top", "right", "bottom", "entities"];
 
 const scalar = gs.oneOf<JsonValue>(gs.just(null), gs.booleans(), gs.integers({ minValue: -20, maxValue: 20 }), gs.floats({ allowNan: false, allowInfinity: false }), gs.text({ maxSize: 20 }), name);
 
@@ -77,7 +76,7 @@ describe("the crosshair target", () => {
 		hegel.test((tc) => {
 			const body = tc.draw(crosshairBodies);
 			const crosshair = parseCrosshair(wire(body)).unwrap("crosshair");
-			expect(crosshair).toEqual(body.name === null ? { kind: "nothing" } : { kind: "target", name: body.name, blocks: body.blocks ?? null });
+			expect(crosshair).toEqual(body.name === null ? { kind: "nothing" } : { kind: "target", name: body.name, blocks: body.blocks ?? null, inReach: body.in_reach ?? null });
 		});
 	});
 
@@ -95,13 +94,20 @@ describe("the crosshair target", () => {
 		});
 	});
 
-	test("the three bodies", () => {
+	test("the bodies", () => {
 		const cases: [JsonValue, Crosshair][] = [
 			[
-				{ name: "Stone", blocks: 4 },
-				{ kind: "target", name: "Stone", blocks: 4 },
+				{ name: "Stone", blocks: 4, in_reach: true },
+				{ kind: "target", name: "Stone", blocks: 4, inReach: true },
 			],
-			[{ name: "Zombie" }, { kind: "target", name: "Zombie", blocks: null }],
+			[
+				{ name: "Stone", blocks: 4 },
+				{ kind: "target", name: "Stone", blocks: 4, inReach: null },
+			],
+			[
+				{ name: "Zombie", in_reach: false },
+				{ kind: "target", name: "Zombie", blocks: null, inReach: false },
+			],
 			[{ name: null }, { kind: "nothing" }],
 		];
 

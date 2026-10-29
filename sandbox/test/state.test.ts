@@ -113,7 +113,12 @@ const observation = gs.composite((tc): Drawn => {
 			gs.optional(
 				gs.oneOf<Crosshair>(
 					gs.just({ kind: "nothing" } as const),
-					gs.composite((d) => ({ kind: "target" as const, name: d.draw(name), blocks: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))) })),
+					gs.composite((d) => ({
+						kind: "target" as const,
+						name: d.draw(name),
+						blocks: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))),
+						inReach: d.draw(gs.optional(gs.booleans())),
+					})),
 				),
 			),
 		),
@@ -152,9 +157,9 @@ test("property: the state copies what the observation shows and derives the rest
 		const crosshair = seen.crosshair ?? null;
 
 		const inReach: InReach | null =
-			crosshair === null
+			crosshair === null || (crosshair.kind === "target" && crosshair.inReach === null)
 				? null
-				: crosshair.kind === "target" && crosshair.blocks !== null && crosshair.blocks <= 4
+				: crosshair.kind === "target" && crosshair.inReach === true && crosshair.blocks !== null
 					? { kind: "target", name: crosshair.name, blocks: crosshair.blocks }
 					: { kind: "nothing" };
 
@@ -226,7 +231,7 @@ test("property: over the simulator's states, the state matches the observation a
 			const clock = new VirtualClock(0);
 			const world = new World();
 			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 } }];
-			const sim = new GameSim({ clock, world, crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })) }, entities });
+			const sim = new GameSim({ clock, world, crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })), inReach: tc.draw(gs.booleans()) }, entities });
 			void sim.start();
 			await clock.advance(200);
 			const game = new Game(sim, clock);
