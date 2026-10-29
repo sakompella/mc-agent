@@ -181,6 +181,30 @@ class InputRequestTest {
     }
 
     @Test
+    fun parsesAimAsAnAbsoluteDirection() {
+        assertEquals(Aim(-179.9, 45.5), parse("""{"aim":{"yaw_deg":-179.9,"pitch_deg":45.5}}""").look)
+        assertEquals(Aim(90.0, 0.0), parse("""{"tap":["jump"],"aim":{"pitch_deg":0,"yaw_deg":90}}""").look)
+    }
+
+    @Test
+    fun rejectsBadAim() {
+        for (body in
+            listOf(
+                """{"aim":{}}""",
+                """{"aim":{"yaw_deg":90}}""",
+                """{"aim":{"pitch_deg":0}}""",
+                """{"aim":null}""",
+                """{"aim":{"yaw_deg":90,"pitch_deg":0,"roll_deg":0}}""",
+                """{"aim":{"yaw_deg":NaN,"pitch_deg":0}}""",
+                """{"aim":{"yaw_deg":1,"yaw_deg":2,"pitch_deg":0}}""",
+                """{"aim":{"yaw_deg":90,"pitch_deg":0},"look":{"yaw_deg":1}}""",
+                """{"look":{"yaw_deg":1},"aim":{"yaw_deg":90,"pitch_deg":0}}""",
+            )) {
+            rejects(body)
+        }
+    }
+
+    @Test
     fun rejectsBadLook() {
         for (body in
             listOf(
@@ -243,7 +267,11 @@ class InputRequestTest {
                 tc.draw(actions),
                 tc.draw(actions),
                 tc.draw(booleans()),
-                if (tc.draw(booleans())) Turn(tc.draw(angles), tc.draw(angles)) else null,
+                when (tc.draw(integers().min(0).max(2))) {
+                    0 -> null
+                    1 -> Turn(tc.draw(angles), tc.draw(angles))
+                    else -> Aim(tc.draw(angles), tc.draw(angles))
+                },
                 tc.draw(longs().min(0).max(InputRequest.MAX_HOLD_MS)),
             )
         }
@@ -255,7 +283,11 @@ class InputRequestTest {
         if (request.tap.isNotEmpty()) put("tap", request.tap.map { it.wire })
         if (request.releaseAll) put("release_all", true)
         if (request.holdMs > 0) put("hold_ms", request.holdMs)
-        request.look?.let { put("look", mapOf("yaw_deg" to it.yawDeg, "pitch_deg" to it.pitchDeg)) }
+        when (val look = request.look) {
+            is Turn -> put("look", mapOf("yaw_deg" to look.yawDeg, "pitch_deg" to look.pitchDeg))
+            is Aim -> put("aim", mapOf("yaw_deg" to look.yawDeg, "pitch_deg" to look.pitchDeg))
+            null -> {}
+        }
     }
 
     @HegelTest
@@ -268,7 +300,7 @@ class InputRequestTest {
     fun anyUnknownFieldIsRejected(tc: TestCase) {
         val request = tc.draw(requests, "request")
         val field = tc.draw(text(), "field")
-        tc.assume(field !in setOf("hold", "release", "tap", "release_all", "look", "hold_ms"))
+        tc.assume(field !in setOf("hold", "release", "tap", "release_all", "look", "aim", "hold_ms"))
         rejects(Gson().toJson(fields(request) + (field to 1)))
     }
 

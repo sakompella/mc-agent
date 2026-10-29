@@ -142,13 +142,14 @@ class ControlSessionTest {
                 now,
                 {},
                 { input ->
-                    val cmd = admitted.getValue(input.look!!.pitchDeg.toLong())
+                    val look = input.look as Turn
+                    val cmd = admitted.getValue(look.pitchDeg.toLong())
                     assertFalse(expired, "input applied after lease expiry")
                     assertEquals(current?.session, cmd.session)
                     assertEquals(generation, cmd.generation)
                     assertTrue(cmd.deadlineMs > now)
                     assertTrue(applied.add(cmd.sequence), "command applied twice")
-                    Applied(Turn(-input.look!!.yawDeg, input.look!!.pitchDeg / 2))
+                    Applied(Turn(-look.yawDeg, look.pitchDeg / 2))
                 },
                 { emptyList() },
                 null,
@@ -233,7 +234,7 @@ class ControlSessionTest {
                         assertEquals(record.state == APPLIED, record.appliedAtMs != null)
                         assertEquals(record.state in setOf(REVOKED, ControlSession.CommandState.EXPIRED, REJECTED), record.endedAtMs != null)
                         val cmd = admitted.getValue(receipt.commandId.substringAfter('-').toLong())
-                        val look = cmd.input.look!!
+                        val look = cmd.input.look as Turn
                         assertEquals(record.state == APPLIED, cmd.sequence in applied)
                         assertEquals(if (record.state == APPLIED) Turn(-look.yawDeg, look.pitchDeg / 2) else null, record.turn)
                     }
