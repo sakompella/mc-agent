@@ -28,7 +28,7 @@ What a program can know without looking at a frame:
 | a change in a hotbar slot's count, such as a mined block that dropped or a placed one that left the hand | `core.events.on("hotbar.slot", handler)` | derived from `hotbar.changed` |
 | deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
 | a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
-| the block under the crosshair and its distance, a height grid, entity boxes | `observe({ reads })`'s `crosshair`, `heightGrid`, `entities` | only in a run started with them; asking for one that is off is `ReadOff`, whose message names those on |
+| the block under the crosshair and its distance, a height grid, entity boxes | `observe({ reads })`'s `crosshair`, `heightGrid`, `entities` | in a run that has them on, as every run does unless its spec says otherwise; asking for one that is off is `ReadOff`, whose message names those on |
 
 Examples, each run from `/work` with `bun run code/FILE`:
 
@@ -129,7 +129,7 @@ The newest frame and what the client showed with it. The frame shows every input
 - `camera`: where the frame's camera pointed, `{ pitch, yaw }` in degrees to a tenth, with the signs of `look`: pitch from -90 (straight up) to 90 (straight down), yaw from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north; `aim` takes the same angles. Null when the client shows no world.
 - `inBlock`: where the player's feet were within their block, `{ x, y, z }`, each coordinate mod 1 to a hundredth, 0 to 0.99. Null without a player.
 - `pixels`, with `pixels: true`: the frame decoded by the broker, `{ width, height, rgba }`, `rgba` a `Uint8Array` of 4 bytes per pixel (red, green, blue, alpha), row by row from the top left. A frame the broker cannot decode is `ClientGone`.
-- `heightGrid`, `crosshair` and `entities`, the helper reads `reads` names. Each is off unless the run was started with it, which nothing inside the run can change; asking for one that is off is `ReadOff`. A requested read is null when none is available for that frame. `heightGrid` has `turn`, `rows` and optional `names`; `crosshair` is `{ kind: "nothing" }` or `{ kind: "target", name, blocks }`; `entities` is a largest-first array of `{ kind, box: { left, top, right, bottom } }` in source-frame pixels, as far as the frame draws them, each box at least 8 pixels on its smaller side, with no distance.
+- `heightGrid`, `crosshair` and `entities`, the helper reads `reads` names. Each is on unless the run's spec turned it off, which nothing inside the run can change; asking for one that is off is `ReadOff`. A requested read is null when none is available for that frame. `heightGrid` has `turn`, `rows` and optional `names`; `crosshair` is `{ kind: "nothing" }` or `{ kind: "target", name, blocks }`; `entities` is a largest-first array of `{ kind, box: { left, top, right, bottom } }` in source-frame pixels, as far as the frame draws them, each box at least 8 pixels on its smaller side, with no distance.
 
 To show a frame to the main loop, write its PNG to a file and `read` it: `await Bun.write("/work/frame.png", Buffer.from(observation.png, "base64"))`. `read` shows PNG, JPEG, GIF and WebP files as images.
 

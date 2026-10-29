@@ -87,6 +87,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["ai_config spend cap", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } }, spendUsd: 2 } }],
 			["model", { model: "haiku" }],
 			["reads", { reads: ["entities"] }],
+			["reads none", { reads: [] }],
 			["disabled_tools", { disabled_tools: ["edit"] }],
 			["max_pause_minutes", { max_pause_minutes: 0 }],
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
@@ -101,6 +102,15 @@ test("the conditions digest changes with each field that changes the run, and no
 	for (const [name, changed] of CHANGES) expect([name, conditionsDigest(decode(changed))]).not.toEqual([name, base]);
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), label: "another" }))).toBe(base);
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, retry_rate_limited: 2 }))).toBe(base);
+});
+
+test("a spec that leaves reads out has all three helper reads on, and one that says none has none, a different condition", () => {
+	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
+	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });
+
+	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid"]);
+	expect(none.agent.reads).toEqual([]);
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 });
 
 test("an AI config is decoded with the sandbox's AiConfig when the spec is read, from the spec or a file beside it, and two at once are refused", () => {

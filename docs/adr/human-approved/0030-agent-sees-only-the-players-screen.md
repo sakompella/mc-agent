@@ -8,6 +8,7 @@
 - Amended by the user, 2026-10-26: the camera's absolute pitch and yaw, an exception to the F3 ban (#203); extended to absolute aiming, 2026-10-28.
 - Amended by the user, 2026-10-26: the feet's position within their block, the other exception (#210).
 - Amended by the user, 2026-10-28: the hotbar is read while it is drawn.
+- Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-29: the crosshair target, entities in view and height grid are on by default in every run; a run spec's `agent.reads` can name fewer or none.
 
 ## Context
 
@@ -37,7 +38,7 @@ Allowed examples:
 - the camera's pitch and yaw, in degrees to a tenth, with every observation (the user, 2026-10-26: "just ship both", after a look began reporting the turn it made). A player can roughly tell where they are looking, and agents already infer it from frames; the free-play agent blamed missing orientation for most of its deaths. These two numbers are an exception to the F3 ban below. Unlike the reads below, they are always on. The same absolute angles extend to aiming: `aim` points the camera at an absolute yaw and pitch, which the client turns to from wherever it points when it applies it (the user, 2026-10-28: "add absolute aiming in"). It reveals nothing the observation does not already give.
 - where the player's feet are within their block, x, y and z each mod 1 to a hundredth, with every observation (the user, 2026-10-26: "relative position, without drift"). With the displacement a move reports (ADR-0044) it lets code know where it is relative to where it started, as a human roughly does, without the rounding drift of summed displacements alone. It never gives the block coordinates, so where the player is in the world stays unknown. It is the other exception to the F3 ban, and always on.
 
-The crosshair target and entities in view, like the height grid, are optional and switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`), off by default. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
+The crosshair target and entities in view, like the height grid, are switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`), all on by default (Aditya, 2026-10-29; `reads: []` turns them off). The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 
 Not allowed:
 
