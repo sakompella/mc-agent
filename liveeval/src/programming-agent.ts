@@ -48,10 +48,10 @@ const textOr = (value: Schema.Json | undefined, fallback: string): string => (Pr
 const numberOr = (value: Schema.Json | undefined, fallback: number): number => (Predicate.isNumber(value) ? value : fallback);
 
 /**
- * What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, and the calls agent code made
- * that reached the route. An input is applied when its game action was answered `ok`, refused when it came back an error or the broker
+ * What the run's trace counts. `mind_turns` are the main loop's replies; `model_calls` has them as `mind`, the compaction summaries it
+ * asked for as `compaction`, and the calls agent code made that reached the route. An input is applied when its game action was answered `ok`, refused when it came back an error or the broker
  * refused it. `rate_limited_calls` are refusals the agent gave up on before the post-run turn: replies that failed with one, and calls whose
- * last answer was a 429 or 529. `cost_usd` is null when nothing recorded a cost.
+ * last answer was a 429 or 529. `tokens` and `cost_usd` sum the replies, the summaries and those calls; `cost_usd` is null when nothing recorded a cost.
  */
 export interface TraceUse {
 	readonly usage: Omit<Usage, "papercuts" | "bash_commands">;
@@ -60,10 +60,11 @@ export interface TraceUse {
 
 export const traceUse = (lines: ReadonlyArray<TraceLine>): TraceUse => {
 	const turns = lines.filter((line) => line.kind === "turn");
+	const summaries = lines.filter((line) => line.kind === "compaction");
 	const calls = lines.filter((line) => line.kind === "model-call" && Array.isArray(line.attrs["httpStatuses"]) && line.attrs["httpStatuses"].length > 0);
 	const actions = lines.filter((line) => line.kind === "game-action");
 	const refusedByBroker = lines.filter((line) => line.kind === "event" && line.status === "refused" && GAME_ACTIONS.has(line.name));
-	const costs = [...turns, ...calls].flatMap((line) => (Predicate.isNumber(line.attrs["cost"]) ? [line.attrs["cost"]] : []));
+	const costs = [...turns, ...summaries, ...calls].flatMap((line) => (Predicate.isNumber(line.attrs["cost"]) ? [line.attrs["cost"]] : []));
 	const postRun = lines.find((line) => line.kind === "phase" && line.name === "post-run")?.start;
 	const played = (line: TraceLine): boolean => postRun === undefined || line.start < postRun;
 
@@ -79,7 +80,7 @@ export const traceUse = (lines: ReadonlyArray<TraceLine>): TraceUse => {
 
 	const tokens = { input: 0, output: 0, cache_read: 0, cache_write: 0 };
 
-	for (const line of [...turns, ...calls]) {
+	for (const line of [...turns, ...summaries, ...calls]) {
 		const used = line.attrs["tokens"];
 
 		if (!Predicate.isObject(used) || Array.isArray(used)) continue;
@@ -91,12 +92,14 @@ export const traceUse = (lines: ReadonlyArray<TraceLine>): TraceUse => {
 
 	for (const line of calls) named.set(line.name, (named.get(line.name) ?? 0) + 1);
 
+	const summaryCalls: Array<[string, number]> = summaries.length === 0 ? [] : [["compaction", summaries.length]];
+
 	return {
 		usage: {
 			cost_usd: costs.length === 0 ? null : costs.reduce((total, cost) => total + cost, 0),
 			tokens,
 			mind_turns: turns.length,
-			model_calls: { mind: turns.length, ...Object.fromEntries(named) },
+			model_calls: Object.fromEntries([["mind", turns.length], ...summaryCalls, ...named]),
 			inputs_applied: actions.filter((line) => line.status === "ok").length,
 			inputs_refused: actions.filter((line) => line.status === "error").length + refusedByBroker.length,
 			executions: lines.filter((line) => line.kind === "execution").length,

@@ -230,6 +230,7 @@ export const timeline = (run: Run): Timeline => {
 				break;
 			case "frame":
 			case "client":
+			case "compaction":
 				break;
 		}
 	}
