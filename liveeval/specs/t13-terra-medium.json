@@ -1,0 +1,22 @@
+{
+  "label": "terra-medium-t13",
+  "set": "lamo",
+  "play": {
+    "kind": "bench",
+    "task": "T13",
+    "seed": 1
+  },
+  "seconds": 1800,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "openai",
+          "model": "gpt-6.1-terra",
+          "effort": "medium"
+        }
+      },
+      "spendUsd": 20
+    }
+  }
+}

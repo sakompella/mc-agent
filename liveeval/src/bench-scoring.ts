@@ -54,14 +54,19 @@ const GoalAndBonus = Schema.Struct({
 	milestones: Schema.Array(Milestone),
 });
 
-/** A bench verifier as data, as `python_draws.py` exports it. */
-export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate, GoalAndBonus]);
+/** Never done: free play of an objective with nothing to check, played to its cap. */
+const Unscored = Schema.Struct({ kind: Schema.Literal("Unscored"), poll_s: Schema.Number });
+
+/** A bench verifier as data, as `python_draws.py` exports it, and free play's `Unscored`. */
+export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate, GoalAndBonus, Unscored]);
 
 export type VerifierSpec = typeof VerifierSpec.Type;
 
 export const WINDOW_S = 300.0;
 
 export const advancement = (name: string): VerifierSpec => ({ kind: "Advancement", poll_s: 1.0, advancement: name });
+
+export const unscored: VerifierSpec = { kind: "Unscored", poll_s: 5.0 };
 
 export const holds = (items: ReadonlyArray<string>, atLeast: number, holder: string | null = null): VerifierSpec => ({ kind: "Holds", poll_s: 1.0, items, at_least: atLeast, holder });
 
@@ -290,6 +295,13 @@ const goalAndBonusScoring = (spec: Spec<"GoalAndBonus">, progress: Progress = { 
 	fields: { done: progress.doneAt !== null, time_to_done_s: progress.doneAt, milestones: progress.seen, rewards: { [spec.bonus.field]: progress.held }, bench: { [spec.bonus.field]: progress.held } },
 });
 
+const unscoredScoring = (spec: Spec<"Unscored">): Scoring => ({
+	pollS: spec.poll_s,
+	poll: () => Effect.succeed(unscoredScoring(spec)),
+	end: () => undefined,
+	fields: { done: false, time_to_done_s: null, bench: {} },
+});
+
 /** The score a verifier starts a run with. `chat` feeds the verifiers that read what players say. */
 export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 	Match.value(spec).pipe(
@@ -301,6 +313,7 @@ export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 			Answer: (answerSpec) => answerScoring(answerSpec, chat),
 			PeakRate: (rateSpec) => peakRateScoring(rateSpec),
 			GoalAndBonus: (bonusSpec) => goalAndBonusScoring(bonusSpec),
+			Unscored: (unscoredSpec) => unscoredScoring(unscoredSpec),
 		}),
 	);
 

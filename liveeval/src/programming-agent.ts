@@ -10,10 +10,9 @@ import type { TraceLine } from "../../sandbox/src/records.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
-import { AGENT_FILES, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
 import { RunFailed } from "./world-backup.ts";
-
-export const LABEL = "programming";
 
 /** Run from sandbox/, as its README says; the checkout's .env holds the model endpoints. */
 const COMMAND = ["bun", "--env-file=../.env", "src/cli.ts", "agent"];
@@ -133,9 +132,7 @@ export interface ProgrammingAgentOptions {
 	readonly root: string;
 	readonly set: GameSet;
 	readonly server: { readonly host: string; readonly port: number };
-	readonly label: string;
-	readonly args: ReadonlyArray<string>;
-	readonly aiConfig?: string;
+	readonly spec: LoadedSpec;
 	readonly command?: ReadonlyArray<string>;
 	readonly reconcileCommand?: ReadonlyArray<string>;
 	readonly runsRoot?: string;
@@ -211,15 +208,15 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				const read = { path: relative(dir, manifest), sha256: createHash("sha256").update(written).digest("hex") };
 				const parsed = yield* decodeManifest(new TextDecoder().decode(written)).pipe(Effect.orElseSucceed((): Manifest => ({})));
 
-				return { settings: agentSettings(parsed, options.args), manifest: read };
+				return { settings: agentSettings(parsed, []), manifest: read };
 			});
 
 		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>
 			Effect.gen(function* () {
 				if (sourceFrameSize === null) return yield* new RunFailed({ reason: "client did not report its source frame size" });
-				const aiConfig = `${dir}/ai-config.json`;
+				const agentSpec = `${dir}/${AGENT_SPEC}`;
 
-				yield* fs.copyFile(options.aiConfig ?? `${sandbox}/ai-defaults.json`, aiConfig).pipe(Effect.orDie);
+				yield* fs.writeFileString(agentSpec, `${JSON.stringify(encodeSpec({ ...options.spec, seconds, play: { kind: "free", objective } }), null, 2)}\n`).pipe(Effect.orDie);
 				yield* fs.makeDirectory(runsRoot, { recursive: true }).pipe(Effect.orDie);
 
 				const flags = [
@@ -233,14 +230,12 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 					options.set.bridgeUrl,
 					"--token-file",
 					options.set.bridgeTokenFile,
-					"--ai-config",
-					aiConfig,
+					"--config",
+					agentSpec,
 					"--player",
 					player,
 					"--server",
 					`${options.server.host}:${options.server.port}`,
-					"--seconds",
-					String(seconds),
 					"--liveeval-set",
 					options.set.name,
 				];
@@ -251,7 +246,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				const [program = "bun", ...rest] = command;
 
 				child = yield* Effect.try({
-					try: () => spawn(program, [...rest, ...flags, ...options.args, objective], { cwd: sandbox, env: agentEnv(), stdio: ["ignore", log, log], detached: true }),
+					try: () => spawn(program, [...rest, ...flags], { cwd: sandbox, env: agentEnv(), stdio: ["ignore", log, log], detached: true }),
 					catch: (error) => new RunFailed({ reason: `agent did not start: ${String(error)}` }),
 				});
 				started = yield* waitForManifest(dir);
@@ -344,7 +339,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 
 		return {
 			kind: "programming",
-			label: options.label,
+			label: options.spec.label,
 			player,
 			admitted: () => Effect.void,
 			client,
@@ -356,9 +351,9 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			kill,
 			agent: (dir) =>
 				Effect.map(readManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`), (manifest) =>
-					agentRecord({ name: "programming", label: options.label, cmd: command, args: options.args, sourceFrameSize, agentDir: agentDir(dir), manifest }),
+					agentRecord({ name: "programming", label: options.spec.label, cmd: command, args: [], sourceFrameSize, agentDir: agentDir(dir), manifest }),
 				),
-			settings: Effect.sync(() => started?.settings ?? agentSettings({}, options.args)),
+			settings: Effect.sync(() => started?.settings ?? agentSettings({}, [])),
 			manifest: Effect.sync(() => started?.manifest ?? null),
 			report,
 		} satisfies Contestant;

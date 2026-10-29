@@ -1,6 +1,8 @@
 import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
+import { Value } from "typebox/value";
+import defaults from "../ai-defaults.json";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
 import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
@@ -30,6 +32,13 @@ export const AiConfig = Type.Object(
 	},
 	{ additionalProperties: false },
 );
+
+export type AiConfig = Static<typeof AiConfig>;
+
+export const isAiConfig = (value: unknown): value is AiConfig => Value.Check(AiConfig, value);
+
+/** The AI configuration of a run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
+export const DEFAULT_AI_CONFIG: AiConfig = Value.Parse(AiConfig, defaults);
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({

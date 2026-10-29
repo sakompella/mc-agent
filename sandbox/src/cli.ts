@@ -1,4 +1,5 @@
-import { helperReadOptions, parseReads } from "./helper-reads.ts";
+import { encodeSpec, loadSpec } from "../../liveeval/src/run-spec.ts";
+import { helperReadOptions } from "./helper-reads.ts";
 import { readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
@@ -7,8 +8,7 @@ import { systemClock } from "./bridge/clock.ts";
 import { programmingBridgePort } from "./game.ts";
 import { RATE_LIMIT_POLICY } from "./models/rate-limit.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
-import { DEFAULT_AI_CONFIG, runAgent } from "./agent.ts";
-import { TOOL_NAMES, type ToolName } from "./tool-names.ts";
+import { runAgent } from "./agent.ts";
 import { runProgram } from "./program.ts";
 import { reconcile } from "./reconcile.ts";
 import { newRunId, runLayout } from "./runtime.ts";
@@ -24,13 +24,13 @@ const USAGE = `usage:
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
                                    The program takes control itself (mcsdk.core.takeControl()) before it acts.
                                    The broker presses respawn a second after each death.
-  bun src/cli.ts agent --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--ai-config FILE] [--model ALIAS] [--seconds N] [--max-pause-minutes M] [--run-id ID] [--player NAME] [--server ADDRESS] [--disable-tool NAME]... [--seed-knowledge DIR] [--reads entities,crosshair,heightGrid] [--liveeval-set NAME] OBJECTIVE...
-                                   run the programming agent on OBJECTIVE for N seconds of play (default 600), its main loop on the model
-                                   ALIAS of FILE (default main; without FILE, main is claude-opus-5-5 on anthropic).
-                                   Paused for rate limits for M minutes in all
-                                   (default 15), it ends as rate-limited. SIGUSR1 ends the run as finished; after it or the N seconds
-                                   the agent has a short post-run turn to file papercuts. SIGINT or SIGTERM stops it at once.
-                                   --liveeval-set names the evaluator's set, for reconcile
+  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME]
+                                   run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
+                                   for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
+                                   The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
+                                   Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited.
+                                   SIGUSR1 ends the run as finished; after it or the time cap the agent has a short post-run turn to file
+                                   papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
                                    when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
@@ -58,12 +58,7 @@ const { positionals, values } = parseArgs({
 		"ai-config": { type: "string" },
 		player: { type: "string" },
 		server: { type: "string" },
-		model: { type: "string", default: "main" },
-		seconds: { type: "string", default: "600" },
-		"max-pause-minutes": { type: "string", default: "15" },
-		"disable-tool": { type: "string", multiple: true, default: [] },
-		"seed-knowledge": { type: "string" },
-		reads: { type: "string" },
+		config: { type: "string" },
 		"liveeval-set": { type: "string" },
 	},
 });
@@ -154,32 +149,29 @@ const runProgramCommand = async (): Promise<number> => {
 	return reportFailures(failures, code);
 };
 
+/** A free play spec's time cap when it gives none. */
+const AGENT_SECONDS = 600;
+
 const runAgentCommand = async (): Promise<number> => {
-	const reads = parseReads(values.reads);
+	const { config, "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
-	if (reads.isErr()) return failed(reads.error.message);
-	const objective = rest.join(" ").trim();
-	const { "runs-root": runsRoot, bridge, "token-file": tokenFile, "ai-config": aiConfig } = values;
-	const seconds = Number(values.seconds);
-	const disabled = values["disable-tool"].map((name) => TOOL_NAMES.find((tool) => tool === name));
+	if (config === undefined || rest.length > 0 || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
+	const loaded = loadSpec(config, values["ai-config"]);
 
-	if (objective === "" || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
+	if (loaded._tag === "Failure") return failed(loaded.failure.message);
+	const spec = loaded.success;
 
-	if (!Number.isFinite(seconds) || seconds <= 0) return failed("--seconds must be a positive number");
-	const maxPauseMinutes = Number(values["max-pause-minutes"]);
-
-	if (!Number.isFinite(maxPauseMinutes) || maxPauseMinutes < 0) return failed("--max-pause-minutes must be a number of minutes, 0 or more");
-
-	if (disabled.includes(undefined)) return failed(`--disable-tool takes one of ${TOOL_NAMES.join(", ")}`);
+	if (spec.play.kind !== "free") return failed(`${config}: the agent plays a free play spec's objective; liveeval run plays a task`);
 	const image = imageRef(values.image ?? "");
 
 	if (image.isErr()) return failed(`${image.error.message}\n${USAGE}`);
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
+	const { agent } = spec;
 
 	const port = programmingBridgePort({
-		...helperReadOptions(reads.value),
+		...helperReadOptions(agent.reads),
 		baseUrl: bridge,
 		token: token.value,
 		clock: systemClock,
@@ -191,21 +183,23 @@ const runAgentCommand = async (): Promise<number> => {
 
 	const ran = await runAgent(
 		{
-			reads: reads.value,
+			reads: agent.reads,
 			runsRoot: realpathSync(runsRoot),
 			run,
 			image: image.value,
 			port,
 			clock: systemClock,
-			aiConfig: aiConfig === undefined ? DEFAULT_AI_CONFIG : JSON.parse(readFileSync(aiConfig, "utf8")),
-			objective,
-			model: values.model,
-			seconds,
-			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: maxPauseMinutes * 60_000 },
-			knowledgeSeed: values["seed-knowledge"],
+			aiConfig: agent.ai_config,
+			objective: spec.play.objective,
+			model: agent.model,
+			seconds: spec.seconds ?? AGENT_SECONDS,
+			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: agent.max_pause_minutes * 60_000 },
+			knowledgeSeed: agent.seed_knowledge,
 			set,
 			host: hostOf(bridge, tokenFile),
-			disabled: disabled.filter((name): name is ToolName => name !== undefined),
+			disabled: agent.disabled_tools,
+			compaction: agent.compaction,
+			spec: encodeSpec(spec),
 		},
 		({ finish, stop }) => {
 			process.on("SIGUSR1", finish);

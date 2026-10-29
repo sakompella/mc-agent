@@ -1,25 +1,45 @@
 # Live tests
 
-`liveeval/` runs the programming agent, or seats a human, on an early-game, reach or bench task and scores it over RCON. It can also kill the agent at a set time of a run. The model never sees the scoring or the plan.
+`liveeval/` runs the programming agent, or seats a human, on an early-game, reach or bench task, or in free play, and scores it over RCON. It can also kill the agent at a set time of a run. The model never sees the scoring or the plan.
+
+A run is a spec file, and its arguments are config files only:
 
 ```sh
-bun run liveeval early_game:3 --task table                                      # the programming agent, 600 s
-bun run liveeval early_game:3 --task pickaxe --label opus --agent-args "--disable-tool edit"   # 1800 s
-bun run liveeval early_game:3 --task pickaxe --human human_a                    # no agent; a person plays as human_a
-bun run liveeval cliff_ledge:0 --task reach --stall-seconds 30                   # walk to the gold block, 180 s; stalled after 30 s without getting nearer
-bun run liveeval early_game:3 --task table --kill-at 120   # a kill at 120 s of play
-bun run liveeval restore                                                        # undo a run that was cut short
-bun run liveeval history early_game-3/pickaxe                                     # that task's runs by agent version and trial description
-bun run liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs       # the runs as a Harbor job (LOGS.md, "Harbor export")
+bun run liveeval run liveeval/specs/smoke.json                     # a 2-minute early-game run on lamo_b
+bun run liveeval run liveeval/specs/t13-terra-medium.json          # bench task T13, GPT-6.1 Terra at medium effort
+bun run liveeval run my-run.json --ai-config ~/ai.json             # a spec that names no AI config, with this one
+bun run liveeval restore                                           # undo a run that was cut short
+bun run liveeval history early_game-3/pickaxe                      # that task's runs by agent version and trial description
+bun run liveeval export-harbor logs/runs/*/ --out ~/lamo/tmp/harbor/jobs/runs   # the runs as a Harbor job (LOGS.md, "Harbor export")
 ```
 
-Run from the repo root inside `nix develop`; `bun run liveeval --help` lists every command and flag. The bench has its own section below.
+Run from the repo root inside `nix develop`; `bun run liveeval --help` lists the commands. The bench has its own section below.
+
+## The run spec
+
+A run spec is a JSON file: `RunSpec` in `liveeval/src/run-spec.ts`, the one schema both `liveeval run` and the sandbox's `agent --config` read. JSON, not TOML, because the spec a run played is written back into its records and that copy is itself a spec `liveeval run` takes again. A one-off check is a small spec of its own; there are no per-setting flags. `liveeval/specs/` has examples: `smoke.json` (2 minutes of `table` on `lamo_b`), `t13-terra-medium.json` (bench task T13 on the paid `openai` route) and `dragon.json` (free play: kill the ender dragon in 3 hours, with a reminder of the time left every 10 minutes).
+
+```json
+{
+  "label": "smoke",
+  "set": "lamo_b",
+  "play": { "kind": "early_game", "task": "table", "seed": 3 },
+  "seconds": 120,
+  "agent": { "ai_config": { "aliases": { "main": { "route": "anthropic", "model": "claude-haiku-5-5" } }, "spendUsd": 1 } }
+}
+```
+
+- `play` is what the run plays: `{ "kind": "early_game", "task": "table" | "pickaxe", "seed" }`, `{ "kind": "reach", "seed", "stall_s"? }`, `{ "kind": "bench", "task": "T3", "seed", "template"? }` (the task's own template unless named) or `{ "kind": "free", "objective", "template", "advancement"? }` (done once the player has the advancement, else played to the cap).
+- `set` (default `lamo`), `seconds` (the time cap in seconds of play; the task's own when left out, 600 for free play), `label` (names the run; default `programming`), `human` (a test name: a person plays, no agent), `kill_at_s` ("Kills mid-run"), `reminder_every_s` (a server message to the player of the time left, `1 h 20 min left`, every so many seconds of play) and `retry_rate_limited` ("Rate limits").
+- `agent`: `ai_config` (the AI config inline) or `ai_config_file` (a path relative to the spec), else `--ai-config FILE`, else `sandbox/ai-defaults.json`; at most one of the three. Each is decoded with the sandbox's own `AiConfig` (`sandbox/src/ai-config.ts`) when the spec is read, before any world is built. `model` (the main loop's alias, default `main`), `reads` (helper reads, default none), `disabled_tools`, `max_pause_minutes` (default 15), `seed_knowledge` (a directory, relative to the spec) and `compaction` (`background_start_tokens`, `keep_recent_tokens`, `reserve_tokens`; each left out is what `compactionFor` gives the model).
+
+The run directory gets `spec.json`, the spec as the run played it: the AI config inline, paths absolute, defaults and the time cap written out. `run.json` holds the same as `spec`, and the trial description holds `spec_digest`, the digest of all of the spec but `label`, `play` and `retry_rate_limited` (what the run plays is in the record's `task`), so runs of one spec compare and a run is reproducible from its record. Records from before run specs have neither field; their descriptions compare as they did.
 
 ## Rate limits
 
-The model services answer HTTP 429 (rate limited) or 529 (overloaded) when they have no capacity. The agent waits them out and pauses the run (`sandbox/README.md`, "Rate limits"). The evaluator follows the `rate-limit-wait` and `rate-limit-resume` lines of `records/rate-limits.jsonl` and freezes the server for the pause (`tick freeze`, then `tick unfreeze`; `liveeval/src/pause.ts`), so the world does not move on while the agent cannot act. Every end of a run, Ctrl-C and `restore` included, unfreezes it. Paused time is left out of the cap and the scored times and reported as `paused_s`. After 15 minutes of pause in all (`--max-pause-minutes` through `--agent-args`) the agent ends with outcome `rate-limited`.
+The model services answer HTTP 429 (rate limited) or 529 (overloaded) when they have no capacity. The agent waits them out and pauses the run (`sandbox/README.md`, "Rate limits"). The evaluator follows the `rate-limit-wait` and `rate-limit-resume` lines of `records/rate-limits.jsonl` and freezes the server for the pause (`tick freeze`, then `tick unfreeze`; `liveeval/src/pause.ts`), so the world does not move on while the agent cannot act. Every end of a run, Ctrl-C and `restore` included, unfreezes it. Paused time is left out of the cap and the scored times and reported as `paused_s`. After 15 minutes of pause in all (the spec's `agent.max_pause_minutes`) the agent ends with outcome `rate-limited`.
 
-A run whose waits all resumed is a valid score. A run is not when its outcome is `rate-limited`, when a turn or a model call got a 429 or 529 as its answer (`rate_limited_calls` above 0), or when it ended during a wait that never resumed (`unresumed_wait`). Its `status` is then `rate-limited`. `--retry-rate-limited N` waits 2 minutes, doubling up to 15, and runs it again, up to N times; each run keeps its directory, and the last result is printed.
+A run whose waits all resumed is a valid score. A run is not when its outcome is `rate-limited`, when a turn or a model call got a 429 or 529 as its answer (`rate_limited_calls` above 0), or when it ended during a wait that never resumed (`unresumed_wait`). Its `status` is then `rate-limited`. A spec's `retry_rate_limited: N` waits 2 minutes, doubling up to 15, and runs it again, up to N times; each run keeps its directory, and the last result is printed.
 
 ## Client options
 
@@ -31,11 +51,11 @@ A run backs up the test area to a box 2000 blocks east at y = 200 (forceloaded, 
 
 Each run takes an exclusive `flock` on `run/arena.lock`, from the arena backup to the restore. A second run, or `restore`, prints `waiting for arena` on stderr and waits. Hold the same lock around anything else that needs a quiet server, such as a restart or a tick-time measurement. If a run dies, the next run puts the dead run's backup back before it takes its own, so a half-built scene never becomes the arena.
 
-The lock and the records are per set. `bun run liveeval --set NAME ...` (the flag first; or `LAMO_SET=NAME`) runs on set NAME from `run/sets/NAME.env` (`run/set.env.example`): its RCON, its player, its server, and its bridge, which liveeval passes to the agent as `--bridge` and `--token-file`. Its lock is `run/sets/NAME/arena.lock`, its inventory record beside it, and its arena and spawnpoint records are in `logs/agent/sets/NAME/`. So runs on two sets go on at the same time, each in its own server's arena, and neither waits for nor restores the other's. A named set's run ids carry its name after the time (`20261023-020118-lamo_b-early_game-3-table-programming`), so two sets never share a run directory. Without `--set` the default set `lamo` uses `run/site.env`, `run/arena.lock` and `logs/agent/`. Every result records its `set`.
+The lock and the records are per set. A spec's `set` (and, for the other commands, `bun run liveeval --set NAME ...`, the flag first, or `LAMO_SET=NAME`) runs on set NAME from `run/sets/NAME.env` (`run/set.env.example`): its RCON, its player, its server, and its bridge, which liveeval passes to the agent as `--bridge` and `--token-file`. Its lock is `run/sets/NAME/arena.lock`, its inventory record beside it, and its arena and spawnpoint records are in `logs/agent/sets/NAME/`. So runs on two sets go on at the same time, each in its own server's arena, and neither waits for nor restores the other's. A named set's run ids carry its name after the time (`20261023-020118-lamo_b-early_game-3-table-programming`), so two sets never share a run directory. The default set `lamo` uses `run/site.env`, `run/arena.lock` and `logs/agent/`. Every result records its `set`.
 
 Each run starts with the player parked in the box corner and healed, with any fire out, so a scene is never built on the player.
 
-Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-early_game-<seed>-<task>-<label>`: the evaluator's `result.json` and `run.json`, and the agent's `ai-config.json` and `agent.stderr.log`. The agent's own records are in its run directory ("The agent" below). The full layout is in [LOGS.md](LOGS.md). Keep live eval data. Don't delete run directories or results files, and give every new live test (including test-bot and viewer checks) a run directory the same way.
+Every run has a directory, `logs/runs/<run-id>/`, with the run id `<YYYYMMDD-HHMMSS>-early_game-<seed>-<task>-<label>`: the evaluator's `result.json`, `run.json` and `spec.json`, and the agent's `agent-spec.json` (the spec it was given, playing the drawn objective for the run's cap) and `agent.stderr.log`. The agent's own records are in its run directory ("The agent" below). The full layout is in [LOGS.md](LOGS.md). Keep live eval data. Don't delete run directories or results files, and give every new live test (including test-bot and viewer checks) a run directory the same way.
 
 ## Test bots
 
@@ -50,7 +70,7 @@ Some live tests need another player: chat, or the agent around people. A scripte
 
 Two tasks measure a first stretch of play for the agent and for a human on the same footing: **Make a crafting table.** and **Make a stone pickaxe.** The agent sees those words as its objective and nothing else. The scene and the scoring are the evaluator's (`liveeval/src/early-game.ts`, `liveeval/src/scene.ts`).
 
-`--seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`). `--agent-args` adds flags of `agent` (`--disable-tool edit`), and `--label` names the run (default `programming`); `--human` takes neither (see "A human player" below).
+The spec's `seconds` replaces the time cap (600 s for `table`, 1800 s for `pickaxe`).
 
 ### The scene
 
@@ -116,7 +136,7 @@ The server's telemetry for the run (`server.jsonl`, `docs/LOGS.md`) is kept next
 
 ### The agent
 
-The contestant is the programming agent (`liveeval/src/programming-agent.ts`): `bun --env-file=../.env src/cli.ts agent` from `sandbox/`, on the selected set's bridge, player and server, with the task's objective and cap. Its main loop's model is the alias `main`, `claude-opus-5-5` on `anthropic`, paid at list price unless the root `.env` declares `ANTHROPIC_PRICE_ZERO=1`; the table is written to `ai-config.json` in the evaluator's run directory. `--ai-config FILE` replaces that table for both the agent and the run record; each alias may set `effort` to `low`, `medium` or `high`, with the main loop defaulting to `medium`. Non-default effort is part of the recorded model and comparison condition. There is no preflight.
+The contestant is the programming agent (`liveeval/src/programming-agent.ts`): `bun --env-file=../.env src/cli.ts agent --config agent-spec.json` from `sandbox/`, on the spec's set's bridge, player and server, with the task's objective and cap. Its main loop's model is the spec's `agent.model` of its AI config: by default `main`, `claude-opus-5-5` on `anthropic`, paid at list price unless the root `.env` declares `ANTHROPIC_PRICE_ZERO=1`. Each alias may set `effort` to `low`, `medium` or `high`, with the main loop defaulting to `medium`. Non-default effort is part of the recorded model and comparison condition. A bad AI config is refused when the spec is read.
 
 The agent's run is `logs/programming-runs/<run-id>/` (`docs/LOGS.md`, "Programming agent runs") under the evaluator's run id. The evaluator's own directory, `logs/runs/<run-id>/`, is not below that root, so the launcher never mounts it. The agent process gets only `PATH`, `HOME`, `TMPDIR` and `XDG_CACHE_HOME` of the evaluator's environment, so no `LAMO_RUN_DIR`, context or model key; its routes' keys come from the repo's `.env`. When it is stopped it ends its bash commands and saves its workspace within the same 10 s grace before it is killed. The result's counts come from the agent's trace and records (the table above).
 
@@ -153,7 +173,7 @@ bun run liveeval harbor-check JOB_DIR --python ~/lamo/tmp/harbor-0.24.0/bin/pyth
 
 ### A human player
 
-`--human <name>` takes a test name only: `human_` and 1 to 10 lowercase letters or digits (`human_a`). Any other name is refused with the reason, because a run clears the player's inventory and advancements and does not give them back, and a real player's progress must not be lost. The server is offline-mode, so any name works once it is whitelisted.
+A spec's `human` takes a test name only: `human_` and 1 to 10 lowercase letters or digits (`human_a`). Any other name is refused with the reason, because a run clears the player's inventory and advancements and does not give them back, and a real player's progress must not be lost. The server is offline-mode, so any name works once it is whitelisted.
 
 Over RCON the run holds the arena lock, adds the name to the whitelist unless it is already there, and removes it at the end (also when the run fails) only if the run added it. The server enforces its whitelist, so the removal kicks the player. A failed removal is printed and the score is kept. If the evaluator is killed outright (SIGKILL, power loss) the name stays whitelisted: run `whitelist remove <name>` over RCON by hand. Before anything else the run prints the steps to stderr:
 
@@ -168,7 +188,7 @@ The bench (#144) is a set of short tasks on natural terrain, most of which need 
 
 A task is played in a second world on the set's server, `bench_task`, beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it (`/lamo world`, `server-plugin/lamo-telemetry/README.md`), so a server needs that plugin build, loaded at a restart, before the bench runs on it.
 
-Each task has a template: a world from a seed that meets the task's criteria round a start (forest, stone, open grass or a village bell out of sight), with the world spawn on the start, a world border 16,000 blocks wide centred on it, clear weather that stays, and the 128 blocks round the start generated. `bun run liveeval bench template T3` draws seeds and scans them on the set's server until one meets the criteria, then saves the world to `<templates>/T3/world/` and its record, with the seed, the start and the sha256 of the files, to `<templates>/T3/template.json`. Every seed tried is a line of `<templates>/scan.jsonl`. `<templates>` is `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which every set on server-box shares (`~/lamo/bench-templates`). Templates are generated data, not in git. `--seed S` makes one from a known seed, and `--as T3-heldout` keeps a second (held-out) seed under its own name, played with `--template T3-heldout`.
+Each task has a template: a world from a seed that meets the task's criteria round a start (forest, stone, open grass or a village bell out of sight), with the world spawn on the start, a world border 16,000 blocks wide centred on it, clear weather that stays, and the 128 blocks round the start generated. `bun run liveeval bench template T3` draws seeds and scans them on the set's server until one meets the criteria, then saves the world to `<templates>/T3/world/` and its record, with the seed, the start and the sha256 of the files, to `<templates>/T3/template.json`. Every seed tried is a line of `<templates>/scan.jsonl`. `<templates>` is `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which every set on server-box shares (`~/lamo/bench-templates`). Templates are generated data, not in git. `--seed S` makes one from a known seed, and `--as T3-heldout` keeps a second (held-out) seed under its own name, played with the spec's `play.template` `T3-heldout`. `bench template free --as NAME` makes a template for free play, whose criteria are none.
 
 A run puts the task world back from the template: it unloads the world without saving, checks the template's files against the sha256 in its record (and refuses to start on a template that changed), copies them over the world's folder and loads it. Chunks the run made outside the template are thrown away and come back the same from the seed. The task world has its own paired Nether and End, `bench_task_nether` and `bench_task_the_end`. Portals stay inside that trio. Each reset removes the sibling folders and generates them anew from the template seed; they are not saved in templates. Cleanup evacuates all three before unloading them. No server restart. The evaluator copies the folders itself, so it runs on the server host, as on server-box.
 
@@ -179,13 +199,12 @@ Natural mob spawns, weather that a task does not fix and mob AI stay random.
 ```sh
 bun run liveeval bench tasks                     # the tasks, caps and objectives
 bun run liveeval bench template T3               # once per task (and per held-out seed)
-bun run liveeval bench T3:7                      # run seed 7, the programming agent
-bun run liveeval bench T3:7 --human human_a      # a human plays it
+bun run liveeval run t3.json                     # a spec with "play": { "kind": "bench", "task": "T3", "seed": 7 }
 bun run liveeval bench restore                   # take down a task world a dead run left up
 bun run liveeval bench report logs/runs/*bench*    # success rate, censored time, peak rate per task
 ```
 
-`--set NAME` goes first, as for every liveeval command. A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`, `died`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
+A run takes the set's arena lock, puts the task world back, sets its rules (difficulty, time of day, whether the day passes, mob spawning), runs the setup of the run's draw round the start (animals, sheep of chosen colours, a pen of cows, a bell), brings in the task's test bot, puts the player on the start with nothing but the task's kit, and starts the contestant with the objective. It ends when the verifier says the task is done (or `answered`, `overshot`, `died`), at the cap, or when the contestant ends. Then the player goes back to the main world's spawn with nothing, the bot leaves, and the task world is unloaded without saving.
 
 The draw is seeded by `<task>:<run seed>` (`liveeval/DRAW_RANDOM.md`), as scenes are: the same run seed plays the same task again, and a program that passed one draw does not pass every draw.
 
@@ -230,23 +249,27 @@ Metrics use only valid runs. Each task version (template, revision and cap) repo
 
 A condition's `headline` is `complete` only when every bench task that had joined the bench when the condition's first attempt started, and every supplied task version, has at least one valid score, and the agent version and trial description are known. Otherwise it is `incomplete`, and `bench_score` and `time_score` are `null`. The twelve tasks T1 to T12 are always required; T13 joined on 2026-10-28 (`BENCH` in `liveeval/src/bench-report.ts`, UTC date), so a condition from before T13 stays complete on the twelve; `bench` names the bench it was judged on (`12 tasks (before T13)`, `13 tasks`). `missing_tasks` lists absent names among the tasks it should have had; `unscored_tasks` lists supplied task versions with no valid score. For a complete condition, `bench_score` is the mean success rate over goal-task versions, and `time_score` is the mean of their time scores. Each version has equal weight, so supplying two versions of one task gives that task two entries in the mean.
 
+## Free play
+
+`"play": { "kind": "free", "objective", "template" }` plays the objective on a template's natural terrain, in the task world as a bench run does ("Bench tasks"), with the game's own rules: normal difficulty, mobs, the day passing from noon, nothing carried, more than one life. Without `advancement` nothing scores it and it runs to its cap; with one it is done when the player has it (`minecraft:end/kill_dragon` for the dragon). Its task id is `free/TEMPLATE`, and its version digests the template, the objective, the verifier and the cap. `bench template free --as NAME` makes a template for it. The objective's words are all the agent is told; a spec's `reminder_every_s` sends the player the time left as a server message.
+
 ## The reach task
 
-`cliff_ledge:<seed> --task reach` builds a `cliff_ledge` scene (`liveeval/src/scene.ts`): a stone platform 4 high with a pit 2 deep across the straight line from the start to a 2x2 gold block, the pit's far row 1 deep so a player who falls in can climb out. The objective is **Walk to the gold block.** and nothing else. The run, the region and its restore, the player's preparation and every result field are those of an early-game run ("Running a task" below); this section says only what differs.
+A spec's `"play": { "kind": "reach", "seed" }` builds a `cliff_ledge` scene (`liveeval/src/scene.ts`): a stone platform 4 high with a pit 2 deep across the straight line from the start to a 2x2 gold block, the pit's far row 1 deep so a player who falls in can climb out. The objective is **Walk to the gold block.** and nothing else. The run, the region and its restore, the player's preparation and every result field are those of an early-game run ("Running a task" below); this section says only what differs.
 
 The evaluator reads the player's position every 0.2 s (`liveeval/src/reach.ts`). Distances are to the gold's centre on the ground plane.
 
 - **Done**: the feet stay at ground level (no lower than half a block under the platform's top) within 2.5 blocks of the gold for 1 s. `time_to_done_s` is the first sample of that stay.
-- **Stalled**: no progress for `--stall-seconds` of play (default 60). Progress is any new least distance from the feet to the centre of the gold's top face, so slow steady walking toward it counts, and so does climbing out of the pit; standing, jumping on the spot or walking back and forth over ground already covered is none. The run ends with `end` `stalled`. The default leaves the agent time to read its SDK and write a first program before it moves; a long stall shorter than the bound is only in the evaluator's `server.jsonl`.
+- **Stalled**: no progress for `play.stall_s` seconds of play (default 60). Progress is any new least distance from the feet to the centre of the gold's top face, so slow steady walking toward it counts, and so does climbing out of the pit; standing, jumping on the spot or walking back and forth over ground already covered is none. The run ends with `end` `stalled`. The default leaves the agent time to read its SDK and write a first program before it moves; a long stall shorter than the bound is only in the evaluator's `server.jsonl`.
 - **Falls**: a drop more than 1.5 blocks under the platform's top, until the feet are back at its top. One fall into the pit counts once however often the player jumps in it.
 
 The result has `milestones` `{}` and a `reach` entry: `start_distance`, `min_distance` and `final_distance` (blocks, `null` when the run ended before the first sample), `last_progress_s`, `falls` and `stall_s`, the bound it ran with. The trial description's `verifier` is the reach scoring's version with the stall bound in it, so runs with different bounds never compare. The default cap is 180 s.
 
 ## Kills mid-run
 
-`--kill-at SECONDS` sends SIGKILL to the agent's process group after SECONDS of play, the agent's runtime and broker with it, so nothing of the run gets to clean up, and then runs `bun src/cli.ts reconcile` on the agent's run (`sandbox/README.md`, "Stop and reconcile"), which ends its control session, removes its containers and marks its open bash commands, executions and manifest interrupted. Its stderr is kept as `reconcile.stderr.log`. The run then ends with `end` `killed` and the arena is put back as after any other end. A planned kill is an expected end, not a failure: the run is scored, `agent_outcome` is `interrupted` (or `null` if reconcile could not mark the manifest), and its `status` stays `ok`.
+A spec's `kill_at_s: SECONDS` sends SIGKILL to the agent's process group after SECONDS of play, the agent's runtime and broker with it, so nothing of the run gets to clean up, and then runs `bun src/cli.ts reconcile` on the agent's run (`sandbox/README.md`, "Stop and reconcile"), which ends its control session, removes its containers and marks its open bash commands, executions and manifest interrupted. Its stderr is kept as `reconcile.stderr.log`. The run then ends with `end` `killed` and the arena is put back as after any other end. A planned kill is an expected end, not a failure: the run is scored, `agent_outcome` is `interrupted` (or `null` if reconcile could not mark the manifest), and its `status` stays `ok`.
 
-The time is seconds of play, as the scored times are, so a rate-limit pause puts it off; the kill goes at the first poll at or after its time. It is not for `--human`. The agent is told nothing of the plan: the trial description lists it under `interventions` (so a run with a plan compares only with runs with the same plan), and the result's `interventions` says what the kill did: `sent_s`, `signal` and `reconcile` (`exit_code`, and `settled`, the JSON reconcile printed). Nothing resumes a killed run: starting again is a new run.
+The time is seconds of play, as the scored times are, so a rate-limit pause puts it off; the kill goes at the first poll at or after its time. It is not for a `human` run. The agent is told nothing of the plan: the trial description lists it under `interventions` (so a run with a plan compares only with runs with the same plan), and the result's `interventions` says what the kill did: `sent_s`, `signal` and `reconcile` (`exit_code`, and `settled`, the JSON reconcile printed). Nothing resumes a killed run: starting again is a new run.
 
 ## Results
 

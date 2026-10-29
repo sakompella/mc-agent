@@ -76,6 +76,15 @@ const ManifestFields = {
 	tools: Tools,
 	/** Between how many of the newest image-bearing tool results keep their images in the main loop's model requests (`IMAGE_WINDOW`); null when no main loop ran. Manifests from before images were windowed lack it. */
 	imageWindow: Type.Optional(Type.Union([ImageWindow, Type.Null()])),
+	/** The run spec's compaction thresholds the main loop used over `compactionFor`'s; null for none. Manifests from before run specs lack it. */
+	compaction: Type.Optional(
+		Type.Union([
+			Type.Object({ background_start_tokens: Type.Optional(Type.Integer()), keep_recent_tokens: Type.Optional(Type.Integer()), reserve_tokens: Type.Optional(Type.Integer()) }),
+			Type.Null(),
+		]),
+	),
+	/** The run spec the agent was given (`agent --config`), as `RunSpec` in `liveeval/src/run-spec.ts` encodes it; null for `program run`. Manifests from before run specs lack it. */
+	spec: Type.Optional(Type.Union([JsonValue, Type.Null()])),
 	/** How long the run waits out a rate limit with the game paused. */
 	pause: RateLimitPolicy,
 	objective: Type.String(),
@@ -124,7 +133,7 @@ export const parseRecordedManifest = versionedRecordParser({
 });
 
 /** What the caller knows of a run that the runtime cannot find out itself. */
-export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools"> & { timeCapS: number | null; imageWindow: Static<typeof ImageWindow> | null };
+export type RunAbout = Pick<Manifest, "harness" | "objective" | "set" | "mainModel" | "tools" | "compaction" | "spec"> & { timeCapS: number | null; imageWindow: Static<typeof ImageWindow> | null };
 
 const output = (command: string[], cwd = REPO): string | null => {
 	const ran = Bun.spawnSync(command, { cwd, stdout: "pipe", stderr: "ignore" });

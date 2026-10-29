@@ -15,13 +15,13 @@ import { type Contestant, human } from "./contestant.ts";
 import { GameConnection } from "./game.ts";
 import { exportJob, HARBOR_VERSION } from "./harbor-export.ts";
 import { history, tasks } from "./history.ts";
-import { Kill } from "./interventions.ts";
-import { LABEL, programmingAgent } from "./programming-agent.ts";
+import { programmingAgent } from "./programming-agent.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
-import { arenaStage, benchStage, runTrial, type Site, Stop, takeDownTaskWorld } from "./runner.ts";
-import { drawScene, FAMILIES, type Family, isTargetless } from "./scene.ts";
+import { arenaStage, benchStage, freeStage, runTrial, type Site, Stop, takeDownTaskWorld } from "./runner.ts";
+import { type LoadedSpec, loadSpec } from "./run-spec.ts";
+import { drawScene } from "./scene.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
@@ -36,6 +36,9 @@ const RUNS_DIR = join(ROOT, "logs", "runs");
 const RATE_LIMIT_WAIT_S = [120, 900] as const;
 
 const TEMPLATE_RUNS = 40;
+
+/** Free play's time cap when its spec gives none. */
+const FREE_PLAY_S = 600;
 
 class UsageError extends Schema.TaggedError<UsageError>()("UsageError", { reason: Schema.String }) {
 	override get message(): string {
@@ -69,11 +72,11 @@ const siteOf = (set: GameSet): Site => ({
 	}),
 });
 
-/** The selected set (`--set`, as LAMO_SET) and the real services a run on it uses. */
-const onSelectedSet = <A, E, R>(program: (site: Site) => Effect.Effect<A, E, R>) =>
+/** The set named `name` (else the selected one: `--set`, as LAMO_SET) and the real services a run on it uses. */
+const onSet = <A, E, R>(name: string | undefined, program: (site: Site) => Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
 		const sets = yield* Sets;
-		const set = yield* sets.selected;
+		const set = name === undefined ? yield* sets.selected : yield* sets.named(name);
 		const server = yield* sets.server(set.name);
 		const target = yield* rconTarget(set, ROOT);
 		const remote = Remote.layer(set);
@@ -87,38 +90,6 @@ const onSelectedSet = <A, E, R>(program: (site: Site) => Effect.Effect<A, E, R>)
 		);
 
 		return yield* Effect.provide(program(siteOf(set)), services);
-	});
-
-const trialFlags = {
-	aiConfig: Flag.String("ai-config").pipe(Flag.optional, Flag.withDescription("host-side AI alias and spend configuration (default sandbox/ai-defaults.json)")),
-	seconds: Flag.Finite("seconds").pipe(Flag.optional, Flag.withDescription("the run's time limit (default the task's)")),
-	label: Flag.String("label").pipe(Flag.optional, Flag.withDescription(`names the agent in the run id and the result (default ${LABEL})`)),
-	human: Flag.String("human").pipe(Flag.optional, Flag.withDescription("a person plays as this test name (human_ and up to 10 lowercase letters or digits), and no agent runs")),
-	agentArgs: Flag.String("agent-args").pipe(Flag.withDefault(""), Flag.withDescription('extra agent flags, e.g. "--model ALIAS"')),
-	retryRateLimited: Flag.Int("retry-rate-limited").pipe(
-		Flag.withDefault(0),
-		Flag.withDescription("run a rate-limited run again up to N times, after a wait of 2 minutes that doubles up to 15 (default 0)"),
-	),
-};
-
-/** Words of `--agent-args`, split as a shell splits plain words and quotes. */
-const words = (text: string): string[] => [...text.matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((match) => match[1] ?? match[2] ?? match[3] ?? "");
-
-const contestantOf = (site: Site, options: { readonly human: Option.Option<string>; readonly label: Option.Option<string>; readonly agentArgs: string; readonly aiConfig: Option.Option<string> }) =>
-	Effect.gen(function* () {
-		const sets = yield* Sets;
-		const server = yield* sets.server(site.set.name);
-
-		if (Option.isSome(options.human)) return yield* human(options.human.value, server);
-
-		return yield* programmingAgent({
-			root: ROOT,
-			set: site.set,
-			server,
-			label: Option.getOrElse(options.label, () => LABEL),
-			args: words(options.agentArgs),
-			aiConfig: Option.getOrUndefined(Option.map(options.aiConfig, (path) => resolve(path))),
-		});
 	});
 
 let trialRunning = false;
@@ -140,19 +111,8 @@ const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly ru
 		yield* Console.log(jsonText(result));
 	});
 
-const SEEDED = /^(-?\d+)?$/;
-
-const parseSeeded = <Name extends string>(text: string, names: ReadonlyArray<Name>, what: string) => {
-	const [name = "", seed = ""] = text.split(":", 2);
-	const known = names.find((each) => each === name);
-
-	if (known === undefined || !SEEDED.test(seed) || !Number.isSafeInteger(Number(seed || 0))) return usage(`${text}: ${what}`);
-
-	return Effect.succeed({ name: known, seed: Number(seed || 0) });
-};
-
 const restore = Command.make("restore", {}, () =>
-	onSelectedSet((site) =>
+	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
 				arenaLock(site.places.arenaLock),
@@ -231,64 +191,75 @@ const codeMetricsCommand = Command.make(
 	({ run }) => agentRunMetrics(run).pipe(Effect.flatMap((metrics) => Console.log(JSON.stringify(metrics, null, 2)))),
 ).pipe(Command.withDescription('What the agent\'s code did in one run (docs/LIVE_TESTS.md, "Code metrics").'));
 
-const scenesHelp = FAMILIES.map((name) => `${name}:<seed>`).join(" and ");
+/** The contestant a spec names: the person `human` plays as, or the programming agent. */
+const contestantOf = (site: Site, spec: LoadedSpec) =>
+	Effect.gen(function* () {
+		const server = yield* (yield* Sets).server(site.set.name);
 
-const liveeval = Command.make(
-	"liveeval",
+		return spec.human === undefined ? yield* programmingAgent({ root: ROOT, set: site.set, server, spec }) : yield* human(spec.human, server);
+	});
+
+/** The stage of what the spec plays, on the set. */
+const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant) =>
+	Effect.gen(function* () {
+		const kill = spec.kill_at_s === undefined ? undefined : { kind: "kill" as const, at_s: spec.kill_at_s };
+		const play = spec.play;
+
+		if (play.kind === "early_game") return yield* arenaStage(site, yield* drawScene("early_game", play.seed), EARLY_GAME_TASKS[play.task], contestant, { seconds: spec.seconds, kill });
+
+		if (play.kind === "reach") return yield* arenaStage(site, yield* drawScene("cliff_ledge", play.seed), reachTask(play.stall_s), contestant, { seconds: spec.seconds, kill });
+		const server = serverDir(ROOT, site.set.serverDir);
+		const templates = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
+
+		if (play.kind === "free") {
+			if (play.template === undefined) return yield* usage("free play needs a template (bun run liveeval bench template TASK --as NAME makes one)");
+			const template = yield* loadTemplate(play.template, templates);
+
+			return yield* freeStage(site, { objective: play.objective, advancement: play.advancement, template, templates, server }, contestant, { seconds: spec.seconds ?? FREE_PLAY_S, kill });
+		}
+
+		const task = taskNamed(play.task);
+
+		if (task === undefined) return yield* usage(`${play.task}: the bench tasks are ${BENCH_TASKS.map((each) => each.name).join(", ")}`);
+		const template = yield* loadTemplate(play.template ?? task.name, templates);
+
+		if (template.task !== task.name) return yield* usage(`template ${template.name} was made for ${template.task}, not ${task.name}`);
+		const draw = yield* drawTask(task, play.seed);
+
+		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server }, contestant, { seconds: spec.seconds, kill });
+	});
+
+const run = Command.make(
+	"run",
 	{
-		scene: Argument.String("scene").pipe(Argument.optional, Argument.withDescription(`${scenesHelp}: play the scene's task`)),
-		task: Flag.String("task").pipe(Flag.optional, Flag.withDescription("table or pickaxe for early_game, reach for cliff_ledge")),
-		stallSeconds: Flag.Finite("stall-seconds").pipe(Flag.optional, Flag.withDescription("end a reach run as stalled after this many seconds of play without getting nearer the gold (default 60)")),
-		killAt: Flag.Finite("kill-at").pipe(Flag.optional, Flag.withDescription("SIGKILL the agent after SECONDS of play, then reconcile its run: the run ends as killed")),
-		...trialFlags,
+		spec: Argument.String("spec").pipe(Argument.withDescription("the run spec, a JSON file (liveeval/specs/ has examples; docs/LIVE_TESTS.md)")),
+		aiConfig: Flag.String("ai-config").pipe(Flag.optional, Flag.withDescription("the AI config file, for a spec that names none (default sandbox/ai-defaults.json)")),
 	},
-	(flags) =>
-		Option.match(flags.scene, {
-			onNone: () => usage(`name a scene (${scenesHelp}), or a command: see --help`),
-			onSome: (text) =>
-				Effect.gen(function* () {
-					const { name: family, seed } = yield* parseSeeded<Family>(text, FAMILIES, `only ${scenesHelp} scenes are played`);
-					const taskName = Option.getOrUndefined(flags.task);
-					const earlyGameTask = taskName === "table" || taskName === "pickaxe" ? EARLY_GAME_TASKS[taskName] : undefined;
+	(args) =>
+		Effect.gen(function* () {
+			const spec = yield* Effect.fromResult(loadSpec(args.spec, Option.getOrUndefined(args.aiConfig)));
 
-					if (isTargetless(family) && earlyGameTask === undefined) return yield* usage(`${family} needs --task ${Object.keys(EARLY_GAME_TASKS).join("|")}`);
+			if (spec.human !== undefined && spec.kill_at_s !== undefined) return yield* usage("a human run has no kill: leave kill_at_s out");
 
-					if (!isTargetless(family) && taskName !== "reach") return yield* usage(`${family} needs --task reach`);
+			yield* onSet(spec.set, (site) => {
+				const once = Effect.gen(function* () {
+					const contestant = yield* contestantOf(site, spec);
+					const stage = yield* stageOf(site, spec, contestant);
 
-					if (Option.isSome(flags.stallSeconds) && taskName !== "reach") return yield* usage("--stall-seconds is for --task reach");
+					return yield* runTrial(site, stage, contestant, { ...spec, seconds: stage.seconds });
+				});
 
-					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.aiConfig) || Option.isSome(flags.label) || Option.isSome(flags.killAt))) {
-						return yield* usage("--human runs no agent: leave --agent-args, --ai-config, --label and --kill-at out");
-					}
-
-					const kill = yield* Option.match(flags.killAt, {
-						onNone: () => Effect.succeed(undefined),
-						onSome: (atS) => Schema.decodeUnknownEffect(Kill)({ kind: "kill", at_s: atS }).pipe(Effect.mapError(() => new UsageError({ reason: "a kill's time is seconds of play, 0 or more" }))),
-					});
-
-					const task = earlyGameTask ?? reachTask(Option.getOrUndefined(flags.stallSeconds));
-					const scene = yield* drawScene(family, seed);
-
-					yield* onSelectedSet((site) => {
-						const once = Effect.gen(function* () {
-							const contestant = yield* contestantOf(site, flags);
-							const stage = yield* arenaStage(site, scene, task, contestant, { seconds: Option.getOrUndefined(flags.seconds), kill });
-
-							return yield* runTrial(site, stage, contestant);
-						});
-
-						return played(once, flags.retryRateLimited);
-					});
-				}),
+				return played(once, spec.retry_rate_limited);
+			});
 		}),
-).pipe(Command.withDescription("The live evaluator: plays a task in the real game and writes its run record (docs/LIVE_TESTS.md), and reads run records."));
+).pipe(Command.withDescription("Plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md)."));
 
 const benchTasks = Command.make("tasks", {}, () =>
 	Effect.forEach(BENCH_TASKS, (task) => Effect.flatMap(drawTask(task, 0), (draw) => Console.log(`${task.name.padEnd(4)} ${String(task.cap_s).padStart(4)} s  ${draw.objective}`)), { discard: true }),
 ).pipe(Command.withDescription("The bench tasks, their caps and objectives."));
 
 const benchRestore = Command.make("restore", {}, () =>
-	onSelectedSet((site) =>
+	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
 				arenaLock(site.places.arenaLock),
@@ -301,7 +272,7 @@ const benchRestore = Command.make("restore", {}, () =>
 const benchTemplate = Command.make(
 	"template",
 	{
-		task: Argument.String("task").pipe(Argument.withDescription("the task, as T3")),
+		task: Argument.String("task").pipe(Argument.withDescription("the task, as T3, or free for free play: any seed meets free play's criteria, which are none")),
 		seed: Flag.Int("seed").pipe(Flag.optional, Flag.withDescription("try only this world seed (default: random seeds until one meets the criteria)")),
 		name: Flag.String("as").pipe(Flag.optional, Flag.withDescription("the template's name (default the task's; another name keeps a held-out seed)")),
 		tries: Flag.Int("tries").pipe(Flag.withDefault(24), Flag.withDescription("starts tried round each seed's spawn (default 24)")),
@@ -309,12 +280,12 @@ const benchTemplate = Command.make(
 	},
 	(flags) =>
 		Effect.gen(function* () {
-			const task = taskNamed(flags.task);
+			const task = flags.task === "free" ? { name: "free", criteria: [] } : taskNamed(flags.task);
 
-			if (task === undefined) return yield* usage(`${flags.task}: the bench tasks are ${BENCH_TASKS.map((each) => each.name).join(", ")}`);
+			if (task === undefined) return yield* usage(`${flags.task}: the bench tasks are ${BENCH_TASKS.map((each) => each.name).join(", ")}, and free`);
 			const seeds = Option.isSome(flags.seed) ? [flags.seed.value] : yield* Effect.all(Array.from({ length: flags.maxSeeds }, () => randomSeed));
 
-			yield* onSelectedSet((site) =>
+			yield* onSet(undefined, (site) =>
 				Effect.scoped(
 					Effect.gen(function* () {
 						const server = serverDir(ROOT, site.set.serverDir);
@@ -350,61 +321,19 @@ const benchTemplate = Command.make(
 		}),
 ).pipe(Command.withDescription("Draws seeds until one meets the task's criteria, and saves its world as the task's template."));
 
-const bench = Command.make(
-	"bench",
-	{
-		run: Argument.String("run").pipe(Argument.optional, Argument.withDescription("TASK:RUN_SEED, as T3:7: play one run of the task")),
-		template: Flag.String("template").pipe(Flag.optional, Flag.withDescription("the template to play on (default the task's own)")),
-		...trialFlags,
-	},
-	(flags) =>
-		Option.match(flags.run, {
-			onNone: () => usage("name a run (TASK:RUN_SEED) or a bench command: see bench --help"),
-			onSome: (text) =>
-				Effect.gen(function* () {
-					const names = BENCH_TASKS.map((task) => task.name);
-					const { name, seed } = yield* parseSeeded(text, names, `the bench tasks are ${names.join(", ")} (bun run liveeval bench tasks)`);
-					const task = taskNamed(name);
+const bench = Command.make("bench", {}, () => usage("name a bench command: see bench --help")).pipe(
+	Command.withDescription('Bench tasks on natural terrain (docs/LIVE_TESTS.md, "Bench tasks"); a run of one is `run SPEC`.'),
+	Command.withSubcommands([benchTasks, benchTemplate, benchRestore, report]),
+);
 
-					if (task === undefined) return yield* usage(`${name}: no such bench task`);
+const liveeval = Command.make("liveeval", {}, () => usage("name a command: see --help")).pipe(
+	Command.withDescription("The live evaluator: plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md), and reads run records."),
+);
 
-					if (Option.isSome(flags.human) && (flags.agentArgs !== "" || Option.isSome(flags.aiConfig) || Option.isSome(flags.label)))
-						return yield* usage("--human runs no agent: leave --agent-args, --ai-config and --label out");
-					const draw = yield* drawTask(task, seed);
+const root = liveeval.pipe(Command.withSubcommands([run, restore, bench, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
 
-					yield* onSelectedSet((site) =>
-						Effect.gen(function* () {
-							const server = serverDir(ROOT, site.set.serverDir);
-							const templates = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
-
-							const template = yield* loadTemplate(
-								Option.getOrElse(flags.template, () => task.name),
-								templates,
-							);
-
-							if (template.task !== task.name) return yield* usage(`template ${template.name} was made for ${template.task}, not ${task.name}`);
-
-							const once = Effect.gen(function* () {
-								const contestant: Contestant = yield* contestantOf(site, flags);
-								const stage = yield* benchStage(site, { task, seed, draw, template, templates, server }, contestant, { seconds: Option.getOrUndefined(flags.seconds) });
-
-								return yield* runTrial(site, stage, contestant);
-							});
-
-							yield* played(once, flags.retryRateLimited);
-						}),
-					);
-				}),
-		}),
-).pipe(Command.withDescription('Bench tasks on natural terrain (docs/LIVE_TESTS.md, "Bench tasks").'), Command.withSubcommands([benchTasks, benchTemplate, benchRestore, report]));
-
-const root = liveeval.pipe(Command.withSubcommands([restore, bench, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
-
-/** `--set NAME` comes first and becomes LAMO_SET before any settings are read, as the Python runner took it. */
-const afterSet = process.argv[2] === "--set" ? [...process.argv.slice(0, 2), ...process.argv.slice(4)] : process.argv;
-
-/** `--agent-args "--model haiku"` is joined into one word, or the parser takes the value's `--model` for a flag of its own. */
-const argv = afterSet.flatMap((word, n): string[] => (word === "--agent-args" ? [] : afterSet[n - 1] === "--agent-args" ? [`--agent-args=${word}`] : [word]));
+/** `--set NAME` comes first and becomes LAMO_SET before any settings are read, for the commands that act on a set; a run's spec names its own. */
+const argv = process.argv[2] === "--set" ? [...process.argv.slice(0, 2), ...process.argv.slice(4)] : process.argv;
 
 if (process.argv[2] === "--set") process.env["LAMO_SET"] = process.argv[3] ?? "";
 
@@ -416,6 +345,7 @@ const program = Command.runWith(root, { version: "0.0.0" })(argv.slice(2)).pipe(
 		JobDirectoryTaken: (error) => failWith(error.message),
 		ConfigInvalid: (error) => failWith(error.message),
 		UsageError: (error) => failWith(error.message),
+		SpecInvalid: (error) => failWith(error.message),
 	}),
 	Effect.provideService(Stop, Stop.of({ requested: stop })),
 	Effect.provide(Sets.layer(ROOT, process.env)),

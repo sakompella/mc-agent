@@ -1,29 +1,27 @@
 import { expect, test } from "bun:test";
-import { helperReadOptions, parseReads } from "../src/helper-reads.ts";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { helperReadOptions } from "../src/helper-reads.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { PNG } from "pngjs";
 import { runIn } from "./support.ts";
 
-test("helper selection is exact, optional and rejects invalid names", () => {
-	expect(parseReads(undefined).unwrap()).toEqual([]);
-	expect(parseReads("entities,crosshair,heightGrid").unwrap()).toEqual(["entities", "crosshair", "heightGrid"]);
-	expect(parseReads("entities,entities").unwrap()).toEqual(["entities"]);
+test("agent refuses a spec with an unknown helper read before reading credentials or opening a runtime", async () => {
+	const spec = join(mkdtempSync(join(tmpdir(), "helper-reads-")), "spec.json");
 
-	for (const text of ["", "entities,", "entities,position", "heightgrid", "crosshair, entities"]) expect(parseReads(text).isErr()).toBe(true);
-});
-
-test("agent rejects unknown helper names before reading credentials or opening a runtime", async () => {
-	const ran = await runIn([process.execPath, "src/cli.ts", "agent", "--reads", "entities,position", "--token-file", "/no-credentials", "look"]);
+	writeFileSync(spec, JSON.stringify({ play: { kind: "free", objective: "look" }, agent: { reads: ["entities", "position"] } }));
+	const ran = await runIn([process.execPath, "src/cli.ts", "agent", "--config", spec, "--runs-root", "/no-runs", "--bridge", "http://127.0.0.1:1", "--token-file", "/no-credentials"]);
 
 	expect(ran.code).toBe(1);
-	expect(ran.stderr).toContain("--reads takes comma-separated names");
+	expect(ran.stderr).toContain("reads");
 	expect(ran.stderr).not.toContain("bridge token");
 });
 
 test("agent helper options enable grid names with the grid", () => {
-	expect(helperReadOptions(parseReads("heightGrid").unwrap())).toEqual({ heightGrid: true, gridNames: true, crosshair: false, entities: false });
-	expect(helperReadOptions(parseReads(undefined).unwrap()).heightGrid).toBe(false);
+	expect(helperReadOptions(["heightGrid"])).toEqual({ heightGrid: true, gridNames: true, crosshair: false, entities: false });
+	expect(helperReadOptions([]).heightGrid).toBe(false);
 });
 
 test("agent grid selection requests names from the bridge", async () => {
@@ -52,7 +50,7 @@ test("agent grid selection requests names from the bridge", async () => {
 		},
 	});
 
-	const port = programmingBridgePort({ ...helperReadOptions(parseReads("heightGrid").unwrap()), baseUrl: bridge.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock });
+	const port = programmingBridgePort({ ...helperReadOptions(["heightGrid"]), baseUrl: bridge.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock });
 
 	try {
 		const frame = await port.newestFrame();
