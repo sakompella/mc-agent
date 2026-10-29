@@ -1,5 +1,21 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
-import { appendFileSync, chmodSync, copyFileSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync } from "node:fs";
+import {
+	appendFileSync,
+	chmodSync,
+	copyFileSync,
+	cpSync,
+	existsSync,
+	lstatSync,
+	mkdirSync,
+	readdirSync,
+	readFileSync,
+	readlinkSync,
+	renameSync,
+	rmSync,
+	statSync,
+	symlinkSync,
+	writeFileSync,
+} from "node:fs";
 import { createConnection } from "node:net";
 import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -13,6 +29,7 @@ import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
 import { type EventStream, openEventLog } from "./events.ts";
+import { helperReadsFact } from "./helper-reads.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import type { ImageRead } from "./workspace-image.ts";
@@ -225,10 +242,10 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace after seeding: the SDK's readme and the harness doc in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
-const fillWorkspace = (workspace: string): void => {
+/** Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[]): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
-	copyFileSync(HARNESS_DOC, join(workspace, KNOWLEDGE_DIR, "HARNESS.md"));
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n`);
 
 	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
@@ -345,7 +362,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
-	const filled = Result.try(() => fillWorkspace(layout.workspace));
+	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? []));
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
