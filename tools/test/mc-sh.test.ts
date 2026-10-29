@@ -463,3 +463,22 @@ test("wait-server returns once the server answers RCON, whatever an earlier run 
 	expect(host.mc(["wait-server"]).code).toBe(0);
 	expect(host.recorded().length).toBe(3);
 });
+
+test("without Bun on PATH, wait-server runs RCON with the Bun server/run.sh pins", () => {
+	const host = checkout(LOCAL);
+	const system = join(host.directory, "system");
+
+	for (const tool of ["bash", "dirname", "sleep", "seq", "cat", "tr", "env", "id", "grep", "cut", "head", "tail"]) executable(join(system, tool), `#!/bin/sh\nexec ${Bun.which(tool) ?? tool} "$@"\n`);
+	executable(join(host.root, "server", "run.sh"), '#!/bin/sh\necho "run.sh $*" >> "$CALLS"\ncase "$1" in bun-path) echo "$(dirname "$CALLS")/pinned-bun" ;; esac\n');
+	executable(join(host.directory, "pinned-bun"), '#!/bin/sh\necho "pinned-bun $*" >> "$CALLS"\n');
+
+	const waited = run([Bun.which("bash") ?? "bash", join(host.root, "tools", "mc.sh"), "wait-server"], {
+		...cleanEnvironment(),
+		PATH: `${system}:${host.bin}`,
+		CALLS: host.calls,
+		HOME: host.directory,
+	});
+
+	expect(waited.code).toBe(0);
+	expect(host.recorded()).toEqual(["run.sh bun-path", `pinned-bun ${host.root}/tools/src/rcon.ts list`]);
+});

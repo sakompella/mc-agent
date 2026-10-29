@@ -337,6 +337,14 @@ test("run is the server itself: the pid file names the process that runs java, a
 	}
 });
 
+test("bun-path is the Bun of the pinned nixpkgs, which mc.sh uses when Bun is not on PATH", () => {
+	const linux = host();
+
+	linux.os("Linux");
+
+	expect(linux.runSh(["bun-path"]).stdout).toBe(`${linux.server}/.nix/bun/bin/bun\n`);
+});
+
 test("java-home is JAVA_HOME when set, and else the JDK of the pinned nixpkgs", () => {
 	const linux = host();
 

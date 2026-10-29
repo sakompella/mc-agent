@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
-# Usage: run.sh setup | start [--fresh] | run | stop | status | java-home
+# Usage: run.sh setup | start [--fresh] | run | stop | status | java-home | bun-path
 # setup fetches the pinned Paper jar and writes config from tracked files and run/site.env.
 # start does the same first, then detaches. run is the server in the foreground, for a service manager that supervises it (setup first).
-# java-home prints the JDK that start and run use, for tools that need the same JDK.
+# java-home and bun-path print the JDK and the Bun that start and run use, for tools that need the same ones.
 # SERVER_DIR (default: this script's directory) is where the world, logs and generated files go, so a server
 # can be built somewhere else from the same checkout. The tracked inputs always come from this script's directory.
 set -euo pipefail
@@ -159,6 +159,7 @@ case "${1:-}" in
     exec "${SERVER_COMMAND[@]}" > "logs/console-paper.log" 2>&1 < /dev/null
     ;;
   java-home) java_home ;;
+  bun-path) default_bun ;;
   stop)
     is_running || { echo "not running"; rm -f $PIDFILE; exit 0; }
     pid=$(cat $PIDFILE)
@@ -170,5 +171,5 @@ case "${1:-}" in
   status)
     if is_running; then echo "running pid $(cat $PIDFILE)"; else echo "stopped"; exit 1; fi
     ;;
-  *) echo "usage: $0 setup | start [--fresh] | run | stop | status | java-home" >&2; exit 2;;
+  *) echo "usage: $0 setup | start [--fresh] | run | stop | status | java-home | bun-path" >&2; exit 2;;
 esac

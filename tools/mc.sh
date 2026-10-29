@@ -10,6 +10,8 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
+bun_path() { type -P bun || SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" bun-path; }  # outside nix develop, the Bun server/run.sh pins
+bun() { BUN_PATH=${BUN_PATH:-$(bun_path)}; "$BUN_PATH" "$@"; }
 RCON="bun $ROOT/tools/src/rcon.ts"
 if [[ ${1:-} == --set ]]; then
   [[ -n ${2:-} ]] || { echo "--set needs a set name" >&2; exit 2; }
@@ -329,7 +331,7 @@ case ${1:-} in
   run-server) cmd_run_server ;;
   wait-server) wait_for 240 "server RCON" server_answers ;;
   tunnel) cmd_tunnel ;;
-  install-units) shift; exec bun "$ROOT/tools/src/boot-units.ts" "$@" ;;
+  install-units) shift; exec "$(bun_path)" "$ROOT/tools/src/boot-units.ts" "$@" ;;
   logs) shift; cmd_logs "$@" ;;
   *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | run-server | wait-server | tunnel | logs [-f] [server|client|guard]; $0 install-units" >&2; exit 2 ;;
 esac
