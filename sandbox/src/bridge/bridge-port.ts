@@ -42,6 +42,8 @@ export type InputBody = {
 	release_all?: boolean;
 	measure?: boolean;
 	look?: { yaw_deg: number; pitch_deg: number };
+	/** The absolute direction to point the camera at, in place of `look`. */
+	aim?: { yaw_deg: number; pitch_deg: number };
 	/** A point of the frame or a visible menu slot, and the private `X-Screen-Id` of the frame it was chosen on. */
 	click?: ClickTarget & { button: "left" | "right"; shift: boolean; screen: number };
 };
@@ -476,6 +478,8 @@ export class BridgePort implements GamePort {
 				return { release_all: true };
 			case "look":
 				return { look: { yaw_deg: input.yaw, pitch_deg: input.pitch } };
+			case "aim":
+				return { aim: { yaw_deg: input.yaw, pitch_deg: input.pitch } };
 			case "tap":
 				return { tap: [TAP_NAME[input.key]] };
 			case "click": {

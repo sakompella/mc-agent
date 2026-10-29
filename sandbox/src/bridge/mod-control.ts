@@ -224,6 +224,9 @@ export class ModControl {
 		if (response.isErr()) return Result.err(response.error);
 		const raw = await Result.tryPromise(() => response.value.json());
 
+		if (response.value.status === 400 && raw.isOk() && Value.Check(ControlRefusal, raw.value) && raw.value.reason === "bad-request")
+			return Result.ok({ commandId: command.commandId, boot: bootId(raw.value.boot), duplicate: false, result: "rejected", reason: "unknown-input" });
+
 		if (raw.isErr() || !Value.Check(Receipt, raw.value)) return this.error("input receipt unreadable");
 		const body = raw.value;
 		const common = { commandId: commandId(body.commandId), boot: bootId(body.boot), duplicate: body.duplicate };

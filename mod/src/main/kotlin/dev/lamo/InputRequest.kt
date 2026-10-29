@@ -38,19 +38,20 @@ data class ClickRequest(val target: ClickTarget, val button: ClickButton, val sh
  * A validated input request.
  *
  * JSON body: an object with optional fields `hold`, `release`, `tap` (arrays of [Action] names), `release_all` (boolean) and `look`, an object with optional
- * finite numbers `yaw_deg` and `pitch_deg` (missing means 0); [look] is null when the body has none. `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the
- * keys in `hold` are released that long after the request is applied (missing means held until released). `click` is an object with either `x` and `y` (finite
- * numbers 0..1: the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the `X-Screen-Id` of the frame the click
- * was chosen on) and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default false). `measure` (boolean) makes the request start a
- * measured hold: the control status reports how far the player moved over it ([ControlSession]). Unknown or duplicate fields, in the body, in `look` or in
- * `click`, are rejected.
+ * finite numbers `yaw_deg` and `pitch_deg` (missing means 0), or `aim`, an object with the finite numbers `yaw_deg` and `pitch_deg` both given, not both;
+ * [look] is a [Turn] for `look`, an [Aim] for `aim`, and null when the body has neither. `hold_ms` is an optional integer 1..[MAX_HOLD_MS]: the keys in `hold`
+ * are released that long after the request is applied (missing means held until released). `click` is an object with either `x` and `y` (finite numbers 0..1:
+ * the point of the frame, from its top left) or `slot` (integer 0..999), `screen` (a positive integer: the `X-Screen-Id` of the frame the click was chosen on)
+ * and optional `button` (`left`, the default, or `right`) and `shift` (boolean, default false). `measure` (boolean) makes the request start a measured hold:
+ * the control status reports how far the player moved over it ([ControlSession]). Unknown or duplicate fields, in the body, in `look`, `aim` or `click`, are
+ * rejected.
  */
 data class InputRequest(
     val hold: List<Action> = emptyList(),
     val release: List<Action> = emptyList(),
     val tap: List<Action> = emptyList(),
     val releaseAll: Boolean = false,
-    val look: Turn? = null,
+    val look: Look? = null,
     /** 0 means no expiry. */
     val holdMs: Long = 0,
     val click: ClickRequest? = null,
@@ -74,7 +75,7 @@ data class InputRequest(
             var release = emptyList<String>()
             var tap = emptyList<String>()
             var releaseAll = false
-            var look: Turn? = null
+            var look: Look? = null
             var holdMs = 0L
             var click: ClickRequest? = null
             var measure = false
@@ -90,7 +91,12 @@ data class InputRequest(
                         require(reader.peek() == JsonToken.BOOLEAN) { "release_all must be a boolean" }
                         releaseAll = reader.nextBoolean()
                     }
-                    "look" -> look = readLook(reader)
+                    "look",
+                    "aim" -> {
+                        require(look == null) { "look and aim cannot both be given" }
+                        val (yaw, pitch) = readAngles(reader, field, required = field == "aim")
+                        look = if (field == "aim") Aim(yaw, pitch) else Turn(yaw, pitch)
+                    }
                     "hold_ms" -> {
                         require(reader.peek() == JsonToken.NUMBER) { "hold_ms must be an integer" }
                         holdMs = reader.nextLong()
@@ -122,23 +128,23 @@ data class InputRequest(
             Action.fromWire(it) ?: throw IllegalArgumentException("unknown input name in $field: $it")
         }
 
-        private fun readLook(reader: JsonReader): Turn {
-            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "look must be an object" }
-            var yaw = 0.0
-            var pitch = 0.0
-            val seen = HashSet<String>()
+        /** The `yaw_deg` and `pitch_deg` of a `look` or `aim` object: a missing one is 0, or an error when [required]. */
+        private fun readAngles(reader: JsonReader, name: String, required: Boolean): Pair<Double, Double> {
+            require(reader.peek() == JsonToken.BEGIN_OBJECT) { "$name must be an object" }
+            val angles = HashMap<String, Double>()
             reader.beginObject()
             while (reader.hasNext()) {
                 val field = reader.nextName()
-                require(seen.add(field)) { "duplicate look field: $field" }
-                require(field == "yaw_deg" || field == "pitch_deg") { "unknown look field: $field" }
-                require(reader.peek() == JsonToken.NUMBER) { "look.$field must be a number" }
+                require(field !in angles) { "duplicate $name field: $field" }
+                require(field == "yaw_deg" || field == "pitch_deg") { "unknown $name field: $field" }
+                require(reader.peek() == JsonToken.NUMBER) { "$name.$field must be a number" }
                 val value = reader.nextDouble() // strict mode rejects NaN/Infinity and overflow
-                require(value.isFinite()) { "look.$field must be finite" }
-                if (field == "yaw_deg") yaw = value else pitch = value
+                require(value.isFinite()) { "$name.$field must be finite" }
+                angles[field] = value
             }
             reader.endObject()
-            return Turn(yaw, pitch)
+            if (required) for (field in listOf("yaw_deg", "pitch_deg")) require(field in angles) { "$name.$field is missing" }
+            return Pair(angles["yaw_deg"] ?: 0.0, angles["pitch_deg"] ?: 0.0)
         }
 
         private fun readClick(reader: JsonReader): ClickRequest {

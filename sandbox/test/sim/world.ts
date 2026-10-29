@@ -247,4 +247,9 @@ export class World {
 
 		return { yaw: turn.yaw, pitch: this.pitch - from };
 	}
+
+	/** Turns to `target` as the mod does at the tick it applies an aim: yaw the shorter way round, pitch clamped. */
+	aim(nowMs: number, target: Camera): Turn {
+		return this.look(nowMs, { yaw: ((((target.yaw - this.yaw + 180) % 360) + 360) % 360) - 180, pitch: Math.min(90, Math.max(-90, target.pitch)) - this.pitch });
+	}
 }

@@ -17,6 +17,7 @@ export type BridgeInput =
 	| { kind: "hold"; keys: readonly BridgeKey[]; measure?: boolean }
 	| { kind: "release" }
 	| { kind: "look"; yaw: number; pitch: number; overMs: number }
+	| { kind: "aim"; yaw: number; pitch: number }
 	| { kind: "tap"; key: TapKey }
 	| { kind: "click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift" };
 
@@ -51,10 +52,10 @@ export type BridgeCapabilities = { boot: BootId; capabilities: readonly MotorCap
 export type ControlSession = { id: ControlSessionId; generation: number; boot: BootId };
 
 /**
- * `unsupported`: the bridge cannot take this input, or answered 4xx to it; a click whose frame came with no screen number (an older mod) is
- * one. `stale-screen`: a click's screen was gone when the game's tick reached it, so it did nothing; the bridge says so only afterwards, in `status`. `screen-not-clickable`: the screen is open but takes no click there (only item menus take clicks), reported the same way.
+ * `unsupported`: the bridge cannot take this input; a click whose frame came with no screen number (an older mod) is one. `unknown-input`: the
+ * bridge answered 400 to it, as a mod older than the input does. `stale-screen`: a click's screen was gone when the game's tick reached it, so it did nothing; the bridge says so only afterwards, in `status`. `screen-not-clickable`: the screen is open but takes no click there (only item menus take clicks), reported the same way.
  */
-export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported" | "stale-screen" | "screen-not-clickable";
+export type SubmitRefusal = "expired" | "stale-generation" | "bad-sequence" | "boot-mismatch" | "queue-full" | "unsupported" | "unknown-input" | "stale-screen" | "screen-not-clickable";
 
 /** The answer to a submit. `admitted` means queued for the next tick, not applied. A repeated command id gets its first receipt back. */
 export type AdmissionReceipt = { commandId: CommandId; boot: BootId; duplicate: boolean } & ({ result: "admitted"; admittedAt: BridgeInstant } | { result: "rejected"; reason: SubmitRefusal });

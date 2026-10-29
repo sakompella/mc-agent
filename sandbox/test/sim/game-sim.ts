@@ -37,6 +37,8 @@ export type SimOptions = {
 	tickMs?: number;
 	queueMax?: number;
 	capabilities?: readonly MotorCapability[];
+	/** False plays a mod older than `aim`, which answers one 400. */
+	aims?: boolean;
 	/** The most chat arrivals the game client holds. */
 	chatCapacity?: number;
 	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
@@ -287,6 +289,9 @@ export class GameSim implements GamePort {
 			case "look":
 				this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now), turn: world.look(clock.now(), input) });
 				break;
+			case "aim":
+				this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now), turn: world.aim(clock.now(), input) });
+				break;
 			case "tap":
 				world.tap(input.key);
 				break;
@@ -403,6 +408,8 @@ export class GameSim implements GamePort {
 
 			return receipt;
 		};
+
+		if (args.input.kind === "aim" && this.options.aims === false) return refuse("unknown-input");
 
 		if (args.sourceFrame.boot !== this.boot) return refuse("boot-mismatch");
 
