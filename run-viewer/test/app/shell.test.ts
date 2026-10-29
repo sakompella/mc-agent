@@ -38,6 +38,7 @@ const failing: Summaries = {
 	error: "429 Too Many Requests",
 	calls: [],
 	stories: [],
+	storyProgress: { answered: 0, total: 0 },
 };
 
 const page = [RunPageMessage.LoadedRun({ run, etag: Option.none() }), RunPageMessage.LoadedSummaries({ id: run.id, summaries: failing })].reduce<RunPageModel>(
@@ -70,8 +71,31 @@ test("the Story tab says the last summary call failed and how many are still to 
 	);
 });
 
+test("the Story tab shows only a count while its windows are being summarized", () => {
+	const summarizing: Summaries = { ...failing, error: null, pending: 27, storyProgress: { answered: 3, total: 30 } };
+	const storyPage = runPageUpdate(page, RunPageMessage.LoadedSummaries({ id: run.id, summaries: summarizing })).model;
+
+	Scene.scene(
+		{ update, view },
+		Scene.given({ ...shell, runPage: storyPage }),
+		scrubberMounted,
+		Scene.click(Scene.role("tab", { name: /story/i })),
+		Scene.tap(({ html }) => {
+			expect(textIn(html, ".pane")).toBe("Summarizing the story: 3 of 30.");
+			expect(Option.isNone(Scene.find(html, ".pane .sum"))).toBe(true);
+		}),
+	);
+});
+
 test("a story paragraph links its time range to the timeline and none of the tool calls it covers", () => {
-	const told: Summaries = { ...failing, error: null, pending: 0, stories: [{ start: START, end: START + 60_000, text: "It looked around and listed the files." }] };
+	const told: Summaries = {
+		...failing,
+		error: null,
+		pending: 0,
+		stories: [{ start: START, end: START + 60_000, text: "It looked around and listed the files." }],
+		storyProgress: { answered: 1, total: 1 },
+	};
+
 	const storyPage = runPageUpdate(page, RunPageMessage.LoadedSummaries({ id: run.id, summaries: told })).model;
 
 	Scene.scene(

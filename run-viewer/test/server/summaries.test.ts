@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Duration, Effect, Layer, Schedule } from "effect";
@@ -244,4 +244,94 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 	).pipe(Effect.provide(Summarizer.layerWithModel(cacheRoot(), 1_000_000).pipe(Layer.provide(model.layer))), Effect.provide(TestClock.layer()), Effect.runPromise);
 
 	expect(askedAfter).toEqual([1, 1, 2, 3, 4, 4, 5]);
+});
+
+/** Every view of a run as the page polls, until nothing is pending. */
+const viewsUntilSettled = (view: Effect.Effect<Summaries>) =>
+	Effect.gen(function* () {
+		const seen: Array<Summaries> = [];
+
+		yield* view.pipe(
+			Effect.tap((summaries) => Effect.sync(() => seen.push(summaries))),
+			Effect.repeat({ schedule: Schedule.spaced("5 millis"), until: (summaries) => summaries.pending === 0 }),
+			Effect.timeout("10 seconds"),
+			Effect.orDie,
+		);
+
+		return seen;
+	});
+
+const slowModel = () => fakeModel((body) => Effect.sleep("15 millis").pipe(Effect.as({ output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 })));
+
+test("a finished run's stories are given whole: none while some windows are unanswered, then all of them", async () => {
+	const seen = await viewWith(cacheRoot(), 1_000_000, slowModel().layer, viewsUntilSettled, LONG);
+	const last = seen[seen.length - 1];
+
+	expect(seen.some((summaries) => summaries.storyProgress.answered > 0 && summaries.storyProgress.answered < summaries.storyProgress.total)).toBe(true);
+	expect(seen.every((summaries) => summaries.stories.length === 0 || summaries.stories.length === summaries.storyProgress.total)).toBe(true);
+	expect(last?.stories.length).toBe(last?.storyProgress.total);
+	expect(last?.stories.length).toBeGreaterThan(6);
+});
+
+/** A run still going that wrote a program a minute for `minutes`, an hour after it started. */
+const livePrefix = (minutes: number): Run => ({
+	...LONG,
+	id: "20261026-summaries-live",
+	startedAt: Date.now() - 60 * MINUTE,
+	endedAt: 0,
+	status: "running",
+	moments: LONG.moments
+		.slice(0, minutes)
+		.map((moment) => (moment.kind === "tool" ? { ...moment, at: moment.at - START + Date.now() - 60 * MINUTE, end: moment.end - START + Date.now() - 60 * MINUTE } : moment)),
+});
+
+test("a live run's new windows join its stories together once all of the batch are answered", async () => {
+	const early = livePrefix(10);
+	const later: Run = { ...livePrefix(30), startedAt: early.startedAt, moments: livePrefix(30).moments.map((moment, index) => early.moments[index] ?? moment) };
+
+	const [first, seen] = await Summarizer.use((summarizer) =>
+		Effect.gen(function* () {
+			const settledEarly = yield* settled(summarizer.view(early));
+			const views = yield* viewsUntilSettled(summarizer.view(later));
+
+			return [settledEarly, views] as const;
+		}),
+	).pipe(Effect.provide(Summarizer.layerWithModel(cacheRoot(), 1_000_000).pipe(Layer.provide(slowModel().layer))), Effect.runPromise);
+
+	const after = seen.map((summaries) => summaries.stories.length);
+	const final = after[after.length - 1] ?? 0;
+
+	expect(first.stories.length).toBeGreaterThan(0);
+	expect(seen.some((summaries) => summaries.storyProgress.total > summaries.storyProgress.answered)).toBe(true);
+	expect(new Set(after)).toEqual(new Set([first.stories.length, final]));
+	expect(final).toBeGreaterThan(first.stories.length);
+});
+
+/** A cache as the viewer wrote it before 14b2eb1: each window's answer keyed by a request holding the paragraph before it and no objective. */
+const OLD_WINDOWS = [
+	{ kind: "story", start: START, end: START + 60_000, evidence: "agent said: I will build a house.\nran bash:\nls\n-> a.ts" },
+	{ kind: "story", start: START + 60_000, end: START + 120_000, evidence: "agent said: The wall is up.\nbash 2 ended: exit 0" },
+];
+
+const OLD_CACHE = {
+	windows: OLD_WINDOWS,
+	answers: {
+		"0f9f2acd0e0ba4945a568e3dce9e88846edf4cb627fd1ede927c19f6fda82ff8": { kind: "story", answer: { paragraph: "The agent listed its files and planned a house." } },
+		"5c58935f47c481ca399e111006e1c10009f3f49052eb721a056e987e8da653c5": { kind: "story", answer: { paragraph: "It raised a wall." } },
+	},
+	attempts: [],
+};
+
+test("story answers cached before the request dropped the previous paragraph for the objective are served and not asked again", async () => {
+	const root = cacheRoot();
+	const old: Run = { ...RUN, id: "20261026-summaries-old", endedAt: START + 120_000, moments: [] };
+	writeFileSync(join(root, `${old.id}.json`), JSON.stringify(OLD_CACHE));
+	const model = fakeModel();
+	const first = await viewWith(root, 1_000_000, model.layer, settled, old);
+	const again = await viewWith(root, 1_000_000, model.layer, settled, old);
+
+	expect(model.asked).toEqual([]);
+	expect(first.stories.map((story) => story.text)).toEqual(["The agent listed its files and planned a house.", "It raised a wall."]);
+	expect(again.stories).toEqual(first.stories);
+	expect(Object.keys(JSON.parse(readFileSync(join(root, `${old.id}.json`), "utf8")).answers).length).toBe(4);
 });

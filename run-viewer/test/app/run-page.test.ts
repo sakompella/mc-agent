@@ -238,7 +238,17 @@ test("a poll of a live run asks again for the run since its last answer, its pap
 		opened(live, Option.none(), second(700)),
 		Message.LoadedSummaries({
 			id: live.id,
-			summaries: { state: "on", model: "luna", spend: { calls: 0, inputTokens: 0, outputTokens: 0 }, capTokens: 1000, pending: 2, error: null, calls: [], stories: [] },
+			summaries: {
+				state: "on",
+				model: "luna",
+				spend: { calls: 0, inputTokens: 0, outputTokens: 0 },
+				capTokens: 1000,
+				pending: 2,
+				error: null,
+				calls: [],
+				stories: [],
+				storyProgress: { answered: 0, total: 0 },
+			},
 		}),
 	).model;
 
@@ -256,7 +266,18 @@ test("a poll of a live run asks again for the run since its last answer, its pap
 });
 
 test("a run's summaries and papercuts are asked for once it has loaded, so a slow run answer does not lose them", () => {
-	const summaries = { state: "on" as const, model: "luna", spend: { calls: 0, inputTokens: 0, outputTokens: 0 }, capTokens: 1000, pending: 0, error: null, calls: [], stories: [] };
+	const summaries = {
+		state: "on" as const,
+		model: "luna",
+		spend: { calls: 0, inputTokens: 0, outputTokens: 0 },
+		capTokens: 1000,
+		pending: 0,
+		error: null,
+		calls: [],
+		stories: [],
+		storyProgress: { answered: 0, total: 0 },
+	};
+
 	const papercut = { id: "abc", run: replay.id, at: second(5), offsetS: 5, summary: "", expected: "", happened: "", reproduce: null, decision: null };
 	const entered = enter(init, { run: Option.some(replay.id), t: Option.none() });
 
