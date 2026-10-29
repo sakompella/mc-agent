@@ -6,6 +6,7 @@ import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
 import { HELPER_READS } from "../../sandbox/src/helper-reads.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
+import { Rules } from "./bench-tasks.ts";
 import { TASKS as EARLY_GAME_TASKS, type TaskName as EarlyGameTask } from "./tasks.ts";
 
 /** The sandbox's own `AiConfig`, the table `--ai-config` takes: model aliases with route, model and effort, and the spend caps. */
@@ -26,7 +27,13 @@ export const Play = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("early_game"), task: Schema.Literals(EARLY_GAME), seed: Seed }),
 	Schema.Struct({ kind: Schema.Literal("reach"), seed: Seed, stall_s: Schema.optionalKey(Seconds) }),
 	Schema.Struct({ kind: Schema.Literal("bench"), task: Schema.NonEmptyString, seed: Seed, template: Schema.optionalKey(Schema.NonEmptyString) }),
-	Schema.Struct({ kind: Schema.Literal("free"), objective: Schema.NonEmptyString, template: Schema.optionalKey(Schema.NonEmptyString), advancement: Schema.optionalKey(Schema.NonEmptyString) }),
+	Schema.Struct({
+		kind: Schema.Literal("free"),
+		objective: Schema.NonEmptyString,
+		template: Schema.optionalKey(Schema.NonEmptyString),
+		advancement: Schema.optionalKey(Schema.NonEmptyString),
+		rules: Schema.optionalKey(Rules),
+	}),
 ]);
 
 export type Play = typeof Play.Type;

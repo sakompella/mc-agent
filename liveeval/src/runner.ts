@@ -365,7 +365,7 @@ const FREE_REVISION = 1;
 /** Free play of an objective on a template's natural terrain: done once the player has `advancement` if one is named, else played to its cap. */
 export const freeStage = (
 	site: Site,
-	free: { readonly objective: string; readonly advancement: string | undefined; readonly template: Template; readonly templates: string; readonly server: string },
+	free: { readonly objective: string; readonly advancement: string | undefined; readonly rules?: Rules; readonly template: Template; readonly templates: string; readonly server: string },
 	contestant: Contestant,
 	options: { readonly seconds: number; readonly kill?: Kill },
 ) =>
@@ -373,13 +373,14 @@ export const freeStage = (
 		const verifier = free.advancement === undefined ? unscored : advancement(free.advancement);
 		const scenario = `free/${free.template.name}`;
 		const runId = runIdOf(`${yield* site.stamp}-free-${free.template.name}-${contestant.label}`);
-		const task = { name: "free", cap_s: options.seconds, revision: FREE_REVISION, rules: FREE_RULES };
+		const rules = free.rules ?? FREE_RULES;
+		const task = { name: "free", cap_s: options.seconds, revision: FREE_REVISION, rules };
 		const draw: Draw = { objective: free.objective, setup: [], bots: [], drawn: {}, verifier };
 		const stage = yield* benchStage(site, { task, seed: 0, draw, template: free.template, templates: free.templates, server: free.server }, contestant, { ...options, runId });
 
 		return {
 			...stage,
-			task: { ...stage.task, id: scenario, scenario, family: "free", version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION]) },
+			task: { ...stage.task, id: scenario, scenario, family: "free", version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION, rules]) },
 			verifier: `free-${digest([FREE_REVISION, verifier])}`,
 		} satisfies Stage;
 	});

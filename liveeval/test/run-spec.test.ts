@@ -24,7 +24,13 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 			{ kind: "early_game", task: "pickaxe", seed },
 			{ kind: "reach", seed, stall_s: 30 },
 			{ kind: "bench", task: "T13", seed, template: "T13-heldout" },
-			{ kind: "free", objective: "Beat Minecraft.", template: "dragon", advancement: "minecraft:end/kill_dragon" },
+			{
+				kind: "free",
+				objective: "Beat Minecraft.",
+				template: "dragon",
+				advancement: "minecraft:end/kill_dragon",
+				rules: { difficulty: "easy", time: seed, daylight_cycle: true, mobs: true, kit: [], one_life: false },
+			},
 		]),
 	);
 
