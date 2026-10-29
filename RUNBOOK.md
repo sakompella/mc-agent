@@ -59,6 +59,7 @@ client/linux/run.sh build-mod && bun tools/src/setup-instances.ts && tools/mc.sh
 ```sh
 bun run liveeval run SPEC.json        # the run a spec names: an early-game, reach or bench task, or free play, by the agent or a human (docs/LIVE_TESTS.md, "The run spec"; examples in liveeval/specs/)
 bun run liveeval restore               # put the arena back after a run that was cut short
+bun tools/src/human-client.ts --server HOST:PORT [--username human_a]   # a visible client for a person: makes ~/lamo/human-client/instance (Sodium from client/mods.json, client/options.template.txt) if missing, then starts it; delete that folder to start over
 bun run liveeval bench template T3     # a bench task's world, made once before its runs (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
 ```
