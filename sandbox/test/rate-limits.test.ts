@@ -456,6 +456,103 @@ describe("the main conversation while the run is paused", () => {
 	});
 });
 
+describe("a fork while the run is paused", () => {
+	const forkModel = (onFirstReply?: () => Promise<void>) => {
+		const faux = fauxProvider({ provider: "faux-fork", models: [{ id: "faux" }] });
+		const requests: { at: number; forked: boolean }[] = [];
+
+		const respond = async (context: TranscriptContext): Promise<AssistantMessage> => {
+			faux.appendResponses([respond]);
+			const forked = JSON.stringify(context.messages).includes("fork-task");
+			const last = context.messages.at(-1);
+
+			requests.push({ at: Date.now(), forked });
+
+			if (!forked) return fauxAssistantMessage(fauxText("ready"));
+
+			if (last?.role === "toolResult") return fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "done" })], { stopReason: "toolUse" });
+			await onFirstReply?.();
+
+			return fauxAssistantMessage([fauxToolCall("bash", { command: "echo ran" })], { stopReason: "toolUse" });
+		};
+
+		faux.setResponses([respond]);
+		const models = createModels();
+
+		models.setProvider(faux.provider);
+
+		return { models, requests: () => requests.filter((request) => request.forked) };
+	};
+
+	const openForking = (runtime: Runtime, models: ReturnType<typeof forkModel>["models"]) =>
+		openMainLoop({
+			playedMs: () => 0,
+			leftMs: () => 0,
+			runtime,
+			storage: new MemoryStorage(),
+			models,
+			model: { provider: "faux-fork", modelId: "faux" },
+			alias: "main",
+			instructions: "You play.",
+			startEnv: () => hostEnv(runtime.layout.workspace),
+			startForkEnv: () => hostEnv(runtime.layout.workspace),
+			disabled: [],
+		});
+
+	test("a fork asked during the pause makes no model call or tool call until the resume", async () => {
+		const service = scriptedService();
+		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+		const fork = forkModel();
+		const loop = await openForking(t.runtime, fork.models);
+
+		try {
+			await loop.deliver(testerSays("go"));
+			const { generated } = await aiRoutePause(t.runtime, service);
+			const asked = connect(t.runtime.layout.socket).ai.fork({ task: "fork-task", tools: ["bash"] });
+
+			await Bun.sleep(500);
+			expect(fork.requests()).toEqual([]);
+			expect(await generated).toMatchObject({ status: "ok" });
+			expect(await asked).toMatchObject({ value: "done" });
+			const resumedAt = lineAt(t.runtime.layout.rateLimits, "rate-limit-resume");
+
+			expect(fork.requests().every((request) => request.at >= resumedAt)).toBe(true);
+			expect(Date.parse(readTrace(t.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "bash")?.start ?? "")).toBeGreaterThanOrEqual(resumedAt);
+		} finally {
+			await loop.stop();
+			await t.stop();
+			service.stop();
+		}
+	});
+
+	test("a fork's reply in progress when the run pauses gets its answer, and its tool call waits for the resume", async () => {
+		const service = scriptedService();
+		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+		let repliedAt = 0;
+
+		const fork = forkModel(async () => {
+			await aiRoutePause(t.runtime, service);
+			repliedAt = Date.now();
+		});
+
+		const loop = await openForking(t.runtime, fork.models);
+
+		try {
+			await loop.deliver(testerSays("go"));
+			expect(await connect(t.runtime.layout.socket).ai.fork({ task: "fork-task", tools: ["bash"] })).toMatchObject({ value: "done" });
+			const resumedAt = lineAt(t.runtime.layout.rateLimits, "rate-limit-resume");
+			const call = readTrace(t.runtime.layout.trace).find((line) => line.kind === "tool-call" && line.name === "bash");
+
+			expect(repliedAt).toBeLessThan(resumedAt);
+			expect(Date.parse(call?.start ?? "")).toBeGreaterThanOrEqual(resumedAt);
+		} finally {
+			await loop.stop();
+			await t.stop();
+			service.stop();
+		}
+	});
+});
+
 type Step = { kind: "take" | "release"; who: number } | { kind: "pause" | "resume" };
 
 test("only the last execution that took control and did not release it holds it, and none while the run is paused", async () => {

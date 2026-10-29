@@ -390,9 +390,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return submitted;
 	};
 
-	/** The main conversation starts no model call and no tool call while the run is paused, except in the post-run turn. */
-	const unpaused = async (conversation: ConversationId, signal: AbortSignal | undefined): Promise<void> => {
-		if (conversation !== root.id || postRun !== null) return;
+	/** No conversation, the main one or a fork, starts a model call or a tool call while the run is paused, except in the post-run turn. */
+	const unpaused = async (signal: AbortSignal | undefined): Promise<void> => {
+		if (postRun !== null) return;
 		await runtime.pause.resumed(signal);
 		signal?.throwIfAborted();
 	};
@@ -553,7 +553,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			hooks: [
 				hook(ToolTask, {
 					beforeTool: async (call, api, { abortSignal }) => {
-						await unpaused(api.conversationId, abortSignal);
+						await unpaused(abortSignal);
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
@@ -580,7 +580,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				}),
 				hook(GenerationTask, {
 					beforeRequest: async (request, api, { abortSignal }) => {
-						await unpaused(api.conversationId, abortSignal);
+						await unpaused(abortSignal);
 
 						return { messages: windowImages(request.messages) };
 					},
