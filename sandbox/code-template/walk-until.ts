@@ -19,4 +19,6 @@ const walked = await core.move({ forward: 1, strafe: 0, durationMs: seconds * 10
 
 until.stop();
 
-console.log(walked.isOk() ? `${reason}; moved ${JSON.stringify(walked.value.moved ?? null)}` : `move: ${walked.error.kind}`);
+const settled = walked.isOk() ? await walked.value.settled : null;
+
+console.log(walked.isOk() ? `${reason}; moved ${JSON.stringify(settled?.isOk() === true ? (settled.value.moved ?? null) : null)}` : `move: ${walked.error.kind}`);

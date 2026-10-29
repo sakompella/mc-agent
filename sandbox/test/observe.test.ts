@@ -32,7 +32,7 @@ test("observe right after a look answers a frame that shows the look, however ma
 		{ testCases: 20 },
 	));
 
-test("observe right after an awaited move answers a frame that shows where the move and its slide left the player, however many ticks the bridge takes to read a frame back", () =>
+test("observe right after an awaited move's settled answers a frame that shows where the move and its slide left the player, however many ticks the bridge takes to read a frame back", () =>
 	hegel.testAsync(
 		async (tc) => {
 			const readbackTicks = tc.draw(gs.integers({ minValue: 0, maxValue: 3 }));
@@ -45,7 +45,10 @@ test("observe right after an awaited move answers a frame that shows where the m
 			const game = new Game(sim, clock);
 			(await clock.until(game.start())).unwrap();
 
-			await clock.until(game.move("t", fence(1), { forward: 1, strafe: 0, gait: "walk", durationMs }));
+			const moved = await clock.until(game.move("t", fence(1), { forward: 1, strafe: 0, gait: "walk", durationMs }));
+
+			if (!moved.ok) throw new Error(moved.error.kind);
+			await clock.until(game.settled(moved.value.command));
 			const seen = await clock.until(game.observe());
 			expect(seen?.inBlock).toEqual(world.inBlock());
 			sim.stop();

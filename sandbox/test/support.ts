@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim, type SimOptions } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import type { Mcsdk } from "../../mcsdk/src/public.ts";
+import type { Applied, Held, Mcsdk, Outcome } from "../../mcsdk/src/public.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
@@ -19,6 +19,14 @@ import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRunti
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
+
+/** A game action's result as the broker sent it: a hold's `settled`, which the SDK adds, left out. */
+export const asWire = (result: Outcome<Applied | Held>) => {
+	if (result.isErr()) return { ok: false, error: result.error };
+	const { settled: _settled, ...value } = { settled: null, ...result.value };
+
+	return { ok: true, value };
+};
 
 export const runIn = async (command: string[], env: NodeJS.ProcessEnv = process.env): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const proc = Bun.spawn(command, { cwd: SANDBOX_DIR, env, stdout: "pipe", stderr: "pipe" });

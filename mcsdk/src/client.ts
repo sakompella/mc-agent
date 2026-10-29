@@ -12,6 +12,7 @@ import type {
 	Core,
 	Applied,
 	ControlStatus,
+	Held,
 	Hello,
 	HelperRead,
 	ObservationFor,
@@ -19,6 +20,7 @@ import type {
 	Outcome,
 	Papercut,
 	StateDump,
+	Settled,
 	WireObservation,
 	WireOutcome,
 } from "./public.ts";
@@ -28,7 +30,7 @@ import { refusalError, type Refusal } from "./refusal.ts";
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 10;
+const PROTOCOL = 11;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "aim" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -109,13 +111,18 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		return answer.ok ? Result.ok(answer.result) : Result.err(refusalError(answer.error, "plumbing", reads));
 	};
 
-	const act = async (request: GameAction): Promise<Outcome<Applied>> =>
+	const outcomeOf = async <T>(request: GameAction | Extract<BrokerRequest, { kind: "settled" }>): Promise<Outcome<T>> =>
 		(await call(request)).andThen((result) => {
-			// SAFETY: the broker answers every game action with a `WireOutcome<Applied>`, and `hello` checked it speaks this protocol.
-			const outcome = result as WireOutcome<Applied>;
+			// SAFETY: the broker answers every game action with a `WireOutcome<Applied>` and `settled` with a `WireOutcome<Settled>`, and `hello` checked it speaks this protocol.
+			const outcome = result as WireOutcome<T>;
 
 			return outcome.ok ? Result.ok(outcome.value) : Result.err(outcome.error);
 		});
+
+	const act = (request: GameAction): Promise<Outcome<Applied>> => outcomeOf<Applied>(request);
+
+	const hold = async (request: Extract<GameAction, { kind: "move" | "interact" }>): Promise<Outcome<Held>> =>
+		(await act(request)).map((applied) => ({ ...applied, settled: outcomeOf<Settled>({ kind: "settled", command: applied.command }) }));
 
 	// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
 	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => (await call({ kind })).map((result) => result as ControlStatus);
@@ -141,14 +148,14 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 			}),
 		// SAFETY: the broker answers `state` with a `StateDump`, and `hello` checked it speaks this protocol.
 		state: async () => (await call({ kind: "state" })).map((result) => result as StateDump),
-		move: (args) => act({ kind: "move", ...args }),
+		move: (args) => hold({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
 		aim: (args) => act({ kind: "aim", ...args }),
 		say: (text) => act({ kind: "say", text }),
 		// SAFETY: the broker answers `notify` with the note's `seq`, and `hello` checked it speaks this protocol.
 		notify: async (text) => (await call({ kind: "notify", text })).map((result) => result as { seq: number }),
 		stop: () => act({ kind: "stop" }),
-		...interactCore(act),
+		...interactCore(act, hold),
 		takeControl: () => controlCall("control.take"),
 		releaseControl: () => controlCall("control.release"),
 		control: Object.freeze({ status: () => controlCall("control.status") }),

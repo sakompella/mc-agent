@@ -15,10 +15,18 @@ export type Displacement = { dx: number; dy: number; dz: number };
 /**
  * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
  * `turn` is the turn a look or an aim made, to a hundredth of a degree: less than a look asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
- * `moved` is how far a move or a held button moved the player, from the client tick that applied it until the player was at rest after its hold ended. It is absent when the client did not report it.
+ */
+export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn };
+
+/**
+ * How far a move or a held button moved the player, from the client tick that applied it until the player was at rest after its keys were released,
+ * or until the next move or held button started, which then counts the rest of the slide. `moved` is absent when the client did not report it.
  * `blocked` is on a `move` that held a forward, back or strafe key for its whole duration (`ended` is `duration`) and has `moved`: true when the feet's horizontal displacement was under 0.1 block, so the player did not move.
  */
-export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement; blocked?: boolean };
+export type Settled = { moved?: Displacement; blocked?: boolean };
+
+/** A move or a held button as it resolves at its keys' release: what `Applied` says, and `settled`, which resolves once the player is at rest. `settled` never rejects. */
+export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
 /** A helper read of the mod. Every one is on in the base environment, and a run's spec can turn them off. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities";
@@ -265,8 +273,8 @@ export type GuiTarget = { group: SlotGroup; index: number } | { x: number; y: nu
 export type ClickArgs = { target: GuiTarget; button?: "left" | "right"; shift?: boolean; screen: number };
 
 export type InteractCore = {
-	/** Clicks or holds a button, or presses one key. A click or a key resolves when the client applied it; a hold replaces the running hold or move and resolves when it ends, with how it ended. */
-	interact(input: InteractInput): Promise<Outcome<Applied>>;
+	/** Clicks or holds a button, or presses one key. A click or a key resolves when the client applied it; a hold replaces the running hold or move and resolves at its keys' release, as a move does. */
+	interact<I extends InteractInput>(input: I): Promise<Outcome<I extends { hold: Button } ? Held : Applied>>;
 	readonly gui: {
 		/** Clicks a slot or a point of the open screen as a mouse does, and resolves when the client applied the click. A click on a screen other than `screen` is `StaleScreen`; a click the open screen does not take (only item menus take clicks) is `ScreenNotClickable`. */
 		click(args: ClickArgs): Promise<Outcome<Applied>>;
@@ -339,6 +347,7 @@ export type BrokerRequests = {
 	look: { args: LookArgs; result: WireOutcome<Applied> };
 	aim: { args: AimArgs; result: WireOutcome<Applied> };
 	interact: { args: { input: InteractInput }; result: WireOutcome<Applied> };
+	settled: { args: { command: CommandId }; result: WireOutcome<Settled> };
 	"gui.click": { args: ClickArgs; result: WireOutcome<Applied> };
 	say: { args: { text: string }; result: WireOutcome<Applied> };
 	stop: { args: {}; result: WireOutcome<Applied> };
@@ -367,8 +376,8 @@ export type Core = InteractCore & {
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines, as a `FairState` and as the few lines of text the main conversation gets after each bash result. */
 	state(): Promise<Outcome<StateDump>>;
-	/** Holds the keys for `durationMs` and resolves when the hold ends, with how it ended and how far the player moved over it as `moved`. */
-	move(args: MoveArgs): Promise<Outcome<Applied>>;
+	/** Holds the keys for `durationMs` and resolves at their release, with how the hold ended; its `settled` resolves with how far the player moved, once at rest. */
+	move(args: MoveArgs): Promise<Outcome<Held>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn, with the turn it made as `turn`. */
 	look(args: LookArgs): Promise<Outcome<Applied>>;
 	/** Points the camera at an absolute direction, the turn from where it points when the client applies it, and resolves then, with the turn it made as `turn`. */

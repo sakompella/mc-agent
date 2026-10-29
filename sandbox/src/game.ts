@@ -7,6 +7,7 @@ import { degrees, slotOf } from "./bridge/domain.ts";
 import {
 	type ActionId,
 	type BridgeInstant,
+	bridgeInstant,
 	chatSendId,
 	type CommandId,
 	type ControlFence,
@@ -21,7 +22,7 @@ import {
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
-import type { ActionOutcome as Outcome } from "./protocol.ts";
+import type { ActionOutcome as Outcome, SettledOutcome } from "./protocol.ts";
 import { fairState, stateText } from "../../mcsdk/src/state.ts";
 
 export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSize">): BridgePort => new BridgePort({ ...options, frameSize: "source" });
@@ -94,8 +95,14 @@ export const ONE_SHOT_MS = 1000;
 /** How long `stop` waits to see the release applied. */
 const RELEASE_WAIT_MS = 1000;
 
-/** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker, and measures on until the player is at rest, at most one second. */
+/** How long a hold's measurement waits for the bridge to report how far it moved the player: the bridge releases the keys at its own tick, a little after the hold resolves, and measures on until the player is at rest, at most one second. */
 const MOVED_WAIT_MS = 1500;
+
+/**
+ * How long before its keys are due up a hold that runs its course resolves: time for a hold sent on that answer to reach the client, which applies it
+ * before it releases the keys at the same tick, so they stay down between the two.
+ */
+const HANDOVER_MS = 50;
 
 /**
  * How long `latency` waits for the bridge to name the first frame after an input, which it captures a frame or so after applying it,
@@ -140,6 +147,10 @@ export class Game {
 	private lastApplied: { command: CommandId; shownBy: BridgeFrameRef | null } | null = null;
 	/** The bridge's clock once it had measured the latest ended hold, release and slide included: `observe` waits for a frame captured after it. */
 	private settledAt: BridgeInstant | null = null;
+	/** The bridge's deadline of the latest hold that resolved by running its course, until a newer hold runs or a frame shows its release, which `observe` waits for. */
+	private releasing: BridgeInstant | null = null;
+	/** How far each hold that resolved moved the player, once the bridge reports it, by the command the bridge measures it under. */
+	private readonly settles = new Map<CommandId, Promise<SettledOutcome>>();
 
 	/** `journal` hears each event as the journal takes it. */
 	constructor(
@@ -182,20 +193,48 @@ export class Game {
 			if (this.sentAt.size > KEPT_SENDS) this.sentAt.delete(this.sentAt.keys().next().value ?? state.command);
 
 			if (entry.slot === "pulse") this.finish(body.action, applied(state.command, state.appliedAt, state.turn === null ? {} : { turn: state.turn }));
+			else {
+				this.releasing = null;
+				const { command, appliedAt, action } = state;
+				void this.clock
+					.sleep(action.validUntil - HANDOVER_MS - this.clock.now())
+					.then(() => this.answerHold(body.action, applied(command, appliedAt, { ended: "duration" }), this.deadlineOf(action.validUntil)));
+			}
 		}
 
 		if (state.kind === "terminal") {
 			const outcome = resultOf(state.outcome, entry);
 
-			if (entry.slot === "hold" && outcome.ok) {
-				this.forget(body.action);
-				void this.withMoved(outcome.value, entry.command, entry.walks).then(entry.settle);
-			} else this.finish(body.action, outcome);
+			if (entry.slot === "hold") this.answerHold(body.action, outcome, null);
+			else this.finish(body.action, outcome);
 		}
 	}
 
-	/** An ended hold's result with how far it moved the player, once the bridge reports it, or without when it does not in time. */
-	private async withMoved(value: sdk.Applied, command: CommandId, walks: boolean): Promise<Outcome> {
+	/** `local` on the bridge's clock, moved earlier by the clock error as the input controller sends a deadline; null before the clocks were compared. */
+	private deadlineOf(local: number): BridgeInstant | null {
+		const sync = this.input.inspect().clock;
+
+		return sync === null ? null : bridgeInstant(local + sync.offsetMs - sync.uncertaintyMs);
+	}
+
+	/** Answers a hold once, before its keys are due up (`releasingAt`, its deadline on the bridge) or when it ended otherwise, and starts measuring how far it moved the player. */
+	private answerHold(action: ActionId, outcome: Outcome, releasingAt: BridgeInstant | null): void {
+		const entry = this.waiting.get(action);
+
+		if (entry === undefined) return;
+
+		if (outcome.ok) {
+			this.settles.set(entry.command, this.measure(entry.command, entry.walks && outcome.value.ended === "duration"));
+
+			if (this.settles.size > KEPT_SENDS) this.settles.delete(this.settles.keys().next().value ?? entry.command);
+			this.releasing = releasingAt;
+		}
+
+		this.finish(action, outcome);
+	}
+
+	/** How far the hold measured under `command` moved the player, once the bridge reports it, or without when it does not in time, and, when `judgesBlocked`, whether that moved it at all. */
+	private async measure(command: CommandId, judgesBlocked: boolean): Promise<SettledOutcome> {
 		const session = this.input.inspect().session;
 		const until = this.clock.now() + MOVED_WAIT_MS;
 
@@ -208,15 +247,23 @@ export class Game {
 
 				if (now.isOk()) this.settledAt = now.value;
 
-				const blocked = walks && value.ended === "duration" ? { blocked: Math.hypot(moved.dx, moved.dz) < BLOCKED_BELOW_BLOCKS } : {};
+				const blocked = judgesBlocked ? { blocked: Math.hypot(moved.dx, moved.dz) < BLOCKED_BELOW_BLOCKS } : {};
 
-				return { ok: true, value: { ...value, moved, ...blocked } };
+				return { ok: true, value: { moved, ...blocked } };
 			}
 
 			await this.clock.sleep(25);
 		}
 
-		return { ok: true, value };
+		return { ok: true, value: {} };
+	}
+
+	/** How far the hold that resolved as `command` moved the player, once it is at rest; a command no recent hold resolved as is a bad argument. */
+	settled(command: sdk.CommandId): Promise<SettledOutcome> {
+		return (
+			this.settles.get(commandId(command)) ??
+			Promise.resolve({ ok: false, error: { kind: "BadArgument", phase: "validation", field: "command", message: "no recent move or held button resolved as this command" } })
+		);
 	}
 
 	private finish(action: ActionId, outcome: Outcome): void {
@@ -311,16 +358,38 @@ export class Game {
 		return frame.value;
 	}
 
+	/** When the client released the keys of the hold that resolved before they were due up, once it did by `until`; null when it did not or no hold waits on its release. */
+	private async releasedBy(until: number): Promise<BridgeInstant | null> {
+		const session = this.input.inspect().session;
+
+		while (this.releasing !== null && session !== null) {
+			const status = await this.port.status(session);
+
+			if (status.isOk() && status.value.held.length === 0 && status.value.releasedAt !== null) {
+				this.releasing = null;
+
+				return status.value.releasedAt;
+			}
+
+			if (this.clock.now() >= until) return null;
+			await this.clock.sleep(25);
+		}
+
+		return null;
+	}
+
 	/**
 	 * The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. The frame shows every input
-	 * the client applied before the call, and where every ended hold left the player once at rest: until the bridge serves the first frame captured
-	 * after the latest input and after the latest hold's measurement, the call waits, up to `FIRST_FRAME_WAIT_MS`.
+	 * the client applied before the call, the release of the keys of a hold that resolved, and, once a hold's measurement ended, where it left the player:
+	 * until the bridge serves the first frame captured after all of these, the call waits, up to `FIRST_FRAME_WAIT_MS`.
 	 */
 	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
 		const shownBy = await this.shownByLatest(until);
+		const releasedAt = await this.releasedBy(until);
 		const settledAt = this.settledAt;
-		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || (settledAt !== null && Date.parse(f.capturedAtUtc) < settledAt);
+		const after = Math.max(releasedAt ?? Number.NEGATIVE_INFINITY, settledAt ?? Number.NEGATIVE_INFINITY);
+		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || Date.parse(f.capturedAtUtc) < after;
 		let frame = await this.newestFrame();
 
 		while (frame !== null && stale(frame) && this.clock.now() < until) {
