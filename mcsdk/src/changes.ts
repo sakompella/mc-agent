@@ -30,6 +30,17 @@ const slotChanges = (before: readonly sdk.Slot[], after: readonly sdk.Slot[]): s
 	});
 };
 
+/** The slots holding the same item in both hotbars whose durability bar moved, null where no bar is drawn. */
+const durabilityChanges = (from: sdk.Hotbar, to: sdk.Hotbar): sdk.DurabilityChange[] =>
+	to.slots.flatMap((now, slot) => {
+		const was = from.slots[slot] ?? null;
+
+		if (was === null || now === null || was.name !== now.name) return [];
+		const change = changeOf(was.durability ?? null, now.durability ?? null);
+
+		return change === undefined ? [] : [{ slot, item: now.name, ...change }];
+	});
+
 /** What a player sees change from `before` to `after`; `sdk.Changed` says which keys are there when. */
 export const changesBetween = (before: Seen, after: Seen): sdk.Changed => {
 	const hud = before.hud !== null && after.hud !== null ? HUD_KEYS.map((key) => [key, changeOf(before.hud?.[key], after.hud?.[key])] as const) : [];
@@ -39,6 +50,7 @@ export const changesBetween = (before: Seen, after: Seen): sdk.Changed => {
 	const changed: sdk.Changed = {
 		...Object.fromEntries(hud),
 		hotbar: hotbars === null ? undefined : nonEmpty(hotbarCounts(hotbars.from, hotbars.to)),
+		durability: hotbars === null ? undefined : nonEmpty(durabilityChanges(hotbars.from, hotbars.to)),
 		selected: hotbars === null ? undefined : changeOf(hotbars.from.selected, hotbars.to.selected),
 		screen: sameScreen ? undefined : changeOf(shown(before.screen), shown(after.screen)),
 		slots: sameScreen ? nonEmpty(slotChanges(before.slots, after.slots)) : undefined,

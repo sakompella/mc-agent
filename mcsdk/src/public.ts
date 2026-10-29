@@ -194,17 +194,21 @@ export type Observation = {
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
 export type Change<T> = { from: T; to: T };
 
+/** How full the durability bar of `item` in hotbar `slot` was drawn, from 0 to 1, or null when no bar was drawn. */
+export type DurabilityChange = { slot: number; item: string } & Change<number | null>;
+
 /** A stack of the open menu that changed, by its group and index. */
 export type SlotChange = { group: SlotGroup; index: number } & Change<Stack | null>;
 
 /**
  * What a player sees change between the frame before an input and the frame that shows it. A key is there only when its value changed and both frames show it:
- * `hotbar` while the hotbar is drawn in both, `selected` the selected hotbar slot, the HUD's values while it is shown in both, `screen` when another screen opened
+ * `hotbar` and `durability` (a bar of an item that stayed in its slot) while the hotbar is drawn in both, `selected` the selected hotbar slot, the HUD's values while it is shown in both, `screen` when another screen opened
  * (its kind and title, null when the client did not report it), `slots` and `carried` while the same menu is open in both, `inventory` the player's own slots
  * (`Observation.inventory`, an empty slot being absent there), and `crosshair` when the run has that read on.
  */
 export type Changed = { [K in keyof Hud]?: Change<Hud[K]> } & {
 	hotbar?: HotbarCount[];
+	durability?: DurabilityChange[];
 	selected?: Change<number>;
 	screen?: Change<{ kind: ScreenKind; title: string | null } | null>;
 	slots?: SlotChange[];

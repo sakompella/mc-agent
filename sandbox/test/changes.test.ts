@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import type { Changed, Crosshair, Hotbar, Hud, Slot, Stack } from "../../mcsdk/src/public.ts";
+import type { Changed, Crosshair, Hotbar, HotbarStack, Hud, Slot, Stack } from "../../mcsdk/src/public.ts";
 import { changesBetween, type Seen } from "../../mcsdk/src/changes.ts";
 
 const HUD_KEYS = ["health", "hunger", "armor", "air", "xpLevel"] as const;
@@ -25,7 +25,14 @@ const stack: gs.Generator<Stack> = gs.record({ name: gs.sampledFrom(["Oak Log", 
 
 const hud: gs.Generator<Hud> = gs.record({ health: small, hunger: small, armor: small, air: gs.optional(small), xpLevel: small });
 
-const hotbar: gs.Generator<Hotbar> = gs.record({ slots: gs.arrays(gs.optional(stack), { minSize: 9, maxSize: 9 }), selected: small });
+/** A hotbar stack, with a durability bar drawn or not. */
+const hotbarStack: gs.Generator<HotbarStack> = gs.composite((tc) => {
+	const durability = tc.draw(gs.optional(gs.sampledFrom([0.5, 1])));
+
+	return durability === null ? tc.draw(stack) : { ...tc.draw(stack), durability };
+});
+
+const hotbar: gs.Generator<Hotbar> = gs.record({ slots: gs.arrays(gs.optional(hotbarStack), { minSize: 9, maxSize: 9 }), selected: small });
 
 const crosshair: gs.Generator<Crosshair> = gs.oneOf<Crosshair>(
 	gs.just({ kind: "nothing" }),
@@ -121,7 +128,15 @@ describe("what an action changed", () => {
 			if (before.hotbar !== null && after.hotbar !== null) {
 				expect(replayHotbar(before.hotbar.slots, changed.hotbar ?? [])).toEqual(after.hotbar.slots.map((slot) => (slot === null ? null : { name: slot.name, count: slot.count })));
 				expect(changed.selected?.to ?? before.hotbar.selected).toBe(after.hotbar.selected);
-			} else expect([changed.hotbar, changed.selected]).toEqual([undefined, undefined]);
+
+				for (const [slot, now] of after.hotbar.slots.entries()) {
+					const was = before.hotbar.slots[slot] ?? null;
+					const change = changed.durability?.find((c) => c.slot === slot);
+
+					if (was === null || now === null || was.name !== now.name) expect(change).toBeUndefined();
+					else expect(change === undefined ? (was.durability ?? null) : change.to).toBe(now.durability ?? null);
+				}
+			} else expect([changed.hotbar, changed.durability, changed.selected]).toEqual([undefined, undefined, undefined]);
 
 			const sameScreen = before.screen?.id === after.screen?.id && Bun.deepEquals(shown(before.screen), shown(after.screen));
 
