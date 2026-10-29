@@ -3,9 +3,10 @@ package dev.lamo
 /**
  * What GET /screen may say about the player's screen (ADR-0030).
  *
- * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [Hotbar], [HotbarStack], [SlotItem], [SlotPlace] or [Stack] and
- * not written by their `wire` functions cannot reach the wire, so coordinates, facing, the targeted block or entity, entity data, debug-screen data and server
- * data have no place to go. A field that is on screen only sometimes is null or absent the rest of the time.
+ * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [Hotbar], [HotbarStack], [SlotItem], [SlotPlace], [Stack],
+ * [Effect] or [InventoryStack], or one of [SkyTime] and [Weather], and not written by their `wire` functions cannot reach the wire, so coordinates, facing, the
+ * targeted block or entity, entity data, debug-screen data and server data have no place to go. A field that is on screen only sometimes is null or absent the
+ * rest of the time. The whole inventory is in it because its screen (key E) shows it at any moment, at no cost (Aditya, 2026-10-29).
  */
 enum class ScreenKind(
     val wire: String,
@@ -15,9 +16,11 @@ enum class ScreenKind(
     val showsSlots: Boolean = false,
     /** A click lands on it. Only the item menus take clicks: the buttons of the death, pause and title-side screens leave the game or change its settings. */
     val takesClicks: Boolean = showsSlots,
+    /** The status effects are drawn: their icons on the HUD, or their names beside the player's inventory. */
+    val showsEffects: Boolean = showsHud,
 ) {
     WORLD("world", showsHud = true),
-    INVENTORY("inventory", showsSlots = true),
+    INVENTORY("inventory", showsSlots = true, showsEffects = true),
     CONTAINER("container", showsSlots = true),
     CRAFTING("crafting", showsSlots = true),
     FURNACE("furnace", showsSlots = true),
@@ -145,6 +148,64 @@ class SlotItem(val index: Int, val place: SlotPlace, val name: String?, val coun
         }
 }
 
+/** A status effect whose icon is drawn: its display name and its level, 1 for I. */
+class Effect(val name: String, val level: Int) {
+    init {
+        require(level >= 1) { "an effect's level is 1 or more" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf("name" to name, "level" to level)
+}
+
+/** An occupied slot of the player's own inventory: hotbar, inventory, armor or off hand. */
+class InventoryStack(val place: SlotPlace, val stack: Stack) {
+    init {
+        require(place.group in PLAYER_GROUPS) { "${place.group} is not part of the player's inventory" }
+    }
+
+    fun wire(): Map<String, Any> = linkedMapOf("group" to place.group.wire, "group_index" to place.index, "name" to stack.name, "count" to stack.count)
+
+    companion object {
+        private val PLAYER_GROUPS = setOf(SlotGroup.HOTBAR, SlotGroup.INVENTORY, SlotGroup.ARMOR, SlotGroup.OFFHAND)
+    }
+}
+
+/** The time of day as the sky shows it, in four parts of the day's 24000 ticks. */
+enum class SkyTime(val wire: String) {
+    DAY("day"),
+    DUSK("dusk"),
+    NIGHT("night"),
+    DAWN("dawn");
+
+    companion object {
+        /** Day from sunrise's end to sunset (0 to 12000), dusk while the sun sets (to 13800), night (to 22200), dawn while it rises (to 24000). */
+        fun of(dayTime: Long): SkyTime =
+            when (Math.floorMod(dayTime, 24000L)) {
+                in 0L until 12000L -> DAY
+                in 12000L until 13800L -> DUSK
+                in 13800L until 22200L -> NIGHT
+                else -> DAWN
+            }
+    }
+}
+
+/** The weather as the sky shows it. */
+enum class Weather(val wire: String) {
+    CLEAR("clear"),
+    RAIN("rain"),
+    THUNDER("thunder");
+
+    companion object {
+        /** From the level's rain and thunder levels, 0 to 1, which darken the sky as they rise. */
+        fun of(rain: Float, thunder: Float): Weather =
+            when {
+                rain > 0.2f && thunder > 0.5f -> THUNDER
+                rain > 0.2f -> RAIN
+                else -> CLEAR
+            }
+    }
+}
+
 /** One snapshot of the screen. The init block holds each field to the kinds that may show it. */
 class ScreenReport(
     val kind: ScreenKind,
@@ -158,6 +219,13 @@ class ScreenReport(
     /** Only where the HUD may show; see [Hotbar.drawn]. */
     val hotbar: Hotbar? = null,
     val screenId: Long,
+    /** The effects whose icons are drawn, only where [ScreenKind.showsEffects] and the HUD is not hidden. */
+    val effects: List<Effect>? = null,
+    /** The player's occupied slots, whatever screen is open: the inventory screen shows them at any moment. */
+    val inventory: List<InventoryStack>? = null,
+    /** What the sky shows, only where the world is drawn ([ScreenKind.showsHud]) and in a dimension with a sky. */
+    val sky: SkyTime? = null,
+    val weather: Weather? = null,
 ) {
     init {
         require(screenId > 0) { "screen identity must be positive" }
@@ -166,6 +234,8 @@ class ScreenReport(
         require(hotbar == null || kind.showsHud) { "no hotbar is drawn on $kind" }
         require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
         require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
+        require(effects == null || kind.showsEffects) { "no effects are drawn on $kind" }
+        require((sky == null && weather == null) || kind.showsHud) { "no sky is drawn on $kind" }
     }
 
     fun wire(): Map<String, Any> =
@@ -175,5 +245,9 @@ class ScreenReport(
             hotbar?.let { out["hotbar"] = it.wire() }
             slots?.let { out["slots"] = it.map(SlotItem::wire) }
             carried?.let { out["carried"] = it.wire() }
+            effects?.let { out["effects"] = it.map(Effect::wire) }
+            inventory?.let { out["inventory"] = it.map(InventoryStack::wire) }
+            sky?.let { out["sky"] = it.wire }
+            weather?.let { out["weather"] = it.wire }
         }
 }

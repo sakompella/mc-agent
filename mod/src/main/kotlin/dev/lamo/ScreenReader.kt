@@ -58,7 +58,19 @@ internal object ScreenReader {
         val player = mc.player
         if (screen == null) {
             if (player == null || mc.overlay != null) return ScreenReport(ScreenKind.OTHER, null, null, null, screenId = screenId)
-            return ScreenReport(ScreenKind.WORLD, null, hud(mc, player), null, hotbar = hotbar(mc, player, ScreenKind.WORLD), screenId = screenId)
+            val kind = ScreenKind.WORLD
+            return ScreenReport(
+                kind,
+                null,
+                hud(mc, player),
+                null,
+                hotbar = hotbar(mc, player, kind),
+                screenId = screenId,
+                effects = effects(mc, player, kind),
+                inventory = inventory(player),
+                sky = sky(mc, kind),
+                weather = weather(mc, kind),
+            )
         }
         val kind = kindOf(screen.javaClass)
         val title = screen.title.string
@@ -70,8 +82,35 @@ internal object ScreenReader {
             carried = if (kind.showsSlots) carried(screen) else null,
             hotbar = player?.let { hotbar(mc, it, kind) },
             screenId = screenId,
+            effects = player?.let { effects(mc, it, kind) },
+            inventory = player?.let(::inventory),
+            sky = sky(mc, kind),
+            weather = weather(mc, kind),
         )
     }
+
+    private fun effects(mc: Minecraft, player: LocalPlayer, kind: ScreenKind): List<Effect>? =
+        if (!kind.showsEffects || mc.options.hideGui) null
+        else player.activeEffects.filter { it.showIcon() }.map { Effect(it.effect.value().displayName.string, it.amplifier + 1) }
+
+    private fun inventory(player: LocalPlayer): List<InventoryStack> {
+        val inventory = player.inventory
+        return (0..Inventory.SLOT_OFFHAND).mapNotNull { slot ->
+            val stack = inventory.getItem(slot)
+            if (stack.isEmpty) null else InventoryStack(SlotPlace.ofPlayerInventory(slot), Stack(stack.hoverName.string, stack.count))
+        }
+    }
+
+    /** The sky is drawn only with the world in front, and only a dimension with sky light and no ceiling has one (not the Nether or the End). */
+    private fun hasSky(mc: Minecraft, kind: ScreenKind): Boolean {
+        val type = mc.level?.dimensionType() ?: return false
+        return kind.showsHud && type.hasSkyLight() && !type.hasCeiling()
+    }
+
+    private fun sky(mc: Minecraft, kind: ScreenKind): SkyTime? = mc.level?.takeIf { hasSky(mc, kind) }?.let { SkyTime.of(it.dayTime) }
+
+    private fun weather(mc: Minecraft, kind: ScreenKind): Weather? =
+        mc.level?.takeIf { hasSky(mc, kind) }?.let { Weather.of(it.getRainLevel(1f), it.getThunderLevel(1f)) }
 
     /** Null when the HUD is hidden (F1) or none of it is drawn. */
     private fun hud(mc: Minecraft, player: LocalPlayer): Hud? {
