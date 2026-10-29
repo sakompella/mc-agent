@@ -397,7 +397,7 @@ const gistsOf = (summaries: Summaries): ReadonlyMap<string, string> => memo(gist
 const stepListOf = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, summaries: Option.Option<Summaries>): Html =>
 	stepsView(h, run, reached, openSet(open), Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }), Option.match(summaries, { onNone: () => "", onSome: (shown) => shown.model }));
 
-/** What the Story tab says above its paragraphs, or instead of them: summaries off, the cap reached, the last call failed, or how many are still to come. */
+/** What the Story tab says above its paragraphs, or instead of them: summaries off, the cap reached, the last call failed, or how many windows are summarized while none is shown yet. */
 export const storyNotice = (summaries: Summaries): Option.Option<string> => {
 	if (summaries.state === "off") return Option.some("Summaries are off.");
 
@@ -407,7 +407,9 @@ export const storyNotice = (summaries: Summaries): Option.Option<string> => {
 
 	if (summaries.stories.length > 0) return Option.none();
 
-	return Option.some(summaries.pending > 0 ? `No story yet: ${summaries.pending} to come.` : "No story yet: a paragraph comes at a natural break in the run, at most one a minute.");
+	const { answered, total } = summaries.storyProgress;
+
+	return Option.some(total > answered ? `Summarizing the story: ${answered} of ${total}.` : "No story yet: a paragraph comes at a natural break in the run, at most one a minute.");
 };
 
 const story = createLazy();

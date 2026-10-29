@@ -17,7 +17,8 @@ import { unifiedDiff } from "./unified-diff.ts";
  * The run's activity becomes entries, each at the time the records first hold it. A call is complicated when its code has `CALL_LINES` lines or `CALL_CHARS` characters; its line is asked for once its result is in.
  * Story windows close at a natural boundary (a bash command's end, an event, `STORY_TURNS` model turns), no sooner than `STORY_MIN_MS` after the last one and no later than `STORY_MAX_MS` after their first activity.
  * A window is ready once the run has stopped, or `SETTLE_MS` after its end; it is then frozen with its evidence in the cache, so later records never change it.
- * Each request is keyed by the hash of its Python JSON text and its answer cached per run in `<summaries root>/<run id>.json`, so the caches the Python viewer wrote stay found.
+ * The page gets a run's stories all at once: while a model is still answering some windows, it gets those it was last given, none at first, with how many are answered; a live run's windows join together as each batch finishes.
+ * Each request is keyed by the hash of its Python JSON text and its answer cached per run in `<summaries root>/<run id>.json`, so the caches the Python viewer wrote stay found. A story window's answer made before the request dropped `previous` for the objective is copied to its new key when the run is viewed, so it is not asked again.
  */
 
 export const MODEL = "gpt-6-luna";
@@ -319,6 +320,19 @@ export const request = (kind: Kind, evidenceText: string, objective?: string) =>
 	} satisfies Json;
 };
 
+const LEGACY_STORY_INSTRUCTIONS =
+	ABOUT +
+	" Continue the story of the run with one short paragraph, two to four sentences: what the agent tried, what happened and what it " +
+	"learned or changed. The previous paragraph, if any, is there for continuity; do not repeat it. Answer with `paragraph`.";
+
+/** The request a story window had before 14b2eb1: the paragraph before it in, the objective out. */
+const legacyStoryRequest = (evidenceText: string, previous: string | undefined) => {
+	const body = request("story", evidenceText);
+	const context = previous ? `Previous paragraph:\n${previous}\n\n` : "";
+
+	return { ...body, instructions: LEGACY_STORY_INSTRUCTIONS, input: [{ role: "user", content: [{ type: "input_text", text: `${context}Activity:\n${evidenceText}` }] }] } satisfies Json;
+};
+
 /** A request body for the model, as `request` builds it. */
 export type ModelRequest = ReturnType<typeof request>;
 
@@ -349,6 +363,26 @@ const Cache = Schema.Struct({ windows: Schema.Array(Frozen), answers: Schema.Rec
 type Cache = typeof Cache.Type;
 
 const decodeCache = Schema.decodeUnknownSync(Schema.fromJsonString(Cache));
+
+const storyWindowsOf = (cache: Cache) => cache.windows.filter((one) => one.kind === "story").toSorted((a, b) => a.end - b.end);
+
+/** The cache with each story window's answer from before 14b2eb1 also under its key now, so those windows are not asked again. The old keys chain: each held the paragraph before it, so the walk stops at the first window with no old answer. */
+const withLegacyAnswers = (cache: Cache, objective: string | undefined): Cache => {
+	const answers = { ...cache.answers };
+	let previous: string | undefined;
+
+	for (const window of storyWindowsOf(cache)) {
+		const old = cache.answers[requestKey(legacyStoryRequest(window.evidence, previous))];
+		const text = old === undefined ? undefined : answerText("story", old.answer);
+
+		if (old === undefined || text === undefined) break;
+		previous = text;
+		const key = requestKey(request("story", window.evidence, objective));
+		answers[key] ??= old;
+	}
+
+	return Object.keys(answers).length === Object.keys(cache.answers).length ? cache : { ...cache, answers };
+};
 
 /** The tokens the provider reported for an attempt. Older caches hold guesses for calls it reported none for (`estimated`); those count 0. */
 const reported = (attempt: Attempt): Attempt => (attempt.estimated ? { ...attempt, inputTokens: 0, outputTokens: 0 } : attempt);
@@ -426,6 +460,7 @@ export class Summarizer extends Context.Service<Summarizer, { view(run: Run): Ef
 const summarizer = (root: string, capTokens: number, model: Option.Option<SummaryModel["Service"]>) =>
 	Effect.gen(function* () {
 		const wanted = new Map<string, Wanted>();
+		const published = new Map<string, Summaries["stories"]>();
 		const inFlight = new Map<string, { readonly run: string; readonly tokens: number }>();
 		const wake = yield* Queue.sliding<void>(1);
 		const fileOf = (run: string): string => join(root, `${run}.json`);
@@ -452,9 +487,10 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				const ends = cache.windows.filter((one) => one.kind === "story").map((one) => one.end);
 				const last = ends.length === 0 ? run.startedAt : ends.reduce((most, end) => Math.max(most, end), Number.NEGATIVE_INFINITY);
 				const frozen = storyWindows(ready, last).map((one) => ({ kind: "story", start: one.start, end: one.end, evidence: evidence(ready, one) }));
-				const current = frozen.length === 0 ? cache : { ...cache, windows: [...cache.windows, ...frozen] };
+				const objective = run.objective === null ? undefined : clip(run.objective, OBJECTIVE_CHARS);
+				const current = withLegacyAnswers(frozen.length === 0 ? cache : { ...cache, windows: [...cache.windows, ...frozen] }, objective);
 
-				if (frozen.length > 0) save(run.id, current);
+				if (current !== cache) save(run.id, current);
 				const asked: Array<readonly [at: number, key: string, kind: Kind, body: ModelRequest]> = [];
 				let pending = 0;
 				const calls: Array<{ readonly call: string; readonly text: string }> = [];
@@ -472,10 +508,11 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 					}
 				}
 
-				const stories: Array<Summaries["stories"][number]> = [];
+				const answered: Array<Summaries["stories"][number]> = [];
+				const windows = storyWindowsOf(current);
 
-				for (const window of current.windows.filter((one) => one.kind === "story").toSorted((a, b) => a.end - b.end)) {
-					const body = request("story", window.evidence, run.objective === null ? undefined : clip(run.objective, OBJECTIVE_CHARS));
+				for (const window of windows) {
+					const body = request("story", window.evidence, objective);
 					const key = requestKey(body);
 					const answer = current.answers[key];
 					const text = answer === undefined ? undefined : answerText("story", answer.answer);
@@ -486,13 +523,15 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 						continue;
 					}
 
-					stories.push({ start: window.start, end: window.end, text });
+					answered.push({ start: window.start, end: window.end, text });
 				}
 
 				const bodies = asked.toSorted((a, b) => a[0] - b[0]).map(([, key, kind, body]) => [key, kind, body] as const);
 				const first = bodies[0];
 				const fits = first === undefined || spent(current) + estimate(first[2]) <= capTokens;
 				const state = Option.isNone(model) ? "off" : fits ? "on" : "capped";
+				const stories = state !== "on" || answered.length === windows.length ? answered : (published.get(run.id) ?? []);
+				published.set(run.id, stories);
 				const known = wanted.get(run.id);
 				const error = known?.error ?? null;
 
@@ -508,7 +547,7 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 				const counted = current.attempts.map(reported);
 				const spend = { calls: counted.length, inputTokens: counted.reduce((sum, one) => sum + one.inputTokens, 0), outputTokens: counted.reduce((sum, one) => sum + one.outputTokens, 0) };
 
-				return { state, model: MODEL, spend, capTokens, pending, error, calls, stories };
+				return { state, model: MODEL, spend, capTokens, pending, error, calls, stories, storyProgress: { answered: answered.length, total: windows.length } };
 			});
 
 		const flightId = (run: string, key: string): string => `${run}/${key}`;

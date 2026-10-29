@@ -233,7 +233,7 @@ export type Papercut = typeof Papercut.Type;
 
 export const Papercuts = Schema.Array(Papercut);
 
-/** `state` is `on`, `off` (no endpoint, or `--no-summaries`) or `capped` (the run's tokens reached `capTokens`). */
+/** `state` is `on`, `off` (no endpoint, or `--no-summaries`) or `capped` (the run's tokens reached `capTokens`). While `on`, `stories` are all the story windows or, until the model has answered them all, those last given; `storyProgress` counts the answered windows. */
 export const Summaries = Schema.Struct({
 	state: Schema.Literals(["on", "off", "capped"]),
 	model: Schema.String,
@@ -243,6 +243,7 @@ export const Summaries = Schema.Struct({
 	error: Text,
 	calls: Schema.Array(Schema.Struct({ call: Schema.String, text: Schema.String })),
 	stories: Schema.Array(Schema.Struct({ start: Ms, end: Ms, text: Schema.String })),
+	storyProgress: Schema.Struct({ answered: Schema.Int, total: Schema.Int }),
 });
 
 export type Summaries = typeof Summaries.Type;
