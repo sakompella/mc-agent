@@ -304,6 +304,42 @@ test("the merge gate checks and tests every package the branch touched", () => {
 	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
 });
 
+test("a branch that only deletes or moves modules checks and tests their packages, and lints no deleted file", () => {
+	tool("bun", logDirAndArgs);
+	tool("oxlint", 'printf "oxlint %s\\n" "${*:3}" >> "$HOOK_LOG"\n');
+	tool("oxfmt", "exit 0\n");
+	write("core/src/gone.ts", "x\n");
+	write("liveeval/src/moved.ts", "x\n");
+	commit();
+	git("checkout", "-b", "removal");
+	git("rm", "-q", "core/src/gone.ts");
+	git("mv", "liveeval/src/moved.ts", "tools/moved.ts");
+	git("commit", "-qm", "remove", "--no-verify");
+	clearCalls();
+	const result = run("bash", "tools/verify.sh", "main");
+
+	expect(result.code, result.output).toBe(0);
+	expect(calls()).toEqual([
+		`oxlint ${repo}/tools/moved.ts`,
+		"repo run --cwd core check",
+		"repo run --cwd liveeval check",
+		"repo run --cwd tools check",
+		"repo run --cwd core test",
+		"repo run --cwd liveeval test",
+		"repo run --cwd tools test",
+	]);
+});
+
+test("pre-commit type-checks the package of a staged deletion", () => {
+	tool("bun", logDirAndArgs);
+	write("core/src/gone.ts", "x\n");
+	commit();
+	clearCalls();
+	git("rm", "-q", "core/src/gone.ts");
+	git("commit", "-qm", "remove");
+	expect(calls()).toEqual(["repo run --cwd core check"]);
+});
+
 test("the merge gate fails on a failing test, a missing tool or a dirty tree", () => {
 	tool("bun", "[[ ${*: -1} == test ]] && exit 1\nexit 0\n");
 	tool("oxlint", "exit 0\n");
