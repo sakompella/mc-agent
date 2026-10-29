@@ -34,7 +34,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 
 | Setting | Value | Source |
 | --- | --- | --- |
-| Frame cap | 30 FPS, VSync off | `client/options.template.txt` |
+| Frames | drawn on demand on a 120/s loop, at least 5/s; VSync off (30 FPS cap with on-demand drawing off, and on VulkanMod) | `render_on_demand` in `config/lamo.json` (`mod/README.md`), `client/options.template.txt` |
 | Render and simulation distance | 6 | `client/options.template.txt` |
 | Window | 854x480 | `client/options.template.txt` |
 | Java heap | `-Xms500M -Xmx2560M` | `tools/src/make-launch-cmd.ts` |

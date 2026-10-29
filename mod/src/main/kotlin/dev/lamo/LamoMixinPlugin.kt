@@ -28,7 +28,7 @@ class LamoMixinPlugin : IMixinConfigPlugin {
 
     companion object {
         private const val MIXIN_PACKAGE = "dev.lamo.mixin."
-        private val OPENGL_ONLY = setOf(MIXIN_PACKAGE + "WindowGlSwapIntervalMixin")
+        private val OPENGL_ONLY = setOf("WindowGlSwapIntervalMixin", "DrawOnDemandMixin", "DrawOnDemandSwapMixin").map { MIXIN_PACKAGE + it }.toSet()
         private val VULKAN_ONLY = setOf(MIXIN_PACKAGE + "WindowVulkanVsyncMixin", MIXIN_PACKAGE + "VulkanGlfwInitMixin")
 
         internal fun appliesToRenderer(mixinClassName: String, vulkanLoaded: Boolean) =

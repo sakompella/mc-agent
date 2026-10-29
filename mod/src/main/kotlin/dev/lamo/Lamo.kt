@@ -36,7 +36,9 @@ import org.slf4j.LoggerFactory
 object Lamo : ClientModInitializer {
     internal val LOG: Logger = LoggerFactory.getLogger("lamo")
     internal val JSON = Gson()
+    /** Drawn frames. [LOOP] counts every loop cycle, drawn or not. */
     internal val STATS = FrameStats()
+    internal val LOOP = FrameStats()
     internal val INPUT = ControlSession(log = { LOG.warn("Control refused: {}", it) })
 
     /** The number of the open screen, for frames and clicks. Client thread only. */
@@ -51,9 +53,12 @@ object Lamo : ClientModInitializer {
     @Volatile internal var newest: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
 
-    /** The client's pace at its latest tick: frames per second and the time since the tick before, in ms. Null before two ticks. */
+    /** The client's pace at its latest tick: frames drawn per second and the time since the tick before, in ms. Null before two ticks. */
     @Volatile internal var pace: Map<String, Int>? = null
-    private var lastTickAt: Long? = null
+    @Volatile private var lastTickAt: Long? = null
+
+    /** Whether this loop cycle draws a frame. Render thread only. */
+    @JvmField var drawThisCycle = true
     private val mod by lazy { FabricLoader.getInstance().getModContainer("lamo").orElseThrow() }
     private val modVersion: String by lazy { mod.metadata.version.friendlyString }
 
@@ -66,9 +71,6 @@ object Lamo : ClientModInitializer {
             ?.takeIf { Files.isRegularFile(it) }
             ?.let { HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(Files.readAllBytes(it))) }
     }
-
-    /** The newest screen snapshot, written on the client thread once per tick; HTTP threads only read it. */
-    @Volatile internal var screen: ScreenReport? = null
 
     /**
      * The reads of the newest captured frames, one list and one lease per kind, oldest first. The render thread adds reads of a kind while a client has asked
@@ -92,14 +94,15 @@ object Lamo : ClientModInitializer {
     private var rendererDescription: String? = null
     private var screenReadFailed = false
 
-    private class Running(val config: BridgeConfig, val server: HttpServer, val http: ExecutorService)
+    /** [demand] is null when every loop cycle draws: with `render_on_demand` off, and on VulkanMod, whose frame path the skips are not made for. */
+    private class Running(val config: BridgeConfig, val server: HttpServer, val http: ExecutorService, val demand: RenderDemand?)
 
     @Volatile private var running: Running? = null
 
     /**
-     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with, [camera] where its camera pointed, null with no world, and [inBlock]
-     * where the player's feet were within their block at the latest client tick, null without a player. [convertMs] is the time to turn the read pixels into
-     * [image].
+     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with and [screen] what that screen showed, null when it could not be read.
+     * [camera] is where its camera pointed, null with no world, and [inBlock] where the player's feet were within their block at the latest client tick, null
+     * without a player. [convertMs] is the time to turn the read pixels into [image].
      */
     internal class Frame(
         val id: Long,
@@ -108,6 +111,7 @@ object Lamo : ClientModInitializer {
         val convertMs: Double,
         val image: BufferedImage,
         val screenId: Long,
+        val screen: ScreenReport?,
         val camera: CameraAngles?,
         val inBlock: InBlock?,
     )
@@ -129,7 +133,7 @@ object Lamo : ClientModInitializer {
             server.executor = http
             server.createContext("/") { BridgeHttp.handle(it, config) }
             server.start()
-            running = Running(config, server, http)
+            running = Running(config, server, http, config.renderOnDemand?.takeUnless { VULKAN }?.let(::RenderDemand))
             LOG.info("Listening on {}:{}", config.bind, config.port)
         } catch (e: Exception) {
             LOG.error("Bridge disabled: {}", e.toString())
@@ -160,7 +164,45 @@ object Lamo : ClientModInitializer {
     @JvmStatic
     fun frameStart() {
         HeightGridReader.frameStarted()
-        if (running != null) STATS.record(System.nanoTime())
+        if (running != null) LOOP.record(System.nanoTime())
+    }
+
+    private val demand
+        get() = running?.demand
+
+    /** The loop rate `render_on_demand` sets, or null when every cycle draws at the options' frame cap. */
+    @JvmStatic fun loopFps(): Int? = demand?.settings?.loopFps
+
+    /** Decides, after the cycle's ticks and before its clear, whether this cycle draws. */
+    @JvmStatic
+    fun decideDraw(): Boolean {
+        drawThisCycle = demand?.let { it.decide(System.nanoTime(), screens.observe(Minecraft.getInstance().screen)) != null } ?: true
+        return drawThisCycle
+    }
+
+    /**
+     * Waits up to [FRESH_FRAME_WAIT_NANOS] for a frame captured at or after the latest client tick, so a reader never gets a frame from before an input the
+     * client has applied. Returns the time waited in ms. Only when frames are drawn on demand; HTTP threads.
+     */
+    internal fun awaitFreshFrame(): Double {
+        val onDemand = demand ?: return 0.0
+        val tickAt = lastTickAt ?: return 0.0
+        val before = newest
+        if (before != null && before.capturedAt >= tickAt) return 0.0
+        onDemand.want()
+        val start = System.nanoTime()
+        while (newest === before && System.nanoTime() - start < FRESH_FRAME_WAIT_NANOS) Thread.sleep(1)
+        val waited = System.nanoTime() - start
+        onDemand.waited(waited)
+        return waited / 1e6
+    }
+
+    private const val FRESH_FRAME_WAIT_NANOS = 100_000_000L
+
+    internal fun demandStats(): Map<String, Any> = demand?.snapshot() ?: emptyMap()
+
+    internal fun resetDemandStats() {
+        demand?.reset()
     }
 
     @JvmStatic
@@ -185,7 +227,8 @@ object Lamo : ClientModInitializer {
                     "renderer" to rendererInfo(),
                     "window_width" to mc.window.width,
                     "window_height" to mc.window.height,
-                    "fps" to mc.fps,
+                    "fps" to drawnFps(),
+                    "loop_fps" to mc.fps,
                     "throttle_reason" to limits.throttleReason.toString(),
                     "fps_limit" to limits.framerateLimit,
                     "display_ms" to displayMs,
@@ -193,24 +236,32 @@ object Lamo : ClientModInitializer {
         } catch (e: Exception) {
             // Renderer startup may not be complete.
         }
+        if (!drawThisCycle) return
         val now = System.nanoTime()
-        if (now - lastCapture < config.captureIntervalMs * 1_000_000L || !busy.compareAndSet(false, true)) return
+        STATS.record(now)
+        val onDemand = demand
+        if (onDemand == null && now - lastCapture < config.captureIntervalMs * 1_000_000L) return
+        if (!busy.compareAndSet(false, true)) {
+            onDemand?.want()
+            return
+        }
         lastCapture = now
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
         INPUT.framed(ControlSession.FrameStamp(id, capturedAt))
         val screenId = screens.observe(mc.screen)
+        val screen = readScreen(mc, screenId)
         val camera = if (mc.level == null) null else mc.gameRenderer.mainCamera.let { CameraAngles.of(it.xRot(), it.yRot()) }
         val inBlock = mc.player?.let { InBlock.of(Feet(it.x, it.y, it.z)) }
         publishReads(id)
         try {
             if (!VULKAN) {
-                GlFrameCapture.submit(id, capturedAt, screenId, camera, inBlock)
+                GlFrameCapture.submit(id, capturedAt, screenId, screen, camera, inBlock)
             } else {
                 Screenshot.takeScreenshot(mc.mainRenderTarget) { image ->
                     val readback = (System.nanoTime() - now) / 1e6
                     try {
-                        convert.execute { convert(image, id, capturedAt, readback, screenId, camera, inBlock) }
+                        convert.execute { convert(image, id, capturedAt, readback, screenId, screen, camera, inBlock) }
                     } catch (e: RejectedExecutionException) {
                         image.close()
                         busy.set(false)
@@ -229,13 +280,22 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    private fun convert(image: NativeImage, id: Long, at: Long, readback: Double, screenId: Long, camera: CameraAngles?, inBlock: InBlock?) {
+    private fun convert(
+        image: NativeImage,
+        id: Long,
+        at: Long,
+        readback: Double,
+        screenId: Long,
+        screen: ScreenReport?,
+        camera: CameraAngles?,
+        inBlock: InBlock?,
+    ) {
         try {
             image.use {
                 val start = System.nanoTime()
                 // getPixels returns a fresh ARGB array, so the image may own it.
                 val copy = FramePixels.image(it.pixels, it.width, it.height)
-                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, camera, inBlock)
+                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, screen, camera, inBlock)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)
@@ -300,7 +360,7 @@ object Lamo : ClientModInitializer {
     fun tick() {
         if (running == null) return
         val now = System.currentTimeMillis()
-        lastTickAt?.let { pace = mapOf("fps" to Minecraft.getInstance().fps, "tickIntervalMs" to (now - it).toInt()) }
+        lastTickAt?.let { pace = mapOf("fps" to drawnFps(), "tickIntervalMs" to (now - it).toInt()) }
         lastTickAt = now
         // Notice screens that open and close between frames, so a click on the older one is refused.
         screens.observe(Minecraft.getInstance().screen)
@@ -315,6 +375,7 @@ object Lamo : ClientModInitializer {
             },
             apply = { request ->
                 holds.noteInput(now)
+                demand?.inputApplied()
                 if (request.releaseAll) {
                     for (action in holds.held) down(action, false)
                     holds.releaseAll()
@@ -340,8 +401,9 @@ object Lamo : ClientModInitializer {
         )
         val noScreen = Minecraft.getInstance().screen == null
         for (action in holds.held) down(action, noScreen)
-        publishScreen()
     }
+
+    private fun drawnFps() = demand?.drawnPerSecond ?: Minecraft.getInstance().fps
 
     private class PlayerTurn(private val player: LocalPlayer) : Turnable {
         override val yaw
@@ -389,16 +451,14 @@ object Lamo : ClientModInitializer {
         return null
     }
 
-    private fun publishScreen() {
+    private fun readScreen(mc: Minecraft, screenId: Long): ScreenReport? =
         try {
-            screen = ScreenReader.read(Minecraft.getInstance(), screens.observe(Minecraft.getInstance().screen))
-            screenReadFailed = false
+            ScreenReader.read(mc, screenId).also { screenReadFailed = false }
         } catch (e: Exception) {
-            screen = null
             if (!screenReadFailed) LOG.warn("Screen read failed", e)
             screenReadFailed = true
+            null
         }
-    }
 
     /** Computes the reads of the frame [id], drawn this render pass, on the render thread that drew it, for the kinds somebody asked for. */
     private fun publishReads(id: Long) {

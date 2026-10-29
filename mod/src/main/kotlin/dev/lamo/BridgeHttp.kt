@@ -90,6 +90,8 @@ internal object BridgeHttp {
             "/stats/reset" -> {
                 expect(method, "POST")
                 Lamo.STATS.reset()
+                Lamo.LOOP.reset()
+                Lamo.resetDemandStats()
                 LimiterStats.reset()
                 Lamo.captureCalls.set(0)
                 Lamo.captureNanos.set(0)
@@ -150,7 +152,8 @@ internal object BridgeHttp {
                 }
             "/screen" -> {
                 expect(method, "GET")
-                val report = Lamo.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
+                Lamo.awaitFreshFrame()
+                val report = Lamo.newest?.screen ?: return json(x, 503, mapOf("error" to "No screen state yet"))
                 json(x, 200, report.wire())
             }
             "/height-grid" -> {
@@ -192,6 +195,8 @@ internal object BridgeHttp {
     private fun stats(): Map<String, Any> {
         val calls = Lamo.captureCalls.get()
         return Lamo.STATS.snapshot() +
+            Lamo.LOOP.snapshot().mapKeys { "loop_${it.key}" } +
+            Lamo.demandStats() +
             LimiterStats.snapshot() +
             mapOf(
                 "capture_submit_ms" to Lamo.captureSubmitMs,
@@ -254,6 +259,7 @@ internal object BridgeHttp {
         val requestedHeight = integer(q, "height", 360, 1..1080)
         val quality = integer(q, "quality", 85, 1..100)
         val level = integer(q, "level", PngEncoder.LEVEL, 0..9)
+        val waitMs = Lamo.awaitFreshFrame()
         if (!encoders.tryAcquire()) return json(x, 429, mapOf("error" to "Encoder busy"))
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
@@ -294,7 +300,14 @@ internal object BridgeHttp {
             headers.set("X-Encode-Ms", (scaleMs + encodeMs).toString())
             headers.set(
                 "Server-Timing",
-                serverTiming("readback" to f.readbackMs, "convert" to f.convertMs, "scale" to scaleMs, "encode" to encodeMs, "serve" to msSince(received)),
+                serverTiming(
+                    "wait" to waitMs,
+                    "readback" to f.readbackMs,
+                    "convert" to f.convertMs,
+                    "scale" to scaleMs,
+                    "encode" to encodeMs,
+                    "serve" to msSince(received),
+                ),
             )
             x.sendResponseHeaders(200, body.size.toLong())
             x.responseBody.write(body)

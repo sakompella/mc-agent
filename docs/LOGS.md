@@ -47,9 +47,9 @@ An applied game action's trace line has `attrs.sentAt`, when the SDK sent it (th
 | `modReceivedAt` | the mod admitted it |
 | `appliedAt` | the client tick applied it |
 | `firstFrame` | `{frame, at}`: the first frame captured after it was applied, and when; null when none was named within 500 ms of the answer |
-| `fps`, `tickIntervalMs` | the client's pace then: frames per second and the time between its last two ticks |
+| `fps`, `tickIntervalMs` | the client's pace then: frames drawn in the last second and the time between its last two ticks |
 
-The line's `start` is when the broker got the request and its `end` when it answered. A hold (a move or a held button) answers when it ends, so its end says nothing of latency. An observation's line has `sentAt` and `frameCapturedAt`, when its frame was captured.
+The line's `start` is when the broker got the request and its `end` when it answered. A hold (a move or a held button) answers when it ends, so its end says nothing of latency. An observation's line has `sentAt` and `frameCapturedAt`, when its frame was captured. Its time includes its wait for the frame that shows the latest input, up to 500 ms (`mcsdk/README.md`, `observe`), and the bridge's wait for a frame from after the latest client tick, at most 100 ms (`mod/README.md`, "Frames drawn on demand").
 
 `code.latency` in the run record and the run viewer's latency row reduce these to nearest-rank p50, p90 and p99 per stage over the played window (`LIVE_TESTS.md`, "Code metrics"): `sdk_to_broker` (`sentAt` to `start`), `broker_to_bridge`, `bridge_to_mod`, `mod_to_tick`, `tick_to_answer` (only clicks, keys and turns), `tick_to_frame`, `action_to_frame` (`sentAt` to the first frame), `observe` (`sentAt` to `end`), `frame_age` (capture to `end`), `fps` and `tick_interval`. The viewer counts over the whole trace.
 
