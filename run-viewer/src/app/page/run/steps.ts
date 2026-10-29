@@ -35,6 +35,8 @@ const ended = (run: Run, status: string | null): Status =>
 
 const statusView = (h: H, status: Status): Html => h.span([h.Class(`status ${status.tone}`)], [status.text]);
 
+export const frameUrl = (run: Run, image: string): string => `/api/runs/${encodeURIComponent(run.id)}/frames/${image}`;
+
 const label = (h: H, text: string): Html => h.span([h.Class("lbl")], [text]);
 
 const code = (h: H, text: string, previous: string | null = null): Html => h.div([h.Class("code"), h.InnerHTML(codeHTML(text, previous))]);
@@ -89,7 +91,6 @@ interface StepState {
 	readonly now: boolean;
 	readonly open: ReadonlySet<string>;
 	readonly gists: ReadonlyMap<string, string>;
-	readonly by: string;
 }
 
 const head = (h: H, run: Run, at: Option.Option<number>, name: string, line: string, extra: ReadonlyArray<Html>): Html =>
@@ -153,14 +154,19 @@ const callView = (h: H, run: Run, step: CallStep, top: boolean, state: StepState
 					),
 				]
 			: []),
-		...Option.toArray(Option.map(gist, (text) => h.div([h.Class("gist")], [text, h.span([h.Class("by")], [` · ${state.by}`])]))),
+		...Option.toArray(Option.map(gist, (text) => h.div([h.Class("gist")], [text]))),
 	];
 
-	const body = (): ReadonlyArray<Html> => [
-		step.code === null ? json(h, tool.args) : code(h, step.code, step.previous),
-		...(step.programs.length > 0 ? [label(h, "PROGRAMS"), ...step.programs.map((program) => programView(h, run, program, step.code ?? ""))] : []),
-		...(step.command !== null ? commandView(h, run, step.command) : tool.result !== "" ? [label(h, "RESULT"), output(h, tool.result)] : []),
-	];
+	const seen = tool.name === "read" ? step.looks : [];
+
+	const body = (): ReadonlyArray<Html> =>
+		seen.length > 0
+			? seen.map((look) => h.img([h.Class("seen"), h.Src(frameUrl(run, look.image)), h.Alt(`what the agent saw: ${look.label || look.via}`)]))
+			: [
+					step.code === null ? json(h, tool.args) : code(h, step.code, step.previous),
+					...(step.programs.length > 0 ? [label(h, "PROGRAMS"), ...step.programs.map((program) => programView(h, run, program, step.code ?? ""))] : []),
+					...(step.command !== null ? commandView(h, run, step.command) : tool.result !== "" ? [label(h, "RESULT"), output(h, tool.result)] : []),
+				];
 
 	return folded(h, key, rowAttributes, summary, body, state);
 };
@@ -231,11 +237,10 @@ const stepsOf = (run: Run): ReadonlyArray<Step> => memo(stepLists, run, steps);
 
 const rows = createKeyedLazy();
 
-const rowOf = (h: H, run: Run, step: Step, future: boolean, now: boolean, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html =>
-	stepView(h, run, step, { future, now, open, gists, by });
+const rowOf = (h: H, run: Run, step: Step, future: boolean, now: boolean, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>): Html => stepView(h, run, step, { future, now, open, gists });
 
 /** The step list up to and past the playhead: steps after it are dimmed, and the one it is at is marked and kept in view. A row is drawn again only when its run, its place against the playhead or what is unfolded changes. */
-export const stepsView = (h: H, run: Run, reached: number, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>, by: string): Html => {
+export const stepsView = (h: H, run: Run, reached: number, open: ReadonlySet<string>, gists: ReadonlyMap<string, string>): Html => {
 	const list = stepsOf(run);
 	const now = Option.fromUndefinedOr(list.findLast((step) => step.at <= reached)).pipe(Option.map(stepKey));
 
@@ -245,7 +250,7 @@ export const stepsView = (h: H, run: Run, reached: number, open: ReadonlySet<str
 			? list.map((step) => {
 					const key = stepKey(step);
 
-					return rows(key, rowOf, [h, run, step, step.at > reached, Option.contains(now, key), open, gists, by]);
+					return rows(key, rowOf, [h, run, step, step.at > reached, Option.contains(now, key), open, gists]);
 				})
 			: [h.p([h.Class("none")], ["No steps yet."])],
 	);
