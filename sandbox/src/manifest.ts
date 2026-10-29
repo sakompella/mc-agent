@@ -74,7 +74,7 @@ const ManifestFields = {
 	mainModel: NullableString,
 	limits: Limits,
 	tools: Tools,
-	/** Between how many of the newest image-bearing tool results keep their images in the main loop's model requests (`IMAGE_WINDOW`); null when no main loop ran. Manifests from before images were windowed lack it. */
+	/** Between how many of the newest image-bearing tool results since the last compaction keep their images in the main loop's model requests (`IMAGE_WINDOW`); null when no main loop ran. Manifests from before images were windowed lack it. */
 	imageWindow: Type.Optional(Type.Union([ImageWindow, Type.Null()])),
 	/** The run spec's compaction thresholds the main loop used over `compactionFor`'s; null for none. Manifests from before run specs lack it. */
 	compaction: Type.Optional(

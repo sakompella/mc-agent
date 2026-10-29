@@ -5,6 +5,7 @@ import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { IMAGE_WINDOW, windowImages } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
@@ -19,12 +20,23 @@ const PLACEHOLDER = /^\[image (\S+) read at \d\d:\d\d:\d\d, dropped from context
 
 const imagesOf = (message: Message): number => (message.role === "toolResult" ? message.content.filter((block) => block.type === "image").length : 0);
 
-/** A conversation of turns, each a user message and an assistant message whose calls each read an image or a text file, followed by their results. */
-const conversation = gs.composite((tc): Message[] => {
-	const turns = tc.draw(gs.arrays(gs.arrays(gs.booleans(), { minSize: 1, maxSize: 4 }), { maxSize: 40 }));
-	let call = 0;
+const SUMMARY_PREFIX = "The conversation history before this point was compacted";
 
-	return turns.flatMap((reads, turn): Message[] => {
+/**
+ * A conversation of turns, each a user message and an assistant message whose calls each read an image or a text file, followed by their results.
+ * When it was compacted, a summary comes first, stamped after the turns the compaction kept and before the turns that came after it.
+ */
+const conversation = gs.composite((tc): Message[] => {
+	const turns = (): boolean[][] => Array.from({ length: tc.draw(gs.integers({ minValue: 0, maxValue: 100 })) }, () => tc.draw(gs.arrays(gs.booleans(), { minSize: 1, maxSize: 4 })));
+	const kept = turns();
+	const after = turns();
+	const compacted = tc.draw(gs.booleans());
+	let call = 0;
+	let clock = Date.UTC(2026, 9, 28, 12);
+	const at = (): number => (clock += 1000);
+
+	const messagesOf = (reads: boolean[], turn: number): Message[] => {
+		const user: Message = { role: "user", content: `turn ${turn}`, timestamp: at() };
 		const calls = reads.map((image) => ({ id: `call-${++call}`, image, path: `/work/${image ? "frame" : "notes"}-${call}.${image ? "png" : "txt"}` }));
 
 		const results = calls.map(({ id, image, path }): ToolResultMessage => ({
@@ -33,30 +45,35 @@ const conversation = gs.composite((tc): Message[] => {
 			toolName: "read",
 			content: image ? [{ type: "image", data: `png-${path}`, mimeType: "image/png" }] : [{ type: "text", text: `text of ${path}` }],
 			isError: false,
-			timestamp: Date.UTC(2026, 9, 28, 12, 0, call),
+			timestamp: at(),
 		}));
 
-		return [
-			{ role: "user", content: `turn ${turn}`, timestamp: 0 },
-			{ ...fauxAssistantMessage(calls.map(({ id, path }) => ({ ...fauxToolCall("read", { path }), id }))), stopReason: "toolUse" },
-			...results,
-		];
-	});
+		return [user, { ...fauxAssistantMessage(calls.map(({ id, path }) => ({ ...fauxToolCall("read", { path }), id }))), stopReason: "toolUse" }, ...results];
+	};
+
+	const before = kept.flatMap(messagesOf);
+	const summary: Message = { role: "user", content: `${SUMMARY_PREFIX} into the following summary`, timestamp: at() };
+
+	return [...(compacted ? [summary] : []), ...before, ...after.flatMap((reads, turn) => messagesOf(reads, kept.length + turn))];
 });
 
-test("property: a request keeps the images of only the newest image-bearing results, all of them up to the window's max and at least its min; the others become a line naming the path, and everything else is unchanged", () => {
+/** The indices of the image-bearing results newer than the conversation's first message, which a compaction stamps after the results it keeps. */
+const sinceCompaction = (messages: readonly Message[]): number[] => messages.flatMap((message, index) => (imagesOf(message) > 0 && message.timestamp >= (messages[0]?.timestamp ?? 0) ? [index] : []));
+
+test("property: a request keeps the images of only the newest image-bearing results since the last compaction, all of them up to the window's max and at least its min; the others become a line naming the path, and everything else is unchanged", () => {
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const stored = structuredClone(messages);
 		const sent = windowImages(messages);
-		const bearing = messages.flatMap((message, index) => (imagesOf(message) > 0 ? [index] : []));
+		const newer = sinceCompaction(messages);
 		const kept = sent.reduce((sum, message) => sum + imagesOf(message), 0);
-		const newest = new Set(bearing.slice(bearing.length - kept));
+		const newest = new Set(newer.slice(newer.length - kept));
 
 		expect(messages).toEqual(stored);
-		expect(kept).toBe(bearing.length <= IMAGE_WINDOW.max ? bearing.length : kept);
+
+		if (newer.length <= IMAGE_WINDOW.max) expect(kept).toBe(newer.length);
 		expect(kept).toBeLessThanOrEqual(IMAGE_WINDOW.max);
-		expect(kept).toBeGreaterThanOrEqual(Math.min(bearing.length, IMAGE_WINDOW.min));
+		expect(kept).toBeGreaterThanOrEqual(Math.min(newer.length, IMAGE_WINDOW.min));
 		expect(sent.map((message) => [message.role, message.role === "toolResult" ? message.toolCallId : null])).toEqual(
 			messages.map((message) => [message.role, message.role === "toolResult" ? message.toolCallId : null]),
 		);
@@ -72,7 +89,7 @@ test("property: a request keeps the images of only the newest image-bearing resu
 	});
 });
 
-test("property: as images come, a request's prefix changes first at the image past the window's max and then at most once per max - min + 1 new images, and never without a new image", () => {
+test("property: as images come after a compaction, a request's prefix changes first at the image past the window's max and then at most once per max - min + 1 new images, and never without a new image", () => {
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const cut = tc.draw(gs.integers({ minValue: 0, maxValue: messages.length }));
@@ -82,7 +99,7 @@ test("property: as images come, a request's prefix changes first at the image pa
 		if (!newImages) expect(windowImages(messages).slice(0, cut)).toEqual([...before]);
 		expect(windowImages(before)).toEqual([...before]);
 
-		const requests = messages.flatMap((message, index) => (imagesOf(message) > 0 ? [windowImages(messages.slice(0, index + 1))] : []));
+		const requests = sinceCompaction(messages).map((index) => windowImages(messages.slice(0, index + 1)));
 
 		const changedAt = requests.flatMap((request, image) => {
 			const previous = requests[image - 1];
@@ -96,32 +113,18 @@ test("property: as images come, a request's prefix changes first at the image pa
 	});
 });
 
-test("the main loop sends a conversation of 20 frame reads, past the window's max of 16 once, with the newest 11 frames and 9 lines in their places, and keeps all 20 in the stored conversation", async () => {
+type Faux = ReturnType<typeof fauxProvider>;
+
+/** A main loop on the faux model `respond` answers, in a sim runtime whose workspace holds `frames`. */
+const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (context: TranscriptContext) => AssistantMessage, compaction: CompactionSettings = {}) => {
 	const t = await simRuntime({
 		about: { harness: "programming-agent", objective: "look", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW },
 	});
 
-	const frames = Array.from({ length: 20 }, (_, i) => `frame-${i}.png`);
-
 	for (const frame of frames) writeFileSync(join(t.runtime.layout.workspace, frame), FRAME_PNG);
 	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"] }] });
-	const requests: Message[][] = [];
 
-	const respond = (context: TranscriptContext): AssistantMessage => {
-		faux.appendResponses([respond]);
-		requests.push(context.messages.filter((message) => message.role !== "system"));
-		const last = context.messages.at(-1);
-
-		if (last?.role === "user" && untimed(messageText(last.content)) === "Chat from tester: look")
-			return fauxAssistantMessage(
-				frames.map((path) => fauxToolCall("read", { path })),
-				{ stopReason: "toolUse" },
-			);
-
-		return fauxAssistantMessage(fauxText("ok"));
-	};
-
-	faux.setResponses([respond]);
+	faux.setResponses([respond(faux)]);
 	const models = createModels();
 
 	models.setProvider(faux.provider);
@@ -137,14 +140,46 @@ test("the main loop sends a conversation of 20 frame reads, past the window's ma
 		instructions: "You play.",
 		startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
 		disabled: [],
+		compaction,
+	});
+
+	return { t, loop };
+};
+
+const until = async (done: () => boolean): Promise<void> => {
+	const end = performance.now() + 20_000;
+
+	while (!done() && performance.now() < end) await Bun.sleep(20);
+};
+
+const resultsOf = (request: readonly Message[]): string[] =>
+	request.flatMap((message) => (message.role === "toolResult" ? [message.content[0]?.type === "image" ? "image" : (PLACEHOLDER.exec(message.content[0]?.text ?? "")?.[1] ?? "text")] : []));
+
+test("the main loop sends a conversation of 70 frame reads, past the window's max of 64 once, with the newest 13 frames and 57 lines in their places, and keeps all 70 in the stored conversation", async () => {
+	const frames = Array.from({ length: 70 }, (_, i) => `frame-${i}.png`);
+	const requests: Message[][] = [];
+
+	const { t, loop } = await frameLoop(frames, (faux) => {
+		const respond = (context: TranscriptContext): AssistantMessage => {
+			faux.appendResponses([respond]);
+			requests.push(context.messages.filter((message) => message.role !== "system"));
+			const last = context.messages.at(-1);
+
+			if (last?.role === "user" && untimed(messageText(last.content)) === "Chat from tester: look")
+				return fauxAssistantMessage(
+					frames.map((path) => fauxToolCall("read", { path })),
+					{ stopReason: "toolUse" },
+				);
+
+			return fauxAssistantMessage(fauxText("ok"));
+		};
+
+		return respond;
 	});
 
 	try {
 		await loop.deliver(testerSays("look"));
-
-		const end = performance.now() + 20_000;
-
-		while (requests.length < 2 && performance.now() < end) await Bun.sleep(20);
+		await until(() => requests.length >= 2);
 		await loop.stop();
 
 		const results = (requests.at(-1) ?? []).filter((message): message is ToolResultMessage => message.role === "toolResult");
@@ -152,11 +187,59 @@ test("the main loop sends a conversation of 20 frame reads, past the window's ma
 		expect(results.map((result) => result.toolCallId)).toEqual(
 			(requests.at(-1) ?? []).flatMap((message) => (message.role === "assistant" ? message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : [])) : [])),
 		);
-		expect(results.map((result) => (result.content[0]?.type === "image" ? "image" : PLACEHOLDER.exec(result.content[0]?.text ?? "")?.[1]))).toEqual([
-			...frames.slice(0, 9),
-			...Array.from({ length: 11 }, () => "image"),
-		]);
-		expect(readFileSync(t.runtime.layout.conversation, "utf8").match(/^\[result read\] \[image\] /gm)).toHaveLength(20);
+		expect(resultsOf(requests.at(-1) ?? [])).toEqual([...frames.slice(0, 57), ...Array.from({ length: 13 }, () => "image")]);
+		expect(readFileSync(t.runtime.layout.conversation, "utf8").match(/^\[result read\] \[image\] /gm)).toHaveLength(70);
+	} finally {
+		await loop.stop();
+		await t.stop();
+	}
+}, 60_000);
+
+test("after a compaction, the main loop sends the frames it kept from before it as lines and the frames read since as images", async () => {
+	const frames = Array.from({ length: 10 }, (_, i) => `frame-${i}.png`);
+	const requests: Message[][] = [];
+	let turns = 0;
+
+	const { t, loop } = await frameLoop(
+		frames,
+		(faux) => {
+			const respond = (context: TranscriptContext): AssistantMessage => {
+				faux.appendResponses([respond]);
+				const last = context.messages.at(-1);
+
+				if (last?.role === "user" && messageText(last.content).includes("<conversation>")) return fauxAssistantMessage(fauxText("the summary"));
+				requests.push(context.messages.filter((message) => message.role !== "system"));
+
+				if (last?.role === "user" && untimed(messageText(last.content)) === "Chat from tester: look")
+					return fauxAssistantMessage(
+						frames.slice(2 * turns, 2 * ++turns).map((path) => fauxToolCall("read", { path })),
+						{ stopReason: "toolUse" },
+					);
+
+				return fauxAssistantMessage(fauxText("ok"));
+			};
+
+			return respond;
+		},
+		{ background_start_tokens: 1_000, keep_recent_tokens: 4_000 },
+	);
+
+	const compacted = (request: readonly Message[] | undefined): boolean => request?.[0]?.role === "user" && messageText(request[0].content).startsWith(SUMMARY_PREFIX);
+
+	try {
+		while (turns < frames.length / 2 && !compacted(requests.at(-1))) {
+			const seen = requests.length;
+
+			await loop.deliver(testerSays("look"));
+			await until(() => requests.length >= seen + 2);
+		}
+
+		await loop.stop();
+		const sent = resultsOf(requests.at(-1) ?? []);
+
+		expect(compacted(requests.at(-1))).toBe(true);
+		expect(sent.length).toBeGreaterThan(2);
+		expect(sent).toEqual([...frames.slice(2 * turns - sent.length, 2 * turns - 2), "image", "image"]);
 	} finally {
 		await loop.stop();
 		await t.stop();
