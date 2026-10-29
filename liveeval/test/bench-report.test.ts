@@ -1,9 +1,11 @@
 import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { Schema } from "effect";
+import { Result, Schema } from "effect";
 import { BENCH, BENCH_TASKS, benchReport } from "../src/bench-report.ts";
+import { taskNamed } from "../src/bench-tasks.ts";
 import { RunRecord } from "../src/run-record.ts";
+import { conditionsDigest, specOf } from "../src/run-spec.ts";
 import { type Attempt, description, runRecord } from "./fixtures.ts";
 
 const decode = Schema.decodeUnknownSync(RunRecord);
@@ -67,6 +69,25 @@ test("a headline needs a valid score for every task, and averages the tasks", ()
 	const records = everyTask(10).map((record, index) => (index === 0 ? bench("T1", 10, { status: "rate-limited" }) : record));
 	const [invalid] = benchReport(records).conditions;
 	expect([invalid?.headline, invalid?.time_score, invalid?.unscored_tasks]).toEqual(["incomplete", null, ["T1"]]);
+});
+
+test("one spec played on every bench task is one complete condition, each task at its own time cap", () => {
+	const records = BENCH_TASKS.map((task) => {
+		const spec = Result.getOrThrow(specOf({ play: { kind: "bench", task, seed: 0 } }, "bench.json"));
+		const capS = taskNamed(task)?.cap_s ?? 0;
+		const played = { ...spec, seconds: spec.seconds ?? capS };
+		const peakTask = PEAK_TASKS.includes(task);
+
+		return bench(task, peakTask ? null : 10, {
+			capS,
+			rewards: peakTask ? { peak_rate: 1 } : {},
+			description: { ...description(), verifier: `bench-${task}`, restoration: { method: "world-template", world_settings: [] }, spec_digest: conditionsDigest(played) },
+		});
+	});
+
+	expect(new Set(records.map((record) => record.task.cap_s)).size).toBeGreaterThan(1);
+	const { conditions } = benchReport(records);
+	expect(conditions.map((condition) => [condition.headline, Object.keys(condition.tasks).length])).toEqual([["complete", BENCH_TASKS.length]]);
 });
 
 const withoutT13 = (startedAt: string) => BENCH_TASKS.filter((task) => task !== "T13").map((task) => (PEAK_TASKS.includes(task) ? peak(task, 1) : bench(task, 10, { startedAt })));
