@@ -480,7 +480,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: false }));
 		expect(await sdk.core.look({ yaw: 10, pitch: 0 })).toEqual(
-			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/each process.*takeControl.*ends when the process ends/) }),
+			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/Each process.*takeControl.*ends when the process ends/) }),
 		);
 		const holder = await run.control();
 
@@ -547,7 +547,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await newer.core.takeControl()).toEqual(Result.ok({ held: true }));
 		expect(await held).toEqual(Result.err({ kind: "Cancelled", phase: "ownership", reason: "preempted" }));
 		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual(
-			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/each process.*takeControl.*ends when the process ends/) }),
+			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/Each process.*takeControl.*ends when the process ends/) }),
 		);
 		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ status: "ok" });
 		const take = run.lines().findLast((line) => line.name === "control.take");

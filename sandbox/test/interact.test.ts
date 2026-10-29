@@ -181,10 +181,10 @@ describe("interact and gui.click through the broker, against the game simulator"
 		expect(await sdk.core.interact({ key: "sprint" })).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
 		expect(await sdk.core.gui.click({ target: { x: 1.5, y: 0 }, screen: 1 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: expect.stringMatching(/^target/) } });
 		expect(await older.core.interact({ key: "inventory" })).toEqual(
-			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/each process.*takeControl.*ends when the process ends/) }),
+			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/Each process.*takeControl.*ends when the process ends/) }),
 		);
 		expect(await older.core.gui.click({ target: { x: 0.5, y: 0.5 }, screen: 1 })).toEqual(
-			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/each process.*takeControl.*ends when the process ends/) }),
+			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/Each process.*takeControl.*ends when the process ends/) }),
 		);
 	});
 
