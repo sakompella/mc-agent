@@ -149,6 +149,8 @@ export class Game {
 	private settledAt: BridgeInstant | null = null;
 	/** The bridge's deadline of the latest hold that resolved by running its course, until a newer hold runs or a frame shows its release, which `observe` waits for. */
 	private releasing: BridgeInstant | null = null;
+	/** When the hold that resolved before its keys were due up is due to end, on the game's clock: a hold sent before then starts its duration there, so a chain of holds lasts as long as their durations add up to. */
+	private handover: number | null = null;
 	/** How far each hold that resolved moved the player, once the bridge reports it, by the command the bridge measures it under. */
 	private readonly settles = new Map<CommandId, Promise<SettledOutcome>>();
 
@@ -196,9 +198,7 @@ export class Game {
 			else {
 				this.releasing = null;
 				const { command, appliedAt, action } = state;
-				void this.clock
-					.sleep(action.validUntil - HANDOVER_MS - this.clock.now())
-					.then(() => this.answerHold(body.action, applied(command, appliedAt, { ended: "duration" }), this.deadlineOf(action.validUntil)));
+				void this.clock.sleep(action.validUntil - HANDOVER_MS - this.clock.now()).then(() => this.answerHold(body.action, applied(command, appliedAt, { ended: "duration" }), action.validUntil));
 			}
 		}
 
@@ -217,8 +217,8 @@ export class Game {
 		return sync === null ? null : bridgeInstant(local + sync.offsetMs - sync.uncertaintyMs);
 	}
 
-	/** Answers a hold once, before its keys are due up (`releasingAt`, its deadline on the bridge) or when it ended otherwise, and starts measuring how far it moved the player. */
-	private answerHold(action: ActionId, outcome: Outcome, releasingAt: BridgeInstant | null): void {
+	/** Answers a hold once, before its keys are due up at `dueAt` or when it ended otherwise (`dueAt` null), and starts measuring how far it moved the player. */
+	private answerHold(action: ActionId, outcome: Outcome, dueAt: number | null): void {
 		const entry = this.waiting.get(action);
 
 		if (entry === undefined) return;
@@ -227,7 +227,8 @@ export class Game {
 			this.settles.set(entry.command, this.measure(entry.command, entry.walks && outcome.value.ended === "duration"));
 
 			if (this.settles.size > KEPT_SENDS) this.settles.delete(this.settles.keys().next().value ?? entry.command);
-			this.releasing = releasingAt;
+			this.releasing = dueAt === null ? null : this.deadlineOf(dueAt);
+			this.handover = dueAt;
 		}
 
 		this.finish(action, outcome);
@@ -461,7 +462,11 @@ export class Game {
 		const basedOn = observationId(id);
 
 		if (frame !== undefined) this.basis.set(basedOn, frame);
-		const action: AcceptedAction = { id, fence, basedOn, validUntil: instant(this.clock.now() + ms), intent };
+		const now = this.clock.now();
+		const from = slotOf(intent) === "hold" ? Math.max(now, this.handover ?? now) : now;
+
+		if (slotOf(intent) === "hold") this.handover = null;
+		const action: AcceptedAction = { id, fence, basedOn, validUntil: instant(from + ms), intent };
 		const walks = intent.kind === "keys" && intent.keys.some((key) => WALKING_KEYS.includes(key));
 		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot: slotOf(intent), walks, command: commandId(`${id}.1`), appliedAt: null, settle }));
 

@@ -21,6 +21,9 @@ const started = async () => {
 	return { clock, world, sim, game };
 };
 
+/** The simulator's client tick: a hold's keys go up at the first tick on or after its end. */
+const TICK_MS = 50;
+
 /** What a player at rest by the mod's rule, under 0.01 blocks a tick, still slides: under 0.012 blocks, in no displacement. */
 const RESIDUAL_SLIDE = 0.012;
 
@@ -32,22 +35,28 @@ const moveArgs = (tc: hegel.TestCase, minMs: number, maxMs: number): MoveArgs =>
 	durationMs: tc.draw(gs.integers({ minValue: minMs, maxValue: maxMs })),
 });
 
-test("property: awaited moves sent one after another keep the keys down from the first to the last, with no tick between them where they are up", () =>
+test("property: awaited moves sent one after another keep the keys down from the first to the last, with no tick between them where they are up, for as long as their durations add up to", () =>
 	hegel.testAsync(
 		async (tc) => {
 			const { clock, sim, game } = await started();
 			const moves = tc.draw(gs.integers({ minValue: 2, maxValue: 5 }));
 			const forward = { forward: 1, strafe: 0 } as const;
 
-			for (let i = 0; i < moves; i++) {
-				const moved = await clock.until(game.move("t", fence(1), { ...forward, durationMs: tc.draw(gs.integers({ minValue: 100, maxValue: 600 })) }));
+			let durations = 0;
 
+			for (let i = 0; i < moves; i++) {
+				const durationMs = tc.draw(gs.integers({ minValue: 100, maxValue: 600 }));
+				const moved = await clock.until(game.move("t", fence(1), { ...forward, durationMs }));
+
+				durations += durationMs;
 				expect(moved.ok).toBe(true);
 			}
 
+			await clock.advance(200);
 			const holds = sim.holds;
 
 			for (const [i, hold] of holds.slice(1).entries()) expect(hold.from).toBe(holds[i]?.to ?? Number.NaN);
+			expect(Math.abs((holds.at(-1)?.to ?? Number.NaN) - (holds[0]?.from ?? Number.NaN) - durations)).toBeLessThanOrEqual(TICK_MS);
 			sim.stop();
 		},
 		{ testCases: 25 },
