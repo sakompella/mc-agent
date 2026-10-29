@@ -18,7 +18,7 @@ import type { BridgeKey } from "../src/bridge/port.ts";
 import { PNG } from "pngjs";
 import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
 import { type Json, openTraceFile, type TraceLine } from "../src/trace.ts";
-import { rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
+import { asWire, rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
 const LEASE_MS = 250;
@@ -457,8 +457,8 @@ describe("the broker on real sockets, against the game simulator", () => {
 				const start = await settled();
 				const moved = { dx: 0, dy: 0, dz: 0 };
 
-				const add = (outcome: Awaited<ReturnType<typeof sdk.core.move>>) => {
-					const step = outcome.unwrap("move").moved;
+				const add = async (outcome: Awaited<ReturnType<typeof sdk.core.move>>) => {
+					const step = (await outcome.unwrap("move").settled).unwrap("settled").moved;
 
 					if (step === undefined) throw new Error("the move reported no displacement");
 					moved.dx += step.dx;
@@ -481,9 +481,9 @@ describe("the broker on real sockets, against the game simulator", () => {
 						await Bun.sleep(move.durationMs);
 						const next = sdk.core.move(move);
 
-						add(await replaced);
-						add(await next);
-					} else add(await sdk.core.move(move));
+						await add(await replaced);
+						await add(await next);
+					} else await add(await sdk.core.move(move));
 				}
 
 				const end = await settled();
@@ -752,8 +752,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call())))
-					expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, asWire(result))).toBe(true);
 			},
 			{ testCases: 15 },
 		);
@@ -1012,7 +1011,7 @@ describe("a move that held walking keys", () => {
 
 	const holdsWalkingKey = (move: { forward: number; strafe: number }) => move.forward !== 0 || move.strafe !== 0;
 
-	test("property: is blocked when the player is boxed in, and is not blocked when it walks", async () => {
+	test("property: its settled is blocked when the player is boxed in, and is not blocked when it walks", async () => {
 		const boxed = await simRun(new World([], { boxedIn: true }));
 		const open = await simRun();
 
@@ -1022,8 +1021,8 @@ describe("a move that held walking keys", () => {
 			await hegel.testAsync(
 				async (tc) => {
 					const move = walk(tc);
-					const stuck = (await boxedSdk.core.move(move)).unwrap("move");
-					const walked = (await openSdk.core.move(move)).unwrap("move");
+					const stuck = (await (await boxedSdk.core.move(move)).unwrap("move").settled).unwrap("settled");
+					const walked = (await (await openSdk.core.move(move)).unwrap("move").settled).unwrap("settled");
 
 					expect(stuck.blocked).toBe(holdsWalkingKey(move) ? true : undefined);
 					expect(walked.blocked).toBe(holdsWalkingKey(move) ? false : undefined);
@@ -1036,7 +1035,7 @@ describe("a move that held walking keys", () => {
 		}
 	}, 60_000);
 
-	test("says nothing of blocked when a newer move replaced it", async () => {
+	test("has a settled that says nothing of blocked when a newer move replaced it", async () => {
 		const run = await simRun(new World([], { boxedIn: true }));
 
 		try {
@@ -1047,8 +1046,8 @@ describe("a move that held walking keys", () => {
 			const next = sdk.core.move({ forward: 1, strafe: 0, durationMs: 200 });
 
 			expect((await replaced).unwrap("move")).toMatchObject({ ended: "replaced" });
-			expect((await replaced).unwrap("move").blocked).toBeUndefined();
-			expect((await next).unwrap("move").blocked).toBe(true);
+			expect((await (await replaced).unwrap("move").settled).unwrap("settled").blocked).toBeUndefined();
+			expect((await (await next).unwrap("move").settled).unwrap("settled").blocked).toBe(true);
 		} finally {
 			await run.stop();
 		}

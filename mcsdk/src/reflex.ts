@@ -3,6 +3,9 @@ import type { Core, Mcsdk, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome, AiOutco
 
 type Movement = { failure: PlumbingError | null };
 
+/** The longest move the broker takes: a drive longer than this is renewed by the next one. */
+const MAX_MOVE_MS = 30_000;
+
 type Action = { kind: "drive"; forward: MoveArgs["forward"]; strafe: MoveArgs["strafe"]; jump?: boolean } | { kind: "look"; yaw: number } | { kind: "stop" } | { kind: "hand-back"; reason: string };
 
 const actions = {
@@ -66,13 +69,8 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 
 		const renew = async (version: number): Promise<void> => {
 			while (version === generation && running && drive !== null && performance.now() < deadline && !signal?.aborted) {
-				const moved = await core.move({
-					forward: drive.forward,
-					strafe: drive.strafe,
-					jump: drive.jump,
-					gait: "walk",
-					durationMs: Math.max(1, Math.min(30_000, Math.ceil(deadline - performance.now()))),
-				});
+				const durationMs = Math.max(1, Math.min(MAX_MOVE_MS, Math.ceil(deadline - performance.now())));
+				const moved = await core.move({ forward: drive.forward, strafe: drive.strafe, jump: drive.jump, gait: "walk", durationMs });
 
 				if (moved.isErr()) {
 					movement.failure = moved.error;
@@ -80,7 +78,7 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 					return;
 				}
 
-				if (moved.value.ended !== "duration") return;
+				if (moved.value.ended !== "duration" || durationMs < MAX_MOVE_MS) return;
 			}
 		};
 

@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 10;
+export const PROTOCOL_VERSION = 11;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -88,6 +88,7 @@ const SANDBOX_SCHEMAS = [
 	closed("notify", { text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
+	closed("settled", { command: Type.String({ minLength: 1, maxLength: 256 }) }),
 	closed("gui.click", GuiClickArgs),
 	closed("control.status", {}),
 	closed("control.take", {}),
@@ -140,6 +141,8 @@ export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "aim"
 
 export type ActionOutcome = WireOutcome<sdk.Applied>;
 
+export type SettledOutcome = WireOutcome<sdk.Settled>;
+
 export type SandboxResults = AiResults & {
 	"ai.fork": sdk.AiJson;
 	ping: { pong: true };
@@ -156,6 +159,7 @@ export type SandboxResults = AiResults & {
 	notify: { seq: number };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
+	settled: SettledOutcome;
 	"gui.click": ActionOutcome;
 	"control.status": sdk.ControlStatus;
 	/** Whether this execution holds control now: it does unless the run is paused. */
@@ -180,15 +184,13 @@ const PHASE = { validation: Type.Literal("validation"), ownership: Type.Literal(
 
 const errorOf = <K extends string, P extends Parameters<typeof Type.Object>[0]>(kind: K, properties: P) => Type.Object({ kind: Type.Literal(kind), ...properties }, { additionalProperties: false });
 
-/** The closed shapes of a game action's result: the receipt of applied input, or a plumbing error. No field for position, facing or reach; a hold's displacement is the one effect (ADR-0044). */
+/** The closed shapes of a game action's result: the receipt of applied input, or a plumbing error. No field for position, facing or reach: a hold's displacement, the one effect (ADR-0044), is `settled`'s. */
 export const AppliedSchema = Type.Object(
 	{
 		command: Type.String(),
 		appliedAt: Type.Number(),
 		ended: Type.Optional(Type.Union([Type.Literal("duration"), Type.Literal("replaced"), Type.Literal("stopped")])),
 		turn: Type.Optional(Type.Object({ yaw: Type.Number(), pitch: Type.Number() }, { additionalProperties: false })),
-		moved: Type.Optional(Type.Object({ dx: Type.Number(), dy: Type.Number(), dz: Type.Number() }, { additionalProperties: false })),
-		blocked: Type.Optional(Type.Boolean()),
 	},
 	{ additionalProperties: false },
 );

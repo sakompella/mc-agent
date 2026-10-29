@@ -46,4 +46,6 @@ const held =
 
 until.stop();
 
-console.log(held.isOk() ? `${reason}; moved ${JSON.stringify(held.value.moved ?? null)}` : `${what}: ${held.error.kind}`);
+const settled = held.isOk() ? await held.value.settled : null;
+
+console.log(held.isOk() ? `${reason}; moved ${JSON.stringify(settled?.isOk() === true ? (settled.value.moved ?? null) : null)}` : `${what}: ${held.error.kind}`);

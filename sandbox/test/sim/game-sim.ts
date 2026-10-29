@@ -83,6 +83,14 @@ export type ChatFaults = { loseReadResponses: number; loseSendResponses: number 
 
 const WATCHDOG_MS = 3000;
 
+/** Blocks the feet move in one tick under which the mod counts the player as at rest. */
+const REST_STEP = 0.01;
+
+/** The longest the mod measures on after a hold's keys are released. */
+const SETTLE_CAP_MS = 1000;
+
+type Feet = { x: number; y: number; z: number };
+
 const FRAME_SCREEN_MEMORY = 64;
 
 /**
@@ -109,8 +117,11 @@ export class GameSim implements GamePort {
 	private receipts = new Map<CommandId, AdmissionReceipt>();
 	private statuses = new Map<CommandId, CommandStatus>();
 	private held: { keys: readonly BridgeKey[]; until: number; commandId: CommandId; interval: HoldInterval } | null = null;
-	/** The measured hold running now, as the mod keeps it: the command that started it, where the feet were then, and when it ends. */
-	private span: { commandId: CommandId; from: { x: number; y: number; z: number }; until: number } | null = null;
+	/**
+	 * The measured hold running now, as the mod keeps it: the command that started it, where the feet were then, when its keys are due up, and once they
+	 * are up, when they went and where the feet were at the last tick, to tell when the player is at rest.
+	 */
+	private span: { commandId: CommandId; from: Feet; until: number; releasedAt: number | null; last: Feet } | null = null;
 	private lastInputAt = 0;
 	private releasedAt: number | null = null;
 	/** The commands applied since the last frame, which it is the first to show. */
@@ -170,15 +181,16 @@ export class GameSim implements GamePort {
 
 		if (this.releaseNeeded) {
 			this.release(now);
-			this.endSpan();
+			this.releaseSpan(now);
 		}
 
 		for (const p of this.pending.splice(0)) this.apply(p, now);
 
 		if (this.held !== null && (this.held.until <= now || now - this.lastInputAt > WATCHDOG_MS)) this.release(now);
 
-		if (this.span !== null && this.span.until <= now) this.endSpan();
+		if (this.span !== null && this.span.until <= now) this.releaseSpan(now);
 		world.step(this.tick, clock.now(), new Set(this.held?.keys ?? []));
+		this.settleSpan(now);
 
 		for (const message of world.takeSystemMessages()) this.chat.arrive(null, message);
 		this.renderFrame();
@@ -277,14 +289,14 @@ export class GameSim implements GamePort {
 
 				if (input.measure === true) {
 					this.endSpan();
-					this.span = { commandId: p.commandId, from: world.feet, until: p.deadline };
-				} else if (this.span !== null) this.span.until = Math.max(this.span.until, p.deadline);
+					this.span = { commandId: p.commandId, from: world.feet, until: p.deadline, releasedAt: null, last: world.feet };
+				} else if (this.span !== null && this.span.releasedAt === null) this.span.until = Math.max(this.span.until, p.deadline);
 				break;
 			}
 
 			case "release":
 				this.release(now);
-				this.endSpan();
+				this.releaseSpan(now);
 				break;
 			case "look":
 				this.statuses.set(p.commandId, { ...status, state: "applied", appliedAt: bridgeInstant(now), turn: world.look(clock.now(), input) });
@@ -299,6 +311,23 @@ export class GameSim implements GamePort {
 				world.click({ ...input, screen: world.screenId });
 				break;
 		}
+	}
+
+	/** Marks the measured hold's keys released, if one runs and they were not yet. */
+	private releaseSpan(now: number): void {
+		if (this.span === null || this.span.releasedAt !== null) return;
+		this.span.releasedAt = now;
+		this.span.last = this.options.world.feet;
+	}
+
+	/** Ends a released measurement at the first tick after its release where the feet barely moved, or a second after the release, as the mod does. */
+	private settleSpan(now: number): void {
+		if (this.span === null || this.span.releasedAt === null) return;
+		const { feet } = this.options.world;
+		const { last, releasedAt } = this.span;
+
+		if (Math.hypot(feet.x - last.x, feet.y - last.y, feet.z - last.z) < REST_STEP || now >= releasedAt + SETTLE_CAP_MS) this.endSpan();
+		else this.span.last = feet;
 	}
 
 	/** Ends the measured hold, if one runs, and reports how far the feet moved over it on the command that started it, to a tenth of a block. */

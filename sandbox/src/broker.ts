@@ -424,6 +424,18 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return { response: ok<"state">(dump), kind: "observation", name: "state", status: "ok", attrs: { request: id } };
 			}
 
+			case "settled": {
+				const outcome = await game.settled(request.command);
+
+				return {
+					response: ok<"settled">(outcome),
+					kind: "event",
+					name: request.kind,
+					status: outcome.ok ? "ok" : "error",
+					attrs: { command: request.command, ...(outcome.ok ? outcome.value : { error: outcome.error.kind }) },
+				};
+			}
+
 			case "control.status":
 				return { response: ok<"control.status">({ held: control.holds(execution) }), kind: "event", name: request.kind, status: "ok", attrs: {} };
 

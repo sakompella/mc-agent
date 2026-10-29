@@ -13,7 +13,7 @@ import type { Mcsdk, Observation } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { guiClick } from "../src/interact.ts";
 import { ActionOutcomeSchema } from "../src/protocol.ts";
-import { type SimRun, simRun } from "./support.ts";
+import { asWire, type SimRun, simRun } from "./support.ts";
 
 const seen = async (sdk: Mcsdk): Promise<Observation> => {
 	const observed = await sdk.core.observe();
@@ -217,8 +217,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 					),
 				);
 
-				for (const result of await Promise.all(calls.map((call) => call())))
-					expect(Value.Check(ActionOutcomeSchema, result.isOk() ? { ok: true, value: result.value } : { ok: false, error: result.error })).toBe(true);
+				for (const result of await Promise.all(calls.map((call) => call()))) expect(Value.Check(ActionOutcomeSchema, asWire(result))).toBe(true);
 			},
 			{ testCases: 15 },
 		);
