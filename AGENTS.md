@@ -44,6 +44,7 @@ Rules that are easy to break:
 - Agents write new ADRs only in `docs/adr/ai-approved/`. When a decision is extended, update its ADR rather than leaving it stale; an ADR merged into another is deleted and its references repointed; git history keeps it.
 - ADRs govern production defaults. A test may break any ADR behind an off-by-default switch; ask the user only before making it the default (`docs/adr/README.md`).
 - Keep docs current: a change that makes a doc wrong fixes the doc in the same branch.
+- Don't narrate tests in docs: what a test checks is in the test.
 
 ## Where things go
 

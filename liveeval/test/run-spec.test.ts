@@ -77,7 +77,6 @@ const BASE = decode({
 /** One change to each field that changes what a run does. */
 const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 	["set", { ...encodeSpec(BASE), set: "lamo" }],
-	["seconds", { ...encodeSpec(BASE), seconds: 121 }],
 	["human", { ...encodeSpec(BASE), human: "human_a" }],
 	["kill_at_s", { ...encodeSpec(BASE), kill_at_s: 60 }],
 	["reminder_every_s", { ...encodeSpec(BASE), reminder_every_s: 60 }],
@@ -96,12 +95,12 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 	).map(([name, change]): readonly [string, Encoded] => [`agent.${name}`, { ...encodeSpec(BASE), agent: { ...encodeSpec(BASE).agent, ...change } }]),
 ];
 
-test("the conditions digest changes with each field that changes the run, and not with the label, the play or the retries", () => {
+test("the conditions digest changes with each field that changes the run, and not with the label, the play, the time cap or the retries", () => {
 	const base = conditionsDigest(BASE);
 
 	for (const [name, changed] of CHANGES) expect([name, conditionsDigest(decode(changed))]).not.toEqual([name, base]);
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), label: "another" }))).toBe(base);
-	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, retry_rate_limited: 2 }))).toBe(base);
+	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
 test("a spec that leaves reads out has all three helper reads on, and one that says none has none, a different condition", () => {

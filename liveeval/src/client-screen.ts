@@ -5,7 +5,7 @@ import { RunFailed } from "./world-backup.ts";
 
 const Screen = Schema.Struct({ screen: Schema.String });
 
-/** Respawns a dead player, then closes whatever screen the client has open, through the bridge's control session as the runtime's `close-screen` does, so a contestant starts on the game screen. */
+/** Respawns a dead player, then closes whatever screen the client has open, through the bridge's control session as the runtime's `close-screen` does, so the agent starts on the game screen. */
 export const closeScreen = Effect.scoped(
 	Effect.gen(function* () {
 		const bridge = yield* Bridge;

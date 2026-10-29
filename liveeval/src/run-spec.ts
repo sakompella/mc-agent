@@ -132,11 +132,11 @@ export const specOf = (encoded: typeof RunSpec.Encoded, file: string): Result.Re
 export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> => Result.flatMap(decodeJson(RunSpec, file), (spec) => resolveSpec(spec, file, aiConfigFile));
 
 /**
- * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays (the record's
- * task section names that) and how often a rate-limited run is played again.
+ * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays and its time
+ * cap (the record's task section names both: the cap is in the task's version) and how often a rate-limited run is played again.
  */
 export const conditionsDigest = (spec: RunSpec): string => {
-	const { label: _label, play: _play, retry_rate_limited: _retries, ...conditions } = encodeSpec(spec);
+	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, ...conditions } = encodeSpec(spec);
 
 	return digest(conditions);
 };

@@ -1,13 +1,14 @@
 #!/usr/bin/env bash
 # tools/verify.sh [BASE]    merge gate: checks and tests over every file changed since BASE (default origin/main)
 # tools/verify.sh --staged  pre-commit: checks over the staged contents, no tests
+# A changed path, deleted ones too, selects its package's type check, tests and build; only files still there go to the file linters.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 root=$PWD
 
 if [[ ${1-} == --staged ]]; then
     staged=1
-    changed() { git diff --cached --name-only --diff-filter=ACMR -z; }
+    changed() { git diff --cached --name-only --no-renames -z "$@"; }
     whitespace() { git diff --cached --check; }
 else
     staged=0
@@ -16,7 +17,7 @@ else
         exit 1
     fi
     base=$(git merge-base "${1:-origin/main}" HEAD)
-    changed() { git diff --name-only --diff-filter=ACMR -z "$base"; }
+    changed() { git diff --name-only --no-renames -z "$@" "$base"; }
     whitespace() { git diff --check "$base"; }
 fi
 
@@ -73,14 +74,16 @@ while IFS= read -r -d '' file; do
             esac ;;
     esac
     case "$file" in
+        mod/*|server-plugin/*) gradle+=("${file%%/*}") ;;
+    esac
+done < <(changed)
+while IFS= read -r -d '' file; do
+    case "$file" in
         *.ts|*.tsx) ts+=("$file") ;;
         *.kt|*.kts) kotlin+=("$file") ;;
         *.sh|tools/git-hooks/*) shell+=("$file") ;;
     esac
-    case "$file" in
-        mod/*|server-plugin/*) gradle+=("${file%%/*}") ;;
-    esac
-done < <(changed)
+done < <(changed --diff-filter=d)
 if (( all_ts )); then
     mapfile -d '' -t ts < <(git ls-files -z -- '*.ts' '*.tsx')
 fi

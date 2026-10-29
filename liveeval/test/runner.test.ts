@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
@@ -85,12 +85,15 @@ const fakeGame = (refuse: (command: string) => boolean = () => false) => {
 	return game;
 };
 
-const rig = (refuse?: (command: string) => boolean) => {
+/** Nothing listens on port 9. */
+const NO_BRIDGE = "http://127.0.0.1:9";
+
+const rig = (refuse?: (command: string) => boolean, bridgeUrl: string = mod.url) => {
 	const root = mkdtempSync(join(tmpdir(), "liveeval-runner-"));
 	const tokenFile = join(root, "bridge.token");
 
 	writeFileSync(tokenFile, "token");
-	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeUrl: mod.url, bridgeTokenFile: tokenFile });
+	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeUrl, bridgeTokenFile: tokenFile });
 	const site: Site = { root, set, places: placesOf(root, set), runsDir: join(root, "logs", "runs"), stamp: Effect.succeed("20261027-120000-lamo_t") };
 	const game = fakeGame(refuse);
 
@@ -138,10 +141,23 @@ interface Twist {
 	/** The client's open screen when the run begins, and how the tick treats the close. */
 	readonly screen?: string;
 	readonly closeIs?: "applied" | "rejected";
+	/** The contestant readies the set's client as the programming agent does. */
+	readonly readiesAsAgent?: boolean;
+	/** The set's bridge does not answer. */
+	readonly bridgeDown?: boolean;
 }
 
+const programmingAgentOn = (site: Site) =>
+	Effect.andThen(
+		Effect.sync(() => {
+			mkdirSync(join(site.root, "sandbox"), { recursive: true });
+			writeFileSync(join(site.root, "sandbox", "image.json"), JSON.stringify({ name: "unused.test/image", tag: "1" }));
+		}),
+		programmingAgent({ root: site.root, set: site.set, server: { host: "localhost", port: 25565 }, spec: SPEC }),
+	);
+
 const trial = (twist: Twist = {}) => {
-	const { site, game, services } = rig(twist.refuse);
+	const { site, game, services } = rig(twist.refuse, twist.bridgeDown === true ? NO_BRIDGE : mod.url);
 	const screens: Array<string> = [];
 
 	mod.screenIs(twist.screen ?? "world");
@@ -152,7 +168,8 @@ const trial = (twist: Twist = {}) => {
 		// SAFETY: scriptedRcon keeps the commands in this array and only appends to it.
 		const commands = game.commands as Array<string>;
 		const began = yield* Deferred.make<void>();
-		const ordinary = yield* contestant(commands, began, twist.stop, screens);
+		const person = yield* contestant(commands, began, twist.stop, screens);
+		const ordinary = twist.readiesAsAgent === true ? { ...person, ready: (yield* programmingAgentOn(site)).ready } : person;
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
@@ -355,26 +372,34 @@ test("attemptAll runs every step and names each that failed or died", async () =
 	expect(failures[1]?.reason).toBe("boom");
 });
 
-test("a screen left open by the previous run is closed before the contestant starts (#219)", async () => {
-	const { exit, screens } = await trial({ screen: "inventory" });
+test("a screen left open by the previous run is closed before the agent starts (#219)", async () => {
+	const { exit, screens } = await trial({ screen: "inventory", readiesAsAgent: true });
 
 	expect(Exit.isSuccess(exit)).toBe(true);
 	expect(screens).toEqual(["world"]);
 });
 
-test("a death screen left by the previous run is respawned from and closed before the contestant starts (#219)", async () => {
-	const { exit, screens } = await trial({ screen: "death" });
+test("a death screen left by the previous run is respawned from and closed before the agent starts (#219)", async () => {
+	const { exit, screens } = await trial({ screen: "death", readiesAsAgent: true });
 
 	expect(Exit.isSuccess(exit)).toBe(true);
 	expect(screens).toEqual(["world"]);
 });
 
-test("a run whose screen will not close fails before the contestant starts (#219)", async () => {
-	const { exit, commands, screens } = await trial({ screen: "inventory", closeIs: "rejected" });
+test("a run whose agent's screen will not close fails before the agent starts (#219)", async () => {
+	const { exit, commands, screens } = await trial({ screen: "inventory", closeIs: "rejected", readiesAsAgent: true });
 
 	expect(Exit.isFailure(exit)).toBe(true);
 	expect(commands).not.toContain(STARTED);
 	expect(screens).toEqual([]);
+});
+
+test("a human run starts without the set's bridge and leaves the agent's client as it was (#219)", async () => {
+	const { exit, commands } = await trial({ screen: "inventory", bridgeDown: true });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(commands).toContain(STARTED);
+	expect(mod.screen()).toBe("inventory");
 });
 
 test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
