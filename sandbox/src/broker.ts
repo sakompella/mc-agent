@@ -38,6 +38,9 @@ import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
 const MAX_LINE_CHARS = 64 * 1024;
 
+const NO_CONTROL_MESSAGE =
+	"this process does not hold control. Each process (each `bun run`) takes control itself with core.takeControl(), and its control ends when the process ends, or when another process takes it";
+
 const readOffMessage = (off: HelperRead, on: readonly HelperRead[]): string =>
 	`the helper read ${off} is off in this run. A run's helper reads are fixed when the run starts, and nothing inside the run can turn one on. On in this run: ${on.length === 0 ? "none" : on.join(", ")}`;
 
@@ -458,7 +461,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "stop":
 			case "interact":
 			case "gui.click": {
-				if (!control.holds(execution)) return refused(id, { code: "no-control", message: "this execution does not hold control" }, request.kind);
+				if (!control.holds(execution)) return refused(id, { code: "no-control", message: NO_CONTROL_MESSAGE }, request.kind);
 				const outcome = await act(request, execution);
 
 				const answered: Answered<SandboxResults> = {

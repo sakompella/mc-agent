@@ -25,7 +25,7 @@ export type HelperRead = "heightGrid" | "crosshair" | "entities";
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
 	| { kind: "ReadOff"; phase: "validation"; read: HelperRead; message: string }
-	| { kind: "NoControl"; phase: "ownership" }
+	| { kind: "NoControl"; phase: "ownership"; message: string }
 	| { kind: "StaleCommand"; phase: "ownership" }
 	| { kind: "StaleScreen"; phase: "application" }
 	| { kind: "ScreenNotClickable"; phase: "application" }
@@ -67,7 +67,7 @@ export type Hud = { health: number; hunger: number; armor: number; air: number |
 /** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
 export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";
 
-/** What a stack shows: its name as displayed and its size. */
+/** What a stack shows: its display name as the game shows it (e.g. "Oak Log"), not a registry id, and its size. */
 export type Stack = { name: string; count: number };
 
 /** A hotbar stack as drawn: its name as displayed (as in `slots`), its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */

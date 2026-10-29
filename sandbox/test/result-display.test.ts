@@ -26,6 +26,6 @@ describe("console.log of an SDK result shows Ok(value) or Err(error), not better
 	test("a refused action prints as Err of the plumbing error", async () => {
 		const sdk = connect(run.layout.socket);
 
-		expect(Bun.inspect(await sdk.core.look({ yaw: 10, pitch: 0 }))).toBe("Err({ kind: 'NoControl', phase: 'ownership' })");
+		expect(Bun.inspect(await sdk.core.look({ yaw: 10, pitch: 0 }))).toStartWith("Err({ kind: 'NoControl', phase: 'ownership', message: ");
 	});
 });
