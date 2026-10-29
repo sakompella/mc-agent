@@ -76,6 +76,14 @@ const keysOf = (args: sdk.MoveArgs): BridgeKey[] => [
 	...(args.jump === true ? (["jump"] as const) : []),
 ];
 
+/** A move whose feet ended less than this many blocks away horizontally did not move the player; `moved` is in tenths, so it is a move that reports no horizontal displacement. */
+const BLOCKED_BELOW_BLOCKS = 0.1;
+
+const WALKING_KEYS: readonly BridgeKey[] = ["forward", "back", "left", "right"];
+
+/** `yaw` turned by whole turns into -180 up to but not including 180, the range of `Observation.camera`. */
+const wrapYaw = (yaw: number): number => ((((yaw + 180) % 360) + 360) % 360) - 180;
+
 /** The message of an aim that the client's mod does not know. */
 const AIM_TOO_NEW = "the client's mod predates aim (broker protocol 8) and cannot point the camera at an absolute direction; look still turns it by relative degrees";
 
@@ -111,7 +119,7 @@ export type ActionLatency = {
 	tickIntervalMs: number | null;
 };
 
-type Waiting = { slot: "hold" | "pulse"; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
+type Waiting = { slot: "hold" | "pulse"; walks: boolean; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
 /**
  * The game as the broker drives it: one bridge port and the input controller, which owns the leases, fences and command ids.
@@ -180,13 +188,13 @@ export class Game {
 
 			if (entry.slot === "hold" && outcome.ok) {
 				this.forget(body.action);
-				void this.withMoved(outcome.value, entry.command).then(entry.settle);
+				void this.withMoved(outcome.value, entry.command, entry.walks).then(entry.settle);
 			} else this.finish(body.action, outcome);
 		}
 	}
 
 	/** An ended hold's result with how far it moved the player, once the bridge reports it, or without when it does not in time. */
-	private async withMoved(value: sdk.Applied, command: CommandId): Promise<Outcome> {
+	private async withMoved(value: sdk.Applied, command: CommandId, walks: boolean): Promise<Outcome> {
 		const session = this.input.inspect().session;
 		const until = this.clock.now() + MOVED_WAIT_MS;
 
@@ -199,7 +207,9 @@ export class Game {
 
 				if (now.isOk()) this.settledAt = now.value;
 
-				return { ok: true, value: { ...value, moved } };
+				const blocked = walks && value.ended === "duration" ? { blocked: Math.hypot(moved.dx, moved.dz) < BLOCKED_BELOW_BLOCKS } : {};
+
+				return { ok: true, value: { ...value, moved, ...blocked } };
 			}
 
 			await this.clock.sleep(25);
@@ -361,7 +371,8 @@ export class Game {
 
 		if (frame !== undefined) this.basis.set(basedOn, frame);
 		const action: AcceptedAction = { id, fence, basedOn, validUntil: instant(this.clock.now() + ms), intent };
-		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot: slotOf(intent), command: commandId(`${id}.1`), appliedAt: null, settle }));
+		const walks = intent.kind === "keys" && intent.keys.some((key) => WALKING_KEYS.includes(key));
+		const done = new Promise<Outcome>((settle) => this.waiting.set(id, { slot: slotOf(intent), walks, command: commandId(`${id}.1`), appliedAt: null, settle }));
 
 		await this.input.replace(action);
 
@@ -379,7 +390,7 @@ export class Game {
 	}
 
 	async aim(prefix: string, fence: ControlFence, args: sdk.AimArgs): Promise<Outcome> {
-		const outcome = await this.send(prefix, fence, { kind: "aim", yaw: degrees(args.yaw), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
+		const outcome = await this.send(prefix, fence, { kind: "aim", yaw: degrees(wrapYaw(args.yaw)), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
 
 		return !outcome.ok && outcome.error.kind === "BadArgument" ? err({ ...outcome.error, message: AIM_TOO_NEW }) : outcome;
 	}

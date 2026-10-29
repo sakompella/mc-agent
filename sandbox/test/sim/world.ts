@@ -38,6 +38,8 @@ const MAX_HEALTH = 20;
 export type WorldOptions = {
 	/** The client respawns the agent after this long on the death screen. Null leaves the death screen up until a respawn tap. */
 	autoRespawnMs?: number | null;
+	/** Walls on every side: held movement keys do not move the feet. */
+	boxedIn?: boolean;
 };
 
 /** A very small world: trees to walk to and chop, an owner who walks away, a death. It exists to give frames and screen states something to show. */
@@ -176,7 +178,8 @@ export class World {
 		const aside = ((held.has("right") ? 1 : 0) - (held.has("left") ? 1 : 0)) * WALK_PER_MS * dtMs;
 		this.travelled += Math.abs(walked);
 		const yaw = (this.yaw * Math.PI) / 180;
-		this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
+
+		if (this.options.boxedIn !== true) this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
 
 		if (this.target === "owner") this.distance = Math.max(0.5, this.distance + OWNER_DRIFT_PER_MS * dtMs - walked);
 		else if (this.target === "tree") this.distance = Math.max(0, this.distance - walked);

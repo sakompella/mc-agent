@@ -43,7 +43,7 @@ const MoveArgs = {
 
 const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
 
-const AimArgs = LookArgs;
+const AimArgs = { yaw: Type.Number(), pitch: LookArgs.pitch };
 
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
 
@@ -186,6 +186,7 @@ export const AppliedSchema = Type.Object(
 		ended: Type.Optional(Type.Union([Type.Literal("duration"), Type.Literal("replaced"), Type.Literal("stopped")])),
 		turn: Type.Optional(Type.Object({ yaw: Type.Number(), pitch: Type.Number() }, { additionalProperties: false })),
 		moved: Type.Optional(Type.Object({ dx: Type.Number(), dy: Type.Number(), dz: Type.Number() }, { additionalProperties: false })),
+		blocked: Type.Optional(Type.Boolean()),
 	},
 	{ additionalProperties: false },
 );
