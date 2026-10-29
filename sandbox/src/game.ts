@@ -84,7 +84,10 @@ const RELEASE_WAIT_MS = 1000;
 /** How long an ended hold waits for the bridge to report how far it moved the player: the bridge ends it at its own tick, a little after the broker, and measures on until the player is at rest, at most one second. */
 const MOVED_WAIT_MS = 1500;
 
-/** How long `latency` waits for the bridge to name the first frame after an input, which it captures a frame or so after applying it. */
+/**
+ * How long `latency` waits for the bridge to name the first frame after an input, which it captures a frame or so after applying it,
+ * and `observe` for the bridge to serve that frame, which it does once it has read it back.
+ */
 const FIRST_FRAME_WAIT_MS = 500;
 
 /** How many inputs' send times the game keeps for `latency`. */
@@ -120,6 +123,8 @@ export class Game {
 	private readonly basis = new Map<ObservationId, BridgeFrameRef>();
 	/** When each applied input's command went to the bridge, on the game's clock, until `latency` reads it. */
 	private readonly sentAt = new Map<CommandId, number>();
+	/** The latest input the client applied and, once the bridge names it, the first frame captured after it, which `observe` waits for. */
+	private lastApplied: { command: CommandId; shownBy: BridgeFrameRef | null } | null = null;
 
 	/** `journal` hears each event as the journal takes it. */
 	constructor(
@@ -156,6 +161,7 @@ export class Game {
 		if (state.kind === "running") {
 			entry.command = state.command;
 			entry.appliedAt = state.appliedAt;
+			this.lastApplied = { command: state.command, shownBy: null };
 			this.sentAt.set(state.command, state.sentAt);
 
 			if (this.sentAt.size > KEPT_SENDS) this.sentAt.delete(this.sentAt.keys().next().value ?? state.command);
@@ -216,26 +222,11 @@ export class Game {
 	 */
 	async latency(command: CommandId): Promise<ActionLatency | null> {
 		const sentAt = this.sentAt.get(command);
-		const session = this.input.inspect().session;
 
-		if (sentAt === undefined || session === null) return null;
+		if (sentAt === undefined || this.input.inspect().session === null) return null;
 		this.sentAt.delete(command);
-		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
-		let read: InputStatus | null = null;
-		const ofCommand = (input: InputStatus | null) => input?.commands.find((c) => c.commandId === command);
-
-		for (;;) {
-			const answered = await this.port.status(session);
-
-			if (answered.isOk()) read = answered.value;
-
-			if (ofCommand(read)?.firstFrame !== undefined || this.clock.now() >= until) break;
-			await this.clock.sleep(25);
-		}
-
-		const status = ofCommand(read);
-		const boot = read?.boot ?? null;
-		const pace = read?.pace ?? null;
+		const read = await this.statusShowing(command, this.clock.now() + FIRST_FRAME_WAIT_MS);
+		const status = read?.commands.find((c) => c.commandId === command);
 		const stamp = (at: BridgeInstant | undefined) => (at === undefined ? null : this.fromBridge(at));
 		const shown = status?.firstFrame;
 		const shownAt = shown === undefined ? null : stamp(shown.at);
@@ -244,10 +235,46 @@ export class Game {
 			bridgeSentAt: this.toEpoch(sentAt),
 			modReceivedAt: stamp(status?.receivedAt),
 			appliedAt: stamp(status?.appliedAt),
-			firstFrame: shown === undefined || shownAt === null ? null : { frame: `${boot}:${shown.seq}`, at: shownAt },
-			fps: pace?.fps ?? null,
-			tickIntervalMs: pace?.tickIntervalMs ?? null,
+			firstFrame: shown === undefined || shownAt === null || read === null ? null : { frame: `${read.boot}:${shown.seq}`, at: shownAt },
+			fps: read?.pace?.fps ?? null,
+			tickIntervalMs: read?.pace?.tickIntervalMs ?? null,
 		};
+	}
+
+	/**
+	 * The bridge's status once it names the first frame captured after `command`, or the last status it gave by `until`;
+	 * null without a control session or when it never answered.
+	 */
+	private async statusShowing(command: CommandId, until: number): Promise<InputStatus | null> {
+		const session = this.input.inspect().session;
+
+		if (session === null) return null;
+		let read: InputStatus | null = null;
+
+		for (;;) {
+			const answered = await this.port.status(session);
+
+			if (answered.isOk()) read = answered.value;
+
+			if (read?.commands.some((c) => c.commandId === command && c.firstFrame !== undefined) === true || this.clock.now() >= until) return read;
+			await this.clock.sleep(25);
+		}
+	}
+
+	/** The first frame captured after the latest input the client applied, once the bridge names it by `until`; null when there is none. */
+	private async shownByLatest(until: number): Promise<BridgeFrameRef | null> {
+		const latest = this.lastApplied;
+
+		if (latest === null) return null;
+
+		if (latest.shownBy !== null) return latest.shownBy;
+		const read = await this.statusShowing(latest.command, until);
+		const seq = read?.commands.find((c) => c.commandId === latest.command)?.firstFrame?.seq;
+
+		if (read === null || seq === undefined) return null;
+		latest.shownBy = { boot: read.boot, seq };
+
+		return latest.shownBy;
 	}
 
 	/** The newest frame, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
@@ -260,9 +287,19 @@ export class Game {
 		return frame.value;
 	}
 
-	/** The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. */
+	/**
+	 * The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. The frame shows every input
+	 * the client applied before the call: until the bridge serves the first frame captured after the latest, the call waits, up to `FIRST_FRAME_WAIT_MS`.
+	 */
 	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
-		const frame = await this.newestFrame();
+		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
+		const shownBy = await this.shownByLatest(until);
+		let frame = await this.newestFrame();
+
+		while (frame !== null && shownBy !== null && frame.ref.boot === shownBy.boot && frame.ref.seq < shownBy.seq && this.clock.now() < until) {
+			await this.clock.sleep(25);
+			frame = await this.newestFrame();
+		}
 
 		if (frame === null) return null;
 		const { ref, screenId, png, capturedAtUtc, screen, camera, inBlock } = frame;

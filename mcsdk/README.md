@@ -119,7 +119,7 @@ While the run is paused for a model rate limit, no execution holds control: the 
 
 ### `observe({ reads?, pixels? })`
 
-The newest frame and what the client showed with it:
+The newest frame and what the client showed with it. The frame shows every input the client applied before the call: until the client serves the first frame captured after the latest, `observe` waits for it, up to 500 ms, so code needs no sleep between an input and the observation of its effect.
 
 - `frame`, the frame's id, and `png`, its bytes in base64: the full source frame, 854x480 at the default window size. `capturedAt` is its UTC time.
 - `screen`: `{ id, kind, title }`, the open screen. `id` numbers it and changes whenever another screen opens, the game world included. `kind` is `game`, `inventory`, `container`, `crafting`, `chat`, `death`, `disconnect`, `menu` or `other`.
@@ -135,7 +135,7 @@ To show a frame to the main loop, write its PNG to a file and `read` it: `await 
 
 ### Input
 
-A hold is a move or a held button. One hold runs at a time: a newer hold replaces the running one. The broker renews a hold in leases, so if the program dies its keys are released within one lease. A pulse (a look, a click, a key) resolves when the client applied it, not when a frame shows its effect.
+A hold is a move or a held button. One hold runs at a time: a newer hold replaces the running one. The broker renews a hold in leases, so if the program dies its keys are released within one lease. A pulse (a look, a click, a key) resolves when the client applied it, not when a frame shows its effect; `observe` waits for that frame. A move resolves once the player is at rest, so the frame then shows where it stopped.
 
 - `move({ forward, strafe, gait?, jump?, durationMs })` holds keys for `durationMs` (1 to 30 000) and resolves when the hold ends. `forward` and `strafe` are -1, 0 or 1 (back or forward, left or right). `gait` is `walk` (the default), `sprint` (needs `forward` 1) or `sneak`. It resolves with `moved`, how far the player's feet moved from the client tick that applied the move until the player was at rest after its keys were released (one second at most): `{ dx, dy, dz }` in blocks to a tenth, `dx` east, `dy` up, `dz` south (so with `camera.yaw` 0, walking forward is `dz` > 0). `moved` is absent when the client did not report it. A move issued while one runs replaces it at the tick the new one starts, with no gap, and the slide belongs to the new one; one issued after the last resolved starts after the slide, with the keys up in between, so for continuous walking send one long move, or the next before the last resolves. Movement outside any move, such as a push or a fall more than a second after one, is in no `moved`, and summed displacements gather each one's rounding. `inBlock` corrects both: the whole blocks of the summed displacements plus the change of `inBlock` between two observations give where the player went, to a hundredth, while the sum stays within half a block of it.
 - `look({ yaw, pitch })` turns the camera by relative degrees, yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). It resolves with `turn`, the turn it made, `{ yaw, pitch }` to a hundredth: the client stops pitch at straight up and straight down, so a turn past either is less than asked. `turn` is absent from a client whose mod predates it, which then says nothing of how far the camera turned.

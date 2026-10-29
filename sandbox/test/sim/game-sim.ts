@@ -47,6 +47,8 @@ export type SimOptions = {
 	crosshair?: Crosshair;
 	/** Serve these entities in view with every frame in the game world, as the mod does on a run that switches it on. */
 	entities?: Entities;
+	/** Serve a frame this many ticks after it is captured, as the mod serves one only once it has read it back. */
+	readbackTicks?: number;
 };
 
 /** Faults a test can set on the bridge. */
@@ -113,6 +115,8 @@ export class GameSim implements GamePort {
 	private unframed: CommandId[] = [];
 	private releaseNeeded = false;
 	private frame: BridgeFrame | null = null;
+	/** Captured frames not yet read back, oldest first, with when each was captured on the process clock. */
+	private readonly readingBack: { frame: BridgeFrame; at: number }[] = [];
 	private frameSeq = 0;
 	/** The screen id of each recent frame, by frame number. */
 	private readonly frameScreens = new Map<number, number>();
@@ -190,10 +194,10 @@ export class GameSim implements GamePort {
 
 		this.frameScreens.set(this.frameSeq, this.options.world.screenId);
 		this.frameScreens.delete(this.frameSeq - FRAME_SCREEN_MEMORY);
-		const clockNow = this.options.clock.now();
 		const screen = this.options.world.screenState();
 		const inGame = screen.kind === "game";
-		this.frame = {
+
+		const frame: BridgeFrame = {
 			ref: { boot: this.boot, seq: this.frameSeq },
 			screenId: this.options.world.screenId,
 			png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq),
@@ -206,7 +210,13 @@ export class GameSim implements GamePort {
 			crosshair: inGame ? (this.options.crosshair ?? null) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
 		};
-		this.capturedAt = clockNow;
+
+		this.readingBack.push({ frame, at: this.options.clock.now() });
+
+		if (this.readingBack.length <= (this.options.readbackTicks ?? 0)) return;
+		const served = this.readingBack.shift()!;
+		this.frame = served.frame;
+		this.capturedAt = served.at;
 	}
 	private capturedAt = 0;
 
