@@ -192,6 +192,54 @@ test("a lost lease never reacquires control and mod refusals stay refusals", asy
 	}
 });
 
+test("an aim goes to the mod as `aim`, and a mod older than it, which answers 400, rejects it as an unknown input", async () => {
+	const stamp = { boot: "mod-boot", nowMs: Date.now() };
+	const inputs: unknown[] = [];
+
+	const server = Bun.serve({
+		port: 0,
+		async fetch(request) {
+			const path = new URL(request.url).pathname;
+
+			if (path === "/control/status") return Response.json({ ...stamp, generation: 1, commands: [], heldKeys: [] });
+
+			if (path === "/control/acquire") return Response.json({ ...stamp, session: "s", generation: 1, lease: { id: "l", expiresAtMs: Date.now() + 1000 } });
+
+			if (path === "/input") {
+				inputs.push(await request.json());
+
+				return Response.json({ ...stamp, error: "unknown field: aim", result: "rejected", reason: "bad-request" }, { status: 400 });
+			}
+
+			if (path === "/control/release") return Response.json(stamp);
+
+			return new Response("", { status: 404 });
+		},
+	});
+
+	const port = new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "fake-secret", clock: systemClock });
+
+	try {
+		const control = (await port.acquire(sessionId("test"))).unwrap();
+
+		const receipt = await port.submit({
+			session: control.id,
+			generation: 1,
+			sequence: 1,
+			commandId: commandId("aim"),
+			sourceFrame: { boot: control.boot, seq: 1 },
+			deadline: bridgeInstant(Date.now() + 1000),
+			input: { kind: "aim", yaw: -135.5, pitch: 20 },
+		});
+
+		expect(receipt.unwrap()).toMatchObject({ commandId: "aim", result: "rejected", reason: "unknown-input" });
+		expect(inputs).toMatchObject([{ commandId: "aim", input: { aim: { yaw_deg: -135.5, pitch_deg: 20 } } }]);
+	} finally {
+		await port.close();
+		server.stop(true);
+	}
+});
+
 test("status accepts transient tap keys and exposes only held BridgeKeys", async () => {
 	const heldKeys = ["forward", "attack", "hotbar_1", "hotbar_9", "inventory", "close_screen", "respawn"];
 

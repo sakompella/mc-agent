@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 7;
+export const PROTOCOL_VERSION = 8;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -42,6 +42,8 @@ const MoveArgs = {
 };
 
 const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Type.Number({ minimum: -90, maximum: 90 }) };
+
+const AimArgs = LookArgs;
 
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
 
@@ -79,6 +81,7 @@ const SANDBOX_SCHEMAS = [
 	EventsReadSchema,
 	closed("move", MoveArgs),
 	closed("look", LookArgs),
+	closed("aim", AimArgs),
 	closed("say", { text: ChatText }),
 	closed("papercut", PapercutArgs),
 	closed("notify", { text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
@@ -132,7 +135,7 @@ export const RuntimeRequest = Type.Union([...RUNTIME_SCHEMAS]);
 export type RuntimeRequest = Static<typeof RuntimeRequest>;
 
 /** The game actions: the kinds that only the execution holding control may send. Chat holds no key, so `say` needs no control. */
-export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "stop" | "interact" | "gui.click" }>;
+export type GameAction = Extract<SandboxRequest, { kind: "move" | "look" | "aim" | "stop" | "interact" | "gui.click" }>;
 
 export type ActionOutcome = WireOutcome<sdk.Applied>;
 
@@ -144,6 +147,7 @@ export type SandboxResults = AiResults & {
 	"events.read": EventsBatch;
 	move: ActionOutcome;
 	look: ActionOutcome;
+	aim: ActionOutcome;
 	say: ActionOutcome;
 	papercut: { recorded: true };
 	/** The note's sequence number in the run's events. */
@@ -211,11 +215,12 @@ const _sameContract: [
 	Same<Static<typeof ActionOutcomeSchema>, ActionOutcome>,
 	Same<Omit<Extract<SandboxRequest, { kind: "move" }>, "id" | "kind">, sdk.MoveArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "look" }>, "id" | "kind">, sdk.LookArgs>,
+	Same<Omit<Extract<SandboxRequest, { kind: "aim" }>, "id" | "kind">, sdk.AimArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
 	Same<Papercut, SdkPapercut>,
 	Same<SandboxResults, { [K in keyof sdk.BrokerRequests]: sdk.BrokerRequests[K]["result"] }>,
 	Same<SandboxRequest["kind"], sdk.BrokerRequest["kind"]>,
-] = [true, true, true, true, true, true, true];
+] = [true, true, true, true, true, true, true, true];
 
 void _sameContract;
 

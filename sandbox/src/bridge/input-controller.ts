@@ -42,6 +42,8 @@ const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput =>
 	switch (intent.kind) {
 		case "look":
 			return { kind: "look", yaw: intent.yaw, pitch: intent.pitch, overMs: 0 };
+		case "aim":
+			return { kind: "aim", yaw: intent.yaw, pitch: intent.pitch };
 		case "tap":
 			return { kind: "tap", key: intent.key };
 		case "ui-click":
@@ -56,6 +58,7 @@ const REFUSAL: Record<SubmitRefusal, Rejection> = {
 	"boot-mismatch": "stale-frame",
 	"queue-full": "unsupported",
 	unsupported: "unsupported",
+	"unknown-input": "unknown-input",
 	"stale-screen": "wrong-screen",
 	"screen-not-clickable": "screen-not-clickable",
 };

@@ -12,7 +12,7 @@ export type MotorCapability = "move" | "look" | "interact" | "ui";
 
 type Degrees = Brand<number, "Degrees">;
 
-// SAFETY: the callers bound an angle to -90..90 before it is branded.
+// SAFETY: the callers bound an angle to -180..180 before it is branded.
 export const degrees = (n: number): Degrees => n as Degrees;
 
 const HOTBAR_KEYS = ["hotbar-1", "hotbar-2", "hotbar-3", "hotbar-4", "hotbar-5", "hotbar-6", "hotbar-7", "hotbar-8", "hotbar-9"] as const;
@@ -21,10 +21,11 @@ type HotbarKey = (typeof HOTBAR_KEYS)[number];
 
 export type TapKey = "inventory" | HotbarKey | "close_screen" | "respawn" | "drop" | "attack" | "use";
 
-/** `keys` holds exactly these keys until the action's end: mcsdk's `move`, which can walk forward and strafe at once, and sprint, or a held button. The others are one-shot. */
+/** `keys` holds exactly these keys until the action's end: mcsdk's `move`, which can walk forward and strafe at once, and sprint, or a held button. The others are one-shot. `aim`'s angles are the absolute direction of `Observation.camera`. */
 export type MotorIntent =
 	| { kind: "keys"; keys: readonly BridgeKey[] }
 	| { kind: "look"; yaw: Degrees; pitch: Degrees }
+	| { kind: "aim"; yaw: Degrees; pitch: Degrees }
 	| { kind: "tap"; key: TapKey }
 	| { kind: "ui-click"; at: ClickTarget; button: "left" | "right"; modifier: "none" | "shift" };
 
@@ -39,7 +40,7 @@ export type AcceptedAction = {
 
 export type CancelReason = "operator-stop" | "safety" | "request";
 
-export type Rejection = "stale-fence" | "stale-frame" | "wrong-screen" | "screen-not-clickable" | "capability" | "expired" | "unsupported" | "clock-uncertain";
+export type Rejection = "stale-fence" | "stale-frame" | "wrong-screen" | "screen-not-clickable" | "capability" | "expired" | "unsupported" | "unknown-input" | "clock-uncertain";
 
 export type ActionOutcome =
 	| { kind: "expired" }

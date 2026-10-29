@@ -14,7 +14,7 @@ export type Displacement = { dx: number; dy: number; dz: number };
 
 /**
  * The input went out and the game client applied it. `appliedAt` is in milliseconds on the broker's clock, for ordering only. `ended` says how a move's hold ended.
- * `turn` is the turn a look made, to a hundredth of a degree: less than asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
+ * `turn` is the turn a look or an aim made, to a hundredth of a degree: less than a look asked when the camera stopped at straight up or down. It is absent when the client's mod is too old to report it.
  * `moved` is how far a move or a held button moved the player, from the client tick that applied it until the player was at rest after its hold ended. It is absent when the client did not report it.
  */
 export type Applied = { command: CommandId; appliedAt: number; ended?: "duration" | "replaced" | "stopped"; turn?: Turn; moved?: Displacement };
@@ -47,6 +47,9 @@ export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolea
 
 /** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
 export type LookArgs = Turn;
+
+/** Where `aim` points the camera, as `Observation.camera` gives it: yaw -180 to 180 (0 faces south, 90 west), pitch -90 (straight up) to 90 (straight down). */
+export type AimArgs = Camera;
 
 /** `pixels: true` adds the frame's decoded `pixels` to the observation. */
 export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
@@ -281,6 +284,7 @@ export type BrokerRequests = {
 	"events.read": { args: EventsArgs; result: EventsBatch };
 	move: { args: MoveArgs; result: WireOutcome<Applied> };
 	look: { args: LookArgs; result: WireOutcome<Applied> };
+	aim: { args: AimArgs; result: WireOutcome<Applied> };
 	interact: { args: { input: InteractInput }; result: WireOutcome<Applied> };
 	"gui.click": { args: ClickArgs; result: WireOutcome<Applied> };
 	say: { args: { text: string }; result: WireOutcome<Applied> };
@@ -312,6 +316,8 @@ export type Core = InteractCore & {
 	move(args: MoveArgs): Promise<Outcome<Applied>>;
 	/** Turns the camera by relative degrees and resolves when the client applied the turn, with the turn it made as `turn`. */
 	look(args: LookArgs): Promise<Outcome<Applied>>;
+	/** Points the camera at an absolute direction, the turn from where it points when the client applies it, and resolves then, with the turn it made as `turn`. */
+	aim(args: AimArgs): Promise<Outcome<Applied>>;
 	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. The run takes at most 10 notes a minute; more are `Busy`. */

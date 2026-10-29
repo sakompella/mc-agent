@@ -270,6 +270,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				return game.move(execution.id, control.fence, { forward: request.forward, strafe: request.strafe, gait: request.gait, jump: request.jump, durationMs: request.durationMs });
 			case "look":
 				return game.look(execution.id, control.fence, { yaw: request.yaw, pitch: request.pitch });
+			case "aim":
+				return game.aim(execution.id, control.fence, { yaw: request.yaw, pitch: request.pitch });
 			case "stop":
 				return control.stop();
 			case "interact":
@@ -330,7 +332,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (connection.capability === "fork" && ["control.take", "control.release", "say", "notify"].includes(request.kind))
 			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat or notify the main conversation" }, request.kind);
 
-		if (control.closed && ["control.take", "say", "move", "look", "stop", "interact", "gui.click"].includes(request.kind))
+		if (control.closed && ["control.take", "say", "move", "look", "aim", "stop", "interact", "gui.click"].includes(request.kind))
 			return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
 
 		switch (request.kind) {
@@ -458,6 +460,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 			case "move":
 			case "look":
+			case "aim":
 			case "stop":
 			case "interact":
 			case "gui.click": {

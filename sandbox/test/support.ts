@@ -3,7 +3,7 @@ import { createConnection } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemClock } from "../src/bridge/clock.ts";
-import { GameSim } from "./sim/game-sim.ts";
+import { GameSim, type SimOptions } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import type { Mcsdk } from "../../mcsdk/src/public.ts";
 import { connect } from "../../mcsdk/src/client.ts";
@@ -125,10 +125,10 @@ export type SimRun = ReturnType<typeof tempRun> & {
 	stop: () => Promise<void>;
 };
 
-/** The broker of one run on real sockets, driving the game simulator (`sim/`) in real time. */
-export const simRun = async (world: World = new World()): Promise<SimRun> => {
+/** The broker of one run on real sockets, driving the game simulator (`sim/`) in real time, with the simulator options in `more`. */
+export const simRun = async (world: World = new World(), more: Pick<SimOptions, "aims"> = {}): Promise<SimRun> => {
 	const run = tempRun("broker-test-");
-	const sim = new GameSim({ clock: systemClock, world });
+	const sim = new GameSim({ clock: systemClock, world, ...more });
 
 	void sim.start();
 	const game = new Game(sim, systemClock);

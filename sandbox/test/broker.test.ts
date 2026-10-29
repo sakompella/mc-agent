@@ -357,6 +357,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.move({ forward: 0, strafe: 1, gait: "sprint", durationMs: 100 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "gait" } });
 		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "durationMs" } });
 		expect(await sdk.core.look({ yaw: 200, pitch: 0 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "yaw" } });
+		expect(await sdk.core.aim({ yaw: 0, pitch: 91 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pitch" } });
 	});
 
 	test("a look's result is the turn the client made, so a pitch stopped at straight down shows as less than asked", async () => {
@@ -390,6 +391,36 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(after.pitch).toBeCloseTo(Math.max(-90, before.pitch - 20));
 		expect(after.yaw).toBeCloseTo(withinOneTurn(before.yaw + 340));
 	});
+
+	test("property: an aim points the observed camera at its target to a tenth of a degree from wherever it pointed, turning the shorter way round", async () => {
+		const sdk = await run.control();
+		const gap = (a: number, b: number) => Math.abs(((((a - b + 180) % 360) + 360) % 360) - 180);
+
+		const camera = async () => {
+			await Bun.sleep(80);
+			const seen = (await sdk.core.observe()).unwrap("observe").camera;
+
+			if (seen === null) throw new Error("the observation has no camera");
+
+			return seen;
+		};
+
+		await hegel.testAsync(
+			async (tc) => {
+				const angle = (max: number) => tc.draw(gs.floats({ minValue: -max, maxValue: max }));
+
+				await sdk.core.look({ yaw: angle(180), pitch: angle(90) });
+				const target = { yaw: angle(180), pitch: angle(90) };
+				const turn = (await sdk.core.aim(target)).unwrap("aim").turn;
+				const seen = await camera();
+
+				expect(gap(seen.yaw, target.yaw)).toBeLessThanOrEqual(0.1);
+				expect(Math.abs(seen.pitch - target.pitch)).toBeLessThanOrEqual(0.1);
+				expect(Math.abs(turn?.yaw ?? Number.NaN)).toBeLessThanOrEqual(180);
+			},
+			{ testCases: 25 },
+		);
+	}, 60_000);
 
 	test("property: the moves' summed displacements and the in-block parts of two observations recover where the player went, to a hundredth", async () => {
 		const sdk = await run.control();
@@ -958,6 +989,21 @@ describe("the trace file", () => {
 		expect(openTraceFile(join(elsewhere, "trace.jsonl"), workspace).isOk()).toBe(true);
 		run.remove();
 	});
+});
+
+test("a client whose mod predates aim refuses it as BadArgument saying so, and a relative look still turns", async () => {
+	const run = await simRun(new World(), { aims: false });
+
+	try {
+		const sdk = await run.control();
+		const refused = await sdk.core.aim({ yaw: 90, pitch: 0 });
+
+		expect(refused).toMatchObject({ status: "error", error: { kind: "BadArgument", phase: "validation", field: "input" } });
+		expect(refused.isErr() && "message" in refused.error ? refused.error.message : "").toContain("predates aim");
+		expect(await sdk.core.look({ yaw: 30, pitch: 0 })).toMatchObject({ status: "ok", value: { turn: { yaw: 30, pitch: 0 } } });
+	} finally {
+		await run.stop();
+	}
 });
 
 test("a flood stops dispatch at sixteen requests until answers complete", async () => {

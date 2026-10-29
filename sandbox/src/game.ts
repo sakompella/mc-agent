@@ -38,6 +38,7 @@ const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"screen-not-clickable": { kind: "ScreenNotClickable", phase: "application" },
 	expired: { kind: "Busy", phase: "dispatch" },
 	unsupported: { kind: "Busy", phase: "dispatch" },
+	"unknown-input": { kind: "BadArgument", phase: "validation", field: "input", message: "the client's mod is older than this broker and does not know the input" },
 	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
 	capability: { kind: "ClientGone", phase: "dispatch" },
 	"clock-uncertain": { kind: "ClientGone", phase: "dispatch" },
@@ -75,7 +76,10 @@ const keysOf = (args: sdk.MoveArgs): BridgeKey[] => [
 	...(args.jump === true ? (["jump"] as const) : []),
 ];
 
-/** How long a one-shot input (a look, a tap, a click) may wait to be applied. */
+/** The message of an aim that the client's mod does not know. */
+const AIM_TOO_NEW = "the client's mod predates aim (broker protocol 8) and cannot point the camera at an absolute direction; look still turns it by relative degrees";
+
+/** How long a one-shot input (a look, an aim, a tap, a click) may wait to be applied. */
 export const ONE_SHOT_MS = 1000;
 
 /** How long `stop` waits to see the release applied. */
@@ -360,6 +364,12 @@ export class Game {
 
 	async look(prefix: string, fence: ControlFence, args: sdk.LookArgs): Promise<Outcome> {
 		return this.send(prefix, fence, { kind: "look", yaw: degrees(args.yaw), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
+	}
+
+	async aim(prefix: string, fence: ControlFence, args: sdk.AimArgs): Promise<Outcome> {
+		const outcome = await this.send(prefix, fence, { kind: "aim", yaw: degrees(args.yaw), pitch: degrees(args.pitch) }, ONE_SHOT_MS);
+
+		return !outcome.ok && outcome.error.kind === "BadArgument" ? err({ ...outcome.error, message: AIM_TOO_NEW }) : outcome;
 	}
 
 	async say(id: string, text: string): Promise<Outcome> {
