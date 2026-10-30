@@ -58,6 +58,9 @@ const CODE_TEMPLATE = resolve(import.meta.dir, "..", "code-template");
 /** The harness's own doc for the agent, which `/work/docs` starts with beside the SDK's readme. */
 const HARNESS_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS.md");
 
+/** The harness doc's section on the `compact` tool, for a run whose compaction is `shelley`. */
+const HARNESS_COMPACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-compact.md");
+
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
 const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
@@ -243,12 +246,16 @@ const copySdk = (to: string): void => {
 	openToAll(to);
 };
 
-/** Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads and whether it has the state dump off, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one. */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean): void => {
+/**
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, whether it has the state dump off and whether the agent
+ * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
+ */
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean, compacting: boolean): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
+	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
-	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}`);
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}${compact}`);
 
 	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
@@ -373,7 +380,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
-	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false));
+	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false, options.about.compaction?.prompt === "shelley"));
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
