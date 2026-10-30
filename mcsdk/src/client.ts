@@ -22,6 +22,7 @@ import type {
 	Papercut,
 	StateDump,
 	Settled,
+	TakeControlOptions,
 	WireObservation,
 	WireOutcome,
 } from "./public.ts";
@@ -31,7 +32,7 @@ import { refusalError, type Refusal } from "./refusal.ts";
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
 
 /** The broker protocol this SDK speaks. */
-const PROTOCOL = 11;
+const PROTOCOL = 12;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "aim" | "say" | "stop" | "interact" | "gui.click" }>;
 
@@ -106,10 +107,17 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mcsdk => {
 	const { exchange } = brokerConnection(socketPath, hello);
 
+	let onPreempted: NonNullable<TakeControlOptions["onPreempted"]> = "throw";
+
 	const call = async (request: BrokerRequest, reads: readonly HelperRead[] = []): Promise<Outcome<unknown>> => {
 		const answer = await exchange(request);
 
-		return answer.ok ? Result.ok(answer.result) : Result.err(refusalError(answer.error, "plumbing", reads));
+		if (answer.ok) return Result.ok(answer.result);
+		const error = refusalError(answer.error, "plumbing", reads);
+
+		if (error.kind === "Preempted" && onPreempted === "throw") throw new Error(`${error.message}. takeControl({ onPreempted: "return" }) hands this to the program as an Err instead of ending it`);
+
+		return Result.err(error);
 	};
 
 	const outcomeOf = async <T>(request: GameAction | Extract<BrokerRequest, { kind: "settled" }>): Promise<Outcome<T>> =>
@@ -157,7 +165,11 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		notify: async (text) => (await call({ kind: "notify", text })).map((result) => result as { seq: number }),
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act, hold),
-		takeControl: () => controlCall("control.take"),
+		takeControl: (options) => {
+			onPreempted = options?.onPreempted ?? "throw";
+
+			return controlCall("control.take");
+		},
 		releaseControl: () => controlCall("control.release"),
 		control: Object.freeze({ status: () => controlCall("control.status") }),
 	};

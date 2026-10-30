@@ -18,6 +18,7 @@ const REFUSAL_KINDS: ReadonlyMap<string, string> = new Map([
 	["bad-request", "BadArgument"],
 	["execution-ended", "Cancelled"],
 	["no-control", "NoControl"],
+	["preempted", "Preempted"],
 	["client-gone", "ClientGone"],
 	["busy", "Busy"],
 ]);

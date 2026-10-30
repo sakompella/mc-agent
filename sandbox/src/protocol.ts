@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 11;
+export const PROTOCOL_VERSION = 12;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -199,6 +199,7 @@ export const PlumbingErrorSchema = Type.Union([
 	errorOf("BadArgument", { phase: PHASE.validation, field: Type.String(), message: Type.String() }),
 	errorOf("ReadOff", { phase: PHASE.validation, read: HelperRead, message: Type.String() }),
 	errorOf("NoControl", { phase: PHASE.ownership, message: Type.String() }),
+	errorOf("Preempted", { phase: PHASE.ownership, by: Type.String(), at: Type.String(), message: Type.String() }),
 	errorOf("StaleCommand", { phase: PHASE.ownership }),
 	errorOf("StaleScreen", { phase: PHASE.application }),
 	errorOf("ScreenNotClickable", { phase: PHASE.application }),

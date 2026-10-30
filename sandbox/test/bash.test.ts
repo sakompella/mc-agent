@@ -10,7 +10,8 @@ import { tmpdir } from "node:os";
 import { createServer, type Socket } from "node:net";
 import { join } from "node:path";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
-import { type BashRecord, type EndedBash, openBashCommands, parseBashRecord } from "../src/bash.ts";
+import { connect } from "../../mcsdk/src/client.ts";
+import { BASH_WAIT_MS, type BashRecord, type EndedBash, openBashCommands, parseBashRecord } from "../src/bash.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { openRunPause, type RunPause } from "../src/run-pause.ts";
 import { VirtualClock } from "./sim/virtual-clock.ts";
@@ -66,7 +67,7 @@ const until = async (held: () => boolean, ms = 20_000): Promise<void> => {
 	if (!held()) throw new Error("timed out waiting");
 };
 
-const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs: number): Promise<MainLoop> =>
+const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs = BASH_WAIT_MS): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
@@ -118,6 +119,43 @@ describe("bash in the main loop, on a host environment", () => {
 
 		expect(trace.find((line) => line.kind === "bash")).toMatchObject({ span: record?.span, parent: call?.span, status: "error", attrs: { id: 1, status: "exited", exitCode: 3, event: false } });
 		await t.stop();
+	}, 60_000);
+
+	test("a bash call waits 15 seconds by default, then answers running and goes on", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel((heard) => (heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "sleep 30" })] : []));
+		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace));
+		const began = performance.now();
+
+		await loop.deliver(testerSays("go"));
+		await until(() => model.results.length === 1, 25_000);
+		const waited = performance.now() - began;
+
+		await loop.stop();
+		expect(model.results[0]).toMatchObject({ text: expect.stringContaining("running, id 1"), isError: false });
+		expect(waited).toBeGreaterThan(14_500);
+		expect(waited).toBeLessThan(18_000);
+		await t.stop();
+	}, 60_000);
+
+	test("a background program that another program preempted ends with exit code 1 and the error in the end message", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		t.write("watch.ts", 'import { mcsdk } from "mcsdk"; await mcsdk.core.takeControl(); for (;;) { await mcsdk.core.look({ yaw: 1, pitch: 0 }); await Bun.sleep(50); }');
+		const model = scriptedModel((heard) => (heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "bun run watch.ts", async: true })] : []));
+		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket), 5_000);
+
+		try {
+			await loop.deliver(testerSays("go"));
+			await until(() => model.results.length === 1);
+			await Bun.sleep(1_500);
+			await connect(t.runtime.layout.socket).core.takeControl();
+			await until(() => ended(model, 1).length === 1);
+			expect(ended(model, 1)[0]).toContain("exit code 1");
+			expect(ended(model, 1)[0]).toContain("control was taken by");
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
 	}, 60_000);
 
 	test("a killed program's bash end event preserves its pending SDK call", async () => {

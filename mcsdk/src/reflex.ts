@@ -84,7 +84,10 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 
 		try {
 			while (performance.now() < deadline && !signal?.aborted) {
-				if (movement.failure !== null) return movement.failure.kind === "NoControl" || movement.failure.kind === "Cancelled" ? Result.ok({ ended: "cancelled" }) : Result.err(movement.failure);
+				if (movement.failure !== null)
+					return movement.failure.kind === "NoControl" || movement.failure.kind === "Preempted" || movement.failure.kind === "Cancelled"
+						? Result.ok({ ended: "cancelled" })
+						: Result.err(movement.failure);
 				const status = await bounded(core.control.status());
 
 				if ("ended" in status) return Result.ok(status);

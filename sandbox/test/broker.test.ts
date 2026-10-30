@@ -530,6 +530,25 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.control.status()).toEqual(Result.ok({ held: false }));
 	});
 
+	test("a program that asked for onPreempted return gets the Preempted error as an Err, and its NoControl stays for a program that let go itself", async () => {
+		const handler = connect(run.layout.socket);
+		const quitter = connect(run.layout.socket);
+		const taker = connect(run.layout.socket);
+
+		await handler.core.takeControl({ onPreempted: "return" });
+		await quitter.core.takeControl();
+		await quitter.core.releaseControl();
+		await taker.core.takeControl();
+
+		expect(await handler.core.look({ yaw: 10, pitch: 0 })).toEqual(
+			Result.err({ kind: "Preempted", phase: "ownership", by: expect.stringMatching(/^x-/), at: expect.stringMatching(/^\d{4}-/), message: expect.stringContaining("control was taken by") }),
+		);
+		expect(await quitter.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ status: "error", error: { kind: "NoControl" } });
+		await handler.core.takeControl();
+		expect(await handler.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ status: "ok" });
+		expect(await taker.core.send({ kind: "look", yaw: 10, pitch: 0 })).toMatchObject({ status: "error", error: { code: "preempted", by: expect.stringMatching(/^x-/) } });
+	});
+
 	test("send answers any request kind as the broker answers it: a result, a game action's outcome as JSON, or a refusal", async () => {
 		const holder = await run.control();
 		const other = connect(run.layout.socket);
@@ -579,7 +598,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await filePapercut(run.layout.socket, {}, { ...report, summary: "x".repeat(501) })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "summary" } });
 	});
 
-	test("a take preempts the holder: its hold is cancelled, its next action gets NoControl, and the take names it", async () => {
+	test("a take preempts the holder: its hold is cancelled, its next action ends the program with an error naming the taker, and the take names it", async () => {
 		const older = await run.control();
 		const held = older.core.move({ forward: 1, strafe: 0, durationMs: 5000 });
 
@@ -588,9 +607,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(await newer.core.takeControl()).toEqual(Result.ok({ held: true }));
 		expect(await held).toEqual(Result.err({ kind: "Cancelled", phase: "ownership", reason: "preempted" }));
-		expect(await older.core.look({ yaw: 10, pitch: 0 })).toEqual(
-			Result.err({ kind: "NoControl", phase: "ownership", message: expect.stringMatching(/Each process.*takeControl.*ends when the process ends/) }),
-		);
+		expect(older.core.look({ yaw: 10, pitch: 0 })).rejects.toThrow(/control was taken by x-[0-9a-f]+ \(execution x-[0-9a-f]+\) at \d{4}-.*; this program has no control/);
 		expect(await newer.core.look({ yaw: 10, pitch: 0 })).toMatchObject({ status: "ok" });
 		const take = run.lines().findLast((line) => line.name === "control.take");
 

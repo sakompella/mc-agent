@@ -72,6 +72,7 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 | `BadArgument` | validation | an argument is out of its range; `field` names it |
 | `ReadOff` | validation | `observe` asked for a helper read this run has off; reads are set when the run starts, and `message` names the reads that are on |
 | `NoControl` | ownership | this execution does not hold control, or its socket may not make the request (a fork's); `message` says each process takes control itself |
+| `Preempted` | ownership | another program took control from this one; `by` and `at` say who and when. Thrown by default, see Control |
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
 | `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen none. Do not retry it |
@@ -123,9 +124,11 @@ The journal keeps the newest 1024 events. A read from before them gets a `gap` f
 
 Only the execution holding control may send game actions; the others' are `NoControl`. It is the one that took control last with `core.takeControl()`; nothing holds it until a program takes it. Losing control, to another taker, by `core.releaseControl()` or by the holder ending, ends the holder's input in flight and releases its keys. `say`, `notify`, observations, events, model calls and logs need no control.
 
+A program that held control and lost it to another program's `takeControl()` is preempted. Its next game action is refused as `Preempted`, with `by` (the program or execution that took control), `at` (when, an ISO time) and a `message`, until it takes control again or lets go with `releaseControl()`. By default the SDK then throws an `Error` with that message, so the program ends with a nonzero exit code and the message in its output; a background program whose actions were all refused no longer runs on unnoticed. With `takeControl({ onPreempted: "return" })` the call resolves with the `Err` instead, for a program that handles it. `NoControl` stays for a program that never held control or let go itself.
+
 While the run is paused for a model rate limit, no execution holds control: the holder's input in flight ends, its keys are released, its game actions are `NoControl`, and control comes back to it when the pause ends.
 
-- `takeControl()` makes this execution the holder and resolves with `{ held }` once the old holder's input in flight is refused and its keys are released. `held` is false only while the run is paused.
+- `takeControl({ onPreempted? })` makes this execution the holder and resolves with `{ held }` once the old holder's input in flight is refused and its keys are released. `held` is false only while the run is paused. `onPreempted` says what happens when another program takes control from this one: `"throw"` (the default) or `"return"`.
 - `releaseControl()` lets go of control if this execution holds it, and resolves with `{ held: false }`.
 - `control.status()` resolves with `{ held }`.
 
