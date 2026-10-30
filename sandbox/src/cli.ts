@@ -28,7 +28,8 @@ const USAGE = `usage:
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
                                    for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
-                                   Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited.
+                                   Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited. When all its model calls
+                                   together have cost the spec's spend_cap_usd (a free play spec names it), it ends as spend-capped.
                                    SIGUSR1 ends the run as finished; after it or the time cap the agent has a short post-run turn to file
                                    papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
@@ -208,6 +209,7 @@ const runAgentCommand = async (): Promise<number> => {
 			host: hostOf(bridge, tokenFile),
 			disabled: agent.disabled_tools,
 			compaction: agent.compaction,
+			spendCapUsd: agent.spend_cap_usd,
 			stateDump: agent.state_dump,
 			spec: encodeSpec(spec),
 		},

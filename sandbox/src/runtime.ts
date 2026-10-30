@@ -25,6 +25,7 @@ import type { GamePort } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
 import { aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
+import { createRunSpend, type RunSpend } from "./spend.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
@@ -265,6 +266,7 @@ export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimit` hears when the pause has held input back, when it ended and when it was given up on.
  * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example programs.
+ * `spendCapUsd` caps what all the run's model calls cost, in US dollars at list prices: main turns, summaries, forks and the SDK's; the run has no cap without it.
  * `reads` is the run's helper allow-list, none when absent (`DEFAULT_READS` is what a run spec supplies), recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
@@ -283,6 +285,7 @@ export type RuntimeOptions = {
 	onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>;
 	knowledgeSeed?: string;
 	reads?: readonly HelperRead[];
+	spendCapUsd?: number;
 	/** Whether the main loop ends bash results, deaths and nudges with the state, recorded in the manifest's switches. */
 	stateDump?: boolean;
 	host?: HostLaunch;
@@ -307,6 +310,8 @@ export type Runtime = {
 	state(): Promise<StateDump | null>;
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
+	/** What the run's model calls have cost, against its cap; `capped` resolves once the cap is reached. */
+	readonly spend: RunSpend;
 	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`. */
 	closeGame(): Promise<void>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
@@ -396,7 +401,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
-		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), ...LOG_LIMITS, timeCapS: about.timeCapS },
+		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), spendCapUsd: options.spendCapUsd ?? null, ...LOG_LIMITS, timeCapS: about.timeCapS },
 		tools: about.tools,
 		imageWindow: about.imageWindow,
 		compaction: about.compaction ?? null,
@@ -448,10 +453,12 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		options.rateLimitPolicy,
 	);
 
+	const spend = createRunSpend(options.spendCapUsd ?? Infinity);
+
 	const aiOptions = Result.try(() => {
 		if (config === null) throw new Error("invalid AI config");
 
-		return config === undefined ? null : configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env);
+		return config === undefined ? null : configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env, undefined, spend);
 	});
 
 	if (aiOptions.isErr()) {
@@ -499,7 +506,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		else hearDeath(death);
 	};
 
-	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images });
+	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend });
 
 	const blob = (text: string): string => writeBlob(layout.blobs, text);
 
@@ -602,6 +609,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 		state: () => game.state(options.reads ?? []),
 		ai: aiOptions.value,
+		spend,
 		closeGame: async () => {
 			const closed = await ask<"control.close">({ kind: "control.close" });
 

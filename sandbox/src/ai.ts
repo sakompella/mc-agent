@@ -10,6 +10,7 @@ import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
 import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
+import type { RunSpend } from "./spend.ts";
 import type { Json } from "./trace.ts";
 
 export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high"; paid: boolean } & (
@@ -28,7 +29,9 @@ export type AiOptions = {
 	records: string;
 	fetchAs: RateLimits["fetchAs"];
 	secrets?: readonly string[];
+	/** The SDK calls' own cap: `AI_LIMITS.spendUsd` unless given. The run's whole cap is `spend`. */
 	spendUsd?: number;
+	spend?: RunSpend;
 	callsPerRun?: number;
 	callsPerExecution?: number;
 	attemptMs?: number;
@@ -88,7 +91,7 @@ export const createAi = (options: AiOptions) => {
 
 		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");
 
-		if (alias.paid && spend >= (options.spendUsd ?? AI_LIMITS.spendUsd)) return refuse("spend-cap", "the run's paid model spend cap was reached");
+		if (alias.paid && (spend >= (options.spendUsd ?? AI_LIMITS.spendUsd) || options.spend?.isCapped() === true)) return refuse("spend-cap", "the run's paid model spend cap was reached");
 		const active = executions.get(execution) ?? 0;
 
 		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution))

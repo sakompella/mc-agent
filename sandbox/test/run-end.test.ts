@@ -72,6 +72,7 @@ test.each([undefined, "low", "medium", "high"] as const)(
 				seconds: 3,
 				set: SIM_SET,
 				disabled: [],
+				spendCapUsd: 10,
 				startEnv: (layout) => hostEnv(layout.workspace),
 			});
 
