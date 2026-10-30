@@ -11,11 +11,12 @@
 - Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-29: the crosshair target, entities in view and height grid are on by default in every run; a run spec's `agent.reads` can name fewer or none.
 - Amended by Aditya, 2026-10-29: an observation's frame and screen are drawn after the latest client tick (#214).
 - Stale facts fixed by an agent, 2026-10-29: the grid's default and its names (no `--no-grid-names`), and `aim` in rule 4 of "Structured reads".
+- Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29; text first, ADR-0047): the Context sentence on pixels, the frame listed last among the allowed examples, and the Consequences sentence on text. The file is renamed to match its title; the fairness rule is unchanged.
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context
 
-The project tests whether a model can play Minecraft like a person. Reading pixels is one way to do that, not the capability limit. Extra client hooks can save slow or pointless interactions without giving the agent hidden information.
+The project tests whether a model can play Minecraft like a person. The agent reads what is on screen mostly as structured text, with the frame beside it (ADR-0047); neither pixels nor text is the capability limit. Extra client hooks can save slow or pointless interactions without giving the agent hidden information.
 
 ## Decision
 
@@ -25,7 +26,6 @@ Any F3 or F3-style information is blocked, coordinates included. Nothing privile
 
 Allowed examples:
 
-- the rendered frame;
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
 - the HUD as shown: health, hunger, armor, air, experience level;
 - the hotbar while it is drawn (the game world or chat in front, the HUD not hidden, not in spectator mode), with every observation: its nine stacks, each by the name an open menu's slots give it and its count, the item's durability bar as the fraction drawn only while the bar is drawn, and the selected slot (the user, 2026-10-28: "run hotbar read cmds + events", after the T13 run analysis showed 23 inventory checks spent learning what the hotbar showed). It passes the four tests of "Structured reads": it is drawn in every such frame; a player sees each stack's icon, count and bar at a glance and learns its name by selecting it or opening the inventory, so nothing is more precise than what is drawn; it is no coordinate, facing or debug data; and it changes no input. It carries no enchantments, NBT or exact damage. The rest of the inventory is not on screen, so it stays unread outside the menus that draw it;
@@ -40,6 +40,7 @@ Allowed examples:
 
 - the camera's pitch and yaw, in degrees to a tenth, with every observation (the user, 2026-10-26: "just ship both", after a look began reporting the turn it made). A player can roughly tell where they are looking, and agents already infer it from frames; the free-play agent blamed missing orientation for most of its deaths. These two numbers are an exception to the F3 ban below. Unlike the reads below, they are always on. The same absolute angles extend to aiming: `aim` points the camera at an absolute yaw and pitch, which the client turns to from wherever it points when it applies it (the user, 2026-10-28: "add absolute aiming in"). It reveals nothing the observation does not already give.
 - where the player's feet are within their block, x, y and z each mod 1 to a hundredth, with every observation (the user, 2026-10-26: "relative position, without drift"). With the displacement a move reports (ADR-0044) it lets code know where it is relative to where it started, as a human roughly does, without the rounding drift of summed displacements alone. It never gives the block coordinates, so where the player is in the world stays unknown. It is the other exception to the F3 ban, and always on.
+- the rendered frame, always available beside the text reads.
 
 The crosshair target and entities in view, like the height grid, are switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`), all on by default (Aditya, 2026-10-29; `reads: []` turns them off). The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 
@@ -71,7 +72,7 @@ With the height grid, each cell may carry the English display name of the highes
 
 The client draws frames on demand (ADR-0004). An observation's frame is one drawn after the latest client tick, so it never predates an input the client applied, and its screen and HUD state are read as that frame was captured, so the text describes the picture. A picture drawn for no input or reader can be up to a baseline period old; asking for a frame makes a fresh one.
 
-Screen, HUD and hotbar state from the client mod can route input and can go into model requests as text hints. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
+Screen, HUD and hotbar state from the client mod can route input and can go into model requests as text; it is what the agent reads first. GUI input may name a point or an inventory slot that the mod turns into the same click (ADR-0039), and only on an item menu: the mod refuses a click on the death, pause, chat, title, options, world-select and multiplayer screens, so agent input cannot reach settings or leave the game. Chat messages arrive as events when they're received, not as screen hints (ADR-0024). Every new input field must respect the fair-play limit and the bans above.
 
 ## Evidence
 
