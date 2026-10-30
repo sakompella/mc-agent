@@ -18,7 +18,7 @@ The agent plays from text first, RuneBench style, with input at keyboard-and-mou
 - **Core reports plumbing; porcelain may report state.** ADR-0044's rule, that an action reports that its input went out and not its effect, covers `mcsdk.core`. Results in two stages, the input and then the state and changes that followed, are porcelain, in a new tier, `mcsdk.bot` (Aditya, 2026-10-29).
 - **The fairness line is unchanged** (ADR-0030): only what a player sees on screen. No coordinates, nothing out of view or behind what is drawn, and nothing F3 shows beyond the camera's pitch and yaw and the in-block position. A new text read passes ADR-0030's structured-read tests and needs the user's approval.
 
-Apart from `mcsdk.bot`, this changes no production default; it states the stance the defaults already have. The human-approved ADRs it touches (ADR-0012, ADR-0030, ADR-0042, ADR-0044) keep their wording until the user approves new wording.
+Apart from `mcsdk.bot`, this changes no production default; it states the stance the defaults already have. The human-approved ADRs it touches (ADR-0012, ADR-0030, ADR-0042, ADR-0044) were reworded to match, approved by Aditya, 2026-10-29.
 
 ## Consequences
 

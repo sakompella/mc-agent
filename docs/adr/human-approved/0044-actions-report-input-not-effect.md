@@ -1,9 +1,10 @@
-# 0044. Actions report that input was sent, never its effect
+# 0044. Core actions report that input was sent, never its effect
 
 - Status: accepted
 - Date: 2026-10-22
 - Approved by: the user, 2026-10-23; the look exception by the user, 2026-10-26 (#196); the hold displacement by the user, 2026-10-26 (#210); the two-stage hold result by the user, 2026-10-29
 - Amended by Aditya, 2026-10-29: when the next observation is drawn (#214)
+- Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29): the rule covers `mcsdk.core`; porcelain in `mcsdk.bot` may return results in two stages; a `move`'s `blocked`.
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context
@@ -12,12 +13,14 @@ An SDK could answer `move` with how far the player went, or `look` with the new 
 
 ## Decision
 
-A game action returns only one of these:
+This covers `mcsdk.core`. Porcelain in `mcsdk.bot` may return results in two stages: the input, then the state and changes that followed, read from fair observations (ADR-0030) (Aditya, 2026-10-29).
+
+A game action of `mcsdk.core` returns only one of these:
 
 - the input went out and the client applied it;
 - a typed plumbing error, such as no control or a bad argument (the full list is in the SDK spec, #75).
 
-It never returns position, facing, whether a target was reached, or any other effect, with two exceptions. A `look` also returns the turn the client applied, the change of the camera's yaw and pitch rounded to a hundredth of a degree. It differs from the turn asked for only where the client limits it, such as pitch stopping at straight up or down. That is what the input did, not where the camera points: a look returns no absolute angle. An `aim`, which names an absolute direction and lets the client work out the turn (ADR-0030, 2026-10-28), returns the same turn. A `move`, and a held button, also returns its displacement, as a second stage of its result: the action resolves at the keys' release with the receipt, which carries a `settled` promise of the displacement, so code that awaits short moves one after another does not stop between them (the user, 2026-10-29, modeled on twilight-http's `ResponseFuture`). The displacement is how far the player's feet moved over the hold along the world's axes, in blocks to a tenth, measured by the client between the tick that applied the hold and the tick the player came to rest after its release, one second at most, or the tick the next hold started, which counts the rest, so the slide to a stop is in it (the user, 2026-10-26: "relative position, without drift"). It is what the hold did, not where the player is. Where the camera points and where the feet are within their block are part of every observation, ADR-0030's exceptions to the F3 ban. The agent learns every other effect from its next observation, which follows the fair-play limit (ADR-0030). The SDK sums nothing for the agent: code that tracks its position adds the displacements itself and corrects them with the in-block position.
+It never returns position, facing, whether a target was reached, or any other effect, with these exceptions. A `look` also returns the turn the client applied, the change of the camera's yaw and pitch rounded to a hundredth of a degree. It differs from the turn asked for only where the client limits it, such as pitch stopping at straight up or down. That is what the input did, not where the camera points: a look returns no absolute angle. An `aim`, which names an absolute direction and lets the client work out the turn (ADR-0030, 2026-10-28), returns the same turn. A `move`, and a held button, also returns its displacement, as a second stage of its result: the action resolves at the keys' release with the receipt, which carries a `settled` promise of the displacement, so code that awaits short moves one after another does not stop between them (the user, 2026-10-29, modeled on twilight-http's `ResponseFuture`). The displacement is how far the player's feet moved over the hold along the world's axes, in blocks to a tenth, measured by the client between the tick that applied the hold and the tick the player came to rest after its release, one second at most, or the tick the next hold started, which counts the rest, so the slide to a stop is in it (the user, 2026-10-26: "relative position, without drift"). It is what the hold did, not where the player is. A `move` that held a walking key for its whole duration also says whether it was `blocked`: true when that displacement was under 0.1 block horizontally. `blocked` lives in `settled` beside `moved`. Where the camera points and where the feet are within their block are part of every observation, ADR-0030's exceptions to the F3 ban. The agent learns every other effect from its next observation, which follows the fair-play limit (ADR-0030). The SDK sums nothing for the agent: code that tracks its position adds the displacements itself and corrects them with the in-block position.
 
 ## Consequences
 
