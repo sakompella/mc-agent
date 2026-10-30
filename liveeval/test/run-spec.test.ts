@@ -41,6 +41,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
 		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } }, spendUsd: tc.draw(gs.integers({ minValue: 0, maxValue: 50 })) }),
 		compaction: maybe({ background_start_tokens: tc.draw(gs.integers({ minValue: 1, maxValue: 900_000 })) }),
+		spend_cap_usd: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 100 }))),
 	};
 
 	const spec = {
@@ -91,6 +92,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["max_pause_minutes", { max_pause_minutes: 0 }],
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
+			["spend_cap_usd", { spend_cap_usd: 3 }],
 		] as const
 	).map(([name, change]): readonly [string, Encoded] => [`agent.${name}`, { ...encodeSpec(BASE), agent: { ...encodeSpec(BASE).agent, ...change } }]),
 ];
@@ -112,6 +114,28 @@ test("a spec that leaves reads out has all three helper reads on, and one that s
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 });
 
+test("a run's spend cap is the spec's, or the default of its kind of run, and a free play spec without one is refused", () => {
+	const dir = mkdtempSync(join(tmpdir(), "run-spec-"));
+	const file = join(dir, "spec.json");
+
+	const capOf = (spec: Schema.Json) => {
+		writeFileSync(file, JSON.stringify(spec));
+		const loaded = loadSpec(file);
+
+		return Result.isSuccess(loaded) ? loaded.success.agent.spend_cap_usd : undefined;
+	};
+
+	const free = { kind: "free", objective: "Make a crafting table." };
+
+	expect(capOf({ play: free })).toBeUndefined();
+	expect(capOf({ play: free, agent: { spend_cap_usd: 7 } })).toBe(7);
+	expect(capOf({ play: { kind: "early_game", task: "table", seed: 1 } })).toBe(5);
+	expect(capOf({ play: { kind: "reach", seed: 1 } })).toBe(5);
+	expect(capOf({ play: { kind: "bench", task: "T13", seed: 1 } })).toBe(20);
+	expect(capOf({ play: { kind: "bench", task: "T13", seed: 1 }, agent: { spend_cap_usd: 2.5 } })).toBe(2.5);
+	expect(capOf({ play: free, agent: { spend_cap_usd: 0 } })).toBeUndefined();
+});
+
 test("an AI config is decoded with the sandbox's AiConfig when the spec is read, from the spec or a file beside it, and two at once are refused", () => {
 	const dir = mkdtempSync(join(tmpdir(), "run-spec-"));
 
@@ -121,7 +145,7 @@ test("an AI config is decoded with the sandbox's AiConfig when the spec is read,
 		return join(dir, name);
 	};
 
-	const play = { kind: "free", objective: "Make a crafting table." };
+	const play = { kind: "early_game", task: "table", seed: 1 };
 	const good = write("ai.json", { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 20 });
 	const bad = write("bad-ai.json", { aliases: { main: { route: "nowhere", model: "m" } } });
 

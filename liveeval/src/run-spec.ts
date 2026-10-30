@@ -58,8 +58,14 @@ export const CompactionSettings = Schema.Struct({
 export type CompactionSettings = typeof CompactionSettings.Type;
 
 /**
+ * What all of a run's model calls may cost in US dollars at list prices, when its spec gives no `agent.spend_cap_usd`: the scenes run ten to thirty minutes, which cost at most about
+ * $2.50 at the dearest hourly spend measured ($5 an hour), and a bench task may run longer. Free play has no default; its spec names one.
+ */
+export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as const;
+
+/**
  * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge,
- * compaction thresholds, and `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player (on unless the spec turns it off).
+ * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), and `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player (on unless the spec turns it off).
  */
 export const AgentSpec = Schema.Struct({
 	ai_config: Schema.optionalKey(AiConfig),
@@ -70,6 +76,7 @@ export const AgentSpec = Schema.Struct({
 	max_pause_minutes: withDefault(NonNegative, 15),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
 	compaction: Schema.optionalKey(CompactionSettings),
+	spend_cap_usd: Schema.optionalKey(Seconds),
 	state_dump: withDefault(Schema.Boolean, true),
 });
 
@@ -93,7 +100,7 @@ export const RunSpec = Schema.Struct({
 export type RunSpec = typeof RunSpec.Type;
 
 /** A spec as a run plays it, its AI config inline. */
-export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never } };
+export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never; readonly spend_cap_usd: number } };
 
 export const encodeSpec = Schema.encodeSync(RunSpec);
 
@@ -110,7 +117,7 @@ const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: s
 	Result.flatMap(readText(file), (text) => Result.mapError(Schema.decodeUnknownResult(Schema.fromJsonString(schema))(text), (error) => new SpecInvalid({ file, reason: error.message })));
 
 /**
- * `spec`, the spec of `file`, as the run plays it: its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
+ * `spec`, the spec of `file`, as the run plays it: its spend cap, which a free play spec must name, its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
  * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge an absolute path. Paths in the spec are relative to `file`. Two
  * AI configs at once are refused.
  */
@@ -121,7 +128,11 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (given.length > 1) return yield* Result.fail(new SpecInvalid({ file, reason: "gives more than one AI config (ai_config, ai_config_file, --ai-config): keep one" }));
 		const from = aiConfigFile === undefined ? (named === undefined ? undefined : resolve(dirname(file), named)) : resolve(aiConfigFile);
-		const resolved: Types.Mutable<LoadedSpec["agent"]> = { ...agent, ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)) };
+		const spendCap = agent.spend_cap_usd ?? (spec.play.kind === "free" ? undefined : DEFAULT_SPEND_CAP_USD[spec.play.kind]);
+
+		if (spendCap === undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "a free play spec names agent.spend_cap_usd, the most all its model calls may cost in US dollars" }));
+
+		const resolved: Types.Mutable<LoadedSpec["agent"]> = { ...agent, spend_cap_usd: spendCap, ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)) };
 
 		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
 

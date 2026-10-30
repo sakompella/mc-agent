@@ -37,7 +37,7 @@ export const HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client";
 /** Labels shown as they are; any other is the operator's own text, shown as its digest. */
 const LABELS = ["programming", "human"];
 
-const AGENT_OUTCOMES = ["time", "finished", "stopped", "rate-limited"];
+const AGENT_OUTCOMES = ["time", "finished", "stopped", "rate-limited", "spend-capped"];
 
 /** Python's `\w`, `\d`, `\s` and `\b`, which match Unicode letters, digits and spaces. */
 const WORD = String.raw`[\p{L}\p{N}_]`;
