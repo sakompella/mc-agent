@@ -93,6 +93,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
 			["spend_cap_usd", { spend_cap_usd: 3 }],
+			["porcelain", { porcelain: false }],
 		] as const
 	).map(([name, change]): readonly [string, Encoded] => [`agent.${name}`, { ...encodeSpec(BASE), agent: { ...encodeSpec(BASE).agent, ...change } }]),
 ];

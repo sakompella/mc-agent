@@ -51,6 +51,25 @@ writeFileSync(process.argv[1] ?? "", "// a replacement that never ran\\n");
 await mcsdk.core.observe();
 `;
 
+describe("the porcelain switch", () => {
+	for (const porcelain of [true, false]) {
+		test(`with porcelain ${porcelain ? "on" : "off"}, the run's SDK ${porcelain ? "has" : "has no"} bot, and the manifest and HARNESS.md say so`, async () => {
+			const t = await simRuntime({ porcelain });
+
+			try {
+				const { exposed } = await import(join(t.runtime.layout.sdk, "src", "porcelain.ts"));
+				const sdk = exposed(connect(t.runtime.layout.socket));
+
+				expect(["core" in sdk, "bot" in sdk]).toEqual([true, porcelain]);
+				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.porcelain).toBe(porcelain);
+				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8").includes("This run has `mcsdk.bot` off")).toBe(!porcelain);
+			} finally {
+				await t.stop();
+			}
+		});
+	}
+});
+
 describe("an execution's source", () => {
 	test("is the program as it was when it imported mcsdk, though it rewrites its own file before its first SDK call", async () => {
 		const t = await simRuntime();

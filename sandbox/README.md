@@ -110,6 +110,10 @@ A run spec's `agent.reads` (`["entities", "crosshair", "heightGrid"]`) enables e
 
 The manifest records each selection in `switches.heightGrid`, `switches.crosshair` and `switches.entities`. Liveeval copies those switches into the trial description. Runs with different selections do not compare.
 
+## Porcelain
+
+A run spec's `agent.porcelain` (default `true`) says whether the run's `/node_modules/mcsdk` has `mcsdk.bot`. With `false`, the runtime writes the run's `records/sdk/src/porcelain.ts` so that `mcsdk` has no `bot`, in its type and its value, and `/work/docs/HARNESS.md` says so. The manifest records it as `switches.porcelain`, which the trial description carries, so runs with and without it do not compare.
+
 ## The runtime
 
 `startRuntime` (`src/runtime.ts`) makes the run's directory, takes the game's control session and starts the broker. Agent code runs as processes in sandbox containers: the main conversation's and each fork's (`src/container-env.ts`), or `program run`'s. Every process that connects to the broker is an execution of its own, with its trace span, its logs, its spend and the program's source (the broker's sandbox socket, below). All go through the one broker and the one workspace. Nothing holds control until an execution takes it through the SDK; the runtime only pauses and resumes it, and closes it at the end of an `agent` run, on the runtime socket.

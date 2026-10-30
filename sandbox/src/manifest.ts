@@ -67,13 +67,14 @@ const ManifestFields = {
 	versions: Versions,
 	set: Type.Object({ player: NullableString, server: NullableString, client: NullableString }),
 	knowledge: Knowledge,
-	/** The helper reads on, the PNG level, and whether bash results, deaths and nudges end with the state (`stateDump`, which manifests from before it lack). */
+	/** The helper reads on, the PNG level, whether bash results, deaths and nudges end with the state (`stateDump`), and whether `mcsdk` has `bot` (`porcelain`); manifests from before each lack it. */
 	switches: Type.Object({
 		heightGrid: Type.Boolean(),
 		crosshair: Type.Boolean(),
 		entities: Type.Boolean(),
 		pngLevel: Type.Union([Type.Number(), Type.Null()]),
 		stateDump: Type.Optional(Type.Boolean()),
+		porcelain: Type.Optional(Type.Boolean()),
 	}),
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: Type.Record(
