@@ -179,7 +179,7 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 
 ## `mcsdk.reflex.run`
 
-`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `ai.decide` calls on alias `model` (by default `decision`, which must take decisions) and this execution's control: each decision chooses a held walking direction, a jump, a relative look or a stop, and the drive stays held while the next waits. Decisions start at most twice a second, with no retries. It resolves with `{ ended: "handed-back", reason }` (a non-game screen, `not-movement` or `ask-main`), `{ ended: "expired" }` after `maxMs` (a nonnegative safe integer) or `{ ended: "cancelled" }` by `signal` or by lost control; plumbing and model failures are errors. It stops its input before it resolves and never takes or gives up control.
+`reflex.run({ instruction, model?, maxMs, signal? })` follows the instruction with repeated `ai.decide` calls on alias `model` (by default `decision`, which must take decisions) and this execution's control: each decision chooses a held walking direction, a jump, a relative look or a stop, and the drive stays held while the next waits. Decisions start at most twice a second, with no retries. It resolves with `{ ended: "handed-back", reason }` (a non-game screen, `not-movement` or `ask-main`), `{ ended: "expired" }` after `maxMs` (a nonnegative safe integer) or `{ ended: "cancelled" }` by `signal` or by lost control (when the program took control with `onPreempted: "return"`; by default a preempted program ends with the error instead); plumbing and model failures are errors. It stops its input before it resolves and never takes or gives up control.
 
 ## AI calls
 

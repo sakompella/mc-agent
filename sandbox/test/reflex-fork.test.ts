@@ -83,7 +83,9 @@ test("losing control during a reflex drive cancels it and releases held input", 
 	const run = await simRun();
 
 	try {
-		const sdk = await run.control();
+		const sdk = connect(run.layout.socket);
+
+		await sdk.core.takeControl({ onPreempted: "return" });
 
 		const reflex = reflexMember(sdk.core, {
 			decide: async (args) => {
