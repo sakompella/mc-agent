@@ -32,6 +32,8 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { compactionFor, gameSummary, reportingSummaries } from "./compaction.ts";
+import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
+import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
@@ -59,7 +61,7 @@ export const MAX_RESULT_CHARS = 20_000;
 
 /**
  * What reaches the main conversation as an event: the start of the run, a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
- * or nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left.
+ * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
 	| { kind: "run-started" }
@@ -68,7 +70,8 @@ export type MainLoopEvent =
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
 	| { kind: "bash-ended"; record: EndedBash }
 	| { kind: "env-restarted"; restart: number }
-	| { kind: "death"; death: Death };
+	| { kind: "death"; death: Death }
+	| { kind: "context"; tokens: number; nudge: number };
 
 const deathText = ({ frame, respawn }: Death): string => {
 	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
@@ -101,6 +104,8 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 			return at(event.death.at, deathText(event.death));
 		case "nudge":
 			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Nothing of yours is running.`);
+		case "context":
+			return at(now, nudgeText(event.tokens));
 	}
 };
 
@@ -140,7 +145,9 @@ const requestIdOf = (event: MainLoopEvent): string =>
 					? `death-${event.death.seq}`
 					: event.kind === "nudge"
 						? `nudge-${event.nudge}`
-						: "run-started";
+						: event.kind === "context"
+							? `context-${event.nudge}`
+							: "run-started";
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -237,7 +244,10 @@ export type MainLoopOptions = {
 	playedMs: (agoMs: number) => number;
 	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
 	leftMs: () => number;
-	/** The run spec's compaction thresholds, over `compactionFor`'s for the model. */
+	/**
+	 * The run spec's compaction thresholds, over `compactionFor`'s for the model. With `prompt: "shelley"` the main conversation gets the `compact` tool
+	 * and, past the background start, a message asking it to compact; pi-durable then compacts only at the blocking threshold, with its stock summary.
+	 */
 	compaction?: CompactionSettings;
 	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries. */
 	gameSummary?: { objective: string } | undefined;
@@ -324,7 +334,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		});
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
-	const traced = async (tool: ToolName, run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
+	const traced = async (tool: ToolName | "compact", run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
 		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
@@ -486,6 +496,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	});
 
 	const waitS = (options.bashWaitMs ?? BASH_WAIT_MS) / 1000;
+	const mainModel = options.models.getModel(options.model.provider, options.model.modelId);
+
+	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
+	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
+	const shelley = options.compaction?.prompt === "shelley";
 
 	const tools = [
 		fileTool(createReadTool()),
@@ -558,12 +573,28 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		},
 	});
 
+	const compactTool = defineTool({
+		name: "compact",
+		description: compactDescription(compaction.keepRecentTokens),
+		parameters: CompactArgs,
+		execute: (args, api, hookContext) =>
+			traced(
+				"compact",
+				() => compact(args, { conversation: root, keepRecentTokens: compaction.keepRecentTokens, sent: windowImages, compacted: () => nudges?.compacted() }, api.callId, hookContext),
+				api.conversationId,
+			),
+	});
+
+	const mainTools = shelley ? [...tools, compactTool] : tools;
+	const nudges = shelley ? openNudges(mainModel.contextWindow - compaction.reserveTokens - compaction.backgroundTokens) : null;
+	let contextNudges = 0;
+
 	const registry = createRegistry();
 
 	registry.install(
 		defineExtension({
 			name: "programming-agent",
-			tools: [...tools, answerTool],
+			tools: [...mainTools, answerTool],
 			hooks: [
 				hook(ToolTask, {
 					beforeTool: async (call, api, { abortSignal }) => {
@@ -631,6 +662,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 							},
 						});
 
+						const tokens = calculateContextTokens(message.usage);
+
+						if (api.conversationId === root.id && postRun === null && tokens > 0 && nudges?.due(tokens) === true) void deliver({ kind: "context", tokens, nudge: ++contextNudges });
+
 						if (api.conversationId !== root.id || postRun === null) return;
 						postRun.outputTokens += message.usage.output;
 
@@ -641,10 +676,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
-	const mainModel = options.models.getModel(options.model.provider, options.model.modelId);
-
-	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
-	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
 	const game = options.gameSummary;
 
 	if (game !== undefined) {
@@ -669,8 +700,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const harness = await Harness.open(
 		options.storage,
 		{
-			models: reportingSummaries(options.models, ({ message, start, end }) =>
-				runtime.trace({
+			models: reportingSummaries(options.models, ({ message, start, end }) => {
+				nudges?.compacted();
+
+				return runtime.trace({
 					execution: null,
 					span: spanId(),
 					parent: turn,
@@ -688,17 +721,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						cost: message.usage.cost.total,
 						error: message.errorMessage ?? null,
 					},
-				}),
-			),
+				});
+			}),
 			registry,
-			settings: { compaction, steeringMode: "all", followUpMode: "all" },
+			settings: { compaction: shelley ? { ...compaction, backgroundTokens: 0 } : compaction, steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
 		},
 		context,
 	);
 
 	opened.push({ name: "harness", run: () => harness.close(context) });
-	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: options.effort ?? "medium", instructions: options.instructions, tools } });
+	const root = await harness.root(context, { agent: { model: options.model, thinkingLevel: options.effort ?? "medium", instructions: options.instructions, tools: mainTools } });
 
 	await root.commit(async (tx) => {
 		(await tx.doc(ToolPolicy, root.id)).disabled = [...options.disabled];

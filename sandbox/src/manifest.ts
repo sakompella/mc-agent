@@ -92,7 +92,7 @@ const ManifestFields = {
 				background_start_tokens: Type.Optional(Type.Integer()),
 				keep_recent_tokens: Type.Optional(Type.Integer()),
 				reserve_tokens: Type.Optional(Type.Integer()),
-				prompt: Type.Optional(Type.Union([Type.Literal("stock"), Type.Literal("game")])),
+				prompt: Type.Optional(Type.Union([Type.Literal("stock"), Type.Literal("game"), Type.Literal("shelley")])),
 			}),
 			Type.Null(),
 		]),
