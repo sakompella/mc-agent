@@ -14,6 +14,7 @@ const kinds = {
 	"not-bound": null,
 	"execution-ended": "Cancelled",
 	"no-control": "NoControl",
+	preempted: "Preempted",
 	"read-off": "ReadOff",
 	"client-gone": "ClientGone",
 	"trace-failed": "TraceFailed",
@@ -65,6 +66,9 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 
 		case "NoControl":
 			return { kind, phase: "ownership", message: refusal.message };
+		case "Preempted":
+			if (refusal.by !== undefined && refusal.at !== undefined) return { kind, phase: "ownership", by: refusal.by, at: refusal.at, message: refusal.message };
+			break;
 		case "Busy":
 		case "ClientGone":
 			return { kind, phase: "dispatch" };

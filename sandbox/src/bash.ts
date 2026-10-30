@@ -12,7 +12,7 @@ import type { Runtime } from "./runtime.ts";
 import { spanId } from "./trace.ts";
 
 /** How long `bash` waits for a command before it answers `running, id N`. */
-export const BASH_WAIT_MS = 60_000;
+export const BASH_WAIT_MS = 15_000;
 
 /** The most of a log's end that an answer or an end event shows, so it fits the main loop's result cap. */
 const TAIL_BYTES = 16 * 1024;

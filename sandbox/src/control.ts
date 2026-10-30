@@ -16,6 +16,7 @@ export class Ownership<Execution extends { readonly id: string }> {
 	private holder: Execution | null = null;
 	private input: "open" | "paused" | "closed" = "open";
 	private current: ControlFence = controlFence(1);
+	private readonly preempted = new WeakMap<Execution, { by: Execution; at: Date }>();
 
 	constructor(private readonly game: Controlled) {}
 
@@ -33,12 +34,20 @@ export class Ownership<Execution extends { readonly id: string }> {
 		return this.input === "open" && this.holder === execution;
 	}
 
-	/** Gives control to `to` and resolves with the execution that held it before. Granting it to the holder changes nothing. */
-	async grant(to: Execution): Promise<Execution | null> {
+	/** Who took control from `execution` and when, if it held control and another took it, until it takes control again or lets go. */
+	preemptedBy(execution: Execution): { by: Execution; at: Date } | null {
+		return this.preempted.get(execution) ?? null;
+	}
+
+	/** Gives control to `to` at `at` and resolves with the execution that held it before. Granting it to the holder changes nothing. */
+	async grant(to: Execution, at: Date = new Date()): Promise<Execution | null> {
 		const from = this.holder;
 
 		if (from === to) return from;
 		this.holder = to;
+		this.preempted.delete(to);
+
+		if (from !== null) this.preempted.set(from, { by: to, at });
 
 		if (this.input !== "open") return from;
 
@@ -52,6 +61,8 @@ export class Ownership<Execution extends { readonly id: string }> {
 
 	/** Takes control from `from` if it holds it, and resolves with whether it did. */
 	async revoke(from: Execution): Promise<boolean> {
+		this.preempted.delete(from);
+
 		if (this.holder !== from) return false;
 		this.holder = null;
 

@@ -35,6 +35,7 @@ export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
 	| { kind: "ReadOff"; phase: "validation"; read: HelperRead; message: string }
 	| { kind: "NoControl"; phase: "ownership"; message: string }
+	| { kind: "Preempted"; phase: "ownership"; by: string; at: string; message: string }
 	| { kind: "StaleCommand"; phase: "ownership" }
 	| { kind: "StaleScreen"; phase: "application" }
 	| { kind: "ScreenNotClickable"; phase: "application" }
@@ -68,6 +69,9 @@ export type Pixels = { width: number; height: number; rgba: Uint8Array };
 
 /** What `observe(args)` resolves to: an `Observation`, with `pixels` when `args` asked for them. */
 export type ObservationFor<A extends ObserveArgs> = A extends { pixels: true } ? Observation & { pixels: Pixels } : Observation;
+
+/** What a program does when another program has taken control from it: `"throw"` (the default) ends the program with an error at its next game action, `"return"` hands it the `Preempted` error as an `Err`. */
+export type TakeControlOptions = { onPreempted?: "throw" | "return" };
 
 /** Whether this execution holds control, and so may send game input. An execution takes control with `takeControl()`; another can take it at any time. */
 export type ControlStatus = { held: boolean };
@@ -362,6 +366,7 @@ export type ErrorCode =
 	| "not-bound"
 	| "execution-ended"
 	| "no-control"
+	| "preempted"
 	| "read-off"
 	| "client-gone"
 	| "trace-failed"
@@ -373,8 +378,8 @@ export type ErrorCode =
 	| "model-error"
 	| "bad-image";
 
-/** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`. */
-export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem };
+/** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`; `by` and `at` say who took control and when, for `preempted`. */
+export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem; by?: string; at?: string };
 
 /** A game action's outcome as the broker sends it, as JSON. */
 export type WireOutcome<T> = { ok: true; value: T } | { ok: false; error: PlumbingError };
@@ -443,8 +448,11 @@ export type Core = InteractCore & {
 	notify(text: string): Promise<Outcome<{ seq: number }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
-	/** Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends. */
-	takeControl(): Promise<Outcome<ControlStatus>>;
+	/**
+	 * Takes control of the player from whoever holds it; the newest taker holds it. The old holder's input in flight is refused and its keys released. `held` is false only while the run is paused; control comes back when the pause ends.
+	 * If another program takes control from this one, its next call that needs control ends this program with an error naming the taker, unless `onPreempted` is `"return"`: then that call is an `Err` of kind `Preempted`.
+	 */
+	takeControl(options?: TakeControlOptions): Promise<Outcome<ControlStatus>>;
 	/** Lets go of control, if this program holds it: its input in flight ends and its keys are released, and no one holds control. Ending the program does the same. */
 	releaseControl(): Promise<Outcome<ControlStatus>>;
 	readonly control: {
