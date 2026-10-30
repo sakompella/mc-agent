@@ -240,22 +240,32 @@ const renameOrDrop = (from: string, to: string): void => {
 	if (!existsSync(to)) throw moved.isErr() ? moved.error : new Error(`${to} is missing`);
 };
 
-/** Copies the SDK's package file, readme and sources into `to`, the run's own SDK that the sandbox mounts as `/node_modules/mcsdk`. */
-const copySdk = (to: string): void => {
+/** The run's `src/porcelain.ts` with `porcelain` off: `mcsdk` without `bot`, in its type and its value. */
+const WITHOUT_BOT = `import type { Mcsdk } from "./public.ts";
+
+/** What \`mcsdk\` exposes of the SDK: all but \`bot\`, which this run has off. */
+export const exposed = ({ bot: _bot, ...sdk }: Mcsdk): Omit<Mcsdk, "bot"> => Object.freeze(sdk);
+`;
+
+/** Copies the SDK's package file, readme and sources into `to`, the run's own SDK that the sandbox mounts as `/node_modules/mcsdk`; without `porcelain`, one that has no `bot`. */
+const copySdk = (to: string, porcelain: boolean): void => {
 	cpSync(SDK_SOURCE, to, { recursive: true, filter: (from) => from !== SDK_LIBRARIES });
+
+	if (!porcelain) writeFileSync(join(to, "src", "porcelain.ts"), WITHOUT_BOT);
 	openToAll(to);
 };
 
 /**
- * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, whether it has the state dump off and whether the agent
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, whether it has the state dump or `mcsdk.bot` off and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean, compacting: boolean): void => {
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean, compacting: boolean, porcelain: boolean): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
+	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
-	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}${compact}`);
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}${botOff}${compact}`);
 
 	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
 };
@@ -295,6 +305,8 @@ export type RuntimeOptions = {
 	spendCapUsd?: number;
 	/** Whether the main loop ends bash results, deaths and nudges with the state, recorded in the manifest's switches. */
 	stateDump?: boolean;
+	/** Whether the run's `/node_modules/mcsdk` has `bot`, on unless false, recorded in the manifest's switches. */
+	porcelain?: boolean;
 	host?: HostLaunch;
 };
 
@@ -359,7 +371,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const made = Result.try(() => {
 		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
-		copySdk(layout.sdk);
+		copySdk(layout.sdk, options.porcelain !== false);
 		const bundle = libraryBundle(join(options.runsRoot, LIBRARY_STORE));
 
 		symlinkSync(bundle.path, layout.libraries);
@@ -380,7 +392,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
 	const seedSha256 = seeded.value;
-	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false, options.about.compaction?.prompt === "shelley"));
+	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false, options.about.compaction?.prompt === "shelley", options.porcelain !== false));
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const { aiConfig, about } = options;
@@ -405,6 +417,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			entities: options.reads?.includes("entities") ?? false,
 			pngLevel: null,
 			stateDump: options.stateDump ?? false,
+			porcelain: options.porcelain !== false,
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,

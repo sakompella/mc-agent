@@ -10,15 +10,64 @@ export type WorldEvent = { at: number; kind: "die" | "owner-appears" | "owner-le
 
 const range = (n: number, group: SlotGroup) => Array.from({ length: n }, (_, index) => ({ group, index }));
 
-/** The player's own menu as the game lays it out: the result, the 2x2 grid, the armor from the head down, the inventory, the hotbar and the off hand. Wood goes to the first hotbar slot. */
-const PLAYER_MENU: readonly NonNullable<SlotState["place"]>[] = [
-	...range(1, "result"),
-	...range(4, "crafting"),
-	...range(4, "armor").reverse(),
-	...range(27, "inventory"),
-	...range(9, "hotbar"),
-	...range(1, "offhand"),
+type Place = NonNullable<SlotState["place"]>;
+
+type Stack = { name: string; count: number };
+
+/** The player's own menu as the game lays it out: the result, the 2x2 grid, the armor from the head down, the inventory, the hotbar and the off hand. */
+const PLAYER_MENU: readonly Place[] = [...range(1, "result"), ...range(4, "crafting"), ...range(4, "armor").reverse(), ...range(27, "inventory"), ...range(9, "hotbar"), ...range(1, "offhand")];
+
+/** A crafting table's menu: the result, the 3x3 grid, the inventory and the hotbar. */
+const TABLE_MENU: readonly Place[] = [...range(1, "result"), ...range(9, "crafting"), ...range(27, "inventory"), ...range(9, "hotbar")];
+
+const MENUS: Partial<Record<ScreenKind, { places: readonly Place[]; title: string; grid: number }>> = {
+	inventory: { places: PLAYER_MENU, title: "Inventory", grid: 2 },
+	crafting: { places: TABLE_MENU, title: "Crafting", grid: 3 },
+};
+
+const MAX_STACK = 64;
+
+/** The few recipes the simulator knows, each a pattern trimmed to its occupied rows and columns. */
+const RECIPES: readonly { pattern: readonly (readonly (string | null)[])[]; makes: Stack }[] = [
+	{ pattern: [["Oak Log"]], makes: { name: "Oak Planks", count: 4 } },
+	{ pattern: [["Oak Planks"], ["Oak Planks"]], makes: { name: "Stick", count: 4 } },
+	{
+		pattern: [
+			["Oak Planks", "Oak Planks"],
+			["Oak Planks", "Oak Planks"],
+		],
+		makes: { name: "Crafting Table", count: 1 },
+	},
+	{
+		pattern: [
+			["Oak Planks", "Oak Planks", "Oak Planks"],
+			[null, "Stick", null],
+			[null, "Stick", null],
+		],
+		makes: { name: "Wooden Pickaxe", count: 1 },
+	},
 ];
+
+/** How much hunger each food the simulator knows gives back. */
+const FOODS = new Map([
+	["Bread", 5],
+	["Apple", 4],
+]);
+
+const EAT_MS = 1600;
+
+/** What a grid of `width` columns makes: the recipe whose pattern is the grid trimmed to its occupied rows and columns. */
+const craftedFrom = (grid: readonly (Stack | null)[], width: number): Stack | null => {
+	const rows = Array.from({ length: grid.length / width }, (_, row) => grid.slice(row * width, row * width + width).map((stack) => stack?.name ?? null));
+	const used = (line: readonly (string | null)[]) => line.some((name) => name !== null);
+	const kept = rows.filter(used);
+	const columns = Array.from({ length: width }, (_, column) => column).filter((column) => kept.some((row) => row[column] !== null));
+	const pattern = JSON.stringify(kept.map((row) => columns.map((column) => row[column] ?? null)));
+
+	return RECIPES.find((recipe) => JSON.stringify(recipe.pattern) === pattern)?.makes ?? null;
+};
+
+const placeKey = ({ group, index }: Place): string => `${group}:${index}`;
 
 const TREE_DISTANCES = [12, 9, 15, 8, 11];
 
@@ -55,14 +104,24 @@ export class World {
 	/** Numbers the open screen as the mod's `X-Screen-Id` does: it changes whenever another screen opens, the game world included. */
 	screenId = 1;
 	scene = 1;
-	wood = 0;
 	health = MAX_HEALTH;
+	hunger = MAX_HEALTH;
+	/** The selected hotbar slot, 0 to 8. */
+	selected = 0;
+	/** The player's own stacks by group and index: hotbar, inventory, armor and off hand. */
+	readonly items = new Map<string, Stack>();
+	/** The open menu's crafting grid, row by row, and the stack on the cursor. */
+	grid: (Stack | null)[] = [];
+	carried: Stack | null = null;
+	/** Walls on every side: held movement keys do not move the feet. */
+	boxedIn: boolean;
 	/** The HUD's air, null while it is not shown. */
 	air: number | null = null;
 	target: Rendered["target"] = "tree";
 	distance = TREE_DISTANCES[0] ?? 12;
 	private treeNo = 0;
 	private chopMs = 0;
+	private eatMs = 0;
 	private dyingMs = 0;
 	private deadMs = 0;
 	private fired = 0;
@@ -88,15 +147,64 @@ export class World {
 	constructor(
 		private readonly script: readonly WorldEvent[] = [],
 		private readonly options: WorldOptions = {},
-	) {}
+	) {
+		this.boxedIn = options.boxedIn === true;
+	}
 
 	get screen(): ScreenKind {
 		return this.shown;
 	}
 
+	/** Opening a menu starts with an empty grid; closing one puts the grid and the cursor's stack back in the inventory, as the game does. */
 	set screen(kind: ScreenKind) {
-		if (kind !== this.shown) this.screenId += 1;
+		if (kind === this.shown) return;
+		this.screenId += 1;
+
+		for (const stack of [...this.grid, this.carried]) if (stack !== null) this.give(stack);
+		this.carried = null;
 		this.shown = kind;
+		this.grid = Array.from({ length: (MENUS[kind]?.grid ?? 0) ** 2 }, () => null);
+	}
+
+	/** How many Oak Logs the first hotbar slot holds; setting it fills or empties that slot. */
+	get wood(): number {
+		const first = this.items.get("hotbar:0");
+
+		return first?.name === "Oak Log" ? first.count : 0;
+	}
+
+	set wood(count: number) {
+		this.put({ group: "hotbar", index: 0 }, count > 0 ? { name: "Oak Log", count } : null);
+	}
+
+	/** Puts `stack` in the player's own slots as a pickup does: onto stacks of its kind, then into the first empty slot, the hotbar first. */
+	give(stack: Stack, order: readonly SlotGroup[] = ["hotbar", "inventory"]): void {
+		const places = order.flatMap((group) => range(group === "hotbar" ? 9 : 27, group));
+		let left = stack.count;
+
+		for (const place of [...places.filter((p) => this.stackAt(p)?.name === stack.name), ...places.filter((p) => this.stackAt(p) === null)]) {
+			const held = this.stackAt(place)?.count ?? 0;
+			const moved = Math.min(left, MAX_STACK - held);
+
+			if (moved > 0) this.put(place, { name: stack.name, count: held + moved });
+			left -= moved;
+
+			if (left === 0) return;
+		}
+	}
+
+	private stackAt(place: Place): Stack | null {
+		if (place.group === "crafting") return this.grid[place.index] ?? null;
+
+		if (place.group === "result") return craftedFrom(this.grid, MENUS[this.screen]?.grid ?? 1);
+
+		return this.items.get(placeKey(place)) ?? null;
+	}
+
+	private put(place: Place, stack: Stack | null): void {
+		if (place.group === "crafting") this.grid[place.index] = stack;
+		else if (stack === null) this.items.delete(placeKey(place));
+		else this.items.set(placeKey(place), stack);
 	}
 
 	private get autoRespawnMs(): number | null {
@@ -136,28 +244,33 @@ export class World {
 		return { x: part(this.feet.x), y: part(this.feet.y), z: part(this.feet.z) };
 	}
 
-	/** What the mod would report from the client: the open screen, the HUD, the hotbar and the inventory, with the wood in its first slot, and a clear day. No world data, and no chat: chat is not drawn. */
+	/** What the mod would report from the client: the open screen, the HUD, the hotbar, the inventory, an open menu's slots and the cursor's stack, and a clear day. No world data, and no chat: chat is not drawn. */
 	screenState(): ScreenState {
 		const base = initialScreen();
-		const open = this.screen === "inventory";
+		const menu = MENUS[this.screen];
+		const inGame = this.screen === "game";
+		const own = (["hotbar", "inventory", "armor", "offhand"] as const).flatMap((group) => range(group === "inventory" ? 27 : group === "hotbar" ? 9 : group === "armor" ? 4 : 1, group));
 
 		return {
 			...base,
 			kind: this.screen,
-			title: open ? "Inventory" : this.screen === "death" ? "You died!" : null,
-			hud: { ...FULL_HUD, health: Math.max(0, this.health), air: this.air },
-			hotbar: this.screen === "game" ? { selected: 0, slots: [this.wood > 0 ? { name: "Oak Log", count: this.wood } : null, ...Array.from({ length: 8 }, () => null)] } : null,
-			effects: this.screen === "game" ? [] : null,
-			inventory: this.wood > 0 ? [{ group: "hotbar", index: 0, item: { name: "Oak Log", count: this.wood } }] : [],
-			sky: this.screen === "game" ? "day" : null,
-			weather: this.screen === "game" ? "clear" : null,
-			slots: open
-				? PLAYER_MENU.map((place, slot) =>
-						place.group === "hotbar" && place.index === 0 && this.wood > 0
-							? { slot, place, item: "Oak Log", count: this.wood, tooltip: "Oak Log" }
-							: { slot, place, item: null, count: 0, tooltip: null },
-					)
-				: [],
+			title: menu?.title ?? (this.screen === "death" ? "You died!" : null),
+			hud: { ...FULL_HUD, health: Math.max(0, this.health), hunger: this.hunger, air: this.air },
+			hotbar: inGame ? { selected: this.selected, slots: range(9, "hotbar").map((place) => this.stackAt(place)) } : null,
+			effects: inGame ? [] : null,
+			inventory: own.flatMap((place) => {
+				const item = this.stackAt(place);
+
+				return item === null ? [] : [{ ...place, item }];
+			}),
+			sky: inGame ? "day" : null,
+			weather: inGame ? "clear" : null,
+			slots: (menu?.places ?? []).map((place, slot) => {
+				const item = this.stackAt(place);
+
+				return { slot, place, item: item?.name ?? null, count: item?.count ?? 0, tooltip: item?.name ?? null };
+			}),
+			carried: menu === undefined || this.carried === null ? null : { item: this.carried.name, count: this.carried.count },
 		};
 	}
 
@@ -175,7 +288,7 @@ export class World {
 				this.dyingMs = 0;
 				this.screen = "death";
 				this.systemMessages.push("lamo was slain by a zombie");
-				this.wood = 0;
+				this.items.clear();
 				this.health = 0;
 				this.deadMs = 0;
 			}
@@ -213,7 +326,7 @@ export class World {
 		this.travelled += Math.abs(walked);
 		const yaw = (this.yaw * Math.PI) / 180;
 
-		if (this.options.boxedIn !== true) this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
+		if (!this.boxedIn) this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
 
 		if (this.target === "owner") this.distance = Math.max(0.5, this.distance + OWNER_DRIFT_PER_MS * dtMs - walked);
 		else if (this.target === "tree") this.distance = Math.max(0, this.distance - walked);
@@ -223,12 +336,33 @@ export class World {
 			this.chopMs += dtMs;
 
 			if (this.chopMs >= CHOP_MS) {
-				this.wood += 1;
+				this.give({ name: "Oak Log", count: 1 });
 				this.chopMs = 0;
 				this.treeNo += 1;
 				this.distance = TREE_DISTANCES[this.treeNo % TREE_DISTANCES.length] ?? 12;
 			}
 		} else this.chopMs = 0;
+		this.eat(dtMs, held.has("use"));
+	}
+
+	/** Eats the selected food while use is held and the player is hungry: after `EAT_MS` one leaves the stack and hunger comes back. */
+	private eat(dtMs: number, using: boolean): void {
+		const place = { group: "hotbar", index: this.selected } as const;
+		const food = this.stackAt(place);
+		const gives = food === null ? undefined : FOODS.get(food.name);
+
+		if (!using || food === null || gives === undefined || this.hunger >= MAX_HEALTH) {
+			this.eatMs = 0;
+
+			return;
+		}
+
+		this.eatMs += dtMs;
+
+		if (this.eatMs < EAT_MS) return;
+		this.eatMs = 0;
+		this.hunger = Math.min(MAX_HEALTH, this.hunger + gives);
+		this.put(place, food.count > 1 ? { name: food.name, count: food.count - 1 } : null);
 	}
 
 	/** The system messages that arrived in the game's chat since the last call, oldest first. */
@@ -263,7 +397,8 @@ export class World {
 
 		if (key === "respawn" && this.screen === "death") this.respawn();
 		else if (key === "inventory" && this.screen === "game") this.screen = "inventory";
-		else if (key === "close_screen" && this.screen === "inventory") this.screen = "game";
+		else if (key === "close_screen" && this.screen !== "game" && this.screen !== "death") this.screen = "game";
+		else if (key.startsWith("hotbar-") && this.screen === "game") this.selected = Number(key.slice("hotbar-".length)) - 1;
 	}
 
 	/** Whether the open screen takes a click, as the mod does: the death screen takes none, every screen the simulator has otherwise. */
@@ -271,8 +406,70 @@ export class World {
 		return this.screen !== "death";
 	}
 
+	/** Clicks the open menu as the game does: a left click picks up, places, merges or swaps the whole stack, a right click picks up half or places one, shift moves the stack across, and the result slot crafts. */
 	click(click: World["clicks"][number]): void {
 		this.clicks.push(click);
+		const place = click.at.slot === undefined ? undefined : MENUS[this.screen]?.places[click.at.slot];
+
+		if (place === undefined) return;
+
+		if (place.group === "result") this.takeResult(click.modifier === "shift");
+		else if (click.modifier === "shift") this.quickMove(place);
+		else if (click.button === "left") this.leftClick(place);
+		else this.rightClick(place);
+	}
+
+	private leftClick(place: Place): void {
+		const there = this.stackAt(place);
+		const carried = this.carried;
+
+		if (carried !== null && there !== null && carried.name === there.name) {
+			const moved = Math.min(carried.count, MAX_STACK - there.count);
+
+			this.put(place, { name: there.name, count: there.count + moved });
+			this.carried = carried.count === moved ? null : { name: carried.name, count: carried.count - moved };
+		} else {
+			this.put(place, carried);
+			this.carried = there;
+		}
+	}
+
+	private rightClick(place: Place): void {
+		const there = this.stackAt(place);
+		const carried = this.carried;
+
+		if (carried === null) {
+			if (there === null) return;
+			const half = Math.ceil(there.count / 2);
+
+			this.carried = { name: there.name, count: half };
+			this.put(place, there.count === half ? null : { name: there.name, count: there.count - half });
+		} else if (there === null || (there.name === carried.name && there.count < MAX_STACK)) {
+			this.put(place, { name: carried.name, count: (there?.count ?? 0) + 1 });
+			this.carried = carried.count === 1 ? null : { name: carried.name, count: carried.count - 1 };
+		} else if (there.name !== carried.name) this.leftClick(place);
+	}
+
+	/** Shift-click: the hotbar's stack goes to the inventory, the inventory's to the hotbar, and any other to the inventory, then the hotbar. */
+	private quickMove(place: Place): void {
+		const there = this.stackAt(place);
+
+		if (there === null) return;
+		this.put(place, null);
+		this.give(there, place.group === "inventory" ? ["hotbar"] : place.group === "hotbar" ? ["inventory"] : ["inventory", "hotbar"]);
+	}
+
+	/** Takes what the grid makes onto the cursor, or with shift into the hotbar and inventory as often as the grid allows, using one of each grid stack each time. */
+	private takeResult(shift: boolean): void {
+		for (let made = this.stackAt({ group: "result", index: 0 }); made !== null; made = shift ? this.stackAt({ group: "result", index: 0 }) : null) {
+			const carried = this.carried;
+
+			if (!shift && carried !== null && (carried.name !== made.name || carried.count + made.count > MAX_STACK)) return;
+
+			if (shift) this.give(made);
+			else this.carried = { name: made.name, count: (carried?.count ?? 0) + made.count };
+			this.grid = this.grid.map((stack) => (stack === null || stack.count === 1 ? null : { name: stack.name, count: stack.count - 1 }));
+		}
 	}
 
 	/** Turns the camera as the game does, clamping pitch at straight up and down, and answers the turn it made. */

@@ -66,7 +66,8 @@ export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as c
 
 /**
  * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge,
- * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), and `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player (on unless the spec turns it off).
+ * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
+ * and `porcelain`, whether the run's `mcsdk` has `bot` (each of the last two on unless the spec turns it off).
  */
 export const AgentSpec = Schema.Struct({
 	ai_config: Schema.optionalKey(AiConfig),
@@ -79,6 +80,7 @@ export const AgentSpec = Schema.Struct({
 	compaction: Schema.optionalKey(CompactionSettings),
 	spend_cap_usd: Schema.optionalKey(Seconds),
 	state_dump: withDefault(Schema.Boolean, true),
+	porcelain: withDefault(Schema.Boolean, true),
 });
 
 /**

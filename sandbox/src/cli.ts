@@ -211,6 +211,7 @@ const runAgentCommand = async (): Promise<number> => {
 			compaction: agent.compaction,
 			spendCapUsd: agent.spend_cap_usd,
 			stateDump: agent.state_dump,
+			porcelain: agent.porcelain,
 			spec: encodeSpec(spec),
 		},
 		({ finish, stop }) => {

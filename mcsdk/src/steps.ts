@@ -1,0 +1,205 @@
+import { Result } from "better-result";
+import { changesBetween, type Seen } from "./changes.ts";
+import { fairState } from "./state.ts";
+import type {
+	BotError,
+	BotOutcome,
+	Button,
+	Core,
+	Displacement,
+	Guard,
+	Guards,
+	Held,
+	MoveKeys,
+	Observation,
+	Outcome,
+	PlumbingError,
+	Settled,
+	StepAfter,
+	StepEnd,
+	StepOptions,
+	StepResult,
+} from "./public.ts";
+
+/** What the bot's steps are built from: `core`, and the bot's observation with every helper read the run has on. */
+export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>> };
+
+/** How often a held step looks at a new frame. */
+const POLL_MS = 100;
+
+/** How long the feet must keep their place within their block before a walk counts as blocked. */
+const BLOCKED_MS = 400;
+
+/** How long `mine` waits, once the crosshair changed, for the drop to reach the inventory. */
+const PICKUP_MS = 1500;
+
+/** The longest one core hold of a button and of move keys may last; a longer step chains them. */
+const HOLD_MAX_MS = { button: 10_000, move: 30_000 };
+
+export const seenOf = ({ png: _png, ...seen }: Observation): Seen => seen;
+
+const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
+
+/** The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (null air being full). */
+export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard | null => {
+	const on = (guard: Guard): boolean => guards[guard] !== false;
+	const air = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
+
+	if (on("death") && now.screen?.kind === "death") return "death";
+
+	if (on("screen") && now.screen?.id !== last.screen?.id) return "screen";
+
+	if (last.hud === null || now.hud === null) return null;
+
+	if (on("damage") && now.hud.health < last.hud.health) return "damage";
+
+	return on("air") && air(now) < air(last) ? "air" : null;
+};
+
+export const badArgument = (field: string, message: string): BotError => ({ kind: "BadArgument", phase: "validation", field, message });
+
+/** The displacements added up, to a tenth of a block; undefined when none was reported. */
+const summed = (moves: readonly (Displacement | undefined)[]): Displacement | undefined => {
+	const known = moves.filter((move) => move !== undefined);
+	const tenths = (axis: keyof Displacement): number => Math.round(known.reduce((sum, move) => sum + move[axis], 0) * 10) / 10;
+
+	return known.length === 0 ? undefined : { dx: tenths("dx"), dy: tenths("dy"), dz: tenths("dz") };
+};
+
+/** What `after` holds once `now` is observed: the frame, what it shows, and what changed since `before`. */
+export const stepAfter = (before: Observation, now: Observation, endedBy: StepEnd, settled: Settled = {}): StepAfter => ({
+	frame: now.frame,
+	state: fairState(now),
+	changed: changesBetween(seenOf(before), seenOf(now)),
+	...settled,
+	endedBy,
+});
+
+/** What ended a held step, once something did, and the plumbing error that stopped it after its first input, if one did. */
+type Ending = { by: StepEnd | null; failure: PlumbingError | null };
+
+/** How a held step is driven: a button, or move keys; `walks` makes the feet keeping their place end it as `blocked`, and `picksUp` makes it wait, once `until` held, for the inventory to change. */
+export type Drive = { button: Button; walks?: never; picksUp?: boolean } | { keys: MoveKeys; walks: boolean; picksUp?: never };
+
+/**
+ * Holds `drive` from `before` until a guard fires, `until` holds, a walk is blocked or `maxMs` pass, looking at a frame every `POLL_MS`, then stops it.
+ * Core holds are chained for a step longer than one may be. It resolves once the keys are up, and its `after` once the player is at rest.
+ */
+export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards }: StepOptions): Promise<BotOutcome<StepResult>> => {
+	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
+	const start = performance.now();
+	const left = (): number => Math.ceil(maxMs - (performance.now() - start));
+
+	const send = (durationMs: number): Promise<Outcome<Held>> =>
+		"button" in drive
+			? kit.core.interact({ hold: drive.button, durationMs: Math.min(durationMs, HOLD_MAX_MS.button) })
+			: kit.core.move({ ...drive.keys, durationMs: Math.min(durationMs, HOLD_MAX_MS.move) });
+
+	const ending: Ending = { by: null, failure: null };
+	let driving = true;
+
+	const drove = (async (): Promise<Outcome<{ first: Held; held: Held[]; latest: Held }>> => {
+		const first = await send(maxMs);
+
+		if (first.isErr()) return Result.err(first.error);
+		const held = [first.value];
+		let latest = first.value;
+
+		while (ending.by === null && latest.ended === "duration" && left() >= 1) {
+			const next = await send(left());
+
+			if (next.isErr()) {
+				ending.failure = next.error;
+				break;
+			}
+
+			held.push(next.value);
+			latest = next.value;
+		}
+
+		return Result.ok({ first: first.value, held, latest });
+	})().finally(() => {
+		driving = false;
+	});
+
+	const end = async (by: StepEnd): Promise<void> => {
+		ending.by = by;
+		await kit.core.stop();
+	};
+
+	const watched = (async (): Promise<void> => {
+		let last = seenOf(before);
+		let still = { at: start, inBlock: before.inBlock };
+
+		while (driving) {
+			await sleep(POLL_MS);
+
+			if (!driving) return;
+			const observed = await kit.observe();
+
+			if (observed.isErr()) {
+				ending.failure = observed.error;
+
+				return end("limit");
+			}
+
+			const now = seenOf(observed.value);
+			const fired = guardBetween(last, now, guards);
+
+			if (fired !== null) return end(fired);
+			const inBlock = now.inBlock;
+
+			if (drive.walks === true && inBlock !== null && still.inBlock !== null) {
+				if (inBlock.x !== still.inBlock.x || inBlock.z !== still.inBlock.z) still = { at: performance.now(), inBlock };
+				else if (performance.now() - still.at >= BLOCKED_MS) return end("blocked");
+			}
+
+			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return end("until");
+			last = now;
+		}
+	})();
+
+	const [driven] = await Promise.all([drove, watched]);
+
+	if (driven.isErr()) return Result.err(driven.error);
+	const { first, held, latest } = driven.value;
+	const endedBy = ending.by ?? "limit";
+	const failed = ending.failure;
+
+	const after = async (): Promise<Outcome<StepAfter>> => {
+		if (failed !== null) return Result.err(failed);
+		const settled = await Promise.all(held.map((each) => each.settled));
+		const unsettled = settled.find((each) => each.isErr());
+
+		if (unsettled?.isErr() === true) return Result.err(unsettled.error);
+		const moved = summed(settled.map((each) => (each.isOk() ? each.value.moved : undefined)));
+		const measured: Settled = {};
+
+		if (moved !== undefined) measured.moved = moved;
+
+		if (drive.walks === true) measured.blocked = endedBy === "blocked";
+		const now = await kit.observe();
+
+		if (now.isErr() || drive.picksUp !== true || endedBy !== "until") return now.map((seen) => stepAfter(before, seen, endedBy, measured));
+
+		return (await pickedUp(kit, before, now.value)).map((seen) => stepAfter(before, seen, endedBy, measured));
+	};
+
+	return Result.ok({ command: first.command, appliedAt: first.appliedAt, ended: latest.ended, after: after() });
+};
+
+/** The first frame from `now` on whose inventory differs from `before`'s, or the last one within `PICKUP_MS`. */
+const pickedUp = async (kit: StepKit, before: Observation, now: Observation): Promise<Outcome<Observation>> => {
+	const until = performance.now() + PICKUP_MS;
+	let seen = now;
+
+	while (changesBetween(seenOf(before), seenOf(seen)).inventory === undefined && performance.now() < until) {
+		await sleep(POLL_MS);
+		const next = await kit.observe();
+
+		if (next.isErr()) return next;
+		seen = next.value;
+	}
+
+	return Result.ok(seen);
+};

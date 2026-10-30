@@ -230,9 +230,55 @@ export type After = { frame: string; state: FairState; changed: Changed } & Sett
 /** A bot action's result: the core result, and `after`, which resolves once a frame shows the input (after a hold, once its `settled` did). It never rejects. */
 export type BotResult<T> = T & { readonly after: Promise<Outcome<After>> };
 
+/** What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen. */
+export type Guard = "damage" | "air" | "screen" | "death";
+
+/** The guards a bot step keeps: each is on unless set to false. */
+export type Guards = { readonly [G in Guard]?: boolean };
+
+/**
+ * What ended a bot step: a guard; `until`, its condition (for `mine`, the crosshair's change; for `eat`, hunger rising or the food's count falling); `limit`, its `maxMs`;
+ * `blocked`, a walk whose feet stopped moving; `done`, a run of clicks or keys that went through; `no-result`, a craft whose grid made nothing, its stacks moved back out.
+ */
+export type StepEnd = Guard | "until" | "limit" | "blocked" | "done" | "no-result";
+
+/** What a bot step's `after` resolves to: an action's `After`, with what ended the step, `changed` being since the frame before its first input. */
+export type StepAfter = After & { endedBy: StepEnd };
+
+/** A bot step's result: the `Applied` of its first input, with `ended` that of its last, resolved once its keys are up, and `after`, which never rejects. */
+export type StepResult = Applied & { readonly after: Promise<Outcome<StepAfter>> };
+
+/** A condition a held step checks on each frame: what the frame shows a player, and what changed since the frame before the step. */
+export type Until = (seen: { state: FairState; changed: Changed }) => boolean | Promise<boolean>;
+
+/** `maxMs` is a positive safe integer; `guards` turns guards off. */
+export type StepOptions = { until?: Until; maxMs: number; guards?: Guards };
+
+/** The move keys of a held move: `MoveArgs` without its duration. */
+export type MoveKeys = Omit<MoveArgs, "durationMs">;
+
+/** A slot of the open menu, or with no menu open of the player's own inventory, by its group and index there. */
+export type SlotPlace = { group: SlotGroup; index: number };
+
+/** A crafting pattern: up to three rows of up to three display names, null for an empty cell, laid from the grid's top left. */
+export type CraftGrid = readonly (readonly (string | null)[])[];
+
+/**
+ * Why a bot step was refused before any input was sent, besides a `PlumbingError`: no stack of `item` is in the inventory (or too few for a craft);
+ * the open screen is not one the step works from; nothing within reach is under the crosshair (or the run has the crosshair read off).
+ */
+export type BotRefusal =
+	| { kind: "NoItem"; phase: "validation"; item: string; message: string }
+	| { kind: "WrongScreen"; phase: "validation"; screen: ScreenKind | null; message: string }
+	| { kind: "NoTarget"; phase: "validation"; message: string };
+
+export type BotError = PlumbingError | BotRefusal;
+
+export type BotOutcome<T> = Result<T, BotError>;
+
 /**
  * The porcelain tier, built on `core` alone. Each action observes, sends the core action, resolves when the core action does, and observes again once a frame shows its input:
- * `after` starts at once, so an input sent before it resolves can show in its frame.
+ * `after` starts at once, so an input sent before it resolves can show in its frame. The steps (`hold` to `craft`) run several core inputs, are guarded, and say in `after` what ended them.
  */
 export type Bot = {
 	/** The newest frame's id and what it shows a player, with every helper read the run has on. */
@@ -242,6 +288,27 @@ export type Bot = {
 	aim(args: AimArgs): Promise<Outcome<BotResult<Applied>>>;
 	interact<I extends InteractInput>(input: I): Promise<Outcome<BotResult<I extends { hold: Button } ? Held : Applied>>>;
 	readonly gui: { click(args: ClickArgs): Promise<Outcome<BotResult<Applied>>> };
+	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. */
+	hold(action: Button | MoveKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
+	/** Holds attack on what the crosshair meets within reach until the crosshair meets something else, then waits up to a second and a half for the drop to reach the inventory. `maxMs` is 10 000 by default. */
+	mine(options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
+	/** Holds the move keys until the feet stop moving, `until` holds, a guard fires or `maxMs` pass. */
+	walk(args: MoveKeys & StepOptions): Promise<BotOutcome<StepResult>>;
+	/** Selects the hotbar slot holding `name`; from the inventory, opens it, moves the stack into an empty hotbar slot (or the selected one, swapping) with clicks, closes it and selects it. From the game screen. */
+	equip(name: string, options?: { guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	/** Equips `name` unless it is selected, and holds use until hunger rises or the selected stack shrinks. `maxMs` is 3000 by default. */
+	eat(name: string, options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
+	/** The slots holding `name`: of the open menu, or with none open of the player's own inventory. */
+	findSlots(name: string): Promise<Outcome<Slot[]>>;
+	/** Moves `count` (all by default) of the stack in `from` to `to` on the open menu with clicks: a whole stack is picked up and placed (swapping with another item, any rest going back), part of one is split off with right clicks. */
+	moveItem(args: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	/** Shift-clicks `slot` on the open menu: its stack moves across, as the game moves it. */
+	quickMove(slot: SlotPlace, options?: { guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	/**
+	 * Lays `grid` into the crafting grid, `count` (1 by default) of each name per cell, takes the result with a shift-click and reports the change. A pattern of up to 2x2
+	 * uses the inventory's grid, opened and closed for it from the game screen; a 3x3 one needs an open crafting table. No recipe is known: a grid that makes nothing ends `no-result`.
+	 */
+	craft(args: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>>;
 };
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
