@@ -8,6 +8,7 @@ import { deciderProvider } from "./models/decider.ts";
 import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
+import { createRunSpend, meteredBy, type RunSpend } from "./spend.ts";
 
 /** The APIs an alias can name: Anthropic Messages for Claude, OpenAI Responses for GPT, and the TypeSafe decisions request for `ai.decide`. */
 const Route = Type.Union([Type.Literal("anthropic"), Type.Literal("openai"), Type.Literal("typesafeai")]);
@@ -82,6 +83,7 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
  *
  * Every route is paid unless the machine declares it zero-priced with `<prefix>_PRICE_ZERO=1`. A paid Claude or GPT model is priced at its list price
  * and a paid route whose model has none does not start; a zero-priced route's models cost 0, so its calls never count against the spend cap.
+ * Every call of a paid route, the main loop's, its summaries', its forks' and the SDK's, counts against `spend`, the run's whole spend cap.
  */
 export const configuredAiOptions = (
 	raw: Static<typeof AiConfig>,
@@ -89,6 +91,7 @@ export const configuredAiOptions = (
 	fetchAs: RateLimits["fetchAs"],
 	env: NodeJS.ProcessEnv = process.env,
 	mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS,
+	spend: RunSpend = createRunSpend(Infinity),
 ): Omit<AiOptions, "images"> => {
 	const endpoint = (route: Route) => {
 		const required = (name: string): string => {
@@ -113,6 +116,8 @@ export const configuredAiOptions = (
 		return listed;
 	};
 
+	const counted = (provider: Provider, paid: boolean): Provider => (paid ? meteredBy(provider, spend) : provider);
+
 	const models = createModels();
 	const mainLoop = fetchAs(MAIN_LOOP_SERVICE, { attemptMs: mainLoopAttemptMs });
 	const aliases: Record<string, ModelAlias> = {};
@@ -123,7 +128,7 @@ export const configuredAiOptions = (
 		if (alias.route === "anthropic") {
 			price("anthropic", alias.model);
 			const provider = claudeProvider(endpoint("anthropic"), alias.model, (model) => price("anthropic", model));
-			models.setProvider(sendingBy(provider, mainLoop));
+			models.setProvider(counted(sendingBy(provider, mainLoop), paid));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
 			if (target === undefined) throw new Error("Claude alias model is missing");
@@ -148,15 +153,18 @@ export const configuredAiOptions = (
 
 			const previous = models.getModels("openai");
 			models.setProvider(
-				sendingBy(
-					createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
-					mainLoop,
+				counted(
+					sendingBy(
+						createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
+						mainLoop,
+					),
+					paid,
 				),
 			);
 			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });
-			models.setProvider(provider);
+			models.setProvider(counted(provider, paid));
 			const target = models.getModelOfType("classifier", provider.id, alias.model);
 
 			if (target === undefined) throw new Error("unknown decision model in AI config");

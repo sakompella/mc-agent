@@ -38,6 +38,8 @@ const Versions = Type.Object({
 const Limits = Type.Object({
 	resources: ResourceLimits,
 	spendUsd: Type.Number(),
+	/** The whole run's spend cap in US dollars, every model call counted; null for a run with none. Manifests from before the cap lack it. */
+	spendCapUsd: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
 	modelCallsInFlight: Type.Number(),
 	modelCallsInFlightPerExecution: Type.Number(),
 	logRecords: Type.Number(),

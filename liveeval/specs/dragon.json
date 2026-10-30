@@ -10,6 +10,7 @@
   "seconds": 10800,
   "reminder_every_s": 600,
   "agent": {
+    "spend_cap_usd": 20,
     "ai_config": {
       "aliases": {
         "main": {

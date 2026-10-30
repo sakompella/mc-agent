@@ -293,6 +293,7 @@ const agentRun = (env: Record<string, string>, seconds: number, maxPauseMs: numb
 			seconds,
 			set: SIM_SET,
 			disabled: [],
+			spendCapUsd: 10,
 			startEnv: (layout) => hostEnv(layout.workspace),
 		}),
 		remove: () => {

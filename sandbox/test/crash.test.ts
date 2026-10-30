@@ -60,7 +60,7 @@ const cliRun = (root: string, run: string, command: "agent" | "program", script:
 
 	writeFileSync(tokenFile, TOKEN);
 	writeFileSync(aiConfig, JSON.stringify({ aliases: { main: { route: "anthropic", model: "claude-opus-5-5" } } }));
-	writeFileSync(spec, JSON.stringify({ play: { kind: "free", objective: "walk" }, seconds: 600 }));
+	writeFileSync(spec, JSON.stringify({ play: { kind: "free", objective: "walk" }, seconds: 600, agent: { spend_cap_usd: 10 } }));
 	writeFileSync(program, source);
 	const common = ["--runs-root", root, "--run-id", run, "--image", IMAGE, "--bridge", bridge.url, "--token-file", tokenFile, "--liveeval-set", "crash_set"];
 
