@@ -7,6 +7,9 @@ type Click = { target: SlotPlace; button: "left" | "right"; shift?: boolean };
 
 const HOTBAR_KEYS = ["hotbar-1", "hotbar-2", "hotbar-3", "hotbar-4", "hotbar-5", "hotbar-6", "hotbar-7", "hotbar-8", "hotbar-9"] as const satisfies readonly Key[];
 
+/** How long `craft` waits, once the grid is laid, for a frame to show the result. */
+const RESULT_WAIT_MS = 1000;
+
 const MENU_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting"];
 
 const placeOf = ({ group, index }: SlotPlace): SlotPlace => ({ group, index });
@@ -263,11 +266,26 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: C
 	const occupied = (): Click[] => last().slots.flatMap((slot) => (slot.group === "crafting" && slot.item !== null ? [shifted(slot)] : []));
 	const close = async (): Promise<Outcome<null>> => (opens ? key("close-screen") : Result.ok(null));
 
+	/** Looks until a frame shows a result, as the game's server fills the result slot only once it has the grid, or `RESULT_WAIT_MS` pass. */
+	const resultShown = async (): Promise<Outcome<StepEnd | null>> => {
+		const until = performance.now() + RESULT_WAIT_MS;
+
+		while (slotAt(last(), result)?.item == null && performance.now() < until) {
+			await new Promise((done) => setTimeout(done, 100));
+			const fired = await look();
+
+			if (fired.isErr() || fired.value !== null) return fired;
+		}
+
+		return Result.ok(null);
+	};
+
 	return Result.ok(
 		await runThrough(run.value, [
 			...(opens ? [() => look(true)] : []),
 			() => clicks(opens ? lay : lay.slice(1)),
 			() => look(),
+			() => resultShown(),
 			async () => {
 				if (slotAt(last(), result)?.item != null) return clicks([shifted(result)]);
 				const returned = await clicks(occupied());
