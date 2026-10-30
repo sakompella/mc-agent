@@ -1,11 +1,18 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
+import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
 import { fairState } from "./state.ts";
-import type { After, Applied, Bot, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Observation, Outcome, Settled } from "./public.ts";
+import { heldStep, seenOf, type StepKit } from "./steps.ts";
+import type { After, Applied, Bot, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
 
 const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities"];
 
-const withoutPixels = ({ png: _png, ...seen }: Observation): Seen => seen;
+const withoutPixels: (observation: Observation) => Seen = seenOf;
+
+/** `mine`'s and `eat`'s `maxMs` when the caller gives none. */
+const MINE_MS = 10_000;
+
+const EAT_MS = 3000;
 
 const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
 
@@ -41,6 +48,65 @@ export const botMember = (core: Core): Bot => {
 		return (await send()).map((acted) => ({ ...acted, after: afterOf(withoutPixels(before.value), "settled" in acted ? acted.settled : NOT_HELD) }));
 	};
 
+	const kit: StepKit = { core, observe };
+
+	/** Holds attack on what the crosshair meets within reach until it meets something else, and waits for the drop. */
+	const mine = async ({ maxMs = MINE_MS, guards }: Partial<Omit<StepOptions, "until">> = {}): Promise<BotOutcome<StepResult>> => {
+		const observed = await observe();
+
+		if (observed.isErr()) return Result.err(observed.error);
+		const before = observed.value;
+		const target = before.crosshair;
+
+		if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "mine works from the game screen"));
+
+		if (target == null || target.kind !== "target" || target.inReach === false)
+			return Result.err({ kind: "NoTarget", phase: "validation", message: target == null ? "the run has the crosshair read off, or it gave nothing" : "nothing within reach is under the crosshair" });
+
+		return heldStep(kit, before, { button: "attack", picksUp: true }, { maxMs, guards, until: ({ changed }) => changed.crosshair !== undefined });
+	};
+
+	/** Equips `name` unless it is selected, then holds use until hunger rises or the selected stack of `name` shrinks. */
+	const eat = async (name: string, { maxMs = EAT_MS, guards }: Partial<Omit<StepOptions, "until">> = {}): Promise<BotOutcome<StepResult>> => {
+		const observed = await observe();
+
+		if (observed.isErr()) return Result.err(observed.error);
+		const hotbar = observed.value.hotbar;
+
+		if (hotbar?.slots[hotbar.selected]?.name !== name) {
+			const equipped = await equip(kit, name, guards);
+
+			if (equipped.isErr()) return equipped;
+			const after = await equipped.value.after;
+
+			if (after.isErr() || after.value.endedBy !== "done") return equipped;
+		}
+
+		const ready = await observe();
+
+		if (ready.isErr()) return Result.err(ready.error);
+		const slot = ready.value.hotbar?.selected;
+
+		return heldStep(
+			kit,
+			ready.value,
+			{ button: "use" },
+			{
+				maxMs,
+				guards,
+				until: ({ changed }) =>
+					(changed.hunger !== undefined && changed.hunger.to > changed.hunger.from) || (changed.hotbar ?? []).some((count) => count.slot === slot && count.item === name && count.to < count.from),
+			},
+		);
+	};
+
+	/** Observes, then holds `drive` from that frame. */
+	const held = async (drive: Parameters<typeof heldStep>[2], options: StepOptions): Promise<BotOutcome<StepResult>> => {
+		const before = await observe();
+
+		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, drive, options);
+	};
+
 	return Object.freeze({
 		observe: async () => (await observe()).map((now) => ({ frame: now.frame, state: fairState(now) })),
 		move: (args) => act(() => core.move(args)),
@@ -49,5 +115,14 @@ export const botMember = (core: Core): Bot => {
 		// SAFETY: `core.interact` answers a held button with `Held` and a click or a key with `Applied`, the type `interact` gives each input.
 		interact: (input: InteractInput) => act(() => core.interact(input)) as never,
 		gui: Object.freeze({ click: (args: ClickArgs) => act(() => core.gui.click(args)) }),
+		hold: (action, options) => held(action === "attack" || action === "use" ? { button: action } : { keys: action, walks: false }, options),
+		mine,
+		walk: ({ until, maxMs, guards, ...keys }) => held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards }),
+		equip: (name, options) => equip(kit, name, options?.guards),
+		eat,
+		findSlots: (name) => findSlots(kit, name),
+		moveItem: (args) => moveItem(kit, args),
+		quickMove: (slot, options) => quickMove(kit, slot, options?.guards),
+		craft: (args) => craft(kit, args),
 	});
 };

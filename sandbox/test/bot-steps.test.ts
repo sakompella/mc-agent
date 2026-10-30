@@ -1,0 +1,296 @@
+import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
+import type { BotOutcome, Guard, Mcsdk, Slot, SlotPlace, StepAfter, StepResult } from "../../mcsdk/src/public.ts";
+import { World } from "./sim/world.ts";
+import { type SimRun, simRun } from "./support.ts";
+
+const afterOf = async (stepped: BotOutcome<StepResult>): Promise<StepAfter> => (await stepped.unwrap("the step").after).unwrap("its after");
+
+const stack = (name: string, count: number) => ({ name, count });
+
+/** How many of each item the slots hold. */
+const held = (slots: readonly Slot[] | null): Record<string, number> =>
+	Object.fromEntries(
+		Map.groupBy(slots ?? [], (slot) => slot.item?.name ?? "")
+			.entries()
+			.map(([name, each]) => [name, each.reduce((sum, slot) => sum + (slot.item?.count ?? 0), 0)]),
+	);
+
+describe("bot steps against the game simulator", () => {
+	let run: SimRun;
+	let sdk: Mcsdk;
+
+	/** The world at rest in the game screen, healthy and fed, far from the tree, with nothing in the inventory, after `setup`. */
+	const fresh = async (setup: (world: World) => void = () => undefined): Promise<void> => {
+		const { world } = run;
+
+		world.screen = "game";
+		Object.assign(world, { health: 20, air: null, hunger: 20, selected: 0, boxedIn: false, target: "tree", distance: 12 });
+		world.items.clear();
+		setup(world);
+		await Bun.sleep(150);
+	};
+
+	beforeAll(async () => {
+		run = await simRun(new World(), { crosshair: "world", reads: ["crosshair"] });
+		sdk = await run.control();
+	});
+
+	afterAll(async () => {
+		await run.stop();
+	});
+
+	test("hold keeps a button down until its condition holds, then lets go: a log comes into the hotbar", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+		});
+		const stepped = await sdk.bot.hold("attack", { until: ({ changed }) => (changed.hotbar ?? []).some((count) => count.to > count.from), maxMs: 5000 });
+		const after = await afterOf(stepped);
+
+		expect(after.endedBy).toBe("until");
+		expect(after.changed.hotbar).toEqual([{ slot: 0, item: "Oak Log", from: 0, to: 1 }]);
+		expect(run.sim.heldKeys).toEqual([]);
+	}, 15_000);
+
+	test("hold runs to maxMs without a condition, chaining core holds past the longest one may be", async () => {
+		await fresh();
+		const holds = run.sim.holds.length;
+		const start = performance.now();
+		const after = await afterOf(await sdk.bot.hold("use", { maxMs: 10_400 }));
+		const chained = run.sim.holds.slice(holds);
+
+		expect(after.endedBy).toBe("limit");
+		expect(performance.now() - start).toBeGreaterThan(10_300);
+		expect(chained.length).toBeGreaterThan(1);
+		expect(chained.slice(1).every((hold, i) => hold.from - (chained[i]?.to ?? Number.NaN) <= 60)).toBe(true);
+	}, 20_000);
+
+	test("mine holds attack until the crosshair leaves the log and reports the log in the inventory; with nothing in reach it sends nothing", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+		});
+		const after = await afterOf(await sdk.bot.mine());
+
+		expect(after.endedBy).toBe("until");
+		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
+		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, from: null, to: stack("Oak Log", 1) }]);
+		const applied = run.sim.applied.length;
+
+		expect(await sdk.bot.mine()).toMatchObject({ status: "error", error: { kind: "NoTarget" } });
+		expect(run.sim.applied.length).toBe(applied);
+	}, 15_000);
+
+	test("walk ends blocked when the feet keep their place, at a condition, or at maxMs with how far it went", async () => {
+		await fresh((world) => {
+			world.boxedIn = true;
+		});
+		const blocked = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000 }));
+
+		expect([blocked.endedBy, blocked.blocked]).toEqual(["blocked", true]);
+		await fresh();
+		const startZ = (await sdk.core.observe()).unwrap().inBlock?.z;
+		const until = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000, until: ({ state }) => state.inBlock !== null && state.inBlock.z !== startZ }));
+
+		expect([until.endedBy, until.blocked]).toEqual(["until", false]);
+		await fresh();
+		const limit = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 600 }));
+
+		expect([limit.endedBy, limit.blocked]).toEqual(["limit", false]);
+		expect(limit.moved?.dz).toBeGreaterThan(1);
+	}, 20_000);
+
+	test("property: a guard that fires mid-hold ends it and after names it; with the guards off the hold runs to maxMs", async () => {
+		const fires: Record<Guard, (world: World) => void> = {
+			damage: (world) => {
+				world.health -= 3;
+			},
+			air: (world) => {
+				world.air = 8;
+			},
+			screen: (world) => {
+				world.screen = "inventory";
+			},
+			death: (world) => {
+				world.screen = "death";
+			},
+		};
+
+		await hegel.testAsync(
+			async (tc) => {
+				const guard = tc.draw(gs.sampledFrom(["damage", "air", "screen", "death"] as const));
+				const off = tc.draw(gs.booleans());
+				const delayMs = tc.draw(gs.integers({ minValue: 150, maxValue: 500 }));
+
+				await fresh();
+				const stepped = sdk.bot.hold("use", { maxMs: 1500, guards: { damage: !off, air: !off, screen: !off, death: !off } });
+
+				await Bun.sleep(delayMs);
+				fires[guard](run.world);
+				const after = await afterOf(await stepped);
+
+				expect(after.endedBy).toBe(off ? "limit" : guard);
+			},
+			{ testCases: 8 },
+		);
+		await fresh();
+	}, 90_000);
+
+	test("equip selects a hotbar slot holding the item, or moves it there from the inventory with clicks and closes it; a missing item is NoItem", async () => {
+		await fresh((world) => {
+			world.items.set("hotbar:3", stack("Bread", 2));
+		});
+		const selected = await afterOf(await sdk.bot.equip("Bread"));
+
+		expect([selected.endedBy, selected.changed.selected]).toEqual(["done", { from: 0, to: 3 }]);
+		await fresh((world) => {
+			world.items.set("hotbar:0", stack("Oak Log", 1));
+			world.items.set("inventory:5", stack("Bread", 2));
+		});
+		const moved = await afterOf(await sdk.bot.equip("Bread"));
+
+		expect(moved.endedBy).toBe("done");
+		expect(moved.state.screen?.kind).toBe("game");
+		expect(moved.state.hotbar?.selected).toBe(1);
+		expect(moved.state.hotbar?.slots[1]).toEqual(stack("Bread", 2));
+		expect(moved.changed.inventory).toEqual([
+			{ group: "hotbar", index: 1, from: null, to: stack("Bread", 2) },
+			{ group: "inventory", index: 5, from: stack("Bread", 2), to: null },
+		]);
+		expect(await sdk.bot.equip("Apple")).toMatchObject({ status: "error", error: { kind: "NoItem", item: "Apple" } });
+	}, 20_000);
+
+	test("eat equips the food and holds use until hunger rises and a bite leaves the stack", async () => {
+		await fresh((world) => {
+			world.hunger = 10;
+			world.items.set("inventory:0", stack("Bread", 3));
+		});
+		const after = await afterOf(await sdk.bot.eat("Bread"));
+
+		expect(after.endedBy).toBe("until");
+		expect(after.changed.hunger).toEqual({ from: 10, to: 15 });
+		expect(after.changed.hotbar).toEqual([{ slot: 0, item: "Bread", from: 3, to: 2 }]);
+	}, 15_000);
+
+	test("craft lays a 2x2 pattern in the inventory's grid from the game screen and takes the result: logs to planks, planks to a table", async () => {
+		await fresh((world) => {
+			world.items.set("hotbar:0", stack("Oak Log", 3));
+		});
+		const planks = await afterOf(await sdk.bot.craft({ grid: [["Oak Log"]], count: 2 }));
+
+		expect(planks.endedBy).toBe("done");
+		expect(planks.state.screen?.kind).toBe("game");
+		expect(planks.state.inventory).toEqual([
+			{ group: "hotbar", index: 0, item: stack("Oak Log", 1) },
+			{ group: "hotbar", index: 1, item: stack("Oak Planks", 8) },
+		]);
+
+		const table = await afterOf(
+			await sdk.bot.craft({
+				grid: [
+					["Oak Planks", "Oak Planks"],
+					["Oak Planks", "Oak Planks"],
+				],
+			}),
+		);
+
+		expect(table.changed.inventory).toEqual([
+			{ group: "hotbar", index: 1, from: stack("Oak Planks", 8), to: stack("Oak Planks", 4) },
+			{ group: "hotbar", index: 2, from: null, to: stack("Crafting Table", 1) },
+		]);
+	}, 20_000);
+
+	test("craft lays a 3x3 pattern at an open crafting table and leaves it open; a 3x3 pattern without one is WrongScreen; a grid that makes nothing gives its stacks back", async () => {
+		const pickaxe = [
+			["Oak Planks", "Oak Planks", "Oak Planks"],
+			[null, "Stick", null],
+			[null, "Stick", null],
+		];
+
+		await fresh((world) => {
+			world.items.set("hotbar:0", stack("Oak Planks", 5));
+			world.items.set("inventory:7", stack("Stick", 2));
+		});
+		expect(await sdk.bot.craft({ grid: pickaxe })).toMatchObject({ status: "error", error: { kind: "WrongScreen", screen: "game" } });
+		run.world.screen = "crafting";
+		await Bun.sleep(150);
+		const crafted = await afterOf(await sdk.bot.craft({ grid: pickaxe }));
+
+		expect(crafted.endedBy).toBe("done");
+		expect(crafted.state.screen?.kind).toBe("crafting");
+		expect(crafted.state.inventory).toEqual([
+			{ group: "hotbar", index: 0, item: stack("Oak Planks", 2) },
+			{ group: "hotbar", index: 1, item: stack("Wooden Pickaxe", 1) },
+		]);
+		const nothing = await afterOf(await sdk.bot.craft({ grid: [["Oak Planks", "Wooden Pickaxe"]] }));
+
+		expect(nothing.endedBy).toBe("no-result");
+		expect(held(nothing.state.inventory)).toEqual(held(crafted.state.inventory));
+		expect(await sdk.bot.craft({ grid: [["Stick"]] })).toMatchObject({ status: "error", error: { kind: "NoItem", item: "Stick" } });
+	}, 20_000);
+
+	test("property: moveItem moves the count asked from one slot to another, merging or swapping a whole stack; quickMove empties the slot; no item is lost", async () => {
+		const places: SlotPlace[] = [
+			{ group: "hotbar", index: 0 },
+			{ group: "hotbar", index: 4 },
+			{ group: "inventory", index: 2 },
+			{ group: "inventory", index: 20 },
+			{ group: "crafting", index: 1 },
+		];
+
+		await hegel.testAsync(
+			async (tc) => {
+				const from = tc.draw(gs.sampledFrom(places));
+				const to = tc.draw(gs.sampledFrom(places.filter((place) => place !== from)));
+				const size = tc.draw(gs.integers({ minValue: 1, maxValue: 12 }));
+				const there = tc.draw(gs.sampledFrom(["empty", "same", "other"] as const));
+				const theirs = tc.draw(gs.integers({ minValue: 1, maxValue: 12 }));
+				const count = there === "other" ? size : tc.draw(gs.integers({ minValue: 1, maxValue: size }));
+				const quick = tc.draw(gs.booleans());
+				const name = (place: SlotPlace) => `${place.group}:${place.index}`;
+				const toStack = there === "empty" ? null : stack(there === "same" ? "Oak Planks" : "Stick", theirs);
+
+				await fresh();
+				run.world.screen = "inventory";
+
+				const setUp = (place: SlotPlace, held: { name: string; count: number } | null) => {
+					if (place.group === "crafting") run.world.grid[place.index] = held;
+					else if (held !== null) run.world.items.set(name(place), held);
+				};
+
+				setUp(from, stack("Oak Planks", size));
+				setUp(to, toStack);
+				await Bun.sleep(150);
+				const stackAt = (place: SlotPlace) => (place.group === "crafting" ? (run.world.grid[place.index] ?? null) : (run.world.items.get(name(place)) ?? null));
+				const total = (): number => [...run.world.items.values(), ...run.world.grid].reduce((sum, held) => sum + (held?.count ?? 0), 0);
+				const before = total();
+
+				if (quick) {
+					expect((await afterOf(await sdk.bot.quickMove(from))).endedBy).toBe("done");
+					expect(stackAt(from)).toBeNull();
+				} else {
+					expect((await afterOf(await sdk.bot.moveItem({ from, to, count }))).endedBy).toBe("done");
+					const rest = size - count;
+
+					if (there === "other") expect([stackAt(from), stackAt(to)]).toEqual([toStack, stack("Oak Planks", size)]);
+					else expect([stackAt(from), stackAt(to)]).toEqual([rest === 0 ? null : stack("Oak Planks", rest), stack("Oak Planks", count + (toStack?.count ?? 0))]);
+				}
+
+				expect([total(), run.world.carried]).toEqual([before, null]);
+			},
+			{ testCases: 12 },
+		);
+		await fresh();
+	}, 120_000);
+
+	test("findSlots finds an item in the inventory with no menu open, and in the open menu's slots", async () => {
+		await fresh((world) => {
+			world.items.set("inventory:3", stack("Stick", 4));
+		});
+		expect((await sdk.bot.findSlots("Stick")).unwrap()).toEqual([{ group: "inventory", index: 3, item: stack("Stick", 4) }]);
+		run.world.screen = "inventory";
+		await Bun.sleep(150);
+		expect((await sdk.bot.findSlots("Stick")).unwrap()).toEqual([{ group: "inventory", index: 3, item: stack("Stick", 4) }]);
+		await fresh();
+	});
+});
