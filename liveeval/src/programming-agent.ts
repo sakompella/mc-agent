@@ -141,6 +141,8 @@ export interface ProgrammingAgentOptions {
 	readonly reconcileCommand?: ReadonlyArray<string>;
 	readonly runsRoot?: string;
 	readonly image?: string;
+	/** The segment of a stopped run this one goes on from (`sandbox/src/cli.ts`, `--continue`): its agent's run directory, why it stopped, the run's play time. */
+	readonly continued?: { readonly from: string; readonly why: string; readonly played_s: number };
 }
 
 /**
@@ -243,6 +245,13 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 					"--liveeval-set",
 					options.set.name,
 				];
+
+				if (options.continued !== undefined) {
+					const continued = `${dir}/continue.json`;
+
+					yield* fs.writeFileString(continued, `${JSON.stringify(options.continued)}\n`).pipe(Effect.orDie);
+					flags.push("--continue", continued);
+				}
 
 				runDir = dir;
 				frames = yield* recordClientFrames(dir);

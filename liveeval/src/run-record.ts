@@ -245,6 +245,11 @@ export type Description = typeof Description.Type;
 
 export const Described = Schema.Struct({ task: Task, description: Description });
 
+/** Where a later segment of a continued run stands (`continuation.ts`): its number, 1 for the first continuation, the first segment's run id and the one before. */
+export const Segment = Schema.Struct({ index: Schema.Int, first: Schema.String, previous: Schema.String });
+
+export type Segment = typeof Segment.Type;
+
 const commonFields = {
 	schema_version: Schema.Literal(SCHEMA_VERSION),
 	backfilled: Schema.Boolean,
@@ -255,6 +260,7 @@ const commonFields = {
 	evaluator_files: Schema.Array(Schema.String),
 	description: Schema.optionalKey(Description),
 	spec: Schema.optionalKey(Schema.JsonObject),
+	segment: Schema.optionalKey(Segment),
 };
 
 export const Scored = Schema.Struct({

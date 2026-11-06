@@ -41,6 +41,18 @@ The model services answer HTTP 429 (rate limited) or 529 (overloaded) when they 
 
 A run that ends `spend-capped` is a valid record of a capped run, with status `ok`: its score is what it reached before the cap. A run whose waits all resumed is a valid score. A run is not when its outcome is `rate-limited`, when a turn or a model call got a 429 or 529 as its answer (`rate_limited_calls` above 0), or when it ended during a wait that never resumed (`unresumed_wait`). Its `status` is then `rate-limited`. A spec's `retry_rate_limited: N` waits 2 minutes, doubling up to 15, and runs it again, up to N times; each run keeps its directory, and the last result is printed.
 
+## Continuing a stopped run
+
+A free play run that stopped before it was done or out of time (it was rate-limited past its pause allowance, crashed or was killed) can go on as a new segment. On such a stop the evaluator reads the player's position, dimension, inventory, equipment and experience while they are still in the world, saves the world and copies its task dimensions to the run directory's `checkpoint/world/`, and writes `checkpoint/checkpoint.json` with why it stopped, the play time and the spend so far (`liveeval/src/continuation.ts`). The sandbox keeps `records/carry.txt`, the conversation as text: the last compaction summary whole, then the newest messages that fit.
+
+A continuation spec names the stopped segment's run directory, relative to the spec:
+
+```json
+{ "continue": "../../logs/runs/20261106-120000-lamo_c" }
+```
+
+Everything else comes from that segment's `spec.json`, so `--ai-config` is refused. The new segment loads the checkpoint world instead of the template, puts the player back with what they carried, and starts the agent with the earlier workspace and the carried conversation, its first event saying the run was continued. Its time cap and spend cap are what the earlier segments left. Health, food, advancements and a bed spawn are not carried. Its run id is the first segment's with `-cN`, and its record's `segment` (`index`, `first`, `previous`) links the segments; the run viewer shows them as one run. Continuing a segment that was itself continued gives the next index.
+
 ## Client options
 
 The client's `options.txt` (`run/client/NAME/instance/` on the client's host) is read before each run and after it, for the settings that change what the agent sees or how its input lands: `fov`, `gamma`, `renderDistance`, `guiScale` and every `key_*` bind (`liveeval/src/client-options.ts`). A run is not comparable, and its `status` is `options-changed`, when one of them differs from `client/options.template.txt` where the template sets it (`fov`, `gamma`, `renderDistance`), or from the client's baseline: the settings it had at the first run that found it standard, kept in `run/client/NAME/options.baseline.txt`. A run that changed a setting therefore does not make the next one pass. `client_options_changed` in the result and in `validity` lists the names, and `client_options_restore` says how to put the client back: stop it, rebuild its instance (`bun tools/src/setup-instances.ts` rewrites `options.txt` from the template) and start it; delete the baseline file only when a new GUI scale or key bind is meant. A set with `MC_CLIENT_SSH` has its file read from the client host over ssh (`MC_CLIENT_DIR/run/client/NAME/instance/options.txt`), never from a copy here; a file that cannot be read is not checked. The mod also refuses clicks on the title, options, world-select, multiplayer, pause, death and chat screens (`mod/README.md`, "Click"), so agent code cannot change these settings in the first place.

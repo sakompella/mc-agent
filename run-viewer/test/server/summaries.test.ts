@@ -22,6 +22,8 @@ const RUN: Run = {
 	model: "claude-sonnet-5-5",
 	set: "lamo",
 	frameSize: null,
+	segment: null,
+	nextSegment: null,
 	evaluator: null,
 	latency: {},
 	resources: [],

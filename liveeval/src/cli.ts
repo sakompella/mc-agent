@@ -15,7 +15,8 @@ import { type Contestant, human } from "./contestant.ts";
 import { GameConnection } from "./game.ts";
 import { exportJob, HARBOR_VERSION } from "./harbor-export.ts";
 import { history, tasks } from "./history.ts";
-import { programmingAgent } from "./programming-agent.ts";
+import { programmingAgent, type ProgrammingAgentOptions } from "./programming-agent.ts";
+import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
@@ -192,15 +193,15 @@ const codeMetricsCommand = Command.make(
 ).pipe(Command.withDescription('What the agent\'s code did in one run (docs/LIVE_TESTS.md, "Code metrics").'));
 
 /** The contestant a spec names: the person `human` plays as, or the programming agent. */
-const contestantOf = (site: Site, spec: LoadedSpec) =>
+const contestantOf = (site: Site, spec: LoadedSpec, continued?: ProgrammingAgentOptions["continued"]) =>
 	Effect.gen(function* () {
 		const server = yield* (yield* Sets).server(site.set.name);
 
-		return spec.human === undefined ? yield* programmingAgent({ root: ROOT, set: site.set, server, spec }) : yield* human(spec.human, server);
+		return spec.human === undefined ? yield* programmingAgent({ root: ROOT, set: site.set, server, spec, continued }) : yield* human(spec.human, server);
 	});
 
-/** The stage of what the spec plays, on the set. */
-const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant) =>
+/** The stage of what the spec plays, on the set; free play goes on from `continued` when given. */
+const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued?: Continuation) =>
 	Effect.gen(function* () {
 		const kill = spec.kill_at_s === undefined ? undefined : { kind: "kill" as const, at_s: spec.kill_at_s };
 		const play = spec.play;
@@ -218,6 +219,7 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant) =>
 			return yield* freeStage(site, { objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server }, contestant, {
 				seconds: spec.seconds ?? FREE_PLAY_S,
 				kill,
+				continued,
 			});
 		}
 
@@ -240,6 +242,23 @@ const run = Command.make(
 	},
 	(args) =>
 		Effect.gen(function* () {
+			const continued = yield* continuationOf(args.spec, `${ROOT}/logs/programming-runs`);
+
+			if (continued !== undefined) {
+				if (Option.isSome(args.aiConfig)) return yield* usage("a continued run keeps the AI config of the run it continues: leave --ai-config out");
+
+				return yield* onSet(continued.spec.set, (site) =>
+					Effect.gen(function* () {
+						const { kill_at_s: _kill, ...spec } = continued.spec;
+						const left = { ...spec, agent: { ...spec.agent, spend_cap_usd: Math.max(0, spec.agent.spend_cap_usd - continued.spentUsd) } };
+						const contestant = yield* contestantOf(site, left, { from: continued.agentRun, why: continued.checkpoint.why, played_s: continued.checkpoint.played_s });
+						const stage = yield* stageOf(site, spec, contestant, continued);
+
+						return yield* runTrial(site, stage, contestant, { ...spec, seconds: stage.task.cap_s });
+					}),
+				);
+			}
+
 			const spec = yield* Effect.fromResult(loadSpec(args.spec, Option.getOrUndefined(args.aiConfig)));
 
 			if (spec.human !== undefined && spec.kill_at_s !== undefined) return yield* usage("a human run has no kill: leave kill_at_s out");

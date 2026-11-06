@@ -14,7 +14,7 @@ import { due, type Interventions, plan as planOf, type Kill } from "./interventi
 import { followPauses, UNFREEZE } from "./pause.ts";
 import { type ReachTask, reach, verifierOf } from "./reach.ts";
 import { deathCount, PlayerOffline, readPosition, UnexpectedReply } from "./replies.ts";
-import { type Description, digest, taskVersion } from "./run-record.ts";
+import { type Description, digest, type Segment, taskVersion } from "./run-record.ts";
 import { hostRoots, recordResources, type Targets } from "./resources.ts";
 import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
 import {
@@ -55,7 +55,9 @@ import {
 	WORLD_SETTINGS,
 	writeAtomic,
 } from "./world-backup.ts";
-import { forceload, release, reset, TASK_DIMENSIONS, type Template, type TemplateChanged, unload, WORLD } from "./worlds.ts";
+import { copyTaskWorld, forceload, loadTaskWorld, release, reset, TASK_DIMENSIONS, type Template, type TemplateChanged, unload, WORLD } from "./worlds.ts";
+import { CHECKPOINT_DIR, type Continuation, writeCheckpoint } from "./continuation.ts";
+import { readPlayerState, restoreCommands } from "./player-state.ts";
 
 /** How long the client gets after the build, so it has the blocks before the contestant starts. */
 const SETTLE = { arena: "1 second", bench: "2 seconds" } as const;
@@ -169,7 +171,14 @@ interface Stage {
 	readonly settle: Duration.Input;
 	/** Run once the contestant has started. */
 	readonly started: Effect.Effect<void, RconUnavailable, Rcon>;
+	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. */
+	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
+	/** Where the run stands among the segments of a continued run; none for a first segment. */
+	readonly segment?: Segment;
 }
+
+/** Ends after which a run is over and keeps no checkpoint: the objective met, the time played out. */
+const FINISHED_ENDS = new Set(["done", "time"]);
 
 /** A scene family's task: build the scene in the arena, which is saved and cloned back. */
 export const arenaStage = (site: Site, scene: Scene, task: Task | ReachTask, contestant: Contestant, options: { readonly seconds?: number; readonly kill?: Kill; readonly runId?: string }) =>
@@ -367,21 +376,69 @@ export const freeStage = (
 	site: Site,
 	free: { readonly objective: string; readonly advancement: string | undefined; readonly rules?: Rules; readonly template: Template; readonly templates: string; readonly server: string },
 	contestant: Contestant,
-	options: { readonly seconds: number; readonly kill?: Kill },
+	options: { readonly seconds: number; readonly kill?: Kill; readonly continued?: Continuation },
 ) =>
 	Effect.gen(function* () {
 		const verifier = free.advancement === undefined ? unscored : advancement(free.advancement);
 		const scenario = `free/${free.template.name}`;
-		const runId = runIdOf(`${yield* site.stamp}-free-${free.template.name}-${contestant.label}`);
+		const { continued } = options;
+		const runId = continued === undefined ? runIdOf(`${yield* site.stamp}-free-${free.template.name}-${contestant.label}`) : `${continued.segment.first}-c${continued.segment.index}`;
 		const rules = free.rules ?? FREE_RULES;
 		const task = { name: "free", cap_s: options.seconds, revision: FREE_REVISION, rules };
 		const draw: Draw = { objective: free.objective, setup: [], bots: [], drawn: {}, verifier };
 		const stage = yield* benchStage(site, { task, seed: 0, draw, template: free.template, templates: free.templates, server: free.server }, contestant, { ...options, runId });
 
+		const main = site.set.player;
+		const [sx, sz] = free.template.start;
+
+		const checkpoint = (player: string, runDir: string, why: string, playedS: number) =>
+			Effect.gen(function* () {
+				const state = yield* readPlayerState(player);
+
+				yield* send("save-all flush");
+				yield* copyTaskWorld(free.server, `${runDir}/${CHECKPOINT_DIR}/world`);
+				yield* writeCheckpoint(runDir, {
+					why,
+					played_s: (continued?.checkpoint.played_s ?? 0) + playedS,
+					spent_before_usd: continued?.spentUsd ?? 0,
+					segment: continued?.segment ?? null,
+					player: state,
+				});
+			});
+
+		const resumed =
+			continued === undefined
+				? {}
+				: {
+						seconds: Math.max(0, options.seconds - continued.checkpoint.played_s),
+						setUp: (runDir: string) =>
+							Effect.gen(function* () {
+								yield* takeDownTaskWorld(site.places, true);
+								yield* writeAtomic(site.places.benchWorld, JSON.stringify({ world: WORLD, run_dir: runDir }));
+								yield* loadTaskWorld(`${continued.from}/${CHECKPOINT_DIR}/world`, free.server);
+							}),
+						build: (player: string) =>
+							Effect.gen(function* () {
+								if (player !== main) yield* send(`tp ${main} ${PARK_POSE}`);
+								yield* preparePlayer(player);
+								yield* forceload(sx, sz, 0);
+								yield* send(at(sx, sz, `tp ${player} ~0.5 ~ ~0.5 0 0`));
+								const [x, y, z] = yield* readPosition(player);
+
+								yield* setRespawn(site.places, main, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
+								yield* release;
+								yield* sendAll(restoreCommands(player, continued.checkpoint.player));
+							}),
+						started: Effect.void,
+						segment: continued.segment,
+					};
+
 		return {
 			...stage,
 			task: { ...stage.task, id: scenario, scenario, family: "free", version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION, rules]) },
 			verifier: `free-${digest([FREE_REVISION, verifier])}`,
+			checkpoint,
+			...resumed,
 		} satisfies Stage;
 	});
 
@@ -542,6 +599,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						endedAt: yield* now,
 						description: yield* describe,
 						spec: recorded,
+						segment: stage.segment,
 						ending,
 					});
 				});
@@ -566,11 +624,19 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* writeDescribed;
 						const bots: Array<TestBot> = [];
 						const pausesRef = yield* Ref.make<Option.Option<Effect.Success<ReturnType<typeof followPauses>>>>(Option.none());
+						const endRef = yield* Ref.make<string | undefined>(undefined);
 
 						const putBack = Effect.gen(function* () {
 							const stopped = yield* attemptAll<Needs>([["contestant stop", contestant.stop], ...bots.map((bot): Step<never> => [`bot ${bot.name} stop`, bot.stop])]);
 							const pauses = yield* Ref.get(pausesRef);
-							const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [...(Option.isSome(pauses) ? [["pause end", pauses.value.end] as const] : []), ...stage.putBack(player)];
+							const end = yield* Ref.get(endRef);
+
+							const checkpoint: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> =
+								stage.checkpoint !== undefined && Option.isSome(pauses) && (end === undefined || !FINISHED_ENDS.has(end))
+									? [["checkpoint", Effect.flatMap(pauses.value.played, (playedS) => stage.checkpoint?.(player, runDir, end ?? "failed", playedS) ?? Effect.void)]]
+									: [];
+
+							const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [...(Option.isSome(pauses) ? [["pause end", pauses.value.end] as const] : []), ...checkpoint, ...stage.putBack(player)];
 							const reconnected = yield* Effect.result(overNewConnection(attemptAll(steps)));
 							const failures = [...stopped, ...(Result.isSuccess(reconnected) ? reconnected.success : [{ step: "cleanup connection", reason: reconnected.failure.message }])];
 
@@ -610,6 +676,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							const server = yield* recording.server;
 							const resourceUse = yield* resources.stop;
 							const result = yield* watched;
+
+							yield* Ref.set(endRef, result.end);
 							const deaths = yield* overNewConnection(deathCount(player));
 							const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
 							const unresumed = yield* pauses.unresumed;

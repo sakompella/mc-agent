@@ -24,7 +24,7 @@ import {
 	type RecordedManifest,
 	type ToolResultMessage,
 } from "../../../sandbox/src/records.ts";
-import type { Evaluator, Moment, ResourcePoint, Run, RunSummary, ToolMoment } from "../wire.ts";
+import { type Evaluator, type Moment, type ResourcePoint, type Run, type RunSummary, Segment, type ToolMoment } from "../wire.ts";
 import { isoMs, readText, truthy } from "./python.ts";
 import { trackOf } from "./tracks.ts";
 
@@ -40,6 +40,15 @@ export const readResult = (evalDir: string): ResultRow | undefined => {
 	const text = readText(join(evalDir, "result.json"));
 
 	return text === undefined ? undefined : Option.getOrUndefined(decodeResult(parseJson(text)));
+};
+
+const decodeSegment = Schema.decodeUnknownOption(Schema.Struct({ segment: Schema.optionalKey(Segment) }));
+
+/** Where the run stands in a continued run, from the evaluator's `run.json`; none for a first segment, or when the evaluator wrote no record yet. */
+export const readSegment = (evalDir: string): Segment | null => {
+	const text = readText(join(evalDir, "run.json"));
+
+	return text === undefined ? null : Option.match(decodeSegment(parseJson(text)), { onNone: () => null, onSome: ({ segment }) => segment ?? null });
 };
 
 const unreadable = (path: string, reason: string): RecordUnreadable => new RecordUnreadable({ path, reason });
@@ -465,10 +474,11 @@ export const summarize = (runDir: string, evalDir: string, manifest: RecordedMan
 		done: result?.done ?? null,
 		timeToDoneS: result?.time_to_done_s ?? null,
 		end: result?.end ?? null,
+		segment: readSegment(evalDir),
 	};
 };
 
-export const readRun = (runDir: string, evalDir: string, manifest: RecordedManifest): Run => {
+export const readRun = (runDir: string, evalDir: string, manifest: RecordedManifest, nextSegment: string | null): Run => {
 	const recordsDir = join(runDir, "records");
 	const result = readResult(evalDir);
 	const startedAt = isoMs(manifest.startedAt);
@@ -497,6 +507,8 @@ export const readRun = (runDir: string, evalDir: string, manifest: RecordedManif
 		model: main?.model ?? null,
 		set: setOf(result, manifest),
 		frameSize: frameSizeOf(result),
+		segment: readSegment(evalDir),
+		nextSegment,
 		evaluator: evaluatorOf(result, startedAt, evalDir),
 		latency: traced.latency,
 		resources: readResources(evalDir),
@@ -615,7 +627,17 @@ const recordsAt = (roots: Roots): RunRecords["Service"] => {
 			Effect.flatMap((runs) => reading(roots.runs, () => runs.map(({ id, manifest }) => summarize(dirs(id).runDir, dirs(id).evalDir, manifest)))),
 			Effect.map((runs) => runs.toSorted((a, b) => b.startedAt - a.startedAt)),
 		),
-		read: (run) => manifestOf(run).pipe(Effect.flatMap((manifest) => reading(dirs(run).runDir, () => readRun(dirs(run).runDir, dirs(run).evalDir, manifest)))),
+		read: (run) =>
+			manifestOf(run).pipe(
+				Effect.flatMap((manifest) =>
+					reading(dirs(run).runDir, () => {
+						const segment = readSegment(dirs(run).evalDir);
+						const next = `${segment?.first ?? run}-c${(segment?.index ?? 0) + 1}`;
+
+						return readRun(dirs(run).runDir, dirs(run).evalDir, manifest, isManifest(readManifest(dirs(next).runDir)) ? next : null);
+					}),
+				),
+			),
 		version: (run) => manifestOf(run).pipe(Effect.flatMap(() => reading(dirs(run).runDir, () => version(dirs(run).runDir, dirs(run).evalDir)))),
 		image: (run, name) => manifestOf(run).pipe(Effect.flatMap(() => reading(dirs(run).runDir, () => Option.fromUndefinedOr(imageOf(join(dirs(run).runDir, "records"), name))))),
 		clientFrame: (run, name) => manifestOf(run).pipe(Effect.flatMap(() => reading(dirs(run).evalDir, () => Option.fromUndefinedOr(clientFrameOf(dirs(run).evalDir, name))))),
