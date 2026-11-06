@@ -2,7 +2,7 @@ import { hostname } from "node:os";
 import { relative } from "node:path";
 import { Effect, FileSystem, Predicate, Schema, type Types } from "effect";
 import { writeAtomic } from "./world-backup.ts";
-import { agentVersion, type Description, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION } from "./run-record.ts";
+import { agentVersion, type Description, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment } from "./run-record.ts";
 
 export const RECORD = "run.json";
 
@@ -167,6 +167,7 @@ export const recordOf = (options: {
 	readonly endedAt: string;
 	readonly description: Description;
 	readonly spec: Schema.JsonObject;
+	readonly segment?: Segment;
 	readonly ending: Ending;
 }) =>
 	Effect.gen(function* () {
@@ -203,10 +204,12 @@ export const recordOf = (options: {
 			spec: options.spec,
 		};
 
-		if (options.ending.outcome === "failed") return { ...common, outcome: "failed", failure: options.ending.failure } satisfies Record;
+		const placed = options.segment === undefined ? common : { ...common, segment: options.segment };
+
+		if (options.ending.outcome === "failed") return { ...placed, outcome: "failed", failure: options.ending.failure } satisfies Record;
 		const { verifier, validity, usage, recordings, extra } = options.ending;
 
-		return { ...common, outcome: "scored", verifier, validity, usage, recordings, ...extra } satisfies Record;
+		return { ...placed, outcome: "scored", verifier, validity, usage, recordings, ...extra } satisfies Record;
 	});
 
 /** The flat row of `result.json` (docs/LIVE_TESTS.md, "Early-game tasks"), as readers before the run record take it. */

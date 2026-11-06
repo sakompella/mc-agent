@@ -31,6 +31,7 @@ import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
+import { carriedTranscript } from "./carry.ts";
 import { compactionFor, gameSummary, reportingSummaries } from "./compaction.ts";
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -59,12 +60,16 @@ export const ToolPolicy = defineDoc<{ disabled: ToolName[] }>({
 /** The longest tool result the model gets, in characters. A longer one is cut, and the result says how much was cut. */
 export const MAX_RESULT_CHARS = 20_000;
 
+/** How often, at most, a main reply writes the transcript a continued run starts from: a crash loses at most this much of it. */
+const CARRY_EVERY_MS = 30_000;
+
 /**
- * What reaches the main conversation as an event: the start of the run, a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
  * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
 	| { kind: "run-started" }
+	| { kind: "run-continued"; why: string; transcript: string }
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
@@ -92,6 +97,8 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 	switch (event.kind) {
 		case "run-started":
 			return at(now, RUN_STARTED);
+		case "run-continued":
+			return at(now, runContinued(event.why, event.transcript));
 		case "chat":
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "note":
@@ -126,6 +133,10 @@ export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_00
 /** The first event of a run, which starts its first turn. */
 export const RUN_STARTED = "The run has started. The objective is in the system prompt.";
 
+/** The first event of a continued run, in place of `RUN_STARTED`: the run stopped, `why`, and goes on in a new conversation that starts from `transcript`. */
+export const runContinued = (why: string, transcript: string): string =>
+	`The run continues after it stopped (${why}). It is the same run: the objective is in the system prompt, and the time played before the stop counts. The player and the world are as they were at the stop. /work is as it was, but nothing of yours runs: every process was ended, bash ids start again from 1, and the earlier bash logs are gone. Your conversation before the stop, as far as it is kept, follows.\n\n<earlier-conversation>\n${transcript}\n</earlier-conversation>`;
+
 /** The one event of the post-run turn. */
 export const RUN_OVER =
 	"The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, or you have any other issues or complaints, file each with `papercut`, one report per problem. Then end your turn.";
@@ -147,7 +158,7 @@ const requestIdOf = (event: MainLoopEvent): string =>
 						? `nudge-${event.nudge}`
 						: event.kind === "context"
 							? `context-${event.nudge}`
-							: "run-started";
+							: event.kind;
 
 const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
 
@@ -586,6 +597,18 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	});
 
 	const mainTools = shelley ? [...tools, compactTool] : tools;
+	let carriedAt = 0;
+	let carrying: Promise<void> | null = null;
+
+	/** Writes the transcript a continued run starts from (`carriedTranscript`) into the records, from the context as it was committed; a write asked for while one runs is that one. */
+	const saveCarry = (): Promise<void> =>
+		(carrying ??= root
+			.context(context)
+			.then((view) => writeFileSync(runtime.layout.carry, `${carriedTranscript(view)}\n`, { mode: 0o600 }))
+			.finally(() => {
+				carrying = null;
+			}));
+
 	const nudges = shelley ? openNudges(mainModel.contextWindow - compaction.reserveTokens - compaction.backgroundTokens) : null;
 	let contextNudges = 0;
 
@@ -637,6 +660,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 						if (api.conversationId === root.id) turn = span;
 						else forkTurns.set(api.conversationId, span);
+
+						if (api.conversationId === root.id && end.getTime() - carriedAt >= CARRY_EVERY_MS) {
+							carriedAt = end.getTime();
+							void saveCarry().catch((error: Error) => console.error(`main loop: carry export: ${error.message}`));
+						}
 
 						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
 
@@ -924,6 +952,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						writeFileSync(runtime.layout.conversation, `${view.entries.flatMap((entry) => (entry.model ?? []).flatMap(exportLines)).join("\n")}\n`, { mode: 0o600 });
 					},
 				},
+				{ name: "carry export", run: () => (carrying ?? Promise.resolve()).then(saveCarry) },
 				{ name: "harness", run: () => harness.close(context) },
 			]);
 		}),

@@ -1,6 +1,6 @@
 import { encodeSpec, loadSpec } from "../../liveeval/src/run-spec.ts";
 import { DEFAULT_READS, helperReadOptions } from "./helper-reads.ts";
-import { readFileSync, realpathSync } from "node:fs";
+import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
 import { Result } from "better-result";
@@ -8,7 +8,7 @@ import { systemClock } from "./bridge/clock.ts";
 import { programmingBridgePort } from "./game.ts";
 import { RATE_LIMIT_POLICY } from "./models/rate-limit.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
-import { runAgent } from "./agent.ts";
+import { type Continued, runAgent } from "./agent.ts";
 import { runProgram } from "./program.ts";
 import { reconcile } from "./reconcile.ts";
 import { newRunId, runLayout } from "./runtime.ts";
@@ -24,14 +24,16 @@ const USAGE = `usage:
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
                                    The program takes control itself (mcsdk.core.takeControl()) before it acts. Every helper read is on.
                                    The broker presses respawn a second after each death.
-  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME]
+  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--continue FILE]
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
                                    for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
                                    Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited. When all its model calls
                                    together have cost the spec's spend_cap_usd (a free play spec names it), it ends as spend-capped.
                                    SIGUSR1 ends the run as finished; after it or the time cap the agent has a short post-run turn to file
-                                   papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile
+                                   papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
+                                   --continue makes the run the next segment of a stopped one: FILE is JSON { from, why, played_s }, the earlier
+                                   segment's run directory, why it stopped and the play time of the segments before; --config gives what is left
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
                                    when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
@@ -61,6 +63,7 @@ const { positionals, values } = parseArgs({
 		server: { type: "string" },
 		config: { type: "string" },
 		"liveeval-set": { type: "string" },
+		continue: { type: "string" },
 	},
 });
 
@@ -162,6 +165,28 @@ const runProgramCommand = async (): Promise<number> => {
 /** A free play spec's time cap when it gives none. */
 const AGENT_SECONDS = 600;
 
+/** The workspace a stopped run left: the live one, else the copy in its records. */
+const leftWorkspace = (dir: string): string => {
+	const layout = runLayout(dirname(dir), basename(dir));
+
+	return existsSync(layout.workspace) ? layout.workspace : layout.savedWorkspace;
+};
+
+/** The `--continue` file as the agent takes it (`Continued`). */
+const continuedFrom = (file: string): Result<Continued, Error> =>
+	Result.try(() => {
+		const { from, why, played_s: playedS } = JSON.parse(readFileSync(file, "utf8"));
+		const dir = realpathSync(String(from));
+		const carry = runLayout(dirname(dir), basename(dir)).carry;
+
+		return {
+			why: String(why),
+			playedMs: Number(playedS) * 1000,
+			workspace: leftWorkspace(dir),
+			transcript: existsSync(carry) ? readFileSync(carry, "utf8").trimEnd() : "(none was kept)",
+		};
+	});
+
 const runAgentCommand = async (): Promise<number> => {
 	const { config, "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
@@ -190,6 +215,9 @@ const runAgentCommand = async (): Promise<number> => {
 
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
+	const continued = values.continue === undefined ? undefined : continuedFrom(values.continue);
+
+	if (continued?.isErr() === true) return failed(`cannot read the run to continue from ${values.continue}: ${continued.error.message}`);
 
 	const ran = await runAgent(
 		{
@@ -213,6 +241,7 @@ const runAgentCommand = async (): Promise<number> => {
 			stateDump: agent.state_dump,
 			porcelain: agent.porcelain,
 			spec: encodeSpec(spec),
+			continued: continued?.unwrap(),
 		},
 		({ finish, stop }) => {
 			process.on("SIGUSR1", finish);

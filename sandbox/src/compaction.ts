@@ -101,7 +101,8 @@ const toolCallText = (call: ToolCall): string =>
 		.map(([key, value]) => `${key}=${JSON.stringify(value)}`)
 		.join(", ")})`;
 
-const transcriptParts = (message: Message): string[] => {
+/** One message as lines of the plain-text transcript `transcript` reads. */
+export const transcriptParts = (message: Message): string[] => {
 	if (message.role === "system") return [];
 
 	if (message.role !== "assistant") {

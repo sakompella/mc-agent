@@ -73,7 +73,7 @@ const EVENT_LOG = "events.jsonl";
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
  * and the agent records: the manifest, the SDK the run used (mounted read-only), a record per bash command, blobs named by their sha256,
- * the papercut log, the main loop's session store and its text export, the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
+ * the papercut log, the main loop's session store, its text export and the transcript a continuation carries (`carriedTranscript`), the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -92,6 +92,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		papercuts: join(records, "papercut.jsonl"),
 		session: join(records, "session.sqlite"),
 		conversation: join(records, "conversation.txt"),
+		carry: join(records, "carry.txt"),
 		rateLimits: join(records, "rate-limits.jsonl"),
 		savedWorkspace: join(records, "workspace"),
 		socket: join(dir, "control", "broker.sock"),
@@ -308,6 +309,11 @@ export type RuntimeOptions = {
 	/** Whether the run's `/node_modules/mcsdk` has `bot`, on unless false, recorded in the manifest's switches. */
 	porcelain?: boolean;
 	host?: HostLaunch;
+	/**
+	 * The workspace of the run this one continues, copied whole as root of the containers' user namespace in place of a seed, its bash logs (`.bash`) and event log left out:
+	 * the bash ids of the new run start again from 1. `knowledgeSeed` is not used with it.
+	 */
+	carriedWorkspace?: string;
 };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
@@ -370,7 +376,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const fail = (message: string) => Result.err(new RuntimeFailed({ message }));
 
 	const made = Result.try(() => {
-		for (const dir of [layout.dir, layout.workspace, layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
+		for (const dir of [layout.dir, ...(options.carriedWorkspace === undefined ? [layout.workspace] : []), layout.control, layout.records, layout.blobs]) mkdirSync(dir, { mode: 0o700 });
 		copySdk(layout.sdk, options.porcelain !== false);
 		const bundle = libraryBundle(join(options.runsRoot, LIBRARY_STORE));
 
@@ -386,11 +392,24 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const unshareCommand: Unshare = options.unshare ?? ((command) => unshare(command));
 
 	const seeded =
-		options.knowledgeSeed === undefined
-			? Result.try(() => prepareKnowledge(layout.workspace, null))
-			: (await unshareCommand([process.execPath, KNOWLEDGE, resolve(options.knowledgeSeed), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
+		options.carriedWorkspace === undefined
+			? options.knowledgeSeed === undefined
+				? Result.try(() => prepareKnowledge(layout.workspace, null))
+				: (await unshareCommand([process.execPath, KNOWLEDGE, resolve(options.knowledgeSeed), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))))
+			: (await unshareCommand([process.execPath, COPY_TREE, resolve(options.carriedWorkspace), layout.workspace])).andThen(() =>
+					Result.try(() => {
+						for (const left of [".bash", EVENT_LOG]) rmSync(join(layout.workspace, left), { recursive: true, force: true });
 
-	if (seeded.isErr()) return fail(`cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`);
+						return null;
+					}),
+				);
+
+	if (seeded.isErr())
+		return fail(
+			options.carriedWorkspace === undefined
+				? `cannot make the seeded folders ${options.knowledgeSeed === undefined ? "" : `from the seed ${options.knowledgeSeed}: `}${String(seeded.error)}`
+				: `cannot carry the workspace ${options.carriedWorkspace}: ${String(seeded.error)}`,
+		);
 	const seedSha256 = seeded.value;
 	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false, options.about.compaction?.prompt === "shelley", options.porcelain !== false));
 

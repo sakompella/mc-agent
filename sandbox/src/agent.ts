@@ -20,7 +20,7 @@ import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
  * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`). `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapUsd"> & {
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapUsd" | "carriedWorkspace"> & {
 	/** What all the run's model calls may cost in all, in US dollars at list prices; when it is reached the run ends as `spend-capped`. */
 	spendCapUsd: number;
 	objective: string;
@@ -35,7 +35,15 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapU
 	postRun?: PostRunLimits;
 	startEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
 	startForkEnv?: (layout: RunLayout) => Promise<SandboxEnv>;
+	/** The run this one continues, when it is a later segment of a run: `Continued`. */
+	continued?: Continued;
 };
+
+/**
+ * What a segment of a run carries from the one before it: why that one stopped, the time played in the segments before, the workspace the last one left
+ * and its conversation as `carriedTranscript` wrote it. The segment's `seconds` and `spendCapUsd` are what the run has left; its pause allowance is the policy's afresh.
+ */
+export type Continued = { why: string; playedMs: number; workspace: string; transcript: string };
 
 /** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run. */
 export const containerEnv =
@@ -77,7 +85,9 @@ export const runAgent = async (
 ): Promise<Result<{ layout: RunLayout; outcome: AgentOutcome; failures: StepFailure[] }, RuntimeFailed>> => {
 	const { promise: ended, resolve: end } = Promise.withResolvers<AgentOutcome["ended"]>();
 	const stopping = new AbortController();
+	const playedBefore = options.continued?.playedMs ?? 0;
 	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
+	const playedMs = (agoMs?: number): number => playedBefore + limit.playedMs(agoMs);
 
 	const runtime = await startRuntime({
 		...options,
@@ -93,6 +103,8 @@ export const runAgent = async (
 			spec: options.spec ?? null,
 		},
 		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
+		spendCapUsd: options.spendCapUsd,
+		carriedWorkspace: options.continued?.workspace,
 	});
 
 	if (runtime.isErr()) return Result.err(runtime.error);
@@ -126,7 +138,7 @@ export const runAgent = async (
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
 			activity: idle,
-			playedMs: limit.playedMs,
+			playedMs,
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
 			gameSummary: gameSummaryFor(options.compaction, options.objective),
@@ -142,7 +154,7 @@ export const runAgent = async (
 				stopping.abort();
 			},
 		});
-		await loop.deliver({ kind: "run-started" });
+		await loop.deliver(options.continued === undefined ? { kind: "run-started" } : { kind: "run-continued", why: options.continued.why, transcript: options.continued.transcript });
 		starting();
 		const why = await ended;
 

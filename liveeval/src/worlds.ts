@@ -126,6 +126,29 @@ const copyWorld = (source: string, target: string) =>
 
 export const unload = lamo(`world unload ${WORLD} discard`);
 
+/** Copies the task world's dimensions in the server's folder `server` into `to`, one folder each, as the server last saved them: `save-all flush` first. */
+export const copyTaskWorld = (server: string, to: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		for (const dimension of TASK_DIMENSIONS) if (yield* fs.exists(`${server}/${dimension}`)) yield* copyWorld(`${server}/${dimension}`, `${to}/${dimension}`);
+	});
+
+/** Unloads the task world without saving, puts the dimensions `copyTaskWorld` kept in `from` over its folders, and loads it. The players must be out of the world first. */
+export const loadTaskWorld = (from: string, server: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		yield* unload;
+
+		for (const dimension of TASK_DIMENSIONS) {
+			if (yield* fs.exists(`${from}/${dimension}`)) yield* copyWorld(`${from}/${dimension}`, `${server}/${dimension}`);
+			else yield* fs.remove(`${server}/${dimension}`, { recursive: true, force: true });
+		}
+
+		yield* lamo(`world load ${WORLD}`);
+	});
+
 /**
  * Unloads the task world without saving, checks the template, copies it over the world's folder and loads it. The players must be out of
  * the world first. Fails with TemplateChanged, before anything is copied, when the template is not the one its record names.
