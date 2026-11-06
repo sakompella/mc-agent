@@ -2,6 +2,7 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
+import { gameSummaryFor } from "./compaction.ts";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
@@ -27,7 +28,7 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapU
 	seconds: number;
 	set: Manifest["set"];
 	disabled: readonly ToolName[];
-	/** The run spec's compaction thresholds, over `compactionFor`'s, and summary prompt. */
+	/** The run spec's compaction thresholds, over `compactionFor`'s, and summary prompt (`game` where it names none). */
 	compaction?: CompactionSettings;
 	/** The run spec it was given, encoded, for the manifest. */
 	spec?: Json;
@@ -128,7 +129,7 @@ export const runAgent = async (
 			playedMs: limit.playedMs,
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
-			gameSummary: options.compaction?.prompt === "game" ? { objective: options.objective } : undefined,
+			gameSummary: gameSummaryFor(options.compaction, options.objective),
 			stateDump: options.stateDump,
 		});
 

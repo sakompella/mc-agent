@@ -246,10 +246,10 @@ export type MainLoopOptions = {
 	leftMs: () => number;
 	/**
 	 * The run spec's compaction thresholds, over `compactionFor`'s for the model. With `prompt: "shelley"` the main conversation gets the `compact` tool
-	 * and, past the background start, a message asking it to compact; pi-durable then compacts only at the blocking threshold, with its stock summary.
+	 * and, past the background start, a message asking it to compact; pi-durable then compacts only at the blocking threshold, with the game summary where `gameSummary` is given.
 	 */
 	compaction?: CompactionSettings;
-	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries. */
+	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries (a run spec's `stock`). */
 	gameSummary?: { objective: string } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`. */
 	stateDump?: boolean;
