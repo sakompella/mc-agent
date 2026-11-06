@@ -33,7 +33,7 @@ describe("bot steps against the game simulator", () => {
 	};
 
 	beforeAll(async () => {
-		run = await simRun(new World(), { crosshair: "world", reads: ["crosshair"] });
+		run = await simRun(new World([], { autoRespawnMs: null }), { crosshair: "world", reads: ["crosshair"] });
 		sdk = await run.control();
 	});
 

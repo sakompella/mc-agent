@@ -124,6 +124,9 @@ const transcript = (messages: readonly Message[]): string => messages.flatMap(tr
 /** A game run as its compaction summaries are told it: the objective, word for word, and the play time left when a summary is asked for. */
 export type GameRun = { readonly objective: string; readonly timeLeft: () => string };
 
+/** The game summary's settings for a run whose compaction is `settings`: every prompt but `stock`, so a run that names none, and `shelley` at its blocking threshold, summarize with the game prompt. */
+export const gameSummaryFor = (settings: CompactionSettings | undefined, objective: string): { objective: string } | undefined => (settings?.prompt === "stock" ? undefined : { objective });
+
 /** The summarizer: the main loop's model, at its effort, with the stock summary's answer limit. */
 export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };
 

@@ -45,9 +45,10 @@ const Tokens = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
 /**
  * The main conversation's compaction: its thresholds in tokens of context (the background compaction's start, the recent context kept verbatim, and
  * the reserve below the model's input limit above which a turn blocks on a compaction; each left out is `compactionFor`'s for the model,
- * sandbox/src/compaction.ts), and the prompt of its summaries: `stock`, pi-durable's, which is not told the objective, `game`, which is
- * given the run's objective and time left (`gameSummary`), or `shelley`, where the model compacts its own context with the `compact` tool when asked
- * at the background start, and the stock summary runs only at the blocking threshold (sandbox/src/compact-tool.ts). Left out, it is `stock`.
+ * sandbox/src/compaction.ts), and the prompt of its summaries: `game`, the default, which is
+ * given the run's objective and time left (`gameSummary`), `stock`, pi-durable's, which is not told the objective, or `shelley`, where the model compacts its own
+ * context with the `compact` tool when asked at the background start, and the game summary runs only at the blocking threshold (sandbox/src/compact-tool.ts).
+ * Left out, it is `game`.
  */
 export const CompactionSettings = Schema.Struct({
 	background_start_tokens: Schema.optionalKey(Tokens),

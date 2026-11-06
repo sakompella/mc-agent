@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
+import { gameSummaryFor } from "../src/compaction.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, simRuntime, testerSays } from "./support.ts";
@@ -92,3 +93,11 @@ test("a game run's compaction asks for its summary with the objective and the ti
 	expect(traced[0]).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", tokens: { input: expect.any(Number), output: expect.any(Number) } } });
 	await t.stop();
 }, 60_000);
+
+test("a run spec that names no prompt, or shelley, gets the game summary, and only stock the pi-durable one", () => {
+	expect(gameSummaryFor(undefined, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
+	expect(gameSummaryFor({ reserve_tokens: 1_000 }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
+	expect(gameSummaryFor({ prompt: "game" }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
+	expect(gameSummaryFor({ prompt: "shelley" }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
+	expect(gameSummaryFor({ prompt: "stock" }, OBJECTIVE)).toBeUndefined();
+});

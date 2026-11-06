@@ -167,6 +167,8 @@ const MODEL = { provider: "faux-compact", modelId: "faux" } as const;
 
 const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW } as const;
 
+const OBJECTIVE = "Make an iron sword.";
+
 const lastText = (context: TranscriptContext): string => {
 	const last = context.messages.at(-1);
 
@@ -192,6 +194,7 @@ const shelleyLoop = async (
 	respond: (context: TranscriptContext) => AssistantMessage,
 	contextWindow: number,
 	compaction: { background_start_tokens: number; keep_recent_tokens: number; reserve_tokens: number },
+	gameSummary?: { objective: string },
 ) => {
 	const t = await simRuntime({ about: { ...ABOUT, compaction: { ...compaction, prompt: "shelley" } } });
 	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow, maxTokens: 1_000 }] });
@@ -216,6 +219,7 @@ const shelleyLoop = async (
 		alias: "main",
 		instructions: "You play.",
 		compaction: { ...compaction, prompt: "shelley" },
+		gameSummary,
 		startEnv: () => hostEnv(t.runtime.layout.workspace),
 		disabled: [],
 	});
@@ -301,19 +305,18 @@ test("a model that compacts on the nudge lists the older entries, has one edit r
 	}
 }, 60_000);
 
-test("a model that ignores the nudge gets it once, and the stock summary runs only at the blocking threshold, traced as a compaction", async () => {
+test("a model that ignores the nudge gets it once, and the game summary runs only at the blocking threshold, traced as a compaction", async () => {
 	const requests: TranscriptContext[] = [];
 
-	const asksForSummary = (context: TranscriptContext): boolean =>
-		context.messages.some((message: Message) => message.role === "system" && JSON.stringify(message.content).includes("context summarization assistant"));
+	const asksForSummary = (context: TranscriptContext): boolean => context.messages.some((message: Message) => JSON.stringify(message.content).includes("<conversation>"));
 
 	const respond = (context: TranscriptContext): AssistantMessage => {
 		requests.push(structuredClone(context));
 
-		return fauxAssistantMessage(fauxText(asksForSummary(context) ? "## Goal\nwalk" : "ok"));
+		return fauxAssistantMessage(fauxText(asksForSummary(context) ? "## Objective\nwalk" : "ok"));
 	};
 
-	const { t, loop } = await shelleyLoop(respond, 10_000, { background_start_tokens: 1_000, keep_recent_tokens: 10, reserve_tokens: 1_000 });
+	const { t, loop } = await shelleyLoop(respond, 10_000, { background_start_tokens: 1_000, keep_recent_tokens: 10, reserve_tokens: 1_000 }, { objective: OBJECTIVE });
 
 	try {
 		const compactions = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "compaction");
@@ -349,6 +352,8 @@ test("a model that ignores the nudge gets it once, and the stock summary runs on
 			.flatMap((message) => (message.role === "user" && NUDGE.test(untimed(messageText(message.content))) ? [message.timestamp] : []));
 
 		expect(new Set(nudges).size).toBe(1);
+		expect(JSON.stringify(requests.find(asksForSummary)?.messages)).toContain(OBJECTIVE);
+		expect(JSON.stringify(requests.find(asksForSummary)?.messages)).not.toContain("context summarization assistant");
 	} finally {
 		await loop.stop();
 		await t.stop();
