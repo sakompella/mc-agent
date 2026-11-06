@@ -21,6 +21,8 @@ const replay: Run = {
 	model: null,
 	set: "lamo_b",
 	frameSize: null,
+	segment: null,
+	nextSegment: null,
 	evaluator: null,
 	latency: {},
 	resources: [],

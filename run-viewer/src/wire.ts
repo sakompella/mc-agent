@@ -8,6 +8,11 @@ const Text = Schema.NullOr(Schema.String);
 
 export const FrameSize = Schema.Struct({ width: Schema.Int, height: Schema.Int });
 
+/** Where a run stands in a continued run: its number (1 for the first continuation), the first segment's run id and the run before it. */
+export const Segment = Schema.Struct({ index: Schema.Int, first: Schema.String, previous: Schema.String });
+
+export type Segment = typeof Segment.Type;
+
 export const RunSummary = Schema.Struct({
 	id: Schema.String,
 	startedAt: Ms,
@@ -19,6 +24,7 @@ export const RunSummary = Schema.Struct({
 	done: Schema.NullOr(Schema.Boolean),
 	timeToDoneS: Schema.NullOr(Schema.Number),
 	end: Text,
+	segment: Schema.NullOr(Segment),
 });
 
 export type RunSummary = typeof RunSummary.Type;
@@ -163,6 +169,8 @@ export const Run = Schema.Struct({
 	model: Text,
 	set: Text,
 	frameSize: Schema.NullOr(FrameSize),
+	segment: Schema.NullOr(Segment),
+	nextSegment: Text,
 	evaluator: Schema.NullOr(Evaluator),
 	latency: Latency,
 	resources: Schema.Array(ResourcePoint),

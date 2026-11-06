@@ -5,6 +5,7 @@ import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
 import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
+import { continuations, groupSegments } from "../../../view/segments.ts";
 import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
 import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
@@ -94,13 +95,19 @@ const headerView = (h: H, inputs: ViewInputs, left: ReadonlyArray<Html>): Html =
 
 const resultText = (summary: RunSummary): string => (summary.done === true ? `done ${clockText((summary.timeToDoneS ?? 0) * 1000)}` : (summary.end ?? summary.status));
 
-const runRow = (h: H, summary: RunSummary, current: Option.Option<string>): Html =>
+const idText = (summary: RunSummary, later: number): string =>
+	summary.segment === null ? (later > 0 ? `${summary.id} · ${later + 1} segments` : summary.id) : `segment ${summary.segment.index + 1} · ${summary.id}`;
+
+const runRow = (h: H, summary: RunSummary, current: Option.Option<string>, later: number): Html =>
 	h.keyed("a")(
 		summary.id,
-		[h.Class(Option.contains(current, summary.id) ? "run on" : "run"), h.Href(runRouter({ run: Option.some(summary.id), t: Option.none() }))],
+		[
+			h.Class([Option.contains(current, summary.id) ? "run on" : "run", summary.segment === null ? "" : "segment"].join(" ").trim()),
+			h.Href(runRouter({ run: Option.some(summary.id), t: Option.none() })),
+		],
 		[
 			h.span([h.Class("started")], [new Date(summary.startedAt).toLocaleString()]),
-			h.span([h.Class("id")], [summary.id]),
+			h.span([h.Class("id")], [idText(summary, later)]),
 			h.span([h.Class("task")], [summary.task ?? summary.objective ?? ""]),
 			h.span([h.Class("set")], [summary.set ?? ""]),
 			h.span([h.Class("size")], [summary.frameSize === null ? "" : `${summary.frameSize.width}x${summary.frameSize.height}`]),
@@ -108,15 +115,18 @@ const runRow = (h: H, summary: RunSummary, current: Option.Option<string>): Html
 		],
 	);
 
+const runRows = (h: H, runs: ReadonlyArray<RunSummary>, current: Option.Option<string>): ReadonlyArray<Html> =>
+	groupSegments(runs).map((summary) => runRow(h, summary, current, continuations(runs, summary.id)));
+
 const runListView = (h: H, model: Model, current: Option.Option<string>): Html =>
 	h.div(
 		[h.Class("runlist")],
 		AsyncData.match(model.runs, {
 			onIdle: () => [h.p([h.Class("none")], ["Loading the runs."])],
 			onLoading: () => [h.p([h.Class("none")], ["Loading the runs."])],
-			onRefreshing: (runs) => runs.map((summary) => runRow(h, summary, current)),
+			onRefreshing: (runs) => runRows(h, runs, current),
 			onFailure: (error) => [h.p([h.Class("err")], [`The runs did not load: ${error}`])],
-			onStale: ({ data }) => data.map((summary) => runRow(h, summary, current)),
+			onStale: ({ data }) => runRows(h, data, current),
 			onSuccess: (runs) =>
 				(runs.length > 0
 					? [
@@ -126,7 +136,7 @@ const runListView = (h: H, model: Model, current: Option.Option<string>): Html =
 							),
 						]
 					: [h.p([h.Class("none")], ["No runs yet."])]
-				).concat(runs.map((summary) => runRow(h, summary, current))),
+				).concat(runRows(h, runs, current)),
 		}),
 	);
 
@@ -529,7 +539,7 @@ const watchView = (h: H, model: Model, watch: Watch, inputs: ViewInputs): Html =
 				statsView(h, run, reached),
 				h.span([h.Class(isLiveRun(run) ? "badge live" : "badge replay")], [isLiveRun(run) ? "LIVE" : "REPLAY"]),
 			]),
-			h.section([h.Class("stage")], [h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch), ...latencyView(h, run)]),
+			h.section([h.Class("stage")], [...segmentsView(h, run), h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch), ...latencyView(h, run)]),
 			timelineView(h, model, watch),
 			sideView(h, model, watch, reached),
 			inputs.lives(),
@@ -537,6 +547,23 @@ const watchView = (h: H, model: Model, watch: Watch, inputs: ViewInputs): Html =
 		],
 	);
 };
+
+const segmentLink = (h: H, label: string, id: string): Html => h.a([h.Href(runRouter({ run: Option.some(id), t: Option.none() }))], [`${label} ${id}`]);
+
+/** Links to the segments either side of this one, when the run was continued. */
+const segmentsView = (h: H, run: Run): ReadonlyArray<Html> =>
+	run.segment === null && run.nextSegment === null
+		? []
+		: [
+				h.nav(
+					[h.Class("segments")],
+					[
+						h.span([], [run.segment === null ? "segment 1" : `segment ${run.segment.index + 1}`]),
+						...(run.segment === null ? [] : [segmentLink(h, "continues", run.segment.previous)]),
+						...(run.nextSegment === null ? [] : [segmentLink(h, "continued in", run.nextSegment)]),
+					],
+				),
+			];
 
 const isLiveRun = (run: Run): boolean => run.status === "running";
 

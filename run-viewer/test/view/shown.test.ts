@@ -20,6 +20,8 @@ const run = (moments: Run["moments"]): Run => ({
 	model: null,
 	set: null,
 	frameSize: null,
+	segment: null,
+	nextSegment: null,
 	evaluator: null,
 	latency: {},
 	resources: [],
