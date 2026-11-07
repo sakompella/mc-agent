@@ -133,7 +133,7 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
-			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds, reads: options.reads ?? [] }),
+			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds + playedBefore / 1000, reads: options.reads ?? [] }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
