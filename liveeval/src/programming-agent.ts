@@ -29,8 +29,8 @@ const POST_RUN_WAIT = "180 seconds";
 /** How long a terminated agent may take to exit before it is killed. */
 const STOP_GRACE = "10 seconds";
 
-/** All of the evaluator's environment the agent gets; its routes' keys come from the checkout's .env. */
-const PASSED_ENV = ["PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME"];
+/** All of the evaluator's environment the agent gets: its routes' keys come from the checkout's .env, and LAMO_SANDBOX_PODMAN names the flake's podman the launcher runs. */
+const PASSED_ENV = ["PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "LAMO_SANDBOX_PODMAN"];
 
 const RATE_LIMITED = /^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error/;
 
