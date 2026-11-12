@@ -1,9 +1,9 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BashRecord, parseBashRecord } from "../src/bash.ts";
-import { pinnedPodman, checkPodman, runLabel } from "../src/launcher.ts";
+import { unshare, pinnedPodman, checkPodman, runLabel } from "../src/launcher.ts";
 import { type Manifest, parseManifest } from "../src/manifest.ts";
 import { runLayout } from "../src/runtime.ts";
 import { ClaudeRoute, type RouteReply } from "./sim/claude-route.ts";
@@ -135,8 +135,7 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 	});
 
 	afterAll(async () => {
-		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
-		rmSync(root, { recursive: true, force: true });
+		(await unshare(["rm", "-rf", root])).unwrap();
 	});
 
 	test("at startup: the run is marked interrupted and nothing of it is left", async () => {
@@ -272,8 +271,7 @@ describe.skipIf(skip !== null)(skip === null ? "an agent run its caller finishes
 	});
 
 	afterAll(async () => {
-		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
-		rmSync(root, { recursive: true, force: true });
+		(await unshare(["rm", "-rf", root])).unwrap();
 	});
 
 	test("on SIGUSR1 during a held move: the keys are released, the post-run turn runs, and the CLI exits 0 with outcome finished", async () => {

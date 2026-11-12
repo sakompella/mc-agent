@@ -1,14 +1,14 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { pinnedPodman, checkPodman, imageRef, launch } from "../src/launcher.ts";
+import { unshare, pinnedPodman, checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { type LaunchProgram, runProgram } from "../src/program.ts";
-import { MCSDK_DIR, readTrace, runIn, SIM_SET, statePodman } from "./support.ts";
+import { MCSDK_DIR, readTrace, SIM_SET, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
@@ -130,8 +130,7 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 	});
 
 	afterAll(async () => {
-		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
-		rmSync(root, { recursive: true, force: true });
+		(await unshare(["rm", "-rf", root])).unwrap();
 	});
 
 	test("program run runs the program with bun run; it imports mcsdk, takes control, observes, looks, walks and says a line; each input is applied and traced under its execution", async () => {
