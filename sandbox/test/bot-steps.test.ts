@@ -120,6 +120,7 @@ describe("bot steps against the game simulator", () => {
 
 		expect([await ran.exited, err]).toEqual([0, ""]);
 		expect(out).toMatch(/^applied \S+, ended \w+\nendedBy until\nchanged \{.*"inventory":\[.*Oak Log.*\nstate \{"hud":\{"health":20/);
+		await sdk.core.takeControl();
 	}, 20_000);
 
 	test("walk ends blocked when the feet keep their place, at a condition, or at maxMs with how far it went", async () => {
