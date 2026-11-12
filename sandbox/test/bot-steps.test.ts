@@ -1,9 +1,12 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { copyFileSync, mkdirSync, mkdtempSync, symlinkSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { BotOutcome, Guard, Mcsdk, Slot, SlotPlace, StepAfter, StepResult } from "../../mcsdk/src/public.ts";
 import { World } from "./sim/world.ts";
-import { type SimRun, simRun } from "./support.ts";
+import { MCSDK_DIR, type SimRun, simRun } from "./support.ts";
 
 const afterOf = async (stepped: BotOutcome<StepResult>): Promise<StepAfter> => (await stepped.unwrap("the step").after).unwrap("its after");
 
@@ -80,6 +83,45 @@ describe("bot steps against the game simulator", () => {
 		expect(await sdk.bot.mine()).toMatchObject({ status: "error", error: { kind: "NoTarget" } });
 		expect(run.sim.applied.length).toBe(applied);
 	}, 15_000);
+
+	test("each step call leaves one bot trace line: its endedBy once its after settled, or its refusal", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+		});
+		const botLines = () => run.lines().filter((line) => line.name.startsWith("bot."));
+		const seen = botLines().length;
+
+		await afterOf(await sdk.bot.mine());
+		expect(await sdk.bot.mine()).toMatchObject({ status: "error" });
+		expect(await sdk.bot.equip("Nothing Like It")).toMatchObject({ status: "error" });
+
+		expect(
+			botLines()
+				.slice(seen)
+				.map((line) => [line.kind, line.name, line.attrs.endedBy ?? line.attrs.refused]),
+		).toEqual([
+			["log", "bot.mine", "until"],
+			["log", "bot.mine", "NoTarget"],
+			["log", "bot.equip", "NoItem"],
+		]);
+	}, 15_000);
+
+	test("the mine.ts example prints what ended the step, what changed and the state", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+		});
+		const dir = mkdtempSync(join(tmpdir(), "mine-example-"));
+
+		mkdirSync(join(dir, "node_modules"));
+		symlinkSync(MCSDK_DIR, join(dir, "node_modules", "mcsdk"));
+		copyFileSync(join(import.meta.dir, "..", "code-template", "mine.ts"), join(dir, "mine.ts"));
+		const ran = Bun.spawn([process.execPath, "run", "mine.ts"], { cwd: dir, env: { ...process.env, MCSDK_BROKER: run.layout.socket }, stdout: "pipe", stderr: "pipe" });
+		const [out, err] = await Promise.all([new Response(ran.stdout).text(), new Response(ran.stderr).text()]);
+
+		expect([await ran.exited, err]).toEqual([0, ""]);
+		expect(out).toMatch(/^applied \S+, ended \w+\nendedBy until\nchanged \{.*"inventory":\[.*Oak Log.*\nstate \{"hud":\{"health":20/);
+		await sdk.core.takeControl();
+	}, 20_000);
 
 	test("walk ends blocked when the feet keep their place, at a condition, or at maxMs with how far it went", async () => {
 		await fresh((world) => {

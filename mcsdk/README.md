@@ -6,7 +6,36 @@ The SDK your programs import to play: observations, input, chat, events, notes t
 import { mcsdk } from "mcsdk";
 ```
 
-`mcsdk` is one frozen object: `core` is the plumbing, `bot` the actions that say what happened and the steps that run several of them (hold, mine, walk, equip, eat, inventory moves, crafting), built on `core`, `waitFor` and `reflex` are the two supplied helpers, `ai` holds the model calls `generate`, `decide` and `fork`, and `log` writes to the run's trace.
+`mcsdk` is one frozen object: `core` is the plumbing, `bot` the actions that say what happened and the steps that run several of them, built on `core`, `waitFor` and `reflex` are the two supplied helpers, `ai` holds the model calls `generate`, `decide` and `fork`, and `log` writes to the run's trace.
+
+## `mcsdk.bot` at a glance
+
+`bot` is built on `core`: each call looks before it acts and says what a frame showed after. Await a step, then its `after` ("`mcsdk.bot`" below has the rest).
+
+- `bot.mine({ maxMs? })` holds attack on what the crosshair meets until it meets something else, then waits for the drop to show in the inventory.
+- `bot.walk({ forward, strafe, gait?, jump?, until?, maxMs })` holds move keys until `until` holds, `maxMs` passes or the feet stop moving (`blocked`).
+- `bot.hold("attack" | "use" | moveKeys, { until?, maxMs })` holds any one input the same way.
+- `bot.equip(name)` selects the hotbar slot holding `name`, moving the stack there from the inventory first if need be.
+- `bot.eat(name, { maxMs? })` equips `name` and holds use until hunger rises or the stack shrinks.
+- `bot.craft({ grid, count? })` lays `grid` in the crafting grid and takes the result; `no-result` if it made nothing.
+- `bot.findSlots(name)`, `bot.moveItem({ from, to, count? })` and `bot.quickMove(slot)` find an item's slots, move a stack between slots, and shift-click one, on the open menu.
+- `bot.move`, `bot.look`, `bot.aim`, `bot.interact` and `bot.gui.click` are `core`'s, with an `after` that says what changed.
+
+```ts
+const { core, bot } = mcsdk;
+
+await core.takeControl();
+
+const mined = await bot.mine({ maxMs: 8000 }); // first Result: Ok once the keys are up, or Err and nothing was sent
+if (mined.isErr()) throw new Error(`${mined.error.kind}: ${mined.error.message}`); // NoTarget: nothing in reach under the crosshair
+
+const after = await mined.value.after; // second Result: Ok once a frame shows the outcome
+if (after.isErr()) throw new Error(after.error.kind);
+
+console.log(after.value.endedBy, after.value.changed); // until { hotbar: [{ slot: 0, item: "Oak Log", from: 0, to: 1 }], inventory: [...], crosshair: {...} }
+```
+
+`endedBy` says why it stopped ("Steps"). "Costs and limits" below says what a step costs and leaves undone; `/work/code/mine.ts` runs this and prints the state too.
 
 ## Overview
 
@@ -30,7 +59,6 @@ What a program can know without looking at a frame:
 | deaths, chat, notes, control changes | `core.events.on`, `events.read`, `/work/events.jsonl` | every event after the call (see "Events") |
 | what an action changed on screen: hotbar counts, HUD values, the screen, an open menu's stacks, the crosshair target | `changed` in the `after` of a `mcsdk.bot` action | once a frame shows the input |
 | what ended a `mcsdk.bot` step: its condition, its time limit, a blocked walk, a guard (damage, air, another screen, death), or a craft with no result | `endedBy` in the step's `after` | once the step ended |
-| the slots that hold an item | `mcsdk.bot.findSlots(name)` | from the open menu's `slots`, or the `inventory` with none open |
 | a condition over events and observations, or a timeout | `mcsdk.waitFor` | |
 | status effects, the whole inventory, the sky's time of day and weather | `observe()`'s `effects`, `inventory`, `sky`, `weather` | the inventory always, as its screen (E) shows it at any moment; effects and sky while they are drawn; null from an older client |
 | all of it a player sees now, in one call, as an object and as a few lines of text | `core.state()` | always; the main conversation gets the same text after each bash result (see "State") |
@@ -113,7 +141,7 @@ The journal keeps the newest 1024 events. A read from before them gets a `gap` f
 `bot` has `move`, `look`, `aim`, `interact` and `gui.click`, which take the arguments of `core`'s, `observe()`, and the steps ("Steps" below). Each action observes, sends `core`'s action, and resolves with `core`'s result (a hold's with its `settled`) plus `after`, a promise that never rejects: an `Ok` once a frame shows the input (after a move or a held button, once its `settled` resolved, where the player came to rest) with `{ frame, state, changed, moved?, blocked? }`. A failed observation before the input is the action's `Err`, and nothing is sent.
 
 - `frame` is the id of that frame, which `ai.generate` takes as an image; `state` is what it shows a player, the `FairState` of `core.state()` with every helper read the run has on, except `chat`, which is empty (chat is in the events).
-- `changed` holds what differs from the frame before the input, each as `{ from, to }`, a key only when it changed and both frames show it: `health`, `hunger`, `armor`, `air` and `xpLevel` while the HUD is shown; `hotbar`, a list of `{ slot, item, from, to }` as `hotbar.slot` events give them, `durability`, a list of `{ slot, item, from, to }` for an item that stayed in its slot while its bar moved (null where no bar is drawn), and `selected` while the hotbar is drawn; `screen`, `{ kind, title }` or null, when another screen opened; `slots`, a list of `{ group, index, from, to }`, and `carried` while the same menu stays open; `inventory`, a list like `slots` over `observe()`'s `inventory`; `crosshair`, the read's value, when the run has it on. A log mined with `interact({ hold: "attack", durationMs })` gives `hotbar: [{ slot: 0, item: "Oak Log", from: 0, to: 1 }]`, `inventory: [{ group: "hotbar", index: 0, from: null, to: { name: "Oak Log", count: 1 } }]` and `crosshair: { from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } }`.
+- `changed` holds what differs from the frame before the input, each as `{ from, to }`, a key only when it changed and both frames show it: `health`, `hunger`, `armor`, `air` and `xpLevel` while the HUD is shown; `hotbar`, a list of `{ slot, item, from, to }` as `hotbar.slot` events give them, `durability`, a list of `{ slot, item, from, to }` for an item that stayed in its slot while its bar moved (null where no bar is drawn), and `selected` while the hotbar is drawn; `screen`, `{ kind, title }` or null, when another screen opened; `slots`, a list of `{ group, index, from, to }`, and `carried` while the same menu stays open; `inventory`, a list like `slots` over `observe()`'s `inventory`; `crosshair`, the read's value, when the run has it on. A mined log gives `hotbar: [{ slot: 0, item: "Oak Log", from: 0, to: 1 }]`, an `inventory` entry from null to `{ name: "Oak Log", count: 1 }`, and `crosshair` from the log to `{ kind: "nothing" }`.
 - `moved` and `blocked` are those of the hold's `settled`.
 
 `after` starts once the action resolves, so an input sent before it resolves can show in its frame. The two observations cost time: for the speed of the bare input, call `core`. `bot.observe()` resolves with `{ frame, state }`.
@@ -122,7 +150,7 @@ The journal keeps the newest 1024 events. A read from before them gets a `gap` f
 
 The steps run several `core` inputs each and use nothing `core` does not give: what they read is what `observe` gives, and what they send is `core`'s actions. Each resolves, like a hold, once its last input is applied and its keys are up, with `StepResult`: the first input's `Applied`, with `ended` that of its last, and `after`, which resolves with `StepAfter`, an action's `after` with `changed` since the frame before the step's first input, and `endedBy`, what ended it. A step refused before it sent anything is an `Err` of a `PlumbingError` or a `BotRefusal`: `NoItem` (with `item`) when the inventory holds no stack of the name, or too few for a craft; `WrongScreen` (with `screen`) when the open screen is not one the step works from; `NoTarget` when nothing within reach is under the crosshair, or the run has the crosshair read off. A plumbing error after the first input makes `after` that error.
 
-Each step is guarded: it looks at a frame every 100 ms while it holds keys, and at the frames between its clicks, and ends early when health falls, air falls (no air shown being full), another screen opens than one the step opened or closed itself, or the death screen is up. `endedBy` is then `damage`, `air`, `screen` or `death`; `guards: { damage: false }` (and so on) turns one off. A held step stops its keys at once with `core.stop()`. Otherwise `endedBy` is `until` (the step's condition held), `limit` (`maxMs` passed), `blocked` (a walk's feet kept their place within their block, `inBlock`, for 400 ms), `done` (a run of clicks and keys went through) or `no-result` (a craft's grid showed no result).
+Each step is guarded: it looks at a frame every 100 ms while it holds keys, and between its clicks, and ends early when health falls, air falls (no air shown being full), another screen opens than one the step opened or closed itself, or the death screen is up. `endedBy` is then `damage`, `air`, `screen` or `death`; `guards: { damage: false }` (and so on) turns one off. A held step stops its keys at once with `core.stop()`. Otherwise `endedBy` is `until` (the step's condition held), `limit` (`maxMs` passed), `blocked` (a walk's feet kept their place within their block, `inBlock`, for 400 ms), `done` (a run of clicks and keys went through) or `no-result` (a craft's grid showed no result).
 
 - `hold(action, { until?, maxMs, guards? })` holds `attack`, `use` or move keys (`{ forward, strafe, gait?, jump? }`) until `until` holds, a guard fires or `maxMs` (a positive safe integer) pass, chaining `core` holds beyond the 10 000 ms of a button and the 30 000 of a move. `until` gets `{ state, changed }` of each frame it looks at, `changed` since the frame before the step: `({ changed }) => (changed.hotbar ?? []).some((count) => count.to > count.from)` ends it when a hotbar count rises, `({ changed }) => changed.crosshair !== undefined` when the crosshair meets something else.
 - `mine({ maxMs?, guards? })` holds attack from the game screen while the crosshair meets a target within reach (`NoTarget` if it does not), until it meets something else, then waits up to 1500 ms for the inventory to change before `after` resolves. `maxMs` is 10 000 by default.
@@ -136,6 +164,15 @@ The menu steps click slots by `{ group, index }` as `observe` reports them, on t
 - `moveItem({ from, to, count?, guards? })` moves `count` of `from`'s stack (all of it by default) to `to`. A whole stack is picked up with a left click and placed with another: onto an empty slot, merged onto a stack of its item, or swapped with another item's stack; what is left on the cursor then goes back to `from`. Part of a stack goes only onto an empty slot or one of its item: a right click picks up half (rounded up) when `count` is no more than that, a left click the whole stack otherwise, and one right click on `to` places each item, or one left click places all that was picked up; the rest goes back to `from`.
 - `quickMove(slot, { guards? })` shift-clicks `slot`, and the game moves its stack across.
 - `craft({ grid, count?, guards? })` lays a pattern in the crafting grid and takes the result. `grid` is up to three rows of up to three display names or null, laid from the grid's top left, row by row, with `count` (1 by default) of each named item per cell, so a shift-click on the result takes `count` crafts. A pattern of at most two rows and two columns uses the inventory's 2x2 grid: from the game screen the step opens the inventory and closes it again; a larger one needs an open crafting table (`WrongScreen` otherwise), which stays open. The grid must be empty. For each name it picks up a stack of the item, right-clicks one onto each cell that names it (`count` times) and puts the rest back. If no frame shows a result within a second of the grid being laid (the server fills the result slot), it shift-clicks each grid stack back out and ends `no-result`. The SDK knows no recipes: the pattern is the caller's, such as `[["Oak Log"]]` or `[["Oak Planks", "Oak Planks"], ["Oak Planks", "Oak Planks"]]`.
+
+### Costs and limits
+
+- Observations: an action observes before it sends and once after a frame shows the input, each as slow as the client's next frame (up to 500 ms). A held step looks at a frame every 100 ms for its guards and `until`, and once after its keys are up. The bare input's speed is `core`'s.
+- `mine` ends at the first look after the crosshair differs (kind, name or distance), so attack is held up to 100 ms past the break. It then waits, up to 1500 ms, for a frame whose inventory differs, so a block that drops nothing, or a drop that does not reach the player, costs the whole 1500 ms and `changed.inventory` is absent. A next block with the same name and distance reads as the same crosshair, so `mine` keeps digging until it differs or `maxMs`.
+- Against the game simulator, whose block breaks in 1600 ms, `mine` through its `after` took 1807 ms on average (8 runs, 1729 to 1906), 0.2 s over the break; a `core` observe, a 1700 ms attack hold and an observe took 1791 ms, a 2000 ms hold 2094 ms. A step costs about what a hold of the right length does; the real game's break times and frame latency are not measured here.
+- Any fall in health ends a step `damage`, a hit while it attacks a mob included, unless `guards: { damage: false }`; the other guards are above.
+- A step does not plan a route or turn toward anything: `walk` holds keys in the direction given, `mine` hits what the crosshair already meets and `blocked` is only 400 ms of the feet staying in their block. It does not walk to a drop that fell away, pick an item up, choose a tool, know a recipe or food, or repeat itself.
+- Each step call (`hold`, `mine`, `walk`, `equip`, `eat`, `findSlots`, `moveItem`, `quickMove`, `craft`) writes a `bot.STEP` line to the run's trace with its `endedBy`, or the `refused` error's kind, so a run's bot use can be counted (`docs/LIVE_TESTS.md`, "Code metrics"). `core` calls and `bot.move`, `bot.look`, `bot.aim`, `bot.interact` and `bot.gui.click` write none.
 
 ## `mcsdk.waitFor`
 

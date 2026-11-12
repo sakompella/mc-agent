@@ -175,11 +175,12 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 	};
 
 	const ai = aiMember(exchange);
+	const log = logMember(exchange);
 
 	return Object.freeze({
 		core: Object.freeze(core),
-		bot: botMember(core),
-		log: logMember(exchange),
+		bot: botMember(core, log),
+		log,
 		waitFor: createWaitFor(events, core.observe),
 		ai,
 		reflex: Object.freeze(reflexMember(core, ai)),
