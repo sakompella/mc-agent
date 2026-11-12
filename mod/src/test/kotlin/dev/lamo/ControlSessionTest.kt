@@ -82,7 +82,9 @@ class ControlSessionTest {
         val machine = ControlSession(log = logs::add)
         val grant = machine.acquire(0, 100)
         val renewal = machine.renew(grant.session, grant.lease.id, 50, 100) as ControlSession.Answer.Renewed
-        assertEquals(BAD_REQUEST, (machine.renew(grant.session, grant.lease.id, 51) as ControlSession.Answer.Rejected).reason)
+        val retry = machine.renew(grant.session, grant.lease.id, 51, 100) as ControlSession.Answer.Renewed
+        assertEquals(renewal.lease, retry.lease)
+        assertEquals(150L, retry.lease.expiresAtMs)
         assertNotEquals(grant.lease.id, renewal.lease.id)
         machine.admit(command(grant), 100)
         var released = false
@@ -91,6 +93,26 @@ class ControlSessionTest {
         assertNull(machine.status(150)["session"])
         assertEquals(REVOKED, records(machine).single().state)
         assertTrue("lease-expired" in logs)
+    }
+
+    @HegelTest
+    fun renewalRetriesPreserveTheLeaseButCannotExtendOrResurrectIt(tc: TestCase) {
+        val length = tc.draw(integers().min(2).max(5000), "lease length").toLong()
+        val retryAt = tc.draw(integers().min(1).max(length.toInt() - 1), "retry time").toLong()
+        val machine = ControlSession()
+        val first = machine.acquire(0, length)
+        val rotated = machine.renew(first.session, first.lease.id, 1, length) as ControlSession.Answer.Renewed
+        val replay = machine.renew(first.session, first.lease.id, retryAt, 5000) as ControlSession.Answer.Renewed
+        assertEquals(rotated.lease, replay.lease)
+        assertEquals(FOREIGN_SESSION, (machine.renew("foreign", rotated.lease.id, retryAt) as ControlSession.Answer.Rejected).reason)
+        assertEquals(BAD_REQUEST, (machine.renew(first.session, "unknown", retryAt) as ControlSession.Answer.Rejected).reason)
+        val next = machine.renew(first.session, rotated.lease.id, retryAt, length) as ControlSession.Answer.Renewed
+        assertNotEquals(rotated.lease.id, next.lease.id)
+        assertEquals(BAD_REQUEST, (machine.renew(first.session, first.lease.id, retryAt) as ControlSession.Answer.Rejected).reason)
+        assertEquals(LEASE_EXPIRED, (machine.renew(first.session, rotated.lease.id, next.lease.expiresAtMs) as ControlSession.Answer.Rejected).reason)
+        val newer = machine.acquire(next.lease.expiresAtMs, length)
+        assertEquals(FOREIGN_SESSION, (machine.renew(first.session, next.lease.id, next.lease.expiresAtMs) as ControlSession.Answer.Rejected).reason)
+        assertNotEquals(first.session, newer.session)
     }
 
     @Test

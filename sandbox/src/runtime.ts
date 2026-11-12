@@ -21,7 +21,7 @@ import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
-import type { GamePort } from "./bridge/port.ts";
+import type { GamePort, ControlLoss } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
 import { aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
@@ -325,6 +325,8 @@ export type RuntimeOptions = {
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
 export type Runtime = {
 	readonly layout: RunLayout;
+	/** Resolves on permanent loss of the bridge session. It is not an action's uncertain receipt and cannot be retried. */
+	readonly failure: Promise<RuntimeFailed>;
 	readonly forks: Forks;
 	readonly bashCalls: Broker["bashCalls"];
 	recordForkParent(parent: string, fork: string): void;
@@ -520,6 +522,32 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`cannot open the event log ${layout.events}: ${String(eventLog.error)}`);
 	}
 
+	let controlLoss: ControlLoss | null = null;
+	let inputClosed = false;
+	const failure = Promise.withResolvers<RuntimeFailed>();
+	let stopped = false;
+
+	void options.port.controlLost?.then((loss) => {
+		if (stopped) return;
+		const at = new Date(loss.at).toISOString();
+		trace.value.write({
+			run: options.run,
+			execution: null,
+			span: spanId(),
+			parent: null,
+			kind: "event",
+			name: "control.lost",
+			start: at,
+			end: at,
+			status: "error",
+			attrs: { ...loss, afterInputClosed: inputClosed },
+		});
+
+		if (inputClosed) return;
+		controlLoss = loss;
+		failure.resolve(new RuntimeFailed({ message: `bridge control session lost: ${loss.reason}` }));
+	});
+
 	const game = new Game(options.port, options.clock, eventLog.value.append);
 	const started = await game.start();
 
@@ -628,6 +656,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	return Result.ok({
 		layout,
+		failure: failure.promise,
 		forks,
 		bashCalls: broker.value.bashCalls,
 		recordForkParent: broker.value.recordForkParent,
@@ -659,6 +688,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			const closed = await ask<"control.close">({ kind: "control.close" });
 
 			if (closed.isErr()) throw closed.error;
+			inputClosed = true;
 		},
 		trace: writeTrace,
 		stop: (outcome = null, failures = []) =>
@@ -671,7 +701,10 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				]);
 
 				const all = [...failures, ...own];
-				const written = await runSteps([{ name: "manifest", run: () => finish(outcome, all) }]);
+				stopped = true;
+				const loss = controlLoss;
+				const finalOutcome = loss === null ? outcome : { failed: `bridge control session lost: ${loss.reason}`, infrastructure: { kind: "control-lost", ...loss } };
+				const written = await runSteps([{ name: "manifest", run: () => finish(finalOutcome, all) }]);
 
 				return [...all, ...written];
 			})()),

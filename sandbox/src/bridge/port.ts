@@ -94,7 +94,11 @@ export class PortError extends TaggedError("PortError")<{ message: string }> {}
 
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
+/** Permanent loss of the native session. Times are on the broker's clock; lease ids never leave the transport. */
+export type ControlLoss = { session: ControlSessionId; at: number; expiresAt: number; reason: string };
+
 export interface GamePort {
+	readonly controlLost?: Promise<ControlLoss>;
 	close?(): Promise<void>;
 	capabilities(): PortResult<BridgeCapabilities>;
 	/** The bridge's clock now, for the clock-offset handshake. */

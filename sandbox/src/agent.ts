@@ -156,7 +156,13 @@ export const runAgent = async (
 		});
 		await loop.deliver(options.continued === undefined ? { kind: "run-started" } : { kind: "run-continued", why: options.continued.why, transcript: options.continued.transcript });
 		starting();
-		const why = await ended;
+
+		const why = await Promise.race([
+			ended,
+			runtime.value.failure.then((error): never => {
+				throw error;
+			}),
+		]);
 
 		limit.pause();
 		const lastTurnAt = loop.lastTurnAt();
@@ -175,6 +181,7 @@ export const runAgent = async (
 
 		return Result.ok({ layout, outcome, failures: await stop(outcome, postRun) });
 	} catch (error) {
+		limit.pause();
 		idle.stop();
 		const message = error instanceof Error ? error.message : String(error);
 		const failures = await stop({ failed: message }, error instanceof MainLoopNotOpened ? error.failures.map(({ step, message }) => ({ step: `main loop: ${step}`, message })) : []);
