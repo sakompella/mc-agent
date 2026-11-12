@@ -6,7 +6,7 @@ import { PNG } from "pngjs";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { checkPodman, imageRef, launch } from "../src/launcher.ts";
+import { pinnedPodman, checkPodman, imageRef, launch } from "../src/launcher.ts";
 import { type LaunchProgram, runProgram } from "../src/program.ts";
 import { MCSDK_DIR, readTrace, runIn, SIM_SET, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
@@ -14,7 +14,7 @@ import sandboxImage from "../image.json";
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
 const skipReason = async (): Promise<string | null> => {
-	if (Bun.which("podman", { PATH: process.env.PATH ?? "" }) === null) return "podman is not on PATH";
+	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
 
 	if ((await checkPodman(process.env)).isErr()) return null;
 
@@ -130,7 +130,7 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 	});
 
 	afterAll(async () => {
-		await runIn(["podman", "unshare", "rm", "-rf", root]);
+		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
 		rmSync(root, { recursive: true, force: true });
 	});
 
@@ -188,6 +188,7 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 
 		expect(code).toBe(0);
 		expect(manifest.versions.sdkLibraries).toMatchObject(pinned);
+		expect(manifest.versions.podman).toBe(Bun.spawnSync([pinnedPodman().unwrap(), "--version"]).stdout.toString().trim());
 	}, 120_000);
 
 	test("a program that exits in the middle of a move lets go of the keys within one lease", async () => {

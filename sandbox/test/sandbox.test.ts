@@ -4,7 +4,21 @@ import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
 import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageId, imageRef, launch, loadImage, refusalOfMapping, ROOTFUL_SOCKET, stateDirAt, WORKSPACE_MOUNT, workspaceUnder } from "../src/launcher.ts";
+import {
+	pinnedPodman,
+	brokerSocketAt,
+	checkPodman,
+	hostPath,
+	imageId,
+	imageRef,
+	launch,
+	loadImage,
+	refusalOfMapping,
+	ROOTFUL_SOCKET,
+	stateDirAt,
+	WORKSPACE_MOUNT,
+	workspaceUnder,
+} from "../src/launcher.ts";
 import { LIBRARY_STORE, libraryBundle } from "../src/runtime.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "localhost/lamo-sandbox-probe:latest";
@@ -85,7 +99,7 @@ const statePodmanOk = async (args: string[], state?: string): Promise<void> => {
 
 /** Why these tests cannot run here, or null: podman is missing, or the image is not in the launcher's store. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
 const skipReason = async (): Promise<string | null> => {
-	if (Bun.which("podman", { PATH: hostEnv().PATH ?? "" }) === null) return "podman is not on PATH";
+	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
 
 	if ((await checkPodman(hostEnv())).isErr()) return null;
 
@@ -100,6 +114,19 @@ test.skipIf(skip !== null)("the launcher accepts this host's podman", async () =
 	const podman = await checkPodman(hostEnv());
 
 	expect(podman.isErr() ? podman.error.message : null).toBeNull();
+});
+
+test.skipIf(skip !== null)("the launcher ignores a different Podman earlier on PATH", async () => {
+	const dir = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-path-"));
+
+	try {
+		writeFileSync(join(dir, "podman"), "#!/bin/sh\nexit 99\n", { mode: 0o755 });
+		const podman = await checkPodman({ ...hostEnv(), PATH: `${dir}:${process.env.PATH}` });
+
+		expect(podman.unwrap()).toBe(pinnedPodman().unwrap());
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
 });
 
 test.skipIf(skip !== null)("an image reference resolves to the id of the image the store holds under it, and a reference to no image is refused", async () => {
@@ -160,7 +187,7 @@ const plantPauseProcess = async (runtimeDir: string, onHost: HostIds = { uid: tr
 };
 
 /** The workspace belongs to the container user's subordinate uid, so the host user reads and removes it through `podman unshare`. */
-const unshare = (...command: string[]) => runIn(["podman", "unshare", ...command]);
+const unshare = (...command: string[]) => runIn([pinnedPodman().unwrap(), "unshare", ...command]);
 
 const INFRASTRUCTURE_FILES = ["/etc/hostname", "/etc/hosts", "/etc/resolv.conf", "/etc/passwd", "/etc/group", "/run/.containerenv"];
 
@@ -558,7 +585,7 @@ const scratchPodman = async (dir: string, { graphRoot, runRoot, database, runtim
 	writeFileSync(join(dir, "storage.conf"), `[storage]\ndriver = "overlay"\ngraphroot = ${JSON.stringify(graphRoot)}\nrunroot = ${JSON.stringify(runRoot)}\n`);
 	writeFileSync(join(dir, "containers.conf"), `[engine]\nstatic_dir = ${JSON.stringify(database)}\n`);
 	const runtime = runtimeDir === undefined ? {} : { XDG_RUNTIME_DIR: runtimeDir };
-	const ran = await runIn(["podman", ...args], { ...hostEnv(), ...runtime, CONTAINERS_CONF: join(dir, "containers.conf"), CONTAINERS_STORAGE_CONF: join(dir, "storage.conf") });
+	const ran = await runIn([pinnedPodman().unwrap(), ...args], { ...hostEnv(), ...runtime, CONTAINERS_CONF: join(dir, "containers.conf"), CONTAINERS_STORAGE_CONF: join(dir, "storage.conf") });
 
 	if (ran.code !== 0) throw new Error(`podman ${args.join(" ")} exited ${ran.code}: ${ran.stderr}`);
 
