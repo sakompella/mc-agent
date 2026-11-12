@@ -5,7 +5,8 @@ import { join } from "node:path";
 import { Result } from "better-result";
 import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
-import type { GamePort } from "../src/bridge/port.ts";
+import type { ControlLoss, GamePort } from "../src/bridge/port.ts";
+import { controlSessionId } from "../src/bridge/ids.ts";
 import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
@@ -373,3 +374,45 @@ describe("per-run helper reads", () => {
 		});
 	}
 });
+
+for (const closeFirst of [false, true]) {
+	test(`control loss ${closeFirst ? "after" : "before"} input closes ${closeFirst ? "preserves" : "invalidates"} the played outcome`, async () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
+		const loss = Promise.withResolvers<ControlLoss>();
+		const sim = Object.assign(new GameSim({ clock: systemClock, world: new World() }), { controlLost: loss.promise });
+		void sim.start();
+
+		const runtime = (
+			await startRuntime({
+				runsRoot: root,
+				run: "run",
+				image: imageRef("unused.test/image:1").unwrap(),
+				port: sim,
+				clock: systemClock,
+				about: SIM_ABOUT,
+				unshare: hostUnshare,
+				inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			})
+		).unwrap();
+
+		try {
+			if (closeFirst) await runtime.closeGame();
+			loss.resolve({ session: controlSessionId("lost"), at: Date.now(), expiresAt: Date.now(), reason: "test lease loss" });
+			await Promise.resolve();
+
+			if (!closeFirst) {
+				expect((await runtime.failure).message).toContain("control session lost");
+				await runtime.closeGame();
+			}
+
+			expect(await runtime.stop({ ended: "time" })).toEqual([]);
+			const manifest = JSON.parse(readFileSync(runtime.layout.manifest, "utf8"));
+			expect(manifest.outcome).toMatchObject(closeFirst ? { ended: "time" } : { infrastructure: { kind: "control-lost" } });
+			expect(readTrace(runtime.layout.trace).find((line) => line.name === "control.lost")?.attrs).toMatchObject({ afterInputClosed: closeFirst });
+		} finally {
+			await runtime.stop();
+			sim.stop();
+			rmSync(root, { recursive: true, force: true });
+		}
+	});
+}

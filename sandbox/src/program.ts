@@ -58,7 +58,16 @@ export const runProgram = async (
 
 	if (container.isErr()) return failed(container.error.message);
 	onStarted(() => void container.value.kill());
-	const code = await container.value.proc.exited;
+	const ended = await Promise.race([container.value.proc.exited.then((code) => ({ kind: "exit" as const, code })), runtime.value.failure.then((error) => ({ kind: "failure" as const, error }))]);
+
+	if (ended.kind === "failure") {
+		await container.value.kill();
+		await container.value.proc.exited;
+
+		return failed(ended.error.message);
+	}
+
+	const { code } = ended;
 	const infrastructure = (await container.value.infrastructure) ?? null;
 
 	const failures = await stop(infrastructure === null ? { exit: code } : { exit: code, infrastructure });

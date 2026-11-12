@@ -7,6 +7,7 @@ import { bridgeInstant, commandId, sessionId } from "../src/bridge/ids.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { ModControl } from "../src/bridge/mod-control.ts";
 import { Result } from "better-result";
+import { ModBridge } from "./sim/mod-bridge.ts";
 import { bootId, controlSessionId } from "../src/bridge/ids.ts";
 
 test("native sessions use the mod clock, retry commands, renew the latest lease and fence through stop", async () => {
@@ -425,5 +426,98 @@ test.each(["503", "hung"])("renewal retries and reports loss once without reacqu
 		expect(submitted.isErr() && submitted.error.message).toContain("session lost");
 	} finally {
 		await control.close();
+	}
+});
+
+test("a lost renewal reply retries the same lease id without reacquiring control", async () => {
+	const bridge = new ModBridge("test-token");
+	let lost = false;
+	const losses: string[] = [];
+	const renewed: boolean[] = [];
+
+	const port = new BridgePort({
+		baseUrl: bridge.url,
+		token: "test-token",
+		clock: systemClock,
+		onControlLost: (session) => losses.push(session),
+		onRenewal: (event) => {
+			if (event.phase === "answered") renewed.push(event.error === null);
+		},
+		fetch: async (url, init) => {
+			const response = await fetch(url, init);
+
+			if (new URL(String(url)).pathname === "/control/renew" && !lost) {
+				lost = true;
+				await response.arrayBuffer();
+				throw new Error("renewal reply lost after the mod rotated its lease");
+			}
+
+			return response;
+		},
+	});
+
+	try {
+		const session = (await port.acquire(sessionId("test"))).unwrap();
+		await Bun.sleep(1400);
+		expect(lost).toBe(true);
+		expect(losses).toEqual([]);
+		expect(renewed[0]).toBe(false);
+		expect(renewed.slice(1).every(Boolean)).toBe(true);
+		expect(renewed.length).toBeGreaterThanOrEqual(3);
+		expect(bridge.session).toBe(session.id);
+	} finally {
+		await port.close();
+		bridge.stop();
+	}
+});
+
+test("a renewal timer delayed past expiry reports permanent loss without sending or reacquiring", async () => {
+	const clock = new VirtualClock();
+	let stall = 0;
+	const requests: string[] = [];
+	const losses: unknown[] = [];
+
+	const control = new ModControl(
+		async (path) => {
+			requests.push(path);
+
+			return Result.ok(Response.json({ boot: "boot", nowMs: 0, session: "s", generation: 1, lease: { id: "l", expiresAtMs: 1000 } }));
+		},
+		() => undefined,
+		{ now: () => clock.now() + stall, sleep: clock.sleep },
+		(_session, loss) => losses.push(loss),
+	);
+
+	try {
+		(await control.acquire()).unwrap();
+		stall = 1000;
+		await clock.advance(300);
+		expect(losses).toEqual([{ session: "s", at: 1300, expiresAt: 1000, reason: "renewal timer passed lease expiry" }]);
+		expect(requests).toEqual(["/control/acquire"]);
+		await clock.advance(2000);
+		expect(losses).toHaveLength(1);
+	} finally {
+		await control.close();
+	}
+});
+
+test("a measured main-thread stall longer than the 1000 ms lease permanently loses control", async () => {
+	const bridge = new ModBridge("test-token");
+	let renewals = 0;
+	const port = new BridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock, onRenewal: () => renewals++ });
+
+	try {
+		(await port.acquire(sessionId("test"))).unwrap();
+		const before = performance.now();
+		const timerDelay = new Promise<number>((resolve) => setTimeout(() => resolve(performance.now() - before - 10), 10));
+		// Deliberately block the broker's event loop, without busy-waiting or loading the host.
+		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+
+		expect(await timerDelay).toBeGreaterThan(1000);
+		expect(await port.controlLost).toMatchObject({ reason: "renewal timer passed lease expiry" });
+		expect(renewals).toBe(0);
+	} finally {
+		await port.close();
+		bridge.stop();
 	}
 });

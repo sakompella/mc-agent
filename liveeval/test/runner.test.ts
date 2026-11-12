@@ -186,6 +186,26 @@ const trial = (twist: Twist = {}) => {
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
 
+test("a contestant that loses bridge control fails scoring and checkpoints before world restoration", async () => {
+	const checkpoints: Array<{ why: string; playedS: number }> = [];
+
+	const { exit, runDir } = await trial({
+		contestant: (person) => ({ ...person, report: () => Effect.fail(new RunFailed({ reason: "bridge control session lost" })) }),
+		stage: (stage) => ({
+			...stage,
+			checkpoint: (_player: string, _dir: string, why: string, playedS: number) =>
+				Effect.sync(() => {
+					checkpoints.push({ why, playedS });
+				}),
+		}),
+	});
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(checkpoints).toEqual([{ why: "contestant-ended", playedS: expect.any(Number) }]);
+	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "RunFailed", message: expect.stringContaining("bridge control session lost") } });
+	expect(existsSync(join(runDir, "result.json"))).toBe(false);
+});
+
 test("free play applies its rules, defaults to normal/noon, and versions different rules separately", async () => {
 	const { site, game, services } = rig();
 	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };

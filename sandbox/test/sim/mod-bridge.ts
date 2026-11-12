@@ -14,6 +14,7 @@ type Body = { session?: string; leaseId?: string; leaseMs?: number; commandId?: 
 export class ModBridge {
 	private current: { id: string; lease: string; expiresAt: number } | null = null;
 	private generation = 1;
+	private previousLease: string | null = null;
 	private sessions = 0;
 	private hold: { keys: string[]; until: number } | null = null;
 	private readonly commands: { receipt: object; state: "applied"; appliedAtMs: number; turn?: { yawDeg: number; pitchDeg: number } }[] = [];
@@ -93,15 +94,23 @@ export class ModBridge {
 
 		switch (path) {
 			case "/control/acquire":
+				this.previousLease = null;
 				this.current = { id: `session-${++this.sessions}`, lease: `lease-${now}`, expiresAt: now + (body.leaseMs ?? 1000) };
 				this.hold = null;
 
 				return Response.json({ ...stamp, session: this.current.id, generation: this.generation, lease: { id: this.current.lease, expiresAtMs: this.current.expiresAt } });
-			case "/control/renew":
+			case "/control/renew": {
 				if (!ours || this.current === null) return rejected;
-				this.current = { ...this.current, lease: `lease-${now}`, expiresAt: now + (body.leaseMs ?? 1000) };
+
+				if (body.leaseId !== this.previousLease) {
+					if (body.leaseId !== this.current.lease) return Response.json({ ...stamp, result: "rejected", reason: "bad-request" });
+					this.previousLease = this.current.lease;
+					this.current = { ...this.current, lease: `lease-${now}`, expiresAt: now + (body.leaseMs ?? 1000) };
+				}
 
 				return Response.json({ ...stamp, generation: this.generation, lease: { id: this.current.lease, expiresAtMs: this.current.expiresAt } });
+			}
+
 			case "/control/stop":
 				if (!ours) return rejected;
 				this.generation += 1;

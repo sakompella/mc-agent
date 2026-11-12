@@ -2,7 +2,18 @@ import { Type } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { Result } from "better-result";
 import { bootId, bridgeInstant, commandId, controlSessionId, type ControlSessionId } from "./ids.ts";
-import { PortError, type AdmissionReceipt, type ControlSession, type InputStatus, type CommandStatus, type PortResult, type StopReceipt, type SubmitCommand, type SubmitRefusal } from "./port.ts";
+import {
+	PortError,
+	type AdmissionReceipt,
+	type ControlSession,
+	type InputStatus,
+	type CommandStatus,
+	type PortResult,
+	type StopReceipt,
+	type SubmitCommand,
+	type SubmitRefusal,
+	type ControlLoss,
+} from "./port.ts";
 import { systemClock, type Clock } from "./clock.ts";
 import type { BridgeKey } from "./port.ts";
 import type { InputBody } from "./bridge-port.ts";
@@ -78,6 +89,10 @@ const CONTROL_LEASE_MS = 1000;
 
 const RENEW_MS = 300;
 
+export type RenewalEvent =
+	| { phase: "sent"; session: ControlSessionId; at: number; expiresAt: number }
+	| { phase: "answered"; session: ControlSessionId; at: number; latencyMs: number; status: number | null; rotated: boolean; error: string | null };
+
 type ControlBody =
 	| { leaseMs: number }
 	| { session: ControlSessionId; leaseId: string; leaseMs: number }
@@ -95,7 +110,8 @@ export class ModControl {
 		private readonly request: Request,
 		private readonly setBoot: (boot: string) => void,
 		private readonly clock: Clock = systemClock,
-		private readonly onLost: (session: ControlSessionId) => void = () => undefined,
+		private readonly onLost: (session: ControlSessionId, loss: ControlLoss) => void = () => undefined,
+		private readonly onRenewal: (event: RenewalEvent) => void = () => undefined,
 	) {}
 
 	async time(): PortResult<ReturnType<typeof bridgeInstant>> {
@@ -149,11 +165,11 @@ export class ModControl {
 		void this.clock.sleep(Math.max(0, Math.min(RENEW_MS, current.expiresAt - this.clock.now()))).then(() => this.renew(epoch));
 	}
 
-	private lose(): void {
+	private lose(reason: string): void {
 		const current = this.current;
 		this.current = null;
 
-		if (current !== null) this.onLost(current.session.id);
+		if (current !== null) this.onLost(current.session.id, { session: current.session.id, at: this.clock.now(), expiresAt: current.expiresAt, reason });
 	}
 
 	private async renew(epoch: number): Promise<void> {
@@ -162,20 +178,36 @@ export class ModControl {
 		if (epoch !== this.epoch || current === null) return;
 
 		if (this.clock.now() >= current.expiresAt) {
-			this.lose();
+			this.lose("renewal timer passed lease expiry");
 
 			return;
 		}
 
 		const started = this.clock.now();
+		this.onRenewal({ phase: "sent", session: current.session.id, at: started, expiresAt: current.expiresAt });
 
-		const renewal = this.request("/control/renew", { session: current.session.id, leaseId: current.lease, leaseMs: CONTROL_LEASE_MS }).then(async (response) =>
-			response.isErr() ? Result.err(response.error) : Result.tryPromise({ try: () => response.value.json(), catch: () => new PortError({ message: "renewal unreadable" }) }),
-		);
+		let status: number | null = null;
+
+		const renewal = this.request("/control/renew", { session: current.session.id, leaseId: current.lease, leaseMs: CONTROL_LEASE_MS }).then(async (response) => {
+			status = response.isOk() ? response.value.status : null;
+
+			return response.isErr() ? Result.err(response.error) : Result.tryPromise({ try: () => response.value.json(), catch: () => new PortError({ message: "renewal unreadable" }) });
+		});
 
 		const raw = await Promise.race([renewal, this.clock.sleep(current.expiresAt - this.clock.now()).then(() => this.error<unknown>("renewal lease elapsed"))]);
 
 		if (epoch !== this.epoch) return;
+		const renewed = raw.isOk() && Value.Check(Renewed, raw.value);
+		const refused = raw.isOk() && Value.Check(ControlRefusal, raw.value);
+		this.onRenewal({
+			phase: "answered",
+			session: current.session.id,
+			at: this.clock.now(),
+			latencyMs: this.clock.now() - started,
+			status,
+			rotated: renewed && raw.value.lease.id !== current.lease,
+			error: raw.isErr() ? raw.error.message : refused ? raw.value.reason : renewed ? null : "renewal unreadable",
+		});
 
 		if (raw.isOk()) {
 			if (Value.Check(Renewed, raw.value) && raw.value.boot === current.session.boot) {
@@ -183,13 +215,13 @@ export class ModControl {
 				current.expiresAt = started + raw.value.lease.expiresAtMs - raw.value.nowMs;
 				this.offset = raw.value.nowMs - started;
 			} else if (Value.Check(ControlRefusal, raw.value) || (Value.Check(Type.Object(Stamp), raw.value) && raw.value.boot !== current.session.boot)) {
-				this.lose();
+				this.lose(Value.Check(ControlRefusal, raw.value) ? raw.value.reason : "bridge boot changed");
 
 				return;
 			}
 		}
 
-		if (this.clock.now() >= current.expiresAt) this.lose();
+		if (this.clock.now() >= current.expiresAt) this.lose(raw.isErr() ? raw.error.message : "renewal lease elapsed");
 		else this.schedule(epoch);
 	}
 

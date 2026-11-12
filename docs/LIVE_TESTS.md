@@ -43,7 +43,7 @@ A run that ends `spend-capped` is a valid record of a capped run, with status `o
 
 ## Continuing a stopped run
 
-A free play run that stopped before it was done or out of time (it was rate-limited past its pause allowance, crashed or was killed) can go on as a new segment. On such a stop the evaluator reads the player's position, dimension, inventory, equipment and experience while they are still in the world, saves the world and copies its task dimensions to the run directory's `checkpoint/world/`, and writes `checkpoint/checkpoint.json` with why it stopped, the play time and the spend so far (`liveeval/src/continuation.ts`). The sandbox keeps `records/carry.txt`, the conversation as text: the last compaction summary whole, then the newest messages that fit.
+A free play run that stopped before it was done or out of time (it was rate-limited past its pause allowance, lost its bridge control session, crashed or was killed) can go on as a new segment. On such a stop the evaluator reads the player's position, dimension, inventory, equipment and experience while they are still in the world, saves the world and copies its task dimensions to the run directory's `checkpoint/world/`, and writes `checkpoint/checkpoint.json` with why it stopped, the play time and the spend so far (`liveeval/src/continuation.ts`). The sandbox keeps `records/carry.txt`, the conversation as text: the last compaction summary whole, then the newest messages that fit.
 
 A continuation spec names the stopped segment's run directory, relative to the spec:
 

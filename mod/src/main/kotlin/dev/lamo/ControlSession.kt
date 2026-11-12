@@ -105,6 +105,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
 
     val boot: String = UUID.randomUUID().toString()
     private var grant: Grant? = null
+    private var previousLease: String? = null
     private var generation = 0L
     private var lastSequence = -1L
     private var accepted = 0L
@@ -137,6 +138,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         receipts.clear()
         unframed.clear()
         lastSequence = -1
+        previousLease = null
         return Grant(UUID.randomUUID().toString(), generation, lease(now, leaseMs), boot, now).also { grant = it }
     }
 
@@ -152,9 +154,15 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     @Synchronized
     fun renew(session: String, leaseId: String, now: Long, leaseMs: Long = 1000): Answer {
         require(leaseMs in 1..5000) { "leaseMs must be 1..5000" }
-        val reason = refusal(session, now) ?: if (grant!!.lease.id != leaseId) Refusal.BAD_REQUEST else null
-        if (reason != null) return rejected(reason, now)
-        val next = grant!!.copy(lease = lease(now, leaseMs), nowMs = now)
+        refusal(session, now)?.let {
+            return rejected(it, now)
+        }
+        val current = grant!!
+        // A lost renewal reply retries the immediately previous id. Return the same lease without extending it.
+        if (leaseId == previousLease) return Answer.Renewed(current.session, generation, current.lease, boot, now)
+        if (leaseId != current.lease.id) return rejected(Refusal.BAD_REQUEST, now)
+        val next = current.copy(lease = lease(now, leaseMs), nowMs = now)
+        previousLease = current.lease.id
         grant = next
         return Answer.Renewed(next.session, generation, next.lease, boot, now)
     }

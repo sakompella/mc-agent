@@ -3,12 +3,14 @@ import { mkdtempSync, readFileSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { systemClock } from "../src/bridge/clock.ts";
+import { programmingBridgePort } from "../src/game.ts";
 import { runAgent } from "../src/agent.ts";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { imageRef } from "../src/launcher.ts";
+import { ModBridge } from "./sim/mod-bridge.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { hostEnv, hostUnshare, SIM_SET } from "./support.ts";
+import { hostEnv, hostUnshare, readTrace, SIM_SET } from "./support.ts";
 
 /** One Anthropic messages stream of `block`, ending the turn or asking for its tool call. */
 const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name: string; input: { command: string; async: boolean } }): Response => {
@@ -98,3 +100,55 @@ test.each([undefined, "low", "medium", "high"] as const)(
 	},
 	60_000,
 );
+
+test("a permanent bridge lease loss fails the run promptly instead of playing to its cap", async () => {
+	class ExpiringBridge extends ModBridge {
+		protected override async handle(request: Request): Promise<Response> {
+			if (new URL(request.url).pathname === "/control/renew") return new Response("renewal unavailable", { status: 503 });
+
+			return super.handle(request);
+		}
+	}
+
+	const service = Bun.serve({ port: 0, fetch: () => reply({ type: "text", text: "ok" }) });
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "lease-loss-test-")));
+	const bridge = new ExpiringBridge("test-token");
+	const port = programmingBridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock });
+
+	try {
+		const start = performance.now();
+
+		const ran = await runAgent({
+			runsRoot: root,
+			run: "run-1",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port,
+			clock: systemClock,
+			aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
+			env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
+			unshare: hostUnshare,
+			objective: "wait",
+			model: "main",
+			seconds: 15,
+			set: SIM_SET,
+			disabled: [],
+			spendCapUsd: 10,
+			startEnv: (layout) => hostEnv(layout.workspace),
+		});
+
+		expect(ran.isErr()).toBe(true);
+		expect(performance.now() - start).toBeLessThan(12000);
+		const manifest = JSON.parse(readFileSync(join(root, "run-1", "records", "manifest.json"), "utf8"));
+
+		expect(manifest.outcome).toMatchObject({ failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost" } });
+		expect(manifest.stopFailures).toEqual([]);
+		expect(readTrace(join(root, "run-1", "control", "trace.jsonl")).filter((line) => line.name === "control.lost")).toMatchObject([
+			{ status: "error", attrs: { session: "session-1", reason: expect.any(String), expiresAt: expect.any(Number) } },
+		]);
+	} finally {
+		await port.close();
+		bridge.stop();
+		await service.stop(true);
+		rmSync(root, { recursive: true, force: true });
+	}
+}, 30_000);

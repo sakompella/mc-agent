@@ -66,6 +66,13 @@ class ControlBridgeTest {
             val renewed = post("/control/renew", """{"session":"$session","leaseId":"$leaseId","leaseMs":5000}""")
             assertEquals(200, renewed.first)
             assertNotEquals(leaseId, renewed.second["lease"].asJsonObject["id"].asString)
+            val retried = post("/control/renew", """{"session":"$session","leaseId":"$leaseId","leaseMs":5000}""")
+            assertEquals(200, retried.first)
+            assertEquals(renewed.second["lease"], retried.second["lease"])
+            val currentLeaseId = renewed.second["lease"].asJsonObject["id"].asString
+            val rotated = post("/control/renew", """{"session":"$session","leaseId":"$currentLeaseId","leaseMs":5000}""")
+            assertEquals(200, rotated.first)
+            assertNotEquals(currentLeaseId, rotated.second["lease"].asJsonObject["id"].asString)
             assertEquals("bad-request", post("/control/renew", """{"session":"$session","leaseId":"$leaseId"}""").second["reason"].asString)
             assertEquals("foreign-session", post("/control/release", """{"session":"foreign"}""").second["reason"].asString)
             fun hold(sessionId: String, id: String) =

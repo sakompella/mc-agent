@@ -75,8 +75,10 @@ All routes keep the bridge token and source allowlist checks. Every response car
   `{session,generation,lease:{id,expiresAtMs},boot,nowMs}`. Lease length is 1..5000 ms.
   Acquire discards all queued input and releases bridge-held keys on the next tick.
 - `POST /control/renew` takes `{session,leaseId,leaseMs?}`. It returns the session's
-  generation and a new lease id and expiry. A renewal must name the latest lease id.
-  An older or wrong lease id returns `bad-request` with HTTP 200.
+  generation and a new lease id and expiry. A renewal names the latest lease id.
+  Retrying the immediately previous id returns the existing lease without extending
+  its expiry, so a lost reply does not strand its holder. Older or wrong ids return
+  `bad-request` with HTTP 200. An expired or replaced session cannot renew with either id.
 - `POST /control/stop` takes `{session}` and returns `{generation,fencedAtMs,boot,nowMs}`.
   The generation changes on arrival. On the next tick the mod releases keys before
   applying input, and revokes queued commands from older generations.

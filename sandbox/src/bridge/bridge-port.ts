@@ -15,6 +15,7 @@ import {
 	type BridgeInput,
 	type BridgeKey,
 	type ControlSession,
+	type ControlLoss,
 	type GamePort,
 	type InputStatus,
 	PortError,
@@ -27,7 +28,7 @@ import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
-import { ModControl } from "./mod-control.ts";
+import { ModControl, type RenewalEvent } from "./mod-control.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
@@ -50,6 +51,7 @@ export type InputBody = {
 
 export type BridgePortOptions = {
 	onControlLost?: (session: ControlSessionId) => void;
+	onRenewal?: (event: RenewalEvent) => void;
 	baseUrl: string;
 	token: string;
 	clock: Clock;
@@ -156,6 +158,8 @@ const TAP_NAME: Record<TapKey, string> = {
  * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
  */
 export class BridgePort implements GamePort {
+	private readonly loss = Promise.withResolvers<ControlLoss>();
+	readonly controlLost = this.loss.promise;
 	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
 	private native: ModControl | undefined;
 	private probing: PortResult<ModControl> | null = null;
@@ -208,7 +212,11 @@ export class BridgePort implements GamePort {
 					this.boot = bootId(boot);
 				},
 				this.options.clock,
-				this.options.onControlLost,
+				(session, loss) => {
+					this.loss.resolve(loss);
+					this.options.onControlLost?.(session);
+				},
+				this.options.onRenewal,
 			);
 
 			const time = await native.time();
