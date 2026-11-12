@@ -8,7 +8,7 @@ await mcsdk.core.takeControl();
 
 const stepped = await mcsdk.bot.mine({ maxMs });
 
-if (stepped.isErr()) throw new Error(`mine: ${stepped.error.kind}: ${stepped.error.message}`);
+if (stepped.isErr()) throw new Error(`mine: ${JSON.stringify(stepped.error)}`);
 
 console.log(`applied ${stepped.value.command}, ended ${stepped.value.ended}`);
 
