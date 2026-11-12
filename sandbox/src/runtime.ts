@@ -53,6 +53,9 @@ const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
 export const LIBRARY_STORE = ".sdk-libraries";
 
 /** The example programs `/work/code` starts with, and the package and compiler settings it is run and checked under. */
+/** The example in `code-template` that calls `mcsdk.bot`, left out of a workspace whose run has `mcsdk.bot` off. */
+const BOT_EXAMPLE = "mine.ts";
+
 const CODE_TEMPLATE = resolve(import.meta.dir, "..", "code-template");
 
 /** The harness's own doc for the agent, which `/work/docs` starts with beside the SDK's readme. */
@@ -268,7 +271,10 @@ const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDum
 
 	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}${botOff}${compact}`);
 
-	if (!existsSync(join(workspace, CODE_DIR))) cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
+	if (existsSync(join(workspace, CODE_DIR))) return;
+	cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
+
+	if (!porcelain) rmSync(join(workspace, CODE_DIR, BOT_EXAMPLE));
 };
 
 export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: string }> {}

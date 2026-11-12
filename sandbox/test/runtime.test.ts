@@ -63,6 +63,7 @@ describe("the porcelain switch", () => {
 				expect(["core" in sdk, "bot" in sdk]).toEqual([true, porcelain]);
 				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.porcelain).toBe(porcelain);
 				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8").includes("This run has `mcsdk.bot` off")).toBe(!porcelain);
+				expect(existsSync(join(t.runtime.layout.workspace, "code", "mine.ts"))).toBe(porcelain);
 			} finally {
 				await t.stop();
 			}
