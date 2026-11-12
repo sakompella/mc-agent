@@ -3,7 +3,7 @@ import { changesBetween, type Seen } from "./changes.ts";
 import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
 import { fairState } from "./state.ts";
 import { heldStep, seenOf, type StepKit } from "./steps.ts";
-import type { After, Applied, Bot, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
+import type { After, Applied, Bot, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
 
 const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities"];
 
@@ -16,8 +16,8 @@ const EAT_MS = 3000;
 
 const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
 
-/** `mcsdk.bot`, built on `core` alone: each action observes before its input and once a frame shows it, and its `after` holds what that frame shows and what changed. */
-export const botMember = (core: Core): Bot => {
+/** `mcsdk.bot`, built on `core` alone: each action observes before its input and once a frame shows it, and its `after` holds what that frame shows and what changed. Each step also writes one `bot.STEP` line to the run's trace through `log`. */
+export const botMember = (core: Core, log: Log): Bot => {
 	let reads = ALL_READS;
 
 	/** The newest frame with every helper read the run has on, which the first `ReadOff`s narrow to. */
@@ -107,6 +107,30 @@ export const botMember = (core: Core): Bot => {
 		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, drive, options);
 	};
 
+	/**
+	 * Writes the trace line of one step call: `bot.NAME` with `endedBy`, or the refusal's or plumbing error's `kind` as `refused`, or `failed` for an error after the first input.
+	 * A refusal is written before the call resolves, an ended step once its `after` did, so awaiting `after` leaves its line in the trace. A line the log refuses is dropped.
+	 */
+	const traced =
+		<A extends unknown[], T extends { after: Promise<Outcome<{ endedBy: string }>> }>(name: string, step: (...args: A) => Promise<BotOutcome<T>>) =>
+		async (...args: A): Promise<BotOutcome<T>> => {
+			const stepped = await step(...args);
+
+			if (stepped.isErr()) {
+				await log.info(`bot.${name}`, { refused: stepped.error.kind });
+
+				return stepped;
+			}
+
+			const after = stepped.value.after.then(async (ended) => {
+				await log.info(`bot.${name}`, ended.isOk() ? { endedBy: ended.value.endedBy } : { failed: ended.error.kind });
+
+				return ended;
+			});
+
+			return Result.ok({ ...stepped.value, after });
+		};
+
 	return Object.freeze({
 		observe: async () => (await observe()).map((now) => ({ frame: now.frame, state: fairState(now) })),
 		move: (args) => act(() => core.move(args)),
@@ -115,14 +139,20 @@ export const botMember = (core: Core): Bot => {
 		// SAFETY: `core.interact` answers a held button with `Held` and a click or a key with `Applied`, the type `interact` gives each input.
 		interact: (input: InteractInput) => act(() => core.interact(input)) as never,
 		gui: Object.freeze({ click: (args: ClickArgs) => act(() => core.gui.click(args)) }),
-		hold: (action, options) => held(action === "attack" || action === "use" ? { button: action } : { keys: action, walks: false }, options),
-		mine,
-		walk: ({ until, maxMs, guards, ...keys }) => held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards }),
-		equip: (name, options) => equip(kit, name, options?.guards),
-		eat,
-		findSlots: (name) => findSlots(kit, name),
-		moveItem: (args) => moveItem(kit, args),
-		quickMove: (slot, options) => quickMove(kit, slot, options?.guards),
-		craft: (args) => craft(kit, args),
+		hold: traced("hold", (action, options) => held(action === "attack" || action === "use" ? { button: action } : { keys: action, walks: false }, options)),
+		mine: traced("mine", mine),
+		walk: traced("walk", ({ until, maxMs, guards, ...keys }) => held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards })),
+		equip: traced("equip", (name, options) => equip(kit, name, options?.guards)),
+		eat: traced("eat", eat),
+		findSlots: async (name) => {
+			const found = await findSlots(kit, name);
+
+			await log.info("bot.findSlots", found.isOk() ? { found: found.value.length } : { refused: found.error.kind });
+
+			return found;
+		},
+		moveItem: traced("moveItem", (args) => moveItem(kit, args)),
+		quickMove: traced("quickMove", (slot, options) => quickMove(kit, slot, options?.guards)),
+		craft: traced("craft", (args) => craft(kit, args)),
 	});
 };

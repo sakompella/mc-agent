@@ -23,6 +23,9 @@ const REFUSAL_KINDS: ReadonlyMap<string, string> = new Map([
 	["busy", "Busy"],
 ]);
 
+/** The prefix of the trace lines `mcsdk.bot` writes, one per step call (`mcsdk/src/bot.ts`). */
+const BOT_PREFIX = "bot.";
+
 const AI_CALLS: ReadonlySet<string> = new Set(["ai.generate", "ai.decide", "ai.fork"]);
 
 type Interval = readonly [start: number, end: number];
@@ -215,6 +218,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		idle_s: round(window[1] - window[0] - covered(busy, window), 3),
 		plumbing_errors: tally([...plumbing].map((key) => String(JSON.parse(key)[1]))),
 		ai_calls: tally(ofKind("model-call").flatMap((line) => (AI_CALLS.has(line.name) ? [line.name] : []))),
+		bot_calls: tally(ofKind("log").flatMap((line) => (line.name.startsWith(BOT_PREFIX) ? [line.name.slice(BOT_PREFIX.length)] : []))),
 		first_input_s: firstAction === undefined ? null : round(seconds(firstAction.start) - t0, 3),
 		first_revision_s: firstRevision === undefined ? null : round(firstRevision, 3),
 		papercuts: {

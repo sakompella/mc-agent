@@ -117,6 +117,14 @@ test("AI calls are counted by kind, and an empty trace is all zero", () => {
 	expect([empty.executions, empty.program_s, empty.turn_s, empty.idle_s, empty.revisions]).toEqual([0, 0, 0, 0, {}]);
 });
 
+test("bot calls are counted by step, refused ones too, and a program's own log lines are not", () => {
+	const log = (name: string, at: number, attrs: TraceLine["attrs"] = {}) => line("log", name, at, at, "ok", "e1", { level: "info", ...attrs });
+
+	const got = codeMetrics([log("bot.mine", 1, { endedBy: "until" }), log("bot.mine", 2, { refused: "NoTarget" }), log("bot.craft", 3, { endedBy: "done" }), log("found-tree", 4)], null);
+
+	expect(got.bot_calls).toEqual({ craft: 1, mine: 2 });
+});
+
 test("lines left count the programs in the workspace and not its hidden or other files, and are unknown when none was saved", async () => {
 	const [workspace, remove] = temporary();
 
