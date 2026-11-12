@@ -12,7 +12,7 @@ import { Game } from "../src/game.ts";
 import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
+import { pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
 import type { MainLoopEvent } from "../src/main-loop.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
@@ -39,7 +39,7 @@ export const runIn = async (command: string[], env: NodeJS.ProcessEnv = process.
 export const statePodman = async (args: string[], state: string = LAUNCHER_STATE): Promise<{ code: number; stdout: string; stderr: string }> => {
 	const stateDir = stateDirAt(state).unwrap();
 	const configDir = writeConfigDir(stateDir).unwrap();
-	const ran = await runIn(["podman", ...args], podmanEnv(process.env.PATH ?? "", configDir, stateDir));
+	const ran = await runIn([pinnedPodman().unwrap(), ...args], podmanEnv(process.env.PATH ?? "", configDir, stateDir));
 
 	rmSync(configDir, { recursive: true, force: true });
 

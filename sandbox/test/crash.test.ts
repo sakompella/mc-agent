@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BashRecord, parseBashRecord } from "../src/bash.ts";
-import { checkPodman, runLabel } from "../src/launcher.ts";
+import { pinnedPodman, checkPodman, runLabel } from "../src/launcher.ts";
 import { type Manifest, parseManifest } from "../src/manifest.ts";
 import { runLayout } from "../src/runtime.ts";
 import { ClaudeRoute, type RouteReply } from "./sim/claude-route.ts";
@@ -14,7 +14,7 @@ import sandboxImage from "../image.json";
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
 const skipReason = async (): Promise<string | null> => {
-	if (Bun.which("podman", { PATH: process.env.PATH ?? "" }) === null) return "podman is not on PATH";
+	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
 
 	if ((await checkPodman(process.env)).isErr()) return null;
 
@@ -135,7 +135,7 @@ describe.skipIf(skip !== null)(skip === null ? "a runtime killed with SIGKILL, t
 	});
 
 	afterAll(async () => {
-		await runIn(["podman", "unshare", "rm", "-rf", root]);
+		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
 		rmSync(root, { recursive: true, force: true });
 	});
 
@@ -272,7 +272,7 @@ describe.skipIf(skip !== null)(skip === null ? "an agent run its caller finishes
 	});
 
 	afterAll(async () => {
-		await runIn(["podman", "unshare", "rm", "-rf", root]);
+		await runIn([pinnedPodman().unwrap(), "unshare", "rm", "-rf", root]);
 		rmSync(root, { recursive: true, force: true });
 	});
 

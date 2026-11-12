@@ -20,7 +20,9 @@
           pkgs = import nixpkgs { inherit system; };
         in
         {
-          default = pkgs.mkShell {
+          default =
+            assert pkgs.lib.assertMsg (pkgs.podman.version == "5.8.9") "Recheck sandbox isolation before changing Podman";
+            pkgs.mkShell {
             packages = [
               pkgs.bun
               pkgs.ktfmt
@@ -28,6 +30,7 @@
             ];
             env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
               LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
+              LAMO_SANDBOX_PODMAN = "${pkgs.podman}/bin/podman";
             };
           };
         }

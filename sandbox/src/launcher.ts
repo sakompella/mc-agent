@@ -418,14 +418,24 @@ export const requireSystemd = async (podman: string, env: Record<string, string>
 
 type PreparedPodman = { readonly podman: string; readonly configDir: HostPath; readonly env: Record<string, string> };
 
+/** The absolute Podman binary the flake supplies. No fallback to the caller's PATH. */
+export const pinnedPodman = (env: NodeJS.ProcessEnv = process.env): Result<string, Refused> => {
+	const podman = env.LAMO_SANDBOX_PODMAN;
+
+	return podman !== undefined && isAbsolute(podman) && Bun.which(podman) !== null
+		? Result.ok(podman)
+		: Result.err(new Refused({ message: "the pinned Podman binary is unavailable; run inside nix develop" }));
+};
+
 /** The podman binary and the config directory the launcher would use, with its state in `stateRoot`, if it would run at all. The caller removes the directory. */
 const preparePodman = async (env: NodeJS.ProcessEnv, stateRoot: string): Promise<Result<PreparedPodman, Refused>> => {
 	const refusal = refusalOfEnv(env);
 
 	if (refusal !== null) return Result.err(refusal);
-	const podman = Bun.which("podman", { PATH: env.PATH ?? "" });
+	const binary = pinnedPodman(env);
 
-	if (podman === null) return Result.err(new Refused({ message: "podman is not on PATH" }));
+	if (binary.isErr()) return Result.err(binary.error);
+	const podman = binary.value;
 	const state = stateDirAt(stateRoot);
 
 	if (state.isErr()) return Result.err(state.error);

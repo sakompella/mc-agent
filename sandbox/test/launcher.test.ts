@@ -12,6 +12,7 @@ import {
 	hostPath,
 	imageRef,
 	launch,
+	pinnedPodman,
 	podmanArgs,
 	podmanConfigFiles,
 	podmanEnv,
@@ -132,6 +133,16 @@ describe("host paths and image references", () => {
 });
 
 describe("refusing the rootful podman", () => {
+	test("the launcher never falls back to PATH without the flake's absolute binary", () => {
+		for (const env of [{ PATH: process.env.PATH }, { LAMO_SANDBOX_PODMAN: "podman" }, { LAMO_SANDBOX_PODMAN: "/no/such/podman" }]) {
+			const binary = pinnedPodman(env);
+
+			expect(binary.isErr() && binary.error.message).toContain("run inside nix develop");
+		}
+
+		expect(pinnedPodman({ LAMO_SANDBOX_PODMAN: process.execPath, PATH: "" }).unwrap()).toBe(process.execPath);
+	});
+
 	test("CONTAINER_HOST is refused in any spelling of the rootful socket's path", () => {
 		hegel.test((tc) => {
 			const scheme = tc.draw(gs.sampledFrom(["unix://", "unix:", ""]));
