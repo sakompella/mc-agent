@@ -160,7 +160,7 @@ The `chown` makes podman change the owner of everything in the workspace, so `--
 
 It starts nothing unless the podman it would use runs containers itself and rootless. It refuses when `CONTAINER_HOST` names the rootful socket (`/run/podman/podman.sock`, in any spelling of the path), as a loud sign that the caller is set up wrongly, although podman never sees that variable. It also refuses when `podman info`, run with the launcher's configuration, says podman is remote or rootful, as it always is with a podman machine on a Mac. It does not stop a host user in the `podman` group from calling the rootful socket by hand; that is root, and closing it is a host change (remove the user from the group or turn the socket off).
 
-The container user's uid maps to a subordinate uid on the host, so the host user reads and removes the workspace with `podman unshare` (`podman unshare cat RUN/workspace/file`).
+The container user's uid maps to a subordinate uid on the host. Host code reads and removes the workspace through `unshare` from `src/launcher.ts`, which runs `podman unshare` with the launcher's pinned binary, private runtime directory and configuration. Plain `podman unshare` uses the caller's namespace instead and may not be able to remove container-owned files. A failed namespace command is an error, not a reason to retry with host filesystem removal.
 
 ### podman's configuration
 

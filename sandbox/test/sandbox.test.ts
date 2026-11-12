@@ -5,6 +5,7 @@ import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
 import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
 import {
+	unshare as launcherUnshare,
 	pinnedPodman,
 	brokerSocketAt,
 	checkPodman,
@@ -187,7 +188,7 @@ const plantPauseProcess = async (runtimeDir: string, onHost: HostIds = { uid: tr
 };
 
 /** The workspace belongs to the container user's subordinate uid, so the host user reads and removes it through `podman unshare`. */
-const unshare = (...command: string[]) => runIn([pinnedPodman().unwrap(), "unshare", ...command]);
+const unshare = async (...command: string[]): Promise<string> => (await launcherUnshare(command)).unwrap();
 
 const INFRASTRUCTURE_FILES = ["/etc/hostname", "/etc/hosts", "/etc/resolv.conf", "/etc/passwd", "/etc/group", "/run/.containerenv"];
 
@@ -361,8 +362,8 @@ describe.skipIf(skip !== null)(skip === null ? "a sandbox container through the 
 
 	test("the workspace is writable from inside, and the file is on the host, owned by the container user's uid", async () => {
 		expect(probed.workspace_write).toBeNull();
-		expect((await unshare("cat", join(workspace, "probe-wrote.txt"))).stdout).toBe("written inside the container");
-		expect((await unshare("stat", "-c", "%u:%g", join(workspace, "probe-wrote.txt"))).stdout.trim()).toBe("1000:1000");
+		expect(await unshare("cat", join(workspace, "probe-wrote.txt"))).toBe("written inside the container");
+		expect((await unshare("stat", "-c", "%u:%g", join(workspace, "probe-wrote.txt"))).trim()).toBe("1000:1000");
 	});
 
 	test("the container's /etc/hosts and /etc/passwd name neither the host, a host address nor the host user", () => {
@@ -502,9 +503,7 @@ describe.skipIf(skip !== null)("a launcher state directory of another user", () 
 		scratch = mkdtempSync(join(realpathSync(tmpdir()), "sandbox-foreign-"));
 		mkdirSync(join(scratch, "state"), { mode: 0o700 });
 		chmodSync(join(scratch, "state"), 0o700);
-		const chowned = await unshare("chown", "1:1", join(scratch, "state"));
-
-		if (chowned.code !== 0) throw new Error(`podman unshare chown exited ${chowned.code}: ${chowned.stderr}`);
+		await unshare("chown", "1:1", join(scratch, "state"));
 	});
 
 	afterAll(() => unshare("rm", "-rf", scratch));
