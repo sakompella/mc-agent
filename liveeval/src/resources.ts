@@ -217,11 +217,14 @@ export const sampler = (roots: Roots, targets: Targets) =>
 		/** The cgroups of the launcher's containers that mount `workspace` at /work, from each container's crun `config.json` and `status`. */
 		const sandboxCgroups = (workspace: string) =>
 			Effect.gen(function* () {
+				const canonical = yield* Effect.option(fs.realPath(workspace));
+
+				if (Option.isNone(canonical)) return [];
 				const ids = (yield* Effect.orElseSucceed(fs.readDirectory(roots.crun), () => [])).filter((id) => !id.startsWith("."));
 
 				for (const id of ids.filter((each) => !containers.has(each))) {
 					const config = Option.flatMap(yield* text(`${roots.crun}/${id}/config.json`), Schema.decodeUnknownOption(CrunConfig));
-					const mounts = Option.isSome(config) && config.value.mounts.some((mount) => mount.destination === "/work" && mount.source === workspace);
+					const mounts = Option.isSome(config) && config.value.mounts.some((mount) => mount.destination === "/work" && mount.source === canonical.value);
 					const status = mounts ? Option.flatMap(yield* text(`${roots.crun}/${id}/status`), Schema.decodeUnknownOption(CrunStatus)) : Option.none();
 
 					containers.set(id, Option.getOrNull(Option.map(status, (found) => found["cgroup-path"].replace(/\/container$/, ""))));

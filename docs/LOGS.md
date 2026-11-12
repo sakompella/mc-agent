@@ -82,7 +82,7 @@ The description was added to version 1 rather than making a version 2: no field 
 
 ## Resources
 
-`liveeval` samples the run's resources once a second into `resources.jsonl` (`liveeval/src/resources.ts`); each line is a `ResourceSample` of `liveeval/src/resource-record.ts`, which also reads them back. Rates are over the second before the sample's `at` (ms since the epoch).
+`liveeval` samples the run's resources once a second into `resources.jsonl` (`liveeval/src/resources.ts`); each line is a `ResourceSample` of `liveeval/src/resource-record.ts`, which also reads them back. Rates are over the second before the sample's `at` (ms since the epoch). The recorder matches sandbox containers to the workspace's real path, so a detached checkout can link its `logs/` to another checkout's logs.
 
 | Field | Holds |
 |---|---|

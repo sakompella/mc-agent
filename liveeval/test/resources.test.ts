@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, realpathSync, symlinkSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, Option } from "effect";
@@ -35,7 +35,7 @@ const running = (root: string, pid: number, name: string, session: number, ticks
 	put(root, `proc/${pid}/cgroup`, `0::${cgroupPath}\n`);
 };
 
-const WORKSPACE = "/runs/agent-run/workspace";
+const workspaceOf = (root: string): string => join(realpathSync(root), "runs", "agent-run", "workspace");
 
 /** A host with the client's session (cage 10, Xwayland 11, java 12) and its D-Bus daemon (14, a session of its own) in a scope of their own, Paper (20) in its own, the agent's runtime (30) in a service it shares, its container and another run's. */
 const host = (root: string, counts: Counts): void => {
@@ -61,8 +61,10 @@ const host = (root: string, counts: Counts): void => {
 	running(root, 30, "bun", 5, counts.ticks, "/app.slice/liveeval.service");
 	cgroup(root, "/app.slice/liveeval.service", [30, 31], counts, 2 ** 30);
 
+	mkdirSync(workspaceOf(root), { recursive: true });
+
 	for (const [id, workspace] of [
-		["abc", WORKSPACE],
+		["abc", workspaceOf(root)],
 		["def", "/runs/other/workspace"],
 	] as const) {
 		put(root, `crun/${id}/config.json`, JSON.stringify({ mounts: [{ destination: "/work", type: "bind", source: workspace }] }));
@@ -78,7 +80,7 @@ const readingsOf = async (root: string, steps: ReadonlyArray<readonly [at: numbe
 
 			const reader = yield* sampler(
 				{ proc: join(root, "proc"), cgroup: join(root, "cgroup"), crun: join(root, "crun") },
-				{ clientPidFile: join(root, "client.pid"), serverPidFile: join(root, "server.pid"), agent: Effect.succeed({ pid: 30, workspace: WORKSPACE }) },
+				{ clientPidFile: join(root, "client.pid"), serverPidFile: join(root, "server.pid"), agent: Effect.succeed({ pid: 30, workspace: workspaceOf(root) }) },
 			);
 
 			const readings: Array<Reading> = [];
@@ -144,6 +146,40 @@ test("a part that is gone, or not there yet, is null, and a host without /proc g
 		if (Option.isNone(first) || Option.isNone(second)) throw new Error("no readings");
 		expect(sampleOf(first.value, second.value, null, null).parts).toEqual({ client: null, display: null, server: null, broker: null, sandbox: null });
 		expect(Option.isNone(none)).toBe(true);
+	} finally {
+		remove();
+	}
+});
+
+test("a detached checkout's logs link matches the canonical workspace source Podman mounts", async () => {
+	const [root, remove] = temporary();
+
+	try {
+		const readings = await Effect.runPromise(
+			Effect.gen(function* () {
+				host(root, { ticks: 100, usage: 1_000_000, stall: 0 });
+				const checkout = join(root, "detached");
+
+				mkdirSync(checkout);
+				symlinkSync(join(root, "runs"), join(checkout, "logs"));
+
+				const reader = yield* sampler(
+					{ proc: join(root, "proc"), cgroup: join(root, "cgroup"), crun: join(root, "crun") },
+					{ clientPidFile: undefined, serverPidFile: undefined, agent: Effect.succeed({ pid: 30, workspace: join(checkout, "logs", "agent-run", "workspace") }) },
+				);
+
+				const before = yield* reader.read(1_000);
+
+				host(root, { ticks: 200, usage: 3_000_000, stall: 400_000 });
+
+				return [before, yield* reader.read(3_000)] as const;
+			}).pipe(Effect.provide(BunServices.layer)),
+		);
+
+		const [before, after] = readings;
+
+		if (Option.isNone(before) || Option.isNone(after)) throw new Error("no readings");
+		expect(sampleOf(before.value, after.value, null, null).parts.sandbox).toEqual({ cpu: 1, memory_mb: 256, pressure: { cpu: 200, memory: 200, io: 200 } });
 	} finally {
 		remove();
 	}
