@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>KeepAlive</key>
+	<true/>
+	<key>Label</key>
+	<string>dev.lamo.lima.lamo_m.tunnel</string>
+	<key>ProgramArguments</key>
+	<array>
+		<string>/usr/bin/ssh</string>
+		<string>-F</string>
+		<string>/Users/USER/.lima/lamo-box/ssh.config</string>
+		<string>-o</string>
+		<string>ControlPath=none</string>
+		<string>-o</string>
+		<string>ExitOnForwardFailure=yes</string>
+		<string>-o</string>
+		<string>ServerAliveInterval=15</string>
+		<string>-o</string>
+		<string>ServerAliveCountMax=3</string>
+		<string>-N</string>
+		<string>-R</string>
+		<string>127.0.0.1:8775:127.0.0.1:8774</string>
+		<string>lima-lamo-box</string>
+	</array>
+	<key>RunAtLoad</key>
+	<true/>
+	<key>StandardErrorPath</key>
+	<string>/Users/USER/.local/share/lamo/mc-agent-tampering-m/run/logs/lima-tunnel.log</string>
+	<key>StandardOutPath</key>
+	<string>/Users/USER/.local/share/lamo/mc-agent-tampering-m/run/logs/lima-tunnel.log</string>
+	<key>ThrottleInterval</key>
+	<integer>15</integer>
+</dict>
+</plist>

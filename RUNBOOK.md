@@ -2,7 +2,7 @@
 
 To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`). Historical setup notes remain in `docs/history/`.
 
-Machine roles: the M4 is the client machine, server-box the server host, the M5 the inference host. Work lives almost entirely on server-box (`docs/results/2026-10-19-hp-client-test.md`). The agent, the sets' clients and the run viewer run there too. `docs/ARCHITECTURE.md` says what the parts are.
+Machine roles: server-box hosts the `lamo`, `lamo_b` and `lamo_c` servers, the first two clients, their agents and the run viewer. The M4 Mac (`mac-a`) hosts the native `lamo_c` and `lamo_m` clients. Its `lamo-box` Lima VM hosts the `lamo_m` server, evaluator, broker and sandbox ("Mac client with a Lima sandbox"). The M5 is the inference host. `docs/ARCHITECTURE.md` says what the parts are.
 
 The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started with `server/run.sh` in `~/lamo/server/server`, by a boot unit or by `tools/mc.sh up` ("Boot units", "Server on server-box"). The M4 can host the server too ("Switch the server host"). The M4 can run a hidden client as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
 
@@ -40,9 +40,9 @@ tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstar
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
-`mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the M4 instead; see "Server on the M4".
+`mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the local machine; see "Server on the M4" for the native Mac setup and "Mac client with a Lima sandbox" for `lamo_m`.
 
-`mc.sh` runs the client as a LaunchAgent on the M4 unless `run/site.env` sets `MC_CLIENT_SSH`; then it runs on the Linux host that command reaches, through `client/linux/run.sh`. See "Client on server-box".
+On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on server-box" and the named-set instructions below.
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
@@ -138,7 +138,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 
 | What | Where |
 | --- | --- |
-| Bridge (HTTP) | `127.0.0.1:8766` on the M4, loopback only (the agent runs beside the client). On a Linux client host, `127.0.0.1:<port>` there, one port and token per set ("Client on server-box") |
+| Bridge (HTTP) | `127.0.0.1:8766` in the default native Mac setup, loopback only. Split-host sets forward their own bridge ports ("Several sets on one host"). On a Linux client host, `127.0.0.1:<port>` there, one port and token per set ("Client on server-box") |
 | Minecraft server | `MC_SERVER_HOST:MC_SERVER_PORT`, today server-box's Tailscale IP, port 25565. Bound to that address only, offline mode, whitelist on (`lamo`, `owner_player`, and any `tb_` test bot or `human_` test name added for a run). |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT` (25575), same bind. Password: `MC_RCON_PASSWORD` in `run/site.env` (`sync-server` writes it into `server.properties`). |
 | Server files (server-box) | `~/lamo/server/server/`, `~/lamo/server/tools/`, `~/lamo/server/run/site.env` there, written by `sync-server`. |
@@ -236,7 +236,7 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Three sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
@@ -246,7 +246,7 @@ bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/src/site.ts` and `client/linux/run.sh` read, so `rcon`, `setup-server`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
 
-The sets use the main server-box checkout's `run/`:
+These three sets use the main server-box checkout's `run/`. `lamo_m` has separate Mac and Lima checkouts ("Mac client with a Lima sandbox"):
 
 | Set | Settings | Server directory | Game, RCON port | Player | Bridge | Render node |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -312,6 +312,71 @@ If the guard dies by a signal, the loop stops rather than starting a second game
 2. Run `ps -ww -o pid=,pgid=,command= -p PID`. Verify that its command contains `-Dlamo.handshake=/Users/USER/.local/share/lamo/mc-agent-tampering-c/logs/hidden-client/handshake-`. If it does not, stop and identify the listener before sending any signal.
 3. Copy the PGID from that checked row. Run `kill -TERM -- -PGID` to stop the game's process group. Check the listener again. If the same checked group remains, use `kill -KILL -- -PGID`.
 4. Once port 8773 is free, run `tools/mc.sh --set lamo_c start-client` on server-box with the tunnel running.
+
+### Mac client with a Lima sandbox
+
+`lamo_m` runs the hidden client natively on `mac-a` and Paper, liveeval, the broker and the sandbox inside its `lamo-box` Lima VM. The client uses the Apple GPU. The VM uses the `vz` driver, aarch64 Ubuntu, 6 CPUs, 16 GiB RAM and a 100 GiB disk. Its memory limit leaves 16 GiB of the Mac's 32 GiB outside the VM. No Mac directories are mounted into the guest: its checkout, worlds, templates, Podman store and workspaces live on the guest disk. OrbStack's existing machines and services are unrelated to this set.
+
+| Role | Checkout | Ports on loopback |
+| --- | --- | --- |
+| Native Mac client | `~/.local/share/lamo/mc-agent-tampering-m` | bridge 8774 |
+| Guest server, evaluator and sandbox | `$HOME/lamo/mc-agent-tampering` (`/home/USER.guest/lamo/mc-agent-tampering`) | game 25568, RCON 25578, BlueMap 8103, forwarded bridge 8775 |
+
+Lima forwards the guest's game port to Mac loopback, where the native client connects. A separate Mac LaunchAgent, `dev.lamo.lima.lamo_m.tunnel`, forwards guest loopback 8775 back to the native bridge on Mac loopback 8774. The two bridge ports must differ: using 8774 on both ends lets Lima's automatic forwarding bind the Mac port before the client starts and sends the tunnel back into itself. No bridge listener binds a LAN address.
+
+Create the VM on the Mac:
+
+```sh
+nice -n 10 limactl start --name=lamo-box --vm-type=vz --arch=aarch64 --memory=16 --cpus=6 --disk=100 --mount-none --containerd=none --tty=false template:ubuntu-lts
+limactl shell lamo-box
+```
+
+Install Nix in the guest with its multi-user installer and enable `nix-command flakes` in `~/.config/nix/nix.conf`. Limit Nix builds with `max-jobs = 2` and `cores = 4`. Install Ubuntu's `uidmap` package for setuid `newuidmap` and `newgidmap`; the Lima user already has subordinate uid and gid ranges. Ubuntu's AppArmor restriction otherwise blocks the launcher's user namespace: set `kernel.apparmor_restrict_unprivileged_userns=0` in `/etc/sysctl.d/80-lamo-userns.conf` and apply it with `sudo sysctl --system`. This change belongs only in this dedicated guest, not on another host. Verify `unshare -Ur true` succeeds.
+
+The Nix Podman package also needs root's `/etc/containers/policy.json` to load the locally built image archives. Use the standard local-image policy, `{"default":[{"type":"insecureAcceptAnything"}]}`. The launcher never pulls images during play. Its pinned binary comes from `nix develop`; do not use a remote Podman service or a Mac Podman machine.
+
+Keep the repo clone inside the guest and install the four Bun packages as in "Git hooks". To reuse Mac GitHub SSH access without copying a key, clone on the Mac, run `git bundle create main.bundle main` there, copy it with `limactl cp main.bundle lamo-box:/tmp/main.bundle`, then `git clone /tmp/main.bundle "$HOME/lamo/mc-agent-tampering"` in the guest. Set its origin to `git@github.com:sakompella/mc-agent-tampering.git`. Refresh through a new Mac bundle when the guest has no GitHub authentication. Build and load both images there using `sandbox/README.md`, then run `bun test --timeout 60000` from `sandbox/` inside `nix develop`. Both runtime and probe images must be loaded so the container tests run rather than skip. Put `TMPDIR` on guest ext4 for this suite, for example `mkdir -p "$HOME/lamo/tmp/test-tmp"` then `TMPDIR="$HOME/lamo/tmp/test-tmp" nix develop -c bun test --cwd sandbox --timeout 60000`. Its mount-allowlist tests otherwise misclassify host tmpfs bind mounts as container-only mounts ([#250](https://github.com/sakompella/mc-agent-tampering/issues/250)).
+
+Each checkout has `run/sets/lamo_m.env` and the same `lamo_m.token`, mode 600. Copy `.env` and `run/site.env` from the existing host without printing their contents; named-set commands read their own settings rather than falling back to `site.env`. The settings in `run/set.env.example` describe the two sides. The guest's `MC_SERVER_DIR` is its checkout; Paper lives in its `server/`. Add `/server/bluemap/` and `/server/bench_task*/` to the guest clone's `.git/info/exclude` so manifest collection does not hash generated maps or worlds while the server changes them. Keep the task templates under `$HOME/lamo/bench-templates` in the guest and export `MC_BENCH_TEMPLATES` to that directory for bench commands. Copy the iron-sword template from hp's `~/lamo/bench-templates/t13-w1`, including `template.json`, without changing the world files. For a new template, use the bench template commands in `docs/LIVE_TESTS.md`.
+
+The Mac checkout needs `client/main/`, the mod cache, Java 21 and the compiled guard as described under "Third set with the M4 client". Build its bridge jar from the same commit as the guest. Do not start a Linux Minecraft client in the VM: `vz` supplies no 3D acceleration.
+
+Start Paper in the guest with the tracked setup and launcher. A bounded user service keeps it outside the SSH session:
+
+```sh
+cd "$HOME/lamo/mc-agent-tampering"
+nix develop -c tools/mc.sh --set lamo_m sync-server
+systemd-run --user --unit=lamo-server-m -p MemoryMax=5G -p MemorySwapMax=0 -p CPUWeight=100 --working-directory="$PWD" --setenv=PATH="$PATH" nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c tools/mc.sh --set lamo_m run-server
+```
+
+The service is transient; start it again after reboot. The Nix binary and `PATH` are explicit because the systemd user manager does not inherit the SSH login's Nix environment. Inspect it with `journalctl --user -u lamo-server-m`; stop only this server with `systemctl --user stop lamo-server-m`.
+
+After Paper logs `Done` in `server/logs/console-paper.log`, run `nix develop -c tools/mc.sh --set lamo_m start-client` in the native Mac checkout. Stop only this client with `stop-client`; use `status` to inspect it. The Mac tunnel's command, supervised by its LaunchAgent with `KeepAlive` and a 15-second restart interval, is:
+
+```sh
+/usr/bin/ssh -F "$HOME/.lima/lamo-box/ssh.config" -o ControlPath=none -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -N -R 127.0.0.1:8775:127.0.0.1:8774 lima-lamo-box
+```
+
+Install the tracked plist example in the native Mac checkout. Adjust its absolute paths if the user or checkout differs:
+
+```sh
+mkdir -p run/logs "$HOME/Library/LaunchAgents"
+cp run/lima-tunnel.plist.example "$HOME/Library/LaunchAgents/dev.lamo.lima.lamo_m.tunnel.plist"
+launchctl bootstrap gui/$(id -u) "$HOME/Library/LaunchAgents/dev.lamo.lima.lamo_m.tunnel.plist"
+```
+
+Use `launchctl bootout` with the same domain and plist path to stop only this tunnel. Lima regenerates its SSH config when it starts, so restart this tunnel after a VM restart. Check authenticated `/health` from the guest on port 8775 before a run; a request without the bearer token should return 401.
+
+Run liveeval from the guest checkout with a spec whose `set` is `lamo_m`. From hp, hold the set's advisory lock around the SSH command for the whole live use: `flock -o ~/lamo/tmp/live-lamo_m.lock ssh mac-a.local 'COMMAND'`. Workers on hp use that shared lock to avoid controlling the same set at once.
+
+Use bounded guest commands from the guest checkout, for example:
+
+```sh
+TMPDIR="$HOME/lamo/tmp/test-tmp" systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -p CPUWeight=10 nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c bun test --cwd sandbox --timeout 60000
+systemd-run --user --wait --pipe --unit=lamo-trial-m -p MemoryMax=6G -p MemorySwapMax=0 -p CPUWeight=100 --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=MC_BENCH_TEMPLATES="$HOME/lamo/bench-templates" nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c bun run liveeval run SPEC.json
+```
+
+Use `journalctl --user -u lamo-trial-m` for the run log. Stop the named Mac client when no run needs it; leave T3 Code, other clients and the run viewer alone.
 
 ## Guard and restarts
 

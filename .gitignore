@@ -210,6 +210,7 @@ backups/
 run/*
 !run/site.env.example
 !run/set.env.example
+!run/lima-tunnel.plist.example
 .audit/
 
 # Site-specific bridge config (copy client/lamo.example.json).
