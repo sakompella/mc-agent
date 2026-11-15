@@ -94,6 +94,7 @@ console.log("walked");
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: readonly ToolName[] = []): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 0,
 		player: "lamo",
 		objective: "Make a crafting table.",
@@ -117,6 +118,7 @@ const RUN_STARTED = runStarted(START.objective, START.seconds);
 const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 3_600_000,
 		player: null,
 		objective: "Make a crafting table.",
@@ -256,6 +258,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const model = scriptedModel((heard) => (heard === "Chat from tester: look" ? [fauxToolCall("read", { path: "notes.txt" }), fauxToolCall("read", { path: "plan.txt" })] : []));
 
 		const loop = await openMainLoop({
+			segmentPlayedMs: () => 0,
 			playedMs: () => 0,
 			leftMs: () => 0,
 			runtime: t.runtime,
@@ -334,6 +337,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 6_515_000,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -472,6 +476,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 3_600_000,
 			player: null,
 			objective: "Make a crafting table.",
@@ -548,6 +553,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -587,6 +593,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -628,6 +635,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -936,6 +944,7 @@ test("a main loop that fails to open after its environment started cleans the en
 	try {
 		const opening = openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -968,6 +977,7 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 	try {
 		const opening = openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",

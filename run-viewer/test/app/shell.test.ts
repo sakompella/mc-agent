@@ -202,3 +202,43 @@ test("a set's live screen streams only while its button is on", () => {
 		Scene.tap(({ html }) => expect(textIn(html, ".lives")).toBe("")),
 	);
 });
+
+const spending: Run = {
+	...run,
+	endedAt: START + 200_000,
+	moments: [
+		{ kind: "turn", at: START + 10_000, end: START + 12_000, model: null, tokens: {}, cost: 0.1, playedMs: 12_000, error: null, task: null },
+		{ kind: "turn", at: START + 100_000, end: START + 102_000, model: null, tokens: {}, cost: 0.2, playedMs: 42_000, error: null, task: null },
+	],
+};
+
+const statsAt = (shown: Run, seconds: number): string => {
+	const opened = [RunPageMessage.LoadedRun({ run: shown, etag: Option.none() })].reduce<RunPageModel>((model, message) => runPageUpdate(model, message).model, {
+		...runPageInit,
+		shown: Shown.Opening({ id: shown.id, t: Option.some(seconds) }),
+	});
+
+	let stats = "";
+
+	Scene.scene(
+		{ update, view },
+		Scene.given({ ...shell, runPage: opened }),
+		Scene.Mount.resolve(ScrubTimeline, RunPageMessage.ScrolledWindow({ by: 0 })),
+		Scene.tap(({ html }) => (stats = textIn(html, ".stats"))),
+	);
+
+	return stats;
+};
+
+test("the stats show the spend per minute of play up to the playhead, leaving out the minute a rate-limit pause took", () => {
+	expect(statsAt(spending, 11)).toContain("spend/play-min $0.50");
+	expect(statsAt(spending, 101)).toContain("spend/play-min $0.43");
+	expect(statsAt(spending, 5)).not.toContain("spend/play-min");
+});
+
+test("a run whose turns record no play time shows its spend and no spend per play-minute", () => {
+	const unrecorded: Run = { ...spending, moments: spending.moments.map((moment) => (moment.kind === "turn" ? { ...moment, playedMs: null } : moment)) };
+
+	expect(statsAt(unrecorded, 101)).toContain("spend $0.30");
+	expect(statsAt(unrecorded, 101)).not.toContain("spend/play-min");
+});

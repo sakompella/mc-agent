@@ -324,6 +324,8 @@ export type MainLoopOptions = {
 	activity?: Activity;
 	/** How much of the run's time had been played `agoMs` ago, which each event says beside the time it happened. */
 	playedMs: (agoMs: number) => number;
+	/** How much of this segment's own time has been played, which each turn and summary says in the trace; a continued run's earlier segments are not in it. */
+	segmentPlayedMs: () => number;
 	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
 	leftMs: () => number;
 	/**
@@ -957,6 +959,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 								model: message.model,
 								stopReason: message.stopReason,
 								latencyMs: message.durationMs ?? null,
+								playedMs: options.segmentPlayedMs(),
 								tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
@@ -1022,6 +1025,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						model: message.model,
 						stopReason: message.stopReason,
 						latencyMs: end.getTime() - start.getTime(),
+						playedMs: options.segmentPlayedMs(),
 						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
 						cost: message.usage.cost.total,
 						error: message.errorMessage ?? null,

@@ -287,6 +287,7 @@ const readTrace = (path: string, blobs: string) => {
 				model: textOr(attrs["model"]),
 				tokens: truthy(attrs["tokens"]) ? jsonOr(attrs["tokens"], {}) : {},
 				cost: orZero(attrs["cost"]),
+				playedMs: numberOr(attrs["playedMs"]),
 				error: attrs["error"] ?? null,
 				task: textOr(attrs["task"]),
 			});

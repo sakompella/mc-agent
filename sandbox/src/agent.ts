@@ -150,6 +150,7 @@ export const runAgent = async (
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
 			activity: idle,
 			playedMs,
+			segmentPlayedMs: () => limit.playedMs(),
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
 			player: options.set.player,

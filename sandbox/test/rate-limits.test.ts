@@ -134,6 +134,7 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",
@@ -376,6 +377,7 @@ const fauxMain = (reply: (heard: string[]) => AssistantMessage | Promise<Assista
 const openFaux = (runtime: Runtime, main: ReturnType<typeof fauxMain>, playedMs = () => 0) =>
 	openMainLoop({
 		playedMs,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 0,
 		player: null,
 		objective: "Make a crafting table.",
@@ -518,6 +520,7 @@ describe("a fork while the run is paused", () => {
 	const openForking = (runtime: Runtime, models: ReturnType<typeof forkModel>["models"]) =>
 		openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",

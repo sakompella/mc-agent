@@ -164,6 +164,7 @@ socket.write(JSON.stringify(requests[index++]) + "\n");
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",

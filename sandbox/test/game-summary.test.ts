@@ -61,6 +61,7 @@ const summaryRun = async (writer?: { model: { provider: string; modelId: string 
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
 		objective: OBJECTIVE,
@@ -140,6 +141,7 @@ test("a stock run's compaction keeps the objective: each request after the summa
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
 		objective: OBJECTIVE,
