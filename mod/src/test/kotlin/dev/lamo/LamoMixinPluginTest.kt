@@ -1,6 +1,7 @@
 package dev.lamo
 
 import org.junit.jupiter.api.Assertions.assertFalse
+import org.junit.jupiter.api.Assertions.assertThrows
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -24,6 +25,14 @@ class LamoMixinPluginTest {
                 assertTrue(LamoMixinPlugin.appliesToRenderer(P + name, vulkan), name)
             }
         }
+    }
+
+    @Test
+    fun fastTicksIsOffUnlessExactlyTrue() {
+        assertTrue(LamoMixinPlugin.parseFastTicks("true"))
+        assertFalse(LamoMixinPlugin.parseFastTicks("false"))
+        assertFalse(LamoMixinPlugin.parseFastTicks(null))
+        assertThrows(IllegalArgumentException::class.java) { LamoMixinPlugin.parseFastTicks("TRUE") }
     }
 
     private companion object {
