@@ -205,7 +205,7 @@ let testerSeq = 1_000_000;
 export const testerSays = (text: string): MainLoopEvent => ({ kind: "chat", event: { kind: "chat", seq: ++testerSeq, time: new Date().toISOString(), sender: "tester", own: false, text } });
 
 /** An event's text without the time the main loop puts in front of it. */
-export const untimed = (text: string): string => text.replace(/^\[\d{2}:\d{2}:\d{2}, \d+:\d{2}:\d{2} into the run\] /, "");
+export const untimed = (text: string): string => text.replace(/^\[\d{2}:\d{2}:\d{2} UTC, \d+:\d{2}:\d{2} elapsed\] /, "");
 
 export const hostEnv = async (workspace: string, brokerSocket?: string): Promise<NodeExecutionEnv & { closed: false }> =>
 	Object.assign(

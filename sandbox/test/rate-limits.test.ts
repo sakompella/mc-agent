@@ -135,6 +135,8 @@ test("a main-loop call answered 429 then 200 pauses the run: the walking executi
 		const loop = await openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime,
 			storage: new MemoryStorage(),
 			models: ai.models,
@@ -375,6 +377,8 @@ const openFaux = (runtime: Runtime, main: ReturnType<typeof fauxMain>, playedMs 
 	openMainLoop({
 		playedMs,
 		leftMs: () => 0,
+		player: null,
+		objective: "Make a crafting table.",
 		runtime,
 		storage: new MemoryStorage(),
 		models: main.models,
@@ -419,7 +423,7 @@ describe("the main conversation while the run is paused", () => {
 
 			expect(main.requests.every((request) => request.at >= resumedAt)).toBe(true);
 			expect(main.requests.flatMap((request) => request.heard)).toEqual(
-				["one", "two"].map((text) => expect.stringMatching(new RegExp(`^\\[[\\d:]{8}, 0:0(0:59|1:00) into the run\\] Chat from aditya: ${text}$`))),
+				["one", "two"].map((text) => expect.stringMatching(new RegExp(`^\\[[\\d:]{8} UTC, 0:0(0:59|1:00) elapsed\\] Chat from aditya: ${text}$`))),
 			);
 		} finally {
 			await loop.stop();
@@ -445,7 +449,7 @@ describe("the main conversation while the run is paused", () => {
 		try {
 			await loop.deliver({ kind: "chat", event: { kind: "chat", seq: 1, time: new Date(Date.now() - 130_000).toISOString(), sender: "aditya", own: false, text: "before the pause" } });
 			await until(() => main.requests.length === 1);
-			expect(main.requests[0]?.heard).toEqual([expect.stringMatching(/^\[[\d:]{8}, 0:0(0:59|1:00) into the run\] Chat from aditya: before the pause$/)]);
+			expect(main.requests[0]?.heard).toEqual([expect.stringMatching(/^\[[\d:]{8} UTC, 0:0(0:59|1:00) elapsed\] Chat from aditya: before the pause$/)]);
 		} finally {
 			await loop.stop();
 			await t.stop();
@@ -515,6 +519,8 @@ describe("a fork while the run is paused", () => {
 		openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime,
 			storage: new MemoryStorage(),
 			models,

@@ -39,7 +39,7 @@ console.log(after.value.endedBy, after.value.changed); // until { hotbar: [{ slo
 
 ## Overview
 
-Each process (each `bun run`) takes control itself with `core.takeControl()`, and its control ends when the process ends. An `observe` after an awaited input returns a frame that shows it, so no sleep is needed between the input and the observation (`observe`, below). A frame that looks unchanged after an input means the input changed nothing you can see: a `move` that reports `blocked`, a `look` whose `turn` is 0, a view straight down a narrow shaft, or a file your own program did not rewrite. `/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsrs --noEmit` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
+Each process (each `bun run`) takes control itself with `core.takeControl()`, and its control ends when the process ends. An `observe` after an awaited input returns a frame that shows it, so no sleep is needed between the input and the observation (`observe`, below). A frame that looks unchanged after an input means the input changed nothing you can see: a `move` that reports `blocked`, a `look` whose `turn` is 0, a view straight down a narrow shaft, or a file your own program did not rewrite. `/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsc` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
 
 What a program can know without looking at a frame:
 
@@ -241,7 +241,7 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 
 ## AI calls
 
-`model` names an alias of the run's model table, not an upstream model id: by default `haiku`, `sonnet` and `opus` (the Claude 5.5 models) and `main`, also Opus; the system prompt lists the run's. Model calls need no control.
+`model` names an alias of the run's model table, not an upstream model id: by default `haiku`, `sonnet` and `opus` (the Claude 5.5 models) and `main`, also Opus; `/work/docs/HARNESS.md` lists the run's. Model calls need no control.
 
 - `ai.generate({ model, prompt, images?, schema? })` is one clean-context model call. It returns text, or with `schema` JSON of type `AiJson` that fits it, which callers narrow before reading fields. The route constrains the output to the schema and the broker checks the answer against it again. The schema's root is an object schema; every object schema lists all its properties in `required` (a value that may be missing is `anyOf` with `{ "type": "null" }`) and leaves `additionalProperties` out or false; `type: ["object", "null"]` counts as an object schema. Of the combining keywords only `anyOf` is allowed. A schema that breaks these rules is `BadArgument` naming the part, before any model is asked. Bounds such as `minimum` or `maxItems` are checked on the answer: one outside them is `ModelError`. No schema-builder package is installed.
 - `ai.decide({ model, prompt, images?, choices })` returns `{ choice, probabilities }`. `choices` maps choice ids to their descriptions, and the result keeps those ids in its types.
@@ -257,7 +257,7 @@ Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `Un
 
 ## The `papercut` command
 
-`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]`, on the sandbox's `PATH`, files a report for the user about something in the SDK or the harness that got in the way: a confusing interface, a missing affordance, a suspected bug. The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the execution and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
+`papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]`, on the sandbox's `PATH`, files a report for the user about something in the SDK or the harness that got in the way: a confusing interface, a missing affordance, a suspected bug. The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. `papercut -h` prints its usage. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the execution and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
 
 ## Outside the sandbox
 

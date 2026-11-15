@@ -46,13 +46,13 @@ const codeRun = async (world: World = new World()) => {
 };
 
 describe.skipIf(!available)("the example programs in /work/code, in a sandbox container on the run's broker", () => {
-	test("pass tsrs under their own package settings and main.ts runs with bun, while tsrs refuses a type error beside them", async () => {
+	test("pass tsc under their own package settings and main.ts runs with bun, while tsc refuses a type error beside them", async () => {
 		const { run, close } = await codeRun();
 
 		try {
-			expect(await run("tsrs --noEmit && bun run main.ts")).toEqual({ code: 0, output: expect.stringMatching(/^logged as span \S+\n$/) });
+			expect(await run("tsc && bun run main.ts")).toEqual({ code: 0, output: expect.stringMatching(/^logged as span \S+\n$/) });
 
-			const wrong = await run(`printf 'const turns: number = "four";\\n' > wrong.ts && tsrs --noEmit`);
+			const wrong = await run(`printf 'const turns: number = "four";\\n' > wrong.ts && tsc --noEmit`);
 
 			expect(wrong.code).not.toBe(0);
 			expect(wrong.output).toContain("wrong.ts");
@@ -101,7 +101,7 @@ describe.skipIf(!available)("the example programs in /work/code, in a sandbox co
 		const later = (change: () => void) => setTimeout(change, 2000);
 
 		try {
-			expect((await run("tsrs --noEmit")).code).toBe(0);
+			expect((await run("tsc")).code).toBe(0);
 
 			later(() => void (world.health = 14));
 			expect(await run("bun run hold-until.ts attack 10000")).toEqual({ code: 0, output: expect.stringMatching(/^damage 20 -> 14; moved \{/m) });

@@ -1,31 +1,49 @@
 # The harness
 
-How turns, bash commands and messages work in this run. It says nothing on how to play.
+This file says how turns, bash commands and messages work in this run. It has no advice on how to play.
 
 ## Turns
 
-A turn starts when a message arrives while no turn is running. In it you reply, run the tool calls of your reply, get their results and reply again. The turn ends when you reply with no tool call. The next message starts the next turn.
+A turn starts when a message arrives and no turn is running. In a turn, you reply, your tool calls run, you get their results, and you reply again. The turn ends when you reply with no tool call. The next message starts the next turn.
+
+The tool calls of one reply run at the same time. If a reply has a bash call, all its calls run one after another, in order.
 
 ## bash
 
-A bash call waits up to 15 seconds for its command. A command that ends by then answers with its exit code and the tail of its output. One still running answers `running, id N` and goes on running; when it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. `async: true` answers `running, id N` at once. Every bash answer, `bash N ended` message, death message and `The run is still going:` message ends with `State:` and a few lines of what the screen shows then, as `mcsdk.core.state()` gives it. Each command's whole output is in `/work/.bash/N.log`, readable while it runs. A program meant to run beside others, such as a watcher that notifies you, is started with `async: true`; `kill` stops it.
+A bash call waits up to 15 seconds for its command. If the command ends by then, the call answers with its exit code and the tail of its output. If the command is still running, the call answers `running, id N`, and the command keeps running. When it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. With `async: true`, the call answers `running, id N` at once.
+
+The whole output of command N is in `/work/.bash/N.log`. You can read it while the command runs. Start a program that runs beside others, such as a watcher that notifies you, with `async: true`. Stop it with `kill`.
+
+Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns.
 
 ## Messages
 
-Messages arrive at any time, also while a turn runs. One that arrives during a turn goes into the conversation at the next boundary: once the tool calls of the reply in progress have answered, or right after a reply with none. Every message waiting by then goes in at once, in the order they came.
+Messages can arrive at any time, also during a turn. A message that arrives during a turn goes into the conversation at the next boundary: when the tool calls of the current reply have answered, or right after a reply with no tool call. All the messages waiting then go in together, in the order they arrived.
 
-Each message starts with when it happened: `[17:36:08, 1:48:30 into the run]` is 17:36:08 UTC, 1 hour 48 minutes 30 seconds of play into the run. A message can reach you a while after it happened; its time is when it happened, not when it arrived. A bash end's time is when the command ended. Play time is what the run's time limit counts; it stands still while the run waits out a model provider's rate limit. During such a pause no turn starts and no tool call runs: a reply in progress gets its answer, and its tool calls run after the pause. Messages that arrive meanwhile go in after it, each with the time it happened. A bash `timeout` does not count the pause. Your programs keep running, without control of the player.
+Each message starts with the time it happened. `[17:36:08 UTC, 1:48:30 elapsed]` means 17:36:08 UTC, after 1 hour 48 minutes 30 seconds of play. A message can reach you some time after it happened. The time of a bash end is when the command ended.
 
-The messages are: the start of the run, `Chat from NAME:` for chat from another player, `Server message:` for a line from the server, `Note from PROGRAM:` for a note one of your programs sent with `mcsdk.core.notify` (its time is when it was sent), `bash N ended:`, `The run is still going:`, a restart of the sandbox environment, each death, and the end of the run.
+The time limit counts play time. Play time stops while the run waits out a model provider's rate limit. During this pause, no turn starts and no tool call runs. A reply in progress gets its answer, and its tool calls run after the pause. Messages that arrive during the pause go in after it, each with the time it happened. A bash `timeout` does not count the pause. Your programs keep running, but they cannot control the player.
+
+These are the messages:
+
+- The first message: the objective and the time limit. In a continued run, it gives the time left and your earlier conversation.
+- `Chat from NAME:`: chat from another player.
+- `Server message:`: a line from the server.
+- `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it.
+- `bash N ended:`: the end of a bash command that answered `running`.
+- `The run is still going:` (see "Stops").
+- A restart of the sandbox environment.
+- A death (see "Deaths").
+- The end of the run.
 
 ## Stops
 
-When your turn ends and nothing of yours runs, no bash command and no program connected to the SDK's broker (one started with `&`, nohup or `async: true`, such as a watcher, counts), and no message is waiting to start the next turn, the message `The run is still going: T left. Nothing of yours is running.` arrives at once, `T` being the run's time left. It comes at each such stop, at most 3 times in a row; after the third, none comes until you make a tool call.
+A stop is when your turn has ended, nothing of yours is running, and no message is waiting. Nothing of yours is running when no bash command runs and no program is connected to the SDK's broker. A program started with `&`, nohup or `async: true` counts as running. At a stop, the message `The run is still going: T left. Keep working.` arrives at once. `T` is the play time left. It comes at each stop, at most 3 times in a row. After the third, no more come until you make a tool call.
 
 ## Deaths
 
-When you die, the harness keeps a frame of the death screen and presses respawn about a second later, so your code need not. The death's message names the frame and says whether the press worked.
+When you die, the harness keeps a frame of the death screen. About a second later it presses respawn, so your code does not need to. The death message starts with the line the game put in chat for the death, such as `lamo_b was slain by Zombie`. That line does not also arrive as a server message. Then the message says if the respawn press worked and names the frame. If no death line comes within about 2 seconds, the message says `NAME died` instead.
 
 ## The end of the run
 
-The run ends at its time cap or when the objective is met. Game input then closes, and one last message, that the run is over, starts the post-run turn. That turn is short and bounded. Bash commands still running keep running there, without game input, and their ends still arrive.
+The run ends at its time limit or when the objective is met. Then game input closes, and one last message says that the run is over. This message starts the post-run turn, which has limits on time and output. Bash commands that are still running keep running, without game input, and their end messages still arrive.

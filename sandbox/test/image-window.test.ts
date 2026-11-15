@@ -132,6 +132,8 @@ const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (co
 	const loop = await openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
+		player: null,
+		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models,

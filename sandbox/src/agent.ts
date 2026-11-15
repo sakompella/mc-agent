@@ -2,7 +2,6 @@ import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
-import { gameSummaryFor } from "./compaction.ts";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
@@ -74,7 +73,7 @@ const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finis
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
 /**
- * `agent`: starts a runtime and the main loop, with the objective in its system prompt, starts its first turn with the start of the run, and stops both at the time cap, on `finish` or `stop`,
+ * `agent`: starts a runtime and the main loop, starts its first turn with the start of the run, which states the objective, and stops both at the time cap, on `finish` or `stop`,
  * when the run's rate-limit pause is given up on. After the time cap or `finish` the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
  * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
  * `onStarted` gets `finish` and `stop`.
@@ -133,7 +132,7 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
-			instructions: systemPrompt({ player: options.set.player, aliases: ai.aliases, objective: options.objective, seconds: options.seconds + playedBefore / 1000, reads: options.reads ?? [] }),
+			instructions: systemPrompt(options.set.player),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
@@ -141,7 +140,8 @@ export const runAgent = async (
 			playedMs,
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
-			gameSummary: gameSummaryFor(options.compaction, options.objective),
+			player: options.set.player,
+			objective: options.objective,
 			stateDump: options.stateDump,
 		});
 
@@ -154,7 +154,11 @@ export const runAgent = async (
 				stopping.abort();
 			},
 		});
-		await loop.deliver(options.continued === undefined ? { kind: "run-started" } : { kind: "run-continued", why: options.continued.why, transcript: options.continued.transcript });
+		await loop.deliver(
+			options.continued === undefined
+				? { kind: "run-started", objective: options.objective, seconds: options.seconds }
+				: { kind: "run-continued", objective: options.objective, leftSeconds: options.seconds, why: options.continued.why, transcript: options.continued.transcript },
+		);
 		starting();
 
 		const why = await Promise.race([

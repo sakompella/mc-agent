@@ -3,7 +3,9 @@ import { parseArgs } from "node:util";
 import { filePapercut, type Papercut } from "../src/client.ts";
 import { programHello } from "../src/execution.ts";
 
-const USAGE = 'usage: papercut "summary" --expected "..." --happened "..." [--reproduce "..."]';
+const USAGE = `usage: papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]
+
+Reports something in the SDK or the harness that got in your way: SUMMARY in a few words, what you expected, what happened, and how to make it happen again.`;
 
 function usage(problem: string): never {
 	console.error(`papercut: ${problem}\n${USAGE}`);
@@ -12,13 +14,18 @@ function usage(problem: string): never {
 
 const parse = () => {
 	try {
-		return parseArgs({ allowPositionals: true, options: { expected: { type: "string" }, happened: { type: "string" }, reproduce: { type: "string" } } });
+		return parseArgs({ allowPositionals: true, options: { expected: { type: "string" }, happened: { type: "string" }, reproduce: { type: "string" }, help: { type: "boolean", short: "h" } } });
 	} catch (error) {
 		return usage(error instanceof Error ? error.message : String(error));
 	}
 };
 
 const { positionals, values } = parse();
+
+if (values.help === true) {
+	console.log(USAGE);
+	process.exit(0);
+}
 
 if (positionals.length !== 1 || values.expected === undefined || values.happened === undefined) usage("give one summary, --expected and --happened");
 
