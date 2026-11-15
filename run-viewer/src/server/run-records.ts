@@ -288,6 +288,7 @@ const readTrace = (path: string, blobs: string) => {
 				tokens: truthy(attrs["tokens"]) ? jsonOr(attrs["tokens"], {}) : {},
 				cost: orZero(attrs["cost"]),
 				error: attrs["error"] ?? null,
+				task: textOr(attrs["task"]),
 			});
 		} else if (span.kind === "model-call") {
 			const blobsSent = attrs["imageBlobs"];

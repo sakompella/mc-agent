@@ -7,7 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
 import { runAgent } from "../src/agent.ts";
 import { imageRef } from "../src/launcher.ts";
-import { RUN_OVER } from "../src/main-loop.ts";
+import { RUN_OVER, subagentTask } from "../src/main-loop.ts";
 import { createRunSpend } from "../src/spend.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
@@ -40,10 +40,13 @@ test("property: calls that never cost more than they reserved never spend more t
 	});
 });
 
-/** Haiku's list price: $0.10 per million input tokens, $0.50 per million output tokens. One reply that costs `inputTokens` / 10 µUSD in input and asks for a bash command, or a summary when it is asked for one. */
-const reply = (text: string, inputTokens: number, toolCall: boolean): Response => {
-	const start = toolCall ? { type: "tool_use", id: `toolu_${crypto.randomUUID().replaceAll("-", "")}`, name: "bash", input: {} } : { type: "text", text: "" };
-	const delta = toolCall ? { type: "input_json_delta", partial_json: JSON.stringify({ command: "true", async: false }) } : { type: "text_delta", text };
+/**
+ * Haiku's list price: $0.10 per million input tokens, $0.50 per million output tokens. One reply that costs `inputTokens` / 10 µUSD in input and calls `tool`,
+ * a bash command unless given, or a summary when it is asked for one.
+ */
+const reply = (text: string, inputTokens: number, toolCall: boolean, tool: { name: string; input: object } = { name: "bash", input: { command: "true", async: false } }): Response => {
+	const start = toolCall ? { type: "tool_use", id: `toolu_${crypto.randomUUID().replaceAll("-", "")}`, name: tool.name, input: {} } : { type: "text", text: "" };
+	const delta = toolCall ? { type: "input_json_delta", partial_json: JSON.stringify(tool.input) } : { type: "text_delta", text };
 
 	return new Response(
 		[
@@ -102,6 +105,7 @@ const playCapped = async (capUsd: number, answer: (body: string) => Response, co
 				spendCapUsd: capUsd,
 				compaction,
 				startEnv: (layout) => hostEnv(layout.workspace),
+				startForkEnv: (layout) => hostEnv(layout.workspace),
 			})
 		).unwrap();
 
@@ -143,4 +147,15 @@ test("a compaction's summary counts against the spend cap", async () => {
 	expect(ran.calls.filter((line) => line.kind === "compaction").length).toBeGreaterThan(0);
 	expect(ran.spent).toBeLessThanOrEqual(cap);
 	expect(ran.spent).toBeGreaterThan(cap - 0.3);
+}, 120_000);
+
+test("a task child's turns count against the spend cap", async () => {
+	const cap = 0.35;
+	const task = { name: "task", input: { description: "spend", prompt: "keep running true" } };
+	const ran = await playCapped(cap, (body) => (body.includes(subagentTask("keep running true")) ? reply("", 1_000_000, true) : reply("", 1_000, true, task)));
+	const childTurns = ran.calls.filter((line) => line.kind === "turn" && line.name === "task");
+
+	expect(ran.outcome.ended).toBe("spend-capped");
+	expect(childTurns.reduce((sum, line) => sum + Number(line.attrs.cost), 0)).toBeGreaterThan(0.2);
+	expect(ran.spent).toBeLessThanOrEqual(cap);
 }, 120_000);

@@ -35,10 +35,14 @@ export type ForkTask = { fork: string; execution: string; parent: string; signal
 
 type Pending = { task: ForkTask; settle: (answer: Result<AiJson, Refusal>) => void; abort: AbortController };
 
-/** Host-only intake for a fork request. It never passes the caller's execution to the fork. */
+/** How many forks and task children may run at once, in all; a fork's caller may have 2 of them at once. */
+const MAX_RUNNING = 4;
+
+/** Host-only intake for a fork request. It never passes the caller's execution to the fork. It also holds the slots task children run in, shared with the forks. */
 export const createForks = () => {
 	const pending = new Map<string, Pending>();
 	let handler: ((task: ForkTask) => void) | null = null;
+	let children = 0;
 
 	return {
 		listen: (next: ((task: ForkTask) => void) | null): void => {
@@ -47,7 +51,7 @@ export const createForks = () => {
 		start: (task: Omit<ForkTask, "signal">): Promise<Result<AiJson, Refusal>> => {
 			if (handler === null) return Promise.resolve(Result.err({ code: "model-error", message: "the main conversation is not running" }));
 
-			if (pending.size >= 4 || [...pending.values()].filter((entry) => entry.task.execution === task.execution).length >= 2)
+			if (pending.size + children >= MAX_RUNNING || [...pending.values()].filter((entry) => entry.task.execution === task.execution).length >= 2)
 				return Promise.resolve(Result.err({ code: "busy", message: "no free fork slot" }));
 
 			return new Promise((settle) => {
@@ -56,6 +60,15 @@ export const createForks = () => {
 				pending.set(task.fork, { task: request, settle, abort });
 				handler?.(request);
 			});
+		},
+		/** Takes a slot for a task child's turn: the call that frees it, or null when none is free. */
+		slot: (): (() => void) | null => {
+			if (pending.size + children >= MAX_RUNNING) return null;
+			children += 1;
+
+			return () => {
+				children -= 1;
+			};
 		},
 		answer: (request: Static<typeof ForkAnswerSchema>): boolean => {
 			const waiting = pending.get(request.fork);

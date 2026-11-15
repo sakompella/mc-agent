@@ -5,7 +5,7 @@ import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
-import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, systemPrompt } from "./main-loop.ts";
+import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
 import type { Manifest } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
@@ -133,6 +133,7 @@ export const runAgent = async (
 			alias: options.model,
 			effort: alias.effort,
 			instructions: systemPrompt(options.set.player),
+			subagentInstructions: subagentPrompt(options.set.player),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
 			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
