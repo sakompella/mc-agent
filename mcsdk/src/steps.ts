@@ -83,30 +83,35 @@ export type Drive = { button: Button; walks?: never; picksUp?: boolean } | { key
 
 /**
  * Holds `drive` from `before` until a guard fires, `until` holds, a walk is blocked or `maxMs` pass, looking at a frame every `POLL_MS`, then stops it.
- * Core holds are chained for a step longer than one may be. It resolves once the keys are up, and its `after` once the player is at rest.
+ * Core holds are chained for a step longer than one may be, each sent for what is left of `maxMs` after the durations already sent: the broker answers a hold
+ * that runs its course shortly before its keys are due up and starts the next one at that deadline, so the chain lasts as long as its durations add up to.
+ * It resolves once the keys are up, and its `after` once the player is at rest.
  */
 export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards }: StepOptions): Promise<BotOutcome<StepResult>> => {
 	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
 	const start = performance.now();
-	const left = (): number => Math.ceil(maxMs - (performance.now() - start));
+	let unsentMs = maxMs;
 
-	const send = (durationMs: number): Promise<Outcome<Held>> =>
-		"button" in drive
-			? kit.core.interact({ hold: drive.button, durationMs: Math.min(durationMs, HOLD_MAX_MS.button) })
-			: kit.core.move({ ...drive.keys, durationMs: Math.min(durationMs, HOLD_MAX_MS.move) });
+	const send = (): Promise<Outcome<Held>> => {
+		const durationMs = Math.min(unsentMs, "button" in drive ? HOLD_MAX_MS.button : HOLD_MAX_MS.move);
+
+		unsentMs -= durationMs;
+
+		return "button" in drive ? kit.core.interact({ hold: drive.button, durationMs }) : kit.core.move({ ...drive.keys, durationMs });
+	};
 
 	const ending: Ending = { by: null, failure: null };
 	let driving = true;
 
 	const drove = (async (): Promise<Outcome<{ first: Held; held: Held[]; latest: Held }>> => {
-		const first = await send(maxMs);
+		const first = await send();
 
 		if (first.isErr()) return Result.err(first.error);
 		const held = [first.value];
 		let latest = first.value;
 
-		while (ending.by === null && latest.ended === "duration" && left() >= 1) {
-			const next = await send(left());
+		while (ending.by === null && latest.ended === "duration" && unsentMs > 0) {
+			const next = await send();
 
 			if (next.isErr()) {
 				ending.failure = next.error;

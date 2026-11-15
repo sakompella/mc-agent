@@ -31,6 +31,9 @@ export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 /** A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` only when it names it. */
 export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces";
 
+/** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
+export type BusyReason = "expired" | "unsupported";
+
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
 	| { kind: "ReadOff"; phase: "validation"; read: HelperRead; message: string }
@@ -39,7 +42,7 @@ export type PlumbingError =
 	| { kind: "StaleCommand"; phase: "ownership" }
 	| { kind: "StaleScreen"; phase: "application" }
 	| { kind: "ScreenNotClickable"; phase: "application" }
-	| { kind: "Busy"; phase: "dispatch" }
+	| { kind: "Busy"; phase: "dispatch"; reason?: BusyReason }
 	| { kind: "ClientGone"; phase: "dispatch" }
 	| { kind: "ApplicationUnknown"; phase: "application"; command: CommandId }
 	| { kind: "Cancelled"; phase: "ownership"; reason: "preempted" | "control-lost" };

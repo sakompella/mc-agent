@@ -107,7 +107,7 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
 | `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen none. Do not retry it |
-| `Busy` | dispatch | the input could not be sent in time, a rate limit was reached, or this execution exceeded the refusal rate limit |
+| `Busy` | dispatch | the input could not be sent in time, a rate limit was reached, or this execution exceeded the refusal rate limit. An input the client refused carries a `reason`: `expired` (its deadline passed before the client could apply it) or `unsupported` (the client cannot take it); a rate limit has none |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |
@@ -173,7 +173,7 @@ The menu steps click slots by `{ group, index }` as `observe` reports them, on t
 - Against the game simulator, whose block breaks in 1600 ms, `mine` through its `after` took 1807 ms on average (8 runs, 1729 to 1906), 0.2 s over the break; a `core` observe, a 1700 ms attack hold and an observe took 1791 ms, a 2000 ms hold 2094 ms. A step costs about what a hold of the right length does; the real game's break times and frame latency are not measured here.
 - Any fall in health ends a step `damage`, a hit while it attacks a mob included, unless `guards: { damage: false }`; the other guards are above.
 - A step does not plan a route or turn toward anything: `walk` holds keys in the direction given, `mine` hits what the crosshair already meets and `blocked` is only 400 ms of the feet staying in their block. It does not walk to a drop that fell away, pick an item up, choose a tool, know a recipe or food, or repeat itself.
-- Each step call (`hold`, `mine`, `walk`, `equip`, `eat`, `findSlots`, `moveItem`, `quickMove`, `craft`) writes a `bot.STEP` line to the run's trace with its `endedBy`, or the `refused` error's kind, so a run's bot use can be counted (`docs/LIVE_TESTS.md`, "Code metrics"). `core` calls and `bot.move`, `bot.look`, `bot.aim`, `bot.interact` and `bot.gui.click` write none.
+- Each step call (`hold`, `mine`, `walk`, `equip`, `eat`, `findSlots`, `moveItem`, `quickMove`, `craft`) writes a `bot.STEP` line to the run's trace with its `endedBy`, or the `refused` error's kind (and a `Busy`'s `reason`), so a run's bot use can be counted (`docs/LIVE_TESTS.md`, "Code metrics"). `core` calls and `bot.move`, `bot.look`, `bot.aim`, `bot.interact` and `bot.gui.click` write none.
 
 ## `mcsdk.waitFor`
 
