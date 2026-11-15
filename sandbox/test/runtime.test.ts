@@ -73,6 +73,28 @@ describe("the porcelain switch", () => {
 	}
 });
 
+describe("the frames switch", () => {
+	for (const frames of [undefined, false]) {
+		test(`with frames ${frames === false ? "off, observe has no image and pixels are refused" : "left out, observe has the frame's PNG and its pixels"}, and the manifest and HARNESS.md say which`, async () => {
+			const t = await simRuntime({ frames }, new World(), new Uint8Array(readFileSync(join(import.meta.dir, "fixtures", "frame.png"))));
+
+			try {
+				const sdk = connect(t.runtime.layout.socket);
+				const seen = await sdk.core.observe({ pixels: true });
+
+				if (frames === false) {
+					expect(seen).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pixels" } });
+					expect(await sdk.core.observe()).toMatchObject({ status: "ok", value: { png: null, width: 854, height: 480 } });
+				} else expect(seen).toMatchObject({ status: "ok", value: { png: expect.any(String), width: 854, height: 480, pixels: { width: expect.any(Number) } } });
+				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.frames).toBe(frames !== false);
+				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8").includes("This run has frames off")).toBe(frames === false);
+			} finally {
+				await t.stop();
+			}
+		});
+	}
+});
+
 describe("an execution's source", () => {
 	test("is the program as it was when it imported mcsdk, though it rewrites its own file before its first SDK call", async () => {
 		const t = await simRuntime();

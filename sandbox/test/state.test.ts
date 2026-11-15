@@ -9,7 +9,7 @@ import { GameSim } from "./sim/game-sim.ts";
 import { VirtualClock } from "./sim/virtual-clock.ts";
 import { World } from "./sim/world.ts";
 
-/** A PNG's signature and IHDR chunk, which is all of the frame `fairState` reads. */
+/** A PNG's signature and IHDR chunk, which `fairState` must not read: the observation's `width` and `height` give the frame's size. */
 const pngHeader = (width: number, height: number): string => {
 	const bytes = Buffer.alloc(24);
 
@@ -71,7 +71,8 @@ const observation = gs.composite((tc): Drawn => {
 	const observation: Observation = {
 		...SMUGGLED,
 		frame: "b:1",
-		png: pngHeader(frame.width, frame.height),
+		...frame,
+		png: tc.draw(gs.sampledFrom([null, pngHeader(1, 1)])),
 		capturedAt: new Date(0).toISOString(),
 		screen: { id: 1, kind: inGame ? "game" : tc.draw(gs.sampledFrom(["inventory", "container", "death", "menu"] as const)), title: inGame ? null : tc.draw(name) },
 		hud: tc.draw(
@@ -203,7 +204,9 @@ test("property: the state copies what the observation shows and derives the rest
 
 const fairStateBase: Observation = {
 	frame: "b:1",
-	png: pngHeader(854, 480),
+	width: 854,
+	height: 480,
+	png: null,
 	capturedAt: new Date(0).toISOString(),
 	screen: { id: 1, kind: "game", title: null },
 	hud: null,

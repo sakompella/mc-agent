@@ -71,7 +71,7 @@ test("programming observe requests the source frame; the controller keeps its de
 		expect(seen.value.frame).toEndWith(":73");
 		expect(seen.value.pixels).toMatchObject({ width: 854, height: 480 });
 		expect(seen.value.pixels?.rgba).toEqual(new Uint8Array(image.data));
-		expect(new Uint8Array(Buffer.from(seen.value.png, "base64"))).toEqual(new Uint8Array(png));
+		expect(new Uint8Array(Buffer.from(seen.value.png ?? "", "base64"))).toEqual(new Uint8Array(png));
 		expect(queries[0]?.get("size")).toBe("source");
 		expect(queries[0]?.has("width")).toBe(false);
 		expect(queries[0]?.has("height")).toBe(false);
@@ -285,7 +285,12 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const seen = await sdk.core.observe();
 
 		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
-		expect(seen.isOk() && Buffer.from(seen.value.png, "base64").subarray(1, 4).toString()).toBe("PNG");
+		expect(
+			seen.isOk() &&
+				Buffer.from(seen.value.png ?? "", "base64")
+					.subarray(1, 4)
+					.toString(),
+		).toBe("PNG");
 		expect(await sdk.core.observe({ reads: ["crosshair"] })).toEqual(
 			Result.err({ kind: "ReadOff", phase: "validation", read: "crosshair", message: expect.stringMatching(/fixed when the run starts.*On in this run: none$/) }),
 		);

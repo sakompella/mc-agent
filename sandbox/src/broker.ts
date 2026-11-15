@@ -12,6 +12,7 @@ import { commandId } from "./bridge/ids.ts";
 import type { Ai } from "./ai.ts";
 import type { Images } from "./images.ts";
 import { pixelsOf } from "./pixels.ts";
+import { FRAMES_OFF_MESSAGE } from "./frames.ts";
 import { type JsonSchema, strictSchema } from "./models/structured-output.ts";
 import { guiClick, interact } from "./interact.ts";
 import { type Death, watchDeaths } from "./respawn.ts";
@@ -406,13 +407,15 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const off = request.reads?.[offIndex];
 
 				if (off !== undefined) return refused(id, { code: "read-off", message: readOffMessage(off, options.reads ?? []), field: `/reads/${offIndex}` }, "observe");
+
+				if (request.pixels === true && !game.frames) return refused(id, { code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/pixels" }, "observe");
 				const observation = await game.observe(request.reads);
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
 
 				options.images?.remember(observation);
 				options.ai?.observe(observation);
-				const pixels = request.pixels === true ? pixelsOf(observation.png) : undefined;
+				const pixels = request.pixels === true && observation.png !== null ? pixelsOf(observation.png) : undefined;
 
 				if (pixels === null) return refused(id, { code: "client-gone", message: "the game client's frame is not a PNG the broker can decode" }, "observe");
 

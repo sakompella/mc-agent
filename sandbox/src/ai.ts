@@ -5,6 +5,7 @@ import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, 
 import type { Observation } from "../../mcsdk/src/public.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import { writeBlob } from "./blobs.ts";
+import { FRAMES_OFF_MESSAGE } from "./frames.ts";
 import type { Images } from "./images.ts";
 import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
@@ -35,6 +36,8 @@ export type AiOptions = {
 	callsPerRun?: number;
 	callsPerExecution?: number;
 	attemptMs?: number;
+	/** False for a run with frames off: a call that names an image is refused before any is resolved. On unless false. */
+	frames?: boolean;
 };
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
@@ -52,7 +55,7 @@ export const createAi = (options: AiOptions) => {
 	const blob = (body: string): string => writeBlob(join(options.records, "blobs"), scrub(body));
 
 	const observe = (observation: Observation): void => {
-		blob(observation.png);
+		if (observation.png !== null) blob(observation.png);
 	};
 
 	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
@@ -67,6 +70,8 @@ export const createAi = (options: AiOptions) => {
 
 			return { result: Result.err(refusal), attrs };
 		};
+
+		if (options.frames === false && (request.images ?? []).length > 0) return refuseWith({ code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/images" });
 
 		const alias = Object.hasOwn(options.aliases, request.model) ? options.aliases[request.model] : undefined;
 

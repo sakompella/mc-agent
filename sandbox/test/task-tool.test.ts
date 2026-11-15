@@ -1,7 +1,10 @@
 import { describe, expect, test } from "bun:test";
-import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type Models, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { type MainLoop, openMainLoop, type SandboxEnv, subagentTask } from "../src/main-loop.ts";
+import { imageFree } from "../src/frames.ts";
 import { hostEnv, readTrace, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
 
 const MODEL = { provider: "faux-task", modelId: "faux" } as const;
@@ -80,7 +83,7 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 };
 
 /** A main loop whose task children run on the host, each start of a child's environment kept in `childEnvs`. */
-const open = (t: SimRuntime, models: ReturnType<typeof scripted>["models"], childEnvs: { cleanups: number }[]): Promise<MainLoop> =>
+const open = (t: SimRuntime, models: Models, childEnvs: { cleanups: number }[], frames?: boolean): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
@@ -110,11 +113,48 @@ const open = (t: SimRuntime, models: ReturnType<typeof scripted>["models"], chil
 			});
 		},
 		disabled: [],
+		frames,
 	});
 
 const task = (args: { prompt: string; description?: string; task_id?: string; fork?: boolean; background?: boolean }) => fauxToolCall("task", { description: "look around", ...args });
 
 describe("the task tool", () => {
+	test("with frames off, a task child's read refuses an image file and no request of the child or the main conversation carries an image", async () => {
+		const t = await simRuntime();
+		const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==", "base64");
+
+		writeFileSync(join(t.runtime.layout.workspace, "frame.txt"), png);
+		let asked = false;
+
+		const model = scripted((request) => {
+			if (request.child)
+				return request.messages.at(-1)?.role === "toolResult"
+					? fauxAssistantMessage(fauxText("no image"))
+					: fauxAssistantMessage([fauxToolCall("read", { path: "frame.txt" })], { stopReason: "toolUse" });
+
+			if (asked) return fauxAssistantMessage(fauxText("ok"));
+			asked = true;
+
+			return fauxAssistantMessage([task({ prompt: "look at frame.txt" })], { stopReason: "toolUse" });
+		});
+
+		const loop = await open(t, imageFree(model.models), [], false);
+
+		await loop.deliver(testerSays("go"));
+		await until(() => model.requests.some((request) => !request.child && request.messages.at(-1)?.role === "toolResult"));
+		await loop.stop();
+
+		const childRead = found(model.requests.find((request) => request.child && request.messages.at(-1)?.role === "toolResult"));
+
+		expect(resultText(childRead)).toStartWith("FramesOff: frame.txt is an image");
+		expect(
+			model.requests
+				.flatMap((request) => request.messages)
+				.some((message) => message.role !== "assistant" && Array.isArray(message.content) && message.content.some((block) => block.type === "image")),
+		).toBe(false);
+		await t.stop();
+	}, 60_000);
+
 	test("a fresh child starts from its task alone, a forked one from the main conversation; task_id resumes a child; fork with task_id and a nested call are refused", async () => {
 		const t = await simRuntime();
 		const childEnvs: { cleanups: number }[] = [];

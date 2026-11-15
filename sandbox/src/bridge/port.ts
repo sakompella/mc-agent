@@ -4,7 +4,7 @@ import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
 import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
-import type { Entities } from "./entities.ts";
+import type { Entities, FrameSize } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
 import type { Surfaces } from "./surfaces.ts";
 import type { ScreenState } from "./screen.ts";
@@ -37,6 +37,8 @@ export type BridgeFrame = {
 	/** The mod's `X-Screen-Id`: it numbers the screen the frame was drawn with and changes whenever another screen opens. Null when the mod sent none. */
 	screenId: number | null;
 	png: Uint8Array;
+	/** The frame's size in pixels, as the mod reports it beside the frame; null when it does not (an older mod). */
+	size: FrameSize | null;
 	ageMsAtFetch: number;
 	capturedAtUtc: string;
 	screen: ScreenState | null;

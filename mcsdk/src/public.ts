@@ -61,7 +61,7 @@ export type LookArgs = Turn;
 /** Where `aim` points the camera, as `Observation.camera` gives it: pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
 export type AimArgs = Camera;
 
-/** `pixels: true` adds the frame's decoded `pixels` to the observation. */
+/** `pixels: true` adds the frame's decoded `pixels` to the observation; a run with frames off refuses it. */
 export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
 
 /** A frame's pixels: `rgba` holds 4 bytes per pixel (red, green, blue, alpha), row by row from the top left, so pixel (x, y) starts at byte `4 * (y * width + x)`. */
@@ -177,7 +177,8 @@ export type FairState = {
 export type StateDump = { state: FairState; text: string };
 
 /**
- * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
+ * The newest frame and what the client showed with it. `frame` names the frame; `width` and `height` are its size in pixels; `png` is its bytes in base64, null in a run with frames off,
+ * which gives agent code no image of the screen. `camera` is where the frame's
  * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
  * at the frame, null when there is no player or the client does not report it.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown,
@@ -189,7 +190,9 @@ export type StateDump = { state: FairState; text: string };
  */
 export type Observation = {
 	frame: string;
-	png: string;
+	width: number;
+	height: number;
+	png: string | null;
 	capturedAt: string;
 	screen: { id: number | null; kind: ScreenKind; title: string | null } | null;
 	hud: Hud | null;
@@ -336,7 +339,7 @@ export type AiError =
 	| { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string }
 	| { kind: "BadImage"; reason: ImageProblem; message: string };
 
-/** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
+/** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. A run with frames off refuses every image as `BadArgument`. */
 export type ModelImage = string | { path: string };
 
 export type AiOutcome<T> = Result<T, AiError>;
@@ -456,7 +459,8 @@ export type ErrorCode =
 	| "busy"
 	| "quota"
 	| "model-error"
-	| "bad-image";
+	| "bad-image"
+	| "frames-off";
 
 /** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`; `by` and `at` say who took control and when, for `preempted`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem; by?: string; at?: string };
@@ -512,7 +516,7 @@ export type Core = InteractCore & {
 	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
 	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. A run with frames off has no `png` and refuses `pixels: true` as `BadArgument`. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines, as a `FairState` and as the few lines of text the main conversation gets after each bash result. */
 	state(): Promise<Outcome<StateDump>>;

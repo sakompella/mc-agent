@@ -6,7 +6,7 @@ import type { ActionOutcome } from "./protocol.ts";
 export const RESPAWN_DELAY_MS = 1000;
 
 /**
- * One death as the broker handled it: the sequence and time of its `death` event in the journal, the frame kept from the death screen (null when the client gave none),
+ * One death as the broker handled it: the sequence and time of its `death` event in the journal, the frame kept from the death screen (null when the client gave none or the run has frames off),
  * and what became of the respawn press.
  */
 export type Death = { seq: number; at: string; frame: string | null; respawn: ActionOutcome };
@@ -29,7 +29,7 @@ export const watchDeaths = (watch: DeathWatch) => {
 		const observation = await watch.observe();
 
 		if (observation !== null) watch.keep(observation);
-		const seen = { seq, at: time, frame: observation?.frame ?? null };
+		const seen = { seq, at: time, frame: observation === null || observation.png === null ? null : observation.frame };
 
 		await Bun.sleep(RESPAWN_DELAY_MS);
 

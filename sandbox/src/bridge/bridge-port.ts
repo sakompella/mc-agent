@@ -360,6 +360,7 @@ export class BridgePort implements GamePort {
 			ref: { boot: this.boot, seq },
 			screenId,
 			png,
+			size: frameSize,
 			ageMsAtFetch: age,
 			capturedAtUtc,
 			screen,

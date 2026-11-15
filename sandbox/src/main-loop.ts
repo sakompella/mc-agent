@@ -37,6 +37,7 @@ import { compactionFor, gameSummary, objectiveText, pinObjective, reportingSumma
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
+import { FRAMES_OFF_MESSAGE } from "./frames.ts";
 import { windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
@@ -80,13 +81,11 @@ export type MainLoopEvent =
 	| { kind: "context"; tokens: number; nudge: number }
 	| { kind: "task-ended"; task: string; description: string; turn: number; end: TaskEnd };
 
-/** A death as the conversation is told it: the game's death line (`deathLines`), what became of the respawn press, and the frame kept of the death screen. */
+/** A death as the conversation is told it: the game's death line (`deathLines`), what became of the respawn press, and the frame kept of the death screen, if one was (none in a run with frames off). */
 const deathText = ({ frame, respawn }: Death, line: string): string => {
 	const pressed = respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
 
-	const seen = frame === null ? "No frame of the death screen was kept." : `The death screen is frame ${frame}.`;
-
-	return `${line}. ${pressed} ${seen}`;
+	return frame === null ? `${line}. ${pressed}` : `${line}. ${pressed} The death screen is frame ${frame}.`;
 };
 
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
@@ -341,6 +340,8 @@ export type MainLoopOptions = {
 	objective: string;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`. */
 	stateDump?: boolean;
+	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
+	frames?: boolean;
 };
 
 export type MainLoop = {
@@ -457,6 +458,32 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			} finally {
 				await traceToolCall({ span: spanId(), name: registration.name, conversation: api.conversationId, start, ok, attrs: { path: args.path } });
 			}
+		},
+	});
+
+	/** `read` for a run with frames off: a file it would show as an image, which it tells by the file's content, is refused instead, and the refusal traced. */
+	const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
+		...registration,
+		description: `${registration.description} This run has frames off: an image file is refused.`,
+		execute: async (args, api, context) => {
+			const result = await registration.execute(args, api, context);
+
+			if (!(result.output ?? []).some((block) => block.type === "image")) return result;
+			const at = new Date().toISOString();
+
+			await runtime.trace({
+				execution: null,
+				span: spanId(),
+				parent: sideTurns.get(api.conversationId) ?? turn,
+				kind: "event",
+				name: "frames-off",
+				start: at,
+				end: at,
+				status: "refused",
+				attrs: { tool: "read", path: args.path },
+			});
+
+			return { output: [{ type: "text", text: `FramesOff: ${args.path} is an image; ${FRAMES_OFF_MESSAGE}` }], isError: true };
 		},
 	});
 
@@ -605,7 +632,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const game = options.compaction?.prompt !== "stock";
 
 	const tools = [
-		fileTool(createReadTool()),
+		fileTool(options.frames === false ? textRead(createReadTool()) : createReadTool()),
 		fileTool(createWriteTool()),
 		fileTool(createEditTool()),
 		tool(

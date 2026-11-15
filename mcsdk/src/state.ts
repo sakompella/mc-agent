@@ -1,8 +1,5 @@
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
-/** The source frame's size when its PNG header cannot be read: the default window's. */
-const DEFAULT_FRAME = { width: 854, height: 480 };
-
 /** How many chat lines, entities, surfaces and inventory stacks the text names at most. */
 const SHOWN = { chat: 3, entities: 5, surfaces: 4, stacks: 12, hazards: 3 } as const;
 
@@ -13,13 +10,6 @@ export const STATE_TEXT_CHARS = 600;
 
 /** A drop this deep or deeper, in blocks below the feet, is named in `ground`. */
 const DROP_BLOCKS = -3;
-
-/** The width and height in the PNG's IHDR chunk, which the first 24 bytes hold. */
-const frameSize = (png: string): { width: number; height: number } => {
-	const header = Buffer.from(png.slice(0, 32), "base64");
-
-	return header.length < 24 || header.toString("latin1", 12, 16) !== "IHDR" ? DEFAULT_FRAME : { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
-};
 
 const entityInView = (entity: SeenEntity, frame: { width: number; height: number }): EntityInView => {
 	const centre = (entity.box.left + entity.box.right) / 2 / frame.width;
@@ -100,8 +90,6 @@ const groundText = (grid: HeightGrid): string => {
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
 export const fairState = (observation: Observation, chat: readonly ChatLine[] = []): FairState => {
-	const frame = frameSize(observation.png);
-
 	return {
 		screen: observation.screen === null ? null : { kind: observation.screen.kind, title: observation.screen.title },
 		hud: observation.hud,
@@ -111,8 +99,8 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		camera: observation.camera,
 		inBlock: observation.inBlock,
 		crosshair: inReach(observation.crosshair),
-		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, frame)),
-		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, frame)),
+		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
+		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
 		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
 		sky: observation.sky,
 		weather: observation.weather,
