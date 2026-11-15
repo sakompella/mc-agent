@@ -4,7 +4,7 @@ import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSyste
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
-import { at, type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, WORLD_KEY } from "./bench-tasks.ts";
+import { type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
 import { changedByRun, expected, optionsFiles, STATUS as OPTIONS_CHANGED } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
@@ -344,7 +344,7 @@ export const benchStage = (
 					}
 
 					yield* forceload(sx, sz, 0);
-					yield* send(at(sx, sz, `tp ${player} ~0.5 ~ ~0.5 0 0`));
+					yield* send(startAt(template.start, player));
 					const [x, y, z] = yield* readPosition(player);
 
 					yield* setRespawn(site.places, main, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
@@ -422,7 +422,7 @@ export const freeStage = (
 								if (player !== main) yield* send(`tp ${main} ${PARK_POSE}`);
 								yield* preparePlayer(player);
 								yield* forceload(sx, sz, 0);
-								yield* send(at(sx, sz, `tp ${player} ~0.5 ~ ~0.5 0 0`));
+								yield* send(startAt(free.template.start, player));
 								const [x, y, z] = yield* readPosition(player);
 
 								yield* setRespawn(site.places, main, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
