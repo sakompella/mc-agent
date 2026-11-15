@@ -10,6 +10,7 @@ import {
 	GenerationTask,
 	Harness,
 	hook,
+	type Conversation,
 	type ModelRef,
 	type Storage,
 	type ConversationId,
@@ -76,7 +77,8 @@ export type MainLoopEvent =
 	| { kind: "bash-ended"; record: EndedBash }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
-	| { kind: "context"; tokens: number; nudge: number };
+	| { kind: "context"; tokens: number; nudge: number }
+	| { kind: "task-ended"; task: string; description: string; turn: number; end: TaskEnd };
 
 /** A death as the conversation is told it: the game's death line (`deathLines`), what became of the respawn press, and the frame kept of the death screen. */
 const deathText = ({ frame, respawn }: Death, line: string): string => {
@@ -114,6 +116,8 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Keep working.`);
 		case "context":
 			return at(now, nudgeText(event.tokens));
+		case "task-ended":
+			return at(now, taskText(event.task, event.end.state, event.end.text, `Background task ${event.end.state === "completed" ? "completed" : "failed"}: ${event.description}`));
 	}
 };
 
@@ -162,7 +166,9 @@ const requestIdOf = (event: MainLoopEvent): string =>
 						? `nudge-${event.nudge}`
 						: event.kind === "context"
 							? `context-${event.nudge}`
-							: event.kind;
+							: event.kind === "task-ended"
+								? `${event.task}-ended-${event.turn}`
+								: event.kind;
 
 /** `text` cut at `MAX_RESULT_CHARS`, the cut saying how much went and, for a bash command, the `log` that has its whole output. */
 const clip = (text: string, log?: string): string =>
@@ -185,6 +191,67 @@ const answerProblem = (answer: JsonValue, schema: JsonSchema = TEXT_ANSWER): str
 	return first === undefined ? null : `it does not fit ${schema === TEXT_ANSWER ? "text" : "the schema"} at ${first.instancePath === "" ? "its root" : first.instancePath}: ${first.message}`;
 };
 
+/** How a task child's turn ended: its answer, the last text of its last reply, or why it has none. */
+export type TaskEnd = { state: "completed" | "error"; text: string };
+
+/** What the task tool answers, and the message a background task's end sends, as opencode's task tool writes them. */
+const taskText = (id: string, state: "running" | TaskEnd["state"], text: string, summary?: string): string =>
+	[
+		`<task id="${id}" state="${state}">`,
+		...(summary === undefined ? [] : [`<summary>${summary}</summary>`]),
+		state === "error" ? "<task_error>" : "<task_result>",
+		text,
+		state === "error" ? "</task_error>" : "</task_result>",
+		"</task>",
+	].join("\n");
+
+const TASK_STARTED = [
+	"The task is working in the background. You will be notified automatically when it finishes.",
+	"DO NOT sleep, poll for progress, ask the task for status, or duplicate this task's work — avoid working with the same files or topics it is using.",
+	"Work on non-overlapping tasks, or end your turn.",
+].join("\n");
+
+const TASK_UPDATED = [
+	"Additional context sent to the running background task.",
+	"The task is still working in the background. You will be notified automatically when it finishes.",
+	"DO NOT sleep, poll for progress, ask the task for status, or duplicate this task's work — avoid working with the same files or topics it is using.",
+	"Work on non-overlapping tasks, or end your turn.",
+].join("\n");
+
+/** The task tool's description: opencode 1.19.5's, without subagent types, with `fork`. */
+const TASK_DESCRIPTION = `Launch a new agent to handle complex, multistep tasks autonomously. It works in a sandbox container of its own on the same /work, with read, write, edit and bash. It can read the game's state but not control the player, chat or send notes.
+
+When NOT to use the task tool:
+- If you want to read a specific file path, use the read tool instead, to find the match more quickly
+- If you are searching for code within a specific file or set of 2-3 files, use the read tool instead, to find the match more quickly
+
+Usage notes:
+1. Launch multiple agents concurrently whenever possible, to maximize performance; to do that, use a single message with multiple tool uses
+2. Once you have delegated work to an agent, do not duplicate that work yourself. Continue with non-overlapping tasks, or wait for the result. For background tasks, you will be notified automatically when the result is ready.
+3. When the agent is done, it will return a single message back to you. The output includes a task_id you can reuse later to continue the same subagent session.
+4. Each agent invocation starts with a fresh context unless you provide task_id to resume the same subagent session (which continues with its previous messages and tool outputs), or set fork to start it with a copy of your conversation up to now. When starting fresh, your prompt should contain a highly detailed task description for the agent to perform autonomously and you should specify exactly what information the agent should return back to you in its final and only message to you.
+5. The agent's outputs should generally be trusted
+6. Clearly tell the agent whether you expect it to write code or just to do research (file reads, searches, game state reads), since it is not aware of your intent. Tell it how to verify its work if possible.
+7. A subagent cannot ask you anything while it works: one that needs something says so in its answer, and you resume it with task_id.
+
+Background mode: background=true launches the subagent asynchronously and returns immediately. Foreground is the default; use it when you need the result before continuing. Use background only for independent work that can run while you continue elsewhere. You will be notified automatically when it finishes.`;
+
+const TaskArgs = Type.Object({
+	description: Type.String({ description: "A short (3-5 words) description of the task" }),
+	prompt: Type.String({ description: "The task for the agent to perform" }),
+	task_id: Type.Optional(
+		Type.String({
+			description:
+				"This should only be set if you mean to resume a previous task (you can pass a prior task_id and the task will continue the same subagent session as before instead of creating a fresh one)",
+		}),
+	),
+	fork: Type.Optional(Type.Boolean({ description: "Start the agent with a copy of your conversation up to now instead of a fresh context; only for a new task. Default false" })),
+	background: Type.Optional(Type.Boolean({ description: "Run the agent in the background. You will be notified when it completes. DO NOT sleep, poll, or proactively check on its progress" })),
+});
+
+/** The first message of a task child, fresh or forked. */
+export const subagentTask = (prompt: string): string => `You are a subagent with task '${prompt}'`;
+
 /** Seconds as the prompt says them, in hours, minutes and seconds: "8 hours", "1 hour 30 minutes", "45 seconds". */
 const duration = (seconds: number): string => {
 	const parts: [number, string][] = [
@@ -196,24 +263,42 @@ const duration = (seconds: number): string => {
 	return parts.flatMap(([count, unit]) => (count === 0 ? [] : [`${count} ${unit}${count === 1 ? "" : "s"}`])).join(" ");
 };
 
+/** The paragraphs of the system prompt, the main conversation's and a fresh task child's alike: the player, the sandbox, the workspace, the SDK, the messages and `papercut`. */
+const sandboxParagraphs = (player: string | null): string[] => [
+	`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
+	"Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with `bun run`. `tsc` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.",
+	'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
+	"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
+	"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",
+];
+
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It says the run's rules, that no one answers during it or reads the
  * replies, and its end, at the time limit or when the objective is met; the objective and the time limit are in the first message (`runStarted`). Its advice is to start
- * experimenting right away (Aditya, 2026-10-28) and that forks can take work off the main conversation (Aditya, 2026-11-15). It names the sandbox, the workspace, the SDK,
+ * experimenting right away (Aditya, 2026-10-28) and to use subagents through the task tool (Aditya, 2026-11-15). It names the sandbox, the workspace, the SDK,
  * the messages and the `papercut` command, and points at the docs; the tools describe themselves.
  */
-export const systemPrompt = (player: string | null): string =>
-	[
-		`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
-		"No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. The run ends at its time limit or when the objective is met. Start experimenting right away. You are able to use subagents as you need to parallelize work, and to minimize what ends up in your context window: `mcsdk.ai.fork` starts one (the SDK's README says how).",
-		"Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with `bun run`. `tsc` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.",
-		'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
-		"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
-		"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",
+export const systemPrompt = (player: string | null): string => {
+	const [first, ...rest] = sandboxParagraphs(player);
+
+	return [
+		first,
+		"No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. The run ends at its time limit or when the objective is met. Start experimenting right away. You are able to use subagents with the task tool as you need, to parallelize work and to minimize what ends up in your context window.",
+		...rest,
 	].join("\n\n");
+};
+
+/** A fresh task child's system prompt: the main one without the run's rules and advice, as the child works on its task, not on the run's objective. */
+export const subagentPrompt = (player: string | null): string => sandboxParagraphs(player).join("\n\n");
 
 /** What a tool call answers: the text the model gets, whether it went well, the attributes of its trace span, and for a bash command the log of its whole output. */
 type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json>; log?: string };
+
+/**
+ * A subagent the task tool started: its task id, its conversation, the container of its turn in progress, that turn's end while it runs, the span of the
+ * task call that started or resumed it, and how many prompts it got.
+ */
+type TaskChild = { id: string; description: string; conversation: Conversation; env: SandboxEnv | null; turn: Promise<TaskEnd> | null; parent: string; prompts: number };
 
 /** A sandbox environment that says whether it has ended: its container crashed or was cleaned up. */
 export type SandboxEnv = ExecutionEnv & { readonly closed: boolean };
@@ -226,11 +311,13 @@ export type MainLoopOptions = {
 	alias: string;
 	effort?: "low" | "medium" | "high";
 	instructions: string;
+	/** The system prompt of a fresh task child (`subagentPrompt`); `instructions` unless given. */
+	subagentInstructions?: string;
 	/** The tools disabled in the main conversation. */
 	disabled: readonly ToolName[];
 	/** Starts the main conversation's sandbox environment, where `bash`, `read`, `write` and `edit` act: at open, and again at the next use after one ended. `stop` cleans up the newest. */
 	startEnv: () => Promise<SandboxEnv>;
-	/** Starts a separate container on the restricted fork socket. */
+	/** Starts a separate container on the restricted fork socket, for a fork or a task child. */
 	startForkEnv?: () => Promise<SandboxEnv>;
 	/** How long `bash` waits before it answers `running`; `BASH_WAIT_MS` unless given. */
 	bashWaitMs?: number;
@@ -309,7 +396,11 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<MainLoop> => {
 	const { runtime } = options;
 	let turn: string | null = null;
-	const forkTurns = new Map<ConversationId, string>();
+	/** The newest turn of each fork and task child, which its tool calls hang under. */
+	const sideTurns = new Map<ConversationId, string>();
+	/** The task children by task id and by conversation. Each is kept for the run, to be resumed; it runs a container only during a turn. */
+	const tasks = new Map<string, TaskChild>();
+	const children = new Map<ConversationId, TaskChild>();
 	const forkEnvs = new Map<ConversationId, SandboxEnv>();
 	const bashConversations = new Map<string, ConversationId>();
 	const forkTasks = new Map<ConversationId, ForkTask>();
@@ -325,7 +416,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		runtime.trace({
 			execution: null,
 			span: call.span,
-			parent: forkTurns.get(call.conversation) ?? turn,
+			parent: sideTurns.get(call.conversation) ?? turn,
 			kind: "tool-call",
 			name: call.name,
 			start: call.start,
@@ -335,7 +426,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		});
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
-	const traced = async (tool: ToolName | "compact", run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
+	const traced = async (tool: ToolName | "compact" | "task", run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
 		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
@@ -477,9 +568,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		started: (record) => {
 			runtime.bashCalls.start(record.span);
 			const conversation = bashConversations.get(record.parent);
-			const task = conversation === undefined ? undefined : forkTasks.get(conversation);
+			const task = conversation === undefined ? undefined : (forkTasks.get(conversation)?.fork ?? children.get(conversation)?.id);
 
-			if (task !== undefined) runtime.recordForkParent(record.span, task.fork);
+			if (task !== undefined) runtime.recordForkParent(record.span, task);
 		},
 		ended: async (record) => {
 			const conversation = bashConversations.get(record.parent);
@@ -487,6 +578,15 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			bashConversations.delete(record.parent);
 
 			if (conversation === root.id) return submit({ kind: "bash-ended", record });
+			const child = conversation === undefined ? undefined : children.get(conversation);
+
+			if (child !== undefined) {
+				if (!open || child.turn === null) return false;
+				await child.conversation.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+
+				return true;
+			}
+
 			const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
 			if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
@@ -566,7 +666,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			await runtime.trace({
 				execution: null,
 				span: spanId(),
-				parent: forkTurns.get(api.conversationId) ?? task.parent,
+				parent: sideTurns.get(api.conversationId) ?? task.parent,
 				kind: "tool-call",
 				name: "fork_answer",
 				start: at,
@@ -592,7 +692,140 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			),
 	});
 
-	const mainTools = shelley ? [...tools, compactTool] : tools;
+	/** How a child's turn ended, from its last reply: its last text, or the error it ended with, as opencode says it. */
+	const taskEnd = async (child: TaskChild): Promise<TaskEnd> => {
+		const last = (await child.conversation.context(context)).messages.findLast((message) => message.role === "assistant");
+
+		if (last === undefined || last.stopReason === "aborted") return { state: "error", text: "Task cancelled" };
+
+		if (last.stopReason === "error") return { state: "error", text: `Subagent failed (task_id: ${child.id}): ${last.errorMessage ?? "the model call failed"}` };
+
+		return { state: "completed", text: last.content.findLast((block) => block.type === "text")?.text ?? "" };
+	};
+
+	/** Turn `number` of a child, on `prompt`, in a container started for it and ended with it; `release` frees its slot at the end. While it runs, the run is not at a stop. */
+	const runTaskTurn = async (child: TaskChild, prompt: string, number: number, startEnv: () => Promise<SandboxEnv>, release: () => void): Promise<TaskEnd> => {
+		const running = stops.begin();
+
+		try {
+			child.env = await startEnv();
+
+			if (!open) return { state: "error", text: "Task cancelled" };
+			await child.conversation.submit({ type: "input", content: prompt, requestId: `${child.id}-${number}` }, context);
+			await child.conversation.waitForIdle(context);
+
+			return await taskEnd(child);
+		} catch (error) {
+			return { state: "error", text: `Subagent failed (task_id: ${child.id}): ${error instanceof Error ? error.message : String(error)}` };
+		} finally {
+			child.turn = null;
+			release();
+			running();
+			await child.env?.cleanup(context);
+			child.env = null;
+		}
+	};
+
+	/** A new child: a fresh conversation with the subagent prompt and the file tools and bash, or with `fork` a copy of the main conversation as it is. */
+	const startChild = async (description: string, fork: boolean, parent: string): Promise<TaskChild> => {
+		const agent = { tools: [...tools, taskTool] };
+		let conversation: Conversation;
+
+		if (fork) {
+			const at = (await root.context(context)).entries.at(-1)?.id;
+
+			if (at === undefined) throw new Error("the main conversation has no committed entry to fork");
+			conversation = await root.fork(at, { ownership: { kind: "ownerless" }, agent }, context);
+		} else {
+			conversation = await harness.createConversation(
+				{
+					ownership: { kind: "ownerless" },
+					agent: { model: options.model, thinkingLevel: options.effort ?? "medium", instructions: options.subagentInstructions ?? options.instructions, tools },
+				},
+				context,
+			);
+			await conversation.commit(async (tx) => {
+				(await tx.doc(ToolPolicy, conversation.id)).disabled = [...options.disabled];
+			}, context);
+		}
+
+		const child: TaskChild = { id: `task-${tasks.size + 1}`, description, conversation, env: null, turn: null, parent, prompts: 0 };
+
+		tasks.set(child.id, child);
+		children.set(conversation.id, child);
+
+		return child;
+	};
+
+	/**
+	 * The task tool, after opencode 1.19.5's: starts a child, fresh or forked, or resumes one by `task_id`, and answers with its answer, or at once with
+	 * `background`, the end then arriving as a message. Only the main conversation starts children; a forked child keeps the tool, and its calls are refused.
+	 */
+	const taskTool: ToolRegistration<typeof TaskArgs, JsonValue> = defineTool({
+		name: "task",
+		description: TASK_DESCRIPTION,
+		parameters: TaskArgs,
+		executionMode: "parallel",
+		execute: (args, api, { abortSignal }) =>
+			traced(
+				"task",
+				async (span): Promise<ToolDone> => {
+					if (api.conversationId !== root.id) return { text: "Subagents can't start subagents: only the main agent can use the task tool.", ok: false };
+
+					if (args.fork === true && args.task_id !== undefined) return { text: "fork starts a new task: it can't be given with task_id.", ok: false };
+					const known = args.task_id === undefined ? undefined : tasks.get(args.task_id);
+
+					if (known !== undefined && known.turn !== null) {
+						await known.conversation.submit({ type: "input", content: args.prompt, whenBusy: "steer", requestId: `${known.id}-${++known.prompts}` }, context);
+
+						return { text: taskText(known.id, "running", TASK_UPDATED, "Background task updated"), ok: true, attrs: { task: known.id, background: true } };
+					}
+
+					const startEnv = options.startForkEnv;
+
+					if (startEnv === undefined) return { text: "No environment is configured for subagents.", ok: false };
+					const release = runtime.forks.slot();
+
+					if (release === null) return { text: "No free subagent slot: wait for a running subagent to end.", ok: false };
+					let child: TaskChild;
+
+					try {
+						child = known ?? (await startChild(args.description, args.fork === true, span));
+					} catch (error) {
+						release();
+						throw error;
+					}
+
+					child.parent = span;
+					const number = ++child.prompts;
+					const turn = runTaskTurn(child, known === undefined ? subagentTask(args.prompt) : args.prompt, number, startEnv, release);
+					const attrs = { task: child.id, background: args.background === true, fork: args.fork === true, resumed: known !== undefined };
+
+					child.turn = turn;
+
+					if (args.background === true) {
+						void turn.then((end) => (postRun === null ? deliver({ kind: "task-ended", task: child.id, description: args.description, turn: number, end }) : undefined));
+
+						return { text: taskText(child.id, "running", TASK_STARTED, "Background task started"), ok: true, attrs };
+					}
+
+					const cancel = () => void child.conversation.abort(context);
+
+					abortSignal?.addEventListener("abort", cancel, { once: true });
+
+					try {
+						const end = await turn;
+
+						return end.state === "completed" ? { text: taskText(child.id, "completed", end.text), ok: true, attrs } : { text: end.text, ok: false, attrs };
+					} finally {
+						abortSignal?.removeEventListener("abort", cancel);
+					}
+				},
+				api.conversationId,
+			),
+	});
+
+	const mainTools = [...tools, ...(shelley ? [compactTool] : []), taskTool];
 	let carriedAt = 0;
 	let carrying: Promise<void> | null = null;
 
@@ -621,7 +854,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						const policy = await api.snapshot(ToolPolicy, api.conversationId, context);
 
 						const fork = forkTasks.get(api.conversationId);
-						const endedFork = api.conversationId !== root.id && (fork === undefined || finishedForks.has(api.conversationId));
+						const endedFork = api.conversationId !== root.id && !children.has(api.conversationId) && (fork === undefined || finishedForks.has(api.conversationId));
 						const notSelected = fork !== undefined && call.name !== "fork_answer" && !(fork.tools ?? []).some((name) => name === call.name);
 
 						if (!endedFork && !notSelected && !(policy?.disabled ?? []).some((name) => name === call.name)) return undefined;
@@ -630,7 +863,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						await runtime.trace({
 							execution: null,
 							span: spanId(),
-							parent: forkTurns.get(api.conversationId) ?? turn,
+							parent: sideTurns.get(api.conversationId) ?? turn,
 							kind: "tool-call",
 							name: call.name,
 							start: at,
@@ -655,9 +888,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 						const span = spanId();
 						const fork = forkTasks.get(api.conversationId);
+						const child = children.get(api.conversationId);
 
 						if (api.conversationId === root.id) turn = span;
-						else forkTurns.set(api.conversationId, span);
+						else sideTurns.set(api.conversationId, span);
 
 						if (api.conversationId === root.id && end.getTime() - carriedAt >= CARRY_EVERY_MS) {
 							carriedAt = end.getTime();
@@ -670,9 +904,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						await runtime.trace({
 							execution: null,
 							span,
-							parent: fork?.parent ?? (api.conversationId === root.id ? (postRun?.span ?? null) : null),
+							parent: fork?.parent ?? child?.parent ?? (api.conversationId === root.id ? (postRun?.span ?? null) : null),
 							kind: "turn",
-							name: api.conversationId === root.id ? "main" : "fork",
+							name: api.conversationId === root.id ? "main" : child === undefined ? "fork" : "task",
 							start: new Date(end.getTime() - (message.durationMs ?? 0)).toISOString(),
 							end: end.toISOString(),
 							status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
@@ -685,6 +919,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
 								toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
+								task: child?.id ?? null,
 							},
 						});
 
@@ -749,7 +984,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			}),
 			registry,
 			settings: { compaction: shelley ? { ...compaction, backgroundTokens: 0 } : compaction, steeringMode: "all", followUpMode: "all" },
-			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined => (conversationId === root.id ? currentEnv() : forkEnvs.get(conversationId)),
+			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined =>
+				conversationId === root.id ? currentEnv() : (forkEnvs.get(conversationId) ?? children.get(conversationId)?.env ?? undefined),
 		},
 		context,
 	);
@@ -832,7 +1068,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			forkEnvs.delete(fork.id);
 			task.signal.removeEventListener("abort", cancel);
 			forkTasks.delete(fork.id);
-			forkTurns.delete(fork.id);
+			sideTurns.delete(fork.id);
 			refusedAnswers.delete(fork.id);
 		}
 	};
@@ -888,7 +1124,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			runtime.deaths.listen(null);
 			runtime.forks.listen(null);
 			await runtime.closeGame();
-			await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
+			await Promise.all([...forkConversations, ...[...tasks.values()].map((child) => child.conversation)].map((conversation) => conversation.abort(context)));
 			await root.abort(context);
 			const start = new Date().toISOString();
 			const phase = { span: spanId(), limits, outputTokens: 0, spent: Promise.withResolvers<PostRunEnd>() };
@@ -943,6 +1179,13 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					run: async () => {
 						await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
 						await Promise.all(activeForks);
+					},
+				},
+				{
+					name: "subagents",
+					run: async () => {
+						await Promise.all([...tasks.values()].map((child) => child.conversation.abort(context)));
+						await Promise.all([...tasks.values()].map((child) => child.turn));
 					},
 				},
 				{

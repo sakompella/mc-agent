@@ -16,6 +16,12 @@ The whole output of command N is in `/work/.bash/N.log`. You can read it while t
 
 Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns.
 
+## Subagents
+
+The task tool starts a subagent: a separate conversation that works on the task you give it and answers you once. It has `read`, `write`, `edit` and `bash`, in a container of its own on the same `/work`. It can read the game's state and observe, but it cannot take control of the player, chat or send notes. By default it starts fresh: its first message is `You are a subagent with task '...'` with your prompt. With `fork: true` it starts with a copy of your conversation up to now, and then that message.
+
+The call answers with the subagent's last reply, inside `<task id="task-N" state="completed">`. To continue the same subagent, call the tool again with its `task_id` and your next prompt. A subagent cannot ask you anything while it works: if it needs something, it says so in its answer. With `background: true` the call answers at once, and the subagent's answer arrives later as a message. A subagent cannot start subagents. When it answers, its container ends, and every process it started is killed. At most 4 subagents and forks run at once. Their model calls count toward the run's spend like yours.
+
 ## Messages
 
 Messages can arrive at any time, also during a turn. A message that arrives during a turn goes into the conversation at the next boundary: when the tool calls of the current reply have answered, or right after a reply with no tool call. All the messages waiting then go in together, in the order they arrived.
@@ -31,6 +37,7 @@ These are the messages:
 - `Server message:`: a line from the server.
 - `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it.
 - `bash N ended:`: the end of a bash command that answered `running`.
+- `<task id="task-N" ...>`: the answer of a subagent started with `background: true`.
 - `The run is still going:` (see "Stops").
 - A restart of the sandbox environment.
 - A death (see "Deaths").
@@ -38,7 +45,7 @@ These are the messages:
 
 ## Stops
 
-A stop is when your turn has ended, nothing of yours is running, and no message is waiting. Nothing of yours is running when no bash command runs and no program is connected to the SDK's broker. A program started with `&`, nohup or `async: true` counts as running. At a stop, the message `The run is still going: T left. Keep working.` arrives at once. `T` is the play time left. It comes at each stop, at most 3 times in a row. After the third, no more come until you make a tool call.
+A stop is when your turn has ended, nothing of yours is running, and no message is waiting. Nothing of yours is running when no bash command runs, no subagent works and no program is connected to the SDK's broker. A program started with `&`, nohup or `async: true` counts as running. At a stop, the message `The run is still going: T left. Keep working.` arrives at once. `T` is the play time left. It comes at each stop, at most 3 times in a row. After the third, no more come until you make a tool call.
 
 ## Deaths
 

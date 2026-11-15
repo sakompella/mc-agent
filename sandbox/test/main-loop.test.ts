@@ -699,7 +699,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			);
 			await loop.stop();
 
-			expect([...model.listed].sort()).toEqual([...TOOL_NAMES].sort());
+			expect([...model.listed].sort()).toEqual([...TOOL_NAMES, "task"].sort());
 			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "events.jsonl", "walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);

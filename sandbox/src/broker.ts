@@ -81,6 +81,9 @@ type Execution = {
 
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
+/** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs or speak for it. */
+const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify"]);
+
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
 /** `latency`, for an applied game input, is how it went through the bridge, which its trace line waits for; the answer does not. */
 type Answered<Results> = {
@@ -337,7 +340,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
-		if (connection.capability === "fork" && ["control.take", "control.release", "say", "notify"].includes(request.kind))
+		if (connection.capability === "fork" && FORK_REFUSED.has(request.kind))
 			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat or notify the main conversation" }, request.kind);
 
 		if (control.closed && ["control.take", "say", "move", "look", "aim", "stop", "interact", "gui.click"].includes(request.kind))

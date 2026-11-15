@@ -59,6 +59,12 @@ const statsView = (h: H, run: Run, reached: number): Html => {
 	const counted = spentOf(run).filter((moment) => moment.at <= reached);
 	const sum = (pick: (moment: (typeof counted)[number]) => number): number => counted.reduce((total, moment) => total + pick(moment), 0);
 	const turns = counted.filter((moment) => moment.kind === "turn").length;
+
+	const subagents = Map.groupBy(
+		counted.flatMap((moment) => (moment.kind === "turn" && moment.task !== null ? [moment.task] : [])),
+		(task) => task,
+	);
+
 	const summaries = counted.filter((moment) => moment.kind === "compaction").length;
 	const cost = sum((moment) => moment.cost);
 	const stat = (name: string, value: string, title = ""): Html => h.span(title === "" ? [] : [h.Title(title)], [`${name} `, h.b([], [value])]);
@@ -67,6 +73,15 @@ const statsView = (h: H, run: Run, reached: number): Html => {
 		[h.Class("stats")],
 		[
 			stat("turns", String(turns)),
+			...(subagents.size > 0
+				? [
+						stat(
+							"subagents",
+							[...subagents].map(([task, replies]) => `${task} (${replies.length})`).join(", "),
+							"each subagent the task tool started, with its turns so far; they are counted in the turns",
+						),
+					]
+				: []),
 			...(summaries > 0 ? [stat("compactions", String(summaries), "summary requests that shortened the agent's conversation; their tokens and spend are counted below")] : []),
 			stat("AI calls from code", String(counted.length - turns - summaries), "model calls the agent's programs made, apart from its own turns"),
 			h.span(

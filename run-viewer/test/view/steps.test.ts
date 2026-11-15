@@ -71,7 +71,7 @@ function moments(tc: hegel.TestCase): Moment[] {
 
 	for (let turn = 0; turn < tc.draw(gs.integers({ minValue: 0, maxValue: 8 })); turn++) {
 		at += tc.draw(gs.integers({ minValue: 100, maxValue: 5_000 }));
-		out.push({ kind: "turn", at: at - 90, end: at, model: null, tokens: {}, cost: 0, error: null }, { kind: "words", at, text: "next", thinking: "" });
+		out.push({ kind: "turn", at: at - 90, end: at, model: null, tokens: {}, cost: 0, error: null, task: null }, { kind: "words", at, text: "next", thinking: "" });
 
 		const choice = tc.draw(gs.integers({ minValue: 0, maxValue: 4 })),
 			id = `c${turn}`;
