@@ -44,4 +44,4 @@ Rules:
 | [0044](human-approved/0044-actions-report-input-not-effect.md) | Core actions report that input was sent, never its effect | user |
 | [0045](human-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret | user |
 | [0046](ai-approved/0046-typescript-only.md) | The project is TypeScript; Python left at tag `python-final` | agent |
-| [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames stay available | agent |
+| [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames available, not required | agent |

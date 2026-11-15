@@ -12,6 +12,7 @@
 - Amended by Aditya, 2026-10-29: an observation's frame and screen are drawn after the latest client tick (#214).
 - Stale facts fixed by an agent, 2026-10-29: the grid's default and its names (no `--no-grid-names`), and `aim` in rule 4 of "Structured reads".
 - Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29; text first, ADR-0047): the Context sentence on pixels, the frame listed last among the allowed examples, and the Consequences sentence on text. The file is renamed to match its title; the fairness rule is unchanged.
+- Stale fact fixed by an agent, 2026-11-15: the whole inventory is read at any moment (Aditya's decision, 2026-10-29), not only in the menus that draw it; and the frame line names the run switch that withholds images (ADR-0047).
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context
@@ -28,8 +29,9 @@ Allowed examples:
 
 - which screen is open (the game world, inventory, a container, crafting, chat, the death screen, a menu) and its title;
 - the HUD as shown: health, hunger, armor, air, experience level;
-- the hotbar while it is drawn (the game world or chat in front, the HUD not hidden, not in spectator mode), with every observation: its nine stacks, each by the name an open menu's slots give it and its count, the item's durability bar as the fraction drawn only while the bar is drawn, and the selected slot (the user, 2026-10-28: "run hotbar read cmds + events", after the T13 run analysis showed 23 inventory checks spent learning what the hotbar showed). It passes the four tests of "Structured reads": it is drawn in every such frame; a player sees each stack's icon, count and bar at a glance and learns its name by selecting it or opening the inventory, so nothing is more precise than what is drawn; it is no coordinate, facing or debug data; and it changes no input. It carries no enchantments, NBT or exact damage. The rest of the inventory is not on screen, so it stays unread outside the menus that draw it;
-- inventory and container contents while that screen is open;
+- the hotbar while it is drawn (the game world or chat in front, the HUD not hidden, not in spectator mode), with every observation: its nine stacks, each by the name an open menu's slots give it and its count, the item's durability bar as the fraction drawn only while the bar is drawn, and the selected slot (the user, 2026-10-28: "run hotbar read cmds + events", after the T13 run analysis showed 23 inventory checks spent learning what the hotbar showed). It passes the four tests of "Structured reads": it is drawn in every such frame; a player sees each stack's icon, count and bar at a glance and learns its name by selecting it or opening the inventory, so nothing is more precise than what is drawn; it is no coordinate, facing or debug data; and it changes no input. It carries no enchantments, NBT or exact damage;
+- the player's whole inventory as its screen (key E) shows it, with every observation, open or not: a player can open it at any moment at no cost (Aditya, 2026-10-29);
+- container contents while that screen is open;
 - chat and system messages while they are on screen, such as death messages;
 - information a player would get by hovering the mouse over something already on screen, such as an item's name and tooltip in an open inventory. Making the agent hover just to read it would be pointless, so it counts as visible.
 
@@ -40,7 +42,7 @@ Allowed examples:
 
 - the camera's pitch and yaw, in degrees to a tenth, with every observation (the user, 2026-10-26: "just ship both", after a look began reporting the turn it made). A player can roughly tell where they are looking, and agents already infer it from frames; the free-play agent blamed missing orientation for most of its deaths. These two numbers are an exception to the F3 ban below. Unlike the reads below, they are always on. The same absolute angles extend to aiming: `aim` points the camera at an absolute yaw and pitch, which the client turns to from wherever it points when it applies it (the user, 2026-10-28: "add absolute aiming in"). It reveals nothing the observation does not already give.
 - where the player's feet are within their block, x, y and z each mod 1 to a hundredth, with every observation (the user, 2026-10-26: "relative position, without drift"). With the displacement a move reports (ADR-0044) it lets code know where it is relative to where it started, as a human roughly does, without the rounding drift of summed displacements alone. It never gives the block coordinates, so where the player is in the world stays unknown. It is the other exception to the F3 ban, and always on.
-- the rendered frame, always available beside the text reads.
+- the rendered frame, available beside the text reads unless the run spec turns images off (`agent.frames`, ADR-0047).
 
 The crosshair target and entities in view, like the height grid, are switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`), all on by default (Aditya, 2026-10-29; `reads: []` turns them off). The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side (the user, 2026-10-26), at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range, and the distance is never reported. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 

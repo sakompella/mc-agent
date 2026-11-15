@@ -33,6 +33,7 @@ import { type EventStream, openEventLog } from "./events.ts";
 import { helperReadsFact } from "./helper-reads.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
+import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
@@ -274,15 +275,16 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
  * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[], aliases: AiConfig["aliases"], stateDump: boolean, compacting: boolean, porcelain: boolean): void => {
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[], aliases: AiConfig["aliases"], stateDump: boolean, compacting: boolean, porcelain: boolean, frames: boolean): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
+	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${stateOff}${botOff}${compact}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${stateOff}${botOff}${framesOff}${compact}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -328,6 +330,8 @@ export type RuntimeOptions = {
 	stateDump?: boolean;
 	/** Whether the run's `/node_modules/mcsdk` has `bot`, on unless false, recorded in the manifest's switches. */
 	porcelain?: boolean;
+	/** Whether agent code and the run's models may get images, the game's frames among them, on unless false (`frames.ts`), recorded in the manifest's switches. */
+	frames?: boolean;
 	host?: HostLaunch;
 	/**
 	 * The workspace of the run this one continues, copied whole as root of the containers' user namespace in place of a seed, its bash logs (`.bash`) and event log left out:
@@ -437,7 +441,15 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
 	const filled = Result.try(() =>
-		fillWorkspace(layout.workspace, options.reads ?? [], config?.aliases ?? {}, options.stateDump ?? false, options.about.compaction?.prompt === "shelley", options.porcelain !== false),
+		fillWorkspace(
+			layout.workspace,
+			options.reads ?? [],
+			config?.aliases ?? {},
+			options.stateDump ?? false,
+			options.about.compaction?.prompt === "shelley",
+			options.porcelain !== false,
+			options.frames !== false,
+		),
 	);
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
@@ -459,9 +471,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			heightGrid: options.reads?.includes("heightGrid") ?? false,
 			crosshair: options.reads?.includes("crosshair") ?? false,
 			entities: options.reads?.includes("entities") ?? false,
+			visibleSurfaces: options.reads?.includes("visibleSurfaces") ?? false,
 			pngLevel: null,
 			stateDump: options.stateDump ?? false,
 			porcelain: options.porcelain !== false,
+			frames: options.frames !== false,
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
@@ -522,7 +536,10 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	const aiOptions = Result.try(() => {
 		if (config === null) throw new Error("invalid AI config");
 
-		return config === undefined ? null : configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env, undefined, spend);
+		if (config === undefined) return null;
+		const configured = configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env, undefined, spend);
+
+		return options.frames === false ? { ...configured, models: imageFree(configured.models) } : configured;
 	});
 
 	if (aiOptions.isErr()) {
@@ -565,7 +582,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		failure.resolve(new RuntimeFailed({ message: `bridge control session lost: ${loss.reason}` }));
 	});
 
-	const game = new Game(options.port, options.clock, eventLog.value.append);
+	const game = new Game(options.port, options.clock, eventLog.value.append, options.frames !== false);
 	const started = await game.start();
 
 	if (started.isErr()) {
@@ -596,7 +613,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		else hearDeath(death);
 	};
 
-	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend });
+	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend, frames: options.frames !== false });
 
 	const blob = (text: string): string => writeBlob(layout.blobs, text);
 

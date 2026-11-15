@@ -28,8 +28,8 @@ export type Settled = { moved?: Displacement; blocked?: boolean };
 /** A move or a held button as it resolves at its keys' release: what `Applied` says, and `settled`, which resolves once the player is at rest. `settled` never rejects. */
 export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
-/** A helper read of the mod. Every one is on in the base environment, and a run's spec can turn them off. */
-export type HelperRead = "heightGrid" | "crosshair" | "entities";
+/** A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` only when it names it. */
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces";
 
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
@@ -61,7 +61,7 @@ export type LookArgs = Turn;
 /** Where `aim` points the camera, as `Observation.camera` gives it: pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
 export type AimArgs = Camera;
 
-/** `pixels: true` adds the frame's decoded `pixels` to the observation. */
+/** `pixels: true` adds the frame's decoded `pixels` to the observation; a run with frames off refuses it. */
 export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
 
 /** A frame's pixels: `rgba` holds 4 bytes per pixel (red, green, blue, alpha), row by row from the top left, so pixel (x, y) starts at byte `4 * (y * width + x)`. */
@@ -108,6 +108,14 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
 
 /**
+ * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
+ * meshed and big enough to make out: its display name; the rectangle of the source frame, in whole pixels, that the cells naming it span; how many of the
+ * 576 cells named it (the box can hold cells that did not); the camera turn that puts its middle sample under the crosshair; and that sample's distance in
+ * whole blocks only up to twelve, else null. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
+ */
+export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks: number | null };
+
+/**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
  * `yaw` from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north.
  */
@@ -135,15 +143,18 @@ export type ChatLine = { sender: string | null; text: string };
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
 export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
+/** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
+export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
+
 /** What the crosshair meets within the player's reach ([Crosshair]'s `inReach`); `nothing` beyond. */
 export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
 
 /**
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
- * entities in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
+ * entities and block surfaces in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
  * light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or the run has its
- * helper read off (`crosshair`, `entities`, `ground`).
+ * helper read off (`crosshair`, `entities`, `surfaces`, `ground`).
  */
 export type FairState = {
 	screen: { kind: ScreenKind; title: string | null } | null;
@@ -155,6 +166,7 @@ export type FairState = {
 	inBlock: InBlock | null;
 	crosshair: InReach | null;
 	entities: readonly EntityInView[] | null;
+	surfaces: readonly SurfaceInView[] | null;
 	ground: string | null;
 	sky: SkyTime | null;
 	weather: Weather | null;
@@ -165,7 +177,8 @@ export type FairState = {
 export type StateDump = { state: FairState; text: string };
 
 /**
- * The newest frame and what the client showed with it. `frame` names the frame; `png` is its bytes in base64. `camera` is where the frame's
+ * The newest frame and what the client showed with it. `frame` names the frame; `width` and `height` are its size in pixels; `png` is its bytes in base64, null in a run with frames off,
+ * which gives agent code no image of the screen. `camera` is where the frame's
  * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
  * at the frame, null when there is no player or the client does not report it.
  * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown,
@@ -177,7 +190,9 @@ export type StateDump = { state: FairState; text: string };
  */
 export type Observation = {
 	frame: string;
-	png: string;
+	width: number;
+	height: number;
+	png: string | null;
 	capturedAt: string;
 	screen: { id: number | null; kind: ScreenKind; title: string | null } | null;
 	hud: Hud | null;
@@ -193,6 +208,7 @@ export type Observation = {
 	heightGrid?: HeightGrid | null;
 	crosshair?: Crosshair | null;
 	entities?: readonly SeenEntity[] | null;
+	visibleSurfaces?: readonly VisibleSurface[] | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
@@ -323,7 +339,7 @@ export type AiError =
 	| { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string }
 	| { kind: "BadImage"; reason: ImageProblem; message: string };
 
-/** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. */
+/** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. A run with frames off refuses every image as `BadArgument`. */
 export type ModelImage = string | { path: string };
 
 export type AiOutcome<T> = Result<T, AiError>;
@@ -443,7 +459,8 @@ export type ErrorCode =
 	| "busy"
 	| "quota"
 	| "model-error"
-	| "bad-image";
+	| "bad-image"
+	| "frames-off";
 
 /** A request the broker refused, as it says so. `field` is a JSON pointer into the request at what was refused, for `bad-request` and `read-off`; `reason` says what is wrong with the image of a `bad-image`; `by` and `at` say who took control and when, for `preempted`. */
 export type Refusal = { code: ErrorCode; message: string; field?: string; reason?: ImageProblem; by?: string; at?: string };
@@ -499,7 +516,7 @@ export type Core = InteractCore & {
 	/** Sends one request of any kind the broker takes and resolves with the broker's answer as it is: the result, or the refusal. The broker checks it as it checks every request. */
 	send<R extends BrokerRequest>(request: R): Promise<BrokerAnswer<R>>;
 	readonly events: Events;
-	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. */
+	/** The newest frame, the open screen and its title, the HUD, and an open menu's slots and carried stack, and with `pixels: true` the frame's pixels. A helper read in `reads` that the run has off is `ReadOff`: a run's reads are fixed when it starts, and the error's `message` names those on. A run with frames off has no `png` and refuses `pixels: true` as `BadArgument`. */
 	observe<A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>>;
 	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines, as a `FairState` and as the few lines of text the main conversation gets after each bash result. */
 	state(): Promise<Outcome<StateDump>>;

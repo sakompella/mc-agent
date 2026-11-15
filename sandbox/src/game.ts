@@ -110,6 +110,9 @@ const HANDOVER_MS = 50;
  */
 const FIRST_FRAME_WAIT_MS = 500;
 
+/** The size of an observation's frame when the bridge reports none beside it (an older mod): the default game window's. */
+const DEFAULT_FRAME_SIZE = { width: 854, height: 480 } as const;
+
 /** How many inputs' send times the game keeps for `latency`. */
 const KEPT_SENDS = 256;
 
@@ -154,11 +157,12 @@ export class Game {
 	/** How far each hold that resolved moved the player, once the bridge reports it, by the command the bridge measures it under. */
 	private readonly settles = new Map<CommandId, Promise<SettledOutcome>>();
 
-	/** `journal` hears each event as the journal takes it. */
+	/** `journal` hears each event as the journal takes it. Without `frames` an observation carries no image of the frame (`png` is null). */
 	constructor(
 		private readonly port: GamePort,
 		private readonly clock: Clock,
 		journal?: (event: sdk.GameEvent) => void,
+		readonly frames = true,
 	) {
 		this.events = new EventStream(port, journal);
 		this.input = new InputController({ port, clock, session: sessionId("broker"), emit: (body) => this.onEvent(body), frameRefOf: (id) => this.basis.get(id) ?? null });
@@ -404,11 +408,12 @@ export class Game {
 		}
 
 		if (frame === null) return null;
-		const { ref, screenId, png, capturedAtUtc, screen, camera, inBlock } = frame;
+		const { ref, screenId, png, size, capturedAtUtc, screen, camera, inBlock } = frame;
 
 		const observation: sdk.Observation = {
 			frame: `${ref.boot}:${ref.seq}`,
-			png: Buffer.from(png).toString("base64"),
+			...(size ?? DEFAULT_FRAME_SIZE),
+			png: this.frames ? Buffer.from(png).toString("base64") : null,
 			capturedAt: capturedAtUtc,
 			screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title },
 			hud: screen?.hud ?? null,
@@ -433,6 +438,9 @@ export class Game {
 					break;
 				case "entities":
 					observation.entities = frame.entities;
+					break;
+				case "visibleSurfaces":
+					observation.visibleSurfaces = frame.visibleSurfaces;
 					break;
 			}
 		}

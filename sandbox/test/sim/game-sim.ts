@@ -20,8 +20,9 @@ import type {
 import { PortError } from "../../src/bridge/port.ts";
 import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
-import type { Entities } from "../../src/bridge/entities.ts";
+import type { Entities, FrameSize } from "../../src/bridge/entities.ts";
 import type { HeightGrid } from "../../src/bridge/height-grid.ts";
+import type { Surfaces } from "../../src/bridge/surfaces.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
 import { encodeFrame } from "./render.ts";
 import { SimChat } from "./sim-chat.ts";
@@ -49,9 +50,16 @@ export type SimOptions = {
 	crosshair?: Crosshair | "world";
 	/** Serve these entities in view with every frame in the game world, as the mod does on a run that switches it on. */
 	entities?: Entities;
+	/** Serve these visible surfaces with every frame in the game world, as the mod does on a run that switches it on. */
+	visibleSurfaces?: Surfaces;
 	/** Serve a frame this many ticks after it is captured, as the mod serves one only once it has read it back. */
 	readbackTicks?: number;
+	/** The frame size the bridge reports beside each frame; `SIM_FRAME_SIZE` unless given. */
+	frameSize?: FrameSize;
 };
+
+/** The size of the default game window, which the simulator reports for its frames unless told another. */
+export const SIM_FRAME_SIZE: FrameSize = { width: 854, height: 480 };
 
 /** Faults a test can set on the bridge. */
 export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUntil: number; stallMode: "none" | "503" | "frozen"; extraTransportMs: number };
@@ -215,6 +223,7 @@ export class GameSim implements GamePort {
 			ref: { boot: this.boot, seq: this.frameSeq },
 			screenId: this.options.world.screenId,
 			png: this.options.framePng ?? encodeFrame(this.options.world.rendered(), this.frameSeq),
+			size: this.options.frameSize ?? SIM_FRAME_SIZE,
 			ageMsAtFetch: 0,
 			capturedAtUtc: new Date(this.nowBridge()).toISOString(),
 			screen,
@@ -223,6 +232,7 @@ export class GameSim implements GamePort {
 			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
 			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
+			visibleSurfaces: inGame ? (this.options.visibleSurfaces ?? null) : null,
 		};
 
 		this.readingBack.push({ frame, at: this.options.clock.now() });

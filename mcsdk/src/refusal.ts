@@ -25,6 +25,7 @@ const kinds = {
 	quota: "Quota",
 	"model-error": "ModelError",
 	"bad-image": "BadImage",
+	"frames-off": "BadArgument",
 } as const satisfies Record<ErrorCode, PlumbingError["kind"] | AiError["kind"] | LogError["kind"] | null>;
 
 export function refusalError(refusal: Refusal, context: "ai"): AiError;

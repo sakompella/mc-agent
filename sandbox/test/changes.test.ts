@@ -55,6 +55,8 @@ const seen = gs.composite((tc): Seen => {
 
 	return {
 		frame: "boot:1",
+		width: 854,
+		height: 480,
 		capturedAt: "2026-10-29T00:00:00.000Z",
 		screen,
 		hud: tc.draw(gs.optional(hud)),

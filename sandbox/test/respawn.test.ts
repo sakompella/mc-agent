@@ -82,6 +82,8 @@ describe("deaths, against the game simulator", () => {
 
 const observation = (frame: string): Observation => ({
 	frame,
+	width: 854,
+	height: 480,
 	png: `png of ${frame}`,
 	capturedAt: new Date(0).toISOString(),
 	screen: null,

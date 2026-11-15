@@ -12,7 +12,7 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
 /** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 12;
+export const PROTOCOL_VERSION = 13;
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
@@ -23,7 +23,7 @@ const closed = <K extends string, P extends Parameters<typeof Type.Object>[0]>(k
 
 const Axis = Type.Union([Type.Literal(-1), Type.Literal(0), Type.Literal(1)]);
 
-const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crosshair"), Type.Literal("entities")]);
+const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crosshair"), Type.Literal("entities"), Type.Literal("visibleSurfaces")]);
 
 /** The longest move a program may ask for, in milliseconds. */
 export const MAX_MOVE_MS = 30_000;
@@ -45,7 +45,7 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 
 const AimArgs = { yaw: Type.Number(), pitch: LookArgs.pitch };
 
-const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 3 })), pixels: Type.Optional(Type.Boolean()) };
+const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 4 })), pixels: Type.Optional(Type.Boolean()) };
 
 /** The most of a program's source `hello` carries, in characters. A longer source is sent as null. */
 export const MAX_SOURCE_CHARS = 48_000;

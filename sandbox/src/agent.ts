@@ -144,6 +144,7 @@ export const runAgent = async (
 			player: options.set.player,
 			objective: options.objective,
 			stateDump: options.stateDump,
+			frames: options.frames,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });

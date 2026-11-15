@@ -1,10 +1,7 @@
-import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot } from "./public.ts";
+import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
-/** The source frame's size when its PNG header cannot be read: the default window's. */
-const DEFAULT_FRAME = { width: 854, height: 480 };
-
-/** How many chat lines, entities and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 5, stacks: 12, hazards: 3 } as const;
+/** How many chat lines, entities, surfaces and inventory stacks the text names at most. */
+const SHOWN = { chat: 3, entities: 5, surfaces: 4, stacks: 12, hazards: 3 } as const;
 
 /** The longest line of the text, and the longest text, in characters. */
 export const STATE_LINE_CHARS = 160;
@@ -14,18 +11,34 @@ export const STATE_TEXT_CHARS = 600;
 /** A drop this deep or deeper, in blocks below the feet, is named in `ground`. */
 const DROP_BLOCKS = -3;
 
-/** The width and height in the PNG's IHDR chunk, which the first 24 bytes hold. */
-const frameSize = (png: string): { width: number; height: number } => {
-	const header = Buffer.from(png.slice(0, 32), "base64");
-
-	return header.length < 24 || header.toString("latin1", 12, 16) !== "IHDR" ? DEFAULT_FRAME : { width: header.readUInt32BE(16), height: header.readUInt32BE(20) };
-};
-
 const entityInView = (entity: SeenEntity, frame: { width: number; height: number }): EntityInView => {
 	const centre = (entity.box.left + entity.box.right) / 2 / frame.width;
 	const tall = (entity.box.bottom - entity.box.top) / frame.height;
 
 	return { kind: entity.kind, side: centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead", size: tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small" };
+};
+
+/** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
+const third = <T>(from: number, to: number, [low, middle, high]: readonly [T, T, T]): T => {
+	const centre = (from + to) / 2;
+
+	return centre < 1 / 3 ? low : centre > 2 / 3 ? high : middle;
+};
+
+/** The cells of the visible-surfaces grid, 32 by 18. */
+const SURFACE_CELLS = 576;
+
+/** A surface's size is its share of the grid's cells: large from a tenth of the screen, medium from a fiftieth. */
+const surfaceInView = (surface: VisibleSurface, frame: { width: number; height: number }): SurfaceInView => {
+	const share = surface.cells / SURFACE_CELLS;
+
+	return {
+		name: surface.name,
+		side: third(surface.box.left / frame.width, surface.box.right / frame.width, ["left", "ahead", "right"] as const),
+		level: third(surface.box.top / frame.height, surface.box.bottom / frame.height, ["high", "middle", "low"] as const),
+		size: share >= 0.1 ? "large" : share >= 0.02 ? "medium" : "small",
+		blocks: surface.blocks,
+	};
 };
 
 const inReach = (crosshair: Observation["crosshair"]): InReach | null => {
@@ -77,8 +90,6 @@ const groundText = (grid: HeightGrid): string => {
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
 export const fairState = (observation: Observation, chat: readonly ChatLine[] = []): FairState => {
-	const frame = frameSize(observation.png);
-
 	return {
 		screen: observation.screen === null ? null : { kind: observation.screen.kind, title: observation.screen.title },
 		hud: observation.hud,
@@ -88,7 +99,8 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		camera: observation.camera,
 		inBlock: observation.inBlock,
 		crosshair: inReach(observation.crosshair),
-		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, frame)),
+		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
+		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
 		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
 		sky: observation.sky,
 		weather: observation.weather,
@@ -134,11 +146,11 @@ const inventoryText = (inventory: readonly Slot[]): string => {
 
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the chat.
+ * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, crosshair, entities, ground, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, ground, sky, weather, chat } = state;
 
 	const status = [
 		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
@@ -163,6 +175,16 @@ export const stateText = (state: FairState): string => {
 					].join(", ") || "no entities"
 				}`;
 
+	const shown =
+		surfaces === null
+			? null
+			: `surfaces: ${
+					[
+						...surfaces.slice(0, SHOWN.surfaces).map(({ name, side, level, size, blocks }) => `${name} ${side} ${level} ${size}${blocks === null ? "" : ` ${blocks}b`}`),
+						...(surfaces.length > SHOWN.surfaces ? [`${surfaces.length - SHOWN.surfaces} more`] : []),
+					].join(", ") || "none named"
+				}`;
+
 	const lines = [
 		status.filter((part) => part !== null).join("; "),
 		view.filter((part) => part !== null).join("; "),
@@ -170,6 +192,7 @@ export const stateText = (state: FairState): string => {
 		state.inventory === null ? null : inventoryText(state.inventory),
 		seen,
 		ground === null ? null : `ground ${ground}`,
+		shown,
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === null ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 

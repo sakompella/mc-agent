@@ -226,7 +226,7 @@ export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: 
 
 /** A runtime against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
 export const simRuntime = async (
-	more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads" | "porcelain">> = {},
+	more: Partial<Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads" | "porcelain" | "frames">> = {},
 	world: World = new World(),
 	framePng?: Uint8Array,
 ): Promise<SimRuntime> => {

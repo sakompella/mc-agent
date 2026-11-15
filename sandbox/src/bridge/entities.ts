@@ -36,18 +36,19 @@ const pixelSpan = (from: number, to: number, size: number): [number, number] => 
 	return [first, Math.max(Math.ceil(to * size), first + 1)];
 };
 
+/** A box of the mod's, in fractions of the frame, as whole pixels of `frame`. */
+export const pixelBox = (box: { left: number; top: number; right: number; bottom: number }, frame: FrameSize): PixelBox => {
+	const [left, right] = pixelSpan(box.left, box.right, frame.width);
+	const [top, bottom] = pixelSpan(box.top, box.bottom, frame.height);
+
+	return { left, top, right, bottom };
+};
+
 /** The mod's answer, with each box in whole pixels of the frame it was read for. */
 export function parseEntities(raw: JsonValue, frame: FrameSize): Result<Entities, BadEntities> {
 	if (!Value.Check(EntitiesSchema, raw) || raw.entities.some(({ box }) => box.left > box.right || box.top > box.bottom)) {
 		return Result.err(new BadEntities({ message: "GET /entities did not answer a list of entities" }));
 	}
 
-	return Result.ok(
-		raw.entities.map(({ kind, box }) => {
-			const [left, right] = pixelSpan(box.left, box.right, frame.width);
-			const [top, bottom] = pixelSpan(box.top, box.bottom, frame.height);
-
-			return { kind, box: { left, top, right, bottom } };
-		}),
-	);
+	return Result.ok(raw.entities.map(({ kind, box }) => ({ kind, box: pixelBox(box, frame) })));
 }

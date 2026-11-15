@@ -242,6 +242,7 @@ const runAgentCommand = async (): Promise<number> => {
 			spendCapUsd: agent.spend_cap_usd,
 			stateDump: agent.state_dump,
 			porcelain: agent.porcelain,
+			frames: agent.frames,
 			spec: encodeSpec(spec),
 			continued: continued?.unwrap(),
 		},

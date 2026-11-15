@@ -65,7 +65,7 @@ describe("observe with pixels, against a simulator serving a chosen picture", ()
 		for (;;) {
 			const seen = await sdk.core.observe();
 
-			if (seen.isOk() && (expected === null ? !seen.value.png.startsWith("iVBORw0KGgo") : seen.value.png === expected)) return;
+			if (seen.isOk() && (expected === null ? seen.value.png?.startsWith("iVBORw0KGgo") === false : seen.value.png === expected)) return;
 			await Bun.sleep(5);
 		}
 	};
