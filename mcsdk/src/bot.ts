@@ -3,7 +3,7 @@ import { changesBetween, type Seen } from "./changes.ts";
 import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
 import { fairState } from "./state.ts";
 import { heldStep, seenOf, type StepKit } from "./steps.ts";
-import type { After, Applied, Bot, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
+import type { After, Applied, Bot, BotError, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
 
 const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities"];
 
@@ -13,6 +13,9 @@ const withoutPixels: (observation: Observation) => Seen = seenOf;
 const MINE_MS = 10_000;
 
 const EAT_MS = 3000;
+
+/** A `Busy` error's `reason` as a trace field. */
+const reasonOf = (error: BotError): { reason?: string } => (error.kind === "Busy" && error.reason !== undefined ? { reason: error.reason } : {});
 
 const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
 
@@ -108,7 +111,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 	};
 
 	/**
-	 * Writes the trace line of one step call: `bot.NAME` with `endedBy`, or the refusal's or plumbing error's `kind` as `refused`, or `failed` for an error after the first input.
+	 * Writes the trace line of one step call: `bot.NAME` with `endedBy`, or the refusal's or plumbing error's `kind` as `refused`, or `failed` for an error after the first input, with a `Busy`'s `reason`.
 	 * A refusal is written before the call resolves, an ended step once its `after` did, so awaiting `after` leaves its line in the trace. A line the log refuses is dropped.
 	 */
 	const traced =
@@ -117,13 +120,13 @@ export const botMember = (core: Core, log: Log): Bot => {
 			const stepped = await step(...args);
 
 			if (stepped.isErr()) {
-				await log.info(`bot.${name}`, { refused: stepped.error.kind });
+				await log.info(`bot.${name}`, { refused: stepped.error.kind, ...reasonOf(stepped.error) });
 
 				return stepped;
 			}
 
 			const after = stepped.value.after.then(async (ended) => {
-				await log.info(`bot.${name}`, ended.isOk() ? { endedBy: ended.value.endedBy } : { failed: ended.error.kind });
+				await log.info(`bot.${name}`, ended.isOk() ? { endedBy: ended.value.endedBy } : { failed: ended.error.kind, ...reasonOf(ended.error) });
 
 				return ended;
 			});

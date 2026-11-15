@@ -1091,6 +1091,20 @@ test("a client whose mod predates aim refuses it as BadArgument saying so, and a
 	}
 });
 
+test.each(["expired", "unsupported"] as const)("an input the client refuses as %s is Busy with that reason, for the SDK caller and in the trace", async (reason) => {
+	const run = await simRun();
+
+	try {
+		const sdk = await run.control();
+
+		run.sim.submit = async (args) => Result.ok({ commandId: args.commandId, boot: run.sim.boot, duplicate: false, result: "rejected", reason });
+		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 100 })).toEqual(Result.err({ kind: "Busy", phase: "dispatch", reason }));
+		expect(run.lines().find((line) => line.kind === "game-action" && line.name === "move")?.attrs).toMatchObject({ error: "Busy", reason });
+	} finally {
+		await run.stop();
+	}
+});
+
 test("a flood stops dispatch at sixteen requests until answers complete", async () => {
 	const run = await simRun();
 	const client = createConnection(run.layout.socket);

@@ -69,6 +69,17 @@ describe("bot steps against the game simulator", () => {
 		expect(chained.slice(1).every((hold, i) => hold.from - (chained[i]?.to ?? Number.NaN) <= 60)).toBe(true);
 	}, 20_000);
 
+	test("hold runs to maxMs as one core hold when one may last that long: no tail is sent after the broker's early answer", async () => {
+		await fresh();
+		const holds = run.sim.holds.length;
+		const stepped = await sdk.bot.hold("attack", { maxMs: 1000 });
+		const after = await afterOf(stepped);
+
+		expect(after.endedBy).toBe("limit");
+		expect(stepped.unwrap("the step").ended).toBe("duration");
+		expect(new Set(run.sim.holds.slice(holds).map((hold) => hold.commandId.replace(/\.\d+$/, ""))).size).toBe(1);
+	}, 15_000);
+
 	test("mine holds attack until the crosshair leaves the log and reports the log in the inventory; with nothing in reach it sends nothing", async () => {
 		await fresh((world) => {
 			world.distance = 1;

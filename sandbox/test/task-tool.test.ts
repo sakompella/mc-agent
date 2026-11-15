@@ -85,6 +85,7 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 /** A main loop whose task children run on the host, each start of a child's environment kept in `childEnvs`. */
 const open = (t: SimRuntime, models: Models, childEnvs: { cleanups: number }[], frames?: boolean): Promise<MainLoop> =>
 	openMainLoop({
+		segmentPlayedMs: () => 0,
 		playedMs: () => 0,
 		leftMs: () => 0,
 		player: "lamo",

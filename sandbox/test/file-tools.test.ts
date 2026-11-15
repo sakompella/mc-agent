@@ -117,6 +117,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
+			segmentPlayedMs: () => 0,
 			leftMs: () => 0,
 			player: null,
 			objective: "Make a crafting table.",

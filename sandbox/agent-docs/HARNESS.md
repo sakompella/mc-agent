@@ -14,7 +14,7 @@ A bash call waits up to 15 seconds for its command. If the command ends by then,
 
 The whole output of command N is in `/work/.bash/N.log`. You can read it while the command runs. Start a program that runs beside others, such as a watcher that notifies you, with `async: true`. Stop it with `kill`.
 
-Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns.
+Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message ends with `State unchanged.` instead.
 
 ## Subagents
 

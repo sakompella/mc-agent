@@ -136,7 +136,13 @@ const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results
 
 const refused = <Results>(id: string | null, error: Refusal, name: string): Answered<Results> => ({ response: refusalOf(id, error), kind: "event", name, status: "refused", attrs: { ...error } });
 
-const outcomeAttrs = (outcome: ActionOutcome): Record<string, Json> => (outcome.ok ? { ...outcome.value } : { error: outcome.error.kind });
+const outcomeAttrs = (outcome: ActionOutcome): TraceLine["attrs"] => {
+	if (outcome.ok) return { ...outcome.value };
+
+	if (outcome.error.kind === "Busy" && outcome.error.reason !== undefined) return { error: outcome.error.kind, reason: outcome.error.reason };
+
+	return { error: outcome.error.kind };
+};
 
 const outcomeStatus = (outcome: ActionOutcome): TraceLine["status"] => (outcome.ok ? "ok" : outcome.error.kind === "ApplicationUnknown" ? "unknown" : "error");
 

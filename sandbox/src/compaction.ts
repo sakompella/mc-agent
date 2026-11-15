@@ -5,16 +5,21 @@ import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
  * pi-durable's compaction thresholds for a conversation whose model accepts `maxInput` tokens of input (the model's `contextWindow`, which
- * `OPENAI_LIMITS` and `claude.ts` set to the input limit). The turn blocks on a compaction above `maxInput - reserveTokens`, with the
- * reserve, 128k at most, kept free for the answer and the summary request. Compaction starts in the background above 80% of `maxInput`, or
- * above 500k tokens where that is lower, and 40k of recent context is kept verbatim. A run spec's `compaction` replaces each of the three it names.
+ * `OPENAI_LIMITS` and `claude.ts` set to the input limit). The turn blocks on a compaction above `maxInput - reserveTokens`. The reserve,
+ * kept free for the answer and the summary request, is 15% of `maxInput`, at least 16k and at most 128k, and never more than a quarter of
+ * `maxInput`. Compaction starts in the background at the lowest of 500k tokens, 80% of `maxInput`, and 10% of `maxInput` below the blocking
+ * threshold, so a small window's summary has some turns to finish in before the turn would block. The recent context kept verbatim is 4%
+ * of `maxInput`, at least 8k and at most 40k, and never more than 15% of `maxInput`. A 1M window compacts as without the floors; a 65k
+ * window starts at 42.6k, blocks at 49.2k and keeps 8k. A run spec's `compaction` replaces each of the three it names.
  */
 export const compactionFor = (maxInput: number, settings: CompactionSettings = {}): CompactionPolicy => {
-	const reserveTokens = settings.reserve_tokens ?? Math.min(128_000, Math.floor(maxInput * 0.15));
-	const backgroundStart = settings.background_start_tokens ?? Math.min(500_000, Math.floor(maxInput * 0.8));
-	const keepRecentTokens = settings.keep_recent_tokens ?? Math.min(40_000, Math.floor(maxInput * 0.04));
+	const share = (fraction: number): number => Math.floor(maxInput * fraction);
+	const reserveTokens = settings.reserve_tokens ?? Math.min(128_000, Math.max(share(0.15), Math.min(16_384, share(0.25))));
+	const blocking = maxInput - reserveTokens;
+	const backgroundStart = settings.background_start_tokens ?? Math.min(500_000, share(0.8), blocking - share(0.1));
+	const keepRecentTokens = settings.keep_recent_tokens ?? Math.min(40_000, Math.max(share(0.04), Math.min(8_000, share(0.15))));
 
-	return { enabled: true, reserveTokens, keepRecentTokens, backgroundTokens: maxInput - reserveTokens - backgroundStart };
+	return { enabled: true, reserveTokens, keepRecentTokens, backgroundTokens: blocking - backgroundStart };
 };
 
 /** A summary request pi-durable made to the model, once it settled. */
@@ -144,7 +149,7 @@ export const pinObjective = (messages: readonly Message[], objective: string): r
 	return [...messages.slice(0, at), { role: "user", content: [{ type: "text", text }], timestamp: first.timestamp }, ...messages.slice(at)];
 };
 
-/** The summarizer: the main loop's model, at its effort, with the stock summary's answer limit. */
+/** The summarizer: the main loop's model or the run spec's `summary_alias`'s, at its effort, with the stock summary's answer limit. */
 export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };
 
 /**

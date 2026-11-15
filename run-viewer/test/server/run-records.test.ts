@@ -1,10 +1,13 @@
 import { Database } from "bun:sqlite";
 import { expect, test } from "bun:test";
-import { mkdtempSync } from "node:fs";
+import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { readSession } from "../../src/server/run-records.ts";
+import { Effect } from "effect";
+import { readSession, RunRecords } from "../../src/server/run-records.ts";
 import type { Moment, ToolMoment } from "../../src/wire.ts";
+
+const FIXTURE = new URL("../../../sandbox/test/fixtures/recorded-run", import.meta.url).pathname;
 
 const START = 1_800_000_000_000;
 
@@ -52,4 +55,23 @@ test("a result with no recorded duration starts when its call was issued", () =>
 	];
 
 	expect(toolsOf(readSession(sessionOf(messages)))[0]?.at).toBe(START + 1000);
+});
+
+test("a turn's play time is the trace line's, and null in a run from before it was recorded", async () => {
+	const work = mkdtempSync(join(tmpdir(), "run-records-test-"));
+	const id = "live-161-c";
+	const trace = join(work, "programming-runs", id, "control", "trace.jsonl");
+
+	cpSync(FIXTURE, join(work, "programming-runs", id), { recursive: true });
+	mkdirSync(join(work, "runs", id), { recursive: true });
+	const [first, ...rest] = readFileSync(trace, "utf8").split("\n");
+	const line = JSON.parse(first ?? "");
+
+	writeFileSync(trace, [JSON.stringify({ ...line, attrs: { ...line.attrs, playedMs: 3400 } }), ...rest].join("\n"));
+	const run = await Effect.runPromise(RunRecords.use((records) => records.read(id)).pipe(Effect.provide(RunRecords.layer({ runs: join(work, "programming-runs"), evals: join(work, "runs") }))));
+	const turns = run.moments.flatMap((moment) => (moment.kind === "turn" ? [moment.playedMs] : []));
+
+	expect(turns[0]).toBe(3400);
+	expect(turns.slice(1).every((played) => played === null)).toBe(true);
+	expect(turns.length).toBeGreaterThan(1);
 });

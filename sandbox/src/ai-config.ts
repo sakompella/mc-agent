@@ -92,6 +92,19 @@ const CEREBRAS_MODELS = new Map<string, Pick<Model<"openai-completions">, "name"
 	],
 ]);
 
+/**
+ * The most bytes a request body may have on each route: Anthropic's documented 32 MB for a Messages request, OpenAI's 50 MB for a request's
+ * images, and 1 MB on Cerebras, under the 1.33 to 1.5 MB of a request with eleven frames that the Cerebras endpoint refused with 413 on
+ * 2026-11-15. A route not listed gets 1 MB too. The main loop's image window keeps its requests under the main model's route's limit (`imageBytesFor`).
+ */
+const REQUEST_BYTES = new Map<string, number>([
+	["anthropic", 32_000_000],
+	["openai", 50_000_000],
+	["cerebras", 1_000_000],
+]);
+
+export const requestBytesOf = (route: string): number => REQUEST_BYTES.get(route) ?? 1_000_000;
+
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
 

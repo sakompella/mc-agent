@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
-import { conditionsDigest, encodeSpec, loadSpec, RunSpec } from "../src/run-spec.ts";
+import { conditionsDigest, encodeSpec, loadSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
 import { description, runRecord } from "./fixtures.ts";
@@ -164,6 +164,18 @@ test("an AI config is decoded with the sandbox's AiConfig when the spec is read,
 	const defaults = loadSpec(join(dir, "plain.json"));
 
 	expect(Result.isSuccess(defaults) && defaults.success.agent.ai_config.aliases["main"]?.model).toBe("claude-opus-5-5");
+});
+
+test("a spec's summary alias must be an llm alias of its AI config, and the stock prompt refuses one", () => {
+	const ai_config = { aliases: { main: { route: "openai", model: "gpt-6-luna" }, opus: { route: "anthropic", model: "claude-opus-5-5" }, decision: { route: "typesafeai", model: "d" } } } as const;
+	const play = { kind: "early_game", task: "table", seed: 1 } as const;
+	const loads = (compaction: { summary_alias: string; prompt?: "stock" | "game" }): boolean => Result.isSuccess(specOf({ play, agent: { ai_config, compaction } }, "spec.json"));
+
+	expect(loads({ summary_alias: "opus" })).toBe(true);
+	expect(loads({ summary_alias: "opus", prompt: "game" })).toBe(true);
+	expect(loads({ summary_alias: "opus", prompt: "stock" })).toBe(false);
+	expect(loads({ summary_alias: "decision" })).toBe(false);
+	expect(loads({ summary_alias: "sonnet" })).toBe(false);
 });
 
 test("a record from before run specs still reads, and its description compares as it did", () => {

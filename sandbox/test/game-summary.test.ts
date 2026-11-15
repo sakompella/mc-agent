@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type TranscriptContext } from "@earendil-works/pi-ai";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type FauxResponseFactory, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { openMainLoop, runStarted } from "../src/main-loop.ts";
@@ -25,19 +25,28 @@ const ABOUT = {
 
 const requestText = (context: TranscriptContext): string => JSON.stringify(context.messages);
 
-test("a game run's compaction asks for its summary with the objective and the time left, traces the request beside the turns, and the conversation continues from that summary", async () => {
+/** A main loop on faux models whose context passes the compaction thresholds until a game summary written by `writer`, or the main model, comes back: the summary requests with the model each went to, the turns' requests and the trace. */
+const summaryRun = async (writer?: { model: { provider: string; modelId: string }; alias: string; effort?: "high" }) => {
 	const t = await simRuntime({ about: ABOUT });
-	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow: 10_000, maxTokens: 1_000 }] });
+
+	const faux = fauxProvider({
+		provider: MODEL.provider,
+		models: [
+			{ id: MODEL.modelId, contextWindow: 10_000, maxTokens: 1_000 },
+			{ id: "strong", contextWindow: 10_000, maxTokens: 500 },
+		],
+	});
+
 	const models = createModels();
-	const summaryRequests: string[] = [];
+	const summaryRequests: { text: string; model: string; maxTokens: number | undefined; reasoning: string | undefined }[] = [];
 	const turnRequests: string[] = [];
 
-	const respond = (context: TranscriptContext) => {
+	const respond: FauxResponseFactory = (context, options, _state, model) => {
 		faux.appendResponses([respond]);
 		const text = requestText(context);
 
 		if (text.includes("<conversation>")) {
-			summaryRequests.push(text);
+			summaryRequests.push({ text, model: model.id, maxTokens: options?.maxTokens, reasoning: options?.reasoning });
 
 			return fauxAssistantMessage(fauxText("## Objective\ngame summary of the walk"));
 		}
@@ -52,6 +61,7 @@ test("a game run's compaction asks for its summary with the objective and the ti
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
 		objective: OBJECTIVE,
@@ -62,6 +72,7 @@ test("a game run's compaction asks for its summary with the objective and the ti
 		alias: "main",
 		instructions: "You play.",
 		compaction: COMPACTION,
+		summaryWriter: writer,
 		startEnv: () => hostEnv(t.runtime.layout.workspace),
 		disabled: [],
 	});
@@ -77,21 +88,37 @@ test("a game run's compaction asks for its summary with the objective and the ti
 
 	while (!summarized() && performance.now() < deadline) await Bun.sleep(20);
 	await loop.stop();
+	const traced = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "compaction");
+
+	await t.stop();
+
+	return { summaryRequests, summarized: summarized(), traced };
+};
+
+test("a game run's compaction asks for its summary with the objective and the time left, traces the request beside the turns, and the conversation continues from that summary", async () => {
+	const { summaryRequests, summarized, traced } = await summaryRun();
 
 	expect(summaryRequests.length).toBeGreaterThan(0);
 
 	for (const request of summaryRequests) {
-		expect(request).toContain(OBJECTIVE);
-		expect(request).toContain("Time left in the run: 1 hour 2 minutes 5 seconds.");
-		expect(request).not.toContain("context summarization assistant");
+		expect(request.text).toContain(OBJECTIVE);
+		expect(request.text).toContain("Time left in the run: 1 hour 2 minutes 5 seconds.");
+		expect(request.text).not.toContain("context summarization assistant");
+		expect(request.model).toBe(MODEL.modelId);
 	}
 
-	expect(summarized()).toBe(true);
-	const traced = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "compaction");
-
+	expect(summarized).toBe(true);
 	expect(traced).toHaveLength(summaryRequests.length);
 	expect(traced[0]).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", tokens: { input: expect.any(Number), output: expect.any(Number) } } });
-	await t.stop();
+}, 60_000);
+
+test("a run whose summaries another alias writes sends each summary request to that alias's model, at its effort and answer limit, and traces it under that alias", async () => {
+	const { summaryRequests, summarized, traced } = await summaryRun({ model: { provider: MODEL.provider, modelId: "strong" }, alias: "opus", effort: "high" });
+
+	expect(summaryRequests.length).toBeGreaterThan(0);
+	expect(summaryRequests.every((request) => request.model === "strong" && request.reasoning === "high" && request.maxTokens === 500)).toBe(true);
+	expect(summarized).toBe(true);
+	expect(traced[0]).toMatchObject({ name: "summary", attrs: { alias: "opus" } });
 }, 60_000);
 
 test("a stock run's compaction keeps the objective: each request after the summary is sent it again before the summary, as the first message stated it", async () => {
@@ -114,6 +141,7 @@ test("a stock run's compaction keeps the objective: each request after the summa
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
 		objective: OBJECTIVE,

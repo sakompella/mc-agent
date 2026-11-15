@@ -38,7 +38,7 @@ import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from 
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
-import { windowImages } from "./image-window.ts";
+import { imageBytesFor, windowImages } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -324,6 +324,8 @@ export type MainLoopOptions = {
 	activity?: Activity;
 	/** How much of the run's time had been played `agoMs` ago, which each event says beside the time it happened. */
 	playedMs: (agoMs: number) => number;
+	/** How much of this segment's own time has been played, which each turn and summary says in the trace; a continued run's earlier segments are not in it. */
+	segmentPlayedMs: () => number;
 	/** How much of the run's time is left, which a nudge says; none is sent with none left. */
 	leftMs: () => number;
 	/**
@@ -338,10 +340,14 @@ export type MainLoopOptions = {
 	 * after a compaction is sent it again before the summary (`pinObjective`).
 	 */
 	objective: string;
-	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`. */
+	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
+	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" } | undefined;
+	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
 	frames?: boolean;
+	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries (`imageBytesFor`); no bound unless given. */
+	requestBytes?: number;
 };
 
 export type MainLoop = {
@@ -508,7 +514,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				await runtime.pause.resumed(closing.signal);
 
 				if (!open) return false;
-				const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content) : content;
+				const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content, root.id) : content;
 
 				await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 
@@ -535,11 +541,19 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	const deliver = async (event: MainLoopEvent): Promise<void> => void (await submit(event));
 
-	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers. */
-	const withState = async (text: string): Promise<string> => {
+	/** The state text each conversation was sent last; a compaction of the main one forgets its own, as the summary may have dropped it. */
+	const statesSent = new Map<ConversationId, string>();
+
+	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, or `State unchanged.` when `conversation` was sent the same last. */
+	const withState = async (text: string, conversation: ConversationId): Promise<string> => {
 		const dump = options.stateDump === true ? await runtime.state() : null;
 
-		return dump === null ? text : `${text}\n\nState: ${dump.text}`;
+		if (dump === null) return text;
+
+		if (statesSent.get(conversation) === dump.text) return `${text}\n\nState unchanged.`;
+		statesSent.set(conversation, dump.text);
+
+		return `${text}\n\nState: ${dump.text}`;
 	};
 
 	let env = await options.startEnv();
@@ -628,6 +642,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
 	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
+	const sent = windowImages(imageBytesFor(options.requestBytes ?? Infinity, mainModel.contextWindow));
 	const shelley = options.compaction?.prompt === "shelley";
 	const game = options.compaction?.prompt !== "stock";
 
@@ -653,14 +668,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				if (answer.kind === "running")
 					return {
-						text: await withState(`running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`),
+						text: await withState(`running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`, api.conversationId),
 						ok: true,
 						attrs: { bash: record.id, running: true },
 						log: record.log,
 					};
 				const { status } = answer.record.end;
 
-				return { text: await withState(endedText(answer.record)), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false }, log: record.log };
+				return { text: await withState(endedText(answer.record), api.conversationId), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false }, log: record.log };
 			},
 		),
 	];
@@ -712,11 +727,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		description: compactDescription(compaction.keepRecentTokens),
 		parameters: CompactArgs,
 		execute: (args, api, hookContext) =>
-			traced(
-				"compact",
-				() => compact(args, { conversation: root, keepRecentTokens: compaction.keepRecentTokens, sent: windowImages, compacted: () => nudges?.compacted() }, api.callId, hookContext),
-				api.conversationId,
-			),
+			traced("compact", () => compact(args, { conversation: root, keepRecentTokens: compaction.keepRecentTokens, sent, compacted }, api.callId, hookContext), api.conversationId),
 	});
 
 	/** How a child's turn ended, from its last reply: its last text, or the error it ended with, as opencode says it. */
@@ -866,6 +877,12 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			}));
 
 	const nudges = shelley ? openNudges(mainModel.contextWindow - compaction.reserveTokens - compaction.backgroundTokens) : null;
+
+	const compacted = (): void => {
+		nudges?.compacted();
+		statesSent.delete(root.id);
+	};
+
 	let contextNudges = 0;
 
 	const registry = createRegistry();
@@ -906,7 +923,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					beforeRequest: async (request, api, { abortSignal }) => {
 						await unpaused(abortSignal);
 
-						const messages = windowImages(request.messages);
+						const messages = sent(request.messages);
 
 						return { messages: game || api.conversationId !== root.id ? messages : pinObjective(messages, options.objective) };
 					},
@@ -942,6 +959,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 								model: message.model,
 								stopReason: message.stopReason,
 								latencyMs: message.durationMs ?? null,
+								playedMs: options.segmentPlayedMs(),
 								tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
@@ -964,9 +982,15 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
+	const writer = game ? options.summaryWriter : undefined;
+	const summaryModel = writer === undefined ? mainModel : options.models.getModel(writer.model.provider, writer.model.modelId);
+
+	if (summaryModel === undefined) throw new Error(`the compaction summaries' model ${writer?.model.provider}/${writer?.model.modelId} is not among the models`);
+
 	if (game) {
 		const run = { objective: options.objective, timeLeft: () => duration(Math.max(0, Math.ceil(options.leftMs() / 1000))) || "none" };
-		const maxTokens = Math.min(Math.floor(0.8 * compaction.reserveTokens), mainModel.maxTokens);
+		const maxTokens = Math.min(Math.floor(0.8 * compaction.reserveTokens), summaryModel.maxTokens);
+		const by = writer ?? { model: options.model, effort: options.effort };
 
 		registry.install(
 			defineExtension({
@@ -974,9 +998,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				hooks: [
 					hook(CompactionTask, {
 						beforeCompact: (summarized, api, hookContext) =>
-							api.conversationId === root.id
-								? gameSummary(summarized.messages, run, { models: api.models, model: options.model, effort: options.effort ?? "medium", maxTokens }, hookContext)
-								: undefined,
+							api.conversationId === root.id ? gameSummary(summarized.messages, run, { models: api.models, model: by.model, effort: by.effort ?? "medium", maxTokens }, hookContext) : undefined,
 					}),
 				],
 			}),
@@ -987,7 +1009,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		options.storage,
 		{
 			models: reportingSummaries(options.models, ({ message, start, end }) => {
-				nudges?.compacted();
+				compacted();
 
 				return runtime.trace({
 					execution: null,
@@ -999,10 +1021,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					end: end.toISOString(),
 					status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
 					attrs: {
-						alias: options.alias,
+						alias: writer?.alias ?? options.alias,
 						model: message.model,
 						stopReason: message.stopReason,
 						latencyMs: end.getTime() - start.getTime(),
+						playedMs: options.segmentPlayedMs(),
 						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
 						cost: message.usage.cost.total,
 						error: message.errorMessage ?? null,

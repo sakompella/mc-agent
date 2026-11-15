@@ -70,6 +70,7 @@ const until = async (held: () => boolean, ms = 20_000): Promise<void> => {
 const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs = BASH_WAIT_MS): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 0,
 		leftMs: () => 0,
 		player: null,
 		objective: "Make a crafting table.",

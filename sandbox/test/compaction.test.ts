@@ -27,12 +27,25 @@ test("for any input limit, compaction starts below the blocking threshold, which
 	});
 });
 
-test("for any input limit, compaction starts at 500k tokens or at 80% of the limit, whichever is lower", () => {
+test("for any input limit, compaction starts at 500k tokens, 80% of the limit or a tenth of it below the blocking threshold, whichever is lowest, and keeps at least 8k where the limit allows", () => {
 	hegel.test((tc) => {
 		const maxInput = tc.draw(gs.integers({ minValue: 1_000, maxValue: 4_000_000 }));
+		const { policy, background, blocking } = thresholds(maxInput);
 
-		expect(thresholds(maxInput).background).toBe(Math.min(500_000, Math.floor(maxInput * 0.8)));
+		expect(background).toBe(Math.min(500_000, Math.floor(maxInput * 0.8), blocking - Math.floor(maxInput * 0.1)));
+		expect(policy.keepRecentTokens).toBeGreaterThanOrEqual(Math.min(8_000, Math.floor(maxInput * 0.15)));
+		expect(policy.reserveTokens).toBeGreaterThanOrEqual(Math.min(16_384, Math.floor(maxInput * 0.25)));
 	});
+});
+
+test("a 65k window blocks with room for a 12k answer and keeps 8k, and a 256k window starts its compactions near 200k", () => {
+	const small = thresholds(65_536);
+	const large = thresholds(262_144);
+
+	expect(small).toMatchObject({ background: 42_599, blocking: 49_152, policy: { keepRecentTokens: 8_000 } });
+	expect(65_536 - small.blocking - 4_096).toBeGreaterThanOrEqual(12_288);
+	expect(large).toMatchObject({ background: 196_609, blocking: 222_823, policy: { keepRecentTokens: 10_485 } });
+	expect(compactionFor(1_000_000)).toMatchObject({ reserveTokens: 128_000, keepRecentTokens: 40_000, backgroundTokens: 372_000 });
 });
 
 test("a spec's compaction thresholds replace those it names and leave the others as the model's", () => {
@@ -73,7 +86,7 @@ test("the models with a 1M window start compacting at 500k and block below their
 	for (const name of ["sol", "terra", "opus", "sonnet"]) expect(at(name).background).toBe(500_000);
 	expect(at("sol").blocking).toBeLessThan(922_000);
 	expect(at("terra").blocking).toBeLessThan(922_000);
-	expect(at("other").background).toBe(160_000);
+	expect(at("other").background).toBe(150_000);
 });
 
 test("the Cerebras spec's compaction blocks with room for a 16k answer, and a summary of all it blocks at fits Qwen's shared window", () => {

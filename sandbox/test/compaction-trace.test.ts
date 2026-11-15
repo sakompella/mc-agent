@@ -13,7 +13,7 @@ const ABOUT = { harness: "programming-agent", objective: "walk", set: SIM_SET, m
 const asksForSummary = (context: TranscriptContext): boolean =>
 	context.messages.some((message: Message) => message.role === "system" && JSON.stringify(message.content).includes("context summarization assistant"));
 
-test("a compaction's summary requests are trace lines with their tokens and cost, beside the turns", async () => {
+test("a compaction's summary requests are trace lines with their tokens, cost and play time, beside the turns", async () => {
 	const t = await simRuntime({ about: ABOUT });
 	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow: 10_000, maxTokens: 1_000 }] });
 	const models = createModels();
@@ -29,6 +29,7 @@ test("a compaction's summary requests are trace lines with their tokens and cost
 
 	const loop = await openMainLoop({
 		playedMs: () => 0,
+		segmentPlayedMs: () => 42_000,
 		leftMs: () => 0,
 		player: null,
 		objective: "Make a crafting table.",
@@ -57,7 +58,8 @@ test("a compaction's summary requests are trace lines with their tokens and cost
 
 	const [summary] = compactions();
 
-	expect(summary).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", cost: 0, tokens: { output: expect.any(Number) } } });
+	expect(summary).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", cost: 0, playedMs: 42_000, tokens: { output: expect.any(Number) } } });
 	expect(summary?.attrs["tokens"]).toMatchObject({ input: expect.any(Number) });
+	expect(readTrace(t.runtime.layout.trace).find((line) => line.kind === "turn")).toMatchObject({ attrs: { playedMs: 42_000 } });
 	await t.stop();
 }, 60_000);

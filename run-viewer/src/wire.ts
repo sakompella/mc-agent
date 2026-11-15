@@ -128,8 +128,18 @@ export const FrameMoment = Schema.Struct({ kind: Schema.Literal("frame"), at: Ms
 /** A frame of the client's own screen the evaluator recorded. Privileged: the agent never saw it. */
 export const ClientMoment = Schema.Struct({ kind: Schema.Literal("client"), at: Ms, image: Schema.String });
 
-/** A reply of the main conversation, a fork or a subagent; `task` is the subagent's task id. */
-export const TurnMoment = Schema.Struct({ kind: Schema.Literal("turn"), at: Ms, end: Ms, model: Text, tokens: Schema.Json, cost: Schema.Number, error: Schema.Json, task: Text });
+/** A reply of the main conversation, a fork or a subagent; `task` is the subagent's task id. `playedMs`: how much of the segment's play time had passed when the turn ended, rate-limit pauses left out; null in a run from before it was recorded. */
+export const TurnMoment = Schema.Struct({
+	kind: Schema.Literal("turn"),
+	at: Ms,
+	end: Ms,
+	model: Text,
+	tokens: Schema.Json,
+	cost: Schema.Number,
+	playedMs: Schema.NullOr(Schema.Number),
+	error: Schema.Json,
+	task: Text,
+});
 
 /** A summary request of the main conversation's compaction: spends tokens like a turn, but is not one. */
 export const CompactionMoment = Schema.Struct({ ...TurnMoment.fields, kind: Schema.Literal("compaction") });
