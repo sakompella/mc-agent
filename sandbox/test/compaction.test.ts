@@ -5,6 +5,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@ear
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { compactionFor, reportingSummaries, type SummaryCall } from "../src/compaction.ts";
+import cerebrasSpec from "../../liveeval/specs/t13-cerebras-qwen.json";
 
 /** The context sizes at which pi-durable compacts: in the background above the first, blocking the turn above the second. */
 const thresholds = (maxInput: number) => {
@@ -73,6 +74,19 @@ test("the models with a 1M window start compacting at 500k and block below their
 	expect(at("sol").blocking).toBeLessThan(922_000);
 	expect(at("terra").blocking).toBeLessThan(922_000);
 	expect(at("other").background).toBe(160_000);
+});
+
+test("the Cerebras spec's compaction blocks with room for a 16k answer, and a summary of all it blocks at fits Qwen's shared window", () => {
+	const ai = configuredAiOptions(Value.Parse(AiConfig, cerebrasSpec.agent.ai_config), "/unused", () => fetch, { CEREBRAS_BASE_URL: "http://localhost", CEREBRAS_API_KEY: "fake" });
+	const window = ai.aliases.main?.target.contextWindow ?? 0;
+	const policy = compactionFor(window, cerebrasSpec.agent.compaction);
+	const blocking = window - policy.reserveTokens;
+	const summaryAnswer = Math.floor(0.8 * policy.reserveTokens);
+
+	expect(window).toBe(65_536);
+	expect(window - blocking - 4_096).toBeGreaterThanOrEqual(16_384);
+	expect(blocking + summaryAnswer).toBeLessThanOrEqual(window);
+	expect(policy.backgroundTokens).toBeGreaterThan(policy.keepRecentTokens);
 });
 
 test("a summary request through the reporting models is reported with its reply, and a streamed turn is not", async () => {

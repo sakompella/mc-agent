@@ -1,4 +1,5 @@
 import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
@@ -10,13 +11,13 @@ import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import { createRunSpend, meteredBy, type RunSpend } from "./spend.ts";
 
-/** The APIs an alias can name: Anthropic Messages for Claude, OpenAI Responses for GPT, and the TypeSafe decisions request for `ai.decide`. */
-const Route = Type.Union([Type.Literal("anthropic"), Type.Literal("openai"), Type.Literal("typesafeai")]);
+/** The APIs an alias can name: Anthropic Messages for Claude, OpenAI Responses for GPT, OpenAI Chat Completions for Cerebras, and the TypeSafe decisions request for `ai.decide`. */
+const Route = Type.Union([Type.Literal("anthropic"), Type.Literal("openai"), Type.Literal("cerebras"), Type.Literal("typesafeai")]);
 
 type Route = Static<typeof Route>;
 
 /** A route's endpoint is the pair `<prefix>_BASE_URL` and `<prefix>_API_KEY` of the host environment. */
-const ENV_PREFIX = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESAFEAI" } as const satisfies Record<Route, string>;
+const ENV_PREFIX = { anthropic: "ANTHROPIC", openai: "OPENAI", cerebras: "CEREBRAS", typesafeai: "TYPESAFEAI" } as const satisfies Record<Route, string>;
 
 export const AiConfig = Type.Object(
 	{
@@ -71,6 +72,26 @@ const OPENAI_LIMITS = new Map<string, { maxInput: number; maxTokens: number }>([
 
 const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
 
+/**
+ * The Cerebras models, as the endpoint's provider table (`cerebras` in `~/.prime/agent/models.json`) describes them on 2026-11-15. Qwen 3.8 27B has a 65,536-token window that
+ * its input and answer share; pi-ai holds each request's answer to the window less the input's estimate and 4,096 tokens. The compat flags
+ * and the `X-Client-Agent` header are that table's: session affinity headers, and no `store` field or `developer` role.
+ */
+const CEREBRAS_MODELS = new Map<string, Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers">>([
+	[
+		"qwen-3.8-27b",
+		{
+			name: "Qwen 3.8 27B (Cerebras)",
+			input: ["text", "image"],
+			contextWindow: 65_536,
+			maxTokens: 32_768,
+			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: null },
+			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
+			headers: { "X-Client-Agent": "prime-agent" },
+		},
+	],
+]);
+
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
 
@@ -78,7 +99,7 @@ const MAIN_LOOP_SERVICE = "main-loop";
 const MAIN_LOOP_ATTEMPT_MS = 600_000;
 
 /**
- * The aliases of `raw` as model targets. The Anthropic and OpenAI endpoints are read here, so a run whose table names one without it does
+ * The aliases of `raw` as model targets. The Anthropic, OpenAI and Cerebras endpoints are read here, so a run whose table names one without it does
  * not start; the TypeSafe endpoint is read at each call, so the default table runs without it and only `ai.decide` fails.
  *
  * Every route is paid unless the machine declares it zero-priced with `<prefix>_PRICE_ZERO=1`. A paid Claude or GPT model is priced at its list price
@@ -156,6 +177,28 @@ export const configuredAiOptions = (
 				counted(
 					sendingBy(
 						createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
+						mainLoop,
+					),
+					paid,
+				),
+			);
+			aliases[name] = { ...alias, kind: "llm", paid, target };
+		} else if (alias.route === "cerebras") {
+			const { baseUrl, apiKey } = endpoint("cerebras");
+			const listed = CEREBRAS_MODELS.get(alias.model);
+
+			if (listed === undefined) throw new Error(`the cerebras route has no model ${alias.model}`);
+			const target: Model<"openai-completions"> = { ...listed, id: alias.model, provider: "cerebras", api: "openai-completions", baseUrl, reasoning: true, cost: price("cerebras", alias.model) };
+			const previous = models.getModels("cerebras");
+			models.setProvider(
+				counted(
+					sendingBy(
+						createProvider({
+							id: "cerebras",
+							models: [...previous, target],
+							auth: { apiKey: { name: "CEREBRAS_API_KEY", resolve: async () => ({ auth: { apiKey } }) } },
+							api: openAICompletionsApi(),
+						}),
 						mainLoop,
 					),
 					paid,

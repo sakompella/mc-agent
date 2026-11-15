@@ -66,7 +66,7 @@ bun run liveeval bench template T3     # a bench task's world, made once before 
 
 It needs the stack up (`tools/mc.sh up`). The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
 
-The model endpoints are pairs in the repo root `.env`, as `.env.example` lists them (ADR-0007): `ANTHROPIC_*` for Claude, `OPENAI_*` for GPT and `TYPESAFEAI_*` for `ai.decide`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export these variables in the shell.
+The model endpoints are pairs in the repo root `.env`, as `.env.example` lists them (ADR-0007): `ANTHROPIC_*` for Claude, `OPENAI_*` for GPT, `CEREBRAS_*` for Cerebras models and `TYPESAFEAI_*` for `ai.decide`. The agent loads that file with `bun --env-file=../.env`. A variable already exported in the shell takes precedence over the `.env` file, so do not export these variables in the shell.
 
 ## Inventory, container and crafting live check
 
