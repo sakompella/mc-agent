@@ -1,0 +1,46 @@
+{
+  "label": "cerebras-qwen-t13",
+  "set": "lamo",
+  "play": {
+    "kind": "bench",
+    "task": "T13",
+    "seed": 1
+  },
+  "seconds": 1800,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "cerebras",
+          "model": "qwen-3.8-27b",
+          "effort": "medium"
+        },
+        "haiku": {
+          "route": "cerebras",
+          "model": "qwen-3.8-27b",
+          "effort": "medium"
+        },
+        "sonnet": {
+          "route": "cerebras",
+          "model": "qwen-3.8-27b",
+          "effort": "medium"
+        },
+        "opus": {
+          "route": "cerebras",
+          "model": "qwen-3.8-27b",
+          "effort": "medium"
+        },
+        "decision": {
+          "route": "typesafeai",
+          "model": "perplexity/pplx-decider-v1.2-20261016"
+        }
+      },
+      "spendUsd": 20
+    },
+    "compaction": {
+      "background_start_tokens": 32000,
+      "reserve_tokens": 24000,
+      "keep_recent_tokens": 4000
+    }
+  }
+}
