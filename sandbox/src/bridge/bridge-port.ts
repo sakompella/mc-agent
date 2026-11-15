@@ -26,6 +26,7 @@ import {
 import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
 import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
+import { parseSurfaces } from "./surfaces.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 import { ModControl, type RenewalEvent } from "./mod-control.ts";
@@ -74,6 +75,8 @@ export type BridgePortOptions = {
 	crosshair?: boolean;
 	/** The same for the entities in view (`entities`, `/entities`). */
 	entities?: boolean;
+	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
+	visibleSurfaces?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
 	pngLevel?: PngLevel | null;
 	/** Source resolution, or an explicit output size. Defaults to 640x360. */
@@ -89,11 +92,11 @@ export type PngLevel = (typeof PNG_LEVELS)[number];
 export type ReadRefusal = { path: string; query: string; status: number };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
-const READ_NAMES = ["heightGrid", "crosshair", "entities"] as const;
+const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces"] as const;
 
 type ReadName = (typeof READ_NAMES)[number];
 
-const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities" };
+const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities", visibleSurfaces: "/visible-surfaces" };
 
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
@@ -176,7 +179,7 @@ export class BridgePort implements GamePort {
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
 		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
-		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities) };
+		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities), visibleSurfaces: switched(options.visibleSurfaces) };
 	}
 
 	/** The mod's control session, found once by `GET /control/status`. A mod without control routes answers 404 there and is refused. */
@@ -344,7 +347,14 @@ export class BridgePort implements GamePort {
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
 		const frameSize = frameSizeOf(response.headers);
 		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
-		const [heightGrid, crosshair, entities] = await Promise.all([this.read("heightGrid", seq, this.parseGrid), this.read("crosshair", seq, parseCrosshair), entitiesRead]);
+		const surfacesRead = frameSize === null ? Promise.resolve(null) : this.read("visibleSurfaces", seq, (raw) => parseSurfaces(raw, frameSize));
+
+		const [heightGrid, crosshair, entities, visibleSurfaces] = await Promise.all([
+			this.read("heightGrid", seq, this.parseGrid),
+			this.read("crosshair", seq, parseCrosshair),
+			entitiesRead,
+			surfacesRead,
+		]);
 
 		return Result.ok({
 			ref: { boot: this.boot, seq },
@@ -358,6 +368,7 @@ export class BridgePort implements GamePort {
 			heightGrid,
 			crosshair,
 			entities,
+			visibleSurfaces,
 		});
 	}
 

@@ -323,8 +323,8 @@ describe("a stop on the real bridge port", () => {
 });
 
 describe("per-run helper reads", () => {
-	for (let bits = 0; bits < 8; bits++) {
-		const reads = (["heightGrid", "crosshair", "entities"] as const).filter((_, i) => (bits & (1 << i)) !== 0);
+	for (let bits = 0; bits < 16; bits++) {
+		const reads = (["heightGrid", "crosshair", "entities", "visibleSurfaces"] as const).filter((_, i) => (bits & (1 << i)) !== 0);
 
 		test(`allows exactly ${reads.join(",") || "no helpers"} and records the switches`, async () => {
 			const t = await simRuntime({ reads });
@@ -337,9 +337,10 @@ describe("per-run helper reads", () => {
 					heightGrid: reads.includes("heightGrid"),
 					crosshair: reads.includes("crosshair"),
 					entities: reads.includes("entities"),
+					visibleSurfaces: reads.includes("visibleSurfaces"),
 				});
 
-				for (const read of ["heightGrid", "crosshair", "entities"] as const) {
+				for (const read of ["heightGrid", "crosshair", "entities", "visibleSurfaces"] as const) {
 					const answer = await sdk.core.observe({ reads: [read] });
 
 					if (reads.includes(read)) {
@@ -362,8 +363,8 @@ describe("per-run helper reads", () => {
 				const base = await sdk.core.observe();
 
 				if (base.isErr()) throw new Error(base.error.kind);
-				expect(["heightGrid", "crosshair", "entities"].filter((read) => read in base.value)).toEqual([]);
-				const off = (["heightGrid", "crosshair", "entities"] as const).find((read) => !reads.includes(read));
+				expect(["heightGrid", "crosshair", "entities", "visibleSurfaces"].filter((read) => read in base.value)).toEqual([]);
+				const off = (["heightGrid", "crosshair", "entities", "visibleSurfaces"] as const).find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
 

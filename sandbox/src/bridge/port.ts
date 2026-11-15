@@ -6,6 +6,7 @@ import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
+import type { Surfaces } from "./surfaces.ts";
 import type { ScreenState } from "./screen.ts";
 
 /** The game-facing protocol: `BridgePort` speaks it to the mod, and the test simulator speaks it in memory. */
@@ -27,8 +28,8 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
  * The mod reports the screen state beside the frame. It is null when the mod does not report one. `camera` is null with no world, and from an
- * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair` and `entities`
- * are the mod's height grid, crosshair target and entities in view of the same moment, each only on runs that switch it on; null
+ * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair`, `entities` and `visibleSurfaces`
+ * are the mod's height grid, crosshair target, entities in view and visible block surfaces of the same moment, each only on runs that switch it on; null
  * otherwise, and whenever the mod has none.
  */
 export type BridgeFrame = {
@@ -44,6 +45,7 @@ export type BridgeFrame = {
 	heightGrid: HeightGrid | null;
 	crosshair: Crosshair | null;
 	entities: Entities | null;
+	visibleSurfaces: Surfaces | null;
 };
 
 /** `screenReported` says whether frames come with the mod's screen state. Without it the screen and the HUD are unknown. */

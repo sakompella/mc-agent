@@ -1,24 +1,29 @@
 package dev.lamo
 
-/** Logs the mean and the worst time of a kind of read every [EVERY] reads, so the cost of a read is visible in the client log. Render thread only. */
+/**
+ * Logs the mean, 95th percentile and worst time of a kind of read every [EVERY] reads, so the cost of a read is visible in the client log. Render thread only.
+ */
 internal class ReadTimer(private val name: String) {
+    private val nanos = LongArray(EVERY)
     private var timed = 0
-    private var totalNanos = 0L
-    private var maxNanos = 0L
 
     /** Runs [compute] and times it when it gives a read. */
     fun <T> time(compute: () -> T?): T? {
         val started = System.nanoTime()
         val read = compute() ?: return null
-        val took = System.nanoTime() - started
+        nanos[timed] = System.nanoTime() - started
         timed += 1
-        totalNanos += took
-        maxNanos = maxOf(maxNanos, took)
         if (timed == EVERY) {
-            Lamo.LOG.info("{}: {} computations, mean {} ms, max {} ms", name, timed, "%.2f".format(totalNanos / 1e6 / timed), "%.2f".format(maxNanos / 1e6))
+            val sorted = nanos.sorted()
+            Lamo.LOG.info(
+                "{}: {} computations, mean {} ms, p95 {} ms, max {} ms",
+                name,
+                timed,
+                "%.2f".format(sorted.average() / 1e6),
+                "%.2f".format(sorted[EVERY * 95 / 100 - 1] / 1e6),
+                "%.2f".format(sorted.last() / 1e6),
+            )
             timed = 0
-            totalNanos = 0
-            maxNanos = 0
         }
         return read
     }

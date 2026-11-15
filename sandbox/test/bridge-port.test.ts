@@ -66,7 +66,7 @@ class ReadEndpoint {
 
 /**
  * The current lamo bridge as mod/README.md describes it, over real HTTP: the control session and `/input` of the mod with control routes
- * (`test/sim/mod-bridge.ts`), `/health`, `/frame` and, when asked, `/screen`, `/height-grid`, `/crosshair` and `/entities`.
+ * (`test/sim/mod-bridge.ts`), `/health`, `/frame` and, when asked, `/screen`, `/height-grid`, `/crosshair`, `/entities` and `/visible-surfaces`.
  */
 class FakeBridge extends ModBridge {
 	/** Every path asked for, in order. */
@@ -77,10 +77,12 @@ class FakeBridge extends ModBridge {
 	readonly height = new ReadEndpoint();
 	readonly crosshair = new ReadEndpoint();
 	readonly entities = new ReadEndpoint();
+	readonly surfaces = new ReadEndpoint();
 	private readonly reads = new Map([
 		["/height-grid", this.height],
 		["/crosshair", this.crosshair],
 		["/entities", this.entities],
+		["/visible-surfaces", this.surfaces],
 	]);
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
@@ -167,6 +169,7 @@ type Reads = {
 	onRefusedRead?: (refusal: ReadRefusal) => void;
 	crosshair?: boolean;
 	entities?: boolean;
+	visibleSurfaces?: boolean;
 	pngLevel?: PngLevel;
 };
 
@@ -469,13 +472,19 @@ describe("BridgePort over the current bridge", () => {
 			body: { entities: [{ kind: "Zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] },
 			parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }],
 		},
+		{
+			switch: "visibleSurfaces",
+			path: "/visible-surfaces",
+			body: { surfaces: [{ name: "Oak Log", box: { left: 0.5, top: 0.25, right: 0.75, bottom: 0.5 }, cells: 6, turn: { yaw: 20, pitch: -5 }, blocks: 7 }] },
+			parsed: [{ name: "Oak Log", box: { left: 320, top: 90, right: 480, bottom: 180 }, cells: 6, turn: { yaw: 20, pitch: -5 }, blocks: 7 }],
+		},
 	] as const)("the --$switch switch", (read) => {
-		const endpoint = (bridge: FakeBridge) => (read.switch === "crosshair" ? bridge.crosshair : bridge.entities);
+		const endpoint = (bridge: FakeBridge) => ({ crosshair: bridge.crosshair, entities: bridge.entities, visibleSurfaces: bridge.surfaces })[read.switch];
 
 		test("off: its path is never asked, even when the mod serves it, and frames carry none", async () => {
 			const bridge = new FakeBridge();
 			endpoint(bridge).body = read.body;
-			const port = portOf(bridge, 150, { heightGrid: true, crosshair: read.switch !== "crosshair", entities: read.switch !== "entities" });
+			const port = portOf(bridge, 150, { heightGrid: true, crosshair: read.switch !== "crosshair", entities: read.switch !== "entities", visibleSurfaces: read.switch !== "visibleSurfaces" });
 			await port.warmReads();
 			expect((await port.newestFrame()).unwrap("frame")?.[read.switch]).toBeNull();
 			expect(bridge.paths).not.toContain(read.path);
@@ -503,7 +512,11 @@ describe("BridgePort over the current bridge", () => {
 			expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
 			mod.body = { ...read.body, pos: [10, 64, -3] };
 			expect((await port.newestFrame()).unwrap("a coordinate under an extra key")?.[read.switch]).toBeNull();
-			mod.body = read.switch === "crosshair" ? { name: "x=10 y=64" } : { entities: [{ kind: "10 64 -3", box: { left: 0, top: 0, right: 1, bottom: 1 } }] };
+			mod.body = {
+				crosshair: { name: "x=10 y=64" },
+				entities: { entities: [{ kind: "10 64 -3", box: { left: 0, top: 0, right: 1, bottom: 1 } }] },
+				visibleSurfaces: { surfaces: [{ name: "Stone 10 64", box: { left: 0, top: 0, right: 1, bottom: 1 }, cells: 1, turn: { yaw: 0, pitch: 0 } }] },
+			}[read.switch];
 			expect((await port.newestFrame()).unwrap("a coordinate for a name")?.[read.switch]).toBeNull();
 			mod.body = { unrelated: true };
 			expect((await port.newestFrame()).unwrap("malformed")?.[read.switch]).toBeNull();
@@ -542,6 +555,17 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "Cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
+		bridge.stop();
+	});
+
+	test("a surface past twelve blocks carries no distance, and one with a distance past twelve is refused", async () => {
+		const bridge = new FakeBridge();
+		const surface = { name: "Stone", box: { left: 0, top: 0, right: 1, bottom: 1 }, cells: 576, turn: { yaw: 0, pitch: 0 } };
+		bridge.surfaces.body = { surfaces: [surface] };
+		const port = portOf(bridge, 150, { visibleSurfaces: true });
+		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 }, blocks: null }]);
+		bridge.surfaces.body = { surfaces: [{ ...surface, blocks: 13 }] };
+		expect((await port.newestFrame()).unwrap("too precise")?.visibleSurfaces).toBeNull();
 		bridge.stop();
 	});
 

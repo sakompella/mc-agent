@@ -73,6 +73,7 @@ const ManifestFields = {
 		heightGrid: Type.Boolean(),
 		crosshair: Type.Boolean(),
 		entities: Type.Boolean(),
+		visibleSurfaces: Type.Optional(Type.Boolean()),
 		pngLevel: Type.Union([Type.Number(), Type.Null()]),
 		stateDump: Type.Optional(Type.Boolean()),
 		porcelain: Type.Optional(Type.Boolean()),

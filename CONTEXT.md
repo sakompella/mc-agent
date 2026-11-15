@@ -42,6 +42,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **height grid**: the table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10), with an optional leading rank 0 for the agent's own column and those beside it, built only from what the screen shows (ADR-0030). Each cell may also carry the display name of what the grid's rays met on top of that column, and a fluid cell shows its name alone. A helper read, enabled per run in the run spec's `agent.reads`.
 - **crosshair target**: the name of the block, fluid or entity under the crosshair, with its distance in whole blocks up to 12; past that, the name only. A helper read, enabled per run in the run spec's `agent.reads` (ADR-0030).
 - **entities in view**: the list of entities the frame draws, the largest first: kind and the box of the frame its visible part covers, in pixels. A helper read, enabled per run in the run spec's `agent.reads` (ADR-0030).
+- **visible surfaces**: patches of the block and fluid surfaces the frame shows legibly, from a grid of screen samples: name, the box of the frame the patch spans, how many cells named it, the camera turn to it and its distance up to 12 blocks. A helper read, off unless the run spec's `agent.reads` names it (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 
 ## The programming agent

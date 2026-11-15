@@ -36,7 +36,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 
 	const agent = {
 		model: maybe(tc.draw(gs.sampledFrom(["main", "opus"]))),
-		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid"] as const), { maxSize: 3 }))),
+		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces"] as const), { maxSize: 4 }))),
 		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
 		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } }, spendUsd: tc.draw(gs.integers({ minValue: 0, maxValue: 50 })) }),
@@ -106,13 +106,15 @@ test("the conditions digest changes with each field that changes the run, and no
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
-test("a spec that leaves reads out has all three helper reads on, and one that says none has none, a different condition", () => {
+test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces only when named, each a different condition", () => {
 	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
 	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });
+	const surfaces = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "visibleSurfaces"] } });
 
 	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid"]);
 	expect(none.agent.reads).toEqual([]);
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(surfaces));
 });
 
 test("a run's spend cap is the spec's, or the default of its kind of run, and a free play spec without one is refused", () => {

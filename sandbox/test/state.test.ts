@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { fairState, STATE_LINE_CHARS, STATE_TEXT_CHARS, stateText } from "../../mcsdk/src/state.ts";
-import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, SeenEntity, Slot } from "../../mcsdk/src/public.ts";
+import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { fence } from "../src/bridge/ids.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -123,11 +123,27 @@ const observation = gs.composite((tc): Drawn => {
 			),
 		),
 		entities: tc.draw(gs.optional(gs.arrays(entity(frame), { maxSize: 8 }))),
+		visibleSurfaces: tc.draw(gs.optional(gs.arrays(surface(frame), { maxSize: 16 }))),
 		heightGrid: tc.draw(gs.optional(grid)),
 	};
 
 	return { observation, frame };
 });
+
+const surface = (frame: { width: number; height: number }) =>
+	gs.composite((tc): VisibleSurface => {
+		const left = tc.draw(gs.integers({ minValue: 0, maxValue: frame.width - 1 }));
+		const top = tc.draw(gs.integers({ minValue: 0, maxValue: frame.height - 1 }));
+		const degrees = gs.integers({ minValue: -180, maxValue: 180 });
+
+		return {
+			name: tc.draw(name),
+			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 1, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 1, maxValue: frame.height })) },
+			cells: tc.draw(gs.integers({ minValue: 1, maxValue: 576 })),
+			turn: { yaw: tc.draw(degrees), pitch: tc.draw(degrees) },
+			blocks: tc.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))),
+		};
+	});
 
 const chatLines = gs.arrays(
 	gs.composite((tc): ChatLine => ({ sender: tc.draw(gs.optional(name)), text: tc.draw(gs.text({ maxSize: 256 })) })),
@@ -174,11 +190,12 @@ test("property: the state copies what the observation shows and derives the rest
 		}
 
 		expect(state.ground === null).toBe((seen.heightGrid ?? null) === null);
+		expect(state.surfaces?.map(({ name, blocks }) => [name, blocks]) ?? null).toEqual(seen.visibleSurfaces?.map(({ name, blocks }) => [name, blocks]) ?? null);
 
 		const everything = `${JSON.stringify(state)}\n${text}`;
 
 		for (const smuggled of ["81234", "97531", "SMUGGLED_BIOME", "424242", "position", "biome", "light", "seed"]) expect(everything).not.toContain(smuggled);
-		expect(Object.keys(state).toSorted()).toEqual(["camera", "chat", "crosshair", "effects", "entities", "ground", "hotbar", "hud", "inBlock", "inventory", "screen", "sky", "weather"]);
+		expect(Object.keys(state).toSorted()).toEqual(["camera", "chat", "crosshair", "effects", "entities", "ground", "hotbar", "hud", "inBlock", "inventory", "screen", "sky", "surfaces", "weather"]);
 		expect(text.length).toBeLessThanOrEqual(STATE_TEXT_CHARS);
 
 		for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
@@ -225,13 +242,39 @@ test("the ground names the cells straight ahead, then the fluids and deep drops 
 	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); Lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
 });
 
+test("surfaces are placed across and down the frame, sized by their share of the grid, and named in the text", () => {
+	const surfaces: VisibleSurface[] = [
+		{ name: "Grass Block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },
+		{ name: "Oak Log", box: { left: 600, top: 150, right: 640, bottom: 250 }, cells: 4, turn: { yaw: 25, pitch: -5 }, blocks: 7 },
+	];
+
+	const seen = fairState({ ...fairStateBase, visibleSurfaces: surfaces });
+
+	expect(seen.surfaces).toEqual([
+		{ name: "Grass Block", side: "ahead", level: "low", size: "large", blocks: null },
+		{ name: "Oak Log", side: "right", level: "middle", size: "small", blocks: 7 },
+	]);
+	expect(stateText(seen)).toContain("surfaces: Grass Block ahead low large, Oak Log right middle small 7b");
+	expect(fairState({ ...fairStateBase, visibleSurfaces: [] }).surfaces).toEqual([]);
+	expect(fairState(fairStateBase).surfaces).toBeNull();
+});
+
 test("property: over the simulator's states, the state matches the observation and its entities are placed and sized in the frame", () =>
 	hegel.testAsync(
 		async (tc) => {
 			const clock = new VirtualClock(0);
 			const world = new World();
 			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 } }];
-			const sim = new GameSim({ clock, world, crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })), inReach: tc.draw(gs.booleans()) }, entities });
+			const visibleSurfaces = [{ name: "Stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
+
+			const sim = new GameSim({
+				clock,
+				world,
+				crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })), inReach: tc.draw(gs.booleans()) },
+				entities,
+				visibleSurfaces,
+			});
+
 			void sim.start();
 			await clock.advance(200);
 			const game = new Game(sim, clock);
@@ -250,6 +293,10 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state.inBlock).toEqual(world.inBlock());
 			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", side: "ahead", size: "large" }]);
 			expect(dump?.text).toContain("in view: Skeleton ahead large");
+			expect(dump?.state.surfaces).toBeNull();
+			const surfaces = await clock.until(game.state(["visibleSurfaces"]));
+			expect(surfaces?.state.surfaces).toEqual([{ name: "Stone", side: "ahead", level: "low", size: "large", blocks: 3 }]);
+			expect(surfaces?.state.entities).toBeNull();
 
 			sim.stop();
 		},

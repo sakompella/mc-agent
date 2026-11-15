@@ -28,8 +28,8 @@ export type Settled = { moved?: Displacement; blocked?: boolean };
 /** A move or a held button as it resolves at its keys' release: what `Applied` says, and `settled`, which resolves once the player is at rest. `settled` never rejects. */
 export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
-/** A helper read of the mod. Every one is on in the base environment, and a run's spec can turn them off. */
-export type HelperRead = "heightGrid" | "crosshair" | "entities";
+/** A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` only when it names it. */
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces";
 
 export type PlumbingError =
 	| { kind: "BadArgument"; phase: "validation"; field: string; message: string }
@@ -108,6 +108,14 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
 
 /**
+ * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
+ * meshed and big enough to make out: its display name; the rectangle of the source frame, in whole pixels, that the cells naming it span; how many of the
+ * 576 cells named it (the box can hold cells that did not); the camera turn that puts its middle sample under the crosshair; and that sample's distance in
+ * whole blocks only up to twelve, else null. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
+ */
+export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks: number | null };
+
+/**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
  * `yaw` from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north.
  */
@@ -135,15 +143,18 @@ export type ChatLine = { sender: string | null; text: string };
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
 export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
+/** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
+export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
+
 /** What the crosshair meets within the player's reach ([Crosshair]'s `inReach`); `nothing` beyond. */
 export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
 
 /**
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
- * entities in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
+ * entities and block surfaces in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
  * light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or the run has its
- * helper read off (`crosshair`, `entities`, `ground`).
+ * helper read off (`crosshair`, `entities`, `surfaces`, `ground`).
  */
 export type FairState = {
 	screen: { kind: ScreenKind; title: string | null } | null;
@@ -155,6 +166,7 @@ export type FairState = {
 	inBlock: InBlock | null;
 	crosshair: InReach | null;
 	entities: readonly EntityInView[] | null;
+	surfaces: readonly SurfaceInView[] | null;
 	ground: string | null;
 	sky: SkyTime | null;
 	weather: Weather | null;
@@ -193,6 +205,7 @@ export type Observation = {
 	heightGrid?: HeightGrid | null;
 	crosshair?: Crosshair | null;
 	entities?: readonly SeenEntity[] | null;
+	visibleSurfaces?: readonly VisibleSurface[] | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */

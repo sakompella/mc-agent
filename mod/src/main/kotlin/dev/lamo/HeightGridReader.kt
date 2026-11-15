@@ -212,7 +212,7 @@ internal object HeightGridReader {
     }
 
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */
-    private fun entityBoxes(mc: Minecraft, level: Level, camera: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
+    internal fun entityBoxes(mc: Minecraft, level: Level, camera: Entity, eye: Vector3, length: Double, partialTick: Float): List<Box> {
         val near = AABB(eye.x - length, eye.y - length, eye.z - length, eye.x + length, eye.y + length, eye.z + length).inflate(2.0)
         return level
             .getEntities(null, near) {

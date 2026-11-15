@@ -20,7 +20,7 @@ test("agent refuses a spec with an unknown helper read before reading credential
 });
 
 test("agent helper options enable grid names with the grid", () => {
-	expect(helperReadOptions(["heightGrid"])).toEqual({ heightGrid: true, gridNames: true, crosshair: false, entities: false });
+	expect(helperReadOptions(["heightGrid"])).toEqual({ heightGrid: true, gridNames: true, crosshair: false, entities: false, visibleSurfaces: false });
 	expect(helperReadOptions([]).heightGrid).toBe(false);
 });
 

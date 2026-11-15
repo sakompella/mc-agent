@@ -434,6 +434,9 @@ export class Game {
 				case "entities":
 					observation.entities = frame.entities;
 					break;
+				case "visibleSurfaces":
+					observation.visibleSurfaces = frame.visibleSurfaces;
+					break;
 			}
 		}
 

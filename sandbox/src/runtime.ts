@@ -459,6 +459,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			heightGrid: options.reads?.includes("heightGrid") ?? false,
 			crosshair: options.reads?.includes("crosshair") ?? false,
 			entities: options.reads?.includes("entities") ?? false,
+			visibleSurfaces: options.reads?.includes("visibleSurfaces") ?? false,
 			pngLevel: null,
 			stateDump: options.stateDump ?? false,
 			porcelain: options.porcelain !== false,
