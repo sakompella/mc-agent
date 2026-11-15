@@ -98,6 +98,9 @@ export const rulesCommands = (rules: Rules, key: string = WORLD_KEY): string[] =
 export const at = (x: number, z: number, command: string, heightmap = "motion_blocking_no_leaves"): string =>
 	`execute in ${WORLD_KEY} positioned ${x} 0 ${z} positioned over ${heightmap} run ${command}`;
 
+/** Puts `player` in the middle of the start column, on top of it. */
+export const startAt = ([sx, sz]: readonly [number, number], player: string): string => at(sx, sz, `tp ${player} ~ ~ ~ 0 0`);
+
 /** The RCON command of one setup step for a start at `start`. */
 export const placed = ([sx, sz]: readonly [number, number], step: Setup): string => (step.kind === "place" ? at(sx + step.dx, sz + step.dz, step.command) : step.command);
 
