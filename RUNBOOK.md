@@ -52,7 +52,7 @@ tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env
 client/linux/run.sh build-mod && bun tools/src/setup-instances.ts && tools/mc.sh down && tools/mc.sh up
 ```
 
-`setup-instances` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`.
+`setup-instances` rewrites each instance's `mods/`, `config/lamo.json` and `options.txt`. For a Linux FPS experiment, set `MC_CLIENT_FPS=60` in the launcher environment or pass `--fps-limit 60` to `client/linux/run.sh prepare` or `start`. This disables on-demand drawing and caps continuous drawing at the requested 10 to 250 FPS. The flag overrides the environment, which overrides the set file. With a supervised client, apply the environment to both `prepare` and `run`. Remove the override and prepare and restart again to restore on-demand drawing. Direct instance setup accepts `--instance sodium-min --fps-limit 60` too. The template `client/options.template.txt` lists only the settings that differ from the 1.21.11 defaults; the game fills in the rest and rewrites `options.txt` with every setting, so `client/sodium-min/options.txt` is not tracked. If the client keeps exiting with status 1, check `run/logs/client.log`.
 
 ## Score the agent live
 

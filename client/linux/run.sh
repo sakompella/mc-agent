@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
 # Usage: run.sh setup | build-mod | start | prepare | run | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
-#                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT]   (start only)
+#                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT] [--fps-limit FPS]   (start only)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
 # --set SET, else LAMO_SET=SET, takes those from the set's settings file (run/site.env for lamo, else run/sets/SET.env; run/set.env.example):
-# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
+# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, MC_CLIENT_FPS, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
 # The token file defaults to run/bridge-token for the player in client/player_name.txt (the default set) and to run/client/NAME/bridge-token for any other.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
 # start does prepare, then detaches run. run is cage in the foreground, for a service manager that supervises it (prepare first).
@@ -27,7 +27,7 @@ die() { echo "$*" >&2; exit 2; }
 
 load_set() {  # after the options are read: the set's file gives what they leave out
   [[ $1 =~ ^[A-Za-z0-9_]{1,16}$ ]] || die "set name must be 1 to 16 letters, digits or _: $1"
-  local file=$ROOT/run/sets/$1.env
+  local environment_fps=${MC_CLIENT_FPS:-} MC_CLIENT_FPS=${MC_CLIENT_FPS:-} file=$ROOT/run/sets/$1.env
   [[ $1 == lamo ]] && file=$ROOT/run/site.env
   [[ $1 == lamo || -f $file ]] || die "set $1 has no settings file $file"
   if [[ -f $file ]]; then
@@ -36,27 +36,30 @@ load_set() {  # after the options are read: the set's file gives what they leave
   fi
   NAME=${MC_PLAYER:-$NAME}; PORT=${MC_CLIENT_PORT:-$PORT}; NODE=${MC_CLIENT_NODE:-$NODE}; TOKEN_FILE=${MC_CLIENT_TOKEN_FILE:-$TOKEN_FILE}
   RESOLUTION=${MC_CLIENT_RESOLUTION:-$RESOLUTION}
+  FPS_LIMIT=${environment_fps:-${MC_CLIENT_FPS:-$FPS_LIMIT}}
   [[ -n $SERVER || -n $WORLD ]] || SERVER=${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}
 }
 
 parse_set() {
-  local set_name=${LAMO_SET:-} name="" port="" node="" token_file="" resolution=""
+  local set_name=${LAMO_SET:-} name="" port="" node="" token_file="" resolution="" fps_limit=""
   SERVER=""; WORLD=""
   while (($#)); do
     (($# >= 2)) || die "$1 needs a value"
     case $1 in
       --set) set_name=$2 ;;
       --name) name=$2 ;; --port) port=$2 ;; --node) node=$2 ;; --token-file) token_file=$2 ;;
-      --server) SERVER=$2 ;; --world) WORLD=$2 ;; --resolution) resolution=$2 ;;
+      --server) SERVER=$2 ;; --world) WORLD=$2 ;; --resolution) resolution=$2 ;; --fps-limit) fps_limit=$2 ;;
       *) die "unknown option $1" ;;
     esac
     shift 2
   done
-  RESOLUTION=854x480
+  RESOLUTION=854x480; FPS_LIMIT=${MC_CLIENT_FPS:-}
   NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); DEFAULT_NAME=$NAME; PORT=8766; NODE=128; TOKEN_FILE=""
   [[ -z $set_name ]] || load_set "$set_name"
   NAME=${name:-$NAME}; PORT=${port:-$PORT}; NODE=${node:-$NODE}; TOKEN_FILE=${token_file:-$TOKEN_FILE}
   RESOLUTION=${resolution:-$RESOLUTION}
+  FPS_LIMIT=${fps_limit:-$FPS_LIMIT}
+  [[ -z $FPS_LIMIT || $FPS_LIMIT =~ ^([1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)$ ]] || die "FPS limit must be an integer from 10 to 250: $FPS_LIMIT"
   [[ $RESOLUTION =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || die "resolution must be positive WIDTHxHEIGHT: $RESOLUTION"
   [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
   [[ $PORT =~ ^[0-9]+$ ]] || die "bridge port must be a number: $PORT"
@@ -125,7 +128,9 @@ prepare() {
     [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
     (umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > "$TOKEN_FILE")
   fi
-  "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE"
+  local fps_args=()
+  [[ -z $FPS_LIMIT ]] || fps_args=(--fps-limit "$FPS_LIMIT")
+  "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE" "${fps_args[@]}"
 }
 
 install_game() {

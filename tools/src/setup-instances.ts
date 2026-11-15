@@ -21,6 +21,14 @@ export interface Placement {
 	readonly dest?: string;
 	readonly port?: number;
 	readonly tokenFile?: string;
+	readonly fpsLimit?: number;
+}
+
+interface InstanceConfig {
+	port: number;
+	token_file: string;
+	allow: string[];
+	render_on_demand?: null;
 }
 
 /** The mod from client/_mods_cache, downloaded into it first when missing. */
@@ -47,6 +55,11 @@ const cached = (client: string, mod: Mod) =>
 export const buildInstance = (root: string, name: InstanceName, placement: Placement = {}) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
+
+		if (placement.fpsLimit !== undefined && (!Number.isInteger(placement.fpsLimit) || placement.fpsLimit < 10 || placement.fpsLimit > 250)) {
+			return yield* fail("setup-instances", "--fps-limit must be an integer between 10 and 250");
+		}
+
 		const client = join(root, "client");
 		const instance = INSTANCES[name];
 		const table = yield* readMods(client);
@@ -65,11 +78,19 @@ export const buildInstance = (root: string, name: InstanceName, placement: Place
 		}
 
 		yield* fs.copyFile(join(root, BRIDGE_JAR), join(target, "mods", "lamo-0.1.0.jar"));
-		yield* fs.copyFile(join(client, "options.template.txt"), join(target, "options.txt"));
-		yield* fs.writeFileString(
-			join(target, "config", "lamo.json"),
-			`${JSON.stringify({ port: placement.port ?? instance.port, token_file: placement.tokenFile ?? join(root, "run", "bridge-token"), allow: ["127.0.0.0/8", "::1"] }, null, 2)}\n`,
-		);
+		const template = yield* fs.readFileString(join(client, "options.template.txt"));
+		const options = placement.fpsLimit === undefined ? template : template.replace(/^maxFps:.*$/m, `maxFps:${placement.fpsLimit}`);
+
+		const config: InstanceConfig = {
+			port: placement.port ?? instance.port,
+			token_file: placement.tokenFile ?? join(root, "run", "bridge-token"),
+			allow: ["127.0.0.0/8", "::1"],
+		};
+
+		if (placement.fpsLimit !== undefined) config.render_on_demand = null;
+
+		yield* fs.writeFileString(join(target, "options.txt"), options);
+		yield* fs.writeFileString(join(target, "config", "lamo.json"), `${JSON.stringify(config, null, 2)}\n`);
 	});
 
 export const setupInstances = (root: string) =>
@@ -78,6 +99,7 @@ export const setupInstances = (root: string) =>
 		{
 			instance: Flag.Literals("instance", INSTANCE_NAMES).pipe(Flag.optional, Flag.withDescription("build only this instance")),
 			dest: Flag.String("dest").pipe(Flag.optional, Flag.withDescription("build it here instead of client/<instance>")),
+			fpsLimit: Flag.Int("fps-limit").pipe(Flag.optional, Flag.withDescription("draw continuously at this FPS cap, 10 to 250; default: on-demand drawing")),
 			port: Flag.Int("port").pipe(Flag.optional, Flag.withDescription("its bridge port instead of the table's")),
 			tokenFile: Flag.String("token-file").pipe(Flag.optional, Flag.withDescription("its bridge token file instead of run/bridge-token")),
 		},
@@ -86,11 +108,12 @@ export const setupInstances = (root: string) =>
 				const placement = {
 					dest: Option.getOrUndefined(Option.map(flags.dest, (path) => resolve(path))),
 					port: Option.getOrUndefined(flags.port),
+					fpsLimit: Option.getOrUndefined(flags.fpsLimit),
 					tokenFile: Option.getOrUndefined(Option.map(flags.tokenFile, (path) => resolve(path))),
 				};
 
 				if (Option.isNone(flags.instance)) {
-					if (Object.values(placement).some((value) => value !== undefined)) return yield* fail("setup-instances", "--dest, --port and --token-file need --instance");
+					if (Object.values(placement).some((value) => value !== undefined)) return yield* fail("setup-instances", "--dest, --port, --token-file and --fps-limit need --instance");
 
 					for (const name of INSTANCE_NAMES) {
 						yield* buildInstance(root, name);

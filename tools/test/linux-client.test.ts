@@ -142,7 +142,7 @@ test.skipIf(!existsSync("/dev/dri/renderD128"))("a cage that fails at start keep
 	mkdirSync(join(host.root, "mod", "build", "libs"), { recursive: true });
 	writeFileSync(join(host.root, "mod", "build", "libs", "lamo-0.1.0.jar"), "");
 
-	const start = run(["bash", join(host.root, "client", "linux", "run.sh"), "start", "--world", "w"], { ...host.env, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` });
+	const start = run(["bash", join(host.root, "client", "linux", "run.sh"), "start", "--world", "w", "--fps-limit", "60"], { ...host.env, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` });
 	const log = readFileSync(join(host.setDir("lamo"), "cage.log"), "utf8");
 
 	expect(start.code).toBe(1);
@@ -151,7 +151,7 @@ test.skipIf(!existsSync("/dev/dri/renderD128"))("a cage that fails at start keep
 	expect(log).toContain("Starting cage");
 	expect(log).toContain("Cage failed");
 	expect(readFileSync(join(host.root, "run", "bridge-token"), "utf8")).toMatch(/^[A-Za-z0-9_-]{43}\n$/);
-	expect(readFileSync(instance, "utf8")).toBe(`--instance sodium-min --dest ${host.setDir("lamo")}/instance --port 8766 --token-file ${host.root}/run/bridge-token`);
+	expect(readFileSync(instance, "utf8")).toBe(`--instance sodium-min --dest ${host.setDir("lamo")}/instance --port 8766 --token-file ${host.root}/run/bridge-token --fps-limit 60`);
 });
 
 test("cage runs the game at the requested resolution", () => {
@@ -247,6 +247,23 @@ test("the resolution defaults to 854x480, a set may set it, and the flag overrid
 
 		expect([parsed.code, parsed.stderr.trim()]).toEqual([0, "1920x1080"]);
 	}
+});
+
+test("FPS cap precedence is CLI, environment, set file, then on-demand default", () => {
+	const host = withSets();
+
+	const parsed = (args: ReadonlyArray<string>, extra: Readonly<Record<string, string>> = {}) =>
+		host.sourced(["die", "load_set", "parse_set"], `ROOT=${host.root}; parse_set "$@"; echo "$FPS_LIMIT"`, args, extra);
+
+	expect(parsed([]).stdout.trim()).toBe("");
+	writeFileSync(join(host.root, "run", "sets", "lamo_b.env"), `${SET_B}MC_CLIENT_FPS=30\n`);
+	expect(parsed(["--set", "lamo_b"]).stdout.trim()).toBe("30");
+	expect(parsed(["--set", "lamo_b"], { MC_CLIENT_FPS: "60" }).stdout.trim()).toBe("60");
+	expect(parsed(["--set", "lamo_b", "--fps-limit", "90"], { MC_CLIENT_FPS: "60" }).stdout.trim()).toBe("90");
+	expect(parsed(["--fps-limit", "90", "--set", "lamo_b"]).stdout.trim()).toBe("90");
+	expect(parsed([], { MC_CLIENT_FPS: "60" }).stdout.trim()).toBe("60");
+
+	for (const value of ["0", "9", "251", "260", "60.5", "060", "abc"]) expect(parsed(["--fps-limit", value]).code).toBe(2);
 });
 
 test("a set gives its player, port, node, token and server, from --set or LAMO_SET, and --set wins", () => {
