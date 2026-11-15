@@ -293,6 +293,10 @@ The Gradle build checks input parsing, statistics and mixin targets. `bun ../too
 
 Measurements and renderer results are in `../docs/results/2026-10-07-hidden-renderer-timing.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 
+## Experimental fast ticks
+
+Off by default. Only the JVM property `-Dlamo.experimental.fastTicks=true` turns it on, for example through `JAVA_TOOL_OPTIONS` in a launch override; the config cannot. `false` or no property leaves it off, and any other value stops the game at load. When on, `LamoMixinPlugin` applies `FastTicksMixin`, which drops vanilla's 50 ms floor in `Minecraft.getTickTargetMillis`: the client then ticks at the server's `/tick rate`. Above 20 a second the player's own ticks (movement, mining, attacks, item use) speed up with the world instead of staying at 20. At 20 and below the client ticks as without it. While the server's ticks are frozen it ticks every 50 ms as vanilla does, except that the ticks of a `/tick step` run at the set rate rather than at 20 a second. The bridge's times (`hold_ms`, the 3 s watchdog, leases) stay in real milliseconds, so a hold covers more ticks at a faster rate.
+
 ## Hidden window
 
 Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dlamo.hidden=true`, and optionally `-Dlamo.handshake=PATH`. In hidden mode:
