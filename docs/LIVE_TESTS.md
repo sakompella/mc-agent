@@ -241,7 +241,7 @@ The draw is seeded by `<task>:<run seed>` (`liveeval/DRAW_RANDOM.md`), as scenes
 
 T13's template has the T12 criteria: stone on top of at least 30 of the sampled columns within 48 blocks of the start (an exposed hillside or cliff, where iron ore shows in the rock and in cave mouths) and leaves on 12 within 48. No ore is placed. Every task's clock is set again once the contestant has started, so where the day passes, the run starts at the task's time of day: T10 at exactly 9000, T13 at 0.
 
-Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is in the agent's system prompt, labelled `Objective:`, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
+Other tasks are peaceful at noon, and the day does not pass, so the light a run starts in stays. The objective is in the agent's first message, labelled `Objective:`, a few plain words with no hint. Nothing the evaluator reads reaches the agent.
 
 The peak rate of T11 and T12 is the most counted (logs, or stone, cobblestone and deepslate mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
 

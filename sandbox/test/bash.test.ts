@@ -71,6 +71,8 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: 
 	openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
+		player: null,
+		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models: model.models,

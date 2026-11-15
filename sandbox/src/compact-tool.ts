@@ -26,8 +26,11 @@ export type Item = {
 	readonly edited: boolean;
 };
 
-/** The conversation as the compact tool sees it: its items in order, where the recent part starts among them, and the context's size. */
-export type Index = { readonly items: readonly Item[]; readonly recent: number; readonly tokens: number };
+/**
+ * The conversation as the compact tool sees it: its items in order, where the recent part starts among them, the context's size, and the run's first message,
+ * which states the objective and no edit may change, while no summary has replaced it (null after one).
+ */
+export type Index = { readonly items: readonly Item[]; readonly recent: number; readonly tokens: number; readonly first: EntryId | null };
 
 /** The edits of one `edit` call: tool results trimmed to a note, and ranges of entries squished into a rewrite. */
 export type Edits = { readonly trim: readonly { id: number; note: string }[]; readonly squish: readonly { from: number; to: number; rewrite: string }[] };
@@ -67,11 +70,15 @@ export const indexOf = (view: ContextView, keepRecentTokens: number, sent: (mess
 	}
 
 	while (recent > 0 && items[recent]?.messages[0]?.role === "toolResult") recent -= 1;
+	const first = view.head === undefined ? items.find((item) => !isSystem(item)) : undefined;
 
-	return { items, recent, tokens: items.reduce((sum, item) => sum + item.tokens, 0) };
+	return { items, recent, tokens: items.reduce((sum, item) => sum + item.tokens, 0), first: first?.messages[0]?.role === "user" ? first.id : null };
 };
 
 const isSystem = (item: Item): boolean => item.messages.every((message) => message.role === "system");
+
+/** Whether no edit changes `item`: a system prompt entry, or the run's first message. */
+const isKept = (index: Index, item: Item): boolean => isSystem(item) || item.id === index.first;
 
 const callsOf = (item: Item): string[] => item.messages.flatMap((message) => (message.role === "assistant" ? message.content.flatMap((block) => (block.type === "toolCall" ? [block.id] : [])) : []));
 
@@ -86,7 +93,7 @@ const pointer = (verb: string, from: EntryId, to: EntryId): string =>
 /**
  * The context edits of `edits` over `index`, or why they are refused: every id must name an older item, outside the recent part; a trim
  * must name a tool result; a squish's range must keep each tool call with its result; no item may be in two edits; and the context
- * must shrink by `MIN_SHRINK` at least. A squish keeps the system prompt entries in its range and puts its rewrite, as a user message,
+ * must shrink by `MIN_SHRINK` at least. A squish keeps the system prompt entries and the run's first message in its range and puts its rewrite, as a user message,
  * in place of the range's first other entry.
  */
 export const lint = (index: Index, edits: Edits): Result<Plan, string[]> => {
@@ -151,7 +158,7 @@ export const lint = (index: Index, edits: Edits): Result<Plan, string[]> => {
 			continue;
 		}
 
-		const range = items.flatMap((item, at) => (at >= first && at <= last && !isSystem(item) ? [{ item, at }] : []));
+		const range = items.flatMap((item, at) => (at >= first && at <= last && !isKept(index, item) ? [{ item, at }] : []));
 		const inRange = (at: number | undefined): boolean => at !== undefined && at >= first && at <= last;
 
 		const where = (at: number | undefined): string => (at === undefined ? "no entry yet" : `entry ${items[at]?.id}${at >= recent ? ", in the recent part" : ""}`);
@@ -245,7 +252,7 @@ const gistOf = (item: Item, calls: ReadonlyMap<string, string>): string =>
 
 /** The index's text: the context's size and the recent part, then the older items, tool results first and biggest first, then the others in order. */
 export const indexText = (index: Index): string => {
-	const older = index.items.slice(0, index.recent).filter((item) => !isSystem(item));
+	const older = index.items.slice(0, index.recent).filter((item) => !isKept(index, item));
 	const recentTokens = index.items.slice(index.recent).reduce((sum, item) => sum + item.tokens, 0);
 	const results = older.filter((item) => item.messages[0]?.role === "toolResult").toSorted((a, b) => b.tokens - a.tokens);
 	const others = older.filter((item) => item.messages[0]?.role !== "toolResult");

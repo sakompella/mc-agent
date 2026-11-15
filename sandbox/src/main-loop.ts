@@ -23,16 +23,16 @@ import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
-import type { GameEvent, HelperRead } from "../../mcsdk/src/public.ts";
+import type { GameEvent } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
-import { helperReadsFact } from "./helper-reads.ts";
+import { openDeathLines } from "./death-lines.ts";
 import type { ForkTask } from "./fork.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { carriedTranscript } from "./carry.ts";
-import { compactionFor, gameSummary, reportingSummaries } from "./compaction.ts";
+import { compactionFor, gameSummary, objectiveText, pinObjective, reportingSummaries } from "./compaction.ts";
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
@@ -68,22 +68,23 @@ const CARRY_EVERY_MS = 30_000;
  * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
-	| { kind: "run-started" }
-	| { kind: "run-continued"; why: string; transcript: string }
+	| { kind: "run-started"; objective: string; seconds: number }
+	| { kind: "run-continued"; objective: string; leftSeconds: number; why: string; transcript: string }
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
 	| { kind: "bash-ended"; record: EndedBash }
 	| { kind: "env-restarted"; restart: number }
-	| { kind: "death"; death: Death }
+	| { kind: "death"; death: Death; line: string }
 	| { kind: "context"; tokens: number; nudge: number };
 
-const deathText = ({ frame, respawn }: Death): string => {
-	const seen = frame === null ? "You died. No frame of the death screen was kept." : `You died. The death screen is frame ${frame}.`;
-
+/** A death as the conversation is told it: the game's death line (`deathLines`), what became of the respawn press, and the frame kept of the death screen. */
+const deathText = ({ frame, respawn }: Death, line: string): string => {
 	const pressed = respawn.ok ? "The runtime pressed respawn." : `The runtime's respawn press failed: ${respawn.error.kind}.`;
 
-	return `${seen} ${pressed}`;
+	const seen = frame === null ? "No frame of the death screen was kept." : `The death screen is frame ${frame}.`;
+
+	return `${line}. ${pressed} ${seen}`;
 };
 
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
@@ -96,9 +97,9 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 
 	switch (event.kind) {
 		case "run-started":
-			return at(now, RUN_STARTED);
+			return at(now, runStarted(event.objective, event.seconds));
 		case "run-continued":
-			return at(now, runContinued(event.why, event.transcript));
+			return at(now, runContinued(event.objective, event.leftSeconds, event.why, event.transcript));
 		case "chat":
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "note":
@@ -108,9 +109,9 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 		case "env-restarted":
 			return at(now, "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.");
 		case "death":
-			return at(event.death.at, deathText(event.death));
+			return at(event.death.at, deathText(event.death, event.line));
 		case "nudge":
-			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Nothing of yours is running.`);
+			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Keep working.`);
 		case "context":
 			return at(now, nudgeText(event.tokens));
 	}
@@ -118,28 +119,31 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 
 const twoDigits = (n: number): string => String(n).padStart(2, "0");
 
-/** A message with the time it happened in front, in UTC and in time played into the run: `[17:36:08, 1:48:30 into the run] You died. ...`. */
+/** A message with the time it happened in front, in UTC and in play time elapsed: `[17:36:08 UTC, 1:48:30 elapsed] lamo_b drowned. ...`. */
 const timed = (at: string, playedMs: number, text: string): string => {
 	const played = Math.floor(playedMs / 1000);
 
-	return `[${at.slice(11, 19)}, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} into the run] ${text}`;
+	return `[${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed] ${text}`;
 };
 
 /** The bounds of the post-run turn: how long it may take, and how many output tokens its replies may use in all. */
 export type PostRunLimits = { ms: number; outputTokens: number };
 
-export const POST_RUN_LIMITS: PostRunLimits = { ms: 120_000, outputTokens: 20_000 };
+export const POST_RUN_LIMITS: PostRunLimits = { ms: 300_000, outputTokens: 40_000 };
 
-/** The first event of a run, which starts its first turn. */
-export const RUN_STARTED = "The run has started. The objective is in the system prompt.";
+/** The first event of a run, which starts its first turn: the objective and the time limit, `seconds` of play. */
+export const runStarted = (objective: string, seconds: number): string => `${objectiveText(objective)}\n\nThe run has started. Its time limit is ${duration(seconds)} of play.`;
 
-/** The first event of a continued run, in place of `RUN_STARTED`: the run stopped, `why`, and goes on in a new conversation that starts from `transcript`. */
-export const runContinued = (why: string, transcript: string): string =>
-	`The run continues after it stopped (${why}). It is the same run: the objective is in the system prompt, and the time played before the stop counts. The player and the world are as they were at the stop. /work is as it was, but nothing of yours runs: every process was ended, bash ids start again from 1, and the earlier bash logs are gone. Your conversation before the stop, as far as it is kept, follows.\n\n<earlier-conversation>\n${transcript}\n</earlier-conversation>`;
+/**
+ * The first event of a continued run, in place of `runStarted`: the objective, the run stopped, `why`, and goes on with `leftSeconds` of play left in a new
+ * conversation that starts from `transcript`.
+ */
+export const runContinued = (objective: string, leftSeconds: number, why: string, transcript: string): string =>
+	`${objectiveText(objective)}\n\nThe run continues after it stopped (${why}). It is the same run, with ${duration(leftSeconds)} of play left. The player and the world are as they were at the stop. /work is as it was, but nothing of yours runs: every process was ended, bash ids start again from 1, and the earlier bash logs are gone. Your conversation before the stop, as far as it is kept, follows.\n\n<earlier-conversation>\n${transcript}\n</earlier-conversation>`;
 
 /** The one event of the post-run turn. */
 export const RUN_OVER =
-	"The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, or you have any other issues or complaints, file each with `papercut`, one report per problem. Then end your turn.";
+	"The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with papercut. Then write extensively about how you felt about the run.";
 
 /** How the post-run turn ended: the conversation ended its turn, a limit of `PostRunLimits` passed, or the run was stopped. */
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
@@ -160,7 +164,9 @@ const requestIdOf = (event: MainLoopEvent): string =>
 							? `context-${event.nudge}`
 							: event.kind;
 
-const clip = (text: string): string => (text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut]`);
+/** `text` cut at `MAX_RESULT_CHARS`, the cut saying how much went and, for a bash command, the `log` that has its whole output. */
+const clip = (text: string, log?: string): string =>
+	text.length <= MAX_RESULT_CHARS ? text : `${text.slice(0, MAX_RESULT_CHARS)}\n[${text.length - MAX_RESULT_CHARS} more characters cut${log === undefined ? "" : `; the whole output is in ${log}`}]`;
 
 /** How many answers a fork may give that are not taken before it ends with a model error. */
 const MAX_FORK_ANSWER_ATTEMPTS = 3;
@@ -191,44 +197,23 @@ const duration = (seconds: number): string => {
 };
 
 /**
- * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It lists the tools and the commands and says where the
- * documentation is; the tools describe themselves. It states the run: its objective, in a section of its own, its time limit of `seconds` of play, that no one answers during it or reads the
- * replies, and its end, at the time cap or when the objective is met. Its one line of advice is to start experimenting right away (Aditya, 2026-10-28). It names the sandbox, the SDK, the
- * workspace, the model aliases and the labels of the messages.
+ * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It says the run's rules, that no one answers during it or reads the
+ * replies, and its end, at the time limit or when the objective is met; the objective and the time limit are in the first message (`runStarted`). Its advice is to start
+ * experimenting right away (Aditya, 2026-10-28) and that forks can take work off the main conversation (Aditya, 2026-11-15). It names the sandbox, the workspace, the SDK,
+ * the messages and the `papercut` command, and points at the docs; the tools describe themselves.
  */
-export const systemPrompt = (options: {
-	player: string | null;
-	aliases: Readonly<Record<string, { kind: "llm" | "decision" }>>;
-	objective: string;
-	seconds: number;
-	reads: readonly HelperRead[];
-}): string => {
-	const aliases = Object.entries(options.aliases);
-
-	const named = (kind: "llm" | "decision") =>
-		aliases
-			.filter(([, alias]) => alias.kind === kind)
-			.map(([name]) => name)
-			.join(", ") || "none";
-
-	return [
-		`You are a player in Minecraft${options.player === null ? "" : `, named ${options.player}`}. You act in the game by writing and running TypeScript.`,
-		`This is a run with one objective, below. The run has a time limit of ${duration(options.seconds)} of play. No one answers questions or gives directions during the run. No one reads your replies during the run; only your tool calls act. The run ends at the time cap or when the objective is met. Start experimenting right away.`,
-		`Objective: ${options.objective}`,
-		"Your tools are read, write, edit and bash, which act in a sandbox with no network. read shows a PNG, JPEG, GIF or WebP file as an image. The tool calls of one message run at the same time, except in a message with a bash call, whose calls run one after another in their order.",
-		"The workspace is /work. What you write there stays for the whole run. A program is a .ts file there, run with `bun run` from bash. Two folders in it are your own: /work/docs, which starts with the SDK's README.md, and /work/code, for your programs, where `tsrs --noEmit` checks types; a run that did not start from earlier work starts it with example programs, which /work/docs/README.md names at its top, and package.json and tsconfig.json.",
-		'Code imports one package as one object: `import { mcsdk } from "mcsdk"`. Its source, with its doc comments, is at /node_modules/mcsdk.',
-		"One command is on the sandbox's PATH beside the shell's: `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]` files a papercut report for the user about something in the SDK or the harness that got in your way. You cannot read reports back.",
-		helperReadsFact(options.reads),
-		`Model aliases for mcsdk.ai.generate: ${named("llm")}. For mcsdk.ai.decide: ${named("decision")}.`,
-		`Messages arrive while you work. Each starts with when it happened, in UTC and in time played into the run, and says what it is: "${RUN_STARTED}" once at the start, \`Chat from NAME:\` chat from another player, \`Server message:\` a line from the server, \`Note from PROGRAM:\` a note a program sent with \`mcsdk.core.notify\`, \`bash N ended:\` the end of a bash command that answered running, \`The run is still going:\` when your turn has ended and nothing of yours runs, and messages for a restart of the sandbox environment, each death, and the end of the run.`,
-		`A bash result is cut at ${MAX_RESULT_CHARS} characters.`,
-		"/work/docs/HARNESS.md says how turns, bash commands and these messages work.",
+export const systemPrompt = (player: string | null): string =>
+	[
+		`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
+		"No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. The run ends at its time limit or when the objective is met. Start experimenting right away. You are able to use subagents as you need to parallelize work, and to minimize what ends up in your context window: `mcsdk.ai.fork` starts one (the SDK's README says how).",
+		"Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with `bun run`. `tsc` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.",
+		'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
+		"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
+		"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",
 	].join("\n\n");
-};
 
-/** What a tool call answers: the text the model gets, whether it went well, and the attributes of its trace span. */
-type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json> };
+/** What a tool call answers: the text the model gets, whether it went well, the attributes of its trace span, and for a bash command the log of its whole output. */
+type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json>; log?: string };
 
 /** A sandbox environment that says whether it has ended: its container crashed or was cleaned up. */
 export type SandboxEnv = ExecutionEnv & { readonly closed: boolean };
@@ -260,8 +245,13 @@ export type MainLoopOptions = {
 	 * and, past the background start, a message asking it to compact; pi-durable then compacts only at the blocking threshold, with the game summary where `gameSummary` is given.
 	 */
 	compaction?: CompactionSettings;
-	/** The run's objective for the main conversation's compaction summaries from the game prompt (`gameSummary`); without it they are pi-durable's stock summaries (a run spec's `stock`). */
-	gameSummary?: { objective: string } | undefined;
+	/** The player's name, which starts the game's death line in chat (`openDeathLines`); null when the set names none. */
+	player: string | null;
+	/**
+	 * The run's objective, which the first message states. A game summary (every compaction prompt but `stock`) writes it word for word; with `stock`, each request
+	 * after a compaction is sent it again before the summary (`pinObjective`).
+	 */
+	objective: string;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`. */
 	stateDump?: boolean;
 };
@@ -352,7 +342,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		await traceToolCall({ span, name: tool, conversation, start, ok: done.ok, attrs: done.attrs ?? {} });
 
-		return { output: [{ type: "text", text: clip(done.text) }], isError: !done.ok };
+		return { output: [{ type: "text", text: clip(done.text, done.log) }], isError: !done.ok };
 	};
 
 	/** A tool of ours, traced. It runs sequentially: a message with a call of it runs all its calls in order, as a command may use what a write or edit before it in the message wrote. */
@@ -512,6 +502,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
 	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
 	const shelley = options.compaction?.prompt === "shelley";
+	const game = options.compaction?.prompt !== "stock";
 
 	const tools = [
 		fileTool(createReadTool()),
@@ -534,10 +525,15 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				if (answer.kind === "ended") bashConversations.delete(span);
 
 				if (answer.kind === "running")
-					return { text: await withState(`running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`), ok: true, attrs: { bash: record.id, running: true } };
+					return {
+						text: await withState(`running, id ${record.id}. Output so far is in ${record.log}; its end arrives as a message.`),
+						ok: true,
+						attrs: { bash: record.id, running: true },
+						log: record.log,
+					};
 				const { status } = answer.record.end;
 
-				return { text: await withState(endedText(answer.record)), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false } };
+				return { text: await withState(endedText(answer.record)), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false }, log: record.log };
 			},
 		),
 	];
@@ -650,7 +646,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					beforeRequest: async (request, api, { abortSignal }) => {
 						await unpaused(abortSignal);
 
-						return { messages: windowImages(request.messages) };
+						const messages = windowImages(request.messages);
+
+						return { messages: game || api.conversationId !== root.id ? messages : pinObjective(messages, options.objective) };
 					},
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
@@ -704,10 +702,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		}),
 	);
 
-	const game = options.gameSummary;
-
-	if (game !== undefined) {
-		const run = { objective: game.objective, timeLeft: () => duration(Math.max(0, Math.ceil(options.leftMs() / 1000))) || "none" };
+	if (game) {
+		const run = { objective: options.objective, timeLeft: () => duration(Math.max(0, Math.ceil(options.leftMs() / 1000))) || "none" };
 		const maxTokens = Math.min(Math.floor(0.8 * compaction.reserveTokens), mainModel.maxTokens);
 
 		registry.install(
@@ -851,6 +847,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	opened.push({ name: "fork intake", run: () => runtime.forks.listen(null) });
 	let reading = true;
 	const head = await runtime.events.read(null, 0);
+	const deathLines = openDeathLines(options.player);
 
 	/** Chat from others and the programs' notes reach the conversation as they arrive; the player's own chat does not. */
 	const readChat = async (): Promise<void> => {
@@ -864,7 +861,11 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			for (const event of batch.events) {
 				if (!reading) break;
 
-				if (event.kind === "chat" && !event.own) void deliver({ kind: "chat", event });
+				if (event.kind === "death") deathLines.death(event);
+
+				if (event.kind === "chat" && !event.own && event.sender !== null) void deliver({ kind: "chat", event });
+
+				if (event.kind === "chat" && !event.own && event.sender === null) void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "chat", event }) : undefined));
 
 				if (event.kind === "note") void deliver({ kind: "note", event });
 			}
@@ -873,7 +874,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	const intake = readChat();
 
-	runtime.deaths.listen((death) => void deliver({ kind: "death", death }));
+	runtime.deaths.listen((death) => void deathLines.line(death.seq, death.at).then((line) => deliver({ kind: "death", death, line: line ?? `${options.player ?? "The player"} died` })));
 
 	return {
 		deliver,

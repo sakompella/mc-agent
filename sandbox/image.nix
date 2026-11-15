@@ -36,6 +36,7 @@ let
     mkdir -p $out/lib/tsrs $out/bin
     tar xf ${tsrsNative} -C $out/lib/tsrs --strip-components=1
     ln -s ../lib/tsrs/tsrs $out/bin/tsrs
+    ln -s ../lib/tsrs/tsrs $out/bin/tsc
   '';
   typePackages = {
     "@types/bun" = npm "@types/bun" "1.4.3" "sha512-N67Pqy8JXbAY/j0tNraS3V5mubGvc6rrrNDmDCtZLlFzccbUJPDb0tvgUBC5q4m8ybkP93Jcn1QB+RYQ6PvBhw==";

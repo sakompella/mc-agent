@@ -7,6 +7,7 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import type { ControlLoss, GamePort } from "../src/bridge/port.ts";
 import { controlSessionId } from "../src/bridge/ids.ts";
+import { helperReadsFact } from "../src/helper-reads.ts";
 import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
@@ -331,7 +332,7 @@ describe("per-run helper reads", () => {
 			const fork = connect(t.runtime.layout.forkSocket);
 
 			try {
-				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8")).toContain(`Helper reads on in this run: ${reads.join(", ") || "none"}. They are set when the run starts`);
+				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8")).toContain(helperReadsFact(reads));
 				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject({
 					heightGrid: reads.includes("heightGrid"),
 					crosshair: reads.includes("crosshair"),

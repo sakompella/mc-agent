@@ -30,6 +30,8 @@ test("a compaction's summary requests are trace lines with their tokens and cost
 	const loop = await openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
+		player: null,
+		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models,

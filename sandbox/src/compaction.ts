@@ -50,7 +50,7 @@ const GAME_SUMMARY_SYSTEM = `You write the record a Minecraft-playing agent cont
 const gameSummaryPrompt = (
 	objective: string,
 	timeLeft: string,
-): string => `The conversation above is the older part of a run of an agent that plays Minecraft by writing TypeScript programs in /work/code and running them with bash in a sandbox. The run's objective, from the agent's system prompt, which the conversation does not show:
+): string => `The conversation above is the older part of a run of an agent that plays Minecraft by writing TypeScript programs in /work/code and running them with bash in a sandbox. The run's objective, from the first message of the run, which the conversation may no longer show:
 
 <objective>
 ${objective}
@@ -125,8 +125,24 @@ const transcript = (messages: readonly Message[]): string => messages.flatMap(tr
 /** A game run as its compaction summaries are told it: the objective, word for word, and the play time left when a summary is asked for. */
 export type GameRun = { readonly objective: string; readonly timeLeft: () => string };
 
-/** The game summary's settings for a run whose compaction is `settings`: every prompt but `stock`, so a run that names none, and `shelley` at its blocking threshold, summarize with the game prompt. */
-export const gameSummaryFor = (settings: CompactionSettings | undefined, objective: string): { objective: string } | undefined => (settings?.prompt === "stock" ? undefined : { objective });
+/** The objective as the first message of a run states it. */
+export const objectiveText = (objective: string): string => `Objective: ${objective}`;
+
+/**
+ * `messages` with the objective sent again, as a user message before the first message that is not a system message, when no user message states it: a stock
+ * summary, which pi-durable's prompt writes for a coding assistant, may not keep the first message's objective word for word.
+ */
+export const pinObjective = (messages: readonly Message[], objective: string): readonly Message[] => {
+	const text = objectiveText(objective);
+
+	if (messages.some((message) => message.role === "user" && contentText(message.content).includes(text))) return messages;
+	const at = messages.findIndex((message) => message.role !== "system");
+	const first = messages[at];
+
+	if (first === undefined) return messages;
+
+	return [...messages.slice(0, at), { role: "user", content: [{ type: "text", text }], timestamp: first.timestamp }, ...messages.slice(at)];
+};
 
 /** The summarizer: the main loop's model, at its effort, with the stock summary's answer limit. */
 export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };

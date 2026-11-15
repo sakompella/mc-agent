@@ -2,8 +2,7 @@ import { expect, test } from "bun:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
-import { gameSummaryFor } from "../src/compaction.ts";
-import { openMainLoop } from "../src/main-loop.ts";
+import { openMainLoop, runStarted } from "../src/main-loop.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, simRuntime, testerSays } from "./support.ts";
 
@@ -54,6 +53,8 @@ test("a game run's compaction asks for its summary with the objective and the ti
 	const loop = await openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 3_725_000,
+		player: null,
+		objective: OBJECTIVE,
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -61,7 +62,6 @@ test("a game run's compaction asks for its summary with the objective and the ti
 		alias: "main",
 		instructions: "You play.",
 		compaction: COMPACTION,
-		gameSummary: { objective: OBJECTIVE },
 		startEnv: () => hostEnv(t.runtime.layout.workspace),
 		disabled: [],
 	});
@@ -94,10 +94,64 @@ test("a game run's compaction asks for its summary with the objective and the ti
 	await t.stop();
 }, 60_000);
 
-test("a run spec that names no prompt, or shelley, gets the game summary, and only stock the pi-durable one", () => {
-	expect(gameSummaryFor(undefined, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
-	expect(gameSummaryFor({ reserve_tokens: 1_000 }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
-	expect(gameSummaryFor({ prompt: "game" }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
-	expect(gameSummaryFor({ prompt: "shelley" }, OBJECTIVE)).toEqual({ objective: OBJECTIVE });
-	expect(gameSummaryFor({ prompt: "stock" }, OBJECTIVE)).toBeUndefined();
-});
+test("a stock run's compaction keeps the objective: each request after the summary is sent it again before the summary, as the first message stated it", async () => {
+	const t = await simRuntime({ about: { ...ABOUT, compaction: { ...COMPACTION, prompt: "stock" } } });
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow: 10_000, maxTokens: 1_000 }] });
+	const models = createModels();
+	const turnRequests: TranscriptContext[] = [];
+
+	const respond = (context: TranscriptContext) => {
+		faux.appendResponses([respond]);
+
+		if (requestText(context).includes("<conversation>")) return fauxAssistantMessage(fauxText("## Goal\nstock summary of the walk"));
+		turnRequests.push(context);
+
+		return fauxAssistantMessage(fauxText("ok"));
+	};
+
+	faux.setResponses([respond]);
+	models.setProvider(faux.provider);
+
+	const loop = await openMainLoop({
+		playedMs: () => 0,
+		leftMs: () => 3_725_000,
+		player: null,
+		objective: OBJECTIVE,
+		runtime: t.runtime,
+		storage: new MemoryStorage(),
+		models,
+		model: MODEL,
+		alias: "main",
+		instructions: "You play.",
+		compaction: { ...COMPACTION, prompt: "stock" },
+		startEnv: () => hostEnv(t.runtime.layout.workspace),
+		disabled: [],
+	});
+
+	const summarized = () => turnRequests.some((context) => requestText(context).includes("stock summary of the walk"));
+
+	await loop.deliver({ kind: "run-started", objective: OBJECTIVE, seconds: 7200 });
+
+	for (let round = 0; round < 6 && !summarized(); round++) {
+		await loop.deliver(testerSays(`walk ${"north ".repeat(200)}${round}`));
+		await Bun.sleep(300);
+	}
+
+	const deadline = performance.now() + 10_000;
+
+	while (!summarized() && performance.now() < deadline) await Bun.sleep(20);
+	await loop.stop();
+
+	const texts = (context: TranscriptContext): string[] => context.messages.flatMap((message) => (message.role === "user" ? [JSON.stringify(message.content)] : []));
+	const first = turnRequests[0];
+	const last = turnRequests.at(-1);
+
+	expect(first === undefined ? [] : texts(first)[0]).toContain(JSON.stringify(runStarted(OBJECTIVE, 7200)).slice(1, -1));
+	expect(summarized()).toBe(true);
+	const after = last === undefined ? [] : texts(last);
+
+	expect(after[0]).toContain(`Objective: ${OBJECTIVE}`);
+	expect(after[0]).not.toContain("The run has started");
+	expect(after[1]).toContain("stock summary of the walk");
+	await t.stop();
+}, 60_000);

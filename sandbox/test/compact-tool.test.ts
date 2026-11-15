@@ -115,7 +115,7 @@ const editsFor = (index: Index) =>
 		};
 	});
 
-test("property: an accepted edit never touches the recent part or the system prompt, keeps each tool call with its result, and shrinks the context by the share at least, as its plan says", () => {
+test("property: an accepted edit never touches the recent part, the system prompt or the run's first message, keeps each tool call with its result, and shrinks the context by the share at least, as its plan says", () => {
 	hegel.test(
 		(tc) => {
 			const entries = tc.draw(stored);
@@ -139,6 +139,7 @@ test("property: an accepted edit never touches the recent part or the system pro
 			const result = applied(view, planned);
 
 			expect(planned.every((edit) => Number(edit.target) < recentFrom)).toBe(true);
+			expect(result[0]).toEqual(view.contributions[0]);
 			expect(result.slice(recentFrom - 1)).toEqual(view.contributions.slice(recentFrom - 1));
 			expect(result.flat().filter((message) => message.role === "system")).toEqual(view.messages.filter((message) => message.role === "system"));
 			expect(pairsIntact(result.flat())).toBe(true);
@@ -194,7 +195,6 @@ const shelleyLoop = async (
 	respond: (context: TranscriptContext) => AssistantMessage,
 	contextWindow: number,
 	compaction: { background_start_tokens: number; keep_recent_tokens: number; reserve_tokens: number },
-	gameSummary?: { objective: string },
 ) => {
 	const t = await simRuntime({ about: { ...ABOUT, compaction: { ...compaction, prompt: "shelley" } } });
 	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow, maxTokens: 1_000 }] });
@@ -212,6 +212,8 @@ const shelleyLoop = async (
 	const loop = await openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
+		player: null,
+		objective: OBJECTIVE,
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models,
@@ -219,7 +221,6 @@ const shelleyLoop = async (
 		alias: "main",
 		instructions: "You play.",
 		compaction: { ...compaction, prompt: "shelley" },
-		gameSummary,
 		startEnv: () => hostEnv(t.runtime.layout.workspace),
 		disabled: [],
 	});
@@ -316,7 +317,7 @@ test("a model that ignores the nudge gets it once, and the game summary runs onl
 		return fauxAssistantMessage(fauxText(asksForSummary(context) ? "## Objective\nwalk" : "ok"));
 	};
 
-	const { t, loop } = await shelleyLoop(respond, 10_000, { background_start_tokens: 1_000, keep_recent_tokens: 10, reserve_tokens: 1_000 }, { objective: OBJECTIVE });
+	const { t, loop } = await shelleyLoop(respond, 10_000, { background_start_tokens: 1_000, keep_recent_tokens: 10, reserve_tokens: 1_000 });
 
 	try {
 		const compactions = () => readTrace(t.runtime.layout.trace).filter((line) => line.kind === "compaction");

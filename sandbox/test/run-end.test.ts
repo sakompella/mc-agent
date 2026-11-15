@@ -35,7 +35,7 @@ const reply = (block: { type: "text"; text: string } | { type: "tool_use"; name:
 	);
 };
 
-const END_SENTENCE = "The run ends at the time cap or when the objective is met.";
+const END_SENTENCE = "The run ends at its time limit or when the objective is met.";
 
 test.each([undefined, "low", "medium", "high"] as const)(
 	"a run keeps its alias effort %s, runs to its cap without an idle end, and states the end once",

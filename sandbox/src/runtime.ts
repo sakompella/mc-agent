@@ -23,7 +23,7 @@ import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
 import type { GamePort, ControlLoss } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
-import { aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
+import { type AiConfig, aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import { createRunSpend, type RunSpend } from "./spend.ts";
 import { writeBlob } from "./blobs.ts";
@@ -259,17 +259,31 @@ const copySdk = (to: string, porcelain: boolean): void => {
 	openToAll(to);
 };
 
+/** The model aliases of `mcsdk.ai.generate` and of `mcsdk.ai.decide` (those on the TypeSafe decisions route), as the harness doc says them. */
+const aliasesFact = (aliases: AiConfig["aliases"]): string => {
+	const named = (decides: boolean) =>
+		Object.entries(aliases)
+			.filter(([, alias]) => (alias.route === "typesafeai") === decides)
+			.map(([name]) => name)
+			.join(", ") || "none";
+
+	return `The model aliases for \`mcsdk.ai.generate\` are: ${named(false)}. For \`mcsdk.ai.decide\`: ${named(true)}.`;
+};
+
 /**
- * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, whether it has the state dump or `mcsdk.bot` off and whether the agent
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[], stateDump: boolean, compacting: boolean, porcelain: boolean): void => {
+const fillWorkspace = (workspace: string, reads: readonly HelperRead[], aliases: AiConfig["aliases"], stateDump: boolean, compacting: boolean, porcelain: boolean): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
-	writeFileSync(join(workspace, KNOWLEDGE_DIR, "HARNESS.md"), `${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n${stateOff}${botOff}${compact}`);
+	writeFileSync(
+		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${stateOff}${botOff}${compact}`,
+	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
 	cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });
@@ -419,12 +433,15 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				: `cannot carry the workspace ${options.carriedWorkspace}: ${String(seeded.error)}`,
 		);
 	const seedSha256 = seeded.value;
-	const filled = Result.try(() => fillWorkspace(layout.workspace, options.reads ?? [], options.stateDump ?? false, options.about.compaction?.prompt === "shelley", options.porcelain !== false));
+	const { aiConfig, about } = options;
+	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
+
+	const filled = Result.try(() =>
+		fillWorkspace(layout.workspace, options.reads ?? [], config?.aliases ?? {}, options.stateDump ?? false, options.about.compaction?.prompt === "shelley", options.porcelain !== false),
+	);
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
-	const { aiConfig, about } = options;
 	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
-	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
 	let manifest: Manifest = {
 		schemaVersion: MANIFEST_VERSION,

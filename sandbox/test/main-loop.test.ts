@@ -9,7 +9,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
-import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, RUN_STARTED, systemPrompt } from "../src/main-loop.ts";
+import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
@@ -94,6 +94,8 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 	openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 0,
+		player: "lamo",
+		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models: model.models,
@@ -106,11 +108,17 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 
 const NUDGE = "The run is still going:";
 
+const START = { kind: "run-started", objective: "Make a crafting table.", seconds: 3600 } as const;
+
+const RUN_STARTED = runStarted(START.objective, START.seconds);
+
 /** A main loop with an hour of its run left. */
 const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
 		leftMs: () => 3_600_000,
+		player: null,
+		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
 		models: model.models,
@@ -290,6 +298,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({
 			playedMs: () => 6_515_000,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models,
@@ -310,14 +320,18 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await loop.stop();
 
 		const [, next = []] = fresh;
-		const stamp = /^\[\d{2}:\d{2}:\d{2}, 1:48:3[0-5] into the run\] /;
+		const stamp = /^\[\d{2}:\d{2}:\d{2} UTC, 1:48:3[0-5] elapsed\] /;
 
 		expect(next.map(untimed)).toEqual(
-			expect.arrayContaining([expect.stringMatching(/^bash 1 ended: ran 0\.\d s, exit code 0\./), "Server message: The server restarts in 5 minutes", expect.stringMatching(/^You died\./)]),
+			expect.arrayContaining([
+				expect.stringMatching(/^bash 1 ended: ran 0\.\d s, exit code 0\./),
+				"Server message: The server restarts in 5 minutes",
+				expect.stringMatching(/^The player died\. The runtime pressed respawn\./),
+			]),
 		);
 		expect(next).toHaveLength(3);
 		expect(next.every((text) => stamp.test(text))).toBe(true);
-		expect(next.find((text) => untimed(text).startsWith("bash 1 ended"))).toStartWith(`[${record()?.end?.at.slice(11, 19)}, `);
+		expect(next.find((text) => untimed(text).startsWith("bash 1 ended"))).toStartWith(`[${record()?.end?.at.slice(11, 19)} UTC, `);
 		await t.stop();
 	}, 60_000);
 
@@ -334,12 +348,12 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		const loop = await openTimed(t, model);
 
-		await loop.deliver({ kind: "run-started" });
+		await loop.deliver(START);
 		await until(() => model.heard.length === 7);
 		await Bun.sleep(500);
 		await loop.stop();
 
-		expect(model.heard).toEqual([RUN_STARTED, ...Array.from({ length: 6 }, () => `${NUDGE} 1 hour left. Nothing of yours is running.`)]);
+		expect(model.heard).toEqual([RUN_STARTED, ...Array.from({ length: 6 }, () => `${NUDGE} 1 hour left. Keep working.`)]);
 		expect(loop.nudges()).toBe(6);
 		expect(loop.stoppedMs()).toBeGreaterThan(400);
 		await t.stop();
@@ -353,7 +367,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(await program.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
 		const loop = await openTimed(t, model);
 
-		await loop.deliver({ kind: "run-started" });
+		await loop.deliver(START);
 		await until(() => model.answers() === 1);
 		await Bun.sleep(500);
 		const heardWhileConnected = model.heard.length;
@@ -378,7 +392,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openTimed(t, model);
 
 		await new Response(watching.stdout).body?.getReader().read();
-		await loop.deliver({ kind: "run-started" });
+		await loop.deliver(START);
 		await until(() => model.answers() === 1);
 		world.health = 14;
 		await until(() => model.heard.length === 2);
@@ -422,6 +436,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 3_600_000,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,
@@ -433,32 +449,50 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			stateDump: true,
 		});
 
-		await loop.deliver({ kind: "run-started" });
+		await loop.deliver(START);
 		await until(() => model.heard.some((heard) => heard.startsWith(NUDGE)));
 		world.screen = "death";
-		await until(() => model.heard.some((heard) => heard.startsWith("You died.")));
+		await until(() => model.heard.some((heard) => heard.startsWith("The player died.")));
 		await loop.stop();
 
 		const stated = /\n\nState: screen (game|death); health \d+\/20[^]*$/;
 
 		expect(model.results.find(({ tool }) => tool === "bash")?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
 		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(stated);
-		expect(model.heard.find((heard) => heard.startsWith("You died."))).toMatch(stated);
+		expect(model.heard.find((heard) => heard.startsWith("The player died."))).toMatch(stated);
 		await t.stop();
 	}, 60_000);
 
-	test("a death arrives as an event naming the kept frame, after the respawn press", async () => {
+	test("a death arrives as one event, after the respawn press: the game's death line from chat, the press and the kept frame; the line is not chat as well", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
 		const model = scriptedModel(() => []);
 		const loop = await open(t, model);
 
+		t.sim.chat.arrive(null, "lamo was slain by Zombie");
 		world.screen = "death";
 		await until(() => model.heard.length === 1);
+		await Bun.sleep(2500);
 		await loop.stop();
 
-		expect(model.heard).toEqual([expect.stringMatching(/^You died\. The death screen is frame \S+\. The runtime pressed respawn\.$/)]);
+		expect(model.heard).toEqual([expect.stringMatching(/^lamo was slain by Zombie\. The runtime pressed respawn\. The death screen is frame \S+\.$/)]);
 		expect(world.taps).toEqual(["respawn"]);
+		await t.stop();
+	}, 60_000);
+
+	test("a death with no death line in chat within 2 s says the player died; a line about the player with no death is chat", async () => {
+		const world = new World([], { autoRespawnMs: null });
+		const t = await simRuntime({ about: ABOUT }, world);
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+
+		t.sim.chat.arrive(null, "lamo has made the advancement [Stone Age]");
+		await until(() => model.heard.length === 1, 5000);
+		world.screen = "death";
+		await until(() => model.heard.length === 2, 5000);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Server message: lamo has made the advancement [Stone Age]", expect.stringMatching(/^lamo died\. The runtime pressed respawn\. The death screen is frame \S+\.$/)]);
 		await t.stop();
 	}, 60_000);
 
@@ -474,6 +508,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models,
@@ -511,6 +547,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,
@@ -550,6 +588,8 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage: new MemoryStorage(),
 			models: model.models,
@@ -856,6 +896,8 @@ test("a main loop that fails to open after its environment started cleans the en
 		const opening = openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage,
 			models: scriptedModel(() => []).models,
@@ -886,6 +928,8 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 		const opening = openMainLoop({
 			playedMs: () => 0,
 			leftMs: () => 0,
+			player: null,
+			objective: "Make a crafting table.",
 			runtime: t.runtime,
 			storage,
 			models: scriptedModel(() => []).models,
@@ -906,17 +950,4 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 	} finally {
 		await t.stop();
 	}
-});
-
-describe("the run's fixed messages", () => {
-	const prompt = (reads: readonly ("entities" | "crosshair" | "heightGrid")[]) => systemPrompt({ player: "lamo", aliases: {}, objective: "wait", seconds: 60, reads });
-
-	test("the system prompt says which helper reads are on", () => {
-		expect(prompt([])).toContain("Helper reads on in this run: none.");
-		expect(prompt(["entities", "heightGrid"])).toContain("Helper reads on in this run: entities, heightGrid.");
-	});
-
-	test("the post-run message asks for any other issues or complaints beside the SDK, tools and docs", () => {
-		expect(RUN_OVER).toContain("any other issues or complaints, file each with `papercut`");
-	});
 });
