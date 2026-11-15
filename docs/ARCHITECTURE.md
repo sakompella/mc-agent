@@ -2,7 +2,7 @@
 
 How the parts fit, for a new reader. Vocabulary is in `../CONTEXT.md`, decisions in `adr/`, commands in `../RUNBOOK.md`.
 
-An agent plays Minecraft from what a player sees on screen, read first as text with the frame beside it (ADR-0047). The programming agent writes TypeScript programs and runs them against the game from a sandbox. An evaluator sets up a task, runs the agent on it and scores it from server state the agent never sees.
+An agent plays Minecraft from what a player sees on screen, read first as text, with the frame available beside it but not required (ADR-0047). The programming agent writes TypeScript programs and runs them against the game from a sandbox. An evaluator sets up a task, runs the agent on it and scores it from server state the agent never sees.
 
 ```
                       RCON, telemetry: evaluator only
