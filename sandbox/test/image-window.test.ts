@@ -6,7 +6,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
-import { IMAGE_WINDOW, windowImages } from "../src/image-window.ts";
+import { IMAGE_WINDOW, imageBytesFor, windowImages } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
@@ -64,7 +64,7 @@ test("property: a request keeps the images of only the newest image-bearing resu
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const stored = structuredClone(messages);
-		const sent = windowImages(messages);
+		const sent = windowImages(Infinity)(messages);
 		const newer = sinceCompaction(messages);
 		const kept = sent.reduce((sum, message) => sum + imagesOf(message), 0);
 		const newest = new Set(newer.slice(newer.length - kept));
@@ -93,13 +93,13 @@ test("property: as images come after a compaction, a request's prefix changes fi
 	hegel.test((tc) => {
 		const messages = tc.draw(conversation);
 		const cut = tc.draw(gs.integers({ minValue: 0, maxValue: messages.length }));
-		const before = windowImages(messages.slice(0, cut));
+		const before = windowImages(Infinity)(messages.slice(0, cut));
 		const newImages = messages.slice(cut).some((message) => imagesOf(message) > 0);
 
-		if (!newImages) expect(windowImages(messages).slice(0, cut)).toEqual([...before]);
-		expect(windowImages(before)).toEqual([...before]);
+		if (!newImages) expect(windowImages(Infinity)(messages).slice(0, cut)).toEqual([...before]);
+		expect(windowImages(Infinity)(before)).toEqual([...before]);
 
-		const requests = sinceCompaction(messages).map((index) => windowImages(messages.slice(0, index + 1)));
+		const requests = sinceCompaction(messages).map((index) => windowImages(Infinity)(messages.slice(0, index + 1)));
 
 		const changedAt = requests.flatMap((request, image) => {
 			const previous = requests[image - 1];
@@ -113,16 +113,55 @@ test("property: as images come after a compaction, a request's prefix changes fi
 	});
 });
 
+/** Image-bearing read results with images of the drawn sizes in bytes, in order, after a user message. */
+const sizedImages = (sizes: readonly number[]): Message[] => [
+	{ role: "user", content: "look", timestamp: 1 },
+	...sizes.map((size, i): ToolResultMessage => ({
+		role: "toolResult",
+		toolCallId: `call-${i}`,
+		toolName: "read",
+		content: [{ type: "image", data: "x".repeat(size), mimeType: "image/png" }],
+		isError: false,
+		timestamp: 2 + i,
+	})),
+];
+
+test("property: a request keeps its images within the byte budget, all but the newest when that one alone passes it, and a later request drops the images an earlier one dropped", () => {
+	hegel.test((tc) => {
+		const sizes = tc.draw(gs.arrays(gs.integers({ minValue: 1, maxValue: 1_000 }), { maxSize: 40 }));
+		const budget = tc.draw(gs.integers({ minValue: 0, maxValue: 5_000 }));
+		const messages = sizedImages(sizes);
+		const keptOf = (request: readonly Message[]): boolean[] => request.slice(1).map((message) => imagesOf(message) > 0);
+		const requests = sizes.map((_, i) => keptOf(windowImages(budget)(messages.slice(0, i + 2))));
+
+		requests.forEach((kept, i) => {
+			const keptBytes = sizes.slice(0, i + 1).reduce((sum, size, j) => sum + (kept[j] === true ? size : 0), 0);
+
+			expect(kept[i]).toBe(true);
+
+			if (kept.filter(Boolean).length > 1) expect(keptBytes).toBeLessThanOrEqual(budget);
+			expect(kept.slice(kept.indexOf(true))).not.toContain(false);
+			expect(kept.slice(0, (requests[i - 1] ?? []).length).map((each, j) => each || (requests[i - 1]?.[j] ?? false))).toEqual(requests[i - 1] ?? []);
+		});
+	});
+});
+
+test("the image budget is the route's request limit less six bytes a token of the model's input limit, and none past it", () => {
+	expect(imageBytesFor(1_000_000, 65_536)).toBe(606_784);
+	expect(imageBytesFor(32_000_000, 1_000_000)).toBe(26_000_000);
+	expect(imageBytesFor(100_000, 65_536)).toBe(0);
+});
+
 type Faux = ReturnType<typeof fauxProvider>;
 
 /** A main loop on the faux model `respond` answers, in a sim runtime whose workspace holds `frames`. */
-const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (context: TranscriptContext) => AssistantMessage, compaction: CompactionSettings = {}) => {
+const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (context: TranscriptContext) => AssistantMessage, compaction: CompactionSettings = {}, requestBytes?: number) => {
 	const t = await simRuntime({
 		about: { harness: "programming-agent", objective: "look", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW },
 	});
 
 	for (const frame of frames) writeFileSync(join(t.runtime.layout.workspace, frame), FRAME_PNG);
-	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"] }] });
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"], contextWindow: CONTEXT_WINDOW }] });
 
 	faux.setResponses([respond(faux)]);
 	const models = createModels();
@@ -143,6 +182,7 @@ const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (co
 		startEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket),
 		disabled: [],
 		compaction,
+		requestBytes,
 	});
 
 	return { t, loop };
@@ -153,6 +193,8 @@ const until = async (done: () => boolean): Promise<void> => {
 
 	while (!done() && performance.now() < end) await Bun.sleep(20);
 };
+
+const CONTEXT_WINDOW = 1_000_000;
 
 const resultsOf = (request: readonly Message[]): string[] =>
 	request.flatMap((message) => (message.role === "toolResult" ? [message.content[0]?.type === "image" ? "image" : (PLACEHOLDER.exec(message.content[0]?.text ?? "")?.[1] ?? "text")] : []));
@@ -191,6 +233,45 @@ test("the main loop sends a conversation of 70 frame reads, past the window's ma
 		);
 		expect(resultsOf(requests.at(-1) ?? [])).toEqual([...frames.slice(0, 57), ...Array.from({ length: 13 }, () => "image")]);
 		expect(readFileSync(t.runtime.layout.conversation, "utf8").match(/^\[result read\] \[image\] /gm)).toHaveLength(70);
+	} finally {
+		await loop.stop();
+		await t.stop();
+	}
+}, 60_000);
+
+test("on a route whose request limit leaves room for three and a half frames, the main loop sends a conversation of nine frame reads with the newest three as images", async () => {
+	const frames = Array.from({ length: 9 }, (_, i) => `frame-${i}.png`);
+	const frameBytes = Buffer.from(FRAME_PNG).toString("base64").length;
+	const requests: Message[][] = [];
+
+	const { t, loop } = await frameLoop(
+		frames,
+		(faux) => {
+			const respond = (context: TranscriptContext): AssistantMessage => {
+				faux.appendResponses([respond]);
+				requests.push(context.messages.filter((message) => message.role !== "system"));
+				const last = context.messages.at(-1);
+
+				if (last?.role === "user" && untimed(messageText(last.content)) === "Chat from tester: look")
+					return fauxAssistantMessage(
+						frames.map((path) => fauxToolCall("read", { path })),
+						{ stopReason: "toolUse" },
+					);
+
+				return fauxAssistantMessage(fauxText("ok"));
+			};
+
+			return respond;
+		},
+		{},
+		6 * CONTEXT_WINDOW + Math.floor(3.5 * frameBytes),
+	);
+
+	try {
+		await loop.deliver(testerSays("look"));
+		await until(() => requests.length >= 2);
+		await loop.stop();
+		expect(resultsOf(requests.at(-1) ?? [])).toEqual([...frames.slice(0, 6), "image", "image", "image"]);
 	} finally {
 		await loop.stop();
 		await t.stop();

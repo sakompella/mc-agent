@@ -465,10 +465,10 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
-	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows", async () => {
+	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows, or `State unchanged.` where the conversation was sent the same state last", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
-		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("bash", { command: "echo hi" })] : []));
+		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("bash", { command: "echo hi" }), fauxToolCall("bash", { command: "echo again" })] : []));
 
 		const loop = await openMainLoop({
 			playedMs: () => 0,
@@ -488,14 +488,18 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		await loop.deliver(START);
 		await until(() => model.heard.some((heard) => heard.startsWith(NUDGE)));
+		world.hunger = 6;
 		world.screen = "death";
 		await until(() => model.heard.some((heard) => heard.startsWith("The player died.")));
 		await loop.stop();
 
 		const stated = /\n\nState: screen (game|death); health \d+\/20[^]*$/;
 
-		expect(model.results.find(({ tool }) => tool === "bash")?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
-		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(stated);
+		const [first, second] = model.results.filter(({ tool }) => tool === "bash");
+
+		expect(first?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
+		expect(second?.text).toMatch(/^exit code 0\.[^]*again\n\n\nState unchanged\.$/);
+		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(/\n\nState unchanged\.$/);
 		expect(model.heard.find((heard) => heard.startsWith("The player died."))).toMatch(stated);
 		await t.stop();
 	}, 60_000);

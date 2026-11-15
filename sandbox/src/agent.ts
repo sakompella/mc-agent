@@ -3,6 +3,7 @@ import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
+import { requestBytesOf } from "./ai-config.ts";
 import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
@@ -117,9 +118,19 @@ export const runAgent = async (
 	const stop = async (outcome: Json, earlier: readonly StepFailure[] = []): Promise<StepFailure[]> => runtime.value.stop(outcome, [...earlier, ...(await runSteps(opened.toReversed()))]);
 
 	try {
-		const alias = ai?.aliases[options.model];
+		if (ai === null) throw new Error(`the main loop's model alias ${options.model} is not an llm alias of the AI configuration`);
 
-		if (ai === null || alias === undefined || alias.kind !== "llm") throw new Error(`the main loop's model alias ${options.model} is not an llm alias of the AI configuration`);
+		const llmAlias = (name: string, role: string) => {
+			const alias = ai.aliases[name];
+
+			if (alias === undefined || alias.kind !== "llm") throw new Error(`the ${role} alias ${name} is not an llm alias of the AI configuration`);
+
+			return alias;
+		};
+
+		const alias = llmAlias(options.model, "main loop's model");
+		const writer = options.compaction?.summary_alias;
+		const writerAlias = writer === undefined ? undefined : llmAlias(writer, "compaction summaries'");
 		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main");
 		const storage = await openNodeSqliteStorage(layout.session);
 
@@ -143,6 +154,9 @@ export const runAgent = async (
 			compaction: options.compaction,
 			player: options.set.player,
 			objective: options.objective,
+			summaryWriter:
+				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
+			requestBytes: requestBytesOf(alias.route),
 			stateDump: options.stateDump,
 			frames: options.frames,
 		});

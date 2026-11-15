@@ -48,13 +48,15 @@ const Tokens = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
  * sandbox/src/compaction.ts), and the prompt of its summaries: `game`, the default, which is
  * given the run's objective and time left (`gameSummary`), `stock`, pi-durable's, which is not told the objective, or `shelley`, where the model compacts its own
  * context with the `compact` tool when asked at the background start, and the game summary runs only at the blocking threshold (sandbox/src/compact-tool.ts).
- * Left out, it is `game`.
+ * Left out, it is `game`. `summary_alias` names the llm alias of the AI config whose model writes the game summaries, at its effort; left out, the main loop's
+ * model writes them. The stock prompt's summaries are always the main loop's model's, so `stock` refuses it.
  */
 export const CompactionSettings = Schema.Struct({
 	background_start_tokens: Schema.optionalKey(Tokens),
 	keep_recent_tokens: Schema.optionalKey(Tokens),
 	reserve_tokens: Schema.optionalKey(Tokens),
 	prompt: Schema.optionalKey(Schema.Literals(["stock", "game", "shelley"])),
+	summary_alias: Schema.optionalKey(Schema.NonEmptyString),
 });
 
 export type CompactionSettings = typeof CompactionSettings.Type;
@@ -138,6 +140,13 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 		if (spendCap === undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "a free play spec names agent.spend_cap_usd, the most all its model calls may cost in US dollars" }));
 
 		const resolved: Types.Mutable<LoadedSpec["agent"]> = { ...agent, spend_cap_usd: spendCap, ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)) };
+		const summaryAlias = agent.compaction?.summary_alias;
+
+		if (summaryAlias !== undefined && agent.compaction?.prompt === "stock")
+			return yield* Result.fail(new SpecInvalid({ file, reason: "compaction.summary_alias needs the game summary, and the prompt is stock" }));
+
+		if (summaryAlias !== undefined && [undefined, "typesafeai"].includes(resolved.ai_config.aliases[summaryAlias]?.route))
+			return yield* Result.fail(new SpecInvalid({ file, reason: `compaction.summary_alias ${summaryAlias} is not an llm alias of the AI config` }));
 
 		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
 
