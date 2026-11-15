@@ -60,11 +60,42 @@ test("one instance builds elsewhere with its own port and token file", async () 
 	expect(existsSync(join(root, "client", "sodium-min"))).toBe(false);
 });
 
+test("an explicit FPS cap draws continuously, and rebuilding without it restores defaults", async () => {
+	const root = fixtureClient();
+	const instance = join(root, "client", "sodium-min");
+
+	await cli(root, ["--instance", "sodium-min", "--fps-limit", "60"]);
+
+	expect(options(join(instance, "options.txt"))["maxFps"]).toBe("60");
+	expect(JSON.parse(readFileSync(join(instance, "config", "lamo.json"), "utf8"))).toHaveProperty("render_on_demand", null);
+
+	await cli(root, ["--instance", "sodium-min"]);
+
+	expect(options(join(instance, "options.txt"))["maxFps"]).toBe("30");
+	expect(JSON.parse(readFileSync(join(instance, "config", "lamo.json"), "utf8"))).not.toHaveProperty("render_on_demand");
+});
+
+test("invalid FPS caps fail before writing an instance", async () => {
+	const root = fixtureClient();
+
+	for (const fpsLimit of [0, 9, 251, 260, 60.5]) {
+		expect(
+			await run(buildInstance(root, "sodium-min", { fpsLimit })).then(
+				() => "built",
+				(error: { message: string }) => error.message,
+			),
+		).toContain("between 10 and 250");
+	}
+
+	expect(existsSync(join(root, "client", "sodium-min"))).toBe(false);
+});
+
 test("placement options need an instance, and a port must be a port", async () => {
 	const root = fixtureClient();
 
 	for (const args of [
 		["--dest", "/tmp/x"],
+		["--fps-limit", "60"],
 		["--port", "8801"],
 		["--token-file", "/tmp/t"],
 	]) {
