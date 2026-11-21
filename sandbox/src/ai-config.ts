@@ -1,4 +1,4 @@
-import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Model, type Provider, type StreamOptions } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
@@ -57,6 +57,37 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 	...provider,
 	streamSimple: (model, context, options) => provider.streamSimple(model, context, options?.fetch === undefined ? { ...options, fetch: send, timeoutMs: NO_CALL_DEADLINE_MS } : options),
 });
+
+/**
+ * `provider` with each request that has a `sessionId` (pi-durable gives each conversation its own, its compaction summaries' requests too) carrying it as `prompt_cache_key`,
+ * the field Cerebras takes to route a conversation's requests to the cache that holds its prefix: cached tokens don't count toward its token limits.
+ * pi-ai sets the key itself only for api.openai.com.
+ */
+/** A request's JSON body, whatever its fields. */
+const RequestBody = Type.Object({}, { additionalProperties: true });
+
+const cachedBySession = (provider: Provider): Provider => {
+	const keyed = <Options extends StreamOptions>(options: Options | undefined): Options | undefined => {
+		const key = options?.sessionId;
+
+		if (options === undefined || key === undefined) return options;
+
+		return {
+			...options,
+			onPayload: async (payload, model) => {
+				const changed = (await options.onPayload?.(payload, model)) ?? payload;
+
+				return Value.Check(RequestBody, changed) ? { ...changed, prompt_cache_key: key } : changed;
+			},
+		};
+	};
+
+	return {
+		...provider,
+		stream: (model, context, options) => provider.stream(model, context, keyed(options)),
+		streamSimple: (model, context, options) => provider.streamSimple(model, context, keyed(options)),
+	};
+};
 
 /**
  * The most input tokens and the longest answer of each GPT model, as OpenAI's model pages give them on 2026-10-28
@@ -271,12 +302,14 @@ export const configuredAiOptions = (
 			models.setProvider(
 				counted(
 					sendingBy(
-						createProvider({
-							id: providerId,
-							models: [...previous, target],
-							auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
-							api: openAICompletionsApi(),
-						}),
+						cachedBySession(
+							createProvider({
+								id: providerId,
+								models: [...previous, target],
+								auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
+								api: openAICompletionsApi(),
+							}),
+						),
 						mainLoop,
 					),
 					paid,

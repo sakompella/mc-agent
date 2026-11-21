@@ -42,7 +42,13 @@ const KIMI_ANSWER =
 	sseChunks({}, "tool_calls") +
 	`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "ep-123", choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`;
 
-type Sent = { messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[]; reasoning_effort?: string; clear_thinking?: string; max_completion_tokens?: number };
+type Sent = {
+	messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[];
+	reasoning_effort?: string;
+	clear_thinking?: string;
+	max_completion_tokens?: number;
+	prompt_cache_key?: string;
+};
 
 test("a Kimi reply's reasoning is sent back in the next request as the assistant message's `reasoning`, beside its tool call, with the effort and no clear_thinking", async () => {
 	const bodies: Sent[] = [];
@@ -66,7 +72,7 @@ test("a Kimi reply's reasoning is sent back in the next request as the assistant
 		const main = ai.aliases.main;
 
 		if (main?.kind !== "llm") throw new Error("no main llm alias");
-		const options = { reasoning: "high" as const, apiKey: "route-key" };
+		const options = { reasoning: "high" as const, apiKey: "route-key", sessionId: "conversation-1" };
 		const first = await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "Find a tree.", timestamp: 1 }] }, options);
 
 		expect(first.content.map((block) => block.type)).toEqual(["thinking", "toolCall"]);
@@ -86,6 +92,10 @@ test("a Kimi reply's reasoning is sent back in the next request as the assistant
 		expect(bodies[1]?.messages.find((message) => message.role === "assistant")).toMatchObject({ reasoning: "The tree is north of me.", tool_calls: [{ id: "call_1" }] });
 		expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high", "high"]);
 		expect(bodies.map((body) => "clear_thinking" in body)).toEqual([false, false]);
+		expect(bodies.map((body) => body.prompt_cache_key)).toEqual(["conversation-1", "conversation-1"]);
+
+		await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "Again.", timestamp: 3 }] }, { reasoning: "high", apiKey: "route-key" });
+		expect(bodies[2] !== undefined && "prompt_cache_key" in bodies[2]).toBe(false);
 		expect(bodies.every((body) => (body.max_completion_tokens ?? Infinity) <= 32_768)).toBe(true);
 	} finally {
 		await server.stop(true);
