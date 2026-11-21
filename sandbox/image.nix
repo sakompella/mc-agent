@@ -1,6 +1,10 @@
 { pkgs }:
 let
   runtimeImage = builtins.fromJSON (builtins.readFile ./image.json);
+  # The label the launcher compares with the checkout (`sandbox/src/image-inputs.ts`): the sha256 of the sha256 of each file `image.json` lists as an input, joined by newlines.
+  inputsHash = builtins.hashString "sha256" (
+    pkgs.lib.concatStringsSep "\n" (map (file: builtins.hashFile "sha256" (./. + "/${file}")) runtimeImage.inputs)
+  );
   envPackages = {
     pi-durable = pkgs.fetchurl {
       url = "https://registry.npmjs.org/@earendil-works/pi-durable/-/pi-durable-1.4.0.tgz";
@@ -105,6 +109,7 @@ let
       config = {
         User = "1000:1000";
         WorkingDir = "/work";
+        Labels."lamo.image-inputs" = inputsHash;
         Env = [
           "PATH=/bin"
           "HOME=/work"

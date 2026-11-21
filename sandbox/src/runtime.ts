@@ -39,7 +39,8 @@ import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
 import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
-import { imageId, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
+import { checkoutImageInputs, staleImageRefusal } from "./image-inputs.ts";
+import { type ImageInfo, inspectImage, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
@@ -310,8 +311,8 @@ export class RuntimeFailed extends TaggedError("RuntimeFailed")<{ message: strin
 /** Runs a command as root of the containers' user namespace, where the workspace's files belong to the runtime: the launcher's `unshare`; a test may run it directly. */
 export type Unshare = (command: readonly string[]) => Promise<Result<string, Refused>>;
 
-/** The id of the image a reference names: the launcher's `imageId`; a test may answer it directly. */
-export type InspectImage = (image: ImageRef) => Promise<Result<string, Refused>>;
+/** The id and inputs label of the image a reference names: the launcher's `inspectImage`; a test may answer it directly. */
+export type InspectImage = (image: ImageRef) => Promise<Result<ImageInfo, Refused>>;
 
 /**
  * `aiConfig` is the host-side model table of `--ai-config`, unparsed; without it AI calls are refused. Its route credentials come from `env`.
@@ -470,7 +471,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	);
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
-	const inspected = await (options.inspectImage ?? ((image) => imageId(image)))(options.image);
+	const inspected = await (options.inspectImage ?? ((image) => inspectImage(image)))(options.image);
 
 	let manifest: Manifest = {
 		schemaVersion: MANIFEST_VERSION,
@@ -481,7 +482,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		endedAt: null,
 		harness: about.harness,
 		code: codeRevision(),
-		versions: hostVersions(options.image, inspected.isOk() ? inspected.value : null, made.value),
+		versions: hostVersions(options.image, inspected.isOk() ? inspected.value.id : null, made.value),
 		set: about.set,
 		knowledge: { seedSha256 },
 		switches: {
@@ -527,6 +528,9 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return fail(message);
 	};
 
+	const stale = inspected.isOk() ? staleImageRefusal(options.image, inspected.value.inputs, checkoutImageInputs()) : null;
+
+	if (stale !== null) return failed(stale);
 	const trace = openTraceFile(layout.trace, layout.workspace);
 
 	if (trace.isErr()) return failed(trace.error.message);

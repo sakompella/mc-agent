@@ -516,7 +516,7 @@ bun run --cwd sandbox check
 XDG_RUNTIME_DIR=/run/user/$(id -u) systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" bun test --cwd sandbox --timeout 60000
 ```
 
-Resource bounds and their failure results are documented in [Sandbox resource limits](sandbox/README.md).
+Resource bounds and their failure results are documented in [Sandbox resource limits](sandbox/README.md). A run refuses to start when its checkout's store holds an image built from other inputs than the checkout's (`image.nix`, `flake.lock` and the files `sandbox/image.json` lists): rebuild and load both images after pulling a change to them, in every checkout that runs.
 
 A working systemd user manager and `/run/user/$(id -u)/bus` are required. The launcher pins that bus, checks that Podman uses systemd and verifies the container's memory and process limits before starting agent code. It refuses an unavailable manager or unenforced limits. Do not bypass this check by switching to cgroupfs. The outer scope above caps the test runner as well as its children, including adversarial tests.
 

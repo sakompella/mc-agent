@@ -10,8 +10,8 @@ import {
 	brokerSocketAt,
 	checkPodman,
 	hostPath,
-	imageId,
 	imageRef,
+	inspectImage,
 	launch,
 	loadImage,
 	refusalOfMapping,
@@ -20,6 +20,7 @@ import {
 	WORKSPACE_MOUNT,
 	workspaceUnder,
 } from "../src/launcher.ts";
+import { checkoutImageInputs } from "../src/image-inputs.ts";
 import { LIBRARY_STORE, libraryBundle } from "../src/runtime.ts";
 
 const IMAGE = process.env.LAMO_SANDBOX_TEST_IMAGE ?? "localhost/lamo-sandbox-probe:latest";
@@ -130,12 +131,13 @@ test.skipIf(skip !== null)("the launcher ignores a different Podman earlier on P
 	}
 });
 
-test.skipIf(skip !== null)("an image reference resolves to the id of the image the store holds under it, and a reference to no image is refused", async () => {
+test.skipIf(skip !== null)("an image reference resolves to the id of the image the store holds under it, carrying the checkout's inputs label, and a reference to no image is refused", async () => {
 	const listed = (await statePodman(["images", "--no-trunc", "--format", "{{.Repository}}:{{.Tag}} {{.ID}}"])).stdout.split("\n").map((line) => line.split(" "));
-	const resolved = await imageId(imageRef(IMAGE).unwrap(), hostEnv());
+	const resolved = await inspectImage(imageRef(IMAGE).unwrap(), hostEnv());
 
-	expect(resolved.isOk() ? `sha256:${resolved.value}` : resolved.error.message).toBe(listed.find(([name]) => name === IMAGE)?.[1] ?? "not listed");
-	expect((await imageId(imageRef("localhost/no-such-image:1").unwrap(), hostEnv())).isErr()).toBe(true);
+	expect(resolved.isOk() ? `sha256:${resolved.value.id}` : resolved.error.message).toBe(listed.find(([name]) => name === IMAGE)?.[1] ?? "not listed");
+	expect(resolved.isOk() && resolved.value.inputs).toBe(checkoutImageInputs());
+	expect((await inspectImage(imageRef("localhost/no-such-image:1").unwrap(), hostEnv())).isErr()).toBe(true);
 });
 
 const cli = (...args: string[]): string[] => [process.execPath, "src/cli.ts", ...args];

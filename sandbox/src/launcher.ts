@@ -5,6 +5,7 @@ import { Result, TaggedError, type UnhandledException } from "better-result";
 import { type Static, Type } from "typebox";
 import { Value } from "typebox/value";
 import type { Brand } from "./bridge/ids.ts";
+import { IMAGE_INPUTS_LABEL } from "./image-inputs.ts";
 import { isInside } from "./paths.ts";
 import { RESOURCE_LIMITS, type InfrastructureResult } from "./resource-limits.ts";
 import { hardenedText } from "./seccomp.ts";
@@ -507,9 +508,18 @@ export const checkPodman = (env: NodeJS.ProcessEnv, stateRoot: string = LAUNCHER
 export const loadImage = (tarball: string, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
 	withPodman(env, stateRoot, (prepared) => podmanOutput(prepared.podman, prepared.env, ["load", "--input", tarball]));
 
-/** The id of the image `image` names in the store the launcher runs images from, after the checks of `checkPodman`. */
-export const imageId = (image: ImageRef, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
-	withPodman(env, stateRoot, async (prepared) => (await podmanOutput(prepared.podman, prepared.env, ["image", "inspect", "--format", "{{.Id}}", image])).map((id) => id.trim()));
+/** An image in the launcher's store: its id, and its `lamo.image-inputs` label, null when it has none. */
+export type ImageInfo = { readonly id: string; readonly inputs: string | null };
+
+/** The id and inputs label of the image `image` names in the store the launcher runs images from, after the checks of `checkPodman`. */
+export const inspectImage = (image: ImageRef, env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<ImageInfo, Refused>> =>
+	withPodman(env, stateRoot, async (prepared) =>
+		(await podmanOutput(prepared.podman, prepared.env, ["image", "inspect", "--format", `{{.Id}}\t{{index .Labels "${IMAGE_INPUTS_LABEL}"}}`, image])).map((out) => {
+			const [id = "", inputs = ""] = out.trim().split("\t");
+
+			return { id, inputs: inputs === "" ? null : inputs };
+		}),
+	);
 
 /** Runs `command` as root of the user namespace the containers run in, through `podman unshare` with the launcher's environment, after the checks of `checkPodman`. Resolves with its stdout. */
 export const unshare = (command: readonly string[], env: NodeJS.ProcessEnv = process.env, stateRoot: string = LAUNCHER_STATE): Promise<Result<string, Refused>> =>
