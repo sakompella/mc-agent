@@ -1,0 +1,45 @@
+{
+  "label": "swarm-t13",
+  "set": "lamo_f",
+  "play": {
+    "kind": "bench",
+    "task": "T13",
+    "seed": 1,
+    "template": "t13-w1"
+  },
+  "seconds": 600,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "anthropic",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        }
+      },
+      "spendUsd": 5
+    },
+    "spend_cap_usd": 5,
+    "frames": false
+  },
+  "team": {
+    "stagger_s": 5,
+    "players": [
+      {
+        "set": "lamo_f",
+        "role": "lead and crafter: plan the team's work in /team/plans, craft the tools and the sword, smelt the iron",
+        "personality": "decisive, short messages"
+      },
+      {
+        "set": "lamo_f2",
+        "role": "lumberjack: logs, planks and sticks for the team, handed to the lead",
+        "personality": "steady and thorough"
+      },
+      {
+        "set": "lamo_f3",
+        "role": "miner: cobblestone, coal and iron ore for the team, handed to the lead",
+        "personality": "bold, explores caves"
+      }
+    ]
+  }
+}

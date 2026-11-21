@@ -21,7 +21,8 @@ import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, Stop, takeDownTaskWorld } from "./runner.ts";
-import { type LoadedSpec, loadSpec } from "./run-spec.ts";
+import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
+import { entryOf, runTeam } from "./team.ts";
 import { drawScene } from "./scene.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
@@ -235,6 +236,31 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued
 		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server, respawnProtectionS: play.respawn_protection_s }, contestant, { seconds: spec.seconds, kill });
 	});
 
+/** The team run `spec` names on the site's set: a contestant per player, each on its own set's client, and one stage, whose run directory holds the team's files. */
+const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<LoadedSpec["team"]>) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const sets = yield* Sets;
+			const server = yield* sets.server(site.set.name);
+			const stage = yield* stageOf(site, spec, yield* programmingAgent({ root: ROOT, set: site.set, server, spec }));
+			const teamDir = join(site.runsDir, stage.runId);
+
+			const members = yield* Effect.forEach(team.players, (player) =>
+				Effect.gen(function* () {
+					const set = yield* sets.named(player.set);
+					const playerSpec = yield* Effect.fromResult(teamPlayerSpec(spec, player, file));
+					const contestant = yield* programmingAgent({ root: ROOT, set, server, spec: playerSpec, teamDir });
+					const services = yield* Layer.build(Layer.mergeAll(Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)), Remote.layer(set)));
+
+					return { set, entry: entryOf(set.player, player), spec: playerSpec, contestant, services };
+				}),
+			);
+
+			trialRunning = true;
+			yield* Console.log(JSON.stringify(yield* runTeam(site, stage, members, spec, team.stagger_s)));
+		}),
+	);
+
 const run = Command.make(
 	"run",
 	{
@@ -263,6 +289,10 @@ const run = Command.make(
 			const spec = yield* Effect.fromResult(loadSpec(args.spec, Option.getOrUndefined(args.aiConfig)));
 
 			if (spec.human !== undefined && spec.kill_at_s !== undefined) return yield* usage("a human run has no kill: leave kill_at_s out");
+
+			const team = spec.team;
+
+			if (team !== undefined) return yield* onSet(spec.set, (site) => teamRun(site, spec, args.spec, team));
 
 			yield* onSet(spec.set, (site) => {
 				const once = Effect.gen(function* () {

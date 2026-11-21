@@ -143,6 +143,8 @@ export interface ProgrammingAgentOptions {
 	readonly image?: string;
 	/** The segment of a stopped run this one goes on from (`sandbox/src/cli.ts`, `--continue`): its agent's run directory, why it stopped, the run's play time. */
 	readonly continued?: { readonly from: string; readonly why: string; readonly played_s: number };
+	/** The team run's directory, with its roster, mailbox and shared folder (`team.ts`, `sandbox/src/cli.ts --team-dir`), when the agent plays in a team. */
+	readonly teamDir?: string;
 }
 
 /**
@@ -247,6 +249,8 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				];
 
 				if (options.set.controlLeaseMs !== undefined) flags.push("--control-lease-ms", String(options.set.controlLeaseMs));
+
+				if (options.teamDir !== undefined) flags.push("--team-dir", options.teamDir);
 
 				if (options.continued !== undefined) {
 					const continued = `${dir}/continue.json`;
