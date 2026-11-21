@@ -100,12 +100,13 @@ test("plumbing errors count the executions that met each kind once, whoever answ
 			refusal("c", "request", 6, "bad-json"),
 			action("b", 7, "unknown", { error: "ApplicationUnknown" }),
 			action("b", 8),
+			refusal("d", "say", 9, "read-off"),
 		],
 		null,
 	);
 
-	expect(got.plumbing_errors).toEqual({ ApplicationUnknown: 1, BadArgument: 2, NoControl: 1 });
-	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl"]);
+	expect(got.plumbing_errors).toEqual({ ApplicationUnknown: 1, BadArgument: 2, NoControl: 1, ReadOff: 1 });
+	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl", "ReadOff"]);
 });
 
 test("the main model's turns and AI calls from code are timed, in play, and a stage with no sample is left out", () => {

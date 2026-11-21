@@ -4,6 +4,8 @@
  */
 export { RecordFromReplEra, RecordVersionUnknown, REPL_ERA_READERS } from "./record-parser.ts";
 
+export { refusalKind } from "../../mcsdk/src/refusal.ts";
+
 export { parseTraceLine, TraceLineInvalid, type TraceLine, type Json } from "./trace.ts";
 
 export { parseRecordedManifest, ManifestInvalid, MANIFEST_VERSION, TRACE_SCHEMA, type Manifest, type HistoricalManifest, type RecordedManifest } from "./manifest.ts";

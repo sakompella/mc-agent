@@ -3,7 +3,7 @@ import { Effect, FileSystem, Option, Predicate, Schema } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round, sum } from "@lamo/core/python-numbers";
 import { byCodePoint, splitLines } from "@lamo/core/python-text";
-import { parseTraceLine, type TraceLine } from "../../sandbox/src/records.ts";
+import { parseTraceLine, refusalKind, type TraceLine } from "../../sandbox/src/records.ts";
 import type { CodeMetrics, Percentiles } from "./run-record.ts";
 import { RecordUnreadable } from "./run-records.ts";
 
@@ -12,16 +12,6 @@ export const LONG_EXECUTION_S = 30;
 const PROGRAM_SUFFIXES = [".ts", ".js"];
 
 export const GAME_ACTIONS: ReadonlySet<string> = new Set(["move", "look", "aim", "interact", "gui.click", "say", "stop"]);
-
-/** The SDK's kind of a broker refusal code (`mcsdk/src/refusal.ts`). */
-const REFUSAL_KINDS: ReadonlyMap<string, string> = new Map([
-	["bad-request", "BadArgument"],
-	["execution-ended", "Cancelled"],
-	["no-control", "NoControl"],
-	["preempted", "Preempted"],
-	["client-gone", "ClientGone"],
-	["busy", "Busy"],
-]);
 
 /** The prefix of the trace lines `mcsdk.bot` writes, one per step call (`mcsdk/src/bot.ts`). */
 const BOT_PREFIX = "bot.";
@@ -79,7 +69,7 @@ const plumbingError = (line: TraceLine): string | undefined => {
 	if (line.kind !== "event" || line.status !== "refused") return undefined;
 	const code = String(line.attrs["code"]);
 
-	return GAME_ACTIONS.has(line.name) || (line.name === "request" && code === "bad-request") ? (REFUSAL_KINDS.get(code) ?? code) : undefined;
+	return GAME_ACTIONS.has(line.name) || (line.name === "request" && code === "bad-request") ? refusalKind(code) : undefined;
 };
 
 /** Nearest-rank percentiles of a nonempty list. */
