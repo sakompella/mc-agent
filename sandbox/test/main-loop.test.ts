@@ -319,13 +319,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 	test("a teammate's message arrives labelled with its sender, and says when it was sent to all", async () => {
 		const teamDir = mkdtempSync(join(tmpdir(), "team-loop-"));
 
-		writeFileSync(
-			join(teamDir, "roster.json"),
-			JSON.stringify([
-				{ name: "lamo", role: "mine" },
-				{ name: "lamo_b", role: "build" },
-			]),
-		);
+		writeFileSync(join(teamDir, "roster.json"), JSON.stringify([{ name: "lamo" }, { name: "lamo_b" }]));
 		writeFileSync(join(teamDir, "mail.jsonl"), "");
 		mkdirSync(join(teamDir, "shared"));
 		const t = await simRuntime({ about: ABOUT, team: teamAt(teamDir, "lamo").unwrap() });

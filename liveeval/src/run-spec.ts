@@ -122,12 +122,11 @@ export const AgentSpec = Schema.Struct({
 const SetName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/)));
 
 /**
- * One player of a team: the set whose client it plays through (the run's set, or a player of that set's server that `tools/clients.sh add` made), its role in the team,
- * an optional personality, so that the players' attempts differ, and its agent's settings over the run's, key by key (an `ai_config` or `ai_config_file` here replaces the run's AI config).
+ * One player of a team: the set whose client it plays through (the run's set, or a player of that set's server that `tools/clients.sh add` made),
+ * an optional personality, so that the players' attempts differ (no role: the players split the work themselves), and its agent's settings over the run's, key by key (an `ai_config` or `ai_config_file` here replaces the run's AI config).
  */
 export const TeamPlayer = Schema.Struct({
 	set: SetName,
-	role: Schema.NonEmptyString,
 	personality: Schema.optionalKey(Schema.NonEmptyString),
 	agent: Schema.optionalKey(Schema.JsonObject),
 });

@@ -55,24 +55,24 @@ Everything else comes from that segment's `spec.json`, so `--ai-config` is refus
 
 ## Team runs
 
-A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several programming agents, one per player, play its task together on the spec's set's server, on one world, for one score. `liveeval/specs/swarm-t13.json` plays bench task T13 with a lead, a lumberjack and a miner.
+A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several programming agents, one per player, play its task together on the spec's set's server, on one world, for one score. `liveeval/specs/swarm-t13.json` plays bench task T13 with three players.
 
 ```json
 "team": {
   "stagger_s": 5,
   "players": [
-    { "set": "lamo_e", "role": "lead and crafter: ...", "personality": "decisive, short messages" },
-    { "set": "lamo_e2", "role": "miner: ...", "agent": { "ai_config_file": "kimi.json" } }
+    { "set": "lamo_e", "personality": "decisive, short messages" },
+    { "set": "lamo_e2", "agent": { "ai_config_file": "kimi.json" } }
   ]
 }
 ```
 
 - `play` is a bench task or free play on a template: one world for all. A team run has no `human` and no `kill_at_s`.
-- Each player's `set` is the spec's set or a player of its server (`tools/clients.sh add`, RUNBOOK.md, "Many clients on one server"); each plays through its own set's client and bridge. `role` and `personality` go into its first message with the team objective and the roster (`playerObjective`); the agent's docs say how messages and `/team` work. `agent` is the player's agent settings over the spec's, key by key; an `ai_config` or `ai_config_file` there replaces the spec's AI config. `spend_cap_usd` is each player's own.
+- Each player's `set` is the spec's set or a player of its server (`tools/clients.sh add`, RUNBOOK.md, "Many clients on one server"); each plays through its own set's client and bridge. No player gets a role: its first message has the team objective and the other players' names, and its `personality`, if the spec gives one, which no other player sees (`playerObjective`); the agent's docs say how messages and `/team` work. `agent` is the player's agent settings over the spec's, key by key; an `ai_config` or `ai_config_file` there replaces the spec's AI config. `spend_cap_usd` is each player's own.
 - The world is set up once and every player is put on the start with nothing; the agents start `stagger_s` seconds apart (default 5). `seconds` is the team's time limit in wall-clock seconds: the game is not frozen while one agent waits out a rate limit.
 - Every sandbox of the run gets `--team-dir`, the team's run directory: `roster.json`, `mail.jsonl` (the mailbox: one line per message, `{ time, from, to, text }`) and `shared/`, mounted at `/team`.
 - The team's score: done when any player meets the objective, at the earliest; each milestone at the first player who reached it; the rewards summed over the players (for T13, `iron_ingots_held` is the team's ingots). The run ends at the time limit, when a player meets an objective that ends a run, when every agent stopped, or at Ctrl-C.
-- Records: `logs/runs/RUN_ID/team.json` (the team score, each player's own, the message count, each player's run id and outcome) beside the roster, mailbox, shared folder and `server.jsonl`; each player's run is an ordinary run directory, `logs/runs/RUN_ID-PLAYER/`, whose record's verifier is the team's score with the player's own under `bench.player`, and whose agent run is `logs/programming-runs/RUN_ID-PLAYER/`.
+- Records: `logs/runs/RUN_ID/team.json` (the team score, each player's own, the message count, each player's run id, outcome and cost) beside the roster, mailbox, shared folder and `server.jsonl`; each player's run is an ordinary run directory, `logs/runs/RUN_ID-PLAYER/`, whose record's verifier is the team's score with the player's own under `bench.player`, and whose agent run is `logs/programming-runs/RUN_ID-PLAYER/`.
 
 ## Client options
 

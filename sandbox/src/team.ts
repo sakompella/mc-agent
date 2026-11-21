@@ -10,7 +10,7 @@ import { BadSpec, hostPath, type HostPath, sharedDirAt, type SharedDir } from ".
 export const PLAYER_NAME = /^[A-Za-z0-9_]{1,16}$/;
 
 /** A roster entry as the runner writes it; its optional `personality` is not used here. */
-const Member = Type.Object({ name: Type.String({ pattern: PLAYER_NAME.source }), role: Type.String(), personality: Type.Optional(Type.String()) }, { additionalProperties: false });
+const Member = Type.Object({ name: Type.String({ pattern: PLAYER_NAME.source }) }, { additionalProperties: false });
 
 export type { TeamMember };
 
@@ -44,8 +44,8 @@ export const teamAt = (rawDir: string, player: string): Result<Team, BadSpec> =>
 		if (text.isErr()) return refuse("has no readable roster.json");
 		const parsed = Result.try(() => JSON.parse(text.value));
 
-		if (parsed.isErr() || !Value.Check(Roster, parsed.value)) return refuse("has a roster.json that is not a JSON array of { name, role } with player names");
-		const roster: TeamMember[] = parsed.value.map(({ name, role }) => ({ name, role }));
+		if (parsed.isErr() || !Value.Check(Roster, parsed.value)) return refuse("has a roster.json that is not a JSON array of { name } with player names");
+		const roster: TeamMember[] = parsed.value.map(({ name }) => ({ name }));
 
 		if (new Set(roster.map((member) => member.name)).size !== roster.length) return refuse("has a roster.json that names a player twice");
 

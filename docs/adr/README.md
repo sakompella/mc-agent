@@ -45,4 +45,4 @@ Rules:
 | [0045](human-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret | user |
 | [0046](ai-approved/0046-typescript-only.md) | The project is TypeScript; Python left at tag `python-final` | agent |
 | [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames available, not required | agent |
-| [0048](ai-approved/0048-team-runs.md) | Team runs: several agents with roles on one world, pushed messages and a shared folder, one team score | agent |
+| [0048](ai-approved/0048-team-runs.md) | Team runs: several agents on one world, no assigned roles, pushed messages and a shared folder, one team score | agent |

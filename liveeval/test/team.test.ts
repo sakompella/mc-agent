@@ -13,10 +13,7 @@ const team = (overrides: Partial<typeof RunSpec.Encoded> = {}) =>
 			play: { kind: "bench", task: "T13", seed: 1, template: "t13-w1" },
 			agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "medium" } }, spendUsd: 5 }, bash_wait_ms: 30_000 },
 			team: {
-				players: [
-					{ set: "lamo_f", role: "lead" },
-					{ set: "swarm_a", role: "miner", agent: { bash_wait_ms: 5000 } },
-				],
+				players: [{ set: "lamo_f" }, { set: "swarm_a", agent: { bash_wait_ms: 5000 } }],
 			},
 			...overrides,
 		},
@@ -39,7 +36,7 @@ test("a team player's spec is the run's on its own set, with its agent settings 
 test("a team player's AI config replaces the run's", () => {
 	const spec = Result.getOrThrow(team());
 	const kimi = { aliases: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "high" } }, spendUsd: 5 };
-	const own = Result.getOrThrow(teamPlayerSpec(spec, { set: "swarm_b", role: "scout", agent: { ai_config: kimi } }, FILE));
+	const own = Result.getOrThrow(teamPlayerSpec(spec, { set: "swarm_b", agent: { ai_config: kimi } }, FILE));
 
 	expect(own.agent.ai_config.aliases["main"]?.route).toBe("cerebras");
 });
@@ -71,17 +68,13 @@ test("a player who meets the objective ends the team's run; a player's own death
 	expect(teamEnd(["died", undefined])).toBeUndefined();
 });
 
-test("each player is told its own role and the others, not itself", () => {
-	const roster = [
-		{ name: "lamo_f", role: "lead" },
-		{ name: "swarm_a", role: "miner", personality: "careful" },
-	];
-
+test("each player is told the others' names and its own personality, not a role and not the others' personalities", () => {
+	const roster = [{ name: "lamo_f", personality: "terse" }, { name: "swarm_a", personality: "careful" }, { name: "swarm_b" }];
 	const told = playerObjective("Make an iron sword.", roster, "swarm_a");
 
 	expect(told).toContain("Make an iron sword.");
-	expect(told).toContain("miner");
 	expect(told).toContain("careful");
-	expect(told).toContain("lamo_f (lead)");
-	expect(told).not.toContain("swarm_a (miner)");
+	expect(told).toContain("The others: lamo_f, swarm_b.");
+	expect(told).not.toContain("terse");
+	expect(told).not.toContain("role");
 });

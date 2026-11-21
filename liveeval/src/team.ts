@@ -18,16 +18,15 @@ import type { End, ScoreFields, Scoring } from "./scoring.ts";
 import { serverVersions } from "./telemetry.ts";
 import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
 
-/** A player of the team as its agent is told it: its name in the game, its role and its personality. */
+/** A player of the team: its name in the game and, told only to itself, its personality. */
 export interface RosterEntry {
 	readonly name: string;
-	readonly role: string;
 	readonly personality?: string;
 }
 
 /**
- * What player `me` is told at the start, in place of the objective: the team's objective, that the team is scored together, its role, the roster, and how to reach the
- * others. How the messages and the shared folder work is in the agent's docs (sandbox/agent-docs/HARNESS.md).
+ * What player `me` is told at the start, in place of the objective: the team's objective, that the team is scored together, the others' names, its own personality if it has one,
+ * and how to reach the others. No player is given a role: the players split the work as they choose (ADR-0048). How the messages and the shared folder work is in the agent's docs (sandbox/agent-docs/HARNESS.md).
  */
 export const playerObjective = (objective: string, roster: ReadonlyArray<RosterEntry>, me: string): string => {
 	const self = roster.find((entry) => entry.name === me);
@@ -36,8 +35,8 @@ export const playerObjective = (objective: string, roster: ReadonlyArray<RosterE
 	return [
 		`Team objective: ${objective}`,
 		`You are ${me}, one of ${roster.length} players who work toward it together in this world. The team is scored together: what any player achieves counts for all.`,
-		`Your role: ${self?.role ?? "player"}.${self?.personality === undefined ? "" : ` Your personality: ${self.personality}.`}`,
-		others.length === 0 ? "You play alone." : `The others: ${others.map((entry) => `${entry.name} (${entry.role})`).join("; ")}.`,
+		...(self?.personality === undefined ? [] : [`Your personality: ${self.personality}.`]),
+		others.length === 0 ? "You play alone." : `The others: ${others.map((entry) => entry.name).join(", ")}.`,
 		"All players start at the same place. Reach a teammate with `message NAME TEXT` (or `message all TEXT`) in bash, or mcsdk.core.message in a program; their messages reach you as they come. /team is a folder every player reads and writes.",
 	].join("\n");
 };
@@ -89,8 +88,7 @@ export interface Member {
 export const rosterOf = (members: ReadonlyArray<Pick<Member, "entry">>): ReadonlyArray<RosterEntry> => members.map((member) => member.entry);
 
 /** A player's entry: `player` is its name in the game, from its set. */
-export const entryOf = (player: string, teamPlayer: TeamPlayer): RosterEntry =>
-	teamPlayer.personality === undefined ? { name: player, role: teamPlayer.role } : { name: player, role: teamPlayer.role, personality: teamPlayer.personality };
+export const entryOf = (player: string, teamPlayer: TeamPlayer): RosterEntry => (teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
 
 /** The team's shared files: the roster, the mailbox each player's runtime appends to, and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`). */
 export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "shared", record: "team.json" } as const;
@@ -103,13 +101,20 @@ class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { reason: S
 	}
 }
 
-/** The team's run directory: the roster, an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+/** The team's run directory: the roster (names only: a personality is told only to its own player), an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
 const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
 		yield* fs.makeDirectory(dir, { recursive: true });
-		yield* fs.writeFileString(`${dir}/${TEAM_FILES.roster}`, `${JSON.stringify(roster, null, 2)}\n`);
+		yield* fs.writeFileString(
+			`${dir}/${TEAM_FILES.roster}`,
+			`${JSON.stringify(
+				roster.map(({ name }) => ({ name })),
+				null,
+				2,
+			)}\n`,
+		);
 		yield* fs.writeFileString(`${dir}/${TEAM_FILES.mail}`, "");
 
 		for (const sub of ["", ...SHARED_DIRS.map((name) => `/${name}`)]) {
@@ -134,7 +139,7 @@ export const memberRunId = (teamRunId: string, player: string): string => `${tea
 
 /**
  * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, starts each player's
- * agent `stagger_s` apart with its role and the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
+ * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
  * and every player back with each step attempted. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
  */
@@ -319,7 +324,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 						rows.push({
 							player: member.set.player,
 							set: member.set.name,
-							role: member.entry.role,
 							run_id: memberRunId(stage.runId, member.set.player),
 							agent_outcome: null,
 							failure: reported.failure.message,
@@ -365,7 +369,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					rows.push({
 						player: member.set.player,
 						set: member.set.name,
-						role: member.entry.role,
 						run_id: memberRunId(stage.runId, member.set.player),
 						agent_outcome: agentOutcome,
 						cost_usd: report?.usage.cost_usd ?? null,

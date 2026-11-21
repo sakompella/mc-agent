@@ -40,7 +40,7 @@ if (values.roster === true) {
 		process.exit(1);
 	}
 
-	for (const { name, role } of answer.value.roster) console.log(`${name}${name === answer.value.player ? " (you)" : ""}: ${role}`);
+	for (const { name } of answer.value.roster) console.log(`${name}${name === answer.value.player ? " (you)" : ""}`);
 	process.exit(0);
 }
 

@@ -413,7 +413,7 @@ export type DecisionArgs<C extends Record<string, string> = Record<string, strin
 export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
 
 /** One player of a team and what they were asked to do. */
-export type TeamMember = { name: string; role: string };
+export type TeamMember = { name: string };
 
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }

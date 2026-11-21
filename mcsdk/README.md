@@ -274,7 +274,7 @@ Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `Un
 
 ## The `message` command
 
-`message NAME|all TEXT...`, on the sandbox's `PATH`, sends TEXT to the teammate NAME or to every other player on the team: the same request as `core.message`. It prints `sent to NAME` and exits 1 when the message is refused (printing why) and 2 on bad usage. `message --roster` prints the team, one player per line as `NAME: ROLE`, with `(you)` after your own name. `message -h` prints its usage. It is not part of `mcsdk`.
+`message NAME|all TEXT...`, on the sandbox's `PATH`, sends TEXT to the teammate NAME or to every other player on the team: the same request as `core.message`. It prints `sent to NAME` and exits 1 when the message is refused (printing why) and 2 on bad usage. `message --roster` prints the team, one player name per line, with `(you)` after your own name. `message -h` prints its usage. It is not part of `mcsdk`.
 
 ## Outside the sandbox
 

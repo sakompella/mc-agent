@@ -1,6 +1,6 @@
 ## Team
 
-You play on a team: other players, each run by an agent like you, are on the same server working toward one objective. Your teammates and what each was asked to do are named at the end of this file, and `message --roster` prints them.
+You play on a team: other players, each run by an agent like you, are on the same server working toward one objective. Your teammates are named at the end of this file, and `message --roster` prints them.
 
 Send a message to one teammate with `message NAME TEXT...` in bash, or to every other player with `message all TEXT...`. From a program, call `mcsdk.core.message(to, text)`. A text is 1 to 1000 characters, and you can send 10 a minute. A message goes only to teammates, and a teammate may be busy and answer later or not at all. Only your main conversation's programs can send messages; subagents and forks cannot.
 

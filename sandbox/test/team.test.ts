@@ -6,11 +6,7 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { followMail, isFor, type MailLine, mailReader, teamAt } from "../src/team.ts";
 import { simRun, simRuntime } from "./support.ts";
 
-const ROSTER = [
-	{ name: "ann", role: "mine" },
-	{ name: "bob", role: "build" },
-	{ name: "cy", role: "scout" },
-];
+const ROSTER = [{ name: "ann" }, { name: "bob" }, { name: "cy" }];
 
 const mail = (from: string, to: string, text: string): MailLine => ({ time: "2026-11-21T10:00:00.000Z", from, to, text });
 
@@ -106,8 +102,8 @@ describe("the mailbox reader", () => {
 });
 
 describe("a team directory", () => {
-	test("gives the player, roster (without any personality), mailbox and shared folder", () => {
-		makeTeam(JSON.stringify(ROSTER.map((member) => ({ ...member, personality: "curt" }))));
+	test("gives the player, roster, mailbox and shared folder", () => {
+		makeTeam();
 		const team = teamAt(dir, "bob").unwrap();
 
 		expect(team).toMatchObject({ player: "bob", roster: ROSTER, mail: join(dir, "mail.jsonl"), shared: join(dir, "shared") });
@@ -119,7 +115,7 @@ describe("a team directory", () => {
 		expect(teamAt(dir, "").isErr()).toBe(true);
 		expect(teamAt(`${dir}/missing`, "bob").isErr()).toBe(true);
 
-		for (const roster of [{}, [{ name: "bad name!", role: "x" }], [{ name: "bob" }], [...ROSTER, ROSTER[0]]]) {
+		for (const roster of [{}, [{ name: "bad name!" }], [{ name: "bob", role: "build" }], [...ROSTER, ROSTER[0]]]) {
 			writeFileSync(join(dir, "roster.json"), JSON.stringify(roster));
 			expect(teamAt(dir, "bob").isErr()).toBe(true);
 		}
@@ -230,7 +226,7 @@ describe("the message command", () => {
 		try {
 			expect(await message(run.layout.socket, "bob", "meet", "at the", "river")).toMatchObject({ code: 0, out: "sent to bob\n" });
 			expect(posted).toMatchObject([{ from: "ann", to: "bob", text: "meet at the river" }]);
-			expect((await message(run.layout.socket, "--roster")).out).toBe("ann (you): mine\nbob: build\ncy: scout\n");
+			expect((await message(run.layout.socket, "--roster")).out).toBe("ann (you)\nbob\ncy\n");
 			expect(await message(run.layout.socket, "zed", "hi")).toMatchObject({ code: 1, err: expect.stringContaining("zed is not on the team") });
 			expect((await message(run.layout.socket, "bob")).code).toBe(2);
 		} finally {
@@ -260,7 +256,7 @@ describe("a runtime with a team", () => {
 			]);
 			expect(readFileSync(join(dir, "mail.jsonl"), "utf8").trimEnd().split("\n").at(-1)).toContain('"from":"bob","to":"ann","text":"on my way"');
 			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).team).toEqual({ dir, roster: ROSTER });
-			expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8")).toContain("bob (you), build");
+			expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8")).toContain("The team: ann, bob (you), cy.");
 		} finally {
 			await t.stop();
 		}
