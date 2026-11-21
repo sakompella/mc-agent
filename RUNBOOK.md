@@ -2,7 +2,7 @@
 
 To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`). Historical setup notes remain in `docs/history/`.
 
-Machine roles: server-box hosts the `lamo`, `lamo_b` and `lamo_c` servers, the first two clients, their agents and the run viewer. The M4 Mac (`mac-a`) hosts the native `lamo_c` and `lamo_m` clients. Its `lamo-box` Lima VM hosts the `lamo_m` server, evaluator, broker and sandbox ("Mac client with a Lima sandbox"). The M5 is the inference host. `docs/ARCHITECTURE.md` says what the parts are.
+Machine roles: server-box hosts the `lamo`, `lamo_b`, `lamo_c` and `lamo_d` servers, the first two clients, their agents and the run viewer. The M4 Mac (`mac-a`) hosts the native `lamo_c`, `lamo_d` and `lamo_m` clients. Its `lamo-box` Lima VM hosts the `lamo_m` server, evaluator, broker and sandbox ("Mac client with a Lima sandbox"). The M5 is the inference host. `docs/ARCHITECTURE.md` says what the parts are.
 
 The Paper server runs on `server-box` (NixOS, x86_64, on the tailnet), started with `server/run.sh` in `~/lamo/server/server`, by a boot unit or by `tools/mc.sh up` ("Boot units", "Server on server-box"). The M4 can host the server too ("Switch the server host"). The M4 can run a hidden client as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
 
@@ -96,7 +96,7 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
-`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. On server-box the units are servers and clients for `lamo` and `lamo_b`, the `lamo_c` server and its tunnel, and the viewer. The `lamo_c` client is a LaunchAgent on the Mac and stays there.
+`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. On server-box the units are servers and clients for `lamo` and `lamo_b`, the `lamo_c` and `lamo_d` servers and their tunnels, and the viewer. The `lamo_c` and `lamo_d` clients are LaunchAgents on the Mac and stay there.
 
 ```sh
 tools/mc.sh install-units          # writes the files, daemon-reload, enable; starts nothing. Run again after a pull that changes a unit
@@ -108,7 +108,7 @@ A new set's units are enabled by running `install-units` again after its setting
 
 Servers and clients have `CPUWeight=400` (the default is 100) because hp's CPU was saturated by other jobs and client fps fell to 22 to 29 (`.audit/reports/lag-scan-2026-10-29.md`). The tunnel and the viewer keep the default.
 
-The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` and `down` end the process a unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts; cage exits 0); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. The `lamo_c` Mac client survives an hp reboot but keeps a dead server connection: `tools/mc.sh --set lamo_c restart-client` after it.
+The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` and `down` end the process a unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts; cage exits 0); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. The `lamo_c` and `lamo_d` Mac clients survive an hp reboot but keep a dead server connection: `tools/mc.sh --set lamo_c restart-client` (or `lamo_d`) after it.
 
 ## Run viewer
 
@@ -246,13 +246,14 @@ bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/src/site.ts` and `client/linux/run.sh` read, so `rcon`, `setup-server`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.
 
-These three sets use the main server-box checkout's `run/`. `lamo_m` has separate Mac and Lima checkouts ("Mac client with a Lima sandbox"):
+These four sets use the main server-box checkout's `run/`. `lamo_m` has separate Mac and Lima checkouts ("Mac client with a Lima sandbox"):
 
 | Set | Settings | Server directory | Game, RCON port | Player | Bridge | Render node |
 | --- | --- | --- | --- | --- | --- | --- |
 | `lamo` | `run/site.env` | `~/lamo/server/server` | 25565, 25575 | `lamo` | 8766, `run/bridge-token` | 128 |
 | `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` | 25566, 25576 | `lamo_b` | 8767, `run/sets/lamo_b.token` | 129 |
 | `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` | 25567, 25577 | `lamo_c` | 8773, `run/sets/lamo_c.token` | M4 |
+| `lamo_d` | `run/sets/lamo_d.env` | `~/lamo/server-d/server` | 25569, 25579 | `lamo_d` | 8776, `run/sets/lamo_d.token` | M4 |
 
 Make a new set (here `lamo_c`):
 
@@ -276,6 +277,8 @@ MC_CLIENT_DIR=/Users/USER/.local/share/lamo/mc-agent-tampering-c
 The Mac checkout has its own `run/sets/lamo_c.env`, with the same player, server address and ports, but no `MC_CLIENT_SSH`. Its `MC_CLIENT_TOKEN_FILE` names the Mac's absolute token path. Copy the same secret token to each host, mode 600, without printing it. The bridge binds only to loopback on the Mac. Port 8773 avoids the Mac instance ports 8766 through 8770 and hp's run viewer on 8771.
 
 Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more than two heavy jobs on the fanless M4. Named Mac clients run with `nice -n 10`, a separate launchd label, `dev.lamo.mc.lamo_c.client`, and an instance and logs below `run/client/lamo_c/`. The default Mac client keeps its original priority and `kickstart -k` restart path. Starting a named client also prints load and free-memory readings.
+
+`lamo_d` is a second set of the same shape: BlueMap 8104, its own Mac checkout `~/.local/share/lamo/mc-agent-tampering-d`, LaunchAgent `dev.lamo.mc.lamo_d.client`, tunnel `lamo-tunnel@lamo_d.service`. Each Mac client needs its own checkout (its own `client/main` link, `client/_mods_cache`, compiled guard, `mod/build/libs/lamo-0.1.0.jar` and `bun install`): clone the repo next to the others, then link or copy those from an existing Mac checkout and put the set's token and `run/sets/NAME.env` there. Commands below take the set name in place of `lamo_c`; the bridge port is the set's own (8776 for `lamo_d`).
 
 Run these steps on server-box. The tunnel is the boot unit `lamo-tunnel@lamo_c.service` ("Boot units"), which runs in hp's user manager, outside T3's service cgroup, and restarts after a lost SSH connection. `status` and `up` check the bridge on hp through this tunnel, not only on the Mac.
 
