@@ -46,10 +46,19 @@ class RunIdAndCommandPropertiesTest {
     }
 
     @HegelTest
-    fun anExtraArgumentInvalidatesEachCommand(tc: TestCase) {
-        val command = tc.draw(sampledFrom(listOf("run", "start", tc.draw(validId)), listOf("run", "stop"), listOf("run", "status")))
+    fun anExtraArgumentInvalidatesStopAndStatus(tc: TestCase) {
+        val command = tc.draw(sampledFrom(listOf("run", "stop"), listOf("run", "status")))
         val parsed = LamoCommand.parse((command + tc.draw(word)).toTypedArray())
         assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, parsed)
+    }
+
+    @HegelTest
+    fun aStartTakesPlayersExactlyWhenEachIsAPlayerName(tc: TestCase) {
+        val id = tc.draw(validId)
+        val players = tc.draw(lists(oneOf(word, fromRegex("[A-Za-z0-9_]{1,16}"))).maxSize(4))
+        val parsed = LamoCommand.parse((listOf("run", "start", id) + players).toTypedArray())
+        val names = players.all { it.matches(Regex("[A-Za-z0-9_]{1,16}")) }
+        assertEquals(if (names) LamoCommand.Parsed.Start(RunId(id), players) else null, parsed as? LamoCommand.Parsed.Start)
     }
 
     @HegelTest
