@@ -415,7 +415,8 @@ class SightTest {
         assertEquals(largeEnough, got.isNotEmpty())
     }
 
-    private fun drop(depth: Double, name: String?) = Candidate("item", Box(-0.125, 0.0, depth - 0.125, 0.125, 0.25, depth + 0.125), drawn = true) { name }
+    private fun drop(depth: Double, name: String?) =
+        Candidate("item", Box(-0.125, 0.0, depth - 0.125, 0.125, 0.25, depth + 0.125), drawn = true, item = { name })
 
     @Test
     fun aNearDroppedItemIsNamedAndAFarOneIsNot() {
@@ -441,10 +442,34 @@ class SightTest {
         assertThrows(IllegalArgumentException::class.java) { SightedEntity("cow", ScreenBox(0.0, 0.0, 0.5, 0.5), "oak_log") }
     }
 
+    private fun person(kind: String, depth: Double, name: String?) =
+        Candidate(kind, Box(-0.3, 0.1, depth - 0.3, 0.3, 1.9, depth + 0.3), drawn = true, name = { name })
+
+    @Test
+    fun aPlayerWithinSixtyFourBlocksCarriesItsNameAndOneBeyondDoesNot() {
+        val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
+        fun nameAt(depth: Double) =
+            Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", depth, "lamo_e5")), 200.0, 10000, 10000).entities.single().name
+        assertEquals(listOf("lamo_e5", null), listOf(60.0, 70.0).map(::nameAt))
+    }
+
+    @Test
+    fun onlyAPlayerCarriesANameAndItIsAProfileName() {
+        val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
+        val cow = Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("cow", 3.0, "Bessie")), 100.0, 640, 360).entities.single()
+        val odd = Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", 3.0, "x y")), 100.0, 640, 360).entities.single()
+        assertNull(cow.name)
+        assertNull(odd.name)
+        val named = SightedEntity("player", ScreenBox(0.0, 0.0, 0.5, 0.5), name = "lamo_e5")
+        assertEquals(mapOf("kind" to "player", "box" to ScreenBox(0.0, 0.0, 0.5, 0.5).wire(), "name" to "lamo_e5"), named.wire())
+        assertThrows(IllegalArgumentException::class.java) { SightedEntity("cow", ScreenBox(0.0, 0.0, 0.5, 0.5), name = "Bessie") }
+        assertThrows(IllegalArgumentException::class.java) { SightedEntity("player", ScreenBox(0.0, 0.0, 0.5, 0.5), name = "seventeen_chars_xx") }
+    }
+
     @Test
     fun theEntitiesWireHasExactlyTheseKeys() {
         assertEquals(setOf("entities"), EntitiesReport::class.java.declaredFields.map { it.name }.toSet())
-        assertEquals(setOf("kind", "box", "item", "blocks"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("kind", "box", "item", "blocks", "name"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
         assertEquals(setOf("left", "top", "right", "bottom"), ScreenBox::class.java.declaredFields.map { it.name }.toSet())
         val report =
             EntitiesReport(listOf(SightedEntity("iron_golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))

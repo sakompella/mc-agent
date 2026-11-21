@@ -472,7 +472,7 @@ export class Game {
 					observation.crosshair = frame.crosshair;
 					break;
 				case "entities":
-					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box, blocks }) => ({ kind, box, item: null, blocks })) ?? null);
+					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box, blocks, name }) => ({ kind, box, item: null, blocks, name })) ?? null);
 					break;
 				case "visibleSurfaces":
 					observation.visibleSurfaces = frame.visibleSurfaces;

@@ -6,6 +6,7 @@ import net.minecraft.core.BlockPos
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.ItemEntity
+import net.minecraft.world.entity.player.Player
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
@@ -53,7 +54,13 @@ internal object SightReader {
         val darken = frame.level.skyDarken
         val candidates =
             entitiesNear(frame).map {
-                Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) { litItemName(frame.level, it, nightVision, darken) }
+                Candidate(
+                    kind(it),
+                    box(it, frame.partialTick),
+                    drawnToPlayer(mc, frame, it),
+                    item = { litItemName(frame.level, it, nightVision, darken) },
+                    name = { (it as? Player)?.gameProfile?.name() },
+                )
             }
         Sight.entities(
             frame.view,
@@ -87,7 +94,7 @@ internal object SightReader {
             mc.entityRenderDispatcher.getRenderer(entity) !is NoopRenderer
     }
 
-    /** The entity's type, by game id: never its custom name, a player's name or what it holds. */
+    /** The entity's type, by game id: never its custom name, a player's name or what it holds. A player's name has its own field. */
     private fun kind(entity: Entity) = GameIds.of(entity.type)
 
     /** The entity's bounding box where the frame drew it. */

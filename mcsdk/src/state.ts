@@ -18,7 +18,7 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
 	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
 
-	return { kind: entity.kind, item: entity.item, blocks: entity.blocks, side, size };
+	return { kind: entity.kind, item: entity.item, blocks: entity.blocks, name: entity.name, side, size };
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -213,7 +213,9 @@ export const stateText = (state: FairState): string => {
 			? null
 			: `nearby: ${
 					[
-						...nearest(entities).map(({ kind, item, blocks, side }) => `${kind}${item === null ? "" : ` (${item})`}${blocks === null ? "" : ` ${roughBlocks(blocks)}`} ${side}`),
+						...nearest(entities).map(
+							({ kind, item, blocks, name, side }) => `${kind}${item === null ? "" : ` (${item})`}${name === null ? "" : ` (${name})`}${blocks === null ? "" : ` ${roughBlocks(blocks)}`} ${side}`,
+						),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
 					].join(", ") || "no entities in view"
 				}`;
