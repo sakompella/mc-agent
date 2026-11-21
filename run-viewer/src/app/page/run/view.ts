@@ -168,7 +168,7 @@ const imageView = (h: H, src: string, alt: string): Html => h.img([h.Class("shot
 
 const nopic = (h: H, text: string): Html => h.span([h.Class("nopic")], [text]);
 
-/** The frame at the playhead: the client's own screen when it is chosen, else the image the agent's model was last shown, or the newest observed frame with the last look in the corner. */
+/** The frame at the playhead: the client's own screen when it is chosen, else the image the agent's model was last shown, or the newest observed frame with the last look in the corner, or the client's own screen when the agent saw nothing yet (a run with frames off). */
 const frameView = (h: H, watch: Watch): Html => {
 	const { run, playhead } = watch;
 	const since = (at: number): string => clockText(at - run.startedAt);
@@ -190,15 +190,22 @@ const frameView = (h: H, watch: Watch): Html => {
 			return h.div(
 				[h.Class("frame")],
 				Option.match(Option.fromNullOr(shownAt(run, ["look", "frame"], playhead, choice)), {
-					onNone: () => [
-						nopic(
-							h,
-							Option.match(firstAfter(run, "look", playhead), {
-								onNone: () => "The agent never looked at the game in this run.",
-								onSome: (next) => `No look yet: the agent has not seen the game at ${since(playhead)}. First look at ${since(next.at)}.`,
-							}),
-						),
-					],
+					onNone: () =>
+						Option.match(Option.fromNullOr(shownAt(run, ["client"], playhead)), {
+							onNone: () => [
+								nopic(
+									h,
+									Option.match(firstAfter(run, "look", playhead), {
+										onNone: () => "The agent never looked at the game in this run.",
+										onSome: (next) => `No look yet: the agent has not seen the game at ${since(playhead)}. First look at ${since(next.at)}.`,
+									}),
+								),
+							],
+							onSome: (shown) => [
+								imageView(h, clientFrameUrl(run, shown.image), "the client's own screen"),
+								h.span([h.Class("cap client")], [`EVAL ONLY · the client's own screen; the agent saw no frame here · ${since(shown.at)}`]),
+							],
+						}),
 					onSome: (shown) => {
 						if (shown.kind === "look")
 							return [imageView(h, frameUrl(run, shown.image), "what the agent saw"), h.span([h.Class("cap look")], [`SEEN BY THE AGENT · ${since(shown.at)} · ${shown.via} ${shown.label}`])];
