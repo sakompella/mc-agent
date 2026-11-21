@@ -1173,6 +1173,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 			{ kind: "Item", box: { left: 50, top: 60, right: 70, bottom: 80 }, item: "Oak Log" },
 		],
 		visibleSurfaces: [{ name: "Oak Log", box: { left: 50, top: 20, right: 70, bottom: 90 }, cells: 5, turn: { yaw: -12, pitch: 3 }, blocks: null }],
+		screenCues: { crack: 2, attack: null, overlays: ["water"] as const, furnace: null, actionBar: null, title: null, subtitle: null },
 	};
 
 	const sim = new GameSim({ clock: systemClock, world: new World(), ...helpers });
@@ -1189,7 +1190,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 			runtimeSocketPath: run.layout.runtimeSocket,
 			trace,
 			game,
-			reads: ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames"],
+			reads: ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"],
 			papercut: () => undefined,
 		})
 	).unwrap();
@@ -1198,7 +1199,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 		for (const socket of [run.layout.socket, run.layout.forkSocket]) {
 			const sdk = connect(socket);
 
-			expect(await sdk.core.observe({ reads: ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames"] })).toMatchObject({ status: "ok", value: helpers });
+			expect(await sdk.core.observe({ reads: ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"] })).toMatchObject({ status: "ok", value: helpers });
 			const one = await sdk.core.observe({ reads: ["entities"] });
 
 			if (one.isErr()) throw new Error(one.error.kind);
@@ -1206,6 +1207,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 			expect(one.value).not.toHaveProperty("heightGrid");
 			expect(one.value).not.toHaveProperty("crosshair");
 			expect(one.value).not.toHaveProperty("visibleSurfaces");
+			expect(one.value).not.toHaveProperty("screenCues");
 		}
 	} finally {
 		await broker.stop();

@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { fairState, STATE_LINE_CHARS, STATE_TEXT_CHARS, stateText } from "../../mcsdk/src/state.ts";
-import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
+import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, ScreenCues, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { fence } from "../src/bridge/ids.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -125,11 +125,24 @@ const observation = gs.composite((tc): Drawn => {
 		),
 		entities: tc.draw(gs.optional(gs.arrays(entity(frame), { maxSize: 8 }))),
 		visibleSurfaces: tc.draw(gs.optional(gs.arrays(surface(frame), { maxSize: 16 }))),
+		screenCues: tc.draw(gs.optional(screenCues)),
 		heightGrid: tc.draw(gs.optional(grid)),
 	};
 
 	return { observation, frame };
 });
+
+const screenCues = gs.composite((tc): ScreenCues => ({
+	crack: tc.draw(gs.optional(gs.integers({ minValue: 0, maxValue: 9 }))),
+	attack: tc.draw(gs.optional(gs.composite((d) => ({ where: d.draw(gs.sampledFrom(["crosshair", "hotbar"] as const)), eighths: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+	overlays: tc.draw(gs.arrays(gs.sampledFrom(["fire", "water", "powderSnow", "inWall", "portal"] as const), { maxSize: 5, unique: true })),
+	furnace: tc.draw(
+		gs.optional(gs.composite((d) => ({ flame: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 8 }))), arrow: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 8 }))) }))),
+	),
+	actionBar: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
+	title: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
+	subtitle: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
+}));
 
 const surface = (frame: { width: number; height: number }) =>
 	gs.composite((tc): VisibleSurface => {
@@ -193,10 +206,28 @@ test("property: the state copies what the observation shows and derives the rest
 		expect(state.ground === null).toBe((seen.heightGrid ?? null) === null);
 		expect(state.surfaces?.map(({ name, blocks }) => [name, blocks]) ?? null).toEqual(seen.visibleSurfaces?.map(({ name, blocks }) => [name, blocks]) ?? null);
 
+		expect(state.cues).toEqual(seen.screenCues ?? null);
+
 		const everything = `${JSON.stringify(state)}\n${text}`;
 
 		for (const smuggled of ["81234", "97531", "SMUGGLED_BIOME", "424242", "position", "biome", "light", "seed"]) expect(everything).not.toContain(smuggled);
-		expect(Object.keys(state).toSorted()).toEqual(["camera", "chat", "crosshair", "effects", "entities", "ground", "hotbar", "hud", "inBlock", "inventory", "screen", "sky", "surfaces", "weather"]);
+		expect(Object.keys(state).toSorted()).toEqual([
+			"camera",
+			"chat",
+			"crosshair",
+			"cues",
+			"effects",
+			"entities",
+			"ground",
+			"hotbar",
+			"hud",
+			"inBlock",
+			"inventory",
+			"screen",
+			"sky",
+			"surfaces",
+			"weather",
+		]);
 		expect(text.length).toBeLessThanOrEqual(STATE_TEXT_CHARS);
 
 		for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
@@ -296,6 +327,27 @@ test("surfaces are placed across and down the frame, sized by their share of the
 	expect(fairState(fairStateBase).surfaces).toBeNull();
 });
 
+test("the cues are named in one line, each only while drawn, and a report of nothing says so", () => {
+	const cues: ScreenCues = {
+		crack: 4,
+		attack: { where: "crosshair", eighths: 5 },
+		overlays: ["fire", "water"],
+		furnace: { flame: 6, arrow: null },
+		actionBar: "Sleeping through the night",
+		title: "Day 3",
+		subtitle: null,
+	};
+
+	const seen = fairState({ ...fairStateBase, screenCues: cues });
+	const nothing: ScreenCues = { crack: null, attack: null, overlays: [], furnace: null, actionBar: null, title: null, subtitle: null };
+
+	expect(seen.cues).toEqual(cues);
+	expect(stateText(seen)).toContain('cues: crack stage 4/9; attack bar 5/8 at the crosshair; overlays fire water; furnace flame 6/8; action bar "Sleeping through the night"; title "Day 3"');
+	expect(stateText(fairState({ ...fairStateBase, screenCues: nothing }))).toContain("cues: none drawn");
+	expect(stateText(fairState(fairStateBase))).not.toContain("cues:");
+	expect(fairState(fairStateBase).cues).toBeNull();
+});
+
 test("property: over the simulator's states, the state matches the observation and its entities are placed and sized in the frame", () =>
 	hegel.testAsync(
 		async (tc) => {
@@ -331,6 +383,7 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", side: "ahead", size: "large" }]);
 			expect(dump?.text).toContain("in view: Skeleton ahead large");
 			expect(dump?.state.surfaces).toBeNull();
+			expect(dump?.state.cues).toBeNull();
 			const surfaces = await clock.until(game.state(["visibleSurfaces"]));
 			expect(surfaces?.state.surfaces).toEqual([{ name: "Stone", side: "ahead", level: "low", size: "large", blocks: 3 }]);
 			expect(surfaces?.state.entities).toBeNull();

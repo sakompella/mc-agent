@@ -22,6 +22,7 @@ import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { Entities, FrameSize } from "../../src/bridge/entities.ts";
 import type { HeightGrid } from "../../src/bridge/height-grid.ts";
+import type { Cues } from "../../src/bridge/screen-cues.ts";
 import type { Surfaces } from "../../src/bridge/surfaces.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
 import { encodeFrame } from "./render.ts";
@@ -52,6 +53,8 @@ export type SimOptions = {
 	entities?: Entities;
 	/** Serve these visible surfaces with every frame in the game world, as the mod does on a run that switches it on. */
 	visibleSurfaces?: Surfaces;
+	/** Serve these drawn action cues with every frame in the game world, as the mod does on a run that switches it on. */
+	screenCues?: Cues;
 	/** Serve a frame this many ticks after it is captured, as the mod serves one only once it has read it back. */
 	readbackTicks?: number;
 	/** The frame size the bridge reports beside each frame; `SIM_FRAME_SIZE` unless given. */
@@ -233,6 +236,7 @@ export class GameSim implements GamePort {
 			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
 			visibleSurfaces: inGame ? (this.options.visibleSurfaces ?? null) : null,
+			screenCues: inGame ? (this.options.screenCues ?? null) : null,
 		};
 
 		this.readingBack.push({ frame, at: this.options.clock.now() });

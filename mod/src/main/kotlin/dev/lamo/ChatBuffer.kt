@@ -40,12 +40,12 @@ class ChatBuffer(val boot: String, private val capacity: Int = DEFAULT_CAPACITY)
     companion object {
         const val DEFAULT_CAPACITY = 256
 
-        /** The longest text of one event. Longer text is cut and ends in an ellipsis. */
+        /** The longest text of one event. Longer text is cut and ends in an ellipsis; [clip] cuts to another [limit] the same way. */
         const val MAX_TEXT = 500
 
-        fun clip(text: String): String {
-            if (text.length <= MAX_TEXT) return text
-            val end = if (Character.isHighSurrogate(text[MAX_TEXT - 2])) MAX_TEXT - 2 else MAX_TEXT - 1
+        fun clip(text: String, limit: Int = MAX_TEXT): String {
+            if (text.length <= limit) return text
+            val end = if (Character.isHighSurrogate(text[limit - 2])) limit - 2 else limit - 1
             return text.substring(0, end) + "\u2026"
         }
     }

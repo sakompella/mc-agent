@@ -465,6 +465,9 @@ export class Game {
 				case "visibleSurfaces":
 					observation.visibleSurfaces = frame.visibleSurfaces;
 					break;
+				case "screenCues":
+					observation.screenCues = frame.screenCues;
+					break;
 			}
 		}
 

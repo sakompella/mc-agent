@@ -181,6 +181,11 @@ internal object BridgeHttp {
                 val report = frameRead(x, Lamo.visibleSurfaces) ?: return json(x, 503, mapOf("error" to "No visible surfaces for that frame"))
                 json(x, 200, report.wire())
             }
+            "/screen-cues" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.screenCues) ?: return json(x, 503, mapOf("error" to "No screen cues for that frame"))
+                json(x, 200, report.wire())
+            }
             "/frame" -> {
                 expect(method, "GET")
                 frame(x, received)

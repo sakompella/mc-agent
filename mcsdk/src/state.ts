@@ -1,4 +1,4 @@
-import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
+import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
 /** How many chat lines, entities, surfaces and inventory stacks the text names at most. */
 const SHOWN = { chat: 3, entities: 5, surfaces: 4, stacks: 12, hazards: 3 } as const;
@@ -112,6 +112,7 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
 		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
+		cues: observation.screenCues ?? null,
 		sky: observation.sky,
 		weather: observation.weather,
 		chat: chat.slice(-SHOWN.chat).map(({ sender, text }) => ({ sender, text })),
@@ -154,13 +155,35 @@ const inventoryText = (inventory: readonly Slot[]): string => {
 	].join("; ");
 };
 
+/** The longest action bar, title or subtitle the text quotes, in characters. */
+const CUE_TEXT_CHARS = 40;
+
+const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle }: ScreenCues): string => {
+	const quoted = (label: string, text: string | null): string | null => (text === null ? null : `${label} "${clip(text, CUE_TEXT_CHARS)}"`);
+
+	const parts = [
+		crack === null ? null : `crack stage ${crack}/9`,
+		attack === null ? null : `attack bar ${attack.eighths}/8 at the ${attack.where}`,
+		overlays.length === 0 ? null : `overlays ${overlays.join(" ")}`,
+		furnace === null
+			? null
+			: `furnace ${[furnace.flame === null ? null : `flame ${furnace.flame}/8`, furnace.arrow === null ? null : `arrow ${furnace.arrow}/8`].filter((part) => part !== null).join(" ")}`,
+		quoted("action bar", actionBar),
+		quoted("title", title),
+		quoted("subtitle", subtitle),
+	];
+
+	return `cues: ${parts.filter((part) => part !== null).join("; ") || "none drawn"}`;
+};
+
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the chat.
+ * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the
+ * action cues; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, ground, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, ground, cues, sky, weather, chat } = state;
 
 	const status = [
 		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
@@ -203,6 +226,7 @@ export const stateText = (state: FairState): string => {
 		seen,
 		ground === null ? null : `ground ${ground}`,
 		shown,
+		cues === null ? null : cuesText(cues),
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === null ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 

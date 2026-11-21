@@ -109,11 +109,11 @@ Keep the workspace and `control/` apart: only the workspace is mounted, so the t
 
 ## Helper reads
 
-A run spec's `agent.reads` (`["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames"]`) enables exactly the named helper reads for that run. Leave it out and the first three are on (the base environment, ADR-0042); `visibleSurfaces` (`mod/README.md`, "Visible surfaces") is on only when named, until its own ADR-0030 review (#240), and so is `itemNames`, which names the visible dropped items in the entities read (`mod/README.md`, "Entities in view"; #241); `[]` turns them all off. An unknown name refuses the spec. The broker checks the allow-list on both sandbox sockets, so a fork cannot bypass it. Code requests the selected data with `mcsdk.core.observe({ reads: ["entities"] })`. Height-grid names follow the grid's default.
+A run spec's `agent.reads` (`["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues"]`) enables exactly the named helper reads for that run. Leave it out and the first three are on (the base environment, ADR-0042); `visibleSurfaces` (`mod/README.md`, "Visible surfaces") is on only when named, until its own ADR-0030 review (#240), and so is `itemNames`, which names the visible dropped items in the entities read (`mod/README.md`, "Entities in view"; #241), and `screenCues` (`mod/README.md`, "Screen cues"; #243); `[]` turns them all off. An unknown name refuses the spec. The broker checks the allow-list on both sandbox sockets, so a fork cannot bypass it. Code requests the selected data with `mcsdk.core.observe({ reads: ["entities"] })`. Height-grid names follow the grid's default.
 
 A spec's `agent.height_grid` sets how far the grid reaches: `ahead`, 5 to 10 cells ahead (default 5), and `own_column`, whether each row starts with the rank of the player's own column (`mod/README.md`, "Own column"; default off until its ADR-0030 review, #244). Both come from the same rays; a spec with `height_grid` and without the `heightGrid` read is refused.
 
-The manifest records each selection in `switches.heightGrid`, `switches.crosshair`, `switches.entities`, `switches.visibleSurfaces` and `switches.itemNames`, and the grid's reach in `switches.gridAhead` and `switches.gridOwnColumn`. Liveeval copies those switches into the trial description. Runs with different selections do not compare.
+The manifest records each selection in `switches.heightGrid`, `switches.crosshair`, `switches.entities`, `switches.visibleSurfaces`, `switches.itemNames` and `switches.screenCues`, and the grid's reach in `switches.gridAhead` and `switches.gridOwnColumn`. Liveeval copies those switches into the trial description. Runs with different selections do not compare.
 
 ## Porcelain
 

@@ -28,6 +28,7 @@
     "LevelRendererMixin",
     "FogRendererMixin",
     "GuiRenderStateMixin",
+    "GuiGraphicsMixin",
     "ItemInHandRendererMixin",
     "ItemStackRenderStateMixin",
     "SubmitNodeStorageMixin",

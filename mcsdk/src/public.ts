@@ -29,10 +29,10 @@ export type Settled = { moved?: Displacement; blocked?: boolean };
 export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
 /**
- * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` and
- * `itemNames` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
+ * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces`,
+ * `itemNames` and `screenCues` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
  */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames";
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -124,6 +124,27 @@ export type SeenEntity = { kind: string; box: { left: number; top: number; right
  */
 export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks: number | null };
 
+/** A full-screen effect the frame draws over the world: the fire, the water, powder snow's frost, the block a camera is inside, or a portal. */
+export type ScreenOverlay = "fire" | "water" | "powderSnow" | "inWall" | "portal";
+
+/**
+ * The action cues the frame draws, each null (`overlays` empty) while it is not drawn, and never a count the screen does not show. `crack` is the stage, 0 to 9,
+ * of the crack overlay on the block under the crosshair. `attack` is how full the attack indicator's bar is, in eighths from 0 to 8, where the game draws it: at the
+ * crosshair or beside the hotbar, by the options. `overlays` are the full-screen effects in view (powder snow's frost only from a tenth of full). `furnace` is the
+ * flame (fuel left) and the arrow (smelting done), each in eighths from 1 to 8 and only while drawn, of the furnace screen that is open; no furnace elsewhere
+ * shows any. `actionBar`, `title` and `subtitle` are the texts the screen shows, one line of at most 120 characters. An input has not caused what a cue shows:
+ * it is only what the frame draws.
+ */
+export type ScreenCues = {
+	crack: number | null;
+	attack: { where: "crosshair" | "hotbar"; eighths: number } | null;
+	overlays: readonly ScreenOverlay[];
+	furnace: { flame: number | null; arrow: number | null } | null;
+	actionBar: string | null;
+	title: string | null;
+	subtitle: string | null;
+};
+
 /**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
  * `yaw` from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north.
@@ -161,9 +182,9 @@ export type InReach = { kind: "nothing" } | { kind: "target"; name: string; bloc
 /**
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
- * entities and block surfaces in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
- * light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or the run has its
- * helper read off (`crosshair`, `entities`, `surfaces`, `ground`).
+ * entities and block surfaces in view, the ground ahead as `ground`, the action cues the frame draws as `cues`, the sky's time of day and weather, and the newest chat
+ * lines. Never coordinates, the biome, light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or
+ * the run has its helper read off (`crosshair`, `entities`, `surfaces`, `ground`, `cues`).
  */
 export type FairState = {
 	screen: { kind: ScreenKind; title: string | null } | null;
@@ -177,6 +198,7 @@ export type FairState = {
 	entities: readonly EntityInView[] | null;
 	surfaces: readonly SurfaceInView[] | null;
 	ground: string | null;
+	cues: ScreenCues | null;
 	sky: SkyTime | null;
 	weather: Weather | null;
 	chat: readonly ChatLine[];
@@ -218,6 +240,7 @@ export type Observation = {
 	crosshair?: Crosshair | null;
 	entities?: readonly SeenEntity[] | null;
 	visibleSurfaces?: readonly VisibleSurface[] | null;
+	screenCues?: ScreenCues | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */

@@ -66,7 +66,7 @@ class ReadEndpoint {
 
 /**
  * The current lamo bridge as mod/README.md describes it, over real HTTP: the control session and `/input` of the mod with control routes
- * (`test/sim/mod-bridge.ts`), `/health`, `/frame` and, when asked, `/screen`, `/height-grid`, `/crosshair`, `/entities` and `/visible-surfaces`.
+ * (`test/sim/mod-bridge.ts`), `/health`, `/frame` and, when asked, `/screen`, `/height-grid`, `/crosshair`, `/entities`, `/visible-surfaces` and `/screen-cues`.
  */
 class FakeBridge extends ModBridge {
 	/** Every path asked for, in order. */
@@ -78,11 +78,13 @@ class FakeBridge extends ModBridge {
 	readonly crosshair = new ReadEndpoint();
 	readonly entities = new ReadEndpoint();
 	readonly surfaces = new ReadEndpoint();
+	readonly cues = new ReadEndpoint();
 	private readonly reads = new Map([
 		["/height-grid", this.height],
 		["/crosshair", this.crosshair],
 		["/entities", this.entities],
 		["/visible-surfaces", this.surfaces],
+		["/screen-cues", this.cues],
 	]);
 	frameStatus = 200;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
@@ -171,6 +173,7 @@ type Reads = {
 	entities?: boolean;
 	visibleSurfaces?: boolean;
 	itemNames?: boolean;
+	screenCues?: boolean;
 	pngLevel?: PngLevel;
 };
 
@@ -479,13 +482,35 @@ describe("BridgePort over the current bridge", () => {
 			body: { surfaces: [{ name: "Oak Log", box: { left: 0.5, top: 0.25, right: 0.75, bottom: 0.5 }, cells: 6, turn: { yaw: 20, pitch: -5 }, blocks: 7 }] },
 			parsed: [{ name: "Oak Log", box: { left: 320, top: 90, right: 480, bottom: 180 }, cells: 6, turn: { yaw: 20, pitch: -5 }, blocks: 7 }],
 		},
+		{
+			switch: "screenCues",
+			path: "/screen-cues",
+			body: { crack: 4, attack: { where: "hotbar", eighths: 5 }, overlays: ["fire", "powder_snow"], furnace: { arrow: 3 }, action_bar: "Sleeping through the night" },
+			parsed: {
+				crack: 4,
+				attack: { where: "hotbar", eighths: 5 },
+				overlays: ["fire", "powderSnow"],
+				furnace: { flame: null, arrow: 3 },
+				actionBar: "Sleeping through the night",
+				title: null,
+				subtitle: null,
+			},
+		},
 	] as const)("the --$switch switch", (read) => {
-		const endpoint = (bridge: FakeBridge) => ({ crosshair: bridge.crosshair, entities: bridge.entities, visibleSurfaces: bridge.surfaces })[read.switch];
+		const endpoint = (bridge: FakeBridge) => ({ crosshair: bridge.crosshair, entities: bridge.entities, visibleSurfaces: bridge.surfaces, screenCues: bridge.cues })[read.switch];
 
 		test("off: its path is never asked, even when the mod serves it, and frames carry none", async () => {
 			const bridge = new FakeBridge();
 			endpoint(bridge).body = read.body;
-			const port = portOf(bridge, 150, { heightGrid: true, crosshair: read.switch !== "crosshair", entities: read.switch !== "entities", visibleSurfaces: read.switch !== "visibleSurfaces" });
+
+			const port = portOf(bridge, 150, {
+				heightGrid: true,
+				crosshair: read.switch !== "crosshair",
+				entities: read.switch !== "entities",
+				visibleSurfaces: read.switch !== "visibleSurfaces",
+				screenCues: read.switch !== "screenCues",
+			});
+
 			await port.warmReads();
 			expect((await port.newestFrame()).unwrap("frame")?.[read.switch]).toBeNull();
 			expect(bridge.paths).not.toContain(read.path);
@@ -517,6 +542,7 @@ describe("BridgePort over the current bridge", () => {
 				crosshair: { name: "x=10 y=64" },
 				entities: { entities: [{ kind: "10 64 -3", box: { left: 0, top: 0, right: 1, bottom: 1 } }] },
 				visibleSurfaces: { surfaces: [{ name: "Stone 10 64", box: { left: 0, top: 0, right: 1, bottom: 1 }, cells: 1, turn: { yaw: 0, pitch: 0 } }] },
+				screenCues: { action_bar: "x".repeat(121) },
 			}[read.switch];
 			expect((await port.newestFrame()).unwrap("a coordinate for a name")?.[read.switch]).toBeNull();
 			mod.body = { unrelated: true };
@@ -582,6 +608,20 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 }, blocks: null }]);
 		bridge.surfaces.body = { surfaces: [{ ...surface, blocks: 13 }] };
 		expect((await port.newestFrame()).unwrap("too precise")?.visibleSurfaces).toBeNull();
+		bridge.stop();
+	});
+
+	test("a frame that draws no cue is an empty report, and a value past what the game draws is refused", async () => {
+		const bridge = new FakeBridge();
+		bridge.cues.body = {};
+		const port = portOf(bridge, 150, { screenCues: true });
+		expect((await port.newestFrame()).unwrap("nothing drawn")?.screenCues).toEqual({ crack: null, attack: null, overlays: [], furnace: null, actionBar: null, title: null, subtitle: null });
+
+		for (const body of [{ crack: 10 }, { attack: { where: "hotbar", eighths: 9 } }, { furnace: { flame: 0 } }, { overlays: ["fire", "fire"] }, { overlays: [] }, { title: "" }]) {
+			bridge.cues.body = body;
+			expect((await port.newestFrame()).unwrap(JSON.stringify(body))?.screenCues).toBeNull();
+		}
+
 		bridge.stop();
 	});
 
