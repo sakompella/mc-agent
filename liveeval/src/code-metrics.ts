@@ -166,6 +166,20 @@ const modelLatency = (played: ReadonlyArray<TraceLine>): Record<string, Percenti
 	);
 };
 
+/** The share of the played window each kind of activity covered, a share of the window's length: the main model's turns, bash commands, compaction summaries and game actions. They overlap (a command runs while the model is in a turn), so the shares do not sum to 1. */
+const timeShare = (played: ReadonlyArray<TraceLine>, window: Interval): Record<string, number> => {
+	const length = window[1] - window[0];
+
+	const activities: ReadonlyArray<readonly [string, (line: TraceLine) => boolean]> = [
+		["main_turn", (line) => line.kind === "turn" && line.name === "main"],
+		["bash", (line) => line.kind === "bash"],
+		["compaction", (line) => line.kind === "compaction"],
+		["game_action", (line) => line.kind === "game-action"],
+	];
+
+	return Object.fromEntries(activities.map(([name, is]) => [name, length <= 0 ? 0 : round(covered(spans(played.filter(is)), window) / length, 3)]));
+};
+
 /**
  * What the agent's code did, from the run's trace lines in the order written and the lines of the programs left in its workspace (null when none was saved).
  * The played window runs from the first line to the post-run phase, or the last end without one; everything but `papercuts` leaves out what started after it.
@@ -234,6 +248,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		idle_s: round(window[1] - window[0] - covered(busy, window), 3),
 		main_turn_s: round(covered(spans(played.filter((line) => line.kind === "turn" && line.name === "main")), window), 3),
 		ai_call_s: round(covered(spans(ofKind("model-call").filter((line) => AI_CALLS.has(line.name))), window), 3),
+		time_share: timeShare(played, window),
 		plumbing_errors: tally([...plumbing].map((key) => String(JSON.parse(key)[1]))),
 		ai_calls: tally(ofKind("model-call").flatMap((line) => (AI_CALLS.has(line.name) ? [line.name] : []))),
 		bot_calls: tally(ofKind("log").flatMap((line) => (line.name.startsWith(BOT_PREFIX) ? [line.name.slice(BOT_PREFIX.length)] : []))),
