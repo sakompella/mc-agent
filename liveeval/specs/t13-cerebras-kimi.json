@@ -14,22 +14,22 @@
         "main": {
           "route": "cerebras",
           "model": "moonshotai-kimi-k3.1-pro-trial",
-          "effort": "high"
+          "effort": "max"
         },
         "haiku": {
           "route": "cerebras",
           "model": "moonshotai-kimi-k3.1-pro-trial",
-          "effort": "high"
+          "effort": "max"
         },
         "sonnet": {
           "route": "cerebras",
           "model": "moonshotai-kimi-k3.1-pro-trial",
-          "effort": "high"
+          "effort": "max"
         },
         "opus": {
           "route": "cerebras",
           "model": "moonshotai-kimi-k3.1-pro-trial",
-          "effort": "high"
+          "effort": "max"
         },
         "decision": {
           "route": "typesafeai",

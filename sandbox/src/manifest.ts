@@ -91,7 +91,7 @@ const ManifestFields = {
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: Type.Record(
 		Type.String(),
-		Type.Object({ route: Type.String(), model: Type.String(), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])) }),
+		Type.Object({ route: Type.String(), model: Type.String(), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])) }),
 	),
 	mainModel: NullableString,
 	limits: Limits,

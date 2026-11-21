@@ -360,7 +360,7 @@ Each turn of a child runs in its own container on the fork socket, started for t
 
 ## AI routes
 
-`program run --ai-config FILE` enables `ai.generate` and `ai.decide`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "anthropic" | "openai" | "cerebras" | "typesafeai", "model": "upstream-id" }`, with optional `effort` of `low`, `medium` or `high`. The main loop uses its alias's effort, defaulting to `medium`; the manifest records the configured effort beside the model. A route's endpoint is a pair of host variables (ADR-0007):
+`program run --ai-config FILE` enables `ai.generate` and `ai.decide`. FILE is host-side JSON with one `aliases` table, plus optional `spendUsd`, `callsPerRun` and `callsPerExecution`. Each alias names `{ "route": "anthropic" | "openai" | "cerebras" | "typesafeai", "model": "upstream-id" }`, with optional `effort` of `low`, `medium`, `high` or `max` (`max` only where the model has that level, such as Kimi K3.1 Pro). The main loop uses its alias's effort, defaulting to `medium`; the manifest records the configured effort beside the model. A route's endpoint is a pair of host variables (ADR-0007):
 
 | Route | API | Variables |
 | --- | --- | --- |

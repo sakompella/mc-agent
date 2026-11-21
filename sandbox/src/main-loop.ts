@@ -312,7 +312,7 @@ export type MainLoopOptions = {
 	models: Models;
 	model: ModelRef;
 	alias: string;
-	effort?: "low" | "medium" | "high";
+	effort?: "low" | "medium" | "high" | "max";
 	instructions: string;
 	/** The system prompt of a fresh task child (`subagentPrompt`); `instructions` unless given. */
 	subagentInstructions?: string;
@@ -345,7 +345,7 @@ export type MainLoopOptions = {
 	 */
 	objective: string;
 	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
-	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" } | undefined;
+	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/**
