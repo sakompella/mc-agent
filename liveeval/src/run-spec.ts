@@ -3,6 +3,7 @@ import { dirname, resolve } from "node:path";
 import { Effect, Result, Schema, type Types } from "effect";
 import { type AiConfig as AiConfigType, isAiConfig } from "../../sandbox/src/ai-config.ts";
 import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
+import { BASH_WAIT_MS } from "../../sandbox/src/bash.ts";
 import { DEFAULT_READS, HELPER_READS } from "../../sandbox/src/helper-reads.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
@@ -68,7 +69,7 @@ export type CompactionSettings = typeof CompactionSettings.Type;
 export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as const;
 
 /**
- * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, seed knowledge,
+ * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge,
  * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off).
  */
@@ -79,6 +80,7 @@ export const AgentSpec = Schema.Struct({
 	reads: withDefault(Schema.Array(Schema.Literals(HELPER_READS)), DEFAULT_READS),
 	disabled_tools: withDefault(Schema.Array(Schema.Literals(TOOL_NAMES)), []),
 	max_pause_minutes: withDefault(NonNegative, 15),
+	bash_wait_ms: withDefault(Tokens, BASH_WAIT_MS),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
 	compaction: Schema.optionalKey(CompactionSettings),
 	spend_cap_usd: Schema.optionalKey(Seconds),

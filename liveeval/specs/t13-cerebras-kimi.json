@@ -13,22 +13,22 @@
       "aliases": {
         "main": {
           "route": "cerebras",
-          "model": "kimi-k3.1-pro",
+          "model": "moonshotai-kimi-k3.1-pro-trial",
           "effort": "high"
         },
         "haiku": {
           "route": "cerebras",
-          "model": "kimi-k3.1-pro",
+          "model": "moonshotai-kimi-k3.1-pro-trial",
           "effort": "high"
         },
         "sonnet": {
           "route": "cerebras",
-          "model": "kimi-k3.1-pro",
+          "model": "moonshotai-kimi-k3.1-pro-trial",
           "effort": "high"
         },
         "opus": {
           "route": "cerebras",
-          "model": "kimi-k3.1-pro",
+          "model": "moonshotai-kimi-k3.1-pro-trial",
           "effort": "high"
         },
         "decision": {
@@ -37,6 +37,12 @@
         }
       },
       "spendUsd": 20
+    },
+    "bash_wait_ms": 3000,
+    "compaction": {
+      "background_start_tokens": 40000,
+      "keep_recent_tokens": 6000,
+      "reserve_tokens": 197000
     }
   }
 }

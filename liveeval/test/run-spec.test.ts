@@ -39,6 +39,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces"] as const), { maxSize: 4 }))),
 		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
+		bash_wait_ms: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 60_000 }))),
 		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } }, spendUsd: tc.draw(gs.integers({ minValue: 0, maxValue: 50 })) }),
 		compaction: maybe({ background_start_tokens: tc.draw(gs.integers({ minValue: 1, maxValue: 900_000 })) }),
 		spend_cap_usd: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 100 }))),
@@ -90,6 +91,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["reads none", { reads: [] }],
 			["disabled_tools", { disabled_tools: ["edit"] }],
 			["max_pause_minutes", { max_pause_minutes: 0 }],
+			["bash_wait_ms", { bash_wait_ms: 2000 }],
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
 			["spend_cap_usd", { spend_cap_usd: 3 }],
@@ -193,4 +195,16 @@ test("a spec's compaction thresholds, as the manifest records them, join the des
 	expect(agentSettings({ compaction: null }, []).compaction).toBeUndefined();
 	expect(comparison(description({ agent: { compaction } }))).not.toBe(comparison(description()));
 	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
+});
+
+test("the Kimi T13 spec loads with every llm alias on Kimi, so no call goes to another model, and a bash wait under the default", () => {
+	const loaded = loadSpec(join(import.meta.dir, "..", "specs", "t13-cerebras-kimi.json"));
+
+	if (!Result.isSuccess(loaded)) throw new Error(loaded.failure.message);
+	const { aliases } = loaded.success.agent.ai_config;
+	const llm = Object.entries(aliases).filter(([, alias]) => alias.route !== "typesafeai");
+
+	expect(llm.map(([name]) => name).toSorted()).toEqual(["haiku", "main", "opus", "sonnet"]);
+	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/moonshotai-kimi-k3.1-pro-trial"]));
+	expect(loaded.success.agent.bash_wait_ms).toBeLessThan(15_000);
 });

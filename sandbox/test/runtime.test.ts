@@ -73,6 +73,22 @@ describe("the porcelain switch", () => {
 	}
 });
 
+describe("the bash wait", () => {
+	for (const bashWaitMs of [undefined, 2500]) {
+		test(`with ${bashWaitMs === undefined ? "none given" : `${bashWaitMs} ms`}, HARNESS.md states the run's wait`, async () => {
+			const t = await simRuntime({ bashWaitMs });
+
+			try {
+				const harness = readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8");
+
+				expect(harness.includes(`waits up to ${bashWaitMs === undefined ? 15 : 2.5} seconds for its command`)).toBe(true);
+			} finally {
+				await t.stop();
+			}
+		});
+	}
+});
+
 describe("the frames switch", () => {
 	for (const frames of [undefined, false]) {
 		test(`with frames ${frames === false ? "off, observe has no image and pixels are refused" : "left out, observe has the frame's PNG and its pixels"}, and the manifest and HARNESS.md say which`, async () => {

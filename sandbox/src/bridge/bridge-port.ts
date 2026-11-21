@@ -101,6 +101,11 @@ type ReadName = (typeof READ_NAMES)[number];
 
 const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities", visibleSurfaces: "/visible-surfaces" };
 
+/** How long `newestFrame` waits for a frame encoder when the client answers `429 Encoder busy` (another program is reading a frame, or the viewer or recorder is), and how long it waits between asks: the observe's own wait. */
+const ENCODER_WAIT_MS = 500;
+
+const ENCODER_RETRY_MS = 25;
+
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
 
@@ -317,13 +322,29 @@ export class BridgePort implements GamePort {
 		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
 		const size = this.options.frameSize ?? { width: 640, height: 360 };
 		const query = size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`;
-		const [answer, screen] = await Promise.all([this.get(`/frame?format=png&${query}${level}`), this.screen()]);
+		const screenRead = this.screen();
+		const until = this.options.clock.now() + ENCODER_WAIT_MS;
+		let answer = await this.get(`/frame?format=png&${query}${level}`);
+
+		while (answer.isOk() && answer.value.status === 429 && this.options.clock.now() < until) {
+			await answer.value.arrayBuffer();
+			await this.options.clock.sleep(ENCODER_RETRY_MS);
+			answer = await this.get(`/frame?format=png&${query}${level}`);
+		}
+
+		const screen = await screenRead;
 
 		if (answer.isErr()) return Result.err(answer.error);
 
 		const response = answer.value;
 
-		if (response.status === 429 || response.status === 503) {
+		if (response.status === 429) {
+			await response.arrayBuffer();
+
+			return Result.err(new PortError({ message: "GET /frame answered 429 Encoder busy", encoderBusy: true }));
+		}
+
+		if (response.status === 503) {
 			await response.arrayBuffer();
 
 			return Result.ok(null);

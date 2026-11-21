@@ -1,4 +1,4 @@
-import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Model, type Provider, type StreamOptions } from "@earendil-works/pi-ai";
 import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
@@ -59,6 +59,37 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 });
 
 /**
+ * `provider` with each request that has a `sessionId` (pi-durable gives each conversation its own, its compaction summaries' requests too) carrying it as `prompt_cache_key`,
+ * the field Cerebras takes to route a conversation's requests to the cache that holds its prefix: cached tokens don't count toward its token limits.
+ * pi-ai sets the key itself only for api.openai.com.
+ */
+/** A request's JSON body, whatever its fields. */
+const RequestBody = Type.Object({}, { additionalProperties: true });
+
+const cachedBySession = (provider: Provider): Provider => {
+	const keyed = <Options extends StreamOptions>(options: Options | undefined): Options | undefined => {
+		const key = options?.sessionId;
+
+		if (options === undefined || key === undefined) return options;
+
+		return {
+			...options,
+			onPayload: async (payload, model) => {
+				const changed = (await options.onPayload?.(payload, model)) ?? payload;
+
+				return Value.Check(RequestBody, changed) ? { ...changed, prompt_cache_key: key } : changed;
+			},
+		};
+	};
+
+	return {
+		...provider,
+		stream: (model, context, options) => provider.stream(model, context, keyed(options)),
+		streamSimple: (model, context, options) => provider.streamSimple(model, context, keyed(options)),
+	};
+};
+
+/**
  * The most input tokens and the longest answer of each GPT model, as OpenAI's model pages give them on 2026-10-28
  * (developers.openai.com/api/docs/models/MODEL): a 1,050,000-token window, of which 922,000 may be input. A model's `contextWindow` is what
  * pi-durable compacts against, so it is set to `maxInput`. A model not listed gets 200k, so its conversation compacts early rather than overflows.
@@ -79,13 +110,16 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  * million tokens, with no cache rates; a route the machine declares zero-priced (`CEREBRAS_PRICE_ZERO=1`) costs 0 whatever it says here.
  *
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
- * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras has not published its window, answer limit or price. The window and answer limit are Moonshot's
- * (platform.kimi.ai, 1,048,576 tokens and 131,072 by default) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
- * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras serves it on a Dedicated endpoint, so a request names the organization's endpoint ID (`dedicatedEnv`), not `kimi-k3.1-pro`; the key here is the model's name.
+ * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
+ * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape.
+ * The hackathon's trial model is `moonshotai-kimi-k3.1-pro-trial` on the standard API and key (private preview until 2026-11-23 10:00 PT). Its limits are those of the organization's Cerebras console (2026-11-21): a 262,144-token window,
+ * 40,960 answer tokens, 1,000 requests and 1,000,000 tokens a minute, 100,000 uncached tokens a minute (cached tokens are not counted against that), and 10 images a request. It reasons only when a request sends `reasoning_effort`, which every alias of the spec does.
+ * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 32,768, under the console's 40,960, to leave the request's input room under the 100,000. The price is 0 while the endpoint is zero-priced.
+ * A Dedicated endpoint is named by its ID (`dedicatedEnv`, optional here: left out, the request names the model's id).
  */
 const CEREBRAS_MODELS = new Map<
 	string,
-	Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost"> & { dedicated?: true }
+	Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost"> & { dedicated?: true; requestImages?: number }
 >([
 	[
 		"qwen-3.8-27b",
@@ -101,12 +135,12 @@ const CEREBRAS_MODELS = new Map<
 		},
 	],
 	[
-		"kimi-k3.1-pro",
+		"moonshotai-kimi-k3.1-pro-trial",
 		{
 			name: "Kimi K3.1 Pro (Cerebras)",
 			input: ["text", "image"],
-			contextWindow: 1_048_576,
-			maxTokens: 131_072,
+			contextWindow: 262_144,
+			maxTokens: 32_768,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: "max" },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
 			headers: { "X-Client-Agent": "prime-agent" },
@@ -118,7 +152,7 @@ const CEREBRAS_MODELS = new Map<
 
 /**
  * The settings of a `dedicated` Cerebras model are the host environment's, beside the route's pair: Cerebras serves it on a Dedicated endpoint, which a request names by the
- * endpoint ID the organization is assigned, not by the model's name. With `P` the model's id in capitals and `_` for each other character (`CEREBRAS_KIMI_K3_1_PRO`),
+ * endpoint ID the organization is assigned, not by the model's name. With `P` the model's id in capitals and `_` for each other character (`CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL`),
  * `P_ENDPOINT_ID` is that ID, and `P_BASE_URL` and `P_API_KEY` are the endpoint's own where it is not behind the route's. Each left out is the route's pair's, and the model's name for the ID.
  */
 const dedicatedEnv = (model: string): string => `CEREBRAS_${model.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}`;
@@ -127,7 +161,7 @@ const dedicatedEnv = (model: string): string => `CEREBRAS_${model.toUpperCase().
  * The most bytes a request body may have on each route: Anthropic's documented 32 MB for a Messages request, OpenAI's 50 MB for a request's
  * images, and on Cerebras 8 MB, under the 10 MiB total request payload its documentation gives (text, base64 and JSON overhead included;
  * inference-docs.cerebras.ai/capabilities/image-inputs, 2026-11-21). A route not listed gets 1 MB. The main loop's image window keeps its requests
- * under the main model's route's limit (`imageBytesFor`).
+ * under the main model's route's limit less the request's text (`imageBytesFor`).
  */
 const REQUEST_BYTES = new Map<string, number>([
 	["anthropic", 32_000_000],
@@ -140,11 +174,16 @@ export const requestBytesOf = (route: string): number => REQUEST_BYTES.get(route
 /**
  * The most images a request may carry on each route, where one is documented: ten on Cerebras, the most a Pay as You Go account's request takes on its
  * shared endpoints; one more gets a 413 whatever its bytes (the 2026-11-15 request with eleven frames that failed was 1.5 MB, under the byte limit).
- * A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
+ * A model's entry may override its route's (`requestImages` in `CEREBRAS_MODELS`): Kimi K3.1 Pro on a Dedicated endpoint would take 100 (inference-docs.cerebras.ai/capabilities/image-inputs), but the
+ * hackathon trial's console shows 10 for it, so it has none. A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
  */
 const REQUEST_IMAGES = new Map<string, number>([["cerebras", 10]]);
 
-export const requestImagesOf = (route: string | undefined): number => (route === undefined ? Infinity : (REQUEST_IMAGES.get(route) ?? Infinity));
+export const requestImagesOf = (route: string | undefined, model?: string): number => {
+	if (route === undefined) return Infinity;
+
+	return (route === "cerebras" && model !== undefined ? CEREBRAS_MODELS.get(model)?.requestImages : undefined) ?? REQUEST_IMAGES.get(route) ?? Infinity;
+};
 
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
@@ -247,7 +286,7 @@ export const configuredAiOptions = (
 			const baseUrl = given("BASE_URL") ?? shared?.baseUrl ?? "";
 			const apiKey = given("API_KEY") ?? shared?.apiKey ?? "";
 			const providerId = own === undefined ? "cerebras" : `cerebras-${alias.model}`;
-			const { dedicated: _dedicated, ...modelFacts } = listed;
+			const { dedicated: _dedicated, requestImages: _requestImages, ...modelFacts } = listed;
 
 			const target: Model<"openai-completions"> = {
 				...modelFacts,
@@ -263,12 +302,14 @@ export const configuredAiOptions = (
 			models.setProvider(
 				counted(
 					sendingBy(
-						createProvider({
-							id: providerId,
-							models: [...previous, target],
-							auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
-							api: openAICompletionsApi(),
-						}),
+						cachedBySession(
+							createProvider({
+								id: providerId,
+								models: [...previous, target],
+								auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
+								api: openAICompletionsApi(),
+							}),
+						),
 						mainLoop,
 					),
 					paid,
