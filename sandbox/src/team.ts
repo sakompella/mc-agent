@@ -64,12 +64,12 @@ export const postMail = (mail: string, line: MailLine): void => appendFileSync(m
 export const isFor = (player: string, line: MailLine): boolean => line.to === player || (line.to === "all" && line.from !== player);
 
 /**
- * Reads what is appended to the mailbox `path` from now on, `poll` by `poll`, and hands `hear` each complete new line that is for `player`.
+ * Reads the mailbox `path` from its start, `poll` by `poll`, and hands `hear` each complete line that is for `player`: the runner makes a fresh mailbox for each team run, so a message
+ * sent before this player's runtime started is heard at its start.
  * A line still being written (no newline yet) waits for the next poll; a line that is not a mail line is dropped; a mailbox that shrank was replaced, and is read again from its start.
  */
 export const mailReader = (path: string, player: string, hear: (line: MailLine) => void) => {
-	const opened = Result.try(() => openSync(path, "r"));
-	let offset = opened.isErr() ? 0 : closeAfter(opened.value, (fd) => fstatSync(fd).size);
+	let offset = 0;
 
 	return {
 		poll: () => {
@@ -103,18 +103,10 @@ export const mailReader = (path: string, player: string, hear: (line: MailLine) 
 	};
 };
 
-const closeAfter = <T>(fd: number, use: (fd: number) => T): T => {
-	try {
-		return use(fd);
-	} finally {
-		closeSync(fd);
-	}
-};
-
 /** How often the mailbox is read, in milliseconds. */
 export const MAIL_POLL_MS = 500;
 
-/** Follows the mailbox from its end, every `MAIL_POLL_MS`, until the returned `stop` is called. */
+/** Follows the mailbox from its start, every `MAIL_POLL_MS`, until the returned `stop` is called. */
 export const followMail = (path: string, player: string, hear: (line: MailLine) => void): (() => void) => {
 	const reader = mailReader(path, player, hear);
 	const timer = setInterval(reader.poll, MAIL_POLL_MS);

@@ -49,7 +49,7 @@ describe("the mailbox reader", () => {
 		return { heard, ...mailReader(join(dir, "mail.jsonl"), player, (heard_) => heard.push(heard_)) };
 	};
 
-	test("hears only what is appended after it started, and only lines for its player", () => {
+	test("hears the mailbox from its start, lines sent before it started too, and only lines for its player", () => {
 		makeTeam();
 		appendFileSync(join(dir, "mail.jsonl"), line(mail("ann", "bob", "before")));
 		const bob = reader("bob");
@@ -57,9 +57,9 @@ describe("the mailbox reader", () => {
 		appendFileSync(join(dir, "mail.jsonl"), line(mail("ann", "bob", "one")) + line(mail("ann", "cy", "not mine")) + line(mail("cy", "all", "two")) + line(mail("bob", "all", "mine to everyone")));
 		bob.poll();
 
-		expect(bob.heard.map((heard) => heard.text)).toEqual(["one", "two"]);
+		expect(bob.heard.map((heard) => heard.text)).toEqual(["before", "one", "two"]);
 		bob.poll();
-		expect(bob.heard).toHaveLength(2);
+		expect(bob.heard).toHaveLength(3);
 	});
 
 	test("waits for the newline of a line still being written, and drops lines that are not mail", () => {
