@@ -2,21 +2,21 @@ import { expect, test } from "bun:test";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 
-const KIMI = Value.Parse(AiConfig, { aliases: { main: { route: "cerebras", model: "kimi-k3.1-pro", effort: "high" } } });
+const KIMI = Value.Parse(AiConfig, { aliases: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "high" } } });
 
 const start = (env: NodeJS.ProcessEnv) => configuredAiOptions(KIMI, "/unused", () => fetch, env);
 
 const ROUTE = { CEREBRAS_BASE_URL: "http://route.test/v1", CEREBRAS_API_KEY: "route-key" };
 
 test("a dedicated Cerebras model's requests name the endpoint ID the environment gives, and its name where it gives none", () => {
-	expect(start({ ...ROUTE, CEREBRAS_KIMI_K3_1_PRO_ENDPOINT_ID: "ep-123" }).aliases.main?.target).toMatchObject({ id: "ep-123", baseUrl: "http://route.test/v1" });
-	expect(start(ROUTE).aliases.main?.target.id).toBe("kimi-k3.1-pro");
+	expect(start({ ...ROUTE, CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL_ENDPOINT_ID: "ep-123" }).aliases.main?.target).toMatchObject({ id: "ep-123", baseUrl: "http://route.test/v1" });
+	expect(start(ROUTE).aliases.main?.target.id).toBe("moonshotai-kimi-k3.1-pro-trial");
 });
 
 test("a dedicated endpoint with its own base URL and key is called there, its key is scrubbed, and the route's pair is not needed", () => {
-	const ai = start({ CEREBRAS_KIMI_K3_1_PRO_BASE_URL: "http://dedicated.test/v1", CEREBRAS_KIMI_K3_1_PRO_API_KEY: "dedicated-key" });
+	const ai = start({ CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL_BASE_URL: "http://dedicated.test/v1", CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL_API_KEY: "dedicated-key" });
 
-	expect(ai.aliases.main?.target).toMatchObject({ baseUrl: "http://dedicated.test/v1", provider: "cerebras-kimi-k3.1-pro" });
+	expect(ai.aliases.main?.target).toMatchObject({ baseUrl: "http://dedicated.test/v1", provider: "cerebras-moonshotai-kimi-k3.1-pro-trial" });
 	expect(ai.secrets).toEqual(["dedicated-key"]);
 	expect(() => start({})).toThrow("the cerebras route requires CEREBRAS_BASE_URL");
 });
@@ -42,7 +42,7 @@ const KIMI_ANSWER =
 	sseChunks({}, "tool_calls") +
 	`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "ep-123", choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`;
 
-type Sent = { messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[]; reasoning_effort?: string; clear_thinking?: string };
+type Sent = { messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[]; reasoning_effort?: string; clear_thinking?: string; max_completion_tokens?: number };
 
 test("a Kimi reply's reasoning is sent back in the next request as the assistant message's `reasoning`, beside its tool call, with the effort and no clear_thinking", async () => {
 	const bodies: Sent[] = [];
@@ -60,7 +60,7 @@ test("a Kimi reply's reasoning is sent back in the next request as the assistant
 		const ai = configuredAiOptions(KIMI, "/unused", () => fetch, {
 			CEREBRAS_BASE_URL: `http://127.0.0.1:${server.port}/v1`,
 			CEREBRAS_API_KEY: "route-key",
-			CEREBRAS_KIMI_K3_1_PRO_ENDPOINT_ID: "ep-123",
+			CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL_ENDPOINT_ID: "ep-123",
 		});
 
 		const main = ai.aliases.main;
@@ -86,6 +86,7 @@ test("a Kimi reply's reasoning is sent back in the next request as the assistant
 		expect(bodies[1]?.messages.find((message) => message.role === "assistant")).toMatchObject({ reasoning: "The tree is north of me.", tool_calls: [{ id: "call_1" }] });
 		expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high", "high"]);
 		expect(bodies.map((body) => "clear_thinking" in body)).toEqual([false, false]);
+		expect(bodies.every((body) => (body.max_completion_tokens ?? Infinity) <= 32_768)).toBe(true);
 	} finally {
 		await server.stop(true);
 	}

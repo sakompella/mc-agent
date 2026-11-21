@@ -80,9 +80,10 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  *
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
  * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras has not published its window, answer limit or price. The window and answer limit are Moonshot's
- * (platform.kimi.ai, 1,048,576 tokens and 131,072 by default) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
+ * (platform.kimi.ai, 1,048,576 tokens) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
  * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
- * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape. Cerebras serves it on a Dedicated endpoint, so a request names the organization's endpoint ID (`dedicatedEnv`), not `kimi-k3.1-pro`; the key here is the model's name.
+ * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape. The hackathon's trial model is `moonshotai-kimi-k3.1-pro-trial` on the standard API and key (private preview until 2026-11-23 10:00 PT: 100 requests and 100K tokens a minute, cached tokens not counted; it reasons only when a request sends `reasoning_effort`, which every alias of the spec does).
+ * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 32,768, not Moonshot's 131,072, which no request could fit under 100K. A Dedicated endpoint is named by its ID (`dedicatedEnv`, optional here: left out, the request names the model's id).
  */
 const CEREBRAS_MODELS = new Map<
 	string,
@@ -102,12 +103,12 @@ const CEREBRAS_MODELS = new Map<
 		},
 	],
 	[
-		"kimi-k3.1-pro",
+		"moonshotai-kimi-k3.1-pro-trial",
 		{
 			name: "Kimi K3.1 Pro (Cerebras)",
 			input: ["text", "image"],
 			contextWindow: 1_048_576,
-			maxTokens: 131_072,
+			maxTokens: 32_768,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: "max" },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
 			headers: { "X-Client-Agent": "prime-agent" },
@@ -120,7 +121,7 @@ const CEREBRAS_MODELS = new Map<
 
 /**
  * The settings of a `dedicated` Cerebras model are the host environment's, beside the route's pair: Cerebras serves it on a Dedicated endpoint, which a request names by the
- * endpoint ID the organization is assigned, not by the model's name. With `P` the model's id in capitals and `_` for each other character (`CEREBRAS_KIMI_K3_1_PRO`),
+ * endpoint ID the organization is assigned, not by the model's name. With `P` the model's id in capitals and `_` for each other character (`CEREBRAS_MOONSHOTAI_KIMI_K3_1_PRO_TRIAL`),
  * `P_ENDPOINT_ID` is that ID, and `P_BASE_URL` and `P_API_KEY` are the endpoint's own where it is not behind the route's. Each left out is the route's pair's, and the model's name for the ID.
  */
 const dedicatedEnv = (model: string): string => `CEREBRAS_${model.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}`;

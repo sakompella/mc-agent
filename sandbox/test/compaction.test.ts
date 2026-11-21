@@ -103,7 +103,7 @@ test("the Cerebras spec's compaction blocks with room for a 16k answer, and a su
 	expect(policy.backgroundTokens).toBeGreaterThan(policy.keepRecentTokens);
 });
 
-test("the Kimi spec starts on the Cerebras route, takes images, and compacts at the window's defaults below its input limit", () => {
+test("the Kimi spec starts on the Cerebras route, takes images, and compacts well below its window, so a request stays near the trial's 100K tokens a minute", () => {
 	const ai = configuredAiOptions(Value.Parse(AiConfig, kimiSpec.agent.ai_config), "/unused", () => fetch, {
 		CEREBRAS_BASE_URL: "http://localhost",
 		CEREBRAS_API_KEY: "fake",
@@ -112,11 +112,14 @@ test("the Kimi spec starts on the Cerebras route, takes images, and compacts at 
 	});
 
 	const target = ai.aliases.main?.target;
-	const policy = compactionFor(target?.contextWindow ?? 0);
+	const policy = compactionFor(target?.contextWindow ?? 0, kimiSpec.agent.compaction);
+	const blocking = (target?.contextWindow ?? 0) - policy.reserveTokens;
 
 	expect(target?.input).toContain("image");
 	expect(target?.cost.input).toBe(0);
-	expect(target?.contextWindow).toBeGreaterThan(policy.reserveTokens);
+	expect(blocking).toBeGreaterThan(policy.backgroundTokens);
+	expect(blocking).toBeLessThan(150_000);
+	expect(ai.aliases.main?.kind === "llm" ? ai.aliases.main.target.maxTokens : Infinity).toBeLessThanOrEqual(32_768);
 });
 
 test("a summary request through the reporting models is reported with its reply, and a streamed turn is not", async () => {

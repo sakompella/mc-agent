@@ -205,6 +205,6 @@ test("the Kimi T13 spec loads with every llm alias on Kimi, so no call goes to a
 	const llm = Object.entries(aliases).filter(([, alias]) => alias.route !== "typesafeai");
 
 	expect(llm.map(([name]) => name).toSorted()).toEqual(["haiku", "main", "opus", "sonnet"]);
-	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/kimi-k3.1-pro"]));
+	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/moonshotai-kimi-k3.1-pro-trial"]));
 	expect(loaded.success.agent.bash_wait_ms).toBeLessThan(15_000);
 });
