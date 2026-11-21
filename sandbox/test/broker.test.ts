@@ -17,7 +17,7 @@ import { BridgePort } from "../src/bridge/bridge-port.ts";
 import type { BridgeKey } from "../src/bridge/port.ts";
 import { PNG } from "pngjs";
 import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
-import { type Json, openTraceFile, type TraceLine } from "../src/trace.ts";
+import { type Json, openTraceFile } from "../src/trace.ts";
 import { asWire, rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
 
 /** One lease of a hold, in milliseconds: the longest the mod keeps keys held without a renewal. */
@@ -25,6 +25,9 @@ const LEASE_MS = 250;
 
 /** How far apart the broker's UTC times and the simulator's clock may be, in milliseconds. */
 const CLOCK_SLACK_MS = 5;
+
+/** How long to wait for what happens on its own once the broker gets to it, as the test's machine may be loaded; a wait that is met returns at once. */
+const LOADED_WAIT_MS = 30_000;
 
 const waitUntil = async (held: () => boolean, ms = 3000): Promise<void> => {
 	const until = performance.now() + ms;
@@ -666,6 +669,9 @@ describe("the broker on real sockets, against the game simulator", () => {
 				const programs = await Promise.all([0, 1, 2].map(() => rawExecution(run.layout.socket)));
 				const gone = new Set<number>();
 				let holder: number | null = null;
+				// Control changes as the simulator's applied inputs saw them: how many it had applied when an execution lost control, or was about to take it back. No clock is compared, so load does not matter.
+				const changes: { who: number; applied: number; kind: "lost" | "regained" }[] = [];
+				const lose = (who: number) => changes.push({ who, applied: run.sim.applied.length, kind: "lost" });
 
 				for (const { kind, who, gapMs } of steps) {
 					const program = programs[who];
@@ -678,17 +684,29 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 						if (holder === who) holder = null;
 					} else if (kind === "move") void program.send({ id: `m${++asked}`, kind: "move", forward: 1, strafe: 0, durationMs: 200 });
-					else {
-						await program.send({ id: `c${++asked}`, kind: `control.${kind}` });
+					else if (kind === "take") {
+						changes.push({ who, applied: run.sim.applied.length, kind: "regained" });
+						await program.send({ id: `c${++asked}`, kind: "control.take" });
 
-						if (kind === "take") holder = who;
-						else if (holder === who) holder = null;
+						if (holder !== null && holder !== who) lose(holder);
+						holder = who;
+					} else {
+						await program.send({ id: `c${++asked}`, kind: "control.release" });
+
+						if (holder === who) {
+							lose(who);
+							holder = null;
+						}
 					}
 
 					await Bun.sleep(gapMs);
 				}
 
-				await waitUntil(() => programs.every((program, who) => !gone.has(who) || run.lines().some((line) => line.kind === "execution" && line.execution === program.execution)));
+				const ended = (who: number) => run.lines().some((line) => line.kind === "execution" && line.execution === programs[who]?.execution);
+
+				await waitUntil(() => [...gone].every(ended), LOADED_WAIT_MS);
+
+				for (const who of gone) lose(who);
 				const live = [0, 1, 2].filter((who) => !gone.has(who));
 				// SAFETY: the broker answers control.status with whether the execution holds control.
 				const held = await Promise.all(live.map(async (who) => ((await programs[who]?.send({ id: `s${++asked}`, kind: "control.status" }))?.result as { held: boolean } | undefined)?.held));
@@ -697,28 +715,21 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 				for (const program of programs) program.socket.destroy();
 				await Promise.all(programs.map((program) => program.closed));
+				await waitUntil(() => programs.every((_, who) => ended(who)), LOADED_WAIT_MS);
+
+				for (const who of live) lose(who);
 				await Bun.sleep(LEASE_MS);
-				const lines = run.lines();
 
-				for (const { execution } of programs) {
-					const at = (line: TraceLine) => Date.parse(line.end ?? line.start);
-					const gained = lines.filter((line) => line.name === "control.take" && line.execution === execution).map((line) => Date.parse(line.start));
+				for (const [who, { execution }] of programs.entries()) {
+					const mine = changes.filter((change) => change.who === who);
 
-					const lost = lines
-						.filter(
-							(line) =>
-								(line.name === "control.take" && line.attrs.previous === execution && line.execution !== execution) ||
-								(line.name === "control.release" && line.execution === execution && line.attrs.released === true) ||
-								(line.kind === "execution" && line.execution === execution),
-						)
-						.map(at);
+					const appliedAt = run.sim.applied.flatMap((input, index) => (input.commandId.startsWith(`${execution}.`) ? [index] : []));
 
-					const applied = run.sim.applied.filter((input) => input.commandId.startsWith(`${execution}.`)).map((input) => performance.timeOrigin + input.appliedClock);
+					for (const [at, change] of mine.entries()) {
+						if (change.kind !== "lost") continue;
+						const regained = mine.slice(at + 1).find((later) => later.kind === "regained")?.applied ?? Number.POSITIVE_INFINITY;
 
-					for (const loss of lost) {
-						const regained = Math.min(...gained.filter((gain) => gain > loss), Number.POSITIVE_INFINITY);
-
-						expect(applied.filter((time) => time > loss + CLOCK_SLACK_MS && time < regained)).toEqual([]);
+						expect(appliedAt.filter((index) => index >= change.applied && index < regained)).toEqual([]);
 					}
 				}
 			},
