@@ -80,6 +80,8 @@ export type BridgePortOptions = {
 	crosshair?: boolean;
 	/** The same for the entities in view (`entities`, `/entities`). */
 	entities?: boolean;
+	/** `entities` asks the mod to name the visible dropped items it can (`&items=1`). */
+	itemNames?: boolean;
 	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
 	visibleSurfaces?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
@@ -247,8 +249,10 @@ export class BridgePort implements GamePort {
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
 
-	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
+	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
+		if (name === "entities") return this.options.itemNames === true ? "&items=1" : "";
+
 		if (name !== "heightGrid") return "";
 		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
 

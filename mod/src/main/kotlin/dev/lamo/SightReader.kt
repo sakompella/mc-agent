@@ -3,7 +3,9 @@ package dev.lamo
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.entity.NoopRenderer
 import net.minecraft.core.BlockPos
+import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
+import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
@@ -47,7 +49,12 @@ internal object SightReader {
     /** The entities in view of the frame, the largest box first. */
     fun entities(mc: Minecraft): EntitiesReport? = entitiesTimer.time {
         val frame = HeightGridReader.drawnFrame(mc) ?: return@time null
-        val candidates = entitiesNear(frame).map { Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) }
+        val nightVision = frame.player.hasEffect(MobEffects.NIGHT_VISION)
+        val darken = frame.level.skyDarken
+        val candidates =
+            entitiesNear(frame).map {
+                Candidate(kind(it), box(it, frame.partialTick), drawnToPlayer(mc, frame, it)) { litItemName(frame.level, it, nightVision, darken) }
+            }
         Sight.entities(
             frame.view,
             LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true),
@@ -57,6 +64,16 @@ internal object SightReader {
             mc.mainRenderTarget.width,
             mc.mainRenderTarget.height,
         )
+    }
+
+    /**
+     * The display name of a dropped item's item, from the item's default stack: never the stack's name, count or components. Null when it is not lit, or not an
+     * item.
+     */
+    private fun litItemName(level: Level, entity: Entity, nightVision: Boolean, darken: Int): String? {
+        val item = (entity as? ItemEntity)?.item ?: return null
+        if (!VisibleSurfaces.lit(level.getRawBrightness(entity.blockPosition(), darken), emits = false, nightVision = nightVision)) return null
+        return item.item.defaultInstance.itemName.string
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {

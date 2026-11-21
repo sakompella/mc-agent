@@ -15,7 +15,10 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const centre = (entity.box.left + entity.box.right) / 2 / frame.width;
 	const tall = (entity.box.bottom - entity.box.top) / frame.height;
 
-	return { kind: entity.kind, side: centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead", size: tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small" };
+	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
+	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
+
+	return entity.item === undefined ? { kind: entity.kind, side, size } : { kind: entity.kind, item: entity.item, side, size };
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -177,7 +180,7 @@ export const stateText = (state: FairState): string => {
 			? null
 			: `in view: ${
 					[
-						...entities.slice(0, SHOWN.entities).map(({ kind, side, size }) => `${kind} ${side} ${size}`),
+						...entities.slice(0, SHOWN.entities).map(({ kind, item, side, size }) => `${kind}${item === undefined ? "" : ` (${item})`} ${side} ${size}`),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
 					].join(", ") || "no entities"
 				}`;

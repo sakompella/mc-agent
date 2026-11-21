@@ -36,7 +36,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 
 	const agent = {
 		model: maybe(tc.draw(gs.sampledFrom(["main", "opus"]))),
-		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces"] as const), { maxSize: 4 }))),
+		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames"] as const), { maxSize: 5 }))),
 		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
 		bash_wait_ms: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 60_000 }))),
@@ -109,15 +109,17 @@ test("the conditions digest changes with each field that changes the run, and no
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
-test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces only when named, each a different condition", () => {
+test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces and item names only when named, each a different condition", () => {
 	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
 	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });
 	const surfaces = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "visibleSurfaces"] } });
+	const items = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "itemNames"] } });
 
 	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid"]);
 	expect(none.agent.reads).toEqual([]);
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(surfaces));
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(items));
 });
 
 test("a spec's height grid reach is a condition of its own, left out the same condition as before, and refused without the heightGrid read", () => {

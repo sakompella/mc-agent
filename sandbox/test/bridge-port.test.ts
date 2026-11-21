@@ -170,6 +170,7 @@ type Reads = {
 	crosshair?: boolean;
 	entities?: boolean;
 	visibleSurfaces?: boolean;
+	itemNames?: boolean;
 	pngLevel?: PngLevel;
 };
 
@@ -555,6 +556,21 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "Cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
+		bridge.stop();
+	});
+
+	test("dropped item names are asked for only when the run switches them on, and a name that is not a display name is refused", async () => {
+		const bridge = new FakeBridge();
+		const item = { kind: "Item", box: { left: 0, top: 0, right: 0.5, bottom: 0.5 } };
+		bridge.entities.body = { entities: [{ ...item, item: "Oak Log" }] };
+		const without = portOf(bridge, 150, { entities: true });
+		await without.newestFrame();
+		expect(bridge.entities.queries.at(-1)).toBe("?frame=7");
+		const port = portOf(bridge, 150, { entities: true, itemNames: true });
+		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "Item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "Oak Log" }]);
+		expect(bridge.entities.queries.at(-1)).toBe("?frame=7&items=1");
+		bridge.entities.body = { entities: [{ ...item, item: "Oak Log 10 64" }] };
+		expect((await port.newestFrame()).unwrap("a count for a name")?.entities).toBeNull();
 		bridge.stop();
 	});
 

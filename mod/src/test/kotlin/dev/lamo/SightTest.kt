@@ -403,10 +403,36 @@ class SightTest {
         assertEquals(largeEnough, got.isNotEmpty())
     }
 
+    private fun drop(depth: Double, name: String?) = Candidate("Item", Box(-0.125, 0.0, depth - 0.125, 0.125, 0.25, depth + 0.125), drawn = true) { name }
+
+    @Test
+    fun aNearDroppedItemIsNamedAndAFarOneIsNot() {
+        val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
+        val near = Sight.entities(rig.view, OPEN, NO_MASK, listOf(drop(3.0, "Raw Iron")), 100.0, 640, 360).entities.single()
+        val far = Sight.entities(rig.view, OPEN, NO_MASK, listOf(drop(4.0, "Raw Iron")), 100.0, 640, 360).entities.single()
+        assertEquals("Raw Iron", near.item)
+        assertNull(far.item)
+    }
+
+    @Test
+    fun anUnlitOrUnnamedItemStaysAPlainItem() {
+        val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
+        assertNull(Sight.entities(rig.view, OPEN, NO_MASK, listOf(drop(1.0, null)), 100.0, 640, 360).entities.single().item)
+        assertNull(Sight.entities(rig.view, OPEN, NO_MASK, listOf(drop(1.0, "Iron Pickaxe 3")), 100.0, 640, 360).entities.single().item)
+    }
+
+    @Test
+    fun theItemNameIsOnTheWireOnlyWhenAskedFor() {
+        val named = SightedEntity("Item", ScreenBox(0.0, 0.0, 0.5, 0.5), "Oak Log")
+        assertEquals(mapOf("kind" to "Item", "box" to ScreenBox(0.0, 0.0, 0.5, 0.5).wire()), named.wire())
+        assertEquals("Oak Log", named.wire(items = true)["item"])
+        assertThrows(IllegalArgumentException::class.java) { SightedEntity("Cow", ScreenBox(0.0, 0.0, 0.5, 0.5), "Oak Log") }
+    }
+
     @Test
     fun theEntitiesWireHasExactlyTheseKeys() {
         assertEquals(setOf("entities"), EntitiesReport::class.java.declaredFields.map { it.name }.toSet())
-        assertEquals(setOf("kind", "box"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("kind", "box", "item"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
         assertEquals(setOf("left", "top", "right", "bottom"), ScreenBox::class.java.declaredFields.map { it.name }.toSet())
         val report =
             EntitiesReport(listOf(SightedEntity("Iron Golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("Zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))

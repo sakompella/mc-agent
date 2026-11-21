@@ -264,6 +264,21 @@ test("with the own column the ground starts at the feet, names a fluid there, an
 	expect(fairState({ ...fairStateBase, heightGrid: wide("0", "-4", []) }).ground).toBe("feet 0; 1-6 ahead: 0 +0.5 ? ? ? -1; drop -4 1 left of the feet");
 });
 
+test("a named dropped item is shown with its name in the entities, and an unnamed one is plain", () => {
+	const entities: SeenEntity[] = [
+		{ kind: "Item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "Oak Log" },
+		{ kind: "Item", box: { left: 100, top: 300, right: 110, bottom: 310 } },
+	];
+
+	const seen = fairState({ ...fairStateBase, entities });
+
+	expect(seen.entities).toEqual([
+		{ kind: "Item", item: "Oak Log", side: "ahead", size: "small" },
+		{ kind: "Item", side: "left", size: "small" },
+	]);
+	expect(stateText(seen)).toContain("Item (Oak Log) ahead small, Item left small");
+});
+
 test("surfaces are placed across and down the frame, sized by their share of the grid, and named in the text", () => {
 	const surfaces: VisibleSurface[] = [
 		{ name: "Grass Block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },

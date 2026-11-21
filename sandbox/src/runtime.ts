@@ -503,6 +503,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			crosshair: options.reads?.includes("crosshair") ?? false,
 			entities: options.reads?.includes("entities") ?? false,
 			visibleSurfaces: options.reads?.includes("visibleSurfaces") ?? false,
+			itemNames: options.reads?.includes("itemNames") ?? false,
 			gridAhead: (options.gridReach ?? DEFAULT_GRID_REACH).ahead,
 			gridOwnColumn: (options.gridReach ?? DEFAULT_GRID_REACH).ownColumn,
 			pngLevel: null,

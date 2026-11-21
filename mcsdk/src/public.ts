@@ -28,8 +28,11 @@ export type Settled = { moved?: Displacement; blocked?: boolean };
 /** A move or a held button as it resolves at its keys' release: what `Applied` says, and `settled`, which resolves once the player is at rest. `settled` never rejects. */
 export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
-/** A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` only when it names it. */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces";
+/**
+ * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` and
+ * `itemNames` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
+ */
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -107,8 +110,11 @@ export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (str
  */
 export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null; inReach: boolean | null };
 
-/** A visible entity's kind and bounding rectangle in whole pixels of the source frame. */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
+/**
+ * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
+ * its item's display name, only on a run with the `itemNames` read; never its count or components.
+ */
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item?: string };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
@@ -144,7 +150,7 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item?: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
 export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
