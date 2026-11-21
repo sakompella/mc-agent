@@ -72,7 +72,9 @@ export const Manifest = Schema.Struct({
 			}),
 		),
 	),
-	models: Schema.optionalKey(Schema.Record(Schema.String, Schema.Struct({ route: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.Literals(["low", "medium", "high"])) }))),
+	models: Schema.optionalKey(
+		Schema.Record(Schema.String, Schema.Struct({ route: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.Literals(["low", "medium", "high", "max"])) })),
+	),
 	switches: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.Union([Schema.Boolean, Schema.Number])))),
 	versions: Schema.optionalKey(Schema.Struct({ imageId: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 	mainModel: Schema.optionalKey(Schema.NullOr(Schema.String)),

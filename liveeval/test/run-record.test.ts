@@ -96,6 +96,14 @@ test("the image window the manifest names is a condition: windowed runs do not c
 	expect(compared()).toBeNull();
 });
 
+test("a manifest whose model runs at effort max is read, and the effort is in its settings", () => {
+	const manifest = { models: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "max" } }, outcome: { ended: "finished" } };
+	const read = Effect.runSync(decodeManifest(JSON.stringify(manifest)));
+
+	expect(read.outcome).toEqual({ ended: "finished" });
+	expect(JSON.stringify(agentSettings(read, []))).toContain("moonshotai-kimi-k3.1-pro-trial@max");
+});
+
 test("counts from the REPL era are not part of the record", () => {
 	const usage = { cost_usd: 0, tokens: { input: 1, output: 2, cache_read: 0, cache_write: 0 }, mind_turns: 3, model_calls: { main: 3 }, inputs_applied: 4, inputs_refused: 0, papercuts: 0 };
 
