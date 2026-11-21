@@ -6,12 +6,12 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import type { Contestant, Needs } from "./contestant.ts";
+import type { Client, Contestant, Needs } from "./contestant.ts";
 import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount, PlayerOffline, readPosition } from "./replies.ts";
 import type { Description } from "./run-record.ts";
-import { type Ending, jsonText, recordOf, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
+import { type Ending, jsonText, recordOf, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
 import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
 import type { End, ScoreFields, Scoring } from "./scoring.ts";
@@ -164,12 +164,15 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
 			const { rcon } = yield* GameConnection;
 
+			/** Each player's client as it reports itself before its agent starts, which the agent's start needs (its frame size). */
+			const clients = new Map<string, Client>();
+
 			const describe = (member: Member) =>
 				Effect.gen(function* () {
 					const description: Types.Mutable<Description> = {
 						set: member.set.name,
 						server: yield* Effect.orElseSucceed(Effect.provide(serverVersions, rcon), () => UNKNOWN_SERVER),
-						client: yield* as(member, member.contestant.client),
+						client: clients.get(member.set.player) ?? UNKNOWN_CLIENT,
 						agent: yield* member.contestant.settings,
 						verifier: stage.verifier,
 						restoration: stage.restoration,
@@ -231,6 +234,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				}
 
 				for (const player of players) if (!(yield* isOnline(player))) return yield* new PlayerOffline({ player, reply: "is not on the server: start its client (tools/clients.sh, RUNBOOK.md)" });
+
+				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				yield* stage.setUp(teamDir);
 				yield* send("scoreboard objectives add deaths deathCount");
