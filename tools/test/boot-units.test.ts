@@ -120,6 +120,7 @@ test("a set gets a server where its server runs, a client where its client runs,
 	expect(instancesOf("lamo_c", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_c.service", "lamo-tunnel@lamo_c.service"]);
 	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_CLIENT_SSH="ssh linux"\n'))).toEqual([]);
 	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\n'))).toEqual(["lamo-client@far.service"]);
+	expect(instancesOf("lamo_e2", settingsOf('MC_PLAYER_OF=lamo_e\nMC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-tunnel@lamo_e2.service"]);
 });
 
 test("install writes the unit files, reloads the user manager, then enables the viewer and each set's instances, and starts nothing", async () => {

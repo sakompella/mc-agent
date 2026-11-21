@@ -69,7 +69,7 @@ export interface GuardPlan {
 	readonly cwd: string;
 }
 
-/** The guard command for `instance` (a name under client/, or a path), after checking its mod jar is the one just built. */
+/** The guard command for `instance` (a name under client/, or a path), after checking its mod jar is the one just built. A named set's handshake, argument and guard files carry its player's name: several players' clients may run from one checkout. */
 export const guardPlan = (root: string, instance: string, stage: Stage, options: GuardOptions) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -90,13 +90,14 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 
 		const out = join(root, "logs/hidden-client");
 		const when = stamp(new Date(yield* Clock.currentTimeMillis));
-		const handshake = join(out, `handshake-${stage}-${when}`);
+		const tag = set.isDefault ? "" : `-${set.player}`;
+		const handshake = join(out, `handshake-${stage}-${when}${tag}`);
 		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: clientGcLog(root, set) });
 		const hidden = yield* hiddenCommand(launch, stage, handshake);
 
 		yield* fs.makeDirectory(out, { recursive: true });
 
-		const argumentsPath = join(out, `launch-${stage}.args`);
+		const argumentsPath = join(out, `launch-${stage}${tag}.args`);
 		const command = set.clientLauncher === undefined ? hidden : [set.clientLauncher, `@${argumentsPath}`];
 
 		if (set.clientLauncher !== undefined) yield* fs.writeFileString(argumentsPath, argumentFile(hidden.slice(1)));
@@ -113,7 +114,7 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 				"--handshake-ms",
 				String(options.handshakeMs),
 				"--log",
-				join(out, `guard-${stage}-${when}.jsonl`),
+				join(out, `guard-${stage}-${when}${tag}.jsonl`),
 				"--",
 				...command,
 			],

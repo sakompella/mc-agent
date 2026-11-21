@@ -140,7 +140,7 @@ test("a set with MC_CLIENT_LAUNCHER starts the guard on the launcher with one ar
 
 	const plan = await withServices(root, { LAMO_SET: "lamo_b" }, guardPlan(root, "sodium-min", "world", { deadlineMs: 0, handshakeMs: 30_000 }));
 	const command = plan.argv.slice(plan.argv.indexOf("--") + 1);
-	const file = join(root, "logs/hidden-client/launch-world.args");
+	const file = join(root, "logs/hidden-client/launch-world-lamo_b.args");
 
 	expect(command).toEqual(["/jdk/bin/lamo-client", `@${file}`]);
 	expect(readFileSync(file, "utf8")).toContain('"--username"\n"lamo_b"\n');

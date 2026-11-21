@@ -14,6 +14,8 @@ const LINE_BREAK = /\r\n|\n|\r/;
 
 const SECRET_MODE = 0o600;
 
+const DEFAULT_MAX_PLAYERS = "4";
+
 const BLUEMAP_ALLOWED = (() => {
 	const list = new BlockList();
 
@@ -181,8 +183,13 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 			if (changed) wrote.push(relative);
 		});
 
+		const maxPlayers = values.get("MC_MAX_PLAYERS") ?? DEFAULT_MAX_PLAYERS;
+
+		if (!/^[1-9]\d{0,2}$/.test(maxPlayers)) return yield* fail(TOOL, "MC_MAX_PLAYERS must be a whole number from 1 to 999");
+
 		const template = yield* fs.readFileString(join(source, "server.properties.template"));
-		const escaped = (name: string): string | undefined => Option.getOrUndefined(Option.map(Option.fromNullishOr(values.get(name)), propertiesEscape));
+		const filled = new Map([...values, ["MC_MAX_PLAYERS", maxPlayers]]);
+		const escaped = (name: string): string | undefined => Option.getOrUndefined(Option.map(Option.fromNullishOr(filled.get(name)), propertiesEscape));
 		const rendered = yield* substitute(template, escaped);
 
 		const existing = join(serverDir, "server.properties");

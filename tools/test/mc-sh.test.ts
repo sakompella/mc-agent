@@ -83,6 +83,22 @@ test("with the server on this host, down stops the checkout's run.sh and the ser
 	expect(host.mc(["logs", "server"]).stdout).toContain("Done (3.1s)!");
 });
 
+test("a player of another set's server cannot start, stop or build that server", () => {
+	const host = checkout(LOCAL);
+
+	mkdirSync(join(host.root, "run", "sets"));
+	writeFileSync(join(host.root, "run", "sets", "lamo_e2.env"), `${LOCAL.replace("$SERVER_DIR", host.serverDir)}MC_PLAYER=lamo_e2\nMC_PLAYER_OF=lamo_e\n`);
+
+	for (const verb of ["up", "down", "sync-server", "run-server"]) {
+		const result = host.mc([verb], "lamo_e2");
+
+		expect([verb, result.code, result.stderr]).toEqual([verb, 2, `set lamo_e2 is a player of lamo_e's server; run '${verb}' on set lamo_e\n`]);
+	}
+
+	expect(host.recorded()).toEqual([]);
+	expect(host.mc(["status"], "lamo_e2").stdout).toContain("== server (server/run.sh on this Mac)");
+});
+
 test("MC_SERVER_SSH runs the server host's own copy of run.sh through ssh", () => {
 	const host = checkout('MC_SERVER_SSH="ssh host"\nMC_SERVER_DIR=mc-server\n');
 
