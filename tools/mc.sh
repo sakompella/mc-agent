@@ -10,7 +10,9 @@ RUN=$ROOT/run
 DOMAIN=gui/$(id -u)
 AGENTS_DIR=$HOME/Library/LaunchAgents
 BRIDGE=http://127.0.0.1:8766
-bun_path() { type -P bun || SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" bun-path; }  # outside nix develop, the Bun server/run.sh pins
+bun_path() {  # a Bun on PATH, else the checkout'"'"'s own bin/bun (a Mac reached over ssh has no PATH entry for it), else the Bun server/run.sh pins
+  type -P bun || { [[ -x $ROOT/bin/bun ]] && echo "$ROOT/bin/bun"; } || SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" bun-path
+}
 bun() { BUN_PATH=${BUN_PATH:-$(bun_path)}; "$BUN_PATH" "$@"; }
 RCON="bun $ROOT/tools/src/rcon.ts"
 if [[ ${1:-} == --set ]]; then
@@ -112,7 +114,7 @@ else
     if [[ $LAMO_SET != lamo ]]; then
       uptime
       memory_pressure | tail -n 1
-      nice -n 10 bun "$ROOT/tools/src/setup-instances.ts" --instance sodium-min --dest "$RUN/instance" --port "${MC_CLIENT_PORT:?}" --token-file "${MC_CLIENT_TOKEN_FILE:?}"
+      nice -n 10 "$(bun_path)" "$ROOT/tools/src/setup-instances.ts" --instance sodium-min --dest "$RUN/instance" --port "${MC_CLIENT_PORT:?}" --token-file "${MC_CLIENT_TOKEN_FILE:?}"
     fi
     bun "$ROOT/tools/src/mc-plists.ts" >/dev/null
   }
