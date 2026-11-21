@@ -17,7 +17,7 @@ Run from the repo root inside `nix develop`; `bun run liveeval --help` lists the
 
 ## The run spec
 
-A run spec is a JSON file: `RunSpec` in `liveeval/src/run-spec.ts`, the one schema both `liveeval run` and the sandbox's `agent --config` read. JSON, not TOML, because the spec a run played is written back into its records and that copy is itself a spec `liveeval run` takes again. A one-off check is a small spec of its own; there are no per-setting flags. `liveeval/specs/` has examples: `smoke.json` (2 minutes of `table` on `lamo_b`), `t13-terra-medium.json` (bench task T13 on the paid `openai` route), `t13-cerebras-qwen.json` (the same task with every model alias on Qwen 3.8 27B over `cerebras`, its compaction set for the 65,536-token window) and `dragon.json` (free play: kill the ender dragon in 3 hours, with a reminder of the time left every 10 minutes).
+A run spec is a JSON file: `RunSpec` in `liveeval/src/run-spec.ts`, the one schema both `liveeval run` and the sandbox's `agent --config` read. JSON, not TOML, because the spec a run played is written back into its records and that copy is itself a spec `liveeval run` takes again. A one-off check is a small spec of its own; there are no per-setting flags. `liveeval/specs/` has examples: `smoke.json` (2 minutes of `table` on `lamo_b`), `t13-terra-medium.json` (bench task T13 on the paid `openai` route), `t13-cerebras-qwen.json` (the same task with every model alias on Qwen 3.8 27B over `cerebras`, its compaction set for the 65,536-token window) `dragon.json` (free play: kill the ender dragon in 3 hours, with a reminder of the time left every 10 minutes) and `swarm-t13.json` (a team run, "Team runs").
 
 ```json
 {
@@ -52,6 +52,27 @@ A continuation spec names the stopped segment's run directory, relative to the s
 ```
 
 Everything else comes from that segment's `spec.json`, so `--ai-config` is refused. The new segment loads the checkpoint world instead of the template, puts the player back with what they carried, and starts the agent with the earlier workspace and the carried conversation, its first event saying the run was continued. Its time cap and spend cap are what the earlier segments left. Health, food, advancements and a bed spawn are not carried. Its run id is the first segment's with `-cN`, and its record's `segment` (`index`, `first`, `previous`) links the segments; the run viewer shows them as one run. Continuing a segment that was itself continued gives the next index.
+
+## Team runs
+
+A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several programming agents, one per player, play its task together on the spec's set's server, on one world, for one score. `liveeval/specs/swarm-t13.json` plays bench task T13 with a lead, a lumberjack and a miner.
+
+```json
+"team": {
+  "stagger_s": 5,
+  "players": [
+    { "set": "lamo_e", "role": "lead and crafter: ...", "personality": "decisive, short messages" },
+    { "set": "lamo_e2", "role": "miner: ...", "agent": { "ai_config_file": "kimi.json" } }
+  ]
+}
+```
+
+- `play` is a bench task or free play on a template: one world for all. A team run has no `human` and no `kill_at_s`.
+- Each player's `set` is the spec's set or a player of its server (`tools/clients.sh add`, RUNBOOK.md, "Many clients on one server"); each plays through its own set's client and bridge. `role` and `personality` go into its first message with the team objective and the roster (`playerObjective`); the agent's docs say how messages and `/team` work. `agent` is the player's agent settings over the spec's, key by key; an `ai_config` or `ai_config_file` there replaces the spec's AI config. `spend_cap_usd` is each player's own.
+- The world is set up once and every player is put on the start with nothing; the agents start `stagger_s` seconds apart (default 5). `seconds` is the team's time limit in wall-clock seconds: the game is not frozen while one agent waits out a rate limit.
+- Every sandbox of the run gets `--team-dir`, the team's run directory: `roster.json`, `mail.jsonl` (the mailbox: one line per message, `{ time, from, to, text }`) and `shared/`, mounted at `/team`.
+- The team's score: done when any player meets the objective, at the earliest; each milestone at the first player who reached it; the rewards summed over the players (for T13, `iron_ingots_held` is the team's ingots). The run ends at the time limit, when a player meets an objective that ends a run, when every agent stopped, or at Ctrl-C.
+- Records: `logs/runs/RUN_ID/team.json` (the team score, each player's own, the message count, each player's run id and outcome) beside the roster, mailbox, shared folder and `server.jsonl`; each player's run is an ordinary run directory, `logs/runs/RUN_ID-PLAYER/`, whose record's verifier is the team's score with the player's own under `bench.player`, and whose agent run is `logs/programming-runs/RUN_ID-PLAYER/`.
 
 ## Client options
 

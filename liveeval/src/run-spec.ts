@@ -134,7 +134,7 @@ export const TeamPlayer = Schema.Struct({
 
 export type TeamPlayer = typeof TeamPlayer.Type;
 
-/** A team run (ADR-0050): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. */
+/** A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. */
 export const Team = Schema.Struct({
 	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
 	stagger_s: withDefault(NonNegative, 5),

@@ -72,6 +72,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## Testing
 
 - **run**: from the agent's start until its memory is cleared. In live eval, each attempt clears memory first, so each attempt is one run. A run whose runtime died is **interrupted**: `reconcile` settles what it left (`sandbox/README.md`, "Stop and reconcile"), and starting again is a new run, not a resume.
+- **team run**: a run in which several programming agents, one per **player** of one server, play one task on one world for one team score (ADR-0048). Each player has a **role** in the spec, messages to the others pushed into their conversations, and a shared folder, `/team`. _Avoid_: swarm (as a name in code or docs).
 - **objective**: the task given to the agent, such as "Make a crafting table.". It is in the run's first message to the agent, labelled `Objective:`.
 - **scene**: the blocks, start pose and objective of one live eval attempt, as data (`liveeval/src/scene.ts`). `drawScene(family, seed)` is deterministic; the revisions Python drew are at tag `python-draws` (`liveeval/DRAW_RANDOM.md`).
 - **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.

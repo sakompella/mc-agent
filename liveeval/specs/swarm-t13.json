@@ -1,6 +1,6 @@
 {
   "label": "swarm-t13",
-  "set": "lamo_f",
+  "set": "lamo_e",
   "play": {
     "kind": "bench",
     "task": "T13",
@@ -26,17 +26,17 @@
     "stagger_s": 5,
     "players": [
       {
-        "set": "lamo_f",
+        "set": "lamo_e",
         "role": "lead and crafter: plan the team's work in /team/plans, craft the tools and the sword, smelt the iron",
         "personality": "decisive, short messages"
       },
       {
-        "set": "lamo_f2",
+        "set": "lamo_e2",
         "role": "lumberjack: logs, planks and sticks for the team, handed to the lead",
         "personality": "steady and thorough"
       },
       {
-        "set": "lamo_f3",
+        "set": "lamo_e3",
         "role": "miner: cobblestone, coal and iron ore for the team, handed to the lead",
         "personality": "bold, explores caves"
       }

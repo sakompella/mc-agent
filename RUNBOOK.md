@@ -343,7 +343,7 @@ tools/mc.sh --set lamo_e stop-client
 
 ### Many clients on one server, and more sets (`tools/clients.sh`)
 
-`tools/clients.sh` adds or removes one hidden client on a Mac, in one command, either as another player on a server some set owns (so several agents play one world, `proto/swarm`) or as a new set with a server of its own on server-box. A player is a set of its own: its name is the player name and the set name (3 to 16 letters, digits or `_`), with its own bridge port (from 8800), token, client instance and LaunchAgent. A player of another set's server has `MC_PLAYER_OF=SERVER_SET` in its settings file: `tools/mc.sh` refuses `up`, `down`, `sync-server` and `run-server` for it, and `install-units` makes no server unit for it. Its file holds the server set's address and RCON keys, so `liveeval --set NAME`, `rcon` and the swarm team file's player sets work on it as on any set.
+`tools/clients.sh` adds or removes one hidden client on a Mac, in one command, either as another player on a server some set owns (so several agents play one world, a team run) or as a new set with a server of its own on server-box. A player is a set of its own: its name is the player name and the set name (3 to 16 letters, digits or `_`), with its own bridge port (from 8800), token, client instance and LaunchAgent. A player of another set's server has `MC_PLAYER_OF=SERVER_SET` in its settings file: `tools/mc.sh` refuses `up`, `down`, `sync-server` and `run-server` for it, and `install-units` makes no server unit for it. Its file holds the server set's address and RCON keys, so `liveeval --set NAME`, `rcon` and the swarm team file's player sets work on it as on any set.
 
 ```sh
 tools/clients.sh add lamo_g1 --server lamo_e --host lamo_e   # a player of lamo_e's server, its client on the M5
@@ -353,7 +353,7 @@ tools/clients.sh remove lamo_g1                              # stop the client a
 
 `--host SET` names any set whose client runs on the Mac you want; it supplies the ssh command, the checkout (`MC_CLIENT_DIR`; `MC_CLIENT_SYNC_DIR` is where files go when that is only a relay, as for `lamo_e`), the launcher and the tunnel target. All players of a Mac share its checkout, `jdk/` and `client/main/`; each has `run/client/NAME/` (instance and logs, about 60 MB). `add` takes a free bridge port and makes a token (mode 600), writes the set file on hp and the Mac's own set file and token, whitelists the player over the server set's RCON, makes the game port reachable on the Mac, starts `lamo-tunnel-NAME` (a transient unit running this checkout's `mc.sh --set NAME tunnel`, restarted on failure; `install-units` makes `lamo-tunnel@NAME` for after a reboot), starts the client, and waits for the bridge and for the player to join. `new-set` first makes the set file (next free game, RCON and BlueMap ports, a new RCON password, `~/lamo/server-NAME`, `MC_MAX_PLAYERS`), runs `sync-server` and starts the server as the transient unit `lamo-server-NAME`, then does what `add` does for the set's own player. A first `new-set` takes about 4 minutes (the telemetry plugin build, the world from seed 424242); an `add` takes about 20 seconds. Both hold a lock, so run them one at a time.
 
-What a swarm needs besides players: `MC_MAX_PLAYERS` in the server set's file (default 4; the server rewrites `server.properties` from it on its next start), the server set's name in the team file (`docs/swarm.md` on `proto/swarm`) and each player set as a player. A game-port path to a Mac is made by `game-forward`: for the M5 a socket-proxy unit in the Lima VM (like `lamo-e-game.socket`, one per port, Lima forwards it to the Mac), for a Mac hp reaches directly an `ssh -R` unit on hp. A client's launch argument file, handshake and guard log carry the player's name, so clients of one checkout do not overwrite each other.
+What a team run needs besides players: `MC_MAX_PLAYERS` in the server set's file (default 4; the server rewrites `server.properties` from it on its next start), the server set as the spec's `set` and each player set in its `team.players` (`docs/LIVE_TESTS.md`, "Team runs"). A game-port path to a Mac is made by `game-forward`: for the M5 a socket-proxy unit in the Lima VM (like `lamo-e-game.socket`, one per port, Lima forwards it to the Mac), for a Mac hp reaches directly an `ssh -R` unit on hp. A client's launch argument file, handshake and guard log carry the player's name, so clients of one checkout do not overwrite each other.
 
 Capacity, measured 2026-11-21 (one client is a JVM of about 1.2 to 1.5 GB working set, well under a core when idle; every client drew its frames on demand at 854x480):
 
@@ -362,6 +362,18 @@ Capacity, measured 2026-11-21 (one client is a JVM of about 1.2 to 1.5 GB workin
 | M5 (16 GB, owner's laptop, idle that weekend) | 13 at once (`lamo_e`'s and 12 more) with `memory_pressure` at 28% free (about 4.5 GB); 11 serving frames back to back each got 6.4 to 7.5 fps (frame p95 206 ms, the client's 5 fps floor), loop 117 fps, CPU 22% idle, `/health` through the tunnel about 0.1 s | Memory. The Mac was already at 12.6 GB of swap before the first extra client; idle clients sit compressed (about 0.3 GB resident each), so a count that is fine idle swaps when all are drawing: swap-ins ran about 3 million pages in 11 minutes at 13 clients against 0.4 million in 20 minutes before. Use 10 for agents that play, 13 is the most that keeps 4 GB free |
 
 A client's guard, `bun` loop and tunnel add about 100 MB. On server-box each extra Paper server (`new-set`) costs 1.2 to 1.8 GB and a first-time build; players on one server cost the server nothing noticeable at spawn. A Mac that sleeps, or a hung ssh session through `mac-b-vm`, stops its tunnels; the transient tunnel units restart on failure.
+
+### Team runs
+
+A team run (ADR-0048) plays one task with several agents, one per player, on one set's server. The spec names the server set as `set` and each player's set in `team.players` (`docs/LIVE_TESTS.md`, "Team runs"); `liveeval/specs/swarm-t13.json` is the example. Every player must be online first (`tools/clients.sh list`). Hold the lock of every set it touches:
+
+```sh
+tools/clients.sh add lamo_e2 --server lamo_e --host lamo_e   # once: two more players of lamo_e's server, on the M5
+tools/clients.sh add lamo_e3 --server lamo_e --host lamo_e
+flock -o ~/lamo/tmp/live-lamo_e.lock nix develop -c bun run liveeval run liveeval/specs/swarm-t13.json
+```
+
+The team's directory is `logs/runs/RUN_ID/` (`team.json` with the team score, `roster.json`, `mail.jsonl` with every message, `shared/`, the folder mounted at `/team`, and `server.jsonl`); each player's run is `logs/runs/RUN_ID-PLAYER/` and `logs/programming-runs/RUN_ID-PLAYER/`, so the run viewer lists each player as a run.
 
 ### Mac client with a Lima sandbox
 
