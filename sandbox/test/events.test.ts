@@ -196,6 +196,43 @@ test("event polling reads screen identity without requesting frames", async () =
 	}
 });
 
+test("one death screen is one death, however many times the game opens it again", async () => {
+	let screen = { id: 42, kind: "death" };
+
+	const server = Bun.serve({
+		port: 0,
+		fetch(request) {
+			const path = new URL(request.url).pathname;
+
+			if (path === "/chat") return Response.json({ boot: "test", oldest: 1, newest: 0, events: [] });
+
+			if (path === "/screen") return Response.json({ screen_id: screen.id, screen: screen.kind, title: "You died!" });
+
+			return new Response(null, { status: 503 });
+		},
+	});
+
+	const stream = new EventStream(new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }));
+
+	try {
+		await stream.start();
+		const first = await stream.read(0, 0);
+		screen = { id: 43, kind: "death" };
+		const second = await stream.read(first.cursor, 2000);
+		screen = { id: 44, kind: "world" };
+		const third = await stream.read(second.cursor, 2000);
+		screen = { id: 45, kind: "death" };
+		await stream.read(third.cursor, 2000);
+		const { events } = await stream.read(0, 0);
+
+		expect(events.filter((event) => event.kind === "screen.changed").flatMap((event) => (event.kind === "screen.changed" ? [event.screen?.id] : []))).toEqual([42, 43, 44, 45]);
+		expect(events.filter((event) => event.kind === "death")).toHaveLength(2);
+	} finally {
+		stream.stop();
+		await server.stop(true);
+	}
+});
+
 test("failed screen reads preserve state and do not repeat death on recovery", async () => {
 	let failed = false;
 

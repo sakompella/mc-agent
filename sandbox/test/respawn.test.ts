@@ -15,6 +15,9 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 	if (!held()) throw new Error("timed out waiting");
 };
 
+/** Long enough for the event journal's poll (every 250 ms) to see the screen the respawn press left, so the next death opens the death screen again as a new death. */
+const SCREEN_POLLS_MS = 600;
+
 /** A runtime against a world whose client never respawns by itself, and the deaths it hears. */
 const deadlyRun = async (): Promise<{ t: SimRuntime; world: World; deaths: Death[]; die: () => Promise<Death> }> => {
 	const world = new World([], { autoRespawnMs: null });
@@ -30,6 +33,7 @@ const deadlyRun = async (): Promise<{ t: SimRuntime; world: World; deaths: Death
 		die: async () => {
 			const before = deaths.length;
 
+			await Bun.sleep(SCREEN_POLLS_MS);
 			world.screen = "death";
 			await until(() => deaths.length > before);
 

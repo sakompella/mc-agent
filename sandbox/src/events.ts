@@ -50,6 +50,7 @@ export class EventStream {
 	private held: GameEvent[] = [];
 	private chat: ChatCursor | null = null;
 	private screen: string | undefined;
+	private screenKind: string | undefined;
 	private hud: string | undefined;
 	private hotbar: ShownHotbar = { json: "null", value: null };
 	private timer: ReturnType<typeof setTimeout> | null = null;
@@ -124,7 +125,8 @@ export class EventStream {
 			this.screen = nextScreen;
 			this.append({ kind: "screen.changed", screen: { kind: screen.kind, title: screen.title, id: screenId } });
 
-			if (screen.kind === "death") this.append({ kind: "death" });
+			if (screen.kind === "death" && this.screenKind !== "death") this.append({ kind: "death" });
+			this.screenKind = screen.kind;
 		}
 
 		if (nextHud !== this.hud) {
