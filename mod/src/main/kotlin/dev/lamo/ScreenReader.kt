@@ -98,7 +98,7 @@ internal object ScreenReader {
         val inventory = player.inventory
         return (0..Inventory.SLOT_OFFHAND).mapNotNull { slot ->
             val stack = inventory.getItem(slot)
-            if (stack.isEmpty) null else InventoryStack(SlotPlace.ofPlayerInventory(slot), Stack(stack.hoverName.string, stack.count))
+            if (stack.isEmpty) null else InventoryStack(SlotPlace.ofPlayerInventory(slot), Stack(GameIds.of(stack.item), stack.count))
         }
     }
 
@@ -142,7 +142,7 @@ internal object ScreenReader {
             val slots =
                 (0 until Hotbar.SIZE).map { slot ->
                     val stack = inventory.getItem(slot)
-                    if (stack.isEmpty) null else HotbarStack.of(stack.hoverName.string, stack.count, stack.isBarVisible, stack.barWidth)
+                    if (stack.isEmpty) null else HotbarStack.of(GameIds.of(stack.item), stack.count, stack.isBarVisible, stack.barWidth)
                 }
             Hotbar(slots, inventory.selectedSlot)
         }
@@ -150,7 +150,7 @@ internal object ScreenReader {
     private fun slots(screen: Screen): List<SlotItem> {
         return ContainerSlots.visible(screen).map { slot ->
             val place = placeOf(slot)
-            if (slot.hasItem()) SlotItem(slot.index, place, slot.item.hoverName.string, slot.item.count) else SlotItem(slot.index, place, null, 0)
+            if (slot.hasItem()) SlotItem(slot.index, place, GameIds.of(slot.item.item), slot.item.count) else SlotItem(slot.index, place, null, 0)
         }
     }
 
@@ -166,6 +166,6 @@ internal object ScreenReader {
     private fun carried(screen: Screen): Stack? {
         if (!ContainerSlots.supported(screen.javaClass)) return null
         val stack = (screen as AbstractContainerScreen<*>).menu.carried
-        return if (stack.isEmpty) null else Stack(stack.hoverName.string, stack.count)
+        return if (stack.isEmpty) null else Stack(GameIds.of(stack.item), stack.count)
     }
 }

@@ -16,7 +16,7 @@ The whole output of command N is in `/work/.bash/N.log`. You can read it while t
 
 A command ends when its own shell ends. A program it started with `&` or `nohup` keeps running after that, and the answer (or the `bash N ended` message) says how many such programs are left and gives their PIDs. `kill PID` stops one. While one runs, the command's `timeout` no longer applies to it, and you are not at a stop (see Stops). All of them end when the run ends, or when the sandbox is restarted.
 
-Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message ends with `State unchanged.` instead.
+Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message has none: no `State:` means the state has not changed. The lines name the nearest entities in view with their game id, distance in blocks (rounded, so small moves do not change it) and side, such as `zombie 4 left, cow 8 ahead`, and in a run that has coordinates on, where you are from the start.
 
 ## Subagents
 

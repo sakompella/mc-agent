@@ -387,7 +387,7 @@ describe("a stop on the real bridge port", () => {
 });
 
 describe("per-run helper reads", () => {
-	const all = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const;
+	const all = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles", "coordinates"] as const;
 
 	for (const reads of [[], all, ...all.map((read) => [read]), ...all.map((read) => all.filter((other) => other !== read))]) {
 		test(`allows exactly ${reads.join(",") || "no helpers"} and records the switches`, async () => {
@@ -405,9 +405,10 @@ describe("per-run helper reads", () => {
 					itemNames: reads.includes("itemNames"),
 					screenCues: reads.includes("screenCues"),
 					subtitles: reads.includes("subtitles"),
+					coordinates: reads.includes("coordinates"),
 				});
 
-				for (const read of ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const) {
+				for (const read of all) {
 					const answer = await sdk.core.observe({ reads: [read] });
 
 					if (reads.includes(read)) {
@@ -430,8 +431,8 @@ describe("per-run helper reads", () => {
 				const base = await sdk.core.observe();
 
 				if (base.isErr()) throw new Error(base.error.kind);
-				expect(base.value).toMatchObject({ heightGrid: null, crosshair: null, entities: null, visibleSurfaces: null, screenCues: null, subtitles: null });
-				const off = (["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const).find((read) => !reads.includes(read));
+				expect(base.value).toMatchObject({ heightGrid: null, crosshair: null, entities: null, visibleSurfaces: null, screenCues: null, subtitles: null, coordinates: null });
+				const off = all.find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
 
@@ -441,6 +442,24 @@ describe("per-run helper reads", () => {
 				await t.stop();
 			}
 		});
+	}
+});
+
+test("coordinates are the feet from the world spawn to a tenth in a run that has the read, and null otherwise", async () => {
+	const on = await simRuntime({ reads: ["coordinates"] });
+	const off = await simRuntime({ reads: [] });
+
+	try {
+		const seen = async (t: typeof on) => (await connect(t.runtime.layout.socket).core.observe({ reads: [] })).unwrap().coordinates;
+
+		expect(await seen(off)).toBeNull();
+		expect(await seen(on)).toBeNull();
+		const given = (await connect(on.runtime.layout.socket).core.observe({ reads: ["coordinates"] })).unwrap().coordinates;
+
+		expect(given).toEqual({ x: 0, y: 64, z: 0 });
+	} finally {
+		await on.stop();
+		await off.stop();
 	}
 });
 

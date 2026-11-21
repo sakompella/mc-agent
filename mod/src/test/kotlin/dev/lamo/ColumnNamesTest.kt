@@ -14,16 +14,16 @@ import org.junit.jupiter.api.Assertions.assertNull
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
-/** What names a grid cell (ADR-0030): the rays' highest end in the column on a block or fluid with a display name. */
+/** What names a grid cell (ADR-0030): the rays' highest end in the column on a block or fluid with a game id. */
 class ColumnNamesTest {
-    /** Block names by position: one is not a display name, and one is null, as for a block the game does not draw. */
-    private val vocabulary = listOf("Grass Block", "Stone", "Short Grass", "Oak Leaves", "Dirt", null, "Stone 5")
+    /** Block names by position: one is not a game id, and one is null, as for a block the game does not draw. */
+    private val vocabulary = listOf("grass_block", "stone", "short_grass", "oak_leaves", "dirt", null, "Stone 5")
 
     /** Asking for the name of an entity is a failure: entities never name a column. */
     private fun nameOf(stop: Stop): String? =
         when (stop) {
             is Stop.Block -> vocabulary[Math.floorMod(stop.x * 31 + stop.y * 7 + stop.z, vocabulary.size)]
-            is Stop.Fluid -> if (stop.kind == FluidKind.LAVA) "Lava" else "Water"
+            is Stop.Fluid -> if (stop.kind == FluidKind.LAVA) "lava" else "water"
             is Stop.Entity -> error("asked for the name of an entity")
         }
 
@@ -66,7 +66,7 @@ class ColumnNamesTest {
             Triple(column, ray.eye.y + ray.direction.y * ray.length, ColumnNames.Top(name, fluid = stop is Stop.Fluid))
         }
         val names = ColumnNames.topNames(rays, ::nameOf)
-        assertEquals(ends.map { it.first }.toSet(), names.keys, "a column is named exactly when a ray ended in it on something with a display name")
+        assertEquals(ends.map { it.first }.toSet(), names.keys, "a column is named exactly when a ray ended in it on something with a game id")
         for ((column, name) in names) {
             val here = ends.filter { it.first == column }
             val top = here.maxOf { it.second }
@@ -103,10 +103,10 @@ class ColumnNamesTest {
         val barrier = Stop.Block(1, 0, 2)
         val pose = HeightColumnsTest.Pose(Vector3(0.5, 1.62, 0.5), 0.0, 40.0, 90.0)
         val rays = pose.directions().map { RayCaster.cast(world, emptyList(), pose.eye, it, 12.0) }
-        val names = ColumnNames.topNames(rays) { stop -> if (stop == barrier) null else if (stop is Stop.Fluid) "Lava" else "Grass Block" }
+        val names = ColumnNames.topNames(rays) { stop -> if (stop == barrier) null else if (stop is Stop.Fluid) "lava" else "grass_block" }
         val report = HeightGrid.report(HeightColumns.accumulate(rays, 0, pose.eye.y), names, BlockColumn(0, 0), 0.0)
         assertTrue(rays.any { it.stop == barrier }, "the rays meet the block that is not named")
-        assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2].drop(1).take(5))
+        assertEquals(listOf("grass_block", "grass_block", "lava", "grass_block", "grass_block"), report.names[2].drop(1).take(5))
         assertNull(report.names[1][2])
         // The lava cell, seen from above, is its name alone with names on; with names off it is the heights-only text it always was.
         assertEquals(listOf(false, false, true, false, false), report.fluid[2].drop(1).take(5))
@@ -134,8 +134,8 @@ class ColumnNamesTest {
         val pose = HeightColumnsTest.Pose(Vector3(0.5, 0.62, 0.5), 0.0, -10.0, 90.0)
         val rays = pose.directions().map { RayCaster.cast(world, emptyList(), pose.eye, it, 12.0) }
         assertTrue(rays.any { (it.end as? RayEnd.Block)?.face == Face.DOWN }, "the rays meet the ceiling from below")
-        val names = ColumnNames.topNames(rays) { stop -> if (stop is Stop.Fluid) "Lava" else if ((stop as Stop.Block).y == 1) "Stone" else "Grass Block" }
+        val names = ColumnNames.topNames(rays) { stop -> if (stop is Stop.Fluid) "lava" else if ((stop as Stop.Block).y == 1) "stone" else "grass_block" }
         val report = HeightGrid.report(HeightColumns.accumulate(rays, 0, pose.eye.y), names, BlockColumn(0, 0), 0.0)
-        assertEquals(listOf("Grass Block", "Grass Block", "Lava", "Grass Block", "Grass Block"), report.names[2].drop(1).take(5))
+        assertEquals(listOf("grass_block", "grass_block", "lava", "grass_block", "grass_block"), report.names[2].drop(1).take(5))
     }
 }

@@ -5,15 +5,15 @@ import kotlin.math.roundToInt
 
 /**
  * What GET /height-grid may say (ADR-0030, height grid and names). This class is its whole allow-list: heights as text and the grid's turn from the view, and
- * only when asked for them, display names of what the rays met; never coordinates, facing as a number or labels. It holds the cells up to
- * [HeightGrid.MAX_AHEAD] blocks ahead; [wire] says as many of them as the request asked for.
+ * only when asked for them, game ids of what the rays met; never coordinates, facing as a number or labels. It holds the cells up to [HeightGrid.MAX_AHEAD]
+ * blocks ahead; [wire] says as many of them as the request asked for.
  */
 class HeightGridReport(
     /** How the grid's rows sit against the view, such as "grid turned 30° right of your view". */
     val turn: String,
     /** One row per lateral offset, far left first; in each, one cell per block ahead, nearest first, all rows the same length. */
     val rows: List<List<String>>,
-    /** The display name of what the rays met on top of each cell's column, laid out as [rows]; null where they met none. Sent only with `names=1`. */
+    /** The game id of what the rays met on top of each cell's column, laid out as [rows]; null where they met none. Sent only with `names=1`. */
     val names: List<List<String?>>,
     /**
      * The cells whose top is a fluid's surface, laid out as [rows]. With `names=1` such a cell has no height: null in `rows`, its name alone says what it is.
@@ -30,7 +30,7 @@ class HeightGridReport(
         require(ahead in HeightGrid.ASKABLE) { "the height grid has $ahead cells ahead, not ${HeightGrid.ASKABLE}" }
         require(rows.size == lateral && rows.all { it.size == width }) { "the height grid is $lateral by $ahead" }
         require(names.size == lateral && names.all { it.size == width }) { "the grid's names are $lateral by $ahead" }
-        require(names.all { row -> row.all { it == null || Sight.isName(it) } }) { "not a display name in $names" }
+        require(names.all { row -> row.all { it == null || Sight.isName(it) } }) { "not a game id in $names" }
         require(fluid.size == lateral && fluid.all { it.size == width }) { "the grid's fluid cells are $lateral by $ahead" }
         require(fluid.indices.all { i -> fluid[i].indices.all { j -> !fluid[i][j] || names[i][j] != null } }) { "a fluid cell without a name" }
     }

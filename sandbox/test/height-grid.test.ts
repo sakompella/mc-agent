@@ -33,15 +33,15 @@ const LAVA_GRID = {
 		["0", "0", "0", "0", "0"],
 	],
 	names: [
-		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
-		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
-		["Grass Block", "Grass Block", "Lava", "Lava", null],
-		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
-		["Grass Block", "Grass Block", "Grass Block", "Grass Block", "Grass Block"],
+		["grass_block", "grass_block", "grass_block", "grass_block", "grass_block"],
+		["grass_block", "grass_block", "grass_block", "grass_block", "grass_block"],
+		["grass_block", "grass_block", "lava", "lava", null],
+		["grass_block", "grass_block", "grass_block", "grass_block", "grass_block"],
+		["grass_block", "grass_block", "grass_block", "grass_block", "grass_block"],
 	],
 };
 
-const DISPLAY_NAMES = ["Grass Block", "Lava", "Water", "Short Grass", "Oak Leaves", "Stone", "Oak Wall Sign", "Cobbled Deepslate-Wall"];
+const DISPLAY_NAMES = ["grass_block", "lava", "water", "short_grass", "oak_leaves", "stone", "oak_wall_sign", "cobbled_deepslate_wall"];
 
 const TURNS = ["grid lined up with your view", "grid turned 15° left of your view", "grid turned 45° right of your view"];
 
@@ -105,13 +105,13 @@ describe("the mod's height grid", () => {
 		});
 	});
 
-	test("a names key is refused unless names were asked for, and then it is required, and only display names or null pass", () => {
+	test("a names key is refused unless names were asked for, and then it is required, and only game ids or null pass", () => {
 		expect(parseHeightGrid(LAVA_GRID).isErr()).toBe(true);
 		expect(parseHeightGrid(GRID, true).isErr()).toBe(true);
 		expect(parseHeightGrid(LAVA_GRID, true).isOk()).toBe(true);
 		const withName = (name: string | number) => ({ ...LAVA_GRID, names: LAVA_GRID.names.map((row, i) => (i === 2 ? row.map((n, j) => (j === 4 ? name : n)) : row)) });
 
-		for (const bad of ["Stone 5", "stone5", "", "x".repeat(49), 5, "(1, 2)", "danger!", "Cobblestone, 3 away"]) expect(parseHeightGrid(withName(bad), true).isErr()).toBe(true);
+		for (const bad of ["Stone 5", "Stone", "stone 5", "", "x".repeat(49), 5, "(1, 2)", "danger!", "Cobblestone, 3 away"]) expect(parseHeightGrid(withName(bad), true).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.slice(1) }, true).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...LAVA_GRID, names: LAVA_GRID.names.map((row) => row.slice(1)) }, true).isErr()).toBe(true);
 		expect(parseHeightGrid({ ...LAVA_GRID, x: 1 }, true).isErr()).toBe(true);
@@ -124,10 +124,10 @@ describe("the mod's height grid", () => {
 			names: LAVA_GRID.names.map((r, i) => (i === row ? r.map((n, j) => (j === at ? name : n)) : r)),
 		});
 
-		expect(parseHeightGrid(cell(2, 2, null, "Lava"), true).isOk()).toBe(true);
+		expect(parseHeightGrid(cell(2, 2, null, "lava"), true).isOk()).toBe(true);
 		expect(parseHeightGrid(cell(2, 4, null, null), true).isErr()).toBe(true);
 		expect(parseHeightGrid(cell(0, 0, null, null), true).isErr()).toBe(true);
-		expect(parseHeightGrid(cell(2, 2, "0", "Lava"), true).isOk()).toBe(true);
+		expect(parseHeightGrid(cell(2, 2, "0", "lava"), true).isOk()).toBe(true);
 		expect(parseHeightGrid({ ...GRID, rows: GRID.rows.map((row, i) => (i === 2 ? ["0", "0", null, "?", "?"] : row)) }).isErr()).toBe(true);
 	});
 
@@ -179,7 +179,7 @@ describe("the mod's height grid", () => {
 				rows: base.rows.map((row) => [named ? null : "?", ...row]),
 			};
 
-			const body = named ? { ...own, names: widenedNamed(LAVA_GRID, ahead).names.map((row) => ["Water", ...row]) } : own;
+			const body = named ? { ...own, names: widenedNamed(LAVA_GRID, ahead).names.map((row) => ["water", ...row]) } : own;
 
 			const parsed = parseHeightGrid(body, named, ahead, 0).unwrap("own grid");
 			expect(parsed).toEqual(body);
@@ -189,7 +189,7 @@ describe("the mod's height grid", () => {
 	});
 
 	test("own-column metadata, widths and fluid names remain strict", () => {
-		const own = { ...LAVA_GRID, from: 0, rows: LAVA_GRID.rows.map((row) => [null, ...row]), names: LAVA_GRID.names.map((row) => ["Lava", ...row]) };
+		const own = { ...LAVA_GRID, from: 0, rows: LAVA_GRID.rows.map((row) => [null, ...row]), names: LAVA_GRID.names.map((row) => ["lava", ...row]) };
 		expect(parseHeightGrid(own, true, 5, 0).isOk()).toBe(true);
 
 		for (const bad of [1, -1, 2, "0", null]) expect(parseHeightGrid({ ...own, from: bad }, true, 5, 0).isErr()).toBe(true);

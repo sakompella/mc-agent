@@ -186,7 +186,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 };
 
 /** The names of the dropped items a frame shows, null for one the run's reads do not name. */
-const droppedIn = (seen: Observation): (string | null)[] => (seen.entities ?? []).filter((entity) => entity.kind === "Item").map((entity) => entity.item);
+const droppedIn = (seen: Observation): (string | null)[] => (seen.entities ?? []).filter((entity) => entity.kind === "item").map((entity) => entity.item);
 
 /**
  * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed

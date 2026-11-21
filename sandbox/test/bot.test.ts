@@ -26,7 +26,7 @@ describe("bot actions say what a player sees happen, against the game simulator"
 		await run.stop();
 	});
 
-	test("a mined log shows in after: one more Oak Log in the hotbar, and the crosshair from the log to nothing", async () => {
+	test("a mined log shows in after: one more oak_log in the hotbar, and the crosshair from the log to nothing", async () => {
 		const sdk = await run.control();
 
 		run.world.screen = "game";
@@ -34,12 +34,12 @@ describe("bot actions say what a player sees happen, against the game simulator"
 		await Bun.sleep(120);
 		const after = await afterOf(await sdk.bot.interact({ hold: "attack", durationMs: 1800 }));
 
-		expect(after.changed.hotbar).toEqual([{ slot: 0, item: "Oak Log", from: run.world.wood - 1, to: run.world.wood }]);
+		expect(after.changed.hotbar).toEqual([{ slot: 0, item: "oak_log", from: run.world.wood - 1, to: run.world.wood }]);
 		expect(after.changed.inventory).toEqual([
-			{ group: "hotbar", index: 0, from: run.world.wood === 1 ? null : { name: "Oak Log", count: run.world.wood - 1 }, to: { name: "Oak Log", count: run.world.wood } },
+			{ group: "hotbar", index: 0, from: run.world.wood === 1 ? null : { name: "oak_log", count: run.world.wood - 1 }, to: { name: "oak_log", count: run.world.wood } },
 		]);
-		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
-		expect(after.state.hotbar?.slots[0]).toEqual({ name: "Oak Log", count: run.world.wood, durability: null });
+		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
+		expect(after.state.hotbar?.slots[0]).toEqual({ name: "oak_log", count: run.world.wood, durability: null });
 		expect(after.state.crosshair).toEqual({ kind: "nothing" });
 	}, 15_000);
 

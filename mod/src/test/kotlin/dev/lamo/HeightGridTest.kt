@@ -88,7 +88,7 @@ class HeightGridTest {
     }
 
     private val lavaAhead =
-        mapOf(BlockColumn(0, 1) to ColumnNames.Top("Grass Block", fluid = false), BlockColumn(0, 2) to ColumnNames.Top("Lava", fluid = true))
+        mapOf(BlockColumn(0, 1) to ColumnNames.Top("grass_block", fluid = false), BlockColumn(0, 2) to ColumnNames.Top("lava", fluid = true))
 
     private fun report() = HeightGrid.report(mapOf(BlockColumn(0, 1) to ColumnHeights(h(0), h(0))), lavaAhead, BlockColumn(0, 0), 12.0)
 
@@ -113,7 +113,7 @@ class HeightGridTest {
         assertEquals(listOf("0", null, "?", "?", "?"), centreRow.map { if (it.isJsonNull) null else it.asString })
         assertEquals(report().wire(withNames = false)["rows"].let { (it as List<*>)[0] }, json.getAsJsonArray("rows")[0].asJsonArray.map { it.asString })
         val centre = json.getAsJsonArray("names")[2].asJsonArray
-        assertEquals(listOf("Grass Block", "Lava", null, null, null), centre.map { if (it.isJsonNull) null else it.asString })
+        assertEquals(listOf("grass_block", "lava", null, null, null), centre.map { if (it.isJsonNull) null else it.asString })
         assertTrue(Gson().toJson(report().wire(withNames = true)).contains(""""names":[[null,null,null,null,null],"""))
     }
 
@@ -122,7 +122,7 @@ class HeightGridTest {
 
     private val baselineBodyWithNames =
         """{"turn":"grid turned 15° left of your view","rows":[["?","?","?","?","?"],["?","?","?","?","?"],["0",null,"?","?","?"],["?","?","?","?","?"],["?","?","?","?","?"]],""" +
-            """"names":[[null,null,null,null,null],[null,null,null,null,null],["Grass Block","Lava",null,null,null],[null,null,null,null,null],[null,null,null,null,null]]}"""
+            """"names":[[null,null,null,null,null],[null,null,null,null,null],["grass_block","lava",null,null,null],[null,null,null,null,null],[null,null,null,null,null]]}"""
 
     @Test
     fun theFiveAheadBodyIsTheOneFromBeforeAheadExistedWithAndWithoutNames() {
@@ -148,7 +148,7 @@ class HeightGridTest {
     private val reports =
         composite<HeightGridReport> { tc: TestCase ->
             val rows = List(5) { List(HeightGrid.MAX_AHEAD) { HeightGrid.cellText(tc.draw(columnHeights)) } }
-            val names = List(5) { List(HeightGrid.MAX_AHEAD) { tc.draw(sampledFrom(listOf("", "Stone", "Lava"))).takeIf { it.isNotEmpty() } } }
+            val names = List(5) { List(HeightGrid.MAX_AHEAD) { tc.draw(sampledFrom(listOf("", "stone", "lava"))).takeIf { it.isNotEmpty() } } }
             val fluid = names.map { row -> row.map { it != null && tc.draw(booleans()) } }
             HeightGridReport("grid lined up with your view", rows, names, fluid)
         }
@@ -252,7 +252,7 @@ class HeightGridTest {
         val ahead = tc.draw(integers().min(5).max(10), "ahead")
         val names = tc.draw(booleans(), "names")
         val own =
-            HeightGridReport(old.turn, old.rows.map { listOf("?") + it }, old.names.map { listOf("Water") + it }, old.fluid.map { listOf(true) + it }, from = 0)
+            HeightGridReport(old.turn, old.rows.map { listOf("?") + it }, old.names.map { listOf("water") + it }, old.fluid.map { listOf(true) + it }, from = 0)
         assertEquals(Gson().toJson(old.wire(names, ahead)), Gson().toJson(own.wire(names, ahead)))
         val body = own.wire(names, ahead, from = 0)
         assertEquals(if (names) setOf("turn", "rows", "names", "from") else setOf("turn", "rows", "from"), body.keys)
@@ -264,7 +264,7 @@ class HeightGridTest {
             assertTrue(rows.all { (it as List<*>).size == ahead + 1 })
         }
         assertEquals(if (names) null else "?", ((body["rows"] as List<*>)[2] as List<*>)[0])
-        if (names) assertEquals("Water", ((body["names"] as List<*>)[2] as List<*>)[0])
+        if (names) assertEquals("water", ((body["names"] as List<*>)[2] as List<*>)[0])
     }
 
     @HegelTest

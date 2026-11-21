@@ -105,7 +105,8 @@ object Lamo : ClientModInitializer {
     /**
      * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with and [screen] what that screen showed, null when it could not be read.
      * [camera] is where its camera pointed, null with no world, and [inBlock] where the player's feet were within their block at the latest client tick, null
-     * without a player. [convertMs] is the time to turn the read pixels into [image].
+     * without a player; [position] is where they were from the world spawn, kept in every frame and sent only to a request that asks for it (`position=1`).
+     * [convertMs] is the time to turn the read pixels into [image].
      */
     internal class Frame(
         val id: Long,
@@ -117,6 +118,7 @@ object Lamo : ClientModInitializer {
         val screen: ScreenReport?,
         val camera: CameraAngles?,
         val inBlock: InBlock?,
+        val position: Position? = null,
     )
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
@@ -258,15 +260,16 @@ object Lamo : ClientModInitializer {
         val screen = readScreen(mc, screenId)
         val camera = if (mc.level == null) null else mc.gameRenderer.mainCamera.let { CameraAngles.of(it.xRot(), it.yRot()) }
         val inBlock = mc.player?.let { InBlock.of(Feet(it.x, it.y, it.z)) }
+        val position = mc.player?.let { player -> mc.level?.respawnData?.pos()?.let { Position.of(Feet(player.x, player.y, player.z), it.x, it.z) } }
         publishReads(id)
         try {
             if (!VULKAN) {
-                GlFrameCapture.submit(id, capturedAt, screenId, screen, camera, inBlock)
+                GlFrameCapture.submit(id, capturedAt, screenId, screen, camera, inBlock, position)
             } else {
                 Screenshot.takeScreenshot(mc.mainRenderTarget) { image ->
                     val readback = (System.nanoTime() - now) / 1e6
                     try {
-                        convert.execute { convert(image, id, capturedAt, readback, screenId, screen, camera, inBlock) }
+                        convert.execute { convert(image, id, capturedAt, readback, screenId, screen, camera, inBlock, position) }
                     } catch (e: RejectedExecutionException) {
                         image.close()
                         busy.set(false)
@@ -294,13 +297,14 @@ object Lamo : ClientModInitializer {
         screen: ScreenReport?,
         camera: CameraAngles?,
         inBlock: InBlock?,
+        position: Position?,
     ) {
         try {
             image.use {
                 val start = System.nanoTime()
                 // getPixels returns a fresh ARGB array, so the image may own it.
                 val copy = FramePixels.image(it.pixels, it.width, it.height)
-                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, screen, camera, inBlock)
+                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, screen, camera, inBlock, position)
             }
         } catch (e: Exception) {
             LOG.warn("Frame conversion failed", e)

@@ -148,6 +148,7 @@ const observation = (frame: string): Observation => ({
 	carried: null,
 	camera: null,
 	inBlock: null,
+	coordinates: null,
 	effects: null,
 	inventory: null,
 	sky: null,

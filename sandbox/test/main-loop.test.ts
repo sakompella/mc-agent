@@ -462,7 +462,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
-	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows, or `State unchanged.` where the conversation was sent the same state last", async () => {
+	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows, and with nothing where the conversation was sent the same state last", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
 		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("bash", { command: "echo hi" }), fauxToolCall("bash", { command: "echo again" })] : []));
@@ -496,11 +496,13 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const [first, second] = model.results.filter(({ tool }) => tool === "bash");
 
 		expect(first?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
-		expect(second?.text).toMatch(/^exit code 0\.[^]*again\n\n\nState unchanged\.$/);
-		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(/\n\nState unchanged\.$/);
-		// Nudges keep coming, so the one after the change has already told the new state, and the death message may only say it is unchanged.
+		expect(second?.text).toMatch(/^exit code 0\.[^]*again\n$/);
+		expect(second?.text).not.toContain("State");
+		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).not.toContain("State");
+		// Nudges keep coming, so the one after the change has already told the new state, and the death message may then carry no state.
+
 		expect(model.heard.some((heard) => heard.startsWith(NUDGE) && stated.test(heard))).toBe(true);
-		expect(model.heard.find((heard) => heard.startsWith("The player died."))).toMatch(/\n\nState(: screen (game|death); health \d+\/20[^]*| unchanged\.)$/);
+		expect(model.heard.find((heard) => heard.startsWith("The player died."))).not.toContain("unchanged");
 		await t.stop();
 	}, 60_000);
 

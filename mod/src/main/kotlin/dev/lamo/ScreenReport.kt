@@ -55,7 +55,7 @@ class Hud(
     }
 }
 
-/** A hotbar stack as drawn: its displayed name, its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
+/** A hotbar stack as drawn: its item's game id, its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
 class HotbarStack(val name: String, val count: Int, val durability: Double?) {
     init {
         require(count > 0) { "a stack has at least one item" }
@@ -126,7 +126,7 @@ data class SlotPlace(val group: SlotGroup, val index: Int) {
     }
 }
 
-/** What a stack shows: its displayed name and its size. */
+/** What a stack shows: its item's game id and its size. */
 class Stack(val name: String, val count: Int) {
     init {
         require(count > 0) { "a stack has at least one item" }

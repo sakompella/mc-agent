@@ -346,7 +346,7 @@ export type MainLoopOptions = {
 	objective: string;
 	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
-	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
+	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/**
 	 * Whether a compaction summary request and a model call of the conversations wait for each other (`openCallGate`), for a main model on a route with a tight rate
@@ -599,14 +599,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** The state text each conversation was sent last; a compaction of the main one forgets its own, as the summary may have dropped it. */
 	const statesSent = new Map<ConversationId, string>();
 
-	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, or `State unchanged.` when `conversation` was sent the same last. */
+	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, and nothing of it when `conversation` was sent the same last. */
 	const withState = async (text: string, conversation: ConversationId): Promise<string> => stated(text, options.stateDump === true ? ((await runtime.state())?.text ?? null) : null, conversation);
 
-	/** `text` and the state `dump`, or `State unchanged.` when `conversation` was sent the same last; `text` alone with no dump. */
+	/** `text` and the state `dump`; `text` alone with no dump, or when `conversation` was sent the same dump last. */
 	const stated = (text: string, dump: string | null, conversation: ConversationId): string => {
 		if (dump === null) return text;
 
-		if (statesSent.get(conversation) === dump) return `${text}\n\nState unchanged.`;
+		if (statesSent.get(conversation) === dump) return text;
 		statesSent.set(conversation, dump);
 
 		return `${text}\n\nState: ${dump}`;

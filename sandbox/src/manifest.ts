@@ -79,6 +79,7 @@ const ManifestFields = {
 		gridAhead: Type.Optional(Type.Number()),
 		gridOwnColumn: Type.Optional(Type.Boolean()),
 		itemNames: Type.Optional(Type.Boolean()),
+		coordinates: Type.Optional(Type.Boolean()),
 		screenCues: Type.Optional(Type.Boolean()),
 		subtitles: Type.Optional(Type.Boolean()),
 		pngLevel: Type.Union([Type.Number(), Type.Null()]),

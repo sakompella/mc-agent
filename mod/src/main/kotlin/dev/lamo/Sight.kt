@@ -7,13 +7,13 @@ import kotlin.math.max
 private val KEEPING_NULLS = GsonBuilder().serializeNulls().create()
 
 /**
- * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the name of what is drawn under the crosshair, or null for sky
- * and nothing drawn, its distance in whole blocks only up to [Sight.NEAR], and whether it is within the player's reach, where the game outlines a block and an
- * attack or use lands.
+ * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the game id of what is drawn under the crosshair, or null for
+ * sky and nothing drawn, its distance in whole blocks only up to [Sight.NEAR], and whether it is within the player's reach, where the game outlines a block and
+ * an attack or use lands.
  */
 class CrosshairReport(val name: String?, val blocks: Int?, val inReach: Boolean? = null) {
     init {
-        require(name == null || Sight.isName(name)) { "not a display name: $name" }
+        require(name == null || Sight.isName(name)) { "not a game id: $name" }
         require(blocks == null || (name != null && blocks in 1..Sight.NEAR)) { "a distance is whole blocks from 1 to ${Sight.NEAR}, and only for a name" }
         require(inReach == null || name != null) { "only something named is in reach or not" }
     }
@@ -41,13 +41,14 @@ class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom
 }
 
 /**
- * One entity in view: its kind (the entity type's display name) and the box of the frame its seen part spans. A dropped item may also carry [item], the display
- * name of its item, never the stack's own name, count or components.
+ * One entity in view: its kind (the entity type's id without the namespace), the box of the frame its seen part spans, and [blocks], its distance from the eye
+ * in whole blocks, only up to [Sight.NEAR]. A dropped item may also carry [item], the id of its item, never the stack's own name, count or components.
  */
-class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null) {
+class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null, val blocks: Int? = null) {
     init {
-        require(Sight.isName(kind)) { "not a display name: $kind" }
-        require(item == null || (kind == Sight.ITEM_KIND && Sight.isName(item))) { "only a dropped item has an item name, and it is a display name: $item" }
+        require(Sight.isName(kind)) { "not a game id: $kind" }
+        require(item == null || (kind == Sight.ITEM_KIND && Sight.isName(item))) { "only a dropped item has an item id, and it is a game id: $item" }
+        require(blocks == null || blocks in 1..Sight.NEAR) { "a distance is whole blocks from 1 to ${Sight.NEAR}: $blocks" }
     }
 
     /** The item name goes out only when [items] asks for it. */
@@ -55,6 +56,7 @@ class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = nu
         put("kind", kind)
         put("box", box.wire())
         if (items) item?.let { put("item", it) }
+        blocks?.let { put("blocks", it) }
     }
 }
 
@@ -69,7 +71,7 @@ class EntitiesReport(val entities: List<SightedEntity>) {
 
 /**
  * An entity the game might draw: its kind, its box as drawn this frame, and whether the player is shown it at all (not invisible, rendered). For a dropped
- * item, [item] gives the display name of its item when the item is lit; it is asked only for an item big enough on screen to name.
+ * item, [item] gives the game id of its item when the item is lit; it is asked only for an item big enough on screen to name.
  */
 class Candidate(val kind: String, val box: Box, val drawn: Boolean, val item: () -> String? = { null })
 
@@ -84,8 +86,8 @@ object Sight {
     const val MAX_ENTITIES = 8
     const val MIN_ENTITY_PIXELS = 8.0
 
-    /** The kind of a dropped item, as the entity type names it. */
-    const val ITEM_KIND = "Item"
+    /** The kind of a dropped item, as the entity type's id names it. */
+    const val ITEM_KIND = "item"
 
     /**
      * A dropped item is named only when its visible box spans this many source-frame pixels on its smaller side: a stack's model is a 16 by 16 sprite or a
@@ -93,8 +95,11 @@ object Sight {
      */
     const val MIN_ITEM_PIXELS = 12.0
 
-    /** An English display name, nothing else: no digit, coordinate or punctuation can ride along. */
-    private val NAME = Regex("[A-Za-z][A-Za-z '-]{0,47}")
+    /**
+     * A vanilla game id without its namespace, nothing else: lower-case letters, digits (`music_disc_5`) and underscores, so no coordinate or punctuation can
+     * ride along.
+     */
+    private val NAME = Regex("[a-z][a-z0-9_]{0,47}")
 
     /** How much shorter than the whole distance a line of sight is checked, so a point on a face against a wall is not hidden by that wall. */
     private const val CLEARANCE = 1e-3
@@ -105,9 +110,9 @@ object Sight {
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
 
     /**
-     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the display name of what
-     * stopped it, and [reachOf] the player's interaction range for it, in blocks (the game's block or entity range). Null when that name is not a plain display
-     * name (say, in a language with accents): no read.
+     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the game id of what stopped
+     * it, and [reachOf] the player's interaction range for it, in blocks (the game's block or entity range). Null when that name is not a plain game id (say, a
+     * modded one): no read.
      */
     fun crosshair(sample: RaySample, nameOf: (Stop) -> String?, reachOf: (Stop) -> Double): CrosshairReport? {
         val stop = sample.stop ?: return CrosshairReport(null, null)
@@ -129,6 +134,7 @@ object Sight {
             drawn
                 .filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }
                 .mapNotNull { candidate ->
+                    val distance = (candidate.box.centre() - view.eye).length()
                     val others = drawn.filter { it !== candidate }.map { it.box }
                     val shown =
                         samples(candidate.box).mapNotNull { point ->
@@ -139,7 +145,13 @@ object Sight {
                         val box = spanning(shown)
                         val pixels = minOf((box.right - box.left) * width, (box.bottom - box.top) * height)
                         if (pixels < MIN_ENTITY_PIXELS) null
-                        else SightedEntity(candidate.kind, box, if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null)
+                        else
+                            SightedEntity(
+                                candidate.kind,
+                                box,
+                                if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
+                                wholeBlocks(distance),
+                            )
                     }
                 }
         return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))

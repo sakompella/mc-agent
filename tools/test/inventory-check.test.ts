@@ -110,12 +110,12 @@ const screen = (slots: ReadonlyArray<{ index: number; count?: number; name?: str
 const slotOf = (index: number, name: string | null, count: number) => (name === null ? { index, count } : { index, count, name });
 
 test("empty slots are explicit and unnamed, so an absent slot cannot pass as empty", async () => {
-	const expected = { 9: [null, 0], 36: ["Oak Log", 1] } as const;
-	const shown = screen([slotOf(9, null, 0), slotOf(36, "Oak Log", 1)]);
+	const expected = { 9: [null, 0], 36: ["oak_log", 1] } as const;
+	const shown = screen([slotOf(9, null, 0), slotOf(36, "oak_log", 1)]);
 
 	expect(await Effect.runPromise(matches(shown, expected))).toBe(true);
-	expect(await Effect.runPromise(matches(screen([slotOf(36, "Oak Log", 1)]), expected))).toBe(false);
-	expect(await Effect.runPromise(matches(screen([{ index: 9, count: 0, name: "Air" }, slotOf(36, "Oak Log", 1)]), expected))).toBe(false);
+	expect(await Effect.runPromise(matches(screen([slotOf(36, "oak_log", 1)]), expected))).toBe(false);
+	expect(await Effect.runPromise(matches(screen([{ index: 9, count: 0, name: "Air" }, slotOf(36, "oak_log", 1)]), expected))).toBe(false);
 	expect(Exit.isFailure(await Effect.runPromiseExit(slotItems(screen([{ index: 9 }, { index: 9 }]))))).toBe(true);
 });
 

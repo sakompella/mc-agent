@@ -21,7 +21,7 @@ const MENU_PLACES: readonly Pick<Slot, "group" | "index">[] = [
 
 const small = gs.integers({ minValue: 0, maxValue: 2 });
 
-const stack: gs.Generator<Stack> = gs.record({ name: gs.sampledFrom(["Oak Log", "Iron Ore", "Cobblestone"]), count: gs.integers({ minValue: 1, maxValue: 3 }) });
+const stack: gs.Generator<Stack> = gs.record({ name: gs.sampledFrom(["oak_log", "iron_ore", "cobblestone"]), count: gs.integers({ minValue: 1, maxValue: 3 }) });
 
 const hud: gs.Generator<Hud> = gs.record({ health: small, hunger: small, armor: small, air: gs.optional(small), xpLevel: small });
 
@@ -36,7 +36,7 @@ const hotbar: gs.Generator<Hotbar> = gs.record({ slots: gs.arrays(gs.optional(ho
 
 const crosshair: gs.Generator<Crosshair> = gs.oneOf<Crosshair>(
 	gs.just({ kind: "nothing" }),
-	gs.record({ kind: gs.just("target" as const), name: gs.sampledFrom(["Iron Ore", "Stone"]), blocks: gs.optional(small), inReach: gs.optional(gs.booleans()) }),
+	gs.record({ kind: gs.just("target" as const), name: gs.sampledFrom(["iron_ore", "stone"]), blocks: gs.optional(small), inReach: gs.optional(gs.booleans()) }),
 );
 
 /** The player's own slots as `Observation.inventory` lists them: only the occupied ones. */
@@ -65,6 +65,7 @@ const seen = gs.composite((tc): Seen => {
 		carried: menu ? tc.draw(gs.optional(stack)) : null,
 		camera: null,
 		inBlock: null,
+		coordinates: null,
 		effects: null,
 		inventory: tc.draw(gs.optional(inventory)),
 		sky: null,

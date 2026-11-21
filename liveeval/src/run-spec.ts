@@ -95,6 +95,7 @@ export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as c
  * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, the height grid's reach, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge,
  * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off), and `act`, whether the main loop has the `act` tool (off unless the spec turns it on).
+ * `coordinates` (off unless the spec turns it on) gives the agent the player's feet from the world spawn the run starts at, in the SDK's observations and the state lines (ADR-0030 otherwise keeps the position out); it adds the `coordinates` read to `reads`, which can also name it.
  * `frame_format` (`png` or `jpeg`) is the format of the images the run's models get, where the spec names one in place of each model's route's (`frameFormatFor`), and `frame_quality` the JPEG quality, 1 to 100.
  */
 export const AgentSpec = Schema.Struct({
@@ -115,6 +116,7 @@ export const AgentSpec = Schema.Struct({
 	frame_format: Schema.optionalKey(Schema.Literals(["png", "jpeg"])),
 	frame_quality: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })))),
 	act: withDefault(Schema.Boolean, false),
+	coordinates: withDefault(Schema.Boolean, false),
 });
 
 /**
@@ -169,7 +171,15 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (spendCap === undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "a free play spec names agent.spend_cap_usd, the most all its model calls may cost in US dollars" }));
 
-		const resolved: Types.Mutable<LoadedSpec["agent"]> = { ...agent, spend_cap_usd: spendCap, ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)) };
+		const reads = agent.coordinates && !agent.reads.includes("coordinates") ? [...agent.reads, "coordinates" as const] : agent.reads;
+
+		const resolved: Types.Mutable<LoadedSpec["agent"]> = {
+			...agent,
+			reads,
+			spend_cap_usd: spendCap,
+			ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)),
+		};
+
 		const summaryAlias = agent.compaction?.summary_alias;
 
 		if (agent.frame_format === "png" && agent.frame_quality !== undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "frame_quality is the JPEG quality, and frame_format is png" }));

@@ -1,6 +1,9 @@
 package dev.lamo
 
-/** Where the player's feet are, in blocks. It stays inside the mod: only a hold's displacement and the in-block part leave it (ADR-0030). */
+/**
+ * Where the player's feet are, in blocks. It stays inside the mod: only a hold's displacement and the in-block part leave it, and the position from the world
+ * spawn when a run's spec asks (ADR-0030).
+ */
 internal data class Feet(val x: Double, val y: Double, val z: Double) {
     fun distanceTo(other: Feet) = Math.sqrt((x - other.x) * (x - other.x) + (y - other.y) * (y - other.y) + (z - other.z) * (z - other.z))
 }
@@ -11,6 +14,24 @@ data class Displacement(val dx: Double, val dy: Double, val dz: Double) {
         internal fun between(from: Feet, to: Feet) = Displacement(tenths(to.x - from.x), tenths(to.y - from.y), tenths(to.z - from.z))
 
         private fun tenths(blocks: Double) = Math.round(blocks * 10) / 10.0
+    }
+}
+
+/**
+ * Where the player's feet are from the world spawn, in blocks to a tenth: x and z count from the middle of the spawn block, so a player standing there reads 0,
+ * y, 0, and y is the world's height. Sent only when a frame request asks for it (`position=1`, a run whose spec has `agent.coordinates`): ADR-0030 keeps the
+ * position out of other runs.
+ */
+@ConsistentCopyVisibility
+data class Position private constructor(val x: Double, val y: Double, val z: Double) {
+    /** The `X-Position` header: x, y and z, comma-separated. */
+    val header: String
+        get() = "$x,$y,$z"
+
+    companion object {
+        internal fun of(feet: Feet, spawnX: Int, spawnZ: Int) = Position(tenth(feet.x - (spawnX + 0.5)), tenth(feet.y), tenth(feet.z - (spawnZ + 0.5)))
+
+        private fun tenth(blocks: Double) = Math.round(blocks * 10) / 10.0
     }
 }
 

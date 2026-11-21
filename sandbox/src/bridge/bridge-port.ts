@@ -23,7 +23,7 @@ import {
 	type StopReceipt,
 	type SubmitCommand,
 } from "./port.ts";
-import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Camera, Coordinates, InBlock } from "../../../mcsdk/src/public.ts";
 import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
 import { parseScreenCues } from "./screen-cues.ts";
@@ -86,6 +86,8 @@ export type BridgePortOptions = {
 	itemNames?: boolean;
 	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
 	visibleSurfaces?: boolean;
+	/** Ask the mod for the player's feet from the world spawn with every frame (`&position=1`, the `coordinates` read). Off by default: then the frame request does not say, and the mod sends no position. */
+	coordinates?: boolean;
 	/** The same for the drawn action cues (`screenCues`, `/screen-cues`). */
 	screenCues?: boolean;
 	/** Poll the mod's caption changes (`subtitles`, `/subtitles`), which also has the mod turn the client's subtitle option on while they are polled. Off by default: then `/subtitles` is never requested. */
@@ -154,6 +156,13 @@ const inBlockOf = (headers: Headers): InBlock | null => {
 	const part = (n: number | undefined): n is number => n !== undefined && n >= 0 && n < 1;
 
 	return part(x) && part(y) && part(z) && rest.length === 0 ? { x, y, z } : null;
+};
+
+/** The player's feet from the world spawn, from the frame's `X-Position` (`x,y,z`, blocks to a tenth), or null when it is missing or not three finite numbers. */
+const coordinatesOf = (headers: Headers): Coordinates | null => {
+	const [x, y, z, ...rest] = (headers.get("X-Position") ?? "").split(",").map(Number);
+
+	return x !== undefined && y !== undefined && z !== undefined && rest.length === 0 && [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
 };
 
 const TAP_NAME: Record<TapKey, string> = {
@@ -342,7 +351,8 @@ export class BridgePort implements GamePort {
 		const pngLevel = this.options.pngLevel ?? null;
 		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
 		const size = this.options.frameSize ?? { width: 640, height: 360 };
-		const query = size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`;
+		const position = this.options.coordinates === true ? "&position=1" : "";
+		const query = `${size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`}${position}`;
 		const screenRead = this.screen();
 		const until = this.options.clock.now() + ENCODER_WAIT_MS;
 		let answer = await this.get(`/frame?format=png&${query}${level}`);
@@ -405,6 +415,7 @@ export class BridgePort implements GamePort {
 			screen,
 			camera: cameraOf(response.headers),
 			inBlock: inBlockOf(response.headers),
+			coordinates: this.options.coordinates === true ? coordinatesOf(response.headers) : null,
 			heightGrid,
 			crosshair,
 			entities,

@@ -31,8 +31,9 @@ export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 /**
  * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces`,
  * `itemNames`, `screenCues` and `subtitles` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
+ * `coordinates` is on only when the spec's `agent.coordinates` is: it gives `Observation.coordinates`.
  */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles";
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles" | "coordinates";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -89,7 +90,7 @@ export type Hud = { health: number; hunger: number; armor: number; air: number |
 /** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
 export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";
 
-/** What a stack shows: its display name as the game shows it (e.g. "Oak Log"), not a registry id, and its size. */
+/** What a stack shows: its game id without the `minecraft:` namespace (e.g. "oak_log"), and its size. */
 export type Stack = { name: string; count: number };
 
 /** A hotbar stack as drawn: its name as displayed (as in `slots`), its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
@@ -112,13 +113,14 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 
 /**
  * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
- * its item's display name, only on a run with the `itemNames` read; never its count or components.
+ * its item's game id (`oak_log`), only on a run with the `itemNames` read; never its count or components. `kind` is the entity's game id (`zombie`). `blocks` is its distance in
+ * whole blocks, only up to twelve, else null.
  */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null };
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
- * meshed and big enough to make out: its display name; the rectangle of the source frame, in whole pixels, that the cells naming it span; how many of the
+ * meshed and big enough to make out: its game id (`grass_block`); the rectangle of the source frame, in whole pixels, that the cells naming it span; how many of the
  * 576 cells named it (the box can hold cells that did not); the camera turn that puts its middle sample under the crosshair; and that sample's distance in
  * whole blocks only up to twelve, else null. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
  */
@@ -177,7 +179,13 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; item: string | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item: string | null; blocks: number | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+
+/**
+ * Where the player's feet are, in blocks to a tenth, from the world spawn the run starts at: `x` and `z` count from it, so the start reads about 0, 0, and `y` is the
+ * world's height. Only in a run whose spec has `agent.coordinates`; ADR-0030 keeps the position out of a run otherwise.
+ */
+export type Coordinates = { x: number; y: number; z: number };
 
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
 export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
@@ -200,6 +208,7 @@ export type FairState = {
 	inventory: readonly Slot[] | null;
 	camera: Camera | null;
 	inBlock: InBlock | null;
+	coordinates: Coordinates | null;
 	crosshair: InReach | null;
 	entities: readonly EntityInView[] | null;
 	surfaces: readonly SurfaceInView[] | null;
@@ -239,6 +248,8 @@ export type Observation = {
 	carried: Stack | null;
 	camera: Camera | null;
 	inBlock: InBlock | null;
+	/** The player's feet from the run's world spawn; null in a run without the `coordinates` read, and with no player. */
+	coordinates: Coordinates | null;
 	effects: readonly Effect[] | null;
 	inventory: readonly Slot[] | null;
 	sky: SkyTime | null;
@@ -327,7 +338,7 @@ export type MineOptions = { maxMs?: number; pickupMs?: number; guards?: Guards }
 /** A slot of the open menu, or with no menu open of the player's own inventory, by its group and index there. */
 export type SlotPlace = { group: SlotGroup; index: number };
 
-/** A crafting pattern: up to three rows of up to three display names, null for an empty cell, laid from the grid's top left. */
+/** A crafting pattern: up to three rows of up to three item ids (`oak_log`), null for an empty cell, laid from the grid's top left. */
 export type CraftGrid = readonly (readonly (string | null)[])[];
 
 /**

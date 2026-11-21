@@ -4,10 +4,10 @@ import { Type } from "@earendil-works/pi-ai";
 const MAX_BLOCKS = 12;
 
 /**
- * What a block, fluid or entity may be called on the wire: its English display name. Letters, spaces, apostrophes and hyphens only, so no
- * digit, and so no coordinate or count, can ride along in a name.
+ * What a block, fluid, item or entity may be called on the wire: its game id without the `minecraft:` namespace (`iron_ore`, `oak_log`, `zombie`). Lower-case
+ * letters, digits and underscores, starting with a letter: the vanilla ids (`music_disc_5` has a digit); a coordinate or count has no room beside them.
  */
-const NAME_PATTERN = "^[A-Za-z][A-Za-z '-]{0,47}$";
+const NAME_PATTERN = "^[a-z][a-z0-9_]{0,47}$";
 
 export const Name = Type.String({ pattern: NAME_PATTERN });
 

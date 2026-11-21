@@ -261,3 +261,13 @@ test("a spec's respawn protection is 1 to 60 whole seconds", () => {
 	expect(Result.isSuccess(specOf(bench(60), "a.json"))).toBe(true);
 	expect([0, 61, 1.5].map((each) => Result.isFailure(specOf(bench(each), "a.json")))).toEqual([true, true, true]);
 });
+
+test("a spec's agent.coordinates (off by default) adds the coordinates read, once, and sets runs apart", () => {
+	const play = { kind: "bench" as const, task: "T13", seed: 1 };
+	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "a.json")).agent;
+
+	expect(loaded({}).reads).not.toContain("coordinates");
+	expect(loaded({ coordinates: true }).reads).toEqual([...loaded({}).reads, "coordinates"]);
+	expect(loaded({ coordinates: true, reads: ["entities", "coordinates"] }).reads).toEqual(["entities", "coordinates"]);
+	expect(conditionsDigest(decode({ play, agent: { coordinates: true } }))).not.toBe(conditionsDigest(decode({ play })));
+});
