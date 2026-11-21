@@ -83,7 +83,7 @@ test.each([undefined, "low", "medium", "high"] as const)(
 			expect(failures).toEqual([]);
 			expect(outcome.ended).toBe("time");
 			expect((performance.now() - start) / 1000).toBeGreaterThanOrEqual(3);
-			expect(outcome.idleS).toBeGreaterThan(2);
+			expect(outcome.nudges).toBeGreaterThan(3);
 			expect(outcome.lastTurnS).not.toBeNull();
 			expect(JSON.parse(readFileSync(layout.manifest, "utf8")).outcome).toEqual(outcome);
 			expect(bodies[0]?.split(END_SENTENCE)).toHaveLength(2);

@@ -67,11 +67,11 @@ const until = async (held: () => boolean, ms = 20_000): Promise<void> => {
 	if (!held()) throw new Error("timed out waiting");
 };
 
-const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs = BASH_WAIT_MS): Promise<MainLoop> =>
+const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, startEnv: () => Promise<SandboxEnv>, bashWaitMs = BASH_WAIT_MS, leftMs = 0): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
 		segmentPlayedMs: () => 0,
-		leftMs: () => 0,
+		leftMs: () => leftMs,
 		player: null,
 		objective: "Make a crafting table.",
 		runtime: t.runtime,
@@ -367,7 +367,7 @@ const withContainer = async (
 		t: SimRuntime,
 		envs: ContainerExecutionEnv[],
 		broker: { open: Set<Socket>; accepted: number },
-		start: (model: ReturnType<typeof scriptedModel>, bashWaitMs: number) => Promise<MainLoop>,
+		start: (model: ReturnType<typeof scriptedModel>, bashWaitMs: number, leftMs?: number) => Promise<MainLoop>,
 	) => Promise<void>,
 ): Promise<void> => {
 	const t = await simRuntime({ about: ABOUT });
@@ -403,8 +403,8 @@ const withContainer = async (
 		return Object.assign(env, { cleanup: async () => undefined });
 	};
 
-	const start = async (model: ReturnType<typeof scriptedModel>, bashWaitMs: number): Promise<MainLoop> => {
-		const loop = await open(t, model, startEnv, bashWaitMs);
+	const start = async (model: ReturnType<typeof scriptedModel>, bashWaitMs: number, leftMs?: number): Promise<MainLoop> => {
+		const loop = await open(t, model, startEnv, bashWaitMs, leftMs);
 
 		loops.push(loop);
 
@@ -486,28 +486,59 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			]);
 		}));
 
-	test("a command's end kills what it left running, a broker connection and a setsid process included; stopping the loop kills a waiting command's process tree", async () =>
-		withContainer(async (t, envs, broker, start) => {
+	test("what a command leaves running with & or detached goes on after its end and is listed in its answer; the run is not at a stop until it is killed", async () =>
+		withContainer(async (_t, envs, broker, start) => {
 			const detach = `bun -e 'require("node:child_process").spawn("sleep", ["301"], { detached: true, stdio: "ignore" }).unref()'`;
 			const connect = `bun -e 'require("node:net").createConnection("/run/broker.sock", () => Bun.write("connected", "")); setInterval(() => {}, 1000)'`;
 
 			const model = scriptedModel((heard) =>
 				heard === "Chat from tester: leave"
 					? [fauxToolCall("bash", { command: `${connect} & ${detach}; while [ ! -e connected ]; do sleep 0.1; done; echo left` })]
-					: heard === "Chat from tester: wait"
-						? [fauxToolCall("bash", { command: `${detach.replace("301", "302")}; sleep 303` })]
+					: heard === "Chat from tester: kill"
+						? [fauxToolCall("bash", { command: "pkill -f createConnection; pkill -x sleep" })]
 						: [],
 			);
 
-			const loop = await start(model, 20_000);
+			const loop = await start(model, 20_000, 600_000);
 
 			await loop.deliver(testerSays("leave"));
 			await until(() => model.results.length === 1);
 
-			expect(model.results[0]?.text).toContain("left");
-			expect(broker.accepted).toBe(1);
+			expect(model.results[0]?.text).toMatch(
+				/^exit code 0\. 2 processes it started are still running \(PID \d+, \d+\): they go on until killed with `kill PID` or until the run ends\. Output \(tail of \/work\/\.bash\/1\.log\):\nleft\n/,
+			);
+			expect(broker.open.size).toBe(1);
+			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("1\n");
+			await Bun.sleep(1_500);
+			expect(model.heard.filter((heard) => heard.includes("The run is still going"))).toEqual([]);
+			await loop.deliver(testerSays("kill"));
+			await until(() => model.heard.some((heard) => heard.includes("The run is still going")));
 			await until(() => broker.open.size === 0, 5_000);
 			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("0\n");
+			await loop.stop();
+		}));
+
+	test("the end of a command that answered running lists what it left, and stopping the loop kills it", async () =>
+		withContainer(async (t, envs, _broker, start) => {
+			const model = scriptedModel((heard) => (heard === "Chat from tester: leave" ? [fauxToolCall("bash", { command: "nohup sleep 302 > /dev/null 2>&1 & echo started", async: true })] : []));
+			const loop = await start(model, 5_000);
+
+			await loop.deliver(testerSays("leave"));
+			await until(() => ended(model, 1).length === 1);
+			expect(ended(model, 1)).toEqual([expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. 1 process it started is still running \(PID \d+\)/)]);
+			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("1\n");
+			await loop.stop();
+
+			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("0\n");
+			expect(records(t)[0]?.end?.status).toEqual({ kind: "exited", code: 0 });
+		}));
+
+	test("stopping the loop kills a waiting command's process tree", async () =>
+		withContainer(async (t, envs, _broker, start) => {
+			const detach = `bun -e 'require("node:child_process").spawn("sleep", ["302"], { detached: true, stdio: "ignore" }).unref()'`;
+			const model = scriptedModel((heard) => (heard === "Chat from tester: wait" ? [fauxToolCall("bash", { command: `${detach}; sleep 303` })] : []));
+			const loop = await start(model, 20_000);
+
 			await loop.deliver(testerSays("wait"));
 
 			for (let tries = 0; tries < 100 && (await output(newest(envs), "pgrep -c -x sleep || true")) !== "2\n"; tries++) await Bun.sleep(50);
@@ -515,7 +546,23 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await loop.stop();
 
 			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("0\n");
-			expect(records(t)[1]?.end?.status).toEqual({ kind: "aborted" });
+			expect(records(t)[0]?.end?.status).toEqual({ kind: "aborted" });
+		}));
+
+	test("a pkill -f of text in the command kills the process it names and not the shell running the command", async () =>
+		withContainer(async (t, _envs, _broker, start) => {
+			const model = scriptedModel((heard) =>
+				heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "sleep 311 & sleep 0.2; pkill -f 'sleep 311'; sleep 0.2; pgrep -f 'sleep 311' || echo gone" })] : [],
+			);
+
+			const loop = await start(model, 5_000);
+
+			await loop.deliver(testerSays("go"));
+			await until(() => model.results.length === 1);
+			await loop.stop();
+
+			expect(model.results).toEqual([{ text: "exit code 0. Output (tail of /work/.bash/1.log):\ngone\n", isError: false }]);
+			expect(records(t)[0]?.end?.status).toEqual({ kind: "exited", code: 0 });
 		}));
 
 	test("a crash of the environment mid-command ends the command once, as failed; the next call starts a fresh container, the conversation is told once, and /work is kept", async () =>

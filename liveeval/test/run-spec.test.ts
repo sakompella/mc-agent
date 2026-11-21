@@ -24,6 +24,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 			{ kind: "early_game", task: "pickaxe", seed },
 			{ kind: "reach", seed, stall_s: 30 },
 			{ kind: "bench", task: "T13", seed, template: "T13-heldout" },
+			{ kind: "bench", task: "T13", seed, respawn_protection_s: 60 },
 			{
 				kind: "free",
 				objective: "Beat Minecraft.",
@@ -248,4 +249,25 @@ test("the Kimi T13 spec loads with every llm alias on Kimi, so no call goes to a
 	expect(llm.map(([name]) => name).toSorted()).toEqual(["haiku", "main", "opus", "sonnet"]);
 	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/moonshotai-kimi-k3.1-pro-trial"]));
 	expect(loaded.success.agent.bash_wait_ms).toBeLessThan(15_000);
+});
+
+test("a spec's respawn protection is 1 to 60 whole seconds", () => {
+	const bench = (seconds?: number) => {
+		const play = { kind: "bench" as const, task: "T13", seed: 1 };
+
+		return { play: seconds === undefined ? play : { ...play, respawn_protection_s: seconds } };
+	};
+
+	expect(Result.isSuccess(specOf(bench(60), "a.json"))).toBe(true);
+	expect([0, 61, 1.5].map((each) => Result.isFailure(specOf(bench(each), "a.json")))).toEqual([true, true, true]);
+});
+
+test("a spec's agent.coordinates (off by default) adds the coordinates read, once, and sets runs apart", () => {
+	const play = { kind: "bench" as const, task: "T13", seed: 1 };
+	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "a.json")).agent;
+
+	expect(loaded({}).reads).not.toContain("coordinates");
+	expect(loaded({ coordinates: true }).reads).toEqual([...loaded({}).reads, "coordinates"]);
+	expect(loaded({ coordinates: true, reads: ["entities", "coordinates"] }).reads).toEqual(["entities", "coordinates"]);
+	expect(conditionsDigest(decode({ play, agent: { coordinates: true } }))).not.toBe(conditionsDigest(decode({ play })));
 });

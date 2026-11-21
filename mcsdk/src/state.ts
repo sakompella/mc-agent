@@ -1,7 +1,7 @@
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
 /** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 5, surfaces: 4, subtitles: 5, stacks: 12, hazards: 3 } as const;
+const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12, hazards: 3 } as const;
 
 /** The longest line of the text, and the longest text, in characters. */
 export const STATE_LINE_CHARS = 160;
@@ -18,7 +18,7 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
 	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
 
-	return entity.item === undefined ? { kind: entity.kind, side, size } : { kind: entity.kind, item: entity.item, side, size };
+	return { kind: entity.kind, item: entity.item, blocks: entity.blocks, side, size };
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -108,6 +108,7 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		inventory: observation.inventory,
 		camera: observation.camera,
 		inBlock: observation.inBlock,
+		coordinates: observation.coordinates,
 		crosshair: inReach(observation.crosshair),
 		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
@@ -120,6 +121,13 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 	};
 };
 
+/** A distance as the state text says it: whole blocks up to 3, then the nearest even number, so a mob that moves a little does not change the text. */
+const roughBlocks = (blocks: number): number => (blocks <= 3 ? blocks : 2 * Math.round(blocks / 2));
+
+/** The entities in view the text names: the nearest first, those with no distance (over twelve blocks away) last in the order the mod gave them. */
+const nearest = (entities: readonly EntityInView[]): readonly EntityInView[] =>
+	entities.toSorted((a, b) => (a.blocks ?? Number.POSITIVE_INFINITY) - (b.blocks ?? Number.POSITIVE_INFINITY)).slice(0, SHOWN.entities);
+
 const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 
 const clip = (line: string, chars: number): string => (line.length <= chars ? line : `${line.slice(0, chars - 1)}…`);
@@ -127,7 +135,7 @@ const clip = (line: string, chars: number): string => (line.length <= chars ? li
 const hotbarText = (hotbar: Hotbar | null, inventory: readonly Slot[] | null): string | null => {
 	if (hotbar !== null) {
 		const stacks = hotbar.slots.flatMap((stack, slot) =>
-			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === undefined ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
+			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === null ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
 		);
 
 		return `hotbar, slot ${hotbar.selected + 1} selected${hotbar.slots[hotbar.selected] === null ? " (empty)" : ""}: ${stacks.join(", ") || "empty"}`;
@@ -179,12 +187,12 @@ const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle
 
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the
+ * the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start) and crosshair; the hotbar; the inventory; the nearest entities in view with their distances; the ground ahead; the surfaces in view; the
  * action cues; the captions; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
 
 	const status = [
 		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
@@ -195,6 +203,7 @@ export const stateText = (state: FairState): string => {
 
 	const view = [
 		camera === null ? null : `camera yaw ${camera.yaw.toFixed(1)} pitch ${camera.pitch.toFixed(1)}`,
+		coordinates === null ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
 		inBlock === null ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
 		crosshair === null ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
 	];
@@ -202,11 +211,11 @@ export const stateText = (state: FairState): string => {
 	const seen =
 		entities === null
 			? null
-			: `in view: ${
+			: `nearby: ${
 					[
-						...entities.slice(0, SHOWN.entities).map(({ kind, item, side, size }) => `${kind}${item === undefined ? "" : ` (${item})`} ${side} ${size}`),
+						...nearest(entities).map(({ kind, item, blocks, side }) => `${kind}${item === null ? "" : ` (${item})`}${blocks === null ? "" : ` ${roughBlocks(blocks)}`} ${side}`),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
-					].join(", ") || "no entities"
+					].join(", ") || "no entities in view"
 				}`;
 
 	const shown =

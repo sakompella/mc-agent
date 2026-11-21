@@ -9,8 +9,8 @@ import org.bukkit.command.TabExecutor
 internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
 
 /**
- * `/lamo run start <id>`, `run stop`, `run status`, and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok`
- * field, so the evaluator can parse what comes back over RCON.
+ * `/lamo run start <id>`, `run stop`, `run status`, `respawn protect <seconds>` ([RespawnGuard]), and `world create|load|unload` for task worlds ([Worlds]).
+ * Every reply is one line of JSON with an `ok` field, so the evaluator can parse what comes back over RCON.
  */
 internal class LamoCommand(
     private val recorder: Recorder,
@@ -18,6 +18,7 @@ internal class LamoCommand(
     private val sampleEveryTicks: Int,
     private val build: Build,
     private val worlds: Worlds,
+    private val guard: RespawnGuard,
     private val currentTick: () -> Int,
 ) : TabExecutor {
     sealed interface Parsed {
@@ -26,6 +27,8 @@ internal class LamoCommand(
         data object Stop : Parsed
 
         data object Status : Parsed
+
+        data class Protect(val seconds: Int) : Parsed
 
         data class CreateWorld(val name: WorldName, val seed: Long) : Parsed
 
@@ -43,8 +46,10 @@ internal class LamoCommand(
 
     override fun onTabComplete(sender: CommandSender, command: Command, alias: String, args: Array<String>): List<String> =
         when (args.size) {
-            1 -> listOf("run", "world")
-            2 -> if (args[0] == "world") listOf("create", "load", "unload") else listOf("start", "stop", "status")
+            1 -> listOf("run", "respawn", "world")
+            2 ->
+                if (args[0] == "world") listOf("create", "load", "unload")
+                else if (args[0] == "respawn") listOf("protect") else listOf("start", "stop", "status")
             else -> emptyList()
         }
 
@@ -54,6 +59,7 @@ internal class LamoCommand(
                 is Parsed.Start -> start(parsed.id)
                 Parsed.Stop -> stop("stop")
                 Parsed.Status -> status()
+                is Parsed.Protect -> protect(parsed.seconds)
                 is Parsed.CreateWorld -> worlds.create(parsed.name, parsed.seed)
                 is Parsed.LoadWorld -> worlds.load(parsed.name)
                 is Parsed.UnloadWorld -> worlds.unload(parsed.name, parsed.save)
@@ -71,6 +77,7 @@ internal class LamoCommand(
         val now = System.currentTimeMillis()
         recorder.emit(Event(currentTick().toLong(), now, null, "run_stop", mapOf("run" to id.value, "reason" to reason)))
         val summary = recorder.stopRun()
+        guard.clear()
         return mapOf(
             "ok" to true,
             "run" to id.value,
@@ -85,8 +92,15 @@ internal class LamoCommand(
         )
     }
 
+    private fun protect(seconds: Int): Map<String, Any?> {
+        if (recorder.activeRun == null) return failure("no run is active")
+        guard.protectTicks = seconds * TICKS_PER_SECOND
+        return mapOf("ok" to true, "protect_s" to seconds)
+    }
+
     private fun start(id: RunId): Map<String, Any?> {
         recorder.startRun(id)
+        guard.clear()
         val now = System.currentTimeMillis()
         recorder.emit(
             Event(
@@ -122,11 +136,13 @@ internal class LamoCommand(
 
     companion object {
         const val USAGE =
-            "usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"
+            "usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"
+        private const val TICKS_PER_SECOND = 20
 
         fun parse(args: Array<String>): Parsed =
             when {
                 args.firstOrNull() == "world" -> parseWorld(args.drop(1))
+                args.firstOrNull() == "respawn" -> parseRespawn(args.drop(1))
                 args.firstOrNull() != "run" -> Parsed.Invalid(USAGE)
                 args.size == 3 && args[1] == "start" ->
                     try {
@@ -138,6 +154,11 @@ internal class LamoCommand(
                 args.size == 2 && args[1] == "status" -> Parsed.Status
                 else -> Parsed.Invalid(USAGE)
             }
+
+        private fun parseRespawn(args: List<String>): Parsed {
+            val seconds = args.getOrNull(1)?.takeIf { args.size == 2 && args[0] == "protect" }?.toIntOrNull()
+            return if (seconds != null && seconds in 0..MAX_PROTECT_S) Parsed.Protect(seconds) else Parsed.Invalid(USAGE)
+        }
 
         private fun parseWorld(args: List<String>): Parsed {
             val (verb, rest) = (args.firstOrNull() ?: return Parsed.Invalid(USAGE)) to args.drop(1)

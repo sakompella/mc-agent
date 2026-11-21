@@ -1,6 +1,6 @@
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
-import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Camera, Coordinates, InBlock } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -29,29 +29,29 @@ const MAX_STACK = 64;
 
 /** The few recipes the simulator knows, each a pattern trimmed to its occupied rows and columns. */
 const RECIPES: readonly { pattern: readonly (readonly (string | null)[])[]; makes: Stack }[] = [
-	{ pattern: [["Oak Log"]], makes: { name: "Oak Planks", count: 4 } },
-	{ pattern: [["Oak Planks"], ["Oak Planks"]], makes: { name: "Stick", count: 4 } },
+	{ pattern: [["oak_log"]], makes: { name: "oak_planks", count: 4 } },
+	{ pattern: [["oak_planks"], ["oak_planks"]], makes: { name: "stick", count: 4 } },
 	{
 		pattern: [
-			["Oak Planks", "Oak Planks"],
-			["Oak Planks", "Oak Planks"],
+			["oak_planks", "oak_planks"],
+			["oak_planks", "oak_planks"],
 		],
-		makes: { name: "Crafting Table", count: 1 },
+		makes: { name: "crafting_table", count: 1 },
 	},
 	{
 		pattern: [
-			["Oak Planks", "Oak Planks", "Oak Planks"],
-			[null, "Stick", null],
-			[null, "Stick", null],
+			["oak_planks", "oak_planks", "oak_planks"],
+			[null, "stick", null],
+			[null, "stick", null],
 		],
-		makes: { name: "Wooden Pickaxe", count: 1 },
+		makes: { name: "wooden_pickaxe", count: 1 },
 	},
 ];
 
 /** How much hunger each food the simulator knows gives back. */
 const FOODS = new Map([
-	["Bread", 5],
-	["Apple", 4],
+	["bread", 5],
+	["apple", 4],
 ]);
 
 const EAT_MS = 1600;
@@ -117,6 +117,8 @@ export class World {
 	boxedIn: boolean;
 	/** The HUD's air, null while it is not shown. */
 	air: number | null = null;
+	/** The distance in whole blocks the crosshair reports for the log: a real one flickers with the feet's place. */
+	crosshairBlocks = 1;
 	target: Rendered["target"] = "tree";
 	distance = TREE_DISTANCES[0] ?? 12;
 	private treeNo = 0;
@@ -141,6 +143,9 @@ export class World {
 	travelled = 0;
 	/** Where the player's feet are, in blocks: x east, y up, z south. The mod never reports it, only parts of it. */
 	feet = { x: 8.3, y: 64, z: -3.6 };
+
+	/** The world spawn the run starts at, from which the mod reports the feet when the run asks for coordinates. */
+	readonly spawn = { x: 8.3, z: -3.6 };
 	/** How fast the feet move along the camera's facing and to its right, in blocks a millisecond: a held key sets it, and without one it slides to rest. */
 	private velocity = { along: 0, aside: 0 };
 
@@ -170,11 +175,11 @@ export class World {
 	get wood(): number {
 		const first = this.items.get("hotbar:0");
 
-		return first?.name === "Oak Log" ? first.count : 0;
+		return first?.name === "oak_log" ? first.count : 0;
 	}
 
 	set wood(count: number) {
-		this.put({ group: "hotbar", index: 0 }, count > 0 ? { name: "Oak Log", count } : null);
+		this.put({ group: "hotbar", index: 0 }, count > 0 ? { name: "oak_log", count } : null);
 	}
 
 	/** Puts `stack` in the player's own slots as a pickup does: onto stacks of its kind, then into the first empty slot, the hotbar first. */
@@ -234,7 +239,14 @@ export class World {
 
 	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before. */
 	crosshair(): Crosshair {
-		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: 1, inReach: true } : { kind: "nothing" };
+		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "oak_log", blocks: this.crosshairBlocks, inReach: true } : { kind: "nothing" };
+	}
+
+	/** The feet from the world spawn to a tenth, as the mod reports them to a run with the `coordinates` read; the height is the world's. */
+	coordinates(): Coordinates {
+		const tenth = (blocks: number): number => Math.round(blocks * 10) / 10;
+
+		return { x: tenth(this.feet.x - this.spawn.x), y: tenth(this.feet.y), z: tenth(this.feet.z - this.spawn.z) };
 	}
 
 	/** Where the feet are within their block, as the mod reports it: each coordinate mod 1, to a hundredth. */
@@ -256,7 +268,16 @@ export class World {
 			kind: this.screen,
 			title: menu?.title ?? (this.screen === "death" ? "You died!" : null),
 			hud: { ...FULL_HUD, health: Math.max(0, this.health), hunger: this.hunger, air: this.air },
-			hotbar: inGame ? { selected: this.selected, slots: range(9, "hotbar").map((place) => this.stackAt(place)) } : null,
+			hotbar: inGame
+				? {
+						selected: this.selected,
+						slots: range(9, "hotbar").map((place) => {
+							const stack = this.stackAt(place);
+
+							return stack === null ? null : { ...stack, durability: null };
+						}),
+					}
+				: null,
 			effects: inGame ? [] : null,
 			inventory: own.flatMap((place) => {
 				const item = this.stackAt(place);
@@ -336,7 +357,7 @@ export class World {
 			this.chopMs += dtMs;
 
 			if (this.chopMs >= CHOP_MS) {
-				this.give({ name: "Oak Log", count: 1 });
+				this.give({ name: "oak_log", count: 1 });
 				this.chopMs = 0;
 				this.treeNo += 1;
 				this.distance = TREE_DISTANCES[this.treeNo % TREE_DISTANCES.length] ?? 12;

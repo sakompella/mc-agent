@@ -5,7 +5,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { type Crosshair, parseCrosshair } from "../src/bridge/crosshair.ts";
 import { MAX_ENTITIES, parseEntities } from "../src/bridge/entities.ts";
 
-const name = gs.fromRegex("[A-Za-z][A-Za-z '-]{0,47}");
+const name = gs.fromRegex("[a-z][a-z0-9_]{0,47}");
 
 const blocks = gs.integers({ minValue: 1, maxValue: 12 });
 
@@ -52,14 +52,14 @@ const jsonOf = (depth: number): gs.Generator<JsonValue> => {
 
 const json = jsonOf(3).map(wire);
 
-/** What the agent may read of a target: a name without a digit, and a distance of 1 to 12 blocks or none. */
+/** What the agent may read of a target: a game id, and a distance of 1 to 12 blocks or none. */
 const readableOnly = (target: { name: string; blocks: number | null }): void => {
-	expect(target.name).not.toMatch(/\d/u);
+	expect(target.name).toMatch(/^[a-z][a-z0-9_]*$/u);
 
 	if (target.blocks !== null) expect(target.blocks >= 1 && target.blocks <= 12).toBe(true);
 };
 
-const withDigit = gs.tuples(name, gs.integers({ minValue: 0, maxValue: 60 }), gs.integers({ minValue: 0, maxValue: 9 })).map(([n, at, digit]) => `${n.slice(0, at)}${digit}${n.slice(at)}`);
+const notAnId = gs.tuples(name, gs.integers({ minValue: 0, maxValue: 60 }), gs.sampledFrom(["A", " ", ":", "-", "/", "é"])).map(([n, at, odd]) => `${n.slice(0, at)}${odd}${n.slice(at)}`);
 
 const extraKey = gs.tuples(
 	gs.text({ minSize: 1 }).filter((k) => !KEYS.includes(k)),
@@ -69,7 +69,7 @@ const extraKey = gs.tuples(
 /** The source frame at the default window size. */
 const FRAME = { width: 854, height: 480 };
 
-const BAD_NAMES = ["", " Stone", "Stone4", "Stone 4", "x=10", "10 20 30", "-Stone", "Zombie, 12", "Stone\n", "Stöne", "a".repeat(49), 5, [], {}];
+const BAD_NAMES = ["", " stone", "Stone", "stone 4", "x=10", "10 20 30", "-stone", "zombie, 12", "stone\n", "stöne", "minecraft:stone", "4stone", "iron-ore", "a".repeat(49), 5, [], {}];
 
 describe("the crosshair target", () => {
 	test("every body the mod can write parses to its name and distance", () => {
@@ -80,16 +80,16 @@ describe("the crosshair target", () => {
 		});
 	});
 
-	test("whatever JSON the parser accepts has no digit but the distance", () => {
+	test("whatever JSON the parser accepts names a game id and gives a distance of 1 to 12 or none", () => {
 		hegel.test((tc) => {
 			parseCrosshair(tc.draw(json)).match({ ok: (crosshair) => crosshair.kind === "target" && readableOnly(crosshair), err: () => undefined });
 		});
 	});
 
-	test("a name with a digit in it, or a body with a key of its own, is refused", () => {
+	test("a name that is not a lowercase game id, or a body with a key of its own, is refused", () => {
 		hegel.test((tc) => {
 			const [key, value] = tc.draw(extraKey);
-			expect(parseCrosshair({ name: tc.draw(withDigit) }).isErr()).toBe(true);
+			expect(parseCrosshair({ name: tc.draw(notAnId) }).isErr()).toBe(true);
 			expect(parseCrosshair({ ...tc.draw(crosshairBodies), [key]: value }).isErr()).toBe(true);
 		});
 	});
@@ -97,16 +97,16 @@ describe("the crosshair target", () => {
 	test("the bodies", () => {
 		const cases: [JsonValue, Crosshair][] = [
 			[
-				{ name: "Stone", blocks: 4, in_reach: true },
-				{ kind: "target", name: "Stone", blocks: 4, inReach: true },
+				{ name: "stone", blocks: 4, in_reach: true },
+				{ kind: "target", name: "stone", blocks: 4, inReach: true },
 			],
 			[
-				{ name: "Stone", blocks: 4 },
-				{ kind: "target", name: "Stone", blocks: 4, inReach: null },
+				{ name: "stone", blocks: 4 },
+				{ kind: "target", name: "stone", blocks: 4, inReach: null },
 			],
 			[
-				{ name: "Zombie", in_reach: false },
-				{ kind: "target", name: "Zombie", blocks: null, inReach: false },
+				{ name: "zombie", in_reach: false },
+				{ kind: "target", name: "zombie", blocks: null, inReach: false },
 			],
 			[{ name: null }, { kind: "nothing" }],
 		];
@@ -120,9 +120,9 @@ describe("the crosshair target", () => {
 			expect(parseCrosshair({ name: bad, blocks: 3 }).isErr()).toBe(true);
 		}
 
-		for (const blocksBad of [0, 13, -1, 4.5, "4", null, 1e9]) expect(parseCrosshair({ name: "Stone", blocks: blocksBad }).isErr()).toBe(true);
+		for (const blocksBad of [0, 13, -1, 4.5, "4", null, 1e9]) expect(parseCrosshair({ name: "stone", blocks: blocksBad }).isErr()).toBe(true);
 
-		const notCrosshairs: JsonValue[] = [{ name: null, blocks: 4 }, { name: "Stone", blocks: 4, x: 1 }, { name: "Stone", pos: [1, 2, 3] }, {}, [], null, "Stone", 4];
+		const notCrosshairs: JsonValue[] = [{ name: null, blocks: 4 }, { name: "stone", blocks: 4, x: 1 }, { name: "stone", pos: [1, 2, 3] }, {}, [], null, "stone", 4];
 
 		for (const bad of notCrosshairs) expect(parseCrosshair(bad).isErr()).toBe(true);
 	});
@@ -154,13 +154,13 @@ describe("the entities in view", () => {
 		});
 	});
 
-	test("whatever JSON the parser accepts is kinds without a digit and boxes of whole pixels inside the frame", () => {
+	test("whatever JSON the parser accepts is game ids and boxes of whole pixels inside the frame", () => {
 		hegel.test((tc) => {
 			const frame = tc.draw(frameSizes);
 			parseEntities(tc.draw(json), frame).match({
 				ok: (entities) =>
 					entities.forEach((e) => {
-						expect(e.kind).not.toMatch(/\d/u);
+						expect(e.kind).toMatch(/^[a-z][a-z0-9_]*$/u);
 						inFrame(e.box.left, e.box.right, frame.width);
 						inFrame(e.box.top, e.box.bottom, frame.height);
 					}),
@@ -169,11 +169,31 @@ describe("the entities in view", () => {
 		});
 	});
 
-	test("a kind with a digit in it, or an entity, box or body with a key of its own, is refused", () => {
+	test("an entity's distance is whole blocks from 1 to 12, else the entity is refused, and none reads as null", () => {
+		const box = { left: 0.1, top: 0.1, right: 0.4, bottom: 0.5 };
+
+		const base = { kind: "zombie", box };
+		const withBlocks = (blocks: JsonValue) => parseEntities({ entities: [{ ...base, blocks }] }, FRAME);
+
+		expect(
+			parseEntities({ entities: [base] }, FRAME)
+				.unwrap("none")
+				.map((entity) => entity.blocks),
+		).toEqual([null]);
+		expect(
+			withBlocks(5)
+				.unwrap("five")
+				.map((entity) => entity.blocks),
+		).toEqual([5]);
+
+		for (const bad of [0, 13, 2.5, "5", null]) expect(withBlocks(bad).isErr()).toBe(true);
+	});
+
+	test("a kind that is not a lowercase game id, or an entity, box or body with a key of its own, is refused", () => {
 		hegel.test((tc) => {
 			const entity = tc.draw(entityBodies);
 			const [key, value] = tc.draw(extraKey);
-			expect(parseEntities({ entities: [{ ...entity, kind: tc.draw(withDigit) }] }, FRAME).isErr()).toBe(true);
+			expect(parseEntities({ entities: [{ ...entity, kind: tc.draw(notAnId) }] }, FRAME).isErr()).toBe(true);
 			expect(parseEntities({ entities: [{ ...entity, [key]: value }] }, FRAME).isErr()).toBe(true);
 			expect(parseEntities({ entities: [{ ...entity, box: { ...entity.box, [key]: value } }] }, FRAME).isErr()).toBe(true);
 			expect(parseEntities({ entities: [], [key]: value }, FRAME).isErr()).toBe(true);
@@ -181,16 +201,16 @@ describe("the entities in view", () => {
 	});
 
 	test("a box at an edge or as thin as a point is still a pixel inside the frame", () => {
-		const boxOf = (box: BoxBody) => parseEntities({ entities: [{ kind: "Cow", box }] }, FRAME).unwrap("box")[0]!.box;
+		const boxOf = (box: BoxBody) => parseEntities({ entities: [{ kind: "cow", box }] }, FRAME).unwrap("box")[0]!.box;
 		expect(boxOf({ left: 1, top: 1, right: 1, bottom: 1 })).toEqual({ left: 853, top: 479, right: 854, bottom: 480 });
 		expect(boxOf({ left: 0, top: 0, right: 0, bottom: 0 })).toEqual({ left: 0, top: 0, right: 1, bottom: 1 });
 		expect(boxOf({ left: 0, top: 0, right: 1, bottom: 1 })).toEqual({ left: 0, top: 0, right: 854, bottom: 480 });
 		expect(boxOf({ left: 0.5, top: 0.5, right: 0.5, bottom: 0.5 })).toEqual({ left: 427, top: 240, right: 428, bottom: 241 });
 	});
 
-	test("a bad kind, a box out of the frame or out of order, a distance or direction, a ninth entity, an extra key or a bare list is refused", () => {
+	test("a bad kind, a box out of the frame or out of order, a distance under another key or a direction, a ninth entity, an extra key or a bare list is refused", () => {
 		const box = { left: 0.2, top: 0.3, right: 0.4, bottom: 0.9 };
-		const one = { kind: "Zombie", box };
+		const one = { kind: "zombie", box };
 		const bodyOf = (entity: JsonValue): JsonValue => ({ entities: [entity] });
 
 		for (const bad of [...BAD_NAMES, null]) expect(parseEntities(bodyOf({ kind: bad, box }), FRAME).isErr()).toBe(true);
@@ -203,8 +223,8 @@ describe("the entities in view", () => {
 
 		expect(parseEntities(bodyOf({ ...one, box: { ...box, left: 0.5 } }), FRAME).isErr()).toBe(true);
 		expect(parseEntities(bodyOf({ ...one, box: { ...box, top: 0.95 } }), FRAME).isErr()).toBe(true);
-		expect(parseEntities(bodyOf({ ...one, blocks: 6 }), FRAME).isErr()).toBe(true);
-		expect(parseEntities(bodyOf({ kind: "Zombie", across: "left", height: "middle" }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ ...one, distance: 6 }), FRAME).isErr()).toBe(true);
+		expect(parseEntities(bodyOf({ kind: "zombie", across: "left", height: "middle" }), FRAME).isErr()).toBe(true);
 		expect(parseEntities(bodyOf({ ...one, id: 17 }), FRAME).isErr()).toBe(true);
 		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES + 1 }, () => one) }, FRAME).isErr()).toBe(true);
 		expect(parseEntities({ entities: Array.from({ length: MAX_ENTITIES }, () => one) }, FRAME).isOk()).toBe(true);

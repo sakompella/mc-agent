@@ -376,27 +376,18 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
-	test("a turn that ends with nothing of the agent's running brings a nudge at once; three come in a row with no tool call, and a tool call starts the count again", async () => {
+	test("a turn that ends with nothing of the agent's running brings a nudge at once, and so does each turn after it, with no cap", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		let nudged = 0;
-
-		const model = scriptedModel((heard) => {
-			if (!heard.startsWith(NUDGE)) return [];
-			nudged += 1;
-
-			return nudged === 3 ? [fauxToolCall("write", { path: "note.txt", content: "x" })] : [];
-		});
-
+		const model = scriptedModel(() => []);
 		const loop = await openTimed(t, model);
 
 		await loop.deliver(START);
-		await until(() => model.heard.length === 7);
+		await until(() => model.heard.length >= 11);
 		await Bun.sleep(500);
 		await loop.stop();
 
-		expect(model.heard).toEqual([RUN_STARTED, ...Array.from({ length: 6 }, () => `${NUDGE} 1 hour left. Keep working.`)]);
-		expect(loop.nudges()).toBe(6);
-		expect(loop.stoppedMs()).toBeGreaterThan(400);
+		expect(model.heard.slice(0, 11)).toEqual([RUN_STARTED, ...Array.from({ length: 10 }, () => `${NUDGE} 1 hour left. Keep working.`)]);
+		expect(loop.nudges()).toBeGreaterThanOrEqual(10);
 		await t.stop();
 	}, 60_000);
 
@@ -414,7 +405,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const heardWhileConnected = model.heard.length;
 
 		program.socket.end();
-		await until(() => model.heard.length === 4);
+		await until(() => model.heard.length >= 4);
 		await loop.stop();
 
 		expect(heardWhileConnected).toBe(1);
@@ -463,7 +454,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		loop = await openTimed(t, model);
 		await loop.deliver(testerSays("a"));
-		await until(() => model.heard.length === 5);
+		await until(() => model.heard.length >= 5);
 		await loop.stop();
 
 		expect(model.heard.slice(0, 2)).toEqual(["Chat from tester: a", "Chat from tester: b"]);
@@ -471,7 +462,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
-	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows, or `State unchanged.` where the conversation was sent the same state last", async () => {
+	test("with the state dump on, a bash result, a nudge and a death each end with the state the newest frame shows, and with nothing where the conversation was sent the same state last", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
 		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("bash", { command: "echo hi" }), fauxToolCall("bash", { command: "echo again" })] : []));
@@ -505,9 +496,13 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const [first, second] = model.results.filter(({ tool }) => tool === "bash");
 
 		expect(first?.text).toMatch(new RegExp(`^exit code 0\\.[^]*hi\\n${stated.source}`));
-		expect(second?.text).toMatch(/^exit code 0\.[^]*again\n\n\nState unchanged\.$/);
-		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).toMatch(/\n\nState unchanged\.$/);
-		expect(model.heard.find((heard) => heard.startsWith("The player died."))).toMatch(stated);
+		expect(second?.text).toMatch(/^exit code 0\.[^]*again\n$/);
+		expect(second?.text).not.toContain("State");
+		expect(model.heard.find((heard) => heard.startsWith(NUDGE))).not.toContain("State");
+		// Nudges keep coming, so the one after the change has already told the new state, and the death message may then carry no state.
+
+		expect(model.heard.some((heard) => heard.startsWith(NUDGE) && stated.test(heard))).toBe(true);
+		expect(model.heard.find((heard) => heard.startsWith("The player died."))).not.toContain("unchanged");
 		await t.stop();
 	}, 60_000);
 

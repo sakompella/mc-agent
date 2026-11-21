@@ -3,7 +3,7 @@ import type { ChatRead } from "./chat.ts";
 import type { SubtitleRead } from "./subtitles.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
-import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Camera, Coordinates, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities, FrameSize } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
@@ -46,6 +46,8 @@ export type BridgeFrame = {
 	screen: ScreenState | null;
 	camera: Camera | null;
 	inBlock: InBlock | null;
+	/** The player's feet from the world spawn, from the mod's `X-Position` on a run that asks for it (`coordinates`); null otherwise, with no player, and from an older mod. */
+	coordinates: Coordinates | null;
 	heightGrid: HeightGrid | null;
 	crosshair: Crosshair | null;
 	entities: Entities | null;

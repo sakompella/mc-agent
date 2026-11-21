@@ -23,6 +23,7 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 | `/lamo run start <id>` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Reply has `server_ms` and `tick`. |
 | `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type and dropped records. The file is complete when the reply arrives. |
 | `/lamo run status` | Run state, queue length, dropped records, tracked players, the sample period, `server_ms`, `tick`, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
+| `/lamo respawn protect <seconds>` | Needs an open run. For the rest of it, each respawn of a tracked player gives them Resistance V for `<seconds>` (0 to 60; 0 for none). Cleared when a run starts or stops. Reply has `protect_s`. |
 | `/lamo world create <name> <seed>` | Deletes the trio's folders in the server directory, makes its three worlds from `<seed>` and saves them. Refuses while any of them is loaded. Reply has `key` (the base world's dimension, as `minecraft:<name>` for `execute in`), `folder`, `seed` and `spawn`, all of the base world. |
 | `/lamo world load <name>` | Loads the trio from its folders. The base world's must hold a `level.dat`; a missing Nether or End is made from the base world's seed. Same reply. |
 | `/lamo world unload <name> save\|discard` | Unloads the trio's loaded worlds, saving them or not. Refuses while a player is in any of them. `was_loaded` is false when none was loaded. |
@@ -41,6 +42,10 @@ The server sends a portal in any world to its own Nether, End or main world. For
 
 Worlds outside a trio keep the server's behaviour.
 
+## Safe respawns
+
+While a run is open, a tracked player who respawns in an overworld does so where no hostile mob (`Enemy`) is within 16 blocks. When one is near the place the server picked, the plugin tries 8 random standing places on each ring of radius 24, 48 and 96 blocks round it (inside the world border, nearest ring first) and takes the first with none near; with none, the one farthest from its nearest hostile mob (`SafeRespawn`, `RespawnGuard.kt`; it runs after the trio routing). A `respawn_guard` record follows each such respawn with `hostiles_near`, `moved`, `from`, `at` and `protect_ticks` (see `/lamo respawn protect`).
+
 ## Output
 
 Data folder: `plugins/LamoTelemetry/` in the server directory on the server host.
@@ -58,6 +63,7 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 | `damage` | `cause`, `amount`, `final_damage`, `cancelled`, `damager` (when an entity did it) |
 | `death` | `cause`, `message`, `keep_inventory`, `at` |
 | `respawn` | `reason`, `bed`, `anchor`, `at` |
+| `respawn_guard` | `hostiles_near` (within 16 blocks of the place the server picked), `moved`, `from`, `at` (`x`, `y`, `z`), `protect_ticks`. Each respawn of a tracked player during a run. |
 | `teleport` | `cause`, `from`, `to` |
 | `gamemode` | `mode`, `cause` |
 | `inventory_open`, `inventory_close` | `inventory` (type), `cancelled` / `reason`. The player's own inventory opens on the client only, so only its close reaches the server. |

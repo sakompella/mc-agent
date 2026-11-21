@@ -10,8 +10,6 @@ const same = <T>(a: T, b: T): boolean => JSON.stringify(a) === JSON.stringify(b)
 
 const changeOf = <T>(from: T, to: T): sdk.Change<T> | undefined => (same(from, to) ? undefined : { from, to });
 
-const nonEmpty = <T>(items: T[]): T[] | undefined => (items.length === 0 ? undefined : items);
-
 const shown = (screen: Seen["screen"]) => (screen === null ? null : { kind: screen.kind, title: screen.title });
 
 const slotKey = ({ group, index }: sdk.Slot): string => `${group}:${index}`;
@@ -41,23 +39,26 @@ const durabilityChanges = (from: sdk.Hotbar, to: sdk.Hotbar): sdk.DurabilityChan
 		return change === undefined ? [] : [{ slot, item: now.name, ...change }];
 	});
 
-/** What a player sees change from `before` to `after`; `sdk.Changed` says which keys are there when. */
+/** What a player sees change from `before` to `after`; `sdk.Changed` says what each key holds when nothing changed. */
 export const changesBetween = (before: Seen, after: Seen): sdk.Changed => {
-	const hud = before.hud !== null && after.hud !== null ? HUD_KEYS.map((key) => [key, changeOf(before.hud?.[key], after.hud?.[key])] as const) : [];
+	const huds = before.hud !== null && after.hud !== null ? { from: before.hud, to: after.hud } : null;
 	const hotbars = before.hotbar !== null && after.hotbar !== null ? { from: before.hotbar, to: after.hotbar } : null;
 	const sameScreen = before.screen?.id === after.screen?.id && same(shown(before.screen), shown(after.screen));
+	const hudChange = <K extends (typeof HUD_KEYS)[number]>(key: K): sdk.Change<sdk.Hud[K]> | null => (huds === null ? null : (changeOf(huds.from[key], huds.to[key]) ?? null));
 
-	const changed: sdk.Changed = {
-		...Object.fromEntries(hud),
-		hotbar: hotbars === null ? undefined : nonEmpty(hotbarCounts(hotbars.from, hotbars.to)),
-		durability: hotbars === null ? undefined : nonEmpty(durabilityChanges(hotbars.from, hotbars.to)),
-		selected: hotbars === null ? undefined : changeOf(hotbars.from.selected, hotbars.to.selected),
-		screen: sameScreen ? undefined : changeOf(shown(before.screen), shown(after.screen)),
-		slots: sameScreen ? nonEmpty(slotChanges(before.slots, after.slots)) : undefined,
-		carried: sameScreen ? changeOf(before.carried, after.carried) : undefined,
-		inventory: before.inventory === null || after.inventory === null ? undefined : nonEmpty(slotChanges(before.inventory, after.inventory)),
-		crosshair: before.crosshair == null || after.crosshair == null ? undefined : changeOf(before.crosshair, after.crosshair),
+	return {
+		health: hudChange("health"),
+		hunger: hudChange("hunger"),
+		armor: hudChange("armor"),
+		air: hudChange("air"),
+		xpLevel: hudChange("xpLevel"),
+		hotbar: hotbars === null ? [] : hotbarCounts(hotbars.from, hotbars.to),
+		durability: hotbars === null ? [] : durabilityChanges(hotbars.from, hotbars.to),
+		selected: hotbars === null ? null : (changeOf(hotbars.from.selected, hotbars.to.selected) ?? null),
+		screen: sameScreen ? null : (changeOf(shown(before.screen), shown(after.screen)) ?? null),
+		slots: sameScreen ? slotChanges(before.slots, after.slots) : [],
+		carried: sameScreen ? (changeOf(before.carried, after.carried) ?? null) : null,
+		inventory: before.inventory === null || after.inventory === null ? [] : slotChanges(before.inventory, after.inventory),
+		crosshair: before.crosshair == null || after.crosshair == null ? null : (changeOf(before.crosshair, after.crosshair) ?? null),
 	};
-
-	return Object.fromEntries(Object.entries(changed).filter(([, value]) => value !== undefined));
 };

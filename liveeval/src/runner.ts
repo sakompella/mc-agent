@@ -35,7 +35,7 @@ import {
 } from "./run-files.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";
-import { serverEvents, serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
+import { protectRespawns, serverEvents, serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { Task } from "./tasks.ts";
 import { TestBots, type TestBot } from "./test-bots.ts";
 import {
@@ -170,7 +170,7 @@ interface Stage {
 	readonly putBack: (player: string) => ReadonlyArray<Step<Rcon | FileSystem.FileSystem>>;
 	readonly settle: Duration.Input;
 	/** Run once the contestant has started. */
-	readonly started: Effect.Effect<void, RconUnavailable, Rcon>;
+	readonly started: Effect.Effect<void, RconUnavailable | TelemetryUnavailable, Rcon>;
 	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. */
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
@@ -179,6 +179,13 @@ interface Stage {
 
 /** Ends after which a run is over and keeps no checkpoint: the objective met, the time played out. */
 const FINISHED_ENDS = new Set(["done", "time"]);
+
+/** The task section's `rules` for a run that adds respawn protection to the task's own rules; no `rules` for one that adds none. */
+const protectionRule = (protection: number | undefined): Pick<TaskSection, "rules"> => {
+	if (protection === undefined) return {};
+
+	return { rules: { respawn_protection_s: protection } };
+};
 
 /** A scene family's task: build the scene in the arena, which is saved and cloned back. */
 export const arenaStage = (site: Site, scene: Scene, task: Task | ReachTask, contestant: Contestant, options: { readonly seconds?: number; readonly kill?: Kill; readonly runId?: string }) =>
@@ -262,12 +269,15 @@ export const benchStage = (
 		readonly template: Template;
 		readonly templates: string;
 		readonly server: string;
+		/** Seconds of Resistance V after each respawn, as the spec's `play.respawn_protection_s`; none where it gives none. */
+		readonly respawnProtectionS?: number;
 	},
 	contestant: Contestant,
 	options: { readonly seconds?: number; readonly kill?: Kill; readonly runId?: string },
 ) =>
 	Effect.gen(function* () {
 		const { task, seed, draw, template } = bench;
+		const protection = bench.respawnProtectionS;
 		const seconds = options.seconds ?? task.cap_s;
 		const runId = options.runId ?? runIdOf(`${yield* site.stamp}-bench-${task.name}-${seed}-${contestant.label}`);
 		const telemetry = yield* Telemetry;
@@ -299,8 +309,9 @@ export const benchStage = (
 				scene_digest: template.sha256.slice(0, 12),
 				objective: draw.objective,
 				cap_s: seconds,
-				version: digest([template.sha256, task.name, task.revision, seconds]),
+				version: digest(protection === undefined ? [template.sha256, task.name, task.revision, seconds] : [template.sha256, task.name, task.revision, seconds, protection]),
 				drawn: draw.drawn,
+				...protectionRule(protection),
 			},
 			verifier: verifierId(task.name, task.revision),
 			restoration: { method: "world-template", template: { name: template.name, seed: template.seed, sha256: template.sha256 }, world_settings: WORLD_SETTINGS },
@@ -361,7 +372,11 @@ export const benchStage = (
 				["task world", takeDownTaskWorld(site.places, false)],
 			],
 			settle: SETTLE.bench,
-			started: Effect.asVoid(send(`execute in ${WORLD_KEY} run time set ${task.rules.time}`)),
+			started: Effect.gen(function* () {
+				yield* send(`execute in ${WORLD_KEY} run time set ${task.rules.time}`);
+
+				if (protection !== undefined) yield* protectRespawns(protection);
+			}),
 		} satisfies Stage;
 	});
 
@@ -374,7 +389,15 @@ const FREE_REVISION = 1;
 /** Free play of an objective on a template's natural terrain: done once the player has `advancement` if one is named, else played to its cap. */
 export const freeStage = (
 	site: Site,
-	free: { readonly objective: string; readonly advancement: string | undefined; readonly rules?: Rules; readonly template: Template; readonly templates: string; readonly server: string },
+	free: {
+		readonly objective: string;
+		readonly advancement: string | undefined;
+		readonly rules?: Rules;
+		readonly template: Template;
+		readonly templates: string;
+		readonly server: string;
+		readonly respawnProtectionS?: number;
+	},
 	contestant: Contestant,
 	options: { readonly seconds: number; readonly kill?: Kill; readonly continued?: Continuation },
 ) =>
@@ -386,7 +409,11 @@ export const freeStage = (
 		const rules = free.rules ?? FREE_RULES;
 		const task = { name: "free", cap_s: options.seconds, revision: FREE_REVISION, rules };
 		const draw: Draw = { objective: free.objective, setup: [], bots: [], drawn: {}, verifier };
-		const stage = yield* benchStage(site, { task, seed: 0, draw, template: free.template, templates: free.templates, server: free.server }, contestant, { ...options, runId });
+
+		const stage = yield* benchStage(site, { task, seed: 0, draw, template: free.template, templates: free.templates, server: free.server, respawnProtectionS: free.respawnProtectionS }, contestant, {
+			...options,
+			runId,
+		});
 
 		const main = site.set.player;
 		const [sx, sz] = free.template.start;
@@ -429,13 +456,19 @@ export const freeStage = (
 								yield* release;
 								yield* sendAll(restoreCommands(player, continued.checkpoint.player));
 							}),
-						started: Effect.void,
+						started: free.respawnProtectionS === undefined ? Effect.void : Effect.asVoid(protectRespawns(free.respawnProtectionS)),
 						segment: continued.segment,
 					};
 
 		return {
 			...stage,
-			task: { ...stage.task, id: scenario, scenario, family: "free", version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION, rules]) },
+			task: {
+				...stage.task,
+				id: scenario,
+				scenario,
+				family: "free",
+				version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION, rules, ...(free.respawnProtectionS === undefined ? [] : [free.respawnProtectionS])]),
+			},
 			verifier: `free-${digest([FREE_REVISION, verifier])}`,
 			checkpoint,
 			...resumed,

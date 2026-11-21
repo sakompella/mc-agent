@@ -27,8 +27,8 @@ class VisibleSurfacesTest {
 
     @Test
     fun `same-name samples merge only with their four neighbours`() {
-        val surfaces = report(names(cell(0, 0) to "Stone", cell(1, 0) to "Stone", cell(2, 1) to "Stone", cell(1, 1) to "Oak Log"))
-        assertEquals(listOf("Stone" to 2, "Oak Log" to 1, "Stone" to 1), surfaces.map { it.name to it.cells })
+        val surfaces = report(names(cell(0, 0) to "stone", cell(1, 0) to "stone", cell(2, 1) to "stone", cell(1, 1) to "oak_log"))
+        assertEquals(listOf("stone" to 2, "oak_log" to 1, "stone" to 1), surfaces.map { it.name to it.cells })
         val pair = surfaces.first()
         assertEquals(0.0, pair.box.left)
         assertEquals(2.0 / VisibleSurfaces.ACROSS, pair.box.right)
@@ -39,7 +39,7 @@ class VisibleSurfacesTest {
     @Test
     fun `the box spans the cells that carried the name, and cells counts only those`() {
         // An L: the box covers a cell no sample named, which cells (3 of a 2 by 2 box) tells apart.
-        val surfaces = report(names(cell(5, 5) to "Water", cell(5, 6) to "Water", cell(6, 6) to "Water"))
+        val surfaces = report(names(cell(5, 5) to "water", cell(5, 6) to "water", cell(6, 6) to "water"))
         val water = surfaces.single()
         assertEquals(3, water.cells)
         assertEquals(5.0 / VisibleSurfaces.ACROSS, water.box.left)
@@ -50,32 +50,32 @@ class VisibleSurfacesTest {
     fun `the turn points at the patch's middle sample, right and down positive`() {
         val centre = VisibleSurfaces.ACROSS / 2
         val middle = VisibleSurfaces.DOWN / 2
-        val right = report(names(cell(VisibleSurfaces.ACROSS - 1, middle) to "Stone")).single()
+        val right = report(names(cell(VisibleSurfaces.ACROSS - 1, middle) to "stone")).single()
         assertTrue(right.yaw > 30, "yaw ${right.yaw}")
         assertTrue(kotlin.math.abs(right.pitch) <= 3, "pitch ${right.pitch}")
-        val below = report(names(cell(centre, VisibleSurfaces.DOWN - 1) to "Stone")).single()
+        val below = report(names(cell(centre, VisibleSurfaces.DOWN - 1) to "stone")).single()
         assertTrue(below.pitch > 20, "pitch ${below.pitch}")
         assertTrue(kotlin.math.abs(below.yaw) <= 3, "yaw ${below.yaw}")
-        val left = report(names(cell(0, middle) to "Stone")).single()
+        val left = report(names(cell(0, middle) to "stone")).single()
         assertTrue(left.yaw < -30, "yaw ${left.yaw}")
     }
 
     @Test
     fun `a distance comes only as near as the crosshair gives one`() {
-        assertEquals(5, report(names(cell(3, 3) to "Stone"), 5.2).single().blocks)
-        assertNull(report(names(cell(3, 3) to "Stone"), 30.0).single().blocks)
+        assertEquals(5, report(names(cell(3, 3) to "stone"), 5.2).single().blocks)
+        assertNull(report(names(cell(3, 3) to "stone"), 30.0).single().blocks)
     }
 
     @Test
     fun `at most sixteen patches, the most cells first`() {
-        val named = (0 until 20).map { cell(it * 2 % VisibleSurfaces.ACROSS, it / 16 * 2) to "Stone" } + listOf(cell(31, 17) to "Dirt", cell(30, 17) to "Dirt")
+        val named = (0 until 20).map { cell(it * 2 % VisibleSurfaces.ACROSS, it / 16 * 2) to "stone" } + listOf(cell(31, 17) to "dirt", cell(30, 17) to "dirt")
         val surfaces = report(names(*named.toTypedArray()))
         assertEquals(VisibleSurfaces.MAX_SURFACES, surfaces.size)
-        assertEquals("Dirt", surfaces.first().name)
+        assertEquals("dirt", surfaces.first().name)
     }
 
     @Test
-    fun `a name that is not a plain display name is unknown`() {
+    fun `a name that is not a plain game id is unknown`() {
         assertTrue(report(names(cell(0, 0) to "Stone 3")).isEmpty())
     }
 
@@ -92,7 +92,7 @@ class VisibleSurfacesTest {
     private fun named(world: VoxelWorld, ores: Set<Int>, length: Double = 50.0): List<SurfacePatch> =
         VisibleSurfaces.read(rig.view, world, emptyList(), NO_MASK, length) { sample ->
                 when (val stop = sample.stop) {
-                    is Stop.Block -> if (stop.z in ores) "Iron Ore" else "Stone"
+                    is Stop.Block -> if (stop.z in ores) "iron_ore" else "stone"
                     else -> null
                 }
             }
@@ -109,14 +109,14 @@ class VisibleSurfacesTest {
     @Test
     fun `a wall filling the view is one patch, and beyond the ray's length nothing is named`() {
         val near = named(wall(10, null), emptySet())
-        assertEquals(listOf("Stone" to VisibleSurfaces.CELLS), near.map { it.name to it.cells })
+        assertEquals(listOf("stone" to VisibleSurfaces.CELLS), near.map { it.name to it.cells })
         assertTrue(named(wall(10, null), emptySet(), length = 5.0).isEmpty())
     }
 
     @Test
     fun `masked samples name nothing and split patches`() {
         val mask = ScreenMask(100, 100, listOf(ScreenRect(45.0, 0.0, 55.0, 100.0)))
-        val surfaces = VisibleSurfaces.read(rig.view, wall(10, null), emptyList(), mask, 50.0) { "Stone" }.surfaces
+        val surfaces = VisibleSurfaces.read(rig.view, wall(10, null), emptyList(), mask, 50.0) { "stone" }.surfaces
         assertEquals(2, surfaces.size)
         assertTrue(surfaces.sumOf { it.cells } < VisibleSurfaces.CELLS)
     }
@@ -124,7 +124,7 @@ class VisibleSurfacesTest {
     @Test
     fun `an entity in front hides the wall behind it`() {
         val mob = Box(-1.0, 63.0, 4.0, 2.0, 66.0, 5.0)
-        val surfaces = VisibleSurfaces.read(rig.view, wall(10, null), listOf(mob), NO_MASK, 50.0) { if (it.stop is Stop.Block) "Stone" else null }.surfaces
+        val surfaces = VisibleSurfaces.read(rig.view, wall(10, null), listOf(mob), NO_MASK, 50.0) { if (it.stop is Stop.Block) "stone" else null }.surfaces
         assertTrue(surfaces.sumOf { it.cells } < VisibleSurfaces.CELLS)
     }
 
@@ -146,13 +146,13 @@ class VisibleSurfacesTest {
 
     @Test
     fun `the wire is the whole allow-list`() {
-        val patch = SurfacePatch("Oak Log", ScreenBox(0.0, 0.5, 0.25, 1.0), 3, -12, 4, 7)
+        val patch = SurfacePatch("oak_log", ScreenBox(0.0, 0.5, 0.25, 1.0), 3, -12, 4, 7)
         assertEquals(
             mapOf(
                 "surfaces" to
                     listOf(
                         mapOf(
-                            "name" to "Oak Log",
+                            "name" to "oak_log",
                             "box" to mapOf("left" to 0.0, "top" to 0.5, "right" to 0.25, "bottom" to 1.0),
                             "cells" to 3,
                             "turn" to mapOf("yaw" to -12, "pitch" to 4),
@@ -162,9 +162,9 @@ class VisibleSurfacesTest {
             ),
             SurfacesReport(listOf(patch)).wire(),
         )
-        assertEquals(setOf("name", "box", "cells", "turn"), SurfacePatch("Stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 1, 0, 0, null).wire().keys)
-        assertThrows(IllegalArgumentException::class.java) { SurfacePatch("Stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 1, 0, 0, 13) }
-        assertThrows(IllegalArgumentException::class.java) { SurfacePatch("Stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 0, 0, 0, null) }
+        assertEquals(setOf("name", "box", "cells", "turn"), SurfacePatch("stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 1, 0, 0, null).wire().keys)
+        assertThrows(IllegalArgumentException::class.java) { SurfacePatch("stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 1, 0, 0, 13) }
+        assertThrows(IllegalArgumentException::class.java) { SurfacePatch("stone", ScreenBox(0.0, 0.0, 1.0, 1.0), 0, 0, 0, null) }
         assertThrows(IllegalArgumentException::class.java) { SurfacesReport(List(17) { patch }) }
     }
 

@@ -239,6 +239,7 @@ export class GameSim implements GamePort {
 			screen,
 			camera: this.options.world.camera(),
 			inBlock: this.options.world.inBlock(),
+			coordinates: this.options.world.coordinates(),
 			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
 			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,

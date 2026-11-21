@@ -47,4 +47,11 @@ class DisplacementTest {
         assertEquals(Displacement(1.3, 0.0, -2.0), Displacement.between(Feet(10.04, 64.0, 5.0), Feet(11.3, 64.02, 3.0)))
         assertEquals("0.7,0.0,0.0", InBlock.of(Feet(-0.3, 64.0, 12.996)).header)
     }
+
+    @Test
+    fun aPositionIsTheFeetFromTheMiddleOfTheSpawnBlockInTenths() {
+        assertEquals("0.0,64.0,0.0", Position.of(Feet(10.5, 64.0, -20.5), 10, -21).header)
+        assertEquals("2.5,70.3,3.0", Position.of(Feet(13.04, 70.26, -17.5), 10, -21).header)
+        assertEquals("-12.3,-5.0,0.5", Position.of(Feet(-1.8, -5.0, 6.0), 10, 5).header)
+    }
 }

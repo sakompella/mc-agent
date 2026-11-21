@@ -3,7 +3,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
-import { Name } from "./sight.ts";
+import { Blocks, Name } from "./sight.ts";
 
 /** A frame's size in pixels, as the mod's `X-Frame-Width` and `X-Frame-Height` give it. */
 export type FrameSize = { width: number; height: number };
@@ -24,7 +24,7 @@ const Fraction = Type.Number({ minimum: 0, maximum: 1 });
 /** The mod's box: fractions of the frame's width and height from its top left. */
 const BoxSchema = Type.Object({ left: Fraction, top: Fraction, right: Fraction, bottom: Fraction }, { additionalProperties: false });
 
-const EntitySchema = Type.Object({ kind: Name, box: BoxSchema, item: Type.Optional(Name) }, { additionalProperties: false });
+const EntitySchema = Type.Object({ kind: Name, box: BoxSchema, item: Type.Optional(Name), blocks: Type.Optional(Blocks) }, { additionalProperties: false });
 
 /** The body of `GET /entities`. Exactly this key. */
 const EntitiesSchema = Type.Object({ entities: Type.Array(EntitySchema, { maxItems: MAX_ENTITIES }) }, { additionalProperties: false });
@@ -50,5 +50,5 @@ export function parseEntities(raw: JsonValue, frame: FrameSize): Result<Entities
 		return Result.err(new BadEntities({ message: "GET /entities did not answer a list of entities" }));
 	}
 
-	return Result.ok(raw.entities.map(({ kind, box, item }) => (item === undefined ? { kind, box: pixelBox(box, frame) } : { kind, box: pixelBox(box, frame), item })));
+	return Result.ok(raw.entities.map(({ kind, box, item, blocks }) => ({ kind, box: pixelBox(box, frame), item: item ?? null, blocks: blocks ?? null })));
 }

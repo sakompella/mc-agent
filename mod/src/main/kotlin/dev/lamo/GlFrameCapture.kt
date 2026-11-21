@@ -19,9 +19,10 @@ internal object GlFrameCapture {
     private var screenReport: ScreenReport? = null
     private var camera: CameraAngles? = null
     private var inBlock: InBlock? = null
+    private var position: Position? = null
     private var submitMs = 0.0
 
-    fun submit(frameId: Long, at: Long, screen: Long, report: ScreenReport?, angles: CameraAngles?, feetInBlock: InBlock?) {
+    fun submit(frameId: Long, at: Long, screen: Long, report: ScreenReport?, angles: CameraAngles?, feetInBlock: InBlock?, feetPosition: Position?) {
         val target = Minecraft.getInstance().mainRenderTarget
         val texture = target.colorTexture as GlTexture
         width = target.width
@@ -53,6 +54,7 @@ internal object GlFrameCapture {
             screenReport = report
             camera = angles
             inBlock = feetInBlock
+            position = feetPosition
         } finally {
             GL32.glBindFramebuffer(GL32.GL_READ_FRAMEBUFFER, oldFbo)
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, oldPbo)
@@ -98,12 +100,13 @@ internal object GlFrameCapture {
         val report = screenReport
         val angles = camera
         val feetInBlock = inBlock
+        val feetPosition = position
         try {
             Lamo.convert.execute {
                 try {
                     val start = System.nanoTime()
                     val image = FramePixels.image(FramePixels.rgbaBottomUp(pixels, w, h), w, h)
-                    Lamo.newest = Lamo.Frame(frameId, at, readback, (System.nanoTime() - start) / 1e6, image, screen, report, angles, feetInBlock)
+                    Lamo.newest = Lamo.Frame(frameId, at, readback, (System.nanoTime() - start) / 1e6, image, screen, report, angles, feetInBlock, feetPosition)
                 } finally {
                     Lamo.busy.set(false)
                 }

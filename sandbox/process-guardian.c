@@ -39,6 +39,50 @@ static void kill_children(pid_t parent) {
     closedir(proc);
 }
 
+/* The children of this process: what the command left running, which the subreaper adopted. */
+static int list_children(pid_t parent, long *pids, int max) {
+    DIR *proc = opendir("/proc");
+    if (!proc) return 0;
+    int count = 0;
+    struct dirent *entry;
+    while ((entry = readdir(proc))) {
+        char *end;
+        long pid = strtol(entry->d_name, &end, 10);
+        if (*end || pid <= 1) continue;
+        char path[64], line[512];
+        snprintf(path, sizeof(path), "/proc/%ld/status", pid);
+        FILE *file = fopen(path, "r");
+        if (!file) continue;
+        long ppid = -1;
+        while (fgets(line, sizeof(line), file)) {
+            if (sscanf(line, "PPid: %ld", &ppid) == 1) break;
+        }
+        fclose(file);
+        if (ppid == parent && count < max) pids[count++] = pid;
+    }
+    closedir(proc);
+    return count;
+}
+
+/* The command's own process has ended. Whatever it left running (started with & or nohup, or detached) stays: say so on stdout, one line, then wait until it is gone or the guardian is told to stop. */
+static void keep_survivors(int result) {
+    while (waitpid(-1, NULL, WNOHANG) > 0) {}
+    long pids[32];
+    int count = list_children(getpid(), pids, 32);
+    if (count == 0) return;
+    char line[512];
+    int length = snprintf(line, sizeof(line), "lamo-guardian-left %d", result);
+    for (int i = 0; i < count && length < (int)sizeof(line) - 24; i++) length += snprintf(line + length, sizeof(line) - length, " %ld", pids[i]);
+    line[length++] = '\n';
+    if (write(STDOUT_FILENO, line, length) < 0) {}
+    while (!stopping) {
+        pid_t ended = waitpid(-1, NULL, WNOHANG);
+        if (ended > 0) continue;
+        if (ended < 0 && errno != EINTR) break;
+        usleep(10000);
+    }
+}
+
 int main(int argc, char **argv) {
     if (argc < 2) return 127;
     if (strcmp(argv[1], "--init") == 0) {
@@ -88,6 +132,7 @@ int main(int argc, char **argv) {
         usleep(10000);
     }
     if (stopping) result = 128 + SIGTERM;
+    else keep_survivors(result);
     do {
         kill_children(getpid());
         while (waitpid(-1, NULL, WNOHANG) > 0) {}

@@ -15,8 +15,8 @@ import org.junit.jupiter.api.assertThrows
 
 class ScreenReportTest {
     private val fullHud = Hud(health = 18, hunger = 17, armor = 5, air = 7, experienceLevel = 3)
-    private val slots = listOf(SlotItem(9, SlotPlace(SlotGroup.INVENTORY, 0), "Oak Log", 12))
-    private val hotbar = Hotbar(listOf(HotbarStack("Stone Pickaxe", 1, 0.62)) + List(8) { null }, selected = 0)
+    private val slots = listOf(SlotItem(9, SlotPlace(SlotGroup.INVENTORY, 0), "oak_log", 12))
+    private val hotbar = Hotbar(listOf(HotbarStack("stone_pickaxe", 1, 0.62)) + List(8) { null }, selected = 0)
 
     private fun report(kind: ScreenKind) =
         ScreenReport(
@@ -27,7 +27,7 @@ class ScreenReportTest {
             hotbar = if (kind.showsHud) hotbar else null,
             screenId = 42,
             effects = if (kind.showsEffects) listOf(Effect("Speed", 2)) else null,
-            inventory = listOf(InventoryStack(SlotPlace(SlotGroup.ARMOR, 3), Stack("Iron Helmet", 1))),
+            inventory = listOf(InventoryStack(SlotPlace(SlotGroup.ARMOR, 3), Stack("iron_helmet", 1))),
             sky = if (kind.showsHud) SkyTime.DUSK else null,
             weather = if (kind.showsHud) Weather.RAIN else null,
         )
@@ -70,7 +70,7 @@ class ScreenReportTest {
         val inventory = json(report(ScreenKind.INVENTORY))
         assertEquals(setOf("screen_id", "screen", "title", "slots", "effects", "inventory"), keys(inventory))
         assertEquals(setOf("index", "group", "group_index", "name", "count"), keys(inventory.getAsJsonArray("slots")[0].asJsonObject))
-        val carrying = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1), screenId = 42)
+        val carrying = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("oak_log", 1), screenId = 42)
         assertEquals(setOf("name", "count"), keys(json(carrying).getAsJsonObject("carried")))
     }
 
@@ -78,7 +78,7 @@ class ScreenReportTest {
     fun theKeysOfAllKindsTogetherAreTheAllowedSet() {
         val union = ScreenKind.entries.flatMapTo(HashSet()) { keys(json(report(it))) }
         assertEquals(setOf("screen_id", "screen", "title", "hud", "hotbar", "slots", "effects", "inventory", "sky", "weather"), union)
-        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, fullHud, null, Stack("Oak Log", 1), screenId = 42) }
+        assertThrows<IllegalArgumentException> { ScreenReport(ScreenKind.WORLD, null, fullHud, null, Stack("oak_log", 1), screenId = 42) }
     }
 
     @HegelTest
@@ -126,9 +126,9 @@ class ScreenReportTest {
     fun thePlayersMenuWhileCraftingMatchesTheSharedFixture() {
         val stacks =
             mapOf(
-                SlotPlace(SlotGroup.CRAFTING, 0) to Stack("Oak Log", 1),
-                SlotPlace(SlotGroup.RESULT, 0) to Stack("Oak Planks", 4),
-                SlotPlace(SlotGroup.HOTBAR, 0) to Stack("Oak Log", 1),
+                SlotPlace(SlotGroup.CRAFTING, 0) to Stack("oak_log", 1),
+                SlotPlace(SlotGroup.RESULT, 0) to Stack("oak_planks", 4),
+                SlotPlace(SlotGroup.HOTBAR, 0) to Stack("oak_log", 1),
             )
         val slots =
             (0..45).map { index ->
@@ -136,7 +136,7 @@ class ScreenReportTest {
                 val stack = stacks[place]
                 SlotItem(index, place, stack?.name, stack?.count ?: 0)
             }
-        val report = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("Oak Log", 1), screenId = 42)
+        val report = ScreenReport(ScreenKind.INVENTORY, "Crafting", null, slots, Stack("oak_log", 1), screenId = 42)
         val fixture = javaClass.getResource("/screen-inventory-crafting.json")!!.readText()
         val expected = Gson().fromJson(fixture, JsonObject::class.java).apply { addProperty("screen_id", 42) }
         assertEquals(expected, json(report))
@@ -234,8 +234,8 @@ class ScreenReportTest {
     @HegelTest
     fun durabilityIsTheDrawnBarOnly(tc: TestCase) {
         val width = tc.draw(integers().min(0).max(HotbarStack.BAR_STEPS), "bar width")
-        assertEquals(null, HotbarStack.of("Iron Pickaxe", 1, barVisible = false, barWidth = width).durability)
-        val durability = HotbarStack.of("Iron Pickaxe", 1, barVisible = true, barWidth = width).durability!!
+        assertEquals(null, HotbarStack.of("iron_pickaxe", 1, barVisible = false, barWidth = width).durability)
+        val durability = HotbarStack.of("iron_pickaxe", 1, barVisible = true, barWidth = width).durability!!
         assertTrue(durability in 0.0..1.0)
         assertEquals(width, Math.round(durability * HotbarStack.BAR_STEPS).toInt())
     }
@@ -265,6 +265,6 @@ class ScreenReportTest {
             val slots = if (kind.showsSlots) slots else null
             assertThrows<IllegalArgumentException>("$kind effects") { ScreenReport(kind, null, null, slots, screenId = 42, effects = emptyList()) }
         }
-        assertThrows<IllegalArgumentException> { InventoryStack(SlotPlace(SlotGroup.CONTAINER, 0), Stack("Oak Log", 1)) }
+        assertThrows<IllegalArgumentException> { InventoryStack(SlotPlace(SlotGroup.CONTAINER, 0), Stack("oak_log", 1)) }
     }
 }

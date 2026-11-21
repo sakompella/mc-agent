@@ -27,6 +27,8 @@ const tenth = (tc: hegel.TestCase, min: number, max: number): number => tc.draw(
 
 const stack = gs.composite((tc) => ({ name: tc.draw(name), count: tc.draw(gs.integers({ minValue: 1, maxValue: 64 })) }));
 
+const hotbarStack = gs.composite((tc) => ({ ...tc.draw(stack), durability: null }));
+
 const inventorySlot = gs.composite((tc): Slot => ({
 	group: tc.draw(gs.sampledFrom(["hotbar", "inventory", "armor", "offhand"] as const)),
 	index: tc.draw(gs.integers({ minValue: 0, maxValue: 26 })),
@@ -37,7 +39,7 @@ const CELLS = ["0", "+0.5", "-6", "-3", "-2..+1.5?", ">=+2?", "<=-3.5?", "?"];
 
 const grid = gs.composite((tc): HeightGrid => {
 	const width = tc.draw(gs.integers({ minValue: 5, maxValue: 10 }));
-	const fluid = (): string | null => tc.draw(gs.optional(gs.sampledFrom(["Water", "Lava"])));
+	const fluid = (): string | null => tc.draw(gs.optional(gs.sampledFrom(["water", "lava"])));
 	const names = Array.from({ length: 5 }, () => Array.from({ length: width }, fluid));
 
 	return {
@@ -55,6 +57,8 @@ const entity = (frame: { width: number; height: number }) =>
 		return {
 			kind: tc.draw(name),
 			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 8, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 8, maxValue: frame.height })) },
+			item: null,
+			blocks: tc.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))) ?? null,
 		};
 	});
 
@@ -86,10 +90,11 @@ const observation = gs.composite((tc): Drawn => {
 				})),
 			),
 		),
-		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(stack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(hotbarStack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
 		slots: [],
 		carried: null,
 		camera: tc.draw(gs.optional(gs.composite((d) => ({ yaw: tenth(d, -180, 179.9), pitch: tenth(d, -90, 90) })))),
+		coordinates: null,
 		inBlock: tc.draw(
 			gs.optional(
 				gs.composite((d) => ({
@@ -223,6 +228,7 @@ test("property: the state copies what the observation shows and derives the rest
 		expect(Object.keys(state).toSorted()).toEqual([
 			"camera",
 			"chat",
+			"coordinates",
 			"crosshair",
 			"cues",
 			"effects",
@@ -256,10 +262,17 @@ const fairStateBase: Observation = {
 	carried: null,
 	camera: null,
 	inBlock: null,
+	coordinates: null,
 	effects: null,
 	inventory: null,
 	sky: null,
 	weather: null,
+	heightGrid: null,
+	crosshair: null,
+	entities: null,
+	visibleSurfaces: null,
+	screenCues: null,
+	subtitles: null,
 };
 
 test("the ground names the cells straight ahead, then the fluids and deep drops beside them, nearest first", () => {
@@ -274,7 +287,7 @@ test("the ground names the cells straight ahead, then the fluids and deep drops 
 		],
 		names: [
 			[null, null, null, null, null],
-			[null, "Lava", null, null, null],
+			[null, "lava", null, null, null],
 			[null, null, null, null, null],
 			[null, null, null, null, null],
 			[null, null, null, null, null],
@@ -283,7 +296,7 @@ test("the ground names the cells straight ahead, then the fluids and deep drops 
 
 	const seen = fairState({ ...fairStateBase, heightGrid: ground });
 
-	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); Lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
+	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
 });
 
 test("with the own column the ground starts at the feet, names a fluid there, and keeps a hidden one unknown", () => {
@@ -301,38 +314,59 @@ test("with the own column the ground starts at the feet, names a fluid there, an
 	});
 
 	expect(fairState({ ...fairStateBase, heightGrid: wide("?", "0", []) }).ground).toBe("feet ?; 1-6 ahead: 0 +0.5 ? ? ? -1");
-	expect(fairState({ ...fairStateBase, heightGrid: wide(null, null, [null, "Lava", "Water"]) }).ground).toBe("feet Water; 1-6 ahead: 0 +0.5 ? ? ? -1; Lava 1 left of the feet");
+	expect(fairState({ ...fairStateBase, heightGrid: wide(null, null, [null, "lava", "water"]) }).ground).toBe("feet water; 1-6 ahead: 0 +0.5 ? ? ? -1; lava 1 left of the feet");
 	expect(fairState({ ...fairStateBase, heightGrid: wide("0", "-4", []) }).ground).toBe("feet 0; 1-6 ahead: 0 +0.5 ? ? ? -1; drop -4 1 left of the feet");
+});
+
+test("the state text names the nearest entities in view with their game id, a rounded distance and their side, and the position from the start only when the run reads it", () => {
+	const box = (left: number) => ({ left, top: 100, right: left + 60, bottom: 300 });
+
+	const entities: SeenEntity[] = [
+		{ kind: "cow", box: box(780), item: null, blocks: 9 },
+		{ kind: "zombie", box: box(10), item: null, blocks: 4 },
+		{ kind: "skeleton", box: box(400), item: null, blocks: null },
+		{ kind: "pig", box: box(10), item: null, blocks: 3 },
+		{ kind: "sheep", box: box(10), item: null, blocks: 5 },
+		{ kind: "spider", box: box(10), item: null, blocks: 6 },
+	];
+
+	const text = stateText(fairState({ ...fairStateBase, entities, coordinates: { x: 12.34, y: 64, z: -3 } }));
+
+	expect(text).toContain("nearby: pig 3 left, zombie 4 left, sheep 6 left, spider 6 left, 2 more");
+	expect(text).toContain("at 12.3 64.0 -3.0 (x y z from the start)");
+	expect(stateText(fairState({ ...fairStateBase, entities: [entities[0]!] }))).toContain("nearby: cow 10 right");
+	expect(stateText(fairState({ ...fairStateBase, entities: [] }))).toContain("nearby: no entities in view");
+	expect(stateText(fairState(fairStateBase))).not.toContain("x y z from the start");
 });
 
 test("a named dropped item is shown with its name in the entities, and an unnamed one is plain", () => {
 	const entities: SeenEntity[] = [
-		{ kind: "Item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "Oak Log" },
-		{ kind: "Item", box: { left: 100, top: 300, right: 110, bottom: 310 } },
+		{ kind: "item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "oak_log", blocks: 3 },
+		{ kind: "item", box: { left: 100, top: 300, right: 110, bottom: 310 }, item: null, blocks: null },
 	];
 
 	const seen = fairState({ ...fairStateBase, entities });
 
 	expect(seen.entities).toEqual([
-		{ kind: "Item", item: "Oak Log", side: "ahead", size: "small" },
-		{ kind: "Item", side: "left", size: "small" },
+		{ kind: "item", item: "oak_log", blocks: 3, side: "ahead", size: "small" },
+		{ kind: "item", item: null, blocks: null, side: "left", size: "small" },
 	]);
-	expect(stateText(seen)).toContain("Item (Oak Log) ahead small, Item left small");
+	expect(stateText(seen)).toContain("nearby: item (oak_log) 3 ahead, item left");
 });
 
 test("surfaces are placed across and down the frame, sized by their share of the grid, and named in the text", () => {
 	const surfaces: VisibleSurface[] = [
-		{ name: "Grass Block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },
-		{ name: "Oak Log", box: { left: 600, top: 150, right: 640, bottom: 250 }, cells: 4, turn: { yaw: 25, pitch: -5 }, blocks: 7 },
+		{ name: "grass_block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },
+		{ name: "oak_log", box: { left: 600, top: 150, right: 640, bottom: 250 }, cells: 4, turn: { yaw: 25, pitch: -5 }, blocks: 7 },
 	];
 
 	const seen = fairState({ ...fairStateBase, visibleSurfaces: surfaces });
 
 	expect(seen.surfaces).toEqual([
-		{ name: "Grass Block", side: "ahead", level: "low", size: "large", blocks: null },
-		{ name: "Oak Log", side: "right", level: "middle", size: "small", blocks: 7 },
+		{ name: "grass_block", side: "ahead", level: "low", size: "large", blocks: null },
+		{ name: "oak_log", side: "right", level: "middle", size: "small", blocks: 7 },
 	]);
-	expect(stateText(seen)).toContain("surfaces: Grass Block ahead low large, Oak Log right middle small 7b");
+	expect(stateText(seen)).toContain("surfaces: grass_block ahead low large, oak_log right middle small 7b");
 	expect(fairState({ ...fairStateBase, visibleSurfaces: [] }).surfaces).toEqual([]);
 	expect(fairState(fairStateBase).surfaces).toBeNull();
 });
@@ -379,13 +413,13 @@ test("property: over the simulator's states, the state matches the observation a
 		async (tc) => {
 			const clock = new VirtualClock(0);
 			const world = new World();
-			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 } }];
-			const visibleSurfaces = [{ name: "Stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
+			const entities = [{ kind: "skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, item: null, blocks: 7 }];
+			const visibleSurfaces = [{ name: "stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
 
 			const sim = new GameSim({
 				clock,
 				world,
-				crosshair: { kind: "target", name: "Oak Log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })), inReach: tc.draw(gs.booleans()) },
+				crosshair: { kind: "target", name: "oak_log", blocks: tc.draw(gs.integers({ minValue: 1, maxValue: 12 })), inReach: tc.draw(gs.booleans()) },
 				entities,
 				visibleSurfaces,
 			});
@@ -406,12 +440,12 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state).toEqual(seen === null ? undefined : fairState(seen));
 			expect(dump?.state.camera).toEqual(world.camera());
 			expect(dump?.state.inBlock).toEqual(world.inBlock());
-			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", side: "ahead", size: "large" }]);
-			expect(dump?.text).toContain("in view: Skeleton ahead large");
+			expect(dump?.state.entities).toEqual([{ kind: "skeleton", item: null, blocks: 7, side: "ahead", size: "large" }]);
+			expect(dump?.text).toContain("nearby: skeleton 8 ahead");
 			expect(dump?.state.surfaces).toBeNull();
 			expect(dump?.state.cues).toBeNull();
 			const surfaces = await clock.until(game.state(["visibleSurfaces"]));
-			expect(surfaces?.state.surfaces).toEqual([{ name: "Stone", side: "ahead", level: "low", size: "large", blocks: 3 }]);
+			expect(surfaces?.state.surfaces).toEqual([{ name: "stone", side: "ahead", level: "low", size: "large", blocks: 3 }]);
 			expect(surfaces?.state.entities).toBeNull();
 
 			sim.stop();

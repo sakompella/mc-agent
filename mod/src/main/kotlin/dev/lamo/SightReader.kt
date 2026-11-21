@@ -38,11 +38,11 @@ internal object SightReader {
         )
     }
 
-    /** The display name of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */
+    /** The game id of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */
     fun surfaceName(level: Level, stop: Stop): String? =
         when (stop) {
-            is Stop.Block -> level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).takeIf(::isDrawn)?.block?.name?.string
-            is Stop.Fluid -> (if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER).name.string
+            is Stop.Block -> level.getBlockState(BlockPos(stop.x, stop.y, stop.z)).takeIf(::isDrawn)?.block?.let(GameIds::of)
+            is Stop.Fluid -> GameIds.of(if (stop.kind == FluidKind.LAVA) Blocks.LAVA else Blocks.WATER)
             is Stop.Entity -> null
         }
 
@@ -66,14 +66,11 @@ internal object SightReader {
         )
     }
 
-    /**
-     * The display name of a dropped item's item, from the item's default stack: never the stack's name, count or components. Null when it is not lit, or not an
-     * item.
-     */
+    /** The game id of a dropped item's item: never the stack's name, count or components. Null when it is not lit, or not an item. */
     private fun litItemName(level: Level, entity: Entity, nightVision: Boolean, darken: Int): String? {
         val item = (entity as? ItemEntity)?.item ?: return null
         if (!VisibleSurfaces.lit(level.getRawBrightness(entity.blockPosition(), darken), emits = false, nightVision = nightVision)) return null
-        return item.item.defaultInstance.itemName.string
+        return GameIds.of(item.item)
     }
 
     private fun entitiesNear(frame: HeightGridReader.DrawnFrame): List<Entity> {
@@ -90,8 +87,8 @@ internal object SightReader {
             mc.entityRenderDispatcher.getRenderer(entity) !is NoopRenderer
     }
 
-    /** The entity's type, by display name: never its custom name, a player's name or what it holds. */
-    private fun kind(entity: Entity) = entity.type.description.string
+    /** The entity's type, by game id: never its custom name, a player's name or what it holds. */
+    private fun kind(entity: Entity) = GameIds.of(entity.type)
 
     /** The entity's bounding box where the frame drew it. */
     private fun box(entity: Entity, partialTick: Float): Box {

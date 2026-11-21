@@ -425,7 +425,12 @@ export class Game {
 
 		const first = frame;
 
-		if (first !== null && first.screen?.kind === "game" && reads.some((read) => read !== "itemNames" && read !== "subtitles" && first[read] === null) && this.port.warmReads !== undefined) {
+		if (
+			first !== null &&
+			first.screen?.kind === "game" &&
+			reads.some((read) => read !== "itemNames" && read !== "subtitles" && read !== "coordinates" && first[read] === null) &&
+			this.port.warmReads !== undefined
+		) {
 			await this.port.warmReads();
 			frame = (await this.newestFrame()) ?? first;
 		}
@@ -445,10 +450,17 @@ export class Game {
 			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
 			camera,
 			inBlock,
+			coordinates: reads.includes("coordinates") ? frame.coordinates : null,
 			effects: screen?.effects ?? null,
 			inventory: screen?.inventory ?? null,
 			sky: screen?.sky ?? null,
 			weather: screen?.weather ?? null,
+			heightGrid: null,
+			crosshair: null,
+			entities: null,
+			visibleSurfaces: null,
+			screenCues: null,
+			subtitles: null,
 		};
 
 		for (const read of reads) {
@@ -460,7 +472,7 @@ export class Game {
 					observation.crosshair = frame.crosshair;
 					break;
 				case "entities":
-					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box }) => ({ kind, box })) ?? null);
+					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box, blocks }) => ({ kind, box, item: null, blocks })) ?? null);
 					break;
 				case "visibleSurfaces":
 					observation.visibleSurfaces = frame.visibleSurfaces;
@@ -470,6 +482,8 @@ export class Game {
 					break;
 				case "subtitles":
 					observation.subtitles = this.events.subtitles;
+					break;
+				case "coordinates":
 					break;
 			}
 		}

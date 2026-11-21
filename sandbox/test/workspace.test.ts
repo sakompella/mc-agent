@@ -69,7 +69,7 @@ describe.skipIf(!available)("the example programs in /work/code, in a sandbox co
 
 		try {
 			expect(await run("bun run status.ts")).toEqual({ code: 0, output: expect.stringContaining('"hud":{"health":20') });
-			expect(await run("bun run inventory.ts")).toEqual({ code: 0, output: expect.stringMatching(/^hotbar 0: 2 .*Log$/m) });
+			expect(await run("bun run inventory.ts")).toEqual({ code: 0, output: expect.stringMatching(/^hotbar 0: 2 oak_log$/m) });
 			expect(world.taps).toEqual(["inventory", "close_screen"]);
 		} finally {
 			await close();

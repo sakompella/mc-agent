@@ -46,6 +46,8 @@ const Task = Schema.Struct({
 	cap_s: Seconds,
 	version: Schema.String,
 	drawn: Schema.optionalKey(Schema.JsonObject),
+	/** The rules the run adds to the task's own (`respawn_protection_s`); left out when it adds none. */
+	rules: Schema.optionalKey(Schema.JsonObject),
 });
 
 const Frame = Schema.Struct({ width: Schema.Int, height: Schema.Int });

@@ -22,7 +22,7 @@ internal object BridgeHttp {
     private val entitiesQuery = Regex("$FRAME_PARAM(&items=1)?")
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
-    private val frameOptions = setOf("format", "width", "height", "size", "quality", "level")
+    private val frameOptions = setOf("format", "width", "height", "size", "quality", "level", "position")
 
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
@@ -280,6 +280,7 @@ internal object BridgeHttp {
         val requestedHeight = integer(q, "height", 360, 1..1080)
         val quality = integer(q, "quality", 85, 1..100)
         val level = integer(q, "level", PngEncoder.LEVEL, 0..9)
+        require(q["position"] == null || q["position"] == "1") { "position must be 1" }
         val waitMs = Lamo.awaitFreshFrame()
         if (!encoders.tryAcquire()) return json(x, 429, mapOf("error" to "Encoder busy"))
         try {
@@ -314,6 +315,7 @@ internal object BridgeHttp {
                 headers.set("X-Camera-Yaw", it.yaw.toString())
             }
             f.inBlock?.let { headers.set("X-In-Block", it.header) }
+            if (q["position"] == "1") f.position?.let { headers.set("X-Position", it.header) }
             headers.set("X-Captured-At-Ms", f.capturedAt.toString())
             headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - f.capturedAt).toString())
             headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")

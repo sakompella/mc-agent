@@ -317,7 +317,8 @@ test("failed screen reads preserve state and do not repeat death on recovery", a
 });
 
 /** Part of the mod's `GET /screen` body. */
-type ModScreen = { screen: string; title?: string; hotbar?: Hotbar };
+/** The mod's screen JSON: its hotbar stacks have a durability only where the bar is drawn. */
+type ModScreen = { screen: string; title?: string; hotbar?: { selected: number; slots: readonly ({ name: string; count: number; durability?: number } | null)[] } };
 
 /** A bridge whose `/screen` answers `screen()`, read again on every poll. */
 const screenServer = (screen: () => ModScreen) =>
@@ -345,12 +346,14 @@ test("the journal gets hotbar.changed with the hotbar before and after; a mod wi
 		const start = await stream.read(0, 0);
 
 		expect(start.events.map((event) => event.kind)).not.toContain("hotbar.changed");
-		const first: Hotbar = { selected: 0, slots: [{ name: "Oak Log", count: 3 }, ...empty.slice(1)] };
-		const second: Hotbar = { selected: 2, slots: [{ name: "Oak Log", count: 2 }, ...empty.slice(1)] };
+		const first: Hotbar = { selected: 0, slots: [{ name: "oak_log", count: 3, durability: null }, ...empty.slice(1)] };
+		const second: Hotbar = { selected: 2, slots: [{ name: "oak_log", count: 2, durability: null }, ...empty.slice(1)] };
 
-		screen = { screen: "world", hotbar: first };
+		const wire = (hotbar: Hotbar) => ({ selected: hotbar.selected, slots: hotbar.slots.map((stack) => (stack === null ? null : { name: stack.name, count: stack.count })) });
+
+		screen = { screen: "world", hotbar: wire(first) };
 		const shown = await stream.read(start.cursor, 1000);
-		screen = { screen: "world", hotbar: second };
+		screen = { screen: "world", hotbar: wire(second) };
 		const changed = await stream.read(shown.cursor, 1000);
 		screen = { screen: "inventory", title: "Inventory" };
 		const hidden = await stream.read(changed.cursor, 1000);
@@ -437,7 +440,7 @@ test("property: on(['damage']) hands over each drop of the HUD's health after th
 	});
 });
 
-const NAMES = ["Oak Log", "Cobblestone", "Dirt"] as const;
+const NAMES = ["oak_log", "cobblestone", "dirt"] as const;
 
 test("property: on(['hotbar.slot']) hands over changes that, applied to the hotbar drawn before the call, give each hotbar drawn after it, however the reads are batched", async () => {
 	await hegel.testAsync(async (tc) => {
@@ -447,7 +450,7 @@ test("property: on(['hotbar.slot']) hands over changes that, applied to the hotb
 		const readings = tc.draw(gs.arrays(gs.oneOf(gs.just(null), gs.tuples(gs.arrays(slot, { minSize: 9, maxSize: 9 }), gs.integers({ minValue: 0, maxValue: 8 }))), { maxSize: 30 }));
 
 		const hotbars = readings.map((reading): Hotbar | null =>
-			reading === null ? null : { selected: reading[1], slots: reading[0].map((stack) => (stack === null ? null : { name: stack[0], count: stack[1] })) },
+			reading === null ? null : { selected: reading[1], slots: reading[0].map((stack) => (stack === null ? null : { name: stack[0], count: stack[1], durability: null })) },
 		);
 
 		const events = hotbars.map((to, i): GameEvent => ({ kind: "hotbar.changed", from: hotbars[i - 1] ?? null, to, seq: i + 1, time }));
@@ -525,13 +528,13 @@ test("observations carry the hotbar, and on(['hotbar.slot']) sees a block come i
 		await Bun.sleep(300);
 		world.wood = 2;
 		await Bun.sleep(600);
-		expect(unwrap(await sdk.core.observe()).hotbar).toEqual({ selected: 0, slots: [{ name: "Oak Log", count: 2 }, ...Array.from({ length: 8 }, () => null)] });
+		expect(unwrap(await sdk.core.observe()).hotbar).toEqual({ selected: 0, slots: [{ name: "oak_log", count: 2, durability: null }, ...Array.from({ length: 8 }, () => null)] });
 		world.wood = 0;
 		await Bun.sleep(600);
 		subscription.stop();
 
 		expect(await subscription.ended).toEqual(Result.ok(undefined));
-		expect(seen).toEqual(["0 Oak Log 0 -> 2", "0 Oak Log 2 -> 0"]);
+		expect(seen).toEqual(["0 oak_log 0 -> 2", "0 oak_log 2 -> 0"]);
 	} finally {
 		await run.stop();
 	}

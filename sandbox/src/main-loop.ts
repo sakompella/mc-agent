@@ -79,7 +79,7 @@ export type MainLoopEvent =
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
-	| { kind: "bash-ended"; record: EndedBash }
+	| { kind: "bash-ended"; record: EndedBash; left: readonly number[] }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
 	| { kind: "context"; tokens: number; nudge: number }
@@ -110,7 +110,7 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 		case "note":
 			return at(event.event.time, `Note from ${event.event.program ?? event.event.execution}: ${event.event.text}`);
 		case "bash-ended":
-			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record)}`);
+			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record, event.left)}`);
 		case "env-restarted":
 			return at(now, "The sandbox environment had ended, and a fresh one started: every process that ran in it was killed. /work is kept.");
 		case "death":
@@ -346,7 +346,7 @@ export type MainLoopOptions = {
 	objective: string;
 	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
-	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
+	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/**
 	 * Whether a compaction summary request and a model call of the conversations wait for each other (`openCallGate`), for a main model on a route with a tight rate
@@ -599,14 +599,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** The state text each conversation was sent last; a compaction of the main one forgets its own, as the summary may have dropped it. */
 	const statesSent = new Map<ConversationId, string>();
 
-	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, or `State unchanged.` when `conversation` was sent the same last. */
+	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, and nothing of it when `conversation` was sent the same last. */
 	const withState = async (text: string, conversation: ConversationId): Promise<string> => stated(text, options.stateDump === true ? ((await runtime.state())?.text ?? null) : null, conversation);
 
-	/** `text` and the state `dump`, or `State unchanged.` when `conversation` was sent the same last; `text` alone with no dump. */
+	/** `text` and the state `dump`; `text` alone with no dump, or when `conversation` was sent the same dump last. */
 	const stated = (text: string, dump: string | null, conversation: ConversationId): string => {
 		if (dump === null) return text;
 
-		if (statesSent.get(conversation) === dump) return `${text}\n\nState unchanged.`;
+		if (statesSent.get(conversation) === dump) return text;
 		statesSent.set(conversation, dump);
 
 		return `${text}\n\nState: ${dump}`;
@@ -669,17 +669,17 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 			if (task !== undefined) runtime.recordForkParent(record.span, task);
 		},
-		ended: async (record) => {
+		ended: async (record, left) => {
 			const conversation = bashConversations.get(record.parent);
 
 			bashConversations.delete(record.parent);
 
-			if (conversation === root.id) return submit({ kind: "bash-ended", record });
+			if (conversation === root.id) return submit({ kind: "bash-ended", record, left });
 			const child = conversation === undefined ? undefined : children.get(conversation);
 
 			if (child !== undefined) {
 				if (!open || child.turn === null) return false;
-				await child.conversation.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+				await child.conversation.submit({ type: "input", content: eventText({ kind: "bash-ended", record, left }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 				return true;
 			}
@@ -687,7 +687,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			const fork = [...forkConversations].find((entry) => entry.id === conversation);
 
 			if (!open || fork === undefined || finishedForks.has(fork.id)) return false;
-			await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
+			await fork.submit({ type: "input", content: eventText({ kind: "bash-ended", record, left }, options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 			return true;
 		},
@@ -708,7 +708,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		fileTool(createEditTool()),
 		tool(
 			"bash",
-			`Runs a bash command in /work in the sandbox and waits up to ${waitS} s. A command that ends by then answers with its exit code and the tail of its output. One still running answers \`running, id N\`, and its end (exit code and output tail) arrives later as a message. \`async: true\` answers \`running, id N\` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A command owns every process it starts: whatever it leaves running when it ends is killed, so start long-running work as its own command with \`async: true\`, not with \`&\`. Stop a command with kill or pkill. \`timeout\` (seconds) ends the command after that long.`,
+			`Runs a bash command in /work in the sandbox and waits up to ${waitS} s. A command that ends by then answers with its exit code and the tail of its output. One still running answers \`running, id N\`, and its end (exit code and output tail) arrives later as a message. \`async: true\` answers \`running, id N\` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A process a command starts with \`&\` or nohup goes on after the command ends; the answer lists its PID. Everything still running ends with the run. Stop a command or such a process with kill or pkill. \`timeout\` (seconds) ends the command after that long.`,
 			Type.Object({
 				command: Type.String({ minLength: 1, description: "Bash command to execute" }),
 				timeout: Type.Optional(Type.Number({ exclusiveMinimum: 0, description: "Timeout in seconds (optional, no default timeout)" })),
@@ -731,7 +731,12 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					};
 				const { status } = answer.record.end;
 
-				return { text: await withState(endedText(answer.record), api.conversationId), ok: status.kind === "exited" && status.code === 0, attrs: { bash: record.id, running: false }, log: record.log };
+				return {
+					text: await withState(endedText(answer.record, answer.left), api.conversationId),
+					ok: status.kind === "exited" && status.code === 0,
+					attrs: { bash: record.id, running: false },
+					log: record.log,
+				};
 			},
 		),
 	];
@@ -1030,7 +1035,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
 
-						if (api.conversationId === root.id && message.content.some((block) => block.type === "toolCall")) stops.toolCalled();
 						await runtime.trace({
 							execution: null,
 							span,

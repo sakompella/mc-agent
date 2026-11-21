@@ -246,6 +246,31 @@ test("free play applies its rules, defaults to normal/noon, and versions differe
 	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
 });
 
+test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
+	const { site, game, services } = rig();
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+
+	const observed = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
+		const plain = yield* freeStage(site, free, person, { seconds: 600 });
+		const protectedStage = yield* freeStage(site, { ...free, respawnProtectionS: 60 }, person, { seconds: 600 });
+
+		yield* plain.started;
+		const before = [...game.commands];
+
+		yield* protectedStage.started;
+
+		return { before, after: game.commands.slice(before.length), plain, protectedStage };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(observed.before.filter((command) => command.startsWith("lamo respawn"))).toEqual([]);
+	expect(observed.after).toContain("lamo respawn protect 60");
+	expect(observed.plain.task.rules).toBeUndefined();
+	expect(observed.protectedStage.task.rules).toEqual({ respawn_protection_s: 60 });
+	expect(observed.protectedStage.task.version).not.toBe(observed.plain.task.version);
+});
+
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
 
 test("a programming run gives the agent its spec playing the drawn objective, and records its model and effort in the comparison settings (#208)", async () => {

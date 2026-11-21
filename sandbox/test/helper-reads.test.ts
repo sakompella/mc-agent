@@ -31,6 +31,7 @@ test("agent helper options enable grid names with the grid, 5 ahead without the 
 		itemNames: false,
 		screenCues: false,
 		subtitles: false,
+		coordinates: false,
 	});
 	expect(helperReadOptions(["heightGrid"], { ahead: 10, ownColumn: true })).toMatchObject({ gridAhead: 10, gridFrom: 0 });
 	expect(helperReadOptions([]).heightGrid).toBe(false);
@@ -54,7 +55,7 @@ test("agent grid selection requests names from the bridge", async () => {
 
 			if (url.pathname === "/height-grid")
 				return Response.json(
-					{ turn: "grid lined up with your view", rows: Array.from({ length: 5 }, () => Array(5).fill("0")), names: Array.from({ length: 5 }, () => Array(5).fill("Stone")) },
+					{ turn: "grid lined up with your view", rows: Array.from({ length: 5 }, () => Array(5).fill("0")), names: Array.from({ length: 5 }, () => Array(5).fill("stone")) },
 					{ headers: { "X-Frame-Id": "1" } },
 				);
 
@@ -70,7 +71,7 @@ test("agent grid selection requests names from the bridge", async () => {
 		expect(frame.isOk()).toBe(true);
 		expect(queries.find((url) => url.pathname === "/height-grid")?.searchParams.get("names")).toBe("1");
 
-		if (frame.isOk()) expect(frame.value?.heightGrid?.names?.[0]?.[0]).toBe("Stone");
+		if (frame.isOk()) expect(frame.value?.heightGrid?.names?.[0]?.[0]).toBe("stone");
 	} finally {
 		await port.close();
 		await bridge.stop(true);

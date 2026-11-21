@@ -6,14 +6,14 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 /**
- * One patch of block surface the frame draws (ADR-0030, visible block surfaces): the display name of the block or fluid seen at screen-adjacent samples of
+ * One patch of block surface the frame draws (ADR-0030, visible block surfaces): the game id of the block or fluid seen at screen-adjacent samples of
  * [VisibleSurfaces]' grid, the [box] of the frame those samples' cells span, how many cells ([cells]) carried it, the camera [turn] that puts the patch's
  * middle sample under the crosshair (degrees, positive yaw right, positive pitch down), and that sample's distance in whole blocks only up to [Sight.NEAR], as
  * the crosshair gives it. The box is where the samples were, not a claim about every pixel in it.
  */
 class SurfacePatch(val name: String, val box: ScreenBox, val cells: Int, val yaw: Int, val pitch: Int, val blocks: Int?) {
     init {
-        require(Sight.isName(name)) { "not a display name: $name" }
+        require(Sight.isName(name)) { "not a game id: $name" }
         require(cells in 1..VisibleSurfaces.CELLS) { "a patch spans 1 to ${VisibleSurfaces.CELLS} cells" }
         require(yaw in -180..180 && pitch in -180..180) { "not a turn: $yaw $pitch" }
         require(blocks == null || blocks in 1..Sight.NEAR) { "a distance is whole blocks from 1 to ${Sight.NEAR}" }
