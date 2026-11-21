@@ -68,22 +68,26 @@ export const isManifest = (found: RecordedManifest | RunNotFound): found is Reco
 
 const PNG_BASE64 = "iVBORw0K";
 
-const frames = new Map<string, boolean>();
+const JPEG_BASE64 = "/9j/";
 
-/** Whether a blob is a PNG frame: its base64 text starts with the PNG signature. Blobs are named by their content's hash, so the answer never changes. */
-const isFrame = (path: string): boolean => {
-	const known = frames.get(path);
+const imageTypes = new Map<string, string | undefined>();
 
-	if (known !== undefined) return known;
+/** The type of the image a blob holds, from its base64 text's start (the PNG or JPEG signature), or undefined for any other blob. Blobs are named by their content's hash, so the answer never changes. */
+const imageTypeOf = (path: string): string | undefined => {
+	if (imageTypes.has(path)) return imageTypes.get(path);
 	const head = Buffer.alloc(PNG_BASE64.length);
 	const fd = openSync(path, "r");
 	const read = readSync(fd, head, 0, head.length, 0);
 	closeSync(fd);
-	const frame = head.subarray(0, read).toString("latin1") === PNG_BASE64;
-	frames.set(path, frame);
+	const start = head.subarray(0, read).toString("latin1");
+	const type = start === PNG_BASE64 ? "image/png" : start.startsWith(JPEG_BASE64) ? "image/jpeg" : undefined;
+	imageTypes.set(path, type);
 
-	return frame;
+	return type;
 };
+
+/** Whether a blob is a PNG frame, as the broker writes each observation's. A JPEG blob is a model's copy of an image (`frame_format`), not a frame the broker observed. */
+const isFrame = (path: string): boolean => imageTypeOf(path) === "image/png";
 
 const isFile = (path: string): boolean => statSync(path, { throwIfNoEntry: false })?.isFile() ?? false;
 
@@ -567,7 +571,9 @@ const imagesIn = (session: string, state: string): ReadonlyMap<string, ImageCont
 export const imageOf = (recordsDir: string, name: string): Image | undefined => {
 	const path = join(recordsDir, "blobs", name);
 
-	if (isFile(path) && isFrame(path)) return { bytes: Buffer.from(readFileSync(path).toString("latin1"), "base64"), type: "image/png" };
+	const type = isFile(path) ? imageTypeOf(path) : undefined;
+
+	if (type !== undefined) return { bytes: Buffer.from(readFileSync(path).toString("latin1"), "base64"), type };
 	const session = join(recordsDir, "session.sqlite");
 
 	if (!isFile(session)) return undefined;
