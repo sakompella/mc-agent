@@ -5,6 +5,14 @@ import type { ControlSessionId } from "./ids.ts";
 import type { Acquisition, Lease, LeaseEvents, LeaseFactory, RenewalEvent } from "./lease.ts";
 import { PortError, type ControlLoss, type PortResult } from "./port.ts";
 
+declare global {
+	/** Bun's `Worker` has these. The DOM lib that the run viewer's type check includes types a `Worker` without them. */
+	interface Worker {
+		ref(): void;
+		unref(): void;
+	}
+}
+
 /** Messages to the lease worker. `timeOrigin` is the owning thread's `performance.timeOrigin`, so the worker's times are on the owner's clock. */
 export type ToWorker = { kind: "start"; connection: Connection; timeOrigin: number } | { kind: "acquire"; id: number } | { kind: "stop"; id: number };
 
