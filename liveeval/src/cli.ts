@@ -216,11 +216,12 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued
 			if (play.template === undefined) return yield* usage("free play needs a template (bun run liveeval bench template TASK --as NAME makes one)");
 			const template = yield* loadTemplate(play.template, templates);
 
-			return yield* freeStage(site, { objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server }, contestant, {
-				seconds: spec.seconds ?? FREE_PLAY_S,
-				kill,
-				continued,
-			});
+			return yield* freeStage(
+				site,
+				{ objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server, respawnProtectionS: play.respawn_protection_s },
+				contestant,
+				{ seconds: spec.seconds ?? FREE_PLAY_S, kill, continued },
+			);
 		}
 
 		const task = taskNamed(play.task);
@@ -231,7 +232,7 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued
 		if (template.task !== task.name) return yield* usage(`template ${template.name} was made for ${template.task}, not ${task.name}`);
 		const draw = yield* drawTask(task, play.seed);
 
-		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server }, contestant, { seconds: spec.seconds, kill });
+		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server, respawnProtectionS: play.respawn_protection_s }, contestant, { seconds: spec.seconds, kill });
 	});
 
 const run = Command.make(

@@ -305,8 +305,11 @@ class GoldenTest {
     @Test
     fun theCommandRepliesAreTheLinesTheEvaluatorParses(@TempDir dir: Path) {
         Recorder(dir, 1_000, log).use { recorder ->
+            val guard = RespawnGuard()
             val command =
-                LamoCommand(recorder, TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server"), ScriptedWorlds) { Fakes.TICK }
+                LamoCommand(recorder, TrackedPlayers.of(listOf("Zed", " alpha ")), 2, Build("0.1.0", "ab12", "test-server"), ScriptedWorlds, guard) {
+                    Fakes.TICK
+                }
             val lamo =
                 object : Command("lamo") {
                     override fun execute(sender: CommandSender, commandLabel: String, args: Array<String>) = false
@@ -363,8 +366,17 @@ class GoldenTest {
                     "world unload bench_t1 discard",
                     "world unload bench_t1",
                     "world drop bench_t1",
+                    "respawn protect 8",
+                    "respawn protect 61",
+                    "respawn protect -1",
+                    "respawn protect x",
+                    "respawn protect",
+                    "respawn",
+                    "respawn protect 0",
+                    "respawn protect 60",
                 )
                 .forEach { transcript.append(type(it)) }
+            assertEquals(60 * 20, guard.protectTicks)
             transcript.append("> shutdown\n").append(steady(Json.of(command.stop("shutdown")))).append('\n')
             for (typed in listOf("", "r", "run ", "run start", "run start x", "run stop x", "world ")) {
                 val completions = command.onTabComplete(sender, lamo, "lamo", typed.split(" ").toTypedArray())

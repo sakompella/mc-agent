@@ -18,6 +18,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
             val tracked = TrackedPlayers.load(dataDir.resolve("player_name.txt"))
             val recorder = Recorder(dataDir, QUEUE_CAPACITY, logger)
             val telemetry = Telemetry(recorder, tracked)
+            val guard = RespawnGuard()
             val command =
                 LamoCommand(
                     recorder,
@@ -25,6 +26,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
                     SAMPLE_EVERY_TICKS,
                     Build(pluginMeta.version, jarSha256(), Bukkit.getVersion()),
                     BukkitWorlds(server),
+                    guard,
                     Bukkit::getCurrentTick,
                 )
             running = Running(recorder, command)
@@ -33,6 +35,7 @@ class LamoTelemetryPlugin : JavaPlugin() {
             lamo.tabCompleter = command
             server.pluginManager.registerEvents(telemetry, this)
             server.pluginManager.registerEvents(TrioRouting(server), this)
+            server.pluginManager.registerEvents(SafeRespawn(this, recorder, tracked, guard), this)
             server.scheduler.runTaskTimer(this, Runnable { telemetry.sample() }, 1L, SAMPLE_EVERY_TICKS.toLong())
             logger.info("tracking ${tracked.names}, data in $dataDir")
         } catch (e: IOException) {

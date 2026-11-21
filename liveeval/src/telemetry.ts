@@ -93,6 +93,9 @@ export const startRun = (runId: string) =>
 
 export const stopRun = lamo("run stop");
 
+/** After this run's start: the plugin gives the player Resistance V for `seconds` after each respawn. */
+export const protectRespawns = (seconds: number) => lamo(`respawn protect ${seconds}`);
+
 /** What the server says of itself in `/lamo run status`: Paper's version and the plugin's release and jar. None where it did not say. */
 export const serverVersions = lamo("run status").pipe(
 	Effect.map((status) => ({ paper: status.server_version ?? null, telemetry_plugin: status.plugin_version ?? null, telemetry_plugin_sha256: status.plugin_sha256 ?? null })),

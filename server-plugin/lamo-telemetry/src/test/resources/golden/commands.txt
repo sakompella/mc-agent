@@ -1,11 +1,11 @@
 > /lamo 
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo go
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start ../x
 {"ok":false,"error":"run id must match [A-Za-z0-9][A-Za-z0-9._-]{0,79}"}
 > /lamo run start a/b
@@ -35,7 +35,7 @@
 > /lamo run status
 {"ok":true,"active":false,"run":null,"events":5,"queued":0,"dropped":0,"io_errors":0,"tracked":["alpha","zed"],"sample_every_ticks":2,"plugin_version":"0.1.0","plugin_sha256":"ab12","server_version":"test-server","server_ms":0,"tick":4242}
 > /lamo run stop extra
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo run start golden-3
 {"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","server_ms":0,"tick":4242}
 > /lamo world create bench_t1 -42
@@ -43,7 +43,7 @@
 > /lamo world create world 1
 {"ok":false,"error":"world name must match bench_[a-z0-9_]{1,40} and not end with _nether or _the_end"}
 > /lamo world create bench_t1 x
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo world load bench_t1
 {"ok":true,"world":"bench_t1"}
 > /lamo world load bench_busy
@@ -53,13 +53,29 @@
 > /lamo world unload bench_t1 discard
 {"ok":true,"world":"bench_t1","saved":false}
 > /lamo world unload bench_t1
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
 > /lamo world drop bench_t1
-{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn protect 8
+{"ok":true,"protect_s":8}
+> /lamo respawn protect 61
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn protect -1
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn protect x
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn protect
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn
+{"ok":false,"error":"usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"}
+> /lamo respawn protect 0
+{"ok":true,"protect_s":0}
+> /lamo respawn protect 60
+{"ok":true,"protect_s":60}
 > shutdown
 {"ok":true,"run":"golden-3","file":"runs/golden-3.jsonl","events":2,"bytes":259,"by_type":{"run_start":1,"run_stop":1},"dropped":0,"io_errors":0,"server_ms":0,"tick":4242}
-> tab  => {"completions":["run","world"]}
-> tab r => {"completions":["run","world"]}
+> tab  => {"completions":["run","respawn","world"]}
+> tab r => {"completions":["run","respawn","world"]}
 > tab run  => {"completions":["start","stop","status"]}
 > tab run start => {"completions":["start","stop","status"]}
 > tab run start x => {"completions":[]}

@@ -88,6 +88,18 @@ internal fun standingHeight(top: Int, minY: Int, blockAt: (y: Int) -> ColumnBloc
     return if (body.all { it.passable && !it.liquid } && (body + blockAt(floor)).none { it.hurts }) floor + 1 else null
 }
 
+/**
+ * Where a player can stand in the column of block [x] [z] of [world] (the respawn search's standing rules, [standingHeight]), or null when the column has no
+ * such place.
+ */
+internal fun standingPlace(world: World, x: Int, z: Int): Location? {
+    val y =
+        standingHeight(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING), world.minHeight) { columnBlock(world.getBlockAt(x, it, z)) } ?: return null
+    return Location(world, x + 0.5, y.toDouble(), z + 0.5)
+}
+
+private fun columnBlock(block: Block) = ColumnBlock(block.type, block.blockData.isFaceSturdy(BlockFace.UP, BlockSupport.FULL), block.isPassable, block.isLiquid)
+
 /** Keeps players and entities inside their trio: portals lead to its worlds, and respawns land in it. Worlds outside a trio keep the server's behaviour. */
 internal class TrioRouting(private val server: Server) : Listener {
     @EventHandler(ignoreCancelled = true)
@@ -114,16 +126,6 @@ internal class TrioRouting(private val server: Server) : Listener {
         val radius = maxOf(0, world.getGameRuleValue(GameRules.RESPAWN_RADIUS) ?: 0)
         return spreadSpawn(spawn.blockX, spawn.blockZ, radius, Random.Default) { x, z -> standingPlace(world, x, z) } ?: spawnOf(world)
     }
-
-    private fun standingPlace(world: World, x: Int, z: Int): Location? {
-        val y =
-            standingHeight(world.getHighestBlockYAt(x, z, HeightMap.MOTION_BLOCKING), world.minHeight) { columnBlock(world.getBlockAt(x, it, z)) }
-                ?: return null
-        return Location(world, x + 0.5, y.toDouble(), z + 0.5)
-    }
-
-    private fun columnBlock(block: Block) =
-        ColumnBlock(block.type, block.blockData.isFaceSturdy(BlockFace.UP, BlockSupport.FULL), block.isPassable, block.isLiquid)
 
     /** Null when the trio's world is not loaded; the portal then does nothing rather than leave the trio. */
     private fun exitLocation(exit: PortalExit, vanilla: Location): Location? {

@@ -22,19 +22,29 @@ const NonNegative = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualT
 
 const Seed = Schema.Int;
 
+/** How long after each respawn the player takes no damage, in seconds, at most the server plugin's `MAX_PROTECT_S`; a spec that leaves it out gives the player none. */
+const RespawnProtection = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 60 })));
+
 const EARLY_GAME: ReadonlyArray<EarlyGameTask> = ["table", "pickaxe"] satisfies ReadonlyArray<keyof typeof EARLY_GAME_TASKS>;
 
 /** What the run plays: an early-game or reach scene, a bench task on its template, or free play of an objective on a template. */
 export const Play = Schema.Union([
 	Schema.Struct({ kind: Schema.Literal("early_game"), task: Schema.Literals(EARLY_GAME), seed: Seed }),
 	Schema.Struct({ kind: Schema.Literal("reach"), seed: Seed, stall_s: Schema.optionalKey(Seconds) }),
-	Schema.Struct({ kind: Schema.Literal("bench"), task: Schema.NonEmptyString, seed: Seed, template: Schema.optionalKey(Schema.NonEmptyString) }),
+	Schema.Struct({
+		kind: Schema.Literal("bench"),
+		task: Schema.NonEmptyString,
+		seed: Seed,
+		template: Schema.optionalKey(Schema.NonEmptyString),
+		respawn_protection_s: Schema.optionalKey(RespawnProtection),
+	}),
 	Schema.Struct({
 		kind: Schema.Literal("free"),
 		objective: Schema.NonEmptyString,
 		template: Schema.optionalKey(Schema.NonEmptyString),
 		advancement: Schema.optionalKey(Schema.NonEmptyString),
 		rules: Schema.optionalKey(Rules),
+		respawn_protection_s: Schema.optionalKey(RespawnProtection),
 	}),
 ]);
 
