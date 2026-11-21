@@ -22,11 +22,8 @@ const stopsAt = (send: () => boolean = () => true) => {
 		pass: (ms: number) => {
 			now += ms;
 		},
-		turn: (toolCall = false) => {
-			const release = stops.begin();
-
-			if (toolCall) stops.toolCalled();
-			release();
+		turn: () => {
+			stops.begin()();
 		},
 	};
 };
@@ -44,15 +41,13 @@ describe("the stops of a run", () => {
 		expect(stops.stoppedMs()).toBe(5_000);
 	});
 
-	test("nudges stop after three in a row with no tool call, and a tool call starts the count again", () => {
-		const { stops, turn } = stopsAt();
+	test("every stop is nudged at once, however many come in a row", () => {
+		const { stops, at, turn } = stopsAt();
 
-		for (let i = 0; i < 5; i++) turn();
-		turn(true);
+		for (let i = 0; i < 50; i++) turn();
 
-		for (let i = 0; i < 5; i++) turn();
-
-		expect(stops.sent()).toBe(6);
+		expect(stops.sent()).toBe(50);
+		expect(at).toHaveLength(50);
 	});
 
 	test("a running bash command or a connected program keeps the run from a stop until it ends", () => {

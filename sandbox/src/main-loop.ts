@@ -1035,7 +1035,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
 
-						if (api.conversationId === root.id && message.content.some((block) => block.type === "toolCall")) stops.toolCalled();
 						await runtime.trace({
 							execution: null,
 							span,

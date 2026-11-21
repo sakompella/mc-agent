@@ -10,6 +10,7 @@
 - Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-28 (drawn from RuneBench): the prompt says that no one reads the agent's replies and carries one line of advice, "Start experimenting right away."; a run that stops gets a factual nudge.
 - Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-28: `/work/code` also starts with `hold-until.ts` (a hold of any button or the move keys until health or air falls, another screen opens or a time limit passes) and `alert.ts` (notifies the main conversation of each event of the kinds it is given), plumbing only.
 - Amended by an agent, ai-approved, on Aditya's instruction of 2026-10-29 ("enable", after the T13 run analysis ranked it first): the base environment has the mod's helper reads on (crosshair, entities, height grid); a run spec can set `reads: []` to turn them off.
+- Amended by an agent, ai-approved, on Aditya's instruction of 2026-11-21: nudges have no cap and no pacing. Each time the agent stops with nothing running it is nudged at once, however many stops come in a row, until the time is up; the run's spend cap is the only other bound.
 - Stale facts fixed by an agent, 2026-10-29: controls include `aim`, and the camera's pitch and yaw are no longer evaluator-only (ADR-0030, the user, 2026-10-26 and 2026-10-28).
 - Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29; text first, ADR-0047): the base environment, and porcelain with the `mcsdk.bot` tier.
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
