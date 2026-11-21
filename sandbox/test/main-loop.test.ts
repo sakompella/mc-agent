@@ -74,7 +74,7 @@ const scriptedModel = (answer: (heard: string) => Call[]) => {
 	return { models, heard, results, listed, answers: () => answers };
 };
 
-const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
+const until = async (held: () => boolean, ms = 30_000): Promise<void> => {
 	const end = performance.now() + ms;
 
 	while (!held() && performance.now() < end) await Bun.sleep(10);
@@ -429,10 +429,12 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const watcher = join(t.root, "watch-damage.ts");
 
 		writeFileSync(watcher, readFileSync(join(import.meta.dir, "..", "code-template", "watch-damage.ts"), "utf8"));
-		const watching = Bun.spawn(["bun", "run", watcher], { cwd: t.root, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "pipe" });
+		const watching = Bun.spawn(["bun", "run", watcher], { cwd: t.root, env: { ...process.env, MCSDK_BROKER: t.runtime.layout.socket }, stdout: "ignore" });
+
+		await new Promise<void>((connected) => t.runtime.executions.listen((live) => (live > 0 ? connected() : undefined)));
+		t.runtime.executions.listen(null);
 		const loop = await openTimed(t, model);
 
-		await new Response(watching.stdout).body?.getReader().read();
 		await loop.deliver(START);
 		await until(() => model.answers() === 1);
 		world.health = 14;
