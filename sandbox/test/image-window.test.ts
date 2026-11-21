@@ -167,8 +167,7 @@ test("a route's image window is the main window cut to the images it takes", () 
 	expect(imageWindowFor(4)).toEqual({ min: 4, max: 4 });
 	expect(imageWindowFor(requestImagesOf("cerebras")).max).toBe(10);
 	expect(imageWindowFor(requestImagesOf("cerebras", "qwen-3.8-27b")).max).toBe(10);
-	expect(requestImagesOf("cerebras", "moonshotai-kimi-k3.1-pro-trial")).toBe(100);
-	expect(imageWindowFor(requestImagesOf("cerebras", "moonshotai-kimi-k3.1-pro-trial"))).toEqual(IMAGE_WINDOW);
+	expect(requestImagesOf("cerebras", "moonshotai-kimi-k3.1-pro-trial")).toBe(10);
 	expect(imageWindowFor(requestImagesOf("anthropic"))).toEqual(IMAGE_WINDOW);
 });
 

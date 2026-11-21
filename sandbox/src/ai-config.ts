@@ -110,11 +110,12 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  * million tokens, with no cache rates; a route the machine declares zero-priced (`CEREBRAS_PRICE_ZERO=1`) costs 0 whatever it says here.
  *
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
- * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras has not published its window, answer limit or price. The window and answer limit are Moonshot's
- * (platform.kimi.ai, 1,048,576 tokens) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
- * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
- * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape. The hackathon's trial model is `moonshotai-kimi-k3.1-pro-trial` on the standard API and key (private preview until 2026-11-23 10:00 PT: 100 requests and 100K tokens a minute, cached tokens not counted; it reasons only when a request sends `reasoning_effort`, which every alias of the spec does).
- * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 32,768, not Moonshot's 131,072, which no request could fit under 100K. A Dedicated endpoint is named by its ID (`dedicatedEnv`, optional here: left out, the request names the model's id).
+ * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
+ * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape.
+ * The hackathon's trial model is `moonshotai-kimi-k3.1-pro-trial` on the standard API and key (private preview until 2026-11-23 10:00 PT). Its limits are those of the organization's Cerebras console (2026-11-21): a 262,144-token window,
+ * 40,960 answer tokens, 1,000 requests and 1,000,000 tokens a minute, 100,000 uncached tokens a minute (cached tokens are not counted against that), and 10 images a request. It reasons only when a request sends `reasoning_effort`, which every alias of the spec does.
+ * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 32,768, under the console's 40,960, to leave the request's input room under the 100,000. The price is 0 while the endpoint is zero-priced.
+ * A Dedicated endpoint is named by its ID (`dedicatedEnv`, optional here: left out, the request names the model's id).
  */
 const CEREBRAS_MODELS = new Map<
 	string,
@@ -138,14 +139,13 @@ const CEREBRAS_MODELS = new Map<
 		{
 			name: "Kimi K3.1 Pro (Cerebras)",
 			input: ["text", "image"],
-			contextWindow: 1_048_576,
+			contextWindow: 262_144,
 			maxTokens: 32_768,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: "max" },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
 			headers: { "X-Client-Agent": "prime-agent" },
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			dedicated: true,
-			requestImages: 100,
 		},
 	],
 ]);
@@ -174,8 +174,8 @@ export const requestBytesOf = (route: string): number => REQUEST_BYTES.get(route
 /**
  * The most images a request may carry on each route, where one is documented: ten on Cerebras, the most a Pay as You Go account's request takes on its
  * shared endpoints; one more gets a 413 whatever its bytes (the 2026-11-15 request with eleven frames that failed was 1.5 MB, under the byte limit).
- * A model's entry overrides its route's: Kimi K3.1 Pro on a Dedicated endpoint takes up to 100 (`requestImages` in `CEREBRAS_MODELS`, inference-docs.cerebras.ai/capabilities/image-inputs,
- * 2026-11-21), subject to the organization's limits. A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
+ * A model's entry may override its route's (`requestImages` in `CEREBRAS_MODELS`): Kimi K3.1 Pro on a Dedicated endpoint would take 100 (inference-docs.cerebras.ai/capabilities/image-inputs), but the
+ * hackathon trial's console shows 10 for it, so it has none. A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
  */
 const REQUEST_IMAGES = new Map<string, number>([["cerebras", 10]]);
 

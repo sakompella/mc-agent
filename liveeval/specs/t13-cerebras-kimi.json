@@ -40,9 +40,9 @@
     },
     "bash_wait_ms": 3000,
     "compaction": {
-      "background_start_tokens": 80000,
-      "keep_recent_tokens": 8000,
-      "reserve_tokens": 928000
+      "background_start_tokens": 40000,
+      "keep_recent_tokens": 6000,
+      "reserve_tokens": 197000
     }
   }
 }
