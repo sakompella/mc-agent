@@ -1,4 +1,4 @@
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { userInfo } from "node:os";
 import { isAbsolute, join, posix, resolve } from "node:path";
 import { Result, TaggedError, type UnhandledException } from "better-result";
@@ -557,7 +557,9 @@ export const launch = async <Stdio extends "inherit" | "pipe">(
 	const name = newContainerName();
 	const gateDir = join(configDir, "gate");
 
-	mkdirSync(gateDir, { mode: 0o755 });
+	// Explicit modes: the process umask would close the gate directory to the container user, a different uid on the host.
+	mkdirSync(gateDir);
+	chmodSync(gateDir, 0o755);
 	const gated = { ...spec, command: ["/bin/bash", "-c", 'while [ ! -e /run/launcher/ready ]; do sleep 0.01; done; exec "$@"', "sandbox-start", ...spec.command] };
 	const args = podmanArgs(gated, configDir, name);
 	const imageIndex = args.length - gated.command.length - 1;
@@ -612,7 +614,10 @@ export const launch = async <Stdio extends "inherit" | "pipe">(
 		return Result.err(new Refused({ message: "container cgroup limits do not match required memory and process limits" }));
 	}
 
-	const released = Result.try(() => writeFileSync(join(gateDir, "ready"), "", { mode: 0o644 }));
+	const released = Result.try(() => {
+		writeFileSync(join(gateDir, "ready"), "");
+		chmodSync(join(gateDir, "ready"), 0o644);
+	});
 
 	if (released.isErr()) {
 		await kill();
