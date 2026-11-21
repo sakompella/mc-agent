@@ -144,7 +144,8 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
 };
 
 /**
- * The run's bash commands. Each runs as `bash -c` in the environment with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
+ * The run's bash commands. Each runs as `bash <cwd>/.bash/<id>.sh` in the environment, the command text in that file and not in any process's argv, so a `pkill -f` of
+ * the agent's cannot match the shell running it, with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
  * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
  * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
  * A command's `timeout` counts only time outside the run's `pause`. Each command is marked running in `activity` from its start until its process ends.
@@ -174,6 +175,7 @@ export const openBashCommands = (options: {
 	const run: BashCommands["run"] = async (args, parent, env, signal) => {
 		const id = ++last;
 		const dir = `${env.cwd}/.bash`;
+		const script = `${dir}/${id}.sh`;
 
 		const record: BashRecord = {
 			schemaVersion: BASH_RECORD_VERSION,
@@ -194,12 +196,14 @@ export const openBashCommands = (options: {
 
 		options.started?.(record);
 		write(record);
-		const script = `mkdir -p ${quoted(dir)} && exec >${quoted(record.log)} 2>&1\n${args.command}`;
 		const release = options.activity?.begin();
 		let exec: ReturnType<typeof env.exec>;
 
 		try {
-			exec = env.exec(script, { env: { MCSDK_PARENT: record.span }, inheritEnv: true }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+			const written = await env.writeFile(script, `exec >${quoted(record.log)} 2>&1\n${args.command}`, BACKGROUND_CONTEXT);
+
+			if (!written.ok) throw new Error(`cannot write ${script}: ${written.error.message}`);
+			exec = env.exec(["bash", script], { env: { MCSDK_PARENT: record.span }, inheritEnv: true }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
 		} catch (error) {
 			release?.();
 			throw error;

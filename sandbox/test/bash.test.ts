@@ -518,6 +518,22 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			expect(records(t)[1]?.end?.status).toEqual({ kind: "aborted" });
 		}));
 
+	test("a pkill -f of text in the command kills the process it names and not the shell running the command", async () =>
+		withContainer(async (t, _envs, _broker, start) => {
+			const model = scriptedModel((heard) =>
+				heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "sleep 311 & sleep 0.2; pkill -f 'sleep 311'; sleep 0.2; pgrep -f 'sleep 311' || echo gone" })] : [],
+			);
+
+			const loop = await start(model, 5_000);
+
+			await loop.deliver(testerSays("go"));
+			await until(() => model.results.length === 1);
+			await loop.stop();
+
+			expect(model.results).toEqual([{ text: "exit code 0. Output (tail of /work/.bash/1.log):\ngone\n", isError: false }]);
+			expect(records(t)[0]?.end?.status).toEqual({ kind: "exited", code: 0 });
+		}));
+
 	test("a crash of the environment mid-command ends the command once, as failed; the next call starts a fresh container, the conversation is told once, and /work is kept", async () =>
 		withContainer(async (t, envs, _broker, start) => {
 			const model = scriptedModel((heard) => {
