@@ -81,7 +81,8 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
  * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras has not published its window, answer limit or price. The window and answer limit are Moonshot's
  * (platform.kimi.ai, 1,048,576 tokens and 131,072 by default) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
- * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras serves it on a Dedicated endpoint, so a request names the organization's endpoint ID (`dedicatedEnv`), not `kimi-k3.1-pro`; the key here is the model's name.
+ * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
+ * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape. Cerebras serves it on a Dedicated endpoint, so a request names the organization's endpoint ID (`dedicatedEnv`), not `kimi-k3.1-pro`; the key here is the model's name.
  */
 const CEREBRAS_MODELS = new Map<
 	string,

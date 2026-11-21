@@ -28,3 +28,65 @@ test("the endpoint ID settings are the dedicated model's alone: a shared Cerebra
 
 	expect(ai.aliases.main?.target).toMatchObject({ id: "qwen-3.8-27b", provider: "cerebras", baseUrl: "http://route.test/v1" });
 });
+
+type Delta = { role?: string; reasoning?: string; tool_calls?: { index: number; id: string; type: "function"; function: { name: string; arguments: string } }[] };
+
+const sseChunks = (delta: Delta, finish: string | null): string =>
+	`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "ep-123", choices: [{ index: 0, delta, finish_reason: finish }] })}\n\n`;
+
+/** What Cerebras answers a Kimi request in its documented shape: the reasoning in `delta.reasoning`, then a tool call (inference-docs.cerebras.ai/capabilities/reasoning, 2026-11-21). */
+const KIMI_ANSWER =
+	sseChunks({ role: "assistant", reasoning: "The tree is " }, null) +
+	sseChunks({ reasoning: "north of me." }, null) +
+	sseChunks({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "bash", arguments: '{"command":"ls"}' } }] }, null) +
+	sseChunks({}, "tool_calls") +
+	`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "ep-123", choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`;
+
+type Sent = { messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[]; reasoning_effort?: string; clear_thinking?: string };
+
+test("a Kimi reply's reasoning is sent back in the next request as the assistant message's `reasoning`, beside its tool call, with the effort and no clear_thinking", async () => {
+	const bodies: Sent[] = [];
+
+	const server = Bun.serve({
+		port: 0,
+		fetch: async (request) => {
+			bodies.push(JSON.parse(await request.text()));
+
+			return new Response(KIMI_ANSWER, { headers: { "content-type": "text/event-stream" } });
+		},
+	});
+
+	try {
+		const ai = configuredAiOptions(KIMI, "/unused", () => fetch, {
+			CEREBRAS_BASE_URL: `http://127.0.0.1:${server.port}/v1`,
+			CEREBRAS_API_KEY: "route-key",
+			CEREBRAS_KIMI_K3_1_PRO_ENDPOINT_ID: "ep-123",
+		});
+
+		const main = ai.aliases.main;
+
+		if (main?.kind !== "llm") throw new Error("no main llm alias");
+		const options = { reasoning: "high" as const, apiKey: "route-key" };
+		const first = await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "Find a tree.", timestamp: 1 }] }, options);
+
+		expect(first.content.map((block) => block.type)).toEqual(["thinking", "toolCall"]);
+
+		await ai.models.completeSimple(
+			main.target,
+			{
+				messages: [
+					{ role: "user", content: "Find a tree.", timestamp: 1 },
+					first,
+					{ role: "toolResult", toolCallId: "call_1", toolName: "bash", content: [{ type: "text", text: "tree.txt" }], isError: false, timestamp: 2 },
+				],
+			},
+			options,
+		);
+
+		expect(bodies[1]?.messages.find((message) => message.role === "assistant")).toMatchObject({ reasoning: "The tree is north of me.", tool_calls: [{ id: "call_1" }] });
+		expect(bodies.map((body) => body.reasoning_effort)).toEqual(["high", "high"]);
+		expect(bodies.map((body) => "clear_thinking" in body)).toEqual([false, false]);
+	} finally {
+		await server.stop(true);
+	}
+});
