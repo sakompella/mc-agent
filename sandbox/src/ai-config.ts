@@ -191,6 +191,14 @@ const REQUEST_BYTES = new Map<string, number>([
 	["cerebras", 8_000_000],
 ]);
 
+/**
+ * The routes whose rate limit a turn and a compaction summary together would pass: Cerebras holds a request to the minute's uncached token quota by its input plus
+ * `max_completion_tokens`, so a summary and a turn in the same minute can be refused (the Kimi trial's 429s, 2026-11-21). The main loop keeps the two apart on these.
+ */
+const TIGHT_RATE_LIMIT_ROUTES: ReadonlySet<string> = new Set(["cerebras"]);
+
+export const tightRateLimit = (route: string): boolean => TIGHT_RATE_LIMIT_ROUTES.has(route);
+
 export const requestBytesOf = (route: string): number => REQUEST_BYTES.get(route) ?? 1_000_000;
 
 /**
