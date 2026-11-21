@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import type { ChatRead } from "./chat.ts";
+import type { SubtitleRead } from "./subtitles.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
 import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
@@ -121,6 +122,8 @@ export interface GamePort {
 	status(session: ControlSessionId): PortResult<InputStatus>;
 	/** The chat messages the game client received after sequence number `after` of its current boot. A read removes nothing. */
 	readChat(after: number): PortResult<ChatRead>;
+	/** The changes in the caption rows the game client drew after sequence number `after` of its current boot; null when this run does not have `subtitles` on. A read removes nothing. */
+	readSubtitles(after: number): PortResult<SubtitleRead | null>;
 	/** Says `text` in game chat as the player, once per id within a game boot: a repeated id sends nothing and is answered like the first send. */
 	sendChat(id: ChatSendId, text: string): PortResult<void>;
 }

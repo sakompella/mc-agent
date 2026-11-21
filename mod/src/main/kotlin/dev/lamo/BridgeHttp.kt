@@ -151,6 +151,13 @@ internal object BridgeHttp {
                     "POST" -> chatSend(x)
                     else -> throw IllegalArgumentException("Expected GET or POST")
                 }
+            "/subtitles" -> {
+                expect(method, "GET")
+                val query = x.requestURI.rawQuery.orEmpty()
+                val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                SubtitleCapture.lease.want(System.nanoTime())
+                json(x, 200, SubtitleCapture.buffer.read(after).wire())
+            }
             "/screen" -> {
                 expect(method, "GET")
                 Lamo.awaitFreshFrame()

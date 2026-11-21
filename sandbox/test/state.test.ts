@@ -126,6 +126,14 @@ const observation = gs.composite((tc): Drawn => {
 		entities: tc.draw(gs.optional(gs.arrays(entity(frame), { maxSize: 8 }))),
 		visibleSurfaces: tc.draw(gs.optional(gs.arrays(surface(frame), { maxSize: 16 }))),
 		screenCues: tc.draw(gs.optional(screenCues)),
+		subtitles: tc.draw(
+			gs.optional(
+				gs.arrays(
+					gs.composite((d) => ({ text: d.draw(gs.sampledFrom(["Zombie groans", "Water flows"])), cue: d.draw(gs.sampledFrom(["left", "right", null] as const)) })),
+					{ maxSize: 8 },
+				),
+			),
+		),
 		heightGrid: tc.draw(gs.optional(grid)),
 	};
 
@@ -203,6 +211,7 @@ test("property: the state copies what the observation shows and derives the rest
 			expect(side === "left" ? centre < frame.width / 3 : side === "right" ? centre > (frame.width * 2) / 3 : centre >= frame.width / 3 && centre <= (frame.width * 2) / 3).toBe(true);
 		}
 
+		expect(state.subtitles).toEqual(seen.subtitles ?? null);
 		expect(state.ground === null).toBe((seen.heightGrid ?? null) === null);
 		expect(state.surfaces?.map(({ name, blocks }) => [name, blocks]) ?? null).toEqual(seen.visibleSurfaces?.map(({ name, blocks }) => [name, blocks]) ?? null);
 
@@ -225,6 +234,7 @@ test("property: the state copies what the observation shows and derives the rest
 			"inventory",
 			"screen",
 			"sky",
+			"subtitles",
 			"surfaces",
 			"weather",
 		]);
@@ -346,6 +356,22 @@ test("the cues are named in one line, each only while drawn, and a report of not
 	expect(stateText(fairState({ ...fairStateBase, screenCues: nothing }))).toContain("cues: none drawn");
 	expect(stateText(fairState(fairStateBase))).not.toContain("cues:");
 	expect(fairState(fairStateBase).cues).toBeNull();
+});
+
+test("caption rows are copied as drawn, and the text puts the arrow on the side vanilla draws it", () => {
+	const subtitles = [
+		{ text: "Zombie groans", cue: "left" as const },
+		{ text: "Water flows", cue: null },
+		{ text: "Skeleton rattles", cue: "right" as const },
+	];
+
+	const seen = fairState({ ...fairStateBase, subtitles });
+
+	expect(seen.subtitles).toEqual(subtitles);
+	expect(stateText(seen)).toContain("subtitles: < Zombie groans, Water flows, Skeleton rattles >");
+	expect(stateText(fairState({ ...fairStateBase, subtitles: [] }))).toContain("subtitles: none");
+	expect(fairState(fairStateBase).subtitles).toBeNull();
+	expect(stateText(fairState(fairStateBase))).not.toContain("subtitles");
 });
 
 test("property: over the simulator's states, the state matches the observation and its entities are placed and sized in the frame", () =>

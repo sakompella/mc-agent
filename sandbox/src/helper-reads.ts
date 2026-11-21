@@ -1,10 +1,10 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
 import { type Ahead, DEFAULT_AHEAD } from "./bridge/height-grid.ts";
 
-export const HELPER_READS = ["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues"] as const satisfies readonly HelperRead[];
+export const HELPER_READS = ["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const satisfies readonly HelperRead[];
 
 /**
- * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29). `visibleSurfaces` (#240) and `itemNames` (#241) and `screenCues` (#243) wait for their
+ * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29). `visibleSurfaces` (#240) and `itemNames` (#241) `screenCues` (#243) and `subtitles` (#242) wait for their
  * own ADR-0030 review, so a spec names them to turn them on. A spec says `reads: []` for none.
  */
 export const DEFAULT_READS: readonly HelperRead[] = ["entities", "crosshair", "heightGrid"];
@@ -32,4 +32,5 @@ export const helperReadOptions = (reads: readonly HelperRead[], reach: GridReach
 	visibleSurfaces: reads.includes("visibleSurfaces"),
 	itemNames: reads.includes("itemNames"),
 	screenCues: reads.includes("screenCues"),
+	subtitles: reads.includes("subtitles"),
 });

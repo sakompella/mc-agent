@@ -11,6 +11,7 @@ import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
 import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
+import { SimSubtitles } from "./sim/sim-subtitles.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import type { BridgeInput, ControlSession, SubmitCommand } from "../src/bridge/port.ts";
@@ -95,6 +96,8 @@ class FakeBridge extends ModBridge {
 	frameSize: { width: number; height: number } | null = { width: 640, height: 360 };
 	/** The game client's chat, which the fake serves at `/chat` as the mod does. */
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
+	/** The game client's caption changes, which the fake serves at `/subtitles` as the mod does. */
+	readonly captions = new SimSubtitles("fake", 5);
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
 	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
 
@@ -123,6 +126,17 @@ class FakeBridge extends ModBridge {
 		}
 
 		if (path === "/chat") return this.handleChat(request);
+
+		if (path === "/subtitles") {
+			const read = this.captions.read(Number(new URL(request.url).searchParams.get("after") ?? 0));
+
+			return Response.json({
+				boot: read.boot,
+				oldest: read.oldest,
+				newest: read.newest,
+				events: read.events.map(({ seq, rows }) => ({ seq, rows: rows.map(({ text, cue }) => (cue === null ? { text } : { text, cue })) })),
+			});
+		}
 
 		return super.handle(request);
 	}
@@ -174,6 +188,7 @@ type Reads = {
 	visibleSurfaces?: boolean;
 	itemNames?: boolean;
 	screenCues?: boolean;
+	subtitles?: boolean;
 	pngLevel?: PngLevel;
 };
 
@@ -846,6 +861,35 @@ describe("live pixels and the mod's screen", () => {
 			name: "Diamond Sword",
 			count: 1,
 		});
+	});
+});
+
+describe("subtitles over the current bridge", () => {
+	test("a run without the read never asks the mod and has none; with it, a read gives the changes after the cursor with their cues and says where the buffer starts", async () => {
+		const bridge = new FakeBridge();
+		bridge.captions.draw([{ text: "Zombie groans", cue: "left" }]);
+		expect((await portOf(bridge).readSubtitles(0)).unwrap("off")).toBeNull();
+		expect(bridge.paths).not.toContain("/subtitles");
+		const port = portOf(bridge, 150, { subtitles: true });
+
+		for (let i = 1; i <= 6; i++) bridge.captions.draw([{ text: "Water flows", cue: i % 2 === 0 ? "right" : null }]);
+		const read = (await port.readSubtitles(3)).unwrap("read");
+		expect(read).toMatchObject({ boot: bridge.captions.boot, oldest: 3, newest: 7 });
+		expect(read?.events.map(({ seq, rows }) => [seq, rows[0]?.cue])).toEqual([
+			[4, null],
+			[5, "right"],
+			[6, null],
+			[7, "right"],
+		]);
+		bridge.stop();
+	});
+
+	test("an answer with an extra key or a row past the bound is an error", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge, 150, { subtitles: true });
+		bridge.captions.draw(Array.from({ length: 9 }, (_, i) => ({ text: `row ${i}`, cue: null })));
+		expect((await port.readSubtitles(0)).isErr()).toBe(true);
+		bridge.stop();
 	});
 });
 

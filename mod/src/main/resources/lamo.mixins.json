@@ -25,6 +25,7 @@
     "ChatComponentMixin",
     "ChatDrawMixin",
     "ChatListenerMixin",
+    "SubtitleOverlayMixin",
     "LevelRendererMixin",
     "FogRendererMixin",
     "GuiRenderStateMixin",

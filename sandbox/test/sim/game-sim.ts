@@ -27,6 +27,8 @@ import type { Surfaces } from "../../src/bridge/surfaces.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
 import { encodeFrame } from "./render.ts";
 import { SimChat } from "./sim-chat.ts";
+import { SimSubtitles } from "./sim-subtitles.ts";
+import type { SubtitleRead } from "../../src/bridge/subtitles.ts";
 import type { World } from "./world.ts";
 
 export type SimOptions = {
@@ -55,6 +57,8 @@ export type SimOptions = {
 	visibleSurfaces?: Surfaces;
 	/** Serve these drawn action cues with every frame in the game world, as the mod does on a run that switches it on. */
 	screenCues?: Cues;
+	/** The run has `subtitles` on: `readSubtitles` answers the game's `subtitles` changes instead of null. */
+	subtitles?: boolean;
 	/** Serve a frame this many ticks after it is captured, as the mod serves one only once it has read it back. */
 	readbackTicks?: number;
 	/** The frame size the bridge reports beside each frame; `SIM_FRAME_SIZE` unless given. */
@@ -112,6 +116,8 @@ const FRAME_SCREEN_MEMORY = 64;
 export class GameSim implements GamePort {
 	/** The game client's chat. A test makes messages arrive with `chat.arrive`. */
 	readonly chat: SimChat;
+	/** The game client's caption rows. A test draws them with `captions.draw`. */
+	readonly captions: SimSubtitles;
 	readonly chatFaults: ChatFaults = { loseReadResponses: 0, loseSendResponses: 0 };
 	readonly applied: AppliedRecord[] = [];
 	readonly revokes: RevokeRecord[] = [];
@@ -161,6 +167,7 @@ export class GameSim implements GamePort {
 		this.caps = options.capabilities ?? ["move", "look", "interact", "ui"];
 		this.boot = this.bootId();
 		this.chat = new SimChat({ salt: this.salt, capacity: options.chatCapacity });
+		this.captions = new SimSubtitles(this.salt);
 	}
 
 	private bootId = (): BootId => bootId(`bridge-boot-${this.salt}-${this.bootNo}`);
@@ -532,6 +539,12 @@ export class GameSim implements GamePort {
 		return Result.ok(read);
 	}
 
+	async readSubtitles(after: number): PortResult<SubtitleRead | null> {
+		await this.latency();
+
+		return Result.ok(this.options.subtitles === true ? this.captions.read(after) : null);
+	}
+
 	async sendChat(id: ChatSendId, text: string): PortResult<void> {
 		await this.latency();
 		this.chat.send(id, text);
@@ -549,6 +562,7 @@ export class GameSim implements GamePort {
 	/** The bridge restarts: a new boot id, nothing held, no memory of commands, and a new chat boot. The world goes on. */
 	restart(): void {
 		this.chat.reboot();
+		this.captions.reboot();
 		this.bootNo += 1;
 		this.boot = this.bootId();
 		this.generation = 0;

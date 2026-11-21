@@ -243,6 +243,7 @@ object Lamo : ClientModInitializer {
         if (!drawThisCycle) return
         val now = System.nanoTime()
         STATS.record(now)
+        SubtitleCapture.frameDrawn(mc, now)
         val onDemand = demand
         if (onDemand == null && now - lastCapture < config.captureIntervalMs * 1_000_000L) return
         if (!busy.compareAndSet(false, true)) {

@@ -2,7 +2,8 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
-import type { EventBody, EventsBatch, GameEvent, Hotbar } from "../../mcsdk/src/public.ts";
+import { subtitleIntake, type SubtitleCursor } from "./bridge/subtitles.ts";
+import type { EventBody, EventsBatch, GameEvent, Hotbar, SubtitleRow } from "../../mcsdk/src/public.ts";
 
 export const EventsReadSchema = Type.Object(
 	{
@@ -49,6 +50,8 @@ export class EventStream {
 	private seq = 0;
 	private held: GameEvent[] = [];
 	private chat: ChatCursor | null = null;
+	private captions: SubtitleCursor | null = null;
+	private rows: readonly SubtitleRow[] | null = null;
 	private screen: string | undefined;
 	private screenKind: string | undefined;
 	private hud: string | undefined;
@@ -94,6 +97,30 @@ export class EventStream {
 		}, POLL_MS);
 	}
 
+	/** The caption rows the client drew at the last poll; null in a run without `subtitles` and before the first poll. */
+	get subtitles(): readonly SubtitleRow[] | null {
+		return this.rows;
+	}
+
+	/** Takes in the mod's caption changes as `subtitles.changed` events, and a gap as `subtitles.gap`. */
+	private async pollSubtitles(): Promise<void> {
+		const first = await this.port.readSubtitles(this.captions?.seq ?? 0);
+
+		if (this.stopped || first.isErr() || first.value === null) return;
+		// A new boot may have lower sequence numbers than the request's old cursor.
+		const rebooted = this.captions !== null && this.captions.boot !== first.value.boot;
+		const second = rebooted ? await this.port.readSubtitles(0) : first;
+
+		if (this.stopped || second.isErr() || second.value === null) return;
+		const intake = subtitleIntake(this.captions, second.value);
+
+		if (intake.gap !== null) this.append({ kind: "subtitles.gap", lost: intake.gap.lost });
+
+		for (const change of intake.changes) this.append({ kind: "subtitles.changed", rows: [...change.rows] });
+		this.rows = intake.changes.at(-1)?.rows ?? (rebooted ? [] : (this.rows ?? []));
+		this.captions = { boot: second.value.boot, seq: second.value.newest };
+	}
+
 	private async poll(): Promise<void> {
 		const chat = await this.port.readChat(this.chat?.seq ?? 0);
 
@@ -113,6 +140,8 @@ export class EventStream {
 				this.chat = { boot: current.value.boot, seq: current.value.newest };
 			}
 		}
+
+		await this.pollSubtitles();
 
 		const snapshot = await this.port.readScreen();
 

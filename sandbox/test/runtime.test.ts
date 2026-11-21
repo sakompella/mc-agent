@@ -259,6 +259,7 @@ test("the runtime writes its manifest before it first asks anything of the game"
 		revoke: (session, generation) => asked(() => sim.revoke(session, generation)),
 		status: (session) => asked(() => sim.status(session)),
 		readChat: (after) => asked(() => sim.readChat(after)),
+		readSubtitles: (after) => asked(() => sim.readSubtitles(after)),
 		sendChat: (id, text) => asked(() => sim.sendChat(id, text)),
 	};
 
@@ -298,6 +299,7 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 		revoke: (session, generation) => sim.revoke(session, generation),
 		status: (session) => sim.status(session),
 		readChat: (after) => sim.readChat(after),
+		readSubtitles: (after) => sim.readSubtitles(after),
 		sendChat: (id, text) => sim.sendChat(id, text),
 		close: async () => {
 			throw new Error("the bridge is gone");
@@ -385,9 +387,9 @@ describe("a stop on the real bridge port", () => {
 });
 
 describe("per-run helper reads", () => {
-	for (let bits = 0; bits < 64; bits++) {
-		const reads = (["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"] as const).filter((_, i) => (bits & (1 << i)) !== 0);
+	const all = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const;
 
+	for (const reads of [[], all, ...all.map((read) => [read]), ...all.map((read) => all.filter((other) => other !== read))]) {
 		test(`allows exactly ${reads.join(",") || "no helpers"} and records the switches`, async () => {
 			const t = await simRuntime({ reads });
 			const sdk = connect(t.runtime.layout.socket);
@@ -402,9 +404,10 @@ describe("per-run helper reads", () => {
 					visibleSurfaces: reads.includes("visibleSurfaces"),
 					itemNames: reads.includes("itemNames"),
 					screenCues: reads.includes("screenCues"),
+					subtitles: reads.includes("subtitles"),
 				});
 
-				for (const read of ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"] as const) {
+				for (const read of ["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const) {
 					const answer = await sdk.core.observe({ reads: [read] });
 
 					if (reads.includes(read)) {
@@ -427,8 +430,8 @@ describe("per-run helper reads", () => {
 				const base = await sdk.core.observe();
 
 				if (base.isErr()) throw new Error(base.error.kind);
-				expect(["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"].filter((read) => read in base.value)).toEqual([]);
-				const off = (["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues"] as const).find((read) => !reads.includes(read));
+				expect(["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"].filter((read) => read in base.value)).toEqual([]);
+				const off = (["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const).find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
 

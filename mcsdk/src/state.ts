@@ -1,7 +1,7 @@
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
-/** How many chat lines, entities, surfaces and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 5, surfaces: 4, stacks: 12, hazards: 3 } as const;
+/** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
+const SHOWN = { chat: 3, entities: 5, surfaces: 4, subtitles: 5, stacks: 12, hazards: 3 } as const;
 
 /** The longest line of the text, and the longest text, in characters. */
 export const STATE_LINE_CHARS = 160;
@@ -111,6 +111,7 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		crosshair: inReach(observation.crosshair),
 		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
+		subtitles: observation.subtitles === undefined || observation.subtitles === null ? null : observation.subtitles.map(({ text, cue }) => ({ text, cue })),
 		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
 		cues: observation.screenCues ?? null,
 		sky: observation.sky,
@@ -179,11 +180,11 @@ const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
  * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the
- * action cues; the chat.
+ * action cues; the captions; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, ground, cues, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
 
 	const status = [
 		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
@@ -218,6 +219,16 @@ export const stateText = (state: FairState): string => {
 					].join(", ") || "none named"
 				}`;
 
+	const captions =
+		subtitles === null
+			? null
+			: `subtitles: ${
+					[
+						...subtitles.slice(0, SHOWN.subtitles).map(({ text, cue }) => `${cue === "left" ? "< " : ""}${text}${cue === "right" ? " >" : ""}`),
+						...(subtitles.length > SHOWN.subtitles ? [`${subtitles.length - SHOWN.subtitles} more`] : []),
+					].join(", ") || "none"
+				}`;
+
 	const lines = [
 		status.filter((part) => part !== null).join("; "),
 		view.filter((part) => part !== null).join("; "),
@@ -227,6 +238,7 @@ export const stateText = (state: FairState): string => {
 		ground === null ? null : `ground ${ground}`,
 		shown,
 		cues === null ? null : cuesText(cues),
+		captions,
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === null ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 

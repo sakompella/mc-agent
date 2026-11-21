@@ -44,6 +44,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **entities in view**: the list of entities the frame draws, the largest first: kind and the box of the frame its visible part covers, in pixels, and for a near, lit dropped item its item name when the run's `itemNames` read is on. A helper read, enabled per run in the run spec's `agent.reads` (ADR-0030).
 - **visible surfaces**: patches of the block and fluid surfaces the frame shows legibly, from a grid of screen samples: name, the box of the frame the patch spans, how many cells named it, the camera turn to it and its distance up to 12 blocks. A helper read, off unless the run spec's `agent.reads` names it (ADR-0030).
 - **screen cues**: the action cues the frame draws: the crack stage on the block under the crosshair, the attack indicator's fill, full-screen overlays (fire, water, powder snow, a block the camera is inside, a portal), the open furnace screen's flame and arrow, and the action bar, title and subtitle text. Each is absent while it is not drawn. A helper read, off unless the run spec's `agent.reads` names it (ADR-0030).
+- **subtitles**: the caption rows the game's own subtitle overlay draws, each its text and the arrow drawn beside it (`<`, `>` or none). A helper read, off unless the run spec's `agent.reads` names it; a run that has it turns the client's subtitle option on (ADR-0030).
 - **entity**: a mob, player, dropped item or other non-block thing in the world. _Avoid_: object.
 
 ## The programming agent

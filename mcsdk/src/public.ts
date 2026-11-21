@@ -30,9 +30,9 @@ export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
 /**
  * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces`,
- * `itemNames` and `screenCues` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
+ * `itemNames`, `screenCues` and `subtitles` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
  */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues";
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -146,6 +146,12 @@ export type ScreenCues = {
 };
 
 /**
+ * A caption row as the game's subtitle overlay drew it: the text it showed and the arrow beside it, `left` for `<` and `right` for `>`, null where the
+ * game drew none (a sound ahead of the camera). Never where the sound is, what made it or how far.
+ */
+export type SubtitleRow = { text: string; cue: "left" | "right" | null };
+
+/**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
  * `yaw` from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north.
  */
@@ -182,9 +188,9 @@ export type InReach = { kind: "nothing" } | { kind: "target"; name: string; bloc
 /**
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
- * entities and block surfaces in view, the ground ahead as `ground`, the action cues the frame draws as `cues`, the sky's time of day and weather, and the newest chat
+ * entities and block surfaces in view, the ground ahead as `ground`, the action cues the frame draws as `cues`, the sky's time of day and weather, the caption rows the game draws as `subtitles`, and the newest chat
  * lines. Never coordinates, the biome, light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or
- * the run has its helper read off (`crosshair`, `entities`, `surfaces`, `ground`, `cues`).
+ * the run has its helper read off (`crosshair`, `entities`, `surfaces`, `ground`, `cues`, `subtitles`).
  */
 export type FairState = {
 	screen: { kind: ScreenKind; title: string | null } | null;
@@ -197,6 +203,7 @@ export type FairState = {
 	crosshair: InReach | null;
 	entities: readonly EntityInView[] | null;
 	surfaces: readonly SurfaceInView[] | null;
+	subtitles: readonly SubtitleRow[] | null;
 	ground: string | null;
 	cues: ScreenCues | null;
 	sky: SkyTime | null;
@@ -241,6 +248,8 @@ export type Observation = {
 	entities?: readonly SeenEntity[] | null;
 	visibleSurfaces?: readonly VisibleSurface[] | null;
 	screenCues?: ScreenCues | null;
+	/** The caption rows the game drew at the newest poll of the client, at most a quarter second before the call; `[]` when it drew none. Only in a run whose spec names `subtitles`. */
+	subtitles?: readonly SubtitleRow[] | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
@@ -385,6 +394,8 @@ export type Decision<C extends Record<string, string> = Record<string, string>> 
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }
 	| { kind: "chat.gap"; lost: number | null }
+	| { kind: "subtitles.changed"; rows: SubtitleRow[] }
+	| { kind: "subtitles.gap"; lost: number | null }
 	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
 	| { kind: "hud.changed"; hud: Hud | null }
 	| { kind: "hotbar.changed"; from: Hotbar | null; to: Hotbar | null }
