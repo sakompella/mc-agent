@@ -254,6 +254,7 @@ These four sets use the main server-box checkout's `run/`. `lamo_m` has separate
 | `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` | 25566, 25576 | `lamo_b` | 8767, `run/sets/lamo_b.token` | 129 |
 | `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` | 25567, 25577 | `lamo_c` | 8773, `run/sets/lamo_c.token` | M4 |
 | `lamo_d` | `run/sets/lamo_d.env` | `~/lamo/server-d/server` | 25569, 25579 | `lamo_d` | 8776, `run/sets/lamo_d.token` | M4 |
+| `lamo_e` | `run/sets/lamo_e.env` | `~/lamo/server-e/server` | 25570, 25580 | `lamo_e` | 8777, `run/sets/lamo_e.token` | M5 ("Mac behind a laptop's Lima VM") |
 
 Make a new set (here `lamo_c`):
 
@@ -317,6 +318,27 @@ If the guard dies by a signal, the loop stops rather than starting a second game
 2. Run `ps -ww -o pid=,pgid=,command= -p PID`. Verify that its command contains `-Dlamo.handshake=/Users/USER/.local/share/lamo/mc-agent-tampering-c/logs/hidden-client/handshake-`. If it does not, stop and identify the listener before sending any signal.
 3. Copy the PGID from that checked row. Run `kill -TERM -- -PGID` to stop the game's process group. Check the listener again. If the same checked group remains, use `kill -KILL -- -PGID`.
 4. Once port 8773 is free, run `tools/mc.sh --set lamo_c start-client` on server-box with the tunnel running.
+
+### Mac behind a laptop's Lima VM (lamo_e)
+
+`lamo_e` runs Paper and the evaluator on server-box and the hidden client natively on a Mac that hp cannot reach directly: the M5 laptop. hp reaches the laptop only through its Lima VM `mac-b-vm` (a tailnet host, `ssh mac-b-vm`). The process list of both machines must not contain the game's name, so the Mac client starts its Java through a renamed copy (`jdk/bin/lamo-client`) with one `@argfile`, and its files and LaunchAgent label are named without it. Check with `ps -axo comm,args | grep -ic '[m]inecraft'` on the Mac and in the VM, which must print 0. Never put the name in a command you run there.
+
+| Link | Route |
+| --- | --- |
+| Game, Mac to hp | The VM's user unit `lamo-e-game.socket` listens on VM loopback 25570 and proxies to hp's tailnet address; Lima forwards that port to Mac loopback, where the client connects (`MC_SERVER_HOST=127.0.0.1` in the Mac's set file) |
+| Bridge, hp to Mac | `lamo-tunnel@lamo_e` is `ssh mac-b-vm -L 127.0.0.1:8777:host.lima.internal:8777` (`MC_TUNNEL_TARGET`); `host.lima.internal` is the Mac's loopback as the VM sees it |
+| Commands, hp to Mac | `MC_CLIENT_SSH="ssh mac-b-vm"` runs `tools/mc.sh` in `MC_CLIENT_DIR` on the VM, a relay whose `tools/mc.sh` runs the Mac checkout's `tools/mc.sh` through the VM's `mac-b-host` ssh alias; its `run/` links to the Mac checkout's, which the VM mounts at `/mnt/mac-b-share` |
+
+The Mac checkout is `/Users/USER/sandbox/lamo-e` (the VM's writable share): a `git archive` of the branch, the native `client/main/`, a Temurin 21 `jdk/` with `bin/lamo-client` a copy of `bin/java`, `bin/bun`, the compiled `tools/guard/guard`, `mod/build/libs/lamo-0.1.0.jar` and `run/sets/lamo_e.env` (`MC_CLIENT_LAUNCHER` names the copy). Ports are in the set file: game 25570, RCON 25580, BlueMap 8105, bridge 8777. The laptop is a person's working machine: the client runs at niceness 10 (the LaunchAgent), and `stop-client` ends it when no run needs it. Do not touch other processes there.
+
+Start and stop, from server-box:
+
+```sh
+systemctl --user start lamo-server@lamo_e.service lamo-tunnel@lamo_e.service
+tools/mc.sh --set lamo_e start-client      # the relay starts the Mac's LaunchAgent
+tools/mc.sh --set lamo_e status
+tools/mc.sh --set lamo_e stop-client
+```
 
 ### Mac client with a Lima sandbox
 
