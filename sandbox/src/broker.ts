@@ -7,7 +7,7 @@ import { Result, TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
 import { createForks, type Forks } from "./fork.ts";
 import { Ownership } from "./control.ts";
-import type { ActionLatency, Game } from "./game.ts";
+import { type ActionLatency, ENCODER_BUSY, type Game } from "./game.ts";
 import { commandId } from "./bridge/ids.ts";
 import type { Ai } from "./ai.ts";
 import type { Images } from "./images.ts";
@@ -93,6 +93,8 @@ type Answered<Results> = {
 	name: string;
 	status: TraceLine["status"];
 	attrs: Record<string, Json>;
+	/** A refusal that is the stack's own limit, not the program's fault: it does not count toward the execution's refusal rate limit. */
+	ownLimit?: true;
 	line?: Omit<TraceLine, "run">;
 	latency?: Promise<ActionLatency | null>;
 };
@@ -131,6 +133,8 @@ export type Broker = {
 	recordForkParent: (parent: string, fork: string) => void;
 	stop: () => Promise<StepFailure[]>;
 };
+
+const ENCODER_BUSY_REFUSAL: Refusal = { code: "busy", message: "the game client's frame encoders are all taken (another program, the viewer or the recorder is reading frames); ask again" };
 
 const refusalOf = <Results>(id: string | null, error: Refusal): Response<Results> => ({ id, ok: false, error });
 
@@ -415,7 +419,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				if (off !== undefined) return refused(id, { code: "read-off", message: readOffMessage(off, options.reads ?? []), field: `/reads/${offIndex}` }, "observe");
 
 				if (request.pixels === true && !game.frames) return refused(id, { code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/pixels" }, "observe");
-				const observation = await game.observe(request.reads);
+				const observation = await game.observeOrBusy(request.reads);
+
+				if (observation === ENCODER_BUSY) return { ...refused(id, ENCODER_BUSY_REFUSAL, "observe"), ownLimit: true };
 
 				if (observation === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "observe");
 
@@ -437,7 +443,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "state": {
-				const dump = await game.state(options.reads ?? []);
+				const dump = await game.stateOrBusy(options.reads ?? []);
+
+				if (dump === ENCODER_BUSY) return { ...refused(id, ENCODER_BUSY_REFUSAL, "state"), ownLimit: true };
 
 				if (dump === null) return refused(id, { code: "client-gone", message: "the game client has no frame or does not answer" }, "state");
 
@@ -602,7 +610,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				execution.usage.requestBytes += Buffer.byteLength(line) + 1;
 				execution.usage.responseBytes += Buffer.byteLength(encoded);
 
-				if (!response.ok || answered.status === "error" || answered.status === "unknown") {
+				if (answered.ownLimit !== true && (!response.ok || answered.status === "error" || answered.status === "unknown")) {
 					execution.usage.refusals++;
 					execution.refusals.count++;
 				}

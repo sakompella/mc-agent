@@ -1247,3 +1247,81 @@ test("property: once the runtime closes game input, the holder's keys are releas
 		await run.stop();
 	}
 }, 60_000);
+
+describe("a busy frame encoder", () => {
+	const png = (() => {
+		const image = new PNG({ width: 64, height: 36 });
+
+		image.data.fill(127);
+
+		return PNG.sync.write(image);
+	})();
+
+	/** A bridge whose `/frame` answers `429 Encoder busy` while `busy()` says so, and a frame otherwise. */
+	const withBridge = async (busy: (asked: number) => boolean, check: (run: ReturnType<typeof tempRun>, asked: () => number) => Promise<void>): Promise<void> => {
+		const frozen = new Date();
+
+		let asked = 0;
+
+		const bridge = Bun.serve({
+			hostname: "127.0.0.1",
+			port: 0,
+			fetch: (request) => {
+				const url = new URL(request.url);
+
+				if (url.pathname === "/control/status") return Response.json({ boot: "mod-boot", nowMs: Date.now() });
+
+				if (url.pathname !== "/frame") return new Response("", { status: 404 });
+				asked++;
+
+				if (busy(asked)) return Response.json({ error: "Encoder busy" }, { status: 429 });
+
+				return new Response(png, { headers: { "X-Frame-Id": "73", "X-Captured-At-Ms": String(Date.now()), "X-Age-Ms": "0" } });
+			},
+		});
+
+		const run = tempRun("encoder-busy-");
+		const trace = openTraceFile(run.layout.trace, run.layout.workspace).unwrap();
+		const game = new Game(programmingBridgePort({ baseUrl: bridge.url.toString().replace(/\/$/, ""), token: "test", clock: systemClock }), systemClock);
+
+		const broker = (
+			await startBroker({ run: "encoder-busy", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, papercut: () => undefined, now: () => frozen })
+		).unwrap();
+
+		try {
+			await check(run, () => asked);
+		} finally {
+			await broker.stop();
+			trace.close();
+			run.remove();
+			await bridge.stop(true);
+		}
+	};
+
+	test("an observe that finds the encoders taken waits for one and returns the frame", async () => {
+		await withBridge(
+			(asked) => asked <= 3,
+			async (run, asked) => {
+				const seen = await connect(run.layout.socket).core.observe();
+
+				expect(seen.isOk()).toBe(true);
+				expect(asked()).toBe(4);
+			},
+		);
+	});
+
+	test("an observe whose encoders stay taken for the whole wait is busy, not client-gone, and its refusals do not count toward the refusal limit", async () => {
+		await withBridge(
+			() => true,
+			async (run) => {
+				const connection = await rawExecution(run.layout.socket);
+				const observe = (id: string) => connection.send({ id, kind: "observe" });
+				const first = await Promise.all(Array.from({ length: 33 }, (_, i) => observe(`busy-${i}`)));
+
+				for (const answer of first) expect(answer).toMatchObject({ ok: false, error: { code: "busy" } });
+				expect(await connection.send({ id: "later", kind: "ping" })).toMatchObject({ ok: true });
+				connection.socket.end();
+			},
+		);
+	});
+});

@@ -110,6 +110,9 @@ const HANDOVER_MS = 50;
  */
 const FIRST_FRAME_WAIT_MS = 500;
 
+/** What `look` answers when the client is there and its frame encoders are all taken. */
+export const ENCODER_BUSY = "encoder-busy";
+
 /** The size of an observation's frame when the bridge reports none beside it (an older mod): the default game window's. */
 const DEFAULT_FRAME_SIZE = { width: 854, height: 480 } as const;
 
@@ -355,9 +358,18 @@ export class Game {
 
 	/** The newest frame, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
 	async newestFrame(): Promise<BridgeFrame | null> {
+		const frame = await this.frameOrBusy();
+
+		return frame === ENCODER_BUSY ? null : frame;
+	}
+
+	/** `newestFrame`, or `ENCODER_BUSY` when the client answered but its frame encoders stayed taken for the port's whole wait. */
+	private async frameOrBusy(): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
 		const frame = await this.port.newestFrame();
 
-		if (frame.isErr() || frame.value === null) return null;
+		if (frame.isErr()) return frame.error.encoderBusy === true ? ENCODER_BUSY : null;
+
+		if (frame.value === null) return null;
 		this.latest = frame.value.ref;
 
 		return frame.value;
@@ -389,22 +401,33 @@ export class Game {
 	 * until the bridge serves the first frame captured after all of these, the call waits, up to `FIRST_FRAME_WAIT_MS`.
 	 */
 	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
+		const observation = await this.observeOrBusy(reads);
+
+		return observation === ENCODER_BUSY ? null : observation;
+	}
+
+	/** `observe`, but `ENCODER_BUSY` where the client is there and its frame encoders stayed taken for the whole wait, which is not a client that is gone. */
+	async observeOrBusy(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | typeof ENCODER_BUSY | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
 		const shownBy = await this.shownByLatest(until);
 		const releasedAt = await this.releasedBy(until);
 		const settledAt = this.settledAt;
 		const after = Math.max(releasedAt ?? Number.NEGATIVE_INFINITY, settledAt ?? Number.NEGATIVE_INFINITY);
 		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || Date.parse(f.capturedAtUtc) < after;
-		let frame = await this.newestFrame();
+		let frame = await this.frameOrBusy();
 
-		while (frame !== null && stale(frame) && this.clock.now() < until) {
+		while (frame !== null && frame !== ENCODER_BUSY && stale(frame) && this.clock.now() < until) {
 			await this.clock.sleep(25);
-			frame = await this.newestFrame();
+			frame = await this.frameOrBusy();
 		}
 
-		if (frame !== null && frame.screen?.kind === "game" && reads.some((read) => frame?.[read] === null) && this.port.warmReads !== undefined) {
+		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
+
+		const first = frame;
+
+		if (first !== null && first.screen?.kind === "game" && reads.some((read) => first[read] === null) && this.port.warmReads !== undefined) {
 			await this.port.warmReads();
-			frame = (await this.newestFrame()) ?? frame;
+			frame = (await this.newestFrame()) ?? first;
 		}
 
 		if (frame === null) return null;
@@ -450,9 +473,16 @@ export class Game {
 
 	/** What the newest frame shows a player, with `reads` and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */
 	async state(reads: readonly sdk.HelperRead[]): Promise<sdk.StateDump | null> {
-		const observation = await this.observe(reads);
+		const dump = await this.stateOrBusy(reads);
 
-		if (observation === null) return null;
+		return dump === ENCODER_BUSY ? null : dump;
+	}
+
+	/** `state`, but `ENCODER_BUSY` where `observeOrBusy` is. */
+	async stateOrBusy(reads: readonly sdk.HelperRead[]): Promise<sdk.StateDump | typeof ENCODER_BUSY | null> {
+		const observation = await this.observeOrBusy(reads);
+
+		if (observation === null || observation === ENCODER_BUSY) return observation;
 		const { events } = await this.events.read(0, 0);
 		const chat = events.flatMap((event) => (event.kind === "chat" ? [{ sender: event.sender, text: event.text }] : []));
 		const state = fairState(observation, chat);

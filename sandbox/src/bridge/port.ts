@@ -93,8 +93,8 @@ export type ClientPace = { fps: number; tickIntervalMs: number };
 /** `pace` is null when the bridge does not report it. */
 export type InputStatus = { boot: BootId; generation: number; commands: readonly CommandStatus[]; held: readonly BridgeKey[]; releasedAt: BridgeInstant | null; pace: ClientPace | null };
 
-/** A failed call. It says nothing about whether the bridge saw the request. */
-export class PortError extends TaggedError("PortError")<{ message: string }> {}
+/** A failed call. It says nothing about whether the bridge saw the request. `encoderBusy` is set when the client answered `429 Encoder busy` to a frame for as long as the port waited: the client is there, its frame encoders are taken. */
+export class PortError extends TaggedError("PortError")<{ message: string; encoderBusy?: true }> {}
 
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
