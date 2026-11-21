@@ -5,6 +5,9 @@ import { RunFailed } from "./world-backup.ts";
 
 const Screen = Schema.Struct({ screen: Schema.String });
 
+/** How many times, 250 ms apart, to look for the death screen to go after the respawn: a client on another machine takes a moment (run 20261121-151834). */
+const RESPAWN_POLLS = 20;
+
 /** Respawns a dead player, then closes whatever screen the client has open, through the bridge's control session as the runtime's `close-screen` does, so the agent starts on the game screen. */
 export const closeScreen = Effect.scoped(
 	Effect.gen(function* () {
@@ -13,7 +16,11 @@ export const closeScreen = Effect.scoped(
 
 		const open = yield* bridge.call("/screen", Screen);
 
-		if (open.screen === "death") yield* control.apply({ tap: ["respawn"] });
+		if (open.screen === "death") {
+			yield* control.apply({ tap: ["respawn"] });
+
+			for (let tries = 0; tries < RESPAWN_POLLS && (yield* bridge.call("/screen", Screen)).screen === "death"; tries++) yield* Effect.sleep("250 millis");
+		}
 
 		yield* control.apply({ tap: ["close_screen"] });
 
