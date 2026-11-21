@@ -238,7 +238,8 @@ export const resultRow = (record: Scored): typeof ResultRow.Type => {
 		server: record.recordings.server,
 	};
 
-	const told: Types.Mutable<Partial<Pick<Extract<typeof ResultRow.Type, { readonly mode: "agent" }>, "client_options_restore" | "interventions" | "code">>> = {};
+	const told: Types.Mutable<Partial<Pick<Extract<typeof ResultRow.Type, { readonly mode: "agent" }>, "client_options_restore" | "interventions" | "code" | "rate_limit_waits" | "rate_limit_wait_s">>> =
+		{};
 
 	if ((validity.client_options_changed ?? []).length > 0) told.client_options_restore = CLIENT_OPTIONS_RESTORE;
 
@@ -247,6 +248,10 @@ export const resultRow = (record: Scored): typeof ResultRow.Type => {
 	if (usage === null) return { ...row, ...told, mode: "human", status: validity.status };
 
 	if (record.code !== undefined) told.code = record.code;
+
+	if (validity.rate_limit_waits !== undefined) told.rate_limit_waits = validity.rate_limit_waits;
+
+	if (validity.rate_limit_wait_s !== undefined) told.rate_limit_wait_s = validity.rate_limit_wait_s;
 
 	return {
 		...told,

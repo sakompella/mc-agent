@@ -40,12 +40,12 @@ test("the game is frozen while the agent waits out a rate limit, and neither the
 			yield* pauses.poll;
 			yield* TestClock.adjust("5 seconds");
 
-			return { during, pausedDuring, after: yield* pauses.played, paused: yield* pauses.pausedS, unresumed: yield* pauses.unresumed };
+			return { during, pausedDuring, after: yield* pauses.played, paused: yield* pauses.pausedS, unresumed: yield* pauses.unresumed, waits: yield* pauses.waits };
 		});
 
 		const result = await Effect.runPromise(program.pipe(Effect.provide(rcon.layer), Effect.provide(TestClock.layer()), Effect.provide(BunServices.layer)));
 
-		expect(result).toEqual({ during: 10, pausedDuring: 30, after: 15, paused: 30, unresumed: false });
+		expect(result).toEqual({ during: 10, pausedDuring: 30, after: 15, paused: 30, unresumed: false, waits: { count: 1, waitS: 30 } });
 		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
 		expect(marks).toEqual([true, false]);
 	} finally {

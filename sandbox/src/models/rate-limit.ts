@@ -15,8 +15,17 @@ export type RateLimitPolicy = Static<typeof RateLimitPolicy>;
 
 export const RATE_LIMIT_POLICY: RateLimitPolicy = { firstWaitMs: 2_000, maxWaitMs: 60_000, maxPauseMs: 15 * 60_000 };
 
+/** The most of an error answer's body a log line keeps, in characters. */
+export const LOGGED_BODY_CHARS = 1024;
+
+/** The headers that say why and for how long a service refused: `Retry-After` and every `x-ratelimit-*`. */
+export const rateLimitHeaders = (headers: Headers): Record<string, string> => Object.fromEntries([...headers].filter(([name]) => name === "retry-after" || name.startsWith("x-ratelimit-")));
+
+/** An answer that is an error, as the log keeps it: its status, its rate-limit headers and the start of its body. */
+export type ErrorAnswer = { service: string; status: number; headers: Record<string, string>; body: string };
+
 /** One refusal, and the wait the service asked for in `Retry-After`, null when it named none. */
-export type Refusal = { service: string; status: number; retryAfterMs: number | null };
+export type Refusal = ErrorAnswer & { retryAfterMs: number | null };
 
 export type RateLimitHooks = {
 	/** The run is paused: no refusal was being waited out until now. */
@@ -25,6 +34,8 @@ export type RateLimitHooks = {
 	onWait: (refusal: Refusal & { waitMs: number }) => void;
 	/** The last wait ended. `pausedMs` is the run's paused time so far, this pause included. */
 	onResume: (pausedMs: number) => void;
+	/** A 5xx answer other than 529, which the caller gets as it came. */
+	onError: (answer: ErrorAnswer) => void;
 	/** The run has been paused for `maxPauseMs` in all, whether or not the requests that paused it are still waiting: the pause does not end.
 	 * `refusal` is the one whose wait reached the bound. */
 	onGiveUp: (refusal: Refusal) => void;
@@ -88,15 +99,34 @@ export function rateLimitedFetch(send: typeof globalThis.fetch, hooks: RateLimit
 		return { waitMs: Math.max(0, until - now), until, last };
 	};
 
+	const logged = (service: string, status: number, headers: Headers, copyText: Promise<string>): void => {
+		void copyText.catch(() => "").then((text) => hooks.onError({ service, status, headers: rateLimitHeaders(headers), body: text.slice(0, LOGGED_BODY_CHARS) }));
+	};
+
 	const retried = async (input: string | URL | Request, init?: RequestInit): Promise<Response> => {
 		const service = currentService();
 
 		for (let waits = 0; ; waits += 1) {
 			const response = await send(input, init);
 
-			if (gaveUp || !REFUSED_FOR_NOW.includes(response.status)) return response;
+			if (gaveUp) return response;
+
+			if (!REFUSED_FOR_NOW.includes(response.status)) {
+				if (response.status >= 500) logged(service, response.status, response.headers, response.clone().text());
+
+				return response;
+			}
+
 			const body = await response.arrayBuffer();
-			const refusal: Refusal = { service, status: response.status, retryAfterMs: retryAfterMs(response.headers) };
+
+			const refusal: Refusal = {
+				service,
+				status: response.status,
+				headers: rateLimitHeaders(response.headers),
+				body: new TextDecoder().decode(body).slice(0, LOGGED_BODY_CHARS),
+				retryAfterMs: retryAfterMs(response.headers),
+			};
+
 			const { waitMs, until, last } = hold(refusal, refusal.retryAfterMs ?? Math.min(policy.maxWaitMs, policy.firstWaitMs * 2 ** waits));
 			hooks.onWait({ ...refusal, waitMs });
 			await sleepUntil(until, init?.signal ?? undefined);

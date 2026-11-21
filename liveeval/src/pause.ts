@@ -31,9 +31,21 @@ export const waitingAfter = (waiting: boolean, lines: ReadonlyArray<string>): bo
 		return kind === "rate-limit-resume" ? false : sofar;
 	}, waiting);
 
+/** The refusals waited out (429 or 529) and the seconds waited, as the wait lines of a run's pause events file say. */
+export type Waits = { readonly count: number; readonly waitS: number };
+
+/** `waits` and the wait lines of `lines`. */
+export const waitsAfter = (waits: Waits, lines: ReadonlyArray<string>): Waits =>
+	lines.reduce((sofar, line) => {
+		const parsed = parsePauseLine(line);
+
+		return parsed.isOk() && parsed.value.kind === "rate-limit-wait" ? { count: sofar.count + 1, waitS: sofar.waitS + parsed.value.wait_ms / 1000 } : sofar;
+	}, waits);
+
 interface Followed {
 	readonly read: number;
 	readonly waiting: boolean;
+	readonly waits: Waits;
 	readonly since: number | undefined;
 	readonly spans: ReadonlyArray<Span>;
 }
@@ -48,6 +60,8 @@ export interface Pauses {
 	/** Seconds since the pauses started, less the paused time. */
 	readonly played: Effect.Effect<number>;
 	readonly pausedS: Effect.Effect<number>;
+	/** The waits the lines read so far say. */
+	readonly waits: Effect.Effect<Waits, PlatformError.PlatformError>;
 }
 
 const seconds = Effect.map(Clock.currentTimeMillis, (ms) => ms / 1000);
@@ -61,7 +75,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const started = yield* seconds;
-		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, since: undefined, spans: [] });
+		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, waits: { count: 0, waitS: 0 }, since: undefined, spans: [] });
 		const elapsed = Effect.map(seconds, (now) => now - started);
 
 		const follow = Effect.gen(function* () {
@@ -71,7 +85,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			const text = (yield* fs.readFile(events)).subarray(followed.read);
 			const whole = text.subarray(0, text.lastIndexOf(10) + 1);
 			const lines = contentLines(new TextDecoder().decode(whole));
-			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines) };
+			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines), waits: waitsAfter(followed.waits, lines) };
 
 			yield* Ref.set(state, next);
 
@@ -111,6 +125,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 		return {
 			poll,
 			unresumed: Effect.map(follow, (followed) => followed.waiting),
+			waits: Effect.map(follow, (followed) => followed.waits),
 			end,
 			played,
 			pausedS: Effect.gen(function* () {
