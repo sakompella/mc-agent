@@ -411,6 +411,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	let turn: string | null = null;
 	/** The newest turn of each fork and task child, which its tool calls hang under. */
 	const sideTurns = new Map<ConversationId, string>();
+	/** The conversations whose model request is out, and since when: a turn the run stops during has no reply to make its span from. */
+	const requesting = new Map<ConversationId, Date>();
 	/** The task children by task id and by conversation. Each is kept for the run, to be resumed; it runs a container only during a turn. */
 	const tasks = new Map<string, TaskChild>();
 	const children = new Map<ConversationId, TaskChild>();
@@ -928,6 +930,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				hook(GenerationTask, {
 					beforeRequest: async (request, api, { abortSignal }) => {
 						await unpaused(abortSignal);
+						requesting.set(api.conversationId, new Date());
 
 						const messages = sent(request.messages);
 
@@ -935,6 +938,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					},
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
+						requesting.delete(api.conversationId);
 
 						const span = spanId();
 						const fork = forkTasks.get(api.conversationId);
@@ -1250,6 +1254,42 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					run: async () => {
 						await Promise.all([...tasks.values()].map((child) => child.conversation.abort(context)));
 						await Promise.all([...tasks.values()].map((child) => child.turn));
+					},
+				},
+				{
+					name: "unfinished turns",
+					run: async () => {
+						const end = new Date();
+
+						for (const [conversation, start] of requesting) {
+							const child = children.get(conversation);
+
+							await runtime.trace({
+								execution: null,
+								span: spanId(),
+								parent: forkTasks.get(conversation)?.parent ?? child?.parent ?? null,
+								kind: "turn",
+								name: conversation === root.id ? "main" : child === undefined ? "fork" : "task",
+								start: start.toISOString(),
+								end: end.toISOString(),
+								status: "aborted",
+								attrs: {
+									alias: options.alias,
+									model: options.model.modelId,
+									stopReason: "aborted",
+									latencyMs: end.getTime() - start.getTime(),
+									playedMs: options.segmentPlayedMs(),
+									tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null },
+									providerTiming: null,
+									cost: 0,
+									error: "the run stopped before the model answered",
+									toolCalls: [],
+									task: child?.id ?? null,
+								},
+							});
+						}
+
+						requesting.clear();
 					},
 				},
 				{
