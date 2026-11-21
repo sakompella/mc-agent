@@ -266,6 +266,7 @@ const runAgentCommand = async (): Promise<number> => {
 			stateDump: agent.state_dump,
 			porcelain: agent.porcelain,
 			frames: agent.frames,
+			frameFormat: { format: agent.frame_format, quality: agent.frame_quality },
 			spec: encodeSpec(spec),
 			continued: continued?.unwrap(),
 		},

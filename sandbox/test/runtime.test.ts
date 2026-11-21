@@ -111,6 +111,30 @@ describe("the frames switch", () => {
 	}
 });
 
+describe("the frame format", () => {
+	const ENV = { CEREBRAS_BASE_URL: "http://route.test/v1", CEREBRAS_API_KEY: "route-key", CEREBRAS_PRICE_ZERO: "1", ANTHROPIC_BASE_URL: "http://route.test/v1", ANTHROPIC_API_KEY: "route-key" };
+
+	const cases: ReadonlyArray<[string, { route: string; model: string }, Parameters<typeof simRuntime>[0], number | null]> = [
+		["a Cerebras main model's frames are JPEG at the default quality", { route: "cerebras", model: "qwen-3.8-27b" }, {}, 80],
+		["the spec's quality is the manifest's", { route: "cerebras", model: "qwen-3.8-27b" }, { frameFormat: { quality: 60 } }, 60],
+		["a spec can ask for PNG on Cerebras", { route: "cerebras", model: "qwen-3.8-27b" }, { frameFormat: { format: "png" } }, null],
+		["an Anthropic main model's frames are PNG", { route: "anthropic", model: "claude-haiku-5-5" }, {}, null],
+		["a spec can ask for JPEG on Anthropic", { route: "anthropic", model: "claude-haiku-5-5" }, { frameFormat: { format: "jpeg" } }, 80],
+		["a run with frames off sends no frame, so none is JPEG", { route: "cerebras", model: "qwen-3.8-27b" }, { frames: false }, null],
+	];
+
+	for (const [name, main, more, quality] of cases)
+		test(name, async () => {
+			const t = await simRuntime({ ...more, aiConfig: { aliases: { main } }, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
+
+			try {
+				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.jpegFrameQuality).toBe(quality);
+			} finally {
+				await t.stop();
+			}
+		});
+});
+
 describe("an execution's source", () => {
 	test("is the program as it was when it imported mcsdk, though it rewrites its own file before its first SDK call", async () => {
 		const t = await simRuntime();

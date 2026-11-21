@@ -26,6 +26,7 @@ import type { GamePort, ControlLoss } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
 import { type AiConfig, aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
+import { type FrameSetting, frameFormatFor } from "./frame-format.ts";
 import { createRunSpend, type RunSpend } from "./spend.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
@@ -274,6 +275,14 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
 	return `The model aliases for \`mcsdk.ai.generate\` are: ${named(false)}. For \`mcsdk.ai.decide\`: ${named(true)}.`;
 };
 
+/** The JPEG quality of the images the main loop's model gets, null when they are PNG or no main loop runs or frames are off. */
+const jpegQualityOf = (aliases: AiConfig["aliases"], mainModel: string | null, options: Pick<RuntimeOptions, "frames" | "frameFormat">): number | null => {
+	const route = mainModel === null ? undefined : aliases[mainModel]?.route;
+	const format = route === undefined || options.frames === false ? undefined : frameFormatFor(route, options.frameFormat);
+
+	return format?.kind === "jpeg" ? format.quality : null;
+};
+
 /**
  * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
@@ -349,6 +358,8 @@ export type RuntimeOptions = {
 	frames?: boolean;
 	/** How long the mod keeps the control session without a renewal, the same value the run's bridge port was given, recorded in the manifest's limits; unset is the default. */
 	controlLeaseMs?: number;
+	/** The format of the images the run's models get, in place of each route's (`frameFormatFor`); the main loop's is recorded in the manifest's switches. */
+	frameFormat?: FrameSetting;
 	host?: HostLaunch;
 	/**
 	 * The workspace of the run this one continues, copied whole as root of the containers' user namespace in place of a seed, its bash logs (`.bash`) and event log left out:
@@ -494,6 +505,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			stateDump: options.stateDump ?? false,
 			porcelain: options.porcelain !== false,
 			frames: options.frames !== false,
+			jpegFrameQuality: jpegQualityOf(config?.aliases ?? {}, about.mainModel, options),
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
@@ -641,7 +653,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		else hearDeath(death);
 	};
 
-	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend, frames: options.frames !== false });
+	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend, frames: options.frames !== false, frameFormat: options.frameFormat });
 
 	const blob = (text: string): string => writeBlob(layout.blobs, text);
 

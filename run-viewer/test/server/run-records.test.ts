@@ -3,7 +3,7 @@ import { expect, test } from "bun:test";
 import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { Effect } from "effect";
+import { Effect, Option } from "effect";
 import { readSession, RunRecords } from "../../src/server/run-records.ts";
 import type { Moment, ToolMoment } from "../../src/wire.ts";
 
@@ -74,4 +74,25 @@ test("a turn's play time is the trace line's, and null in a run from before it w
 	expect(turns[0]).toBe(3400);
 	expect(turns.slice(1).every((played) => played === null)).toBe(true);
 	expect(turns.length).toBeGreaterThan(1);
+});
+
+test("a blob of a JPEG is served as one, and is no frame the broker observed", async () => {
+	const work = mkdtempSync(join(tmpdir(), "run-records-test-"));
+	const id = "live-161-c";
+	const blobs = join(work, "programming-runs", id, "records", "blobs");
+
+	cpSync(FIXTURE, join(work, "programming-runs", id), { recursive: true });
+	mkdirSync(join(work, "runs", id), { recursive: true });
+	mkdirSync(blobs, { recursive: true });
+	writeFileSync(join(blobs, "a-png"), Buffer.from("png frame").toString("base64").replace(/^.{8}/, "iVBORw0K"));
+	writeFileSync(join(blobs, "a-jpeg"), Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0, 0x10]).toString("base64"));
+	const layer = Effect.provide(RunRecords.layer({ runs: join(work, "programming-runs"), evals: join(work, "runs") }));
+	const png = await Effect.runPromise(RunRecords.use((records) => records.image(id, "a-png")).pipe(layer));
+	const jpeg = await Effect.runPromise(RunRecords.use((records) => records.image(id, "a-jpeg")).pipe(layer));
+	const run = await Effect.runPromise(RunRecords.use((records) => records.read(id)).pipe(layer));
+	const frames = run.moments.flatMap((moment) => (moment.kind === "frame" ? [moment.image] : []));
+
+	expect([Option.getOrUndefined(png)?.type, Option.getOrUndefined(jpeg)?.type]).toEqual(["image/png", "image/jpeg"]);
+	expect(frames).toContain("a-png");
+	expect(frames).not.toContain("a-jpeg");
 });

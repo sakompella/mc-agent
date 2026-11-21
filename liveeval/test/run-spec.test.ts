@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
-import { conditionsDigest, encodeSpec, loadSpec, RunSpec, specOf } from "../src/run-spec.ts";
+import { conditionsDigest, encodeSpec, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
 import { description, runRecord } from "./fixtures.ts";
@@ -178,6 +178,24 @@ test("a spec's summary alias must be an llm alias of its AI config, and the stoc
 	expect(loads({ summary_alias: "opus", prompt: "stock" })).toBe(false);
 	expect(loads({ summary_alias: "decision" })).toBe(false);
 	expect(loads({ summary_alias: "sonnet" })).toBe(false);
+});
+
+test("a spec's frame format is png or jpeg with a quality from 1 to 100, a quality refuses png, and another format is another condition", () => {
+	const play = { kind: "early_game", task: "table", seed: 1 } as const;
+	const loads = (agent: Record<string, string | number>): boolean => Result.isSuccess(Result.flatMap(Schema.decodeUnknownResult(RunSpec)({ play, agent }), (spec) => resolveSpec(spec, "spec.json")));
+
+	expect(loads({ frame_format: "jpeg", frame_quality: 70 })).toBe(true);
+	expect(loads({ frame_format: "png" })).toBe(true);
+	expect(loads({ frame_quality: 100 })).toBe(true);
+	expect(loads({ frame_format: "gif" })).toBe(false);
+	expect(loads({ frame_format: "jpeg", frame_quality: 0 })).toBe(false);
+	expect(loads({ frame_format: "jpeg", frame_quality: 101 })).toBe(false);
+	expect(loads({ frame_format: "jpeg", frame_quality: 80.5 })).toBe(false);
+	expect(loads({ frame_format: "png", frame_quality: 70 })).toBe(false);
+
+	const decoded = Schema.decodeUnknownSync(RunSpec);
+
+	expect(conditionsDigest(decoded({ play }))).not.toBe(conditionsDigest(decoded({ play, agent: { frame_format: "jpeg" } })));
 });
 
 test("a record from before run specs still reads, and its description compares as it did", () => {

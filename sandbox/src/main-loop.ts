@@ -38,6 +38,7 @@ import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from 
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
+import { type FrameFormat, imageProcessorFor } from "./frame-format.ts";
 import { imageWindowFor, windowImagesIn } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
@@ -350,6 +351,8 @@ export type MainLoopOptions = {
 	requestBytes?: number;
 	/** The most images a request on the main model's route may carry (`requestImagesOf`), which narrows the image window (`imageWindowFor`); no bound of its own unless given. */
 	requestImages?: number;
+	/** The format the images `read` shows the main model, its forks and its task children are in (`imageProcessorFor`); PNG unless given. */
+	frameFormat?: FrameFormat;
 };
 
 export type MainLoop = {
@@ -649,7 +652,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const game = options.compaction?.prompt !== "stock";
 
 	const tools = [
-		fileTool(options.frames === false ? textRead(createReadTool()) : createReadTool()),
+		fileTool(options.frames === false ? textRead(createReadTool()) : createReadTool({ images: imageProcessorFor(options.frameFormat ?? { kind: "png" }) })),
 		fileTool(createWriteTool()),
 		fileTool(createEditTool()),
 		tool(

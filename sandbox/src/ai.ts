@@ -6,6 +6,7 @@ import type { Observation } from "../../mcsdk/src/public.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import { writeBlob } from "./blobs.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
+import { type FrameSetting, frameFormatFor, modelImage } from "./frame-format.ts";
 import type { Images } from "./images.ts";
 import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
@@ -38,6 +39,8 @@ export type AiOptions = {
 	attemptMs?: number;
 	/** False for a run with frames off: a call that names an image is refused before any is resolved. On unless false. */
 	frames?: boolean;
+	/** The run's `frame_format` and `frame_quality` where its spec sets them: the format of the images each call sends in place of its alias's route's (`frameFormatFor`). */
+	frameFormat?: FrameSetting;
 };
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
@@ -91,7 +94,7 @@ export const createAi = (options: AiOptions) => {
 			const image = await options.images.resolve(ref);
 
 			if (image.isErr()) return refuseWith({ ...image.error, field: `/images/${index}` });
-			images.push({ type: "image", ...image.value });
+			images.push({ type: "image", ...(await modelImage(image.value, frameFormatFor(alias.route, options.frameFormat))) });
 		}
 
 		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");

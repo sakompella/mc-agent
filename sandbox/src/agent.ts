@@ -4,6 +4,7 @@ import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
 import { isAiConfig, requestBytesOf, requestImagesOf } from "./ai-config.ts";
+import { frameFormatFor } from "./frame-format.ts";
 import { imageWindowFor } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
@@ -162,6 +163,7 @@ export const runAgent = async (
 			requestBytes: requestBytesOf(alias.route),
 			requestImages: requestImagesOf(alias.route, alias.model),
 			bashWaitMs: options.bashWaitMs,
+			frameFormat: frameFormatFor(alias.route, options.frameFormat),
 			stateDump: options.stateDump,
 			frames: options.frames,
 		});
