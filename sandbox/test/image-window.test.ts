@@ -7,7 +7,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { requestImagesOf } from "../src/ai-config.ts";
-import { IMAGE_WINDOW, imageBytesFor, imageWindowFor, windowImages } from "../src/image-window.ts";
+import { IMAGE_WINDOW, imageBytesFor, imageWindowFor, REQUEST_FRAME_BYTES, textBytesOf, windowImages, windowImagesIn } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
@@ -171,10 +171,39 @@ test("a route's image window is the main window cut to the images it takes", () 
 	expect(imageWindowFor(requestImagesOf("anthropic"))).toEqual(IMAGE_WINDOW);
 });
 
-test("the image budget is the route's request limit less six bytes a token of the model's input limit, and none past it", () => {
-	expect(imageBytesFor(1_000_000, 65_536)).toBe(606_784);
-	expect(imageBytesFor(32_000_000, 1_000_000)).toBe(26_000_000);
-	expect(imageBytesFor(100_000, 65_536)).toBe(0);
+const frameMessage = (at: number, imageBytes: number): Message => ({
+	role: "toolResult",
+	toolCallId: `call-${at}`,
+	toolName: "read",
+	content: [
+		{ type: "text", text: "Read image file [image/png]" },
+		{ type: "image", mimeType: "image/png", data: "x".repeat(imageBytes) },
+	],
+	isError: false,
+	timestamp: at,
+});
+
+test("the image budget is the route's request limit less the request's frame allowance and its text, and none past it", () => {
+	expect(imageBytesFor(8_000_000, 500_000)).toBe(8_000_000 - REQUEST_FRAME_BYTES - 500_000);
+	expect(imageBytesFor(1_000_000, 2_000_000)).toBe(0);
+});
+
+test("a request's text is its messages without their images, so a frame adds none of its bytes", () => {
+	const small = textBytesOf([frameMessage(1, 10)]);
+
+	expect(textBytesOf([frameMessage(1, 1_000_000)])).toBe(small);
+	expect(small).toBeLessThan(1_000);
+});
+
+test("a model with a 1M window that has used little of it keeps its recent frames, and one whose text fills the request's limit drops them", () => {
+	const frames = Array.from({ length: 40 }, (_, i) => frameMessage(i + 1, 150_000));
+	const kept = (messages: readonly Message[]): number => messages.filter((message) => imagesOf(message) > 0).length;
+
+	expect(kept(windowImagesIn(8_000_000, imageWindowFor(100))(frames))).toBe(frames.length);
+
+	const text: Message = { role: "user", content: "y".repeat(7_600_000), timestamp: 0 };
+
+	expect(kept(windowImagesIn(8_000_000, imageWindowFor(100))([text, ...frames]))).toBeLessThan(IMAGE_WINDOW.min + 1);
 });
 
 type Faux = ReturnType<typeof fauxProvider>;
@@ -290,7 +319,7 @@ test("on a route whose request limit leaves room for three and a half frames, th
 			return respond;
 		},
 		{},
-		6 * CONTEXT_WINDOW + Math.floor(3.5 * frameBytes),
+		REQUEST_FRAME_BYTES + Math.floor(3.5 * frameBytes),
 	);
 
 	try {

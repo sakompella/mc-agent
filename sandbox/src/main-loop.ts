@@ -38,7 +38,7 @@ import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from 
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
-import { imageBytesFor, imageWindowFor, windowImages } from "./image-window.ts";
+import { imageWindowFor, windowImagesIn } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -346,7 +346,7 @@ export type MainLoopOptions = {
 	stateDump?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
 	frames?: boolean;
-	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries (`imageBytesFor`); no bound unless given. */
+	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries, by what its text leaves (`windowImagesIn`); no bound unless given. */
 	requestBytes?: number;
 	/** The most images a request on the main model's route may carry (`requestImagesOf`), which narrows the image window (`imageWindowFor`); no bound of its own unless given. */
 	requestImages?: number;
@@ -644,7 +644,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
 	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
-	const sent = windowImages(imageBytesFor(options.requestBytes ?? Infinity, mainModel.contextWindow), imageWindowFor(options.requestImages ?? Infinity));
+	const sent = windowImagesIn(options.requestBytes ?? Infinity, imageWindowFor(options.requestImages ?? Infinity));
 	const shelley = options.compaction?.prompt === "shelley";
 	const game = options.compaction?.prompt !== "stock";
 

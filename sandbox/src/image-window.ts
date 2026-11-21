@@ -14,11 +14,21 @@ export const imageWindowFor = (requestImages: number): ImageWindow => {
 	return { min: Math.min(IMAGE_WINDOW.min, max), max };
 };
 
-/** The bytes of a request's text, its system prompt, tools and messages, per token of the model's input limit, at the most: about 4.4 were measured, JSON escaping included. */
-const TEXT_BYTES_PER_TOKEN = 6;
+/** What a request carries besides its messages, as an allowance in bytes: the system prompt, the tools' schemas and the request's own JSON. The main loop's are about a tenth of this. */
+export const REQUEST_FRAME_BYTES = 100_000;
 
-/** The bytes of images a request may carry to a model with `contextWindow` tokens of input on a route that takes `requestBytes` in a request: the limit less what a full context's text takes. */
-export const imageBytesFor = (requestBytes: number, contextWindow: number): number => Math.max(0, requestBytes - TEXT_BYTES_PER_TOKEN * contextWindow);
+/** What each message adds to a request beyond its content: its role, timestamps and the JSON around it, as an allowance. */
+const MESSAGE_FRAME_BYTES = 100;
+
+/** The bytes of `messages` as JSON without their images: what the request's text takes, escaping included. */
+export const textBytesOf = (messages: readonly Message[]): number =>
+	messages.reduce(
+		(bytes, message) => bytes + MESSAGE_FRAME_BYTES + Buffer.byteLength(JSON.stringify(Array.isArray(message.content) ? message.content.filter((block) => block.type !== "image") : message.content)),
+		0,
+	);
+
+/** The bytes of images a request may carry on a route that takes `requestBytes` in a request, when the rest of the request, its text, takes `textBytes`: what the route's limit leaves. */
+export const imageBytesFor = (requestBytes: number, textBytes: number): number => Math.max(0, requestBytes - REQUEST_FRAME_BYTES - textBytes);
 
 const PathArgument = Type.Object({ path: Type.String() });
 
@@ -99,3 +109,12 @@ export const windowImages =
 			return { ...message, content: message.content.map((block) => (block.type === "image" ? placeholder : block)) };
 		});
 	};
+
+/**
+ * `windowImages` for a route that takes `requestBytes` in a request: each request's image budget is what its own text leaves (`imageBytesFor`), so a model
+ * with a large window that has used little of it keeps its recent frames. The text grows with the conversation and the budget shrinks with it, down to the next compaction.
+ */
+export const windowImagesIn =
+	(requestBytes: number, bounds: ImageWindow = IMAGE_WINDOW) =>
+	(messages: readonly Message[]): readonly Message[] =>
+		windowImages(imageBytesFor(requestBytes, textBytesOf(messages)), bounds)(messages);
