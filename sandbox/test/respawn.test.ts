@@ -3,7 +3,8 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { Observation } from "../../mcsdk/src/public.ts";
 import { createImages, KEPT_DEATH_FRAMES, KEPT_FRAMES } from "../src/images.ts";
-import { type Death, RESPAWN_DELAY_MS } from "../src/respawn.ts";
+import type { ActionOutcome } from "../src/protocol.ts";
+import { type Death, RESPAWN_DELAY_MS, RESPAWN_PRESSES, watchDeaths } from "../src/respawn.ts";
 import { World } from "./sim/world.ts";
 import { readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
@@ -82,6 +83,56 @@ describe("deaths, against the game simulator", () => {
 		expect(deaths[0]?.respawn.ok).toBe(true);
 		await t.stop();
 	}, 60_000);
+});
+
+describe("the respawn press", () => {
+	const unknown: ActionOutcome = { ok: false, error: { kind: "ApplicationUnknown", phase: "application", command: "respawn.a1.1" } };
+	const applied: ActionOutcome = { ok: true, value: { command: "respawn.a2.1", appliedAt: 1 } };
+
+	/** Watches one death whose presses end as `outcomes` say, and answers the death and the number of presses. */
+	const watched = async (outcomes: ActionOutcome[]): Promise<{ death: Death; presses: number }> => {
+		const heard: Death[] = [];
+		let presses = 0;
+		let read = 0;
+
+		const watch = watchDeaths({
+			events: { read: async () => (read++ === 0 ? { cursor: 1, events: [{ kind: "death", seq: 1, time: new Date(0).toISOString() }] } : (await Bun.sleep(10), { cursor: 1, events: [] })) },
+			observe: async () => null,
+			keep: () => undefined,
+			respawn: async () => outcomes[Math.min(presses++, outcomes.length - 1)] ?? applied,
+			onDeath: (death) => heard.push(death),
+		});
+
+		await until(() => heard.length === 1, RESPAWN_DELAY_MS + 5000);
+		await watch.stop();
+		const [death] = heard;
+
+		if (death === undefined) throw new Error("no death heard");
+
+		return { death, presses };
+	};
+
+	test("an unknown press is pressed again, since a program's one-shot input may have superseded one the client applied", async () => {
+		const { death, presses } = await watched([unknown, unknown, applied]);
+
+		expect(death.respawn).toEqual(applied);
+		expect(presses).toBe(3);
+	}, 10_000);
+
+	test("a press that stays unknown is given up on after RESPAWN_PRESSES", async () => {
+		const { death, presses } = await watched([unknown]);
+
+		expect(death.respawn).toEqual(unknown);
+		expect(presses).toBe(RESPAWN_PRESSES);
+	}, 10_000);
+
+	test("a press that failed another way is not repeated", async () => {
+		const gone: ActionOutcome = { ok: false, error: { kind: "ClientGone", phase: "dispatch" } };
+		const { death, presses } = await watched([gone]);
+
+		expect(death.respawn).toEqual(gone);
+		expect(presses).toBe(1);
+	}, 10_000);
 });
 
 const observation = (frame: string): Observation => ({

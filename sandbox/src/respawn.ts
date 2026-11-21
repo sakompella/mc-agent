@@ -5,6 +5,9 @@ import type { ActionOutcome } from "./protocol.ts";
 /** How long the death screen stays up before the runtime presses respawn, so its frame is kept and agent code may see it first. */
 export const RESPAWN_DELAY_MS = 1000;
 
+/** How many times the runtime presses respawn for one death when a press ends with its application unknown. */
+export const RESPAWN_PRESSES = 3;
+
 /**
  * One death as the broker handled it: the sequence and time of its `death` event in the journal, the frame kept from the death screen (null when the client gave none or the run has frames off),
  * and what became of the respawn press.
@@ -33,7 +36,19 @@ export const watchDeaths = (watch: DeathWatch) => {
 
 		await Bun.sleep(RESPAWN_DELAY_MS);
 
-		return { ...seen, respawn: await watch.respawn() };
+		return { ...seen, respawn: await press() };
+	};
+
+	/**
+	 * The press shares the pulse slot with the program's own one-shot input, so a look, aim, tap or click sent just before the client's application of the press is seen supersedes it, and it ends `ApplicationUnknown`
+	 * though the client applied it. A press outside the death screen does nothing, so an unknown one is pressed again.
+	 */
+	const press = async (): Promise<ActionOutcome> => {
+		let outcome = await watch.respawn();
+
+		for (let presses = 1; presses < RESPAWN_PRESSES && !outcome.ok && outcome.error.kind === "ApplicationUnknown"; presses++) outcome = await watch.respawn();
+
+		return outcome;
 	};
 
 	const follow = async (): Promise<void> => {
