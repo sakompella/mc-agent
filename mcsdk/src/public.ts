@@ -412,6 +412,9 @@ export type DecisionArgs<C extends Record<string, string> = Record<string, strin
 
 export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
 
+/** One player of a team and what they were asked to do. */
+export type TeamMember = { name: string; role: string };
+
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }
 	| { kind: "chat.gap"; lost: number | null }
@@ -424,6 +427,7 @@ export type EventBody =
 	| { kind: "control.granted"; execution: string }
 	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
 	| { kind: "note"; execution: string; program: string | null; text: string }
+	| { kind: "message"; from: string; to: string; text: string }
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
@@ -565,6 +569,8 @@ export type BrokerRequests = {
 	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
 	papercut: { args: Papercut; result: { recorded: true } };
 	notify: { args: { text: string }; result: { seq: number } };
+	message: { args: { to: string; text: string }; result: { sent: true; to: string } };
+	"team.roster": { args: {}; result: { player: string; roster: readonly TeamMember[] } };
 	"ai.generate": { args: GenerateArgs; result: AiJson };
 	"ai.decide": { args: DecisionArgs; result: Decision };
 	"ai.fork": { args: ForkArgs; result: AiJson };
@@ -594,6 +600,12 @@ export type Core = InteractCore & {
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. The run takes at most 10 notes a minute; more are `Busy`. */
 	notify(text: string): Promise<Outcome<{ seq: number }>>;
+	/**
+	 * Sends `text` (1 to 1000 characters, not blank) to a teammate, or to everyone else on the team when `to` is `"all"`, in a run that has a team. It reaches the teammate's main conversation as `Message from YOU: text`
+	 * and is an event of kind `message` in their events. `to` must be a name on the team's roster (not your own); a run with no team, or another name, is `BadArgument`. The team takes at most 10 messages a minute from you; more are `Busy`.
+	 * A fork's programs cannot message (`NoControl`).
+	 */
+	message(to: string, text: string): Promise<Outcome<{ sent: true; to: string }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
 	/**

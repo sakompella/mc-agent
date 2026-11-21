@@ -79,6 +79,7 @@ let
     mkdir -p $out/etc $out/tmp $out/run $out/var/tmp $out/work $out/usr/bin $out/node_modules $out/bin
     ln -s ${pkgs.coreutils}/bin/env $out/usr/bin/env
     ln -s /node_modules/mcsdk/commands/papercut.ts $out/bin/papercut
+    ln -s /node_modules/mcsdk/commands/message.ts $out/bin/message
     echo 'sandbox:x:1000:1000::/work:/bin/false' > $out/etc/passwd
     echo 'sandbox:x:1000:' > $out/etc/group
     touch $out/etc/hosts

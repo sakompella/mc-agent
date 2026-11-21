@@ -12,6 +12,7 @@ import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
+import { teamAt } from "../src/team.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, MCSDK_DIR, rawConnection, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
@@ -313,6 +314,35 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(model.heard).toEqual(["Note from /work/code/watch-damage.ts: health 20 -> 14 at 12:00:00 UTC"]);
 		await t.stop();
+	}, 60_000);
+
+	test("a teammate's message arrives labelled with its sender, and says when it was sent to all", async () => {
+		const teamDir = mkdtempSync(join(tmpdir(), "team-loop-"));
+
+		writeFileSync(
+			join(teamDir, "roster.json"),
+			JSON.stringify([
+				{ name: "lamo", role: "mine" },
+				{ name: "lamo_b", role: "build" },
+			]),
+		);
+		writeFileSync(join(teamDir, "mail.jsonl"), "");
+		mkdirSync(join(teamDir, "shared"));
+		const t = await simRuntime({ about: ABOUT, team: teamAt(teamDir, "lamo").unwrap() });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+
+		const send = (to: string, text: string) => writeFileSync(join(teamDir, "mail.jsonl"), `${JSON.stringify({ time: new Date().toISOString(), from: "lamo_b", to, text })}\n`, { flag: "a" });
+
+		send("lamo", "I need logs");
+		await until(() => model.heard.length === 1);
+		send("all", "base is at the river");
+		await until(() => model.heard.length === 2);
+		await loop.stop();
+
+		expect(model.heard).toEqual(["Message from lamo_b: I need logs", "Message from lamo_b to all: base is at the river"]);
+		await t.stop();
+		rmSync(teamDir, { recursive: true, force: true });
 	}, 60_000);
 
 	test("a bash command's end, a server message and a death that come during one tool call all go in at the next boundary, each with the time it happened and the time played", async () => {

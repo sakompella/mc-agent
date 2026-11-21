@@ -11,6 +11,7 @@ import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, ty
 import { type Continued, runAgent } from "./agent.ts";
 import { runProgram } from "./program.ts";
 import { reconcile } from "./reconcile.ts";
+import { teamAt } from "./team.ts";
 import { newRunId, runLayout } from "./runtime.ts";
 import type { StepFailure } from "./steps.ts";
 import { hardenedText, pinTag } from "./seccomp.ts";
@@ -24,7 +25,7 @@ const USAGE = `usage:
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
                                    The program takes control itself (mcsdk.core.takeControl()) before it acts. Every helper read is on.
                                    The broker presses respawn a second after each death.
-  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--control-lease-ms MS] [--continue FILE]
+  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--control-lease-ms MS] [--continue FILE] [--team-dir DIR]
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
                                    for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
@@ -34,6 +35,9 @@ const USAGE = `usage:
                                    papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
                                    --continue makes the run the next segment of a stopped one: FILE is JSON { from, why, played_s }, the earlier
                                    segment's run directory, why it stopped and the play time of the segments before; --config gives what is left
+                                   --team-dir makes the run one player of a team (needs --player): DIR holds roster.json (a JSON array of { name, role }),
+                                   mail.jsonl (the team's mailbox, one JSON line { time, from, to, text } per message, appended by every player's runtime)
+                                   and shared/ (a directory every player's containers mount read-write at /team).
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore
                                    when liveeval started it (--liveeval-set). Safe to run again. Refuses while the runtime lives
@@ -65,6 +69,7 @@ const { positionals, values } = parseArgs({
 		"liveeval-set": { type: "string" },
 		"control-lease-ms": { type: "string" },
 		continue: { type: "string" },
+		"team-dir": { type: "string" },
 	},
 });
 
@@ -237,6 +242,10 @@ const runAgentCommand = async (): Promise<number> => {
 		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
 
+	const team = values["team-dir"] === undefined ? undefined : teamAt(values["team-dir"], values.player ?? "");
+
+	if (team?.isErr() === true) return failed(`${team.error.message}\n${USAGE}`);
+
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
 	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
 	const continued = values.continue === undefined ? undefined : continuedFrom(values.continue);
@@ -272,6 +281,7 @@ const runAgentCommand = async (): Promise<number> => {
 			act: agent.act,
 			spec: encodeSpec(spec),
 			continued: continued?.unwrap(),
+			team: team?.unwrap(),
 		},
 		({ finish, stop }) => {
 			process.on("SIGUSR1", finish);

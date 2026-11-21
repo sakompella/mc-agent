@@ -34,6 +34,7 @@ import {
 	type SandboxRequest,
 	type SandboxResults,
 } from "./protocol.ts";
+import type { MailLine, TeamMember } from "./team.ts";
 import { once, runSteps, type StepFailure } from "./steps.ts";
 import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
@@ -86,7 +87,7 @@ export type ExecutionEnd = "hung-up" | "refusal-limit" | "run-end";
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs or speak for it. */
-const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify"]);
+const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify", "message"]);
 
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
 /** `latency`, for an applied game input, is how it went through the bridge, which its trace line waits for; the answer does not. */
@@ -125,6 +126,8 @@ export type BrokerOptions = {
 	blob?: (text: string) => string;
 	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it, the report's span and the run's phase (`post-run` once game input is closed), with the parent its execution claimed beside the stamp. */
 	papercut: (report: Papercut, stamp: { execution: string; span: string; phase: "play" | "post-run" }, claimed: { parent: string | null }) => void;
+	/** The team the run plays in: the run's own player name (the sender of every message, never taken from a request), the roster, and where a message line goes (the team's mailbox). Without it `message` is refused. */
+	team?: { player: string; roster: readonly TeamMember[]; post: (line: MailLine) => void };
 	now?: () => Date;
 };
 
@@ -268,6 +271,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	/** When each note of the last `NOTE_LIMITS.windowMs` was taken, in milliseconds. */
 	let notedAt: number[] = [];
 
+	/** When each message of the last `NOTE_LIMITS.windowMs` was sent, in milliseconds; messages have a limit of their own, the notes' numbers. */
+	let messagedAt: number[] = [];
+
 	const reserveLog = (text: string): boolean => {
 		const bytes = Buffer.byteLength(text, "utf8");
 
@@ -355,7 +361,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
 		if (connection.capability === "fork" && FORK_REFUSED.has(request.kind))
-			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat or notify the main conversation" }, request.kind);
+			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat, notify the main conversation or message teammates" }, request.kind);
 
 		if (control.closed && ["control.take", "say", "move", "look", "aim", "stop", "interact", "gui.click"].includes(request.kind))
 			return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
@@ -499,6 +505,35 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const seq = game.events.cursor;
 
 				return { response: ok<"notify">({ seq }), kind: "event", name: request.kind, status: "ok", attrs: { seq, text: request.text } };
+			}
+
+			case "message": {
+				const { team } = options;
+
+				if (team === undefined) return refused(id, { code: "bad-request", message: "this run has no team to message" }, request.kind);
+
+				if (request.to === team.player) return refused(id, { code: "bad-request", message: "that is you: message a teammate, or all", field: "/to" }, request.kind);
+
+				if (request.to !== "all" && !team.roster.some((member) => member.name === request.to))
+					return refused(id, { code: "bad-request", message: `${request.to} is not on the team: ${team.roster.map((member) => member.name).join(", ")}, or all`, field: "/to" }, request.kind);
+				const at = now().getTime();
+
+				messagedAt = messagedAt.filter((sent) => at - sent < NOTE_LIMITS.windowMs);
+
+				if (messagedAt.length >= NOTE_LIMITS.notes)
+					return refused(id, { code: "busy", message: `the run takes at most ${NOTE_LIMITS.notes} messages in ${NOTE_LIMITS.windowMs / 1000} s` }, request.kind);
+				messagedAt.push(at);
+				team.post({ time: new Date(at).toISOString(), from: team.player, to: request.to, text: request.text });
+
+				return { response: ok<"message">({ sent: true, to: request.to }), kind: "event", name: request.kind, status: "ok", attrs: { to: request.to, text: request.text } };
+			}
+
+			case "team.roster": {
+				const { team } = options;
+
+				if (team === undefined) return refused(id, { code: "bad-request", message: "this run has no team" }, request.kind);
+
+				return { response: ok<"team.roster">({ player: team.player, roster: team.roster }), kind: "event", name: request.kind, status: "ok", attrs: {} };
 			}
 
 			case "papercut": {
