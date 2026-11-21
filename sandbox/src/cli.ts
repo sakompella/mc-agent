@@ -242,7 +242,7 @@ const runAgentCommand = async (): Promise<number> => {
 		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
 
-	const team = values["team-dir"] === undefined ? undefined : teamAt(values["team-dir"], values.player ?? "");
+	const team = values["team-dir"] === undefined ? undefined : teamAt(Result.try(() => realpathSync(values["team-dir"] ?? "")).unwrapOr(values["team-dir"]), values.player ?? "");
 
 	if (team?.isErr() === true) return failed(`${team.error.message}\n${USAGE}`);
 
