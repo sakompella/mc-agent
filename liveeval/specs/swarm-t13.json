@@ -27,17 +27,17 @@
     "players": [
       {
         "set": "lamo_e",
-        "role": "lead and crafter: plan the team's work in /team/plans, craft the tools and the sword, smelt the iron",
+        "role": "lead: get wood and make your own tools at once, keep the team's plan in /team/plans, and make the iron sword from what you and the others gather",
         "personality": "decisive, short messages"
       },
       {
         "set": "lamo_e2",
-        "role": "lumberjack: logs, planks and sticks for the team, handed to the lead",
+        "role": "lumberjack: logs, planks, sticks and wooden pickaxes, for yourself first and then for whoever asks",
         "personality": "steady and thorough"
       },
       {
         "set": "lamo_e3",
-        "role": "miner: cobblestone, coal and iron ore for the team, handed to the lead",
+        "role": "miner: make your own wooden and stone pickaxes, then cobblestone, coal and iron ore; smelt the iron if you get there first",
         "personality": "bold, explores caves"
       }
     ]
