@@ -150,6 +150,36 @@ export const latency = (played: ReadonlyArray<TraceLine>): Record<string, Percen
 	return Object.fromEntries([...samples].toSorted(([left], [right]) => byCodePoint(left, right)).map(([stage, values]) => [stage, percentiles(values)]));
 };
 
+/** The latency of the main model's turns and of AI calls from code, each over the lines of `played` that have one, in milliseconds (`docs/LIVE_TESTS.md`, "Code metrics"). A stage with no samples is left out. */
+const modelLatency = (played: ReadonlyArray<TraceLine>): Record<string, Percentiles> => {
+	const stages: ReadonlyArray<readonly [string, ReadonlyArray<TraceLine>]> = [
+		["main_turn", played.filter((line) => line.kind === "turn" && line.name === "main")],
+		["ai_call", played.filter((line) => line.kind === "model-call" && AI_CALLS.has(line.name))],
+	];
+
+	return Object.fromEntries(
+		stages.flatMap(([stage, lines]) => {
+			const samples = lines.flatMap((line) => number(line.attrs["latencyMs"]) ?? []);
+
+			return samples.length === 0 ? [] : [[stage, percentiles(samples)]];
+		}),
+	);
+};
+
+/** The share of the played window each kind of activity covered, a share of the window's length: the main model's turns, bash commands, compaction summaries and game actions. They overlap (a command runs while the model is in a turn), so the shares do not sum to 1. */
+const timeShare = (played: ReadonlyArray<TraceLine>, window: Interval): Record<string, number> => {
+	const length = window[1] - window[0];
+
+	const activities: ReadonlyArray<readonly [string, (line: TraceLine) => boolean]> = [
+		["main_turn", (line) => line.kind === "turn" && line.name === "main"],
+		["bash", (line) => line.kind === "bash"],
+		["compaction", (line) => line.kind === "compaction"],
+		["game_action", (line) => line.kind === "game-action"],
+	];
+
+	return Object.fromEntries(activities.map(([name, is]) => [name, length <= 0 ? 0 : round(covered(spans(played.filter(is)), window) / length, 3)]));
+};
+
 /**
  * What the agent's code did, from the run's trace lines in the order written and the lines of the programs left in its workspace (null when none was saved).
  * The played window runs from the first line to the post-run phase, or the last end without one; everything but `papercuts` leaves out what started after it.
@@ -216,6 +246,9 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		program_s: round(covered(intervalsOf("execution"), window), 3),
 		turn_s: round(covered(intervalsOf("turn"), window), 3),
 		idle_s: round(window[1] - window[0] - covered(busy, window), 3),
+		main_turn_s: round(covered(spans(played.filter((line) => line.kind === "turn" && line.name === "main")), window), 3),
+		ai_call_s: round(covered(spans(ofKind("model-call").filter((line) => AI_CALLS.has(line.name))), window), 3),
+		time_share: timeShare(played, window),
 		plumbing_errors: tally([...plumbing].map((key) => String(JSON.parse(key)[1]))),
 		ai_calls: tally(ofKind("model-call").flatMap((line) => (AI_CALLS.has(line.name) ? [line.name] : []))),
 		bot_calls: tally(ofKind("log").flatMap((line) => (line.name.startsWith(BOT_PREFIX) ? [line.name.slice(BOT_PREFIX.length)] : []))),
@@ -226,6 +259,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 			post_run: trace.filter((line) => line.kind === "papercut" && seconds(line.start) >= cutoff).length,
 		},
 		latency: latency(played),
+		model_latency: modelLatency(played),
 	};
 };
 

@@ -180,6 +180,9 @@ export const CodeMetrics = Schema.Struct({
 	program_s: Seconds,
 	turn_s: Seconds,
 	idle_s: Seconds,
+	main_turn_s: Schema.optionalKey(Seconds),
+	ai_call_s: Schema.optionalKey(Seconds),
+	time_share: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
 	plumbing_errors: Counts,
 	ai_calls: Counts,
 	bot_calls: Schema.optionalKey(Counts),
@@ -187,6 +190,7 @@ export const CodeMetrics = Schema.Struct({
 	first_revision_s: Schema.NullOr(Seconds),
 	papercuts: Schema.Struct({ play: Count, post_run: Count }),
 	latency: Schema.optionalKey(Schema.Record(Schema.String, Percentiles)),
+	model_latency: Schema.optionalKey(Schema.Record(Schema.String, Percentiles)),
 });
 
 export type CodeMetrics = typeof CodeMetrics.Type;

@@ -108,6 +108,47 @@ test("plumbing errors count the executions that met each kind once, whoever answ
 	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl"]);
 });
 
+test("the main model's turns and AI calls from code are timed, in play, and a stage with no sample is left out", () => {
+	const turn = (name: string, start: number, end: number, latencyMs: number | null): TraceLine => ({ ...line("turn", name, start, end, "ok", null, { latencyMs }), span: `t${start}` });
+	const call = (name: string, start: number, end: number, latencyMs: number | null): TraceLine => ({ ...line("model-call", name, start, end, "ok", null, { latencyMs }), span: `c${start}` });
+
+	const got = codeMetrics(
+		[
+			turn("main", 0, 2, 2000),
+			turn("main", 10, 14, 4000),
+			turn("fork", 11, 20, 9000),
+			call("ai.generate", 5, 6, 1000),
+			call("ai.generate", 5.5, 7, 1500),
+			call("ai.decide", 30, 30, null),
+			line("phase", "post-run", 40),
+			turn("main", 41, 45, 4000),
+		],
+		null,
+	);
+
+	expect(got.model_latency).toEqual({ main_turn: { count: 2, p50: 2000, p90: 4000, p99: 4000 }, ai_call: { count: 2, p50: 1000, p90: 1500, p99: 1500 } });
+	expect([got.main_turn_s, got.ai_call_s]).toEqual([6, 2]);
+	expect(codeMetrics([], null).model_latency).toEqual({});
+});
+
+test("time shares are the share of the played window each kind of activity covered, overlaps counted once within a kind", () => {
+	const got = codeMetrics(
+		[
+			line("turn", "main", 0, 4),
+			line("turn", "main", 3, 6),
+			line("turn", "fork", 7, 9),
+			line("bash", "bash", 2, 4),
+			line("compaction", "summary", 6, 8),
+			line("game-action", "move", 8, 10),
+			line("phase", "post-run", 20),
+		],
+		null,
+	);
+
+	expect(got.time_share).toEqual({ main_turn: 0.3, bash: 0.1, compaction: 0.1, game_action: 0.1 });
+	expect(codeMetrics([], null).time_share).toEqual({ main_turn: 0, bash: 0, compaction: 0, game_action: 0 });
+});
+
 test("AI calls are counted by kind, and an empty trace is all zero", () => {
 	expect(codeMetrics([line("model-call", "ai.generate", 5), line("model-call", "ai.generate", 6), line("model-call", "ai.fork", 7), line("model-call", "main", 8)], null).ai_calls).toEqual({
 		"ai.fork": 1,

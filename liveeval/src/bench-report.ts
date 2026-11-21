@@ -15,7 +15,29 @@ export const BENCH_TASKS: ReadonlyArray<string> = BENCH.map(({ name }) => name);
 /** The parts of a bench run's trial description that follow its task: they split tasks, not conditions. */
 const TASK_OWN = ["verifier", "restoration"] as const;
 
-const MEAN_CODE_METRICS = ["executions", "distinct_programs", "reruns", "lines_left", "game_requests", "program_s", "turn_s", "idle_s"] as const;
+/** What `codeMeans` averages, by name: a number from a run's code metrics, or `null` or `undefined` where the run lacks it. */
+const MEAN_CODE_METRICS: ReadonlyArray<readonly [name: string, of: (metrics: CodeMetrics) => number | null | undefined]> = [
+	["executions", (metrics) => metrics.executions],
+	["distinct_programs", (metrics) => metrics.distinct_programs],
+	["reruns", (metrics) => metrics.reruns],
+	["lines_left", (metrics) => metrics.lines_left],
+	["game_requests", (metrics) => metrics.game_requests],
+	["program_s", (metrics) => metrics.program_s],
+	["turn_s", (metrics) => metrics.turn_s],
+	["idle_s", (metrics) => metrics.idle_s],
+	["main_turn_s", (metrics) => metrics.main_turn_s],
+	["main_turns", (metrics) => metrics.model_latency?.["main_turn"]?.count],
+	["main_turn_p50_ms", (metrics) => metrics.model_latency?.["main_turn"]?.p50],
+	["main_turn_p90_ms", (metrics) => metrics.model_latency?.["main_turn"]?.p90],
+	["main_turn_share", (metrics) => metrics.time_share?.["main_turn"]],
+	["bash_share", (metrics) => metrics.time_share?.["bash"]],
+	["compaction_share", (metrics) => metrics.time_share?.["compaction"]],
+	["game_action_share", (metrics) => metrics.time_share?.["game_action"]],
+	["ai_call_s", (metrics) => metrics.ai_call_s],
+	["ai_calls", (metrics) => metrics.model_latency?.["ai_call"]?.count],
+	["ai_call_p50_ms", (metrics) => metrics.model_latency?.["ai_call"]?.p50],
+	["ai_call_p90_ms", (metrics) => metrics.model_latency?.["ai_call"]?.p90],
+];
 
 interface Tally {
 	readonly capS: number;
@@ -120,8 +142,8 @@ const codeMeans = (tallies: ReadonlyArray<Tally>): Record<string, number> => {
 	const runs: ReadonlyArray<CodeMetrics> = tallies.flatMap((tally) => tally.valid.flatMap((record) => (record.code === undefined ? [] : [record.code])));
 
 	return Object.fromEntries(
-		MEAN_CODE_METRICS.flatMap((name) => {
-			const values = runs.flatMap((metrics) => (metrics[name] === null ? [] : [metrics[name]]));
+		MEAN_CODE_METRICS.flatMap(([name, of]) => {
+			const values = runs.flatMap((metrics) => of(metrics) ?? []);
 
 			return values.length === 0 ? [] : [[name, round(fmean(values), 3)]];
 		}),
