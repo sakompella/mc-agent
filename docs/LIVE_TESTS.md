@@ -55,7 +55,7 @@ Everything else comes from that segment's `spec.json`, so `--ai-config` is refus
 
 ## Team runs
 
-A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several programming agents, one per player, play its task together on the spec's set's server, on one world, for one score. `liveeval/specs/swarm-t13.json` plays bench task T13 with three players.
+A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several programming agents, one per player, play its task together on the spec's set's server, on one world, for one score. `liveeval/specs/swarm-t13.json` plays bench task T13 with three players, with the coordinates read on and 60 s of protection after each respawn, so players can meet and a fresh start is not a death loop.
 
 ```json
 "team": {
@@ -72,6 +72,7 @@ A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several pro
 - The world is set up once and every player is put on the start with nothing; the agents start `stagger_s` seconds apart (default 5). `seconds` is the team's time limit in wall-clock seconds: the game is not frozen while one agent waits out a rate limit.
 - Every sandbox of the run gets `--team-dir`, the team's run directory: `roster.json`, `mail.jsonl` (the mailbox: one line per message, `{ time, from, to, text }`) and `shared/`, mounted at `/team`.
 - The team's score: done when any player meets the objective, at the earliest; each milestone at the first player who reached it; the rewards summed over the players (for T13, `iron_ingots_held` is the team's ingots). The run ends at the time limit, when a player meets an objective that ends a run, when every agent stopped, or at Ctrl-C.
+- The server's telemetry tracks every player of the team while the run is open (`/lamo run start ID PLAYER...`), so `server.jsonl` has each one's samples and `respawn_protection_s` guards each one.
 - Records: `logs/runs/RUN_ID/team.json` (the team score, each player's own, the message count, each player's run id, outcome and cost) beside the roster, mailbox, shared folder and `server.jsonl`; each player's run is an ordinary run directory, `logs/runs/RUN_ID-PLAYER/`, whose record's verifier is the team's score with the player's own under `bench.player`, and whose agent run is `logs/programming-runs/RUN_ID-PLAYER/`.
 
 ## Client options
