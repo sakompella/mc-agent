@@ -8,7 +8,8 @@ import * as gs from "@hegeldev/hegel/generators";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { requestImagesOf } from "../src/ai-config.ts";
 import { IMAGE_WINDOW, imageBytesFor, imageWindowFor, REQUEST_FRAME_BYTES, textBytesOf, windowImages, windowImagesIn } from "../src/image-window.ts";
-import { openMainLoop } from "../src/main-loop.ts";
+import { DEFAULT_JPEG_QUALITY } from "../src/frame-format.ts";
+import { type MainLoopOptions, openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, SIM_SET, simRuntime, testerSays, untimed } from "./support.ts";
@@ -209,7 +210,13 @@ test("a model with a 1M window that has used little of it keeps its recent frame
 type Faux = ReturnType<typeof fauxProvider>;
 
 /** A main loop on the faux model `respond` answers, in a sim runtime whose workspace holds `frames`. */
-const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (context: TranscriptContext) => AssistantMessage, compaction: CompactionSettings = {}, requestBytes?: number) => {
+const frameLoop = async (
+	frames: readonly string[],
+	respond: (faux: Faux) => (context: TranscriptContext) => AssistantMessage,
+	compaction: CompactionSettings = {},
+	requestBytes?: number,
+	extra: Pick<MainLoopOptions, "frames" | "frameFormat"> = {},
+) => {
 	const t = await simRuntime({
 		about: { harness: "programming-agent", objective: "look", set: SIM_SET, mainModel: "main", timeCapS: 60, tools: { available: TOOL_NAMES, disabled: [] }, imageWindow: IMAGE_WINDOW },
 	});
@@ -238,6 +245,7 @@ const frameLoop = async (frames: readonly string[], respond: (faux: Faux) => (co
 		disabled: [],
 		compaction,
 		requestBytes,
+		...extra,
 	});
 
 	return { t, loop };
@@ -331,6 +339,68 @@ test("on a route whose request limit leaves room for three and a half frames, th
 		await loop.stop();
 		await t.stop();
 	}
+}, 60_000);
+
+/** A main loop that reads each of `frames` in one turn, its requests collected, under `requestBytes` and with `extra`; `sent` is each tool result of the last request, as the model got it. */
+const readingLoop = async (frames: readonly string[], requestBytes: number, extra: Pick<MainLoopOptions, "frames" | "frameFormat">) => {
+	const requests: Message[][] = [];
+
+	const { t, loop } = await frameLoop(
+		frames,
+		(faux) => {
+			const respond = (context: TranscriptContext): AssistantMessage => {
+				faux.appendResponses([respond]);
+				requests.push(context.messages.filter((message) => message.role !== "system"));
+				const last = context.messages.at(-1);
+
+				if (last?.role === "user" && untimed(messageText(last.content)) === "Chat from tester: look")
+					return fauxAssistantMessage(
+						frames.map((path) => fauxToolCall("read", { path })),
+						{ stopReason: "toolUse" },
+					);
+
+				return fauxAssistantMessage(fauxText("ok"));
+			};
+
+			return respond;
+		},
+		{},
+		requestBytes,
+		extra,
+	);
+
+	try {
+		await loop.deliver(testerSays("look"));
+		await until(() => requests.length >= 2);
+		await loop.stop();
+
+		const sent = (requests.at(-1) ?? []).flatMap((message) => (message.role === "toolResult" ? [message.content[0]] : []));
+
+		return { sent, stored: readFileSync(t.runtime.layout.conversation, "utf8") };
+	} finally {
+		await loop.stop();
+		await t.stop();
+	}
+};
+
+test("with JPEG frames, a request limit that leaves room for three and a half PNG frames holds all nine, each a JPEG under half the PNG's bytes, counted as the JPEG's bytes", async () => {
+	const frames = Array.from({ length: 9 }, (_, i) => `frame-${i}.png`);
+	const pngBytes = Buffer.from(FRAME_PNG).toString("base64").length;
+	const requestBytes = REQUEST_FRAME_BYTES + Math.floor(3.5 * pngBytes);
+	const png = await readingLoop(frames, requestBytes, {});
+	const jpeg = await readingLoop(frames, requestBytes, { frameFormat: { kind: "jpeg", quality: DEFAULT_JPEG_QUALITY } });
+	const images = (results: typeof jpeg.sent) => results.flatMap((block) => (block?.type === "image" ? [block] : []));
+
+	expect(images(png.sent).map((block) => block.mimeType)).toEqual(["image/png", "image/png", "image/png"]);
+	expect(images(jpeg.sent).map((block) => block.mimeType)).toEqual(Array.from({ length: 9 }, () => "image/jpeg"));
+	expect(images(jpeg.sent).every((block) => block.data.length < pngBytes / 2)).toBe(true);
+}, 60_000);
+
+test("with frames off, a main loop set to JPEG frames still sends no image, and its read refuses the file", async () => {
+	const { sent } = await readingLoop(["frame-0.png"], Infinity, { frames: false, frameFormat: { kind: "jpeg", quality: DEFAULT_JPEG_QUALITY } });
+
+	expect(sent.map((block) => block?.type)).toEqual(["text"]);
+	expect(sent[0]).toMatchObject({ text: expect.stringContaining("FramesOff") });
 }, 60_000);
 
 test("after a compaction, the main loop sends the frames it kept from before it as lines and the frames read since as images", async () => {
