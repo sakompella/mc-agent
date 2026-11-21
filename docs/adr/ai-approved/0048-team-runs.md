@@ -18,6 +18,7 @@ A team run is a run spec with `team`: one set's server and world, one task, and 
 - **Public chat stays on.** The game's chat is part of what a player sees; the agents may use it.
 - **One world, one score.** The evaluator sets the world up once, puts every player on the start with nothing, starts the agents a few seconds apart, and scores the team from server state: done when any player meets the objective; each milestone at the first player to reach it; counted rewards (iron ingots held) summed over the players. The time limit is the team's, in wall-clock seconds; one agent's rate-limit pause does not freeze the game, since the others play on.
 - **Records per player.** Each player's run is an ordinary run directory and run record, named after the team's run and the player, so the run viewer and `liveeval history` show each; the team's directory holds the roster, the mailbox, the shared folder, the server telemetry and `team.json` with the team score.
+- **A world may last.** A team run may save its world, as it leaves it, as a template (`team.save_world_as`), so the next run plays on what the team built; inventories are not carried. Off unless the spec names it; a scored comparison plays a fresh template.
 - **Fairness is unchanged.** ADR-0030 holds for each player: a player learns of another only from what it sees and from what that player chose to say. Reads beyond a fair player's (a coordinates read, say) are separate switches, off by default.
 
 ## Consequences
