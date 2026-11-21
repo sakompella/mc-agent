@@ -10,7 +10,8 @@ import { BadSpec, hostPath, type HostPath, sharedDirAt, type SharedDir } from ".
 export const PLAYER_NAME = /^[A-Za-z0-9_]{1,16}$/;
 
 /** A roster entry as the runner writes it; its optional `personality` is not used here. */
-const Member = Type.Object({ name: Type.String({ pattern: PLAYER_NAME.source }) }, { additionalProperties: false });
+/** A name on the roster: a player, or with `outside`, someone who directs the team from outside the game (a person or a program), whom the players may message. */
+const Member = Type.Object({ name: Type.String({ pattern: PLAYER_NAME.source }), outside: Type.Optional(Type.Literal(true)) }, { additionalProperties: false });
 
 export type { TeamMember };
 
@@ -44,12 +45,12 @@ export const teamAt = (rawDir: string, player: string): Result<Team, BadSpec> =>
 		if (text.isErr()) return refuse("has no readable roster.json");
 		const parsed = Result.try(() => JSON.parse(text.value));
 
-		if (parsed.isErr() || !Value.Check(Roster, parsed.value)) return refuse("has a roster.json that is not a JSON array of { name } with player names");
-		const roster: TeamMember[] = parsed.value.map(({ name }) => ({ name }));
+		if (parsed.isErr() || !Value.Check(Roster, parsed.value)) return refuse("has a roster.json that is not a JSON array of { name, outside? } with player names");
+		const roster: TeamMember[] = parsed.value.map(({ name, outside }) => (outside === true ? { name, outside } : { name }));
 
 		if (new Set(roster.map((member) => member.name)).size !== roster.length) return refuse("has a roster.json that names a player twice");
 
-		if (!roster.some((member) => member.name === player)) return refuse(`has a roster.json without the player ${player}`);
+		if (!roster.some((member) => member.name === player && member.outside !== true)) return refuse(`has a roster.json without the player ${player}`);
 		const mail = join(dir, "mail.jsonl");
 
 		if (!Result.try(() => lstatSync(mail).isFile()).unwrapOr(false)) return refuse("has no mail.jsonl file");

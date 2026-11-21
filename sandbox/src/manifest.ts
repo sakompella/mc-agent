@@ -114,7 +114,9 @@ const ManifestFields = {
 	/** The run spec the agent was given (`agent --config`), as `RunSpec` in `liveeval/src/run-spec.ts` encodes it; null for `program run`. Manifests from before run specs lack it. */
 	spec: Type.Optional(Type.Union([JsonValue, Type.Null()])),
 	/** The team the run played in: its directory and roster; null for a run alone. Manifests from before teams lack it. */
-	team: Type.Optional(Type.Union([Type.Object({ dir: Type.String(), roster: Type.Immutable(Type.Array(Type.Object({ name: Type.String() }))) }), Type.Null()])),
+	team: Type.Optional(
+		Type.Union([Type.Object({ dir: Type.String(), roster: Type.Immutable(Type.Array(Type.Object({ name: Type.String(), outside: Type.Optional(Type.Literal(true)) }))) }), Type.Null()]),
+	),
 	/** How long the run waits out a rate limit with the game paused. */
 	pause: RateLimitPolicy,
 	objective: Type.String(),

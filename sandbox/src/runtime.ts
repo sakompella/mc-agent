@@ -312,7 +312,10 @@ const fillWorkspace = (
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
-	const teamDoc = team === undefined ? "" : `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name }) => `${name}${name === team.player ? " (you)" : ""}`).join(", ")}.\n`;
+	const teamDoc =
+		team === undefined
+			? ""
+			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game, directs the team)" : ""}`).join(", ")}.\n`;
 
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 

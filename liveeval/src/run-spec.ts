@@ -133,9 +133,13 @@ export const TeamPlayer = Schema.Struct({
 
 export type TeamPlayer = typeof TeamPlayer.Type;
 
-/** A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. */
+/**
+ * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
+ * roster also names `director`, someone outside the game who reads and writes the team's mailbox (a person, or a program such as an OpenClaw director), whom the players may message.
+ */
 export const Team = Schema.Struct({
 	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
+	director: withDefault(Schema.Boolean, false),
 	stagger_s: withDefault(NonNegative, 5),
 });
 

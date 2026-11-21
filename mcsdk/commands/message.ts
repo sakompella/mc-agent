@@ -40,7 +40,7 @@ if (values.roster === true) {
 		process.exit(1);
 	}
 
-	for (const { name } of answer.value.roster) console.log(`${name}${name === answer.value.player ? " (you)" : ""}`);
+	for (const { name, outside } of answer.value.roster) console.log(`${name}${name === answer.value.player ? " (you)" : ""}${outside === true ? " (outside the game)" : ""}`);
 	process.exit(0);
 }
 

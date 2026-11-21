@@ -109,6 +109,14 @@ describe("a team directory", () => {
 		expect(team).toMatchObject({ player: "bob", roster: ROSTER, mail: join(dir, "mail.jsonl"), shared: join(dir, "shared") });
 	});
 
+	test("keeps a director outside the game on the roster, whom players may message, but no run plays as it", () => {
+		const roster = [...ROSTER, { name: "director", outside: true as const }];
+
+		makeTeam(JSON.stringify(roster));
+		expect(teamAt(dir, "bob").unwrap().roster).toEqual(roster);
+		expect(teamAt(dir, "director").isErr()).toBe(true);
+	});
+
 	test("is refused for a player off the roster, a bad roster, a missing part or a shared folder reached through a symlink", () => {
 		makeTeam();
 		expect(teamAt(dir, "dan").isErr()).toBe(true);

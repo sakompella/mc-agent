@@ -107,19 +107,18 @@ class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { reason: S
 	}
 }
 
-/** The team's run directory: the roster (names only: a personality is told only to its own player), an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
-const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>) =>
+/** The roster's name for whoever directs the team from outside the game, with a spec's `team.director`. */
+export const DIRECTOR = "director";
+
+/** The team's run directory: the roster (names only: a personality is told only to its own player; and the director, marked outside the game, with `director`), an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>, director: boolean) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
 		yield* fs.makeDirectory(dir, { recursive: true });
 		yield* fs.writeFileString(
 			`${dir}/${TEAM_FILES.roster}`,
-			`${JSON.stringify(
-				roster.map(({ name }) => ({ name })),
-				null,
-				2,
-			)}\n`,
+			`${JSON.stringify([...roster.map(({ name }) => ({ name })), ...(director ? [{ name: DIRECTOR, outside: true as const }] : [])], null, 2)}\n`,
 		);
 		yield* fs.writeFileString(`${dir}/${TEAM_FILES.mail}`, "");
 
@@ -236,7 +235,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			});
 
 			const played = Effect.gen(function* () {
-				yield* makeTeamDir(teamDir, roster);
+				yield* makeTeamDir(teamDir, roster, spec.team?.director ?? false);
 				yield* writeSpec(teamDir, encodeSpec(spec));
 
 				for (const member of members) {
@@ -410,8 +409,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 /**
  * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
- * seconds from `start`. After each poll it rewrites `live.json` in the team's directory: the time played and the cap, the team's score so far, each player's, and
- * how many messages the mailbox holds, for whoever watches the run.
+ * seconds from `start`. After each poll it rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
+ * each player's and its deaths, how many messages the mailbox holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
  */
 const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string) =>
 	Effect.gen(function* () {
@@ -435,23 +434,31 @@ const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref
 			yield* Ref.set(scores, next);
 			const byPlayer = Object.fromEntries(Object.entries(next).map(([player, scoring]) => [player, scoring.fields]));
 
+			const deaths = Object.fromEntries(
+				yield* Effect.forEach(Object.keys(next), (player) =>
+					Effect.map(
+						Effect.orElseSucceed(deathCount(player), () => null),
+						(count) => [player, count] as const,
+					),
+				),
+			);
+
+			const end = teamEnd(Object.values(next).map((scoring) => scoring.end(at))) ?? (ended.every(Boolean) ? "contestant-ended" : at >= stage.seconds ? "time" : undefined);
+
 			const live = {
 				run_id: stage.runId,
 				elapsed_s: round(at, 1),
 				seconds: stage.seconds,
 				score: teamFields(byPlayer),
 				by_player: byPlayer,
+				deaths,
+				ended: end ?? false,
 				messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
 			};
 
 			yield* writeAtomic(`${teamDir}/${TEAM_FILES.live}`, `${JSON.stringify(live, null, 2)}\n`).pipe(Effect.ignore);
-			const end = teamEnd(Object.values(next).map((scoring) => scoring.end(at)));
 
 			if (end !== undefined) return yield* over(end);
-
-			if (ended.every(Boolean)) return yield* over("contestant-ended");
-
-			if (at >= stage.seconds) return yield* over("time");
 			const wait = Math.max(0, stage.scoring.pollS * 1000 - ((yield* Clock.currentTimeMillis) - tick));
 
 			if (yield* Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(wait), false))) return yield* over("stopped");
