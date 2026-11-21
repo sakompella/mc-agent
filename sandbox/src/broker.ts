@@ -80,6 +80,9 @@ type Execution = {
 	calls: Set<Promise<void>>;
 };
 
+/** How the broker came to end an execution: its connection closed (the program exited or was killed, which the broker cannot tell apart; the bash record of its command says), the broker closed it for a flood of refusals, or the run stopped with it connected. */
+export type ExecutionEnd = "hung-up" | "refusal-limit" | "run-end";
+
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs or speak for it. */
@@ -566,7 +569,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 					attrs: { code: "busy", message: "this execution exceeded the refusal rate limit; connection closed" },
 				});
 				socket.write(response);
-				void end(before);
+				void end(before, "refusal-limit");
 
 				return "";
 			}
@@ -631,11 +634,11 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	/** The executions that have ended but whose span is not written yet; the broker stops only once they are. */
 	const endings = new Set<Promise<void>>();
 
-	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with request and byte counters and what its paid model calls cost. */
-	const end = (execution: Execution): Promise<void> => {
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with `endedBy`, request and byte counters and what its paid model calls cost. */
+	const end = (execution: Execution, endedBy: ExecutionEnd): Promise<void> => {
 		if (execution.ended) return Promise.resolve();
 		execution.ended = true;
-		const ending = endExecution(execution);
+		const ending = endExecution(execution, endedBy);
 
 		endings.add(ending);
 		void ending.finally(() => endings.delete(ending));
@@ -643,7 +646,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return ending;
 	};
 
-	const endExecution = async (execution: Execution): Promise<void> => {
+	const endExecution = async (execution: Execution, endedBy: ExecutionEnd): Promise<void> => {
 		const pending = [...execution.inFlight.values()].at(-1) ?? null;
 		const parent = execution.claimedParent;
 
@@ -668,7 +671,15 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			start: execution.startedAt,
 			end: now().toISOString(),
 			status: "ok",
-			attrs: { socket: execution.capability, fork: execution.fork, program: execution.program, source: execution.source, spendUsd: options.ai?.spentOn(execution.id) ?? 0, ...execution.usage },
+			attrs: {
+				socket: execution.capability,
+				fork: execution.fork,
+				program: execution.program,
+				source: execution.source,
+				endedBy,
+				spendUsd: options.ai?.spentOn(execution.id) ?? 0,
+				...execution.usage,
+			},
 		});
 	};
 
@@ -731,7 +742,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const onSandboxClose = (socket: Socket): void => {
 		const execution = connections.get(socket)?.execution;
 
-		if (execution !== null && execution !== undefined) void end(execution);
+		if (execution !== null && execution !== undefined) void end(execution, "hung-up");
 	};
 
 	/** Traces the refusal of a line too large to read. The line itself is not kept. */
@@ -834,7 +845,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 						await watched;
 					},
 				},
-				...[...executions.values()].map((execution) => ({ name: `execution ${execution.id}`, run: () => end(execution) })),
+				...[...executions.values()].map((execution) => ({ name: `execution ${execution.id}`, run: () => end(execution, "run-end") })),
 				{ name: "ended executions", run: async () => void (await Promise.all(endings)) },
 				{ name: "game", run: () => game.close() },
 				...[sandbox.value, fork.value, runtime.value].map((server) => ({ name: "socket server", run: () => void server.close() })),

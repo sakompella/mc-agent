@@ -55,6 +55,8 @@ const covered = (intervals: ReadonlyArray<Interval>, [from, to]: Interval): numb
 
 const text = (value: TraceLine["attrs"][string] | undefined): string | undefined => (Predicate.isString(value) && value !== "" ? value : undefined);
 
+const number = (value: TraceLine["attrs"][string] | undefined): number | undefined => (Predicate.isNumber(value) ? value : undefined);
+
 const tally = (keys: Iterable<string>): Record<string, number> => {
 	const counts = new Map<string, number>();
 
@@ -70,6 +72,25 @@ const plumbingError = (line: TraceLine): string | undefined => {
 	const code = String(line.attrs["code"]);
 
 	return GAME_ACTIONS.has(line.name) || (line.name === "request" && code === "bad-request") ? refusalKind(code) : undefined;
+};
+
+/** How the program of an `execution` line ended, as `programs_ended` names it. `bash` is the bash command line of the execution's claimed parent and `last` whether the execution is the last of that command's: the command's end says only how the program it ended with ended. */
+const endOf = (line: TraceLine, bash: TraceLine | undefined, last: boolean): string => {
+	const endedBy = text(line.attrs["endedBy"]);
+
+	if (line.status === "interrupted") return "interrupted";
+
+	if (endedBy === "run-end") return "run-ended";
+
+	if (endedBy === "refusal-limit") return endedBy;
+
+	if (bash === undefined || !last) return "unknown";
+	const status = text(bash.attrs["status"]);
+	const code = number(bash.attrs["exitCode"]);
+
+	if (status !== "exited" || code === undefined) return status ?? "unknown";
+
+	return code > 128 && code <= 192 ? `signal ${code - 128}` : `exit ${code}`;
 };
 
 /** Nearest-rank percentiles of a nonempty list. */
@@ -90,8 +111,6 @@ const Stamps = Schema.Struct({
 });
 
 const stampsOf = Schema.decodeUnknownOption(Stamps);
-
-const number = (value: TraceLine["attrs"][string] | undefined): number | undefined => (Predicate.isNumber(value) ? value : undefined);
 
 const between = (start: number | null | undefined, end: number | null | undefined): number | undefined =>
 	start === null || start === undefined || end === null || end === undefined ? undefined : end - start;
@@ -222,6 +241,10 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		}),
 	);
 
+	const bashSpans = new Map(ofKind("bash").map((line) => [line.span, line]));
+	const lastOf = new Map(executions.flatMap((line) => (line.parent === null ? [] : [[line.parent, line.span] as const])));
+
+	const programsEnded = tally(executions.map((line) => endOf(line, bashSpans.get(line.parent ?? ""), lastOf.get(line.parent ?? "") === line.span)));
 	const distinct = new Set(sources).size;
 	const firstAction = actions[0];
 
@@ -239,6 +262,7 @@ export const codeMetrics = (trace: ReadonlyArray<TraceLine>, linesLeft: number |
 		main_turn_s: round(covered(spans(played.filter((line) => line.kind === "turn" && line.name === "main")), window), 3),
 		ai_call_s: round(covered(spans(ofKind("model-call").filter((line) => AI_CALLS.has(line.name))), window), 3),
 		time_share: timeShare(played, window),
+		programs_ended: programsEnded,
 		plumbing_errors: tally([...plumbing].map((key) => String(JSON.parse(key)[1]))),
 		ai_calls: tally(ofKind("model-call").flatMap((line) => (AI_CALLS.has(line.name) ? [line.name] : []))),
 		bot_calls: tally(ofKind("log").flatMap((line) => (line.name.startsWith(BOT_PREFIX) ? [line.name.slice(BOT_PREFIX.length)] : []))),

@@ -168,8 +168,21 @@ describe("the broker on real sockets, against the game simulator", () => {
 		first.socket.end();
 		await first.closed;
 		await waitUntil(() => run.lines().some((line) => line.kind === "execution" && line.execution === execution));
-		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)).toMatchObject({ parent: "bash-span", attrs: { program: "/work/walk.ts", spendUsd: 0 } });
+		expect(run.lines().find((line) => line.kind === "execution" && line.execution === execution)).toMatchObject({
+			parent: "bash-span",
+			attrs: { program: "/work/walk.ts", endedBy: "hung-up", spendUsd: 0 },
+		});
 		second.socket.end();
+	});
+
+	test("an execution still connected when the run stops ended with the run", async () => {
+		const stopping = await simRun();
+		const connection = await rawExecution(stopping.layout.socket);
+
+		await stopping.broker.stop();
+		await connection.closed;
+		expect(stopping.lines().find((line) => line.kind === "execution" && line.execution === connection.execution)?.attrs).toMatchObject({ endedBy: "run-end" });
+		await stopping.stop();
 	});
 
 	test("repeated refusals close only the offending execution and bound its trace", async () => {
@@ -191,7 +204,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const lines = run.lines().filter((line) => line.execution === connection.execution);
 
 		expect(lines.filter((line) => line.name === "execution.rate-limit")).toHaveLength(1);
-		expect(lines.find((line) => line.kind === "execution")?.attrs).toMatchObject({ requests: 34, refusals: 33 });
+		expect(lines.find((line) => line.kind === "execution")?.attrs).toMatchObject({ endedBy: "refusal-limit", requests: 34, refusals: 33 });
 		other.socket.end();
 	});
 
