@@ -33,8 +33,8 @@
               "image"
             ],
             "contextWindow": 262144,
-            "contextTokens": 100000,
-            "maxTokens": 16384,
+            "contextTokens": 32000,
+            "maxTokens": 12000,
             "compat": {
               "supportsUsageInStreaming": true,
               "supportedReasoningEfforts": [
