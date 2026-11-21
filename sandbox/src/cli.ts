@@ -1,4 +1,4 @@
-import { encodeSpec, loadSpec } from "../../liveeval/src/run-spec.ts";
+import { encodeSpec, gridReachOf, loadSpec } from "../../liveeval/src/run-spec.ts";
 import { DEFAULT_READS, helperReadOptions } from "./helper-reads.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -225,9 +225,10 @@ const runAgentCommand = async (): Promise<number> => {
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
 	const { agent } = spec;
+	const gridReach = gridReachOf(agent.height_grid);
 
 	const port = programmingBridgePort({
-		...helperReadOptions(agent.reads),
+		...helperReadOptions(agent.reads, gridReach),
 		baseUrl: bridge,
 		token: token.value,
 		clock: systemClock,
@@ -245,6 +246,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const ran = await runAgent(
 		{
 			reads: agent.reads,
+			gridReach,
 			runsRoot: realpathSync(runsRoot),
 			run,
 			image: image.value,
@@ -267,6 +269,7 @@ const runAgentCommand = async (): Promise<number> => {
 			porcelain: agent.porcelain,
 			frames: agent.frames,
 			frameFormat: { format: agent.frame_format, quality: agent.frame_quality },
+			act: agent.act,
 			spec: encodeSpec(spec),
 			continued: continued?.unwrap(),
 		},

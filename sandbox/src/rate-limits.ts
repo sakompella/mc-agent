@@ -6,8 +6,21 @@ import { RATE_LIMIT_POLICY, type RateLimitPolicy, type Refusal, rateLimitedFetch
 import { inModelCall } from "./models/service.ts";
 import { recordParser } from "./record-parser.ts";
 
+const Answer = { service: Type.String(), status: Type.Number(), headers: Type.Record(Type.String(), Type.String()), body: Type.String() };
+
+/** The wait lines of runs from before the answer was logged have neither headers nor body. */
+const { headers, body, ...Status } = Answer;
+
 const PauseEvent = Type.Union([
-	Type.Object({ kind: Type.Literal("rate-limit-wait"), service: Type.String(), status: Type.Number(), wait_ms: Type.Number(), retry_after_ms: Type.Union([Type.Number(), Type.Null()]) }),
+	Type.Object({
+		kind: Type.Literal("rate-limit-wait"),
+		...Status,
+		headers: Type.Optional(headers),
+		body: Type.Optional(body),
+		wait_ms: Type.Number(),
+		retry_after_ms: Type.Union([Type.Number(), Type.Null()]),
+	}),
+	Type.Object({ kind: Type.Literal("model-error"), ...Answer }),
 	Type.Object({ kind: Type.Literal("rate-limit-resume"), paused_ms: Type.Number() }),
 	Type.Object({ kind: Type.Literal("rate-limit-give-up"), service: Type.String(), status: Type.Number() }),
 ]);
@@ -115,7 +128,17 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 				}),
 			onWait: (refusal) =>
 				inTurn(() =>
-					held ? write({ kind: "rate-limit-wait", service: refusal.service, status: refusal.status, wait_ms: Math.round(refusal.waitMs), retry_after_ms: refusal.retryAfterMs }) : giveUp(refusal),
+					held
+						? write({
+								kind: "rate-limit-wait",
+								service: refusal.service,
+								status: refusal.status,
+								headers: refusal.headers,
+								body: refusal.body,
+								wait_ms: Math.round(refusal.waitMs),
+								retry_after_ms: refusal.retryAfterMs,
+							})
+						: giveUp(refusal),
 				),
 			onResume: (pausedMs) =>
 				inTurn(async () => {
@@ -123,6 +146,7 @@ export const runRateLimits = (file: string, effects: PauseEffects, policy: RateL
 					write({ kind: "rate-limit-resume", paused_ms: Math.round(pausedMs) });
 					await effects.resume();
 				}),
+			onError: (answer) => write({ kind: "model-error", ...answer }),
 			onGiveUp: (refusal) => inTurn(() => giveUp(refusal)),
 		},
 		{ policy },

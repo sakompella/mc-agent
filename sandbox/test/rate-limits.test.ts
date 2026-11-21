@@ -434,6 +434,35 @@ describe("the main conversation while the run is paused", () => {
 		}
 	});
 
+	test("a main turn still waiting for its reply when the run stops is a span with status aborted and its latency so far", async () => {
+		const service = scriptedService();
+		const t = await simRuntime({ aiConfig: AI_CONFIG, env: service.env });
+		const reply = Promise.withResolvers<AssistantMessage>();
+		const main = fauxMain(() => reply.promise);
+		const loop = await openFaux(t.runtime, main);
+
+		try {
+			t.sim.chat.arrive("aditya", "one");
+			await until(() => main.requests.length === 1);
+			await Bun.sleep(300);
+			const stopping = loop.stop();
+
+			await Bun.sleep(1500);
+			reply.resolve(fauxAssistantMessage(fauxText("too late")));
+			await stopping;
+
+			const turns = readTrace(t.runtime.layout.trace).filter((line) => line.kind === "turn");
+
+			expect(turns).toHaveLength(1);
+			expect(turns[0]).toMatchObject({ name: "main", status: "aborted", attrs: { stopReason: "aborted" } });
+			expect(Date.parse(turns[0]?.end ?? "") - Date.parse(turns[0]?.start ?? "")).toBeGreaterThanOrEqual(300);
+			expect(turns[0]?.attrs).toMatchObject({ latencyMs: expect.any(Number) });
+		} finally {
+			await t.stop();
+			service.stop();
+		}
+	});
+
 	test("an event that waited through a pause before it went in is stamped with the time played when it happened, not that less the pause", async () => {
 		const clock = new VirtualClock();
 		const limit = playTime(3_600_000, clock, () => {});

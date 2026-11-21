@@ -159,6 +159,9 @@ export const latency = (played: ReadonlyArray<TraceLine>): Record<string, Percen
 	return Object.fromEntries([...samples].toSorted(([left], [right]) => byCodePoint(left, right)).map(([stage, values]) => [stage, percentiles(values)]));
 };
 
+/** The provider's own queue time of a call, from its span's `providerTiming` attribute, when the provider gave one. */
+const queueMs = (timing: TraceLine["attrs"][string] | undefined): number | undefined => (Predicate.isObject(timing) && !Array.isArray(timing) ? number(timing["queueMs"]) : undefined);
+
 /** The latency of the main model's turns and of AI calls from code, each over the lines of `played` that have one, in milliseconds (`docs/LIVE_TESTS.md`, "Code metrics"). A stage with no samples is left out. */
 const modelLatency = (played: ReadonlyArray<TraceLine>): Record<string, Percentiles> => {
 	const stages: ReadonlyArray<readonly [string, ReadonlyArray<TraceLine>]> = [
@@ -169,8 +172,9 @@ const modelLatency = (played: ReadonlyArray<TraceLine>): Record<string, Percenti
 	return Object.fromEntries(
 		stages.flatMap(([stage, lines]) => {
 			const samples = lines.flatMap((line) => number(line.attrs["latencyMs"]) ?? []);
+			const queued = lines.flatMap((line) => queueMs(line.attrs["providerTiming"]) ?? []);
 
-			return samples.length === 0 ? [] : [[stage, percentiles(samples)]];
+			return [...(samples.length === 0 ? [] : [[stage, percentiles(samples)] as const]), ...(queued.length === 0 ? [] : [[`${stage}_queue`, percentiles(queued)] as const])];
 		}),
 	);
 };

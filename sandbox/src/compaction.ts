@@ -1,6 +1,7 @@
 import type { Context } from "@earendil-works/chord";
 import type { AssistantMessage, Message, Models, SimpleStreamOptions, ThinkingLevel, ToolCall } from "@earendil-works/pi-ai";
 import type { CompactionPolicy, ModelRef } from "@earendil-works/pi-durable";
+import type { CallGate } from "./call-gate.ts";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
@@ -31,18 +32,24 @@ export interface SummaryCall {
 
 /**
  * `models` that report each summary request. pi-durable asks `completeSimple` for nothing but a compaction's summary (a turn streams),
- * and keeps the spend of those requests out of the conversation's entries, so the trace would not see them otherwise.
+ * and keeps the spend of those requests out of the conversation's entries, so the trace would not see them otherwise. With a `gate` a request waits for the conversations' model calls out (`openCallGate`).
  */
-export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall) => Promise<void>): Models =>
+export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall) => Promise<void>, gate: CallGate | null = null): Models =>
 	Object.create(models, {
 		completeSimple: {
 			value: async (...request: Parameters<Models["completeSimple"]>): Promise<AssistantMessage> => {
-				const start = new Date();
-				const message = await models.completeSimple(...request);
+				const release = await gate?.summaryStarts(request[2]?.signal);
 
-				await onSummary({ message, start, end: new Date() });
+				try {
+					const start = new Date();
+					const message = await models.completeSimple(...request);
 
-				return message;
+					await onSummary({ message, start, end: new Date() });
+
+					return message;
+				} finally {
+					release?.();
+				}
 			},
 		},
 	});

@@ -704,7 +704,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 								if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
+								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits };
 							}).pipe(Effect.onExit(() => recording.server));
 						});
 
@@ -727,7 +727,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const scoredTrial = Effect.gen(function* () {
-				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS } = yield* attempt;
+				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS, waits } = yield* attempt;
 				const report = yield* contestant.report(runDir);
 				const fields = watched.scoring.fields;
 				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
@@ -762,7 +762,16 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				const scored = yield* record({
 					outcome: "scored",
 					verifier,
-					validity: { status, client_options_changed: optionsChanged, paused_s: round(pausedS, 1), unresumed_wait: unresumed, rate_limited_calls: rateLimitedCalls, agent_outcome: agentOutcome },
+					validity: {
+						status,
+						client_options_changed: optionsChanged,
+						paused_s: round(pausedS, 1),
+						unresumed_wait: unresumed,
+						rate_limited_calls: rateLimitedCalls,
+						rate_limit_waits: waits.count,
+						rate_limit_wait_s: round(waits.waitS, 1),
+						agent_outcome: agentOutcome,
+					},
 					usage: report?.usage ?? null,
 					recordings: { server, client_frames: report?.clientFrames ?? null, resources: resourceUse },
 					extra,

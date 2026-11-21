@@ -22,6 +22,7 @@ const onVirtualClock = () => {
 		onPause: () => told.push(["pause", clock.now()]),
 		onWait: ({ waitMs }) => waits.push(waitMs),
 		onResume: (pausedMs) => told.push(["resume", pausedMs]),
+		onError: () => undefined,
 		onGiveUp: () => told.push(["give-up", clock.now()]),
 	};
 
@@ -214,13 +215,42 @@ describe("rateLimitedFetch", () => {
 		const { send, bodies } = service([{ status: 429, retryAfterS: 60 }]);
 		const abort = new AbortController();
 
-		const pending = rateLimitedFetch(send, { onPause: () => undefined, onWait: () => abort.abort(new Error("turn ended")), onResume: () => undefined, onGiveUp: () => undefined })(
-			"http://model.test",
-			{ method: "POST", body: "x", signal: abort.signal },
-		);
+		const pending = rateLimitedFetch(send, {
+			onPause: () => undefined,
+			onWait: () => abort.abort(new Error("turn ended")),
+			onResume: () => undefined,
+			onError: () => undefined,
+			onGiveUp: () => undefined,
+		})("http://model.test", { method: "POST", body: "x", signal: abort.signal });
 
 		await expect(pending).rejects.toThrow("turn ended");
 		expect(bodies).toHaveLength(1);
+	});
+});
+
+describe("the answers the hooks hear", () => {
+	const answering = (status: number) =>
+		Object.assign(async () => new Response("x".repeat(3000), { status, headers: { "x-ratelimit-remaining-tokens-minute": "0", "retry-after": "1", "content-type": "text/plain" } }), {
+			preconnect: () => undefined,
+		});
+
+	test("a refusal carries its rate-limit headers and the first 1 KB of its body", async () => {
+		const { clock, hooks, sleep } = onVirtualClock();
+		const heard: unknown[] = [];
+		const fetch = rateLimitedFetch(answering(429), { ...hooks, onWait: (refusal) => heard.push(refusal) }, { policy: POLICY, now: clock.now, sleep });
+		const pending = ask(fetch, "a");
+		await clock.advance(BOUND_MS);
+		await pending;
+		expect(heard[0]).toMatchObject({ status: 429, headers: { "x-ratelimit-remaining-tokens-minute": "0", "retry-after": "1" }, body: "x".repeat(1024) });
+	});
+
+	test("a 5xx other than 529 goes to the caller as it came and to onError with the same record", async () => {
+		const { hooks } = onVirtualClock();
+		const heard: unknown[] = [];
+		const answer = await ask(rateLimitedFetch(answering(503), { ...hooks, onError: (error) => heard.push(error) }), "a");
+		expect((await answer.text()).length).toBe(3000);
+		await Bun.sleep(10);
+		expect(heard).toEqual([{ service: "main-loop", status: 503, headers: { "x-ratelimit-remaining-tokens-minute": "0", "retry-after": "1" }, body: "x".repeat(1024) }]);
 	});
 });
 

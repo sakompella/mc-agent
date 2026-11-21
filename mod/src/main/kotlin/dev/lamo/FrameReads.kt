@@ -48,9 +48,14 @@ internal class ReadLease<T>(val name: String, now: Long = System.nanoTime()) {
         kept = emptyList()
     }
 
+    /** Pushes the lease out: somebody asks for this kind of read now. */
+    fun want(now: Long) {
+        wantedUntil.accumulateAndGet(now + FrameReads.LEASE_NS, FrameReads::later)
+    }
+
     /** A request for the read of [frame]: pushes the lease out and returns that frame's read, or null while there is none. */
     fun request(frame: Long, now: Long): FrameRead<T>? {
-        wantedUntil.accumulateAndGet(now + FrameReads.LEASE_NS, FrameReads::later)
+        want(now)
         return FrameReads.forFrame(kept, frame, now)
     }
 }

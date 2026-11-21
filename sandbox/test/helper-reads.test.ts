@@ -19,8 +19,20 @@ test("agent refuses a spec with an unknown helper read before reading credential
 	expect(ran.stderr).not.toContain("bridge token");
 });
 
-test("agent helper options enable grid names with the grid", () => {
-	expect(helperReadOptions(["heightGrid"])).toEqual({ heightGrid: true, gridNames: true, crosshair: false, entities: false, visibleSurfaces: false });
+test("agent helper options enable grid names with the grid, 5 ahead without the own column unless the run asks", () => {
+	expect(helperReadOptions(["heightGrid"])).toEqual({
+		heightGrid: true,
+		gridNames: true,
+		gridAhead: 5,
+		gridFrom: 1,
+		crosshair: false,
+		entities: false,
+		visibleSurfaces: false,
+		itemNames: false,
+		screenCues: false,
+		subtitles: false,
+	});
+	expect(helperReadOptions(["heightGrid"], { ahead: 10, ownColumn: true })).toMatchObject({ gridAhead: 10, gridFrom: 0 });
 	expect(helperReadOptions([]).heightGrid).toBe(false);
 });
 

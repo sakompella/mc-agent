@@ -33,7 +33,7 @@ export const TraceLine = Type.Object({
 	name: Type.String(),
 	start: Type.String(),
 	end: Type.Union([Type.String(), Type.Null()]),
-	status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown"), Type.Literal("interrupted")]),
+	status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown"), Type.Literal("interrupted"), Type.Literal("aborted")]),
 	attrs: Type.Record(Type.String(), JsonValue),
 });
 

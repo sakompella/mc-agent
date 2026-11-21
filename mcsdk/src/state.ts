@@ -1,7 +1,7 @@
-import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
+import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
-/** How many chat lines, entities, surfaces and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 5, surfaces: 4, stacks: 12, hazards: 3 } as const;
+/** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
+const SHOWN = { chat: 3, entities: 5, surfaces: 4, subtitles: 5, stacks: 12, hazards: 3 } as const;
 
 /** The longest line of the text, and the longest text, in characters. */
 export const STATE_LINE_CHARS = 160;
@@ -15,7 +15,10 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const centre = (entity.box.left + entity.box.right) / 2 / frame.width;
 	const tall = (entity.box.bottom - entity.box.top) / frame.height;
 
-	return { kind: entity.kind, side: centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead", size: tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small" };
+	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
+	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
+
+	return entity.item === undefined ? { kind: entity.kind, side, size } : { kind: entity.kind, item: entity.item, side, size };
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -61,31 +64,38 @@ const highest = (cell: string): number | null => {
 
 const LATERAL = ["2 left", "1 left", "", "1 right", "2 right"] as const;
 
-/** The height grid as one short text: the centre row's cells ahead, then the fluids and deep drops in the rows beside it, nearest first. */
+/**
+ * The height grid as one short text: on a grid with the own column, its cell under the feet; the centre row's cells ahead; then the fluids and deep drops in the
+ * rows beside them, nearest first. A cell the rays did not see stays `?`.
+ */
 const groundText = (grid: HeightGrid): string => {
 	const skip = grid.from === 0 ? 1 : 0;
-	const cellAt = (row: number, ahead: number): string => grid.rows[row]?.[ahead + skip] ?? grid.names?.[row]?.[ahead + skip] ?? "?";
-	const width = (grid.rows[2]?.length ?? 0) - skip;
-	const centre = Array.from({ length: width }, (_, ahead) => cellAt(2, ahead));
+	const cellAt = (row: number, rank: number): string => grid.rows[row]?.[rank] ?? grid.names?.[row]?.[rank] ?? "?";
+	const ranks = grid.rows[2]?.length ?? 0;
+	const width = ranks - skip;
+	const centre = Array.from({ length: width }, (_, ahead) => cellAt(2, ahead + skip));
 	const turn = /turned (\d+)° (left|right)/.exec(grid.turn);
+	const where = (row: number, rank: number): string => (rank < skip ? `${LATERAL[row]} of the feet` : `${rank - skip + 1} ahead ${LATERAL[row]}`);
 
 	const hazards = [0, 1, 3, 4]
 		.flatMap((row) =>
-			Array.from({ length: width }, (_, ahead) => {
-				const height = grid.rows[row]?.[ahead + skip] ?? null;
-				const name = grid.names?.[row]?.[ahead + skip] ?? null;
+			Array.from({ length: ranks }, (_, rank) => {
+				const height = grid.rows[row]?.[rank] ?? null;
+				const name = grid.names?.[row]?.[rank] ?? null;
 				const top = height === null ? null : highest(height);
 
-				if (height === null && name !== null) return [{ ahead, text: `${name} ${ahead + 1} ahead ${LATERAL[row]}` }];
+				if (height === null && name !== null) return [{ rank, text: `${name} ${where(row, rank)}` }];
 
-				return top !== null && top <= DROP_BLOCKS ? [{ ahead, text: `drop ${height} ${ahead + 1} ahead ${LATERAL[row]}` }] : [];
+				return top !== null && top <= DROP_BLOCKS ? [{ rank, text: `drop ${height} ${where(row, rank)}` }] : [];
 			}).flat(),
 		)
-		.toSorted((a, b) => a.ahead - b.ahead)
+		.toSorted((a, b) => a.rank - b.rank)
 		.slice(0, SHOWN.hazards)
 		.map(({ text }) => text);
 
-	return [`1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`, ...hazards].join("; ");
+	const ahead = `1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`;
+
+	return [...(skip === 1 ? [`feet ${cellAt(2, 0)}`] : []), ahead, ...hazards].join("; ");
 };
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
@@ -101,7 +111,9 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		crosshair: inReach(observation.crosshair),
 		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
+		subtitles: observation.subtitles === undefined || observation.subtitles === null ? null : observation.subtitles.map(({ text, cue }) => ({ text, cue })),
 		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
+		cues: observation.screenCues ?? null,
 		sky: observation.sky,
 		weather: observation.weather,
 		chat: chat.slice(-SHOWN.chat).map(({ sender, text }) => ({ sender, text })),
@@ -144,13 +156,35 @@ const inventoryText = (inventory: readonly Slot[]): string => {
 	].join("; ");
 };
 
+/** The longest action bar, title or subtitle the text quotes, in characters. */
+const CUE_TEXT_CHARS = 40;
+
+const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle }: ScreenCues): string => {
+	const quoted = (label: string, text: string | null): string | null => (text === null ? null : `${label} "${clip(text, CUE_TEXT_CHARS)}"`);
+
+	const parts = [
+		crack === null ? null : `crack stage ${crack}/9`,
+		attack === null ? null : `attack bar ${attack.eighths}/8 at the ${attack.where}`,
+		overlays.length === 0 ? null : `overlays ${overlays.join(" ")}`,
+		furnace === null
+			? null
+			: `furnace ${[furnace.flame === null ? null : `flame ${furnace.flame}/8`, furnace.arrow === null ? null : `arrow ${furnace.arrow}/8`].filter((part) => part !== null).join(" ")}`,
+		quoted("action bar", actionBar),
+		quoted("title", title),
+		quoted("subtitle", subtitle),
+	];
+
+	return `cues: ${parts.filter((part) => part !== null).join("; ") || "none drawn"}`;
+};
+
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the chat.
+ * the screen, HUD, effects and sky; the camera, feet and crosshair; the hotbar; the inventory; the entities in view; the ground ahead; the surfaces in view; the
+ * action cues; the captions; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, ground, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
 
 	const status = [
 		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
@@ -170,7 +204,7 @@ export const stateText = (state: FairState): string => {
 			? null
 			: `in view: ${
 					[
-						...entities.slice(0, SHOWN.entities).map(({ kind, side, size }) => `${kind} ${side} ${size}`),
+						...entities.slice(0, SHOWN.entities).map(({ kind, item, side, size }) => `${kind}${item === undefined ? "" : ` (${item})`} ${side} ${size}`),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
 					].join(", ") || "no entities"
 				}`;
@@ -185,6 +219,16 @@ export const stateText = (state: FairState): string => {
 					].join(", ") || "none named"
 				}`;
 
+	const captions =
+		subtitles === null
+			? null
+			: `subtitles: ${
+					[
+						...subtitles.slice(0, SHOWN.subtitles).map(({ text, cue }) => `${cue === "left" ? "< " : ""}${text}${cue === "right" ? " >" : ""}`),
+						...(subtitles.length > SHOWN.subtitles ? [`${subtitles.length - SHOWN.subtitles} more`] : []),
+					].join(", ") || "none"
+				}`;
+
 	const lines = [
 		status.filter((part) => part !== null).join("; "),
 		view.filter((part) => part !== null).join("; "),
@@ -193,6 +237,8 @@ export const stateText = (state: FairState): string => {
 		seen,
 		ground === null ? null : `ground ${ground}`,
 		shown,
+		cues === null ? null : cuesText(cues),
+		captions,
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === null ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 

@@ -19,6 +19,7 @@ internal object BridgeHttp {
 
     private val gson = Gson()
     private val frameQuery = Regex(FRAME_PARAM)
+    private val entitiesQuery = Regex("$FRAME_PARAM(&items=1)?")
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "size", "quality", "level")
@@ -150,6 +151,13 @@ internal object BridgeHttp {
                     "POST" -> chatSend(x)
                     else -> throw IllegalArgumentException("Expected GET or POST")
                 }
+            "/subtitles" -> {
+                expect(method, "GET")
+                val query = x.requestURI.rawQuery.orEmpty()
+                val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                SubtitleCapture.lease.want(System.nanoTime())
+                json(x, 200, SubtitleCapture.buffer.read(after).wire())
+            }
             "/screen" -> {
                 expect(method, "GET")
                 Lamo.awaitFreshFrame()
@@ -169,12 +177,20 @@ internal object BridgeHttp {
             }
             "/entities" -> {
                 expect(method, "GET")
-                val report = frameRead(x, Lamo.entitiesInView) ?: return json(x, 503, mapOf("error" to "No entities for that frame"))
-                json(x, 200, report.wire())
+                val query = entitiesQuery.matchEntire(x.requestURI.rawQuery ?: "")
+                requireNotNull(query) { "Expected frame=<X-Frame-Id of a frame>, then optionally &items=1" }
+                val frame = query.groupValues[1].toLong()
+                val report = frameRead(x, Lamo.entitiesInView, frame) ?: return json(x, 503, mapOf("error" to "No entities for that frame"))
+                json(x, 200, report.wire(items = query.groupValues[2].isNotEmpty()))
             }
             "/visible-surfaces" -> {
                 expect(method, "GET")
                 val report = frameRead(x, Lamo.visibleSurfaces) ?: return json(x, 503, mapOf("error" to "No visible surfaces for that frame"))
+                json(x, 200, report.wire())
+            }
+            "/screen-cues" -> {
+                expect(method, "GET")
+                val report = frameRead(x, Lamo.screenCues) ?: return json(x, 503, mapOf("error" to "No screen cues for that frame"))
                 json(x, 200, report.wire())
             }
             "/frame" -> {

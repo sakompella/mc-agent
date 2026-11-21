@@ -5,7 +5,7 @@ import { fairState } from "./state.ts";
 import { heldStep, seenOf, type StepKit } from "./steps.ts";
 import type { After, Applied, Bot, BotError, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
 
-const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities"];
+const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames"];
 
 const withoutPixels: (observation: Observation) => Seen = seenOf;
 

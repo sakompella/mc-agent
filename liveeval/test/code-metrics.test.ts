@@ -132,6 +132,17 @@ test("the main model's turns and AI calls from code are timed, in play, and a st
 	expect(codeMetrics([], null).model_latency).toEqual({});
 });
 
+test("the provider's queue time of main turns is reported beside their latency, from the turns that carry it", () => {
+	const turn = (start: number, queueMs: number | null): TraceLine => ({
+		...line("turn", "main", start, start + 1, "ok", null, { latencyMs: 1000, providerTiming: queueMs === null ? null : { queueMs, promptMs: 1, completionMs: 1 } }),
+		span: `t${start}`,
+	});
+
+	const got = codeMetrics([turn(0, 30_000), turn(2, 10_000), turn(4, null)], null);
+
+	expect(got.model_latency).toEqual({ main_turn: { count: 3, p50: 1000, p90: 1000, p99: 1000 }, main_turn_queue: { count: 2, p50: 10_000, p90: 30_000, p99: 30_000 } });
+});
+
 test("time shares are the share of the played window each kind of activity covered, overlaps counted once within a kind", () => {
 	const got = codeMetrics(
 		[

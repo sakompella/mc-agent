@@ -1,9 +1,10 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ACT_PROGRAM } from "./act.ts";
 import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
-import { isAiConfig, requestBytesOf, requestImagesOf } from "./ai-config.ts";
+import { isAiConfig, requestBytesOf, requestImagesOf, tightRateLimit } from "./ai-config.ts";
 import { frameFormatFor } from "./frame-format.ts";
 import { imageWindowFor } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
@@ -160,12 +161,14 @@ export const runAgent = async (
 			objective: options.objective,
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
+			compactionApart: tightRateLimit(alias.route) && (writerAlias === undefined || writerAlias.route === alias.route),
 			requestBytes: requestBytesOf(alias.route),
 			requestImages: requestImagesOf(alias.route, alias.model),
 			bashWaitMs: options.bashWaitMs,
 			frameFormat: frameFormatFor(alias.route, options.frameFormat),
 			stateDump: options.stateDump,
 			frames: options.frames,
+			act: options.act === true ? ACT_PROGRAM : undefined,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });

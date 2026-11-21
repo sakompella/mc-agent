@@ -141,6 +141,9 @@ internal object HeightGridReader {
         if (masksWanted) screenOcclusion.portal(intensity)
     }
 
+    /** Whether the frame drawn since the last [frameStarted] covers the whole screen, as a map or a block the camera is inside does. */
+    internal fun fullScreenDrawn() = screenOcclusion.fullScreen
+
     @JvmStatic
     fun fullScreenOverlayDrawn() {
         if (masksWanted) screenOcclusion.opaqueOverlay()

@@ -24,7 +24,7 @@ const Fraction = Type.Number({ minimum: 0, maximum: 1 });
 /** The mod's box: fractions of the frame's width and height from its top left. */
 const BoxSchema = Type.Object({ left: Fraction, top: Fraction, right: Fraction, bottom: Fraction }, { additionalProperties: false });
 
-const EntitySchema = Type.Object({ kind: Name, box: BoxSchema }, { additionalProperties: false });
+const EntitySchema = Type.Object({ kind: Name, box: BoxSchema, item: Type.Optional(Name) }, { additionalProperties: false });
 
 /** The body of `GET /entities`. Exactly this key. */
 const EntitiesSchema = Type.Object({ entities: Type.Array(EntitySchema, { maxItems: MAX_ENTITIES }) }, { additionalProperties: false });
@@ -50,5 +50,5 @@ export function parseEntities(raw: JsonValue, frame: FrameSize): Result<Entities
 		return Result.err(new BadEntities({ message: "GET /entities did not answer a list of entities" }));
 	}
 
-	return Result.ok(raw.entities.map(({ kind, box }) => ({ kind, box: pixelBox(box, frame) })));
+	return Result.ok(raw.entities.map(({ kind, box, item }) => (item === undefined ? { kind, box: pixelBox(box, frame) } : { kind, box: pixelBox(box, frame), item })));
 }

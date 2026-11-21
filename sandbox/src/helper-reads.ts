@@ -1,21 +1,36 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
+import { type Ahead, DEFAULT_AHEAD } from "./bridge/height-grid.ts";
 
-export const HELPER_READS = ["entities", "crosshair", "heightGrid", "visibleSurfaces"] as const satisfies readonly HelperRead[];
+export const HELPER_READS = ["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const satisfies readonly HelperRead[];
 
 /**
- * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29). `visibleSurfaces` waits for its own
- * ADR-0030 review (#240), so a spec names it to turn it on. A spec says `reads: []` for none.
+ * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29). `visibleSurfaces` (#240) and `itemNames` (#241) `screenCues` (#243) and `subtitles` (#242) wait for their
+ * own ADR-0030 review, so a spec names them to turn them on. A spec says `reads: []` for none.
  */
 export const DEFAULT_READS: readonly HelperRead[] = ["entities", "crosshair", "heightGrid"];
+
+/**
+ * How far the run's height grid reaches: the cells ahead in each row (5 to 10, from the same rays, which stop at 12 blocks) and whether each row starts with the
+ * rank of the player's own column (`mod/README.md`, "How far ahead" and "Own column"). A run spec's `agent.height_grid` chooses it; the default is 5 ahead without
+ * the own column until its ADR-0030 review (#244).
+ */
+export type GridReach = { ahead: Ahead; ownColumn: boolean };
+
+export const DEFAULT_GRID_REACH: GridReach = { ahead: DEFAULT_AHEAD, ownColumn: false };
 
 /** The run's helper reads, as the harness doc says them. They are set when the run starts. */
 export const helperReadsFact = (reads: readonly HelperRead[]): string =>
 	reads.length === 0 ? "No SDK helper reads are available in this run." : `These SDK reads are available in this run: ${reads.toSorted().join(", ")}. They stay the same for the whole run.`;
 
-export const helperReadOptions = (reads: readonly HelperRead[]) => ({
+export const helperReadOptions = (reads: readonly HelperRead[], reach: GridReach = DEFAULT_GRID_REACH) => ({
 	heightGrid: reads.includes("heightGrid"),
 	gridNames: true,
+	gridAhead: reach.ahead,
+	gridFrom: reach.ownColumn ? (0 as const) : (1 as const),
 	crosshair: reads.includes("crosshair"),
 	entities: reads.includes("entities"),
 	visibleSurfaces: reads.includes("visibleSurfaces"),
+	itemNames: reads.includes("itemNames"),
+	screenCues: reads.includes("screenCues"),
+	subtitles: reads.includes("subtitles"),
 });
