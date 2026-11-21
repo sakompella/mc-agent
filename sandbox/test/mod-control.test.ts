@@ -6,6 +6,10 @@ import { VirtualClock } from "./sim/virtual-clock.ts";
 import { bridgeInstant, commandId, sessionId } from "../src/bridge/ids.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { ModControl } from "../src/bridge/mod-control.ts";
+import { join } from "node:path";
+import type { RenewalEvent } from "../src/bridge/lease.ts";
+import { threadLease } from "../src/bridge/lease-thread.ts";
+import type { ControlLoss } from "../src/bridge/port.ts";
 import { Result } from "better-result";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { bootId, controlSessionId } from "../src/bridge/ids.ts";
@@ -501,23 +505,127 @@ test("a renewal timer delayed past expiry reports permanent loss without sending
 	}
 });
 
-test("a measured main-thread stall longer than the 1000 ms lease permanently loses control", async () => {
-	const bridge = new ModBridge("test-token");
-	let renewals = 0;
-	const port = new BridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock, onRenewal: () => renewals++ });
+/** The first chunk a child process prints, which the fixtures here print whole. */
+const firstOutput = async (stdout: ReadableStream<Uint8Array>): Promise<string> => {
+	const reader = stdout.getReader();
+	const first = await reader.read();
+	reader.releaseLock();
+
+	return new TextDecoder().decode(first.value).trim();
+};
+
+/** A `ModBridge` in another process, its URL and its `GET /control/status` answer. */
+const bridgeProcess = async () => {
+	const child = Bun.spawn([process.execPath, join(import.meta.dir, "sim", "mod-bridge-process.ts")], { stdout: "pipe", stderr: "inherit" });
+	const url = await firstOutput(child.stdout);
+
+	const status = async () => {
+		const answer: unknown = await (await fetch(`${url}/control/status`, { headers: { Authorization: "Bearer test-token" } })).json();
+
+		if (!Value.Check(Type.Object({ session: Type.Union([Type.String(), Type.Null()]), heldKeys: Type.Array(Type.String()) }), answer)) throw new Error("status unreadable");
+
+		return answer;
+	};
+
+	return { url, status, stop: () => child.kill() };
+};
+
+const blockThisThread = (ms: number) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+
+test("the lease is renewed while this thread is blocked for 1200 ms, and the session stays valid", async () => {
+	const bridge = await bridgeProcess();
+	const renewals: RenewalEvent[] = [];
+	const losses: unknown[] = [];
+	const port = new BridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock, onRenewal: (event) => renewals.push(event), onControlLost: (session) => losses.push(session) });
 
 	try {
-		(await port.acquire(sessionId("test"))).unwrap();
+		const session = (await port.acquire(sessionId("test"))).unwrap();
 		const before = performance.now();
 		const timerDelay = new Promise<number>((resolve) => setTimeout(() => resolve(performance.now() - before - 10), 10));
-		// Deliberately block the broker's event loop, without busy-waiting or loading the host.
-		Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 1200);
+		// Block this thread as a long synchronous commit would, without busy-waiting or loading the host.
+		blockThisThread(1200);
+		const unblocked = systemClock.now();
 
 		expect(await timerDelay).toBeGreaterThan(1000);
-		expect(await port.controlLost).toMatchObject({ reason: "renewal timer passed lease expiry" });
-		expect(renewals).toBe(0);
+		const answered = renewals.filter((event) => event.phase === "answered" && event.error === null && event.at < unblocked);
+		expect(answered.length).toBeGreaterThanOrEqual(3);
+		expect((await bridge.status()).session).toBe(session.id);
+		await Bun.sleep(400);
+		expect(losses).toEqual([]);
+		expect((await bridge.status()).session).toBe(session.id);
 	} finally {
 		await port.close();
 		bridge.stop();
 	}
+});
+
+test("closing the port stops renewal and releases the session", async () => {
+	const bridge = await bridgeProcess();
+	const renewals: RenewalEvent[] = [];
+	const port = new BridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock, onRenewal: (event) => renewals.push(event) });
+
+	try {
+		(await port.acquire(sessionId("test"))).unwrap();
+		await Bun.sleep(400);
+		await port.close();
+		const closed = renewals.length;
+		expect(closed).toBeGreaterThan(0);
+		expect((await bridge.status()).session).toBeNull();
+		await Bun.sleep(700);
+		expect(renewals).toHaveLength(closed);
+	} finally {
+		bridge.stop();
+	}
+});
+
+test.each(["killed", "ending without closing"])("a lease holder's process %s stops renewing, and the mod drops its held keys at expiry", async (how) => {
+	const bridge = await bridgeProcess();
+	const holder = Bun.spawn([process.execPath, join(import.meta.dir, "fixtures", "lease-holder.ts"), bridge.url, how === "killed" ? "wait" : "exit"], { stdout: "pipe", stderr: "inherit" });
+
+	try {
+		expect(await firstOutput(holder.stdout)).toBe("held");
+
+		if (how === "killed") holder.kill("SIGKILL");
+		await holder.exited;
+		const gone = performance.now();
+		expect((await bridge.status()).heldKeys).toEqual(["forward"]);
+
+		while ((await bridge.status()).session !== null) {
+			expect(performance.now() - gone).toBeLessThan(1500);
+			await Bun.sleep(50);
+		}
+
+		expect((await bridge.status()).heldKeys).toEqual([]);
+	} finally {
+		holder.kill();
+		bridge.stop();
+	}
+});
+
+const leaseEvents = () => {
+	const losses: ControlLoss[] = [];
+
+	return { losses, events: { lost: (loss: ControlLoss) => losses.push(loss), renewal: () => undefined, sampled: () => undefined } };
+};
+
+const connection = { baseUrl: "http://127.0.0.1:9", token: "t", timeoutMs: 100 };
+
+test("a lease worker that fails to start fails the acquire and reports no loss", async () => {
+	const { losses, events } = leaseEvents();
+	const lease = threadLease(connection, systemClock, join(import.meta.dir, "fixtures", "failing-lease-worker.ts"))(events);
+	const acquired = await lease.acquire();
+	expect(acquired.isErr() && acquired.error.message).toContain("lease worker failed");
+	expect(losses).toEqual([]);
+	await lease.stop();
+});
+
+test("a lease worker that fails while holding a session reports it lost once, and later requests fail", async () => {
+	const { losses, events } = leaseEvents();
+	const lease = threadLease(connection, systemClock, join(import.meta.dir, "fixtures", "crashing-lease-worker.ts"))(events);
+	(await lease.acquire()).unwrap();
+	await Bun.sleep(300);
+	expect(losses).toEqual([{ session: controlSessionId("crashing"), at: expect.any(Number), expiresAt: null, reason: expect.stringContaining("renewal crashed") }]);
+	expect((await lease.acquire()).isErr()).toBe(true);
+	await lease.stop();
+	expect(losses).toHaveLength(1);
 });
