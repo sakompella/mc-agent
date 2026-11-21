@@ -33,6 +33,8 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { carriedTranscript } from "./carry.ts";
+import { takeProviderTiming } from "./provider-timing.ts";
+import { openCallGate } from "./call-gate.ts";
 import { compactionFor, gameSummary, objectiveText, pinObjective, reportingSummaries } from "./compaction.ts";
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -345,6 +347,11 @@ export type MainLoopOptions = {
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
 	stateDump?: boolean;
+	/**
+	 * Whether a compaction summary request and a model call of the conversations wait for each other (`openCallGate`), for a main model on a route with a tight rate
+	 * limit, where a summary's tokens and a turn's would together pass it (`tightRateLimit`). Off unless true.
+	 */
+	compactionApart?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
 	frames?: boolean;
 	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries, by what its text leaves (`windowImagesIn`); no bound unless given. */
@@ -410,6 +417,46 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	let turn: string | null = null;
 	/** The newest turn of each fork and task child, which its tool calls hang under. */
 	const sideTurns = new Map<ConversationId, string>();
+	/** The conversations whose model request is out, and since when: a turn the run stops during has no reply to make its span from. */
+	const requesting = new Map<ConversationId, Date>();
+	const gate = options.compactionApart === true ? openCallGate<ConversationId>() : null;
+
+	/** Aborts `conversation`. A model request of it still out then has no reply to make its span from, so it is traced as a turn with status `aborted` and the time it had waited. */
+	const aborting = async (conversation: Pick<Conversation, "id" | "abort">): Promise<void> => {
+		await conversation.abort(context);
+		gate?.callEnds(conversation.id);
+		const start = requesting.get(conversation.id);
+
+		if (start === undefined) return;
+		requesting.delete(conversation.id);
+		const end = new Date();
+		const child = children.get(conversation.id);
+
+		await runtime.trace({
+			execution: null,
+			span: spanId(),
+			parent: forkTasks.get(conversation.id)?.parent ?? child?.parent ?? null,
+			kind: "turn",
+			name: conversation.id === root.id ? "main" : child === undefined ? "fork" : "task",
+			start: start.toISOString(),
+			end: end.toISOString(),
+			status: "aborted",
+			attrs: {
+				alias: options.alias,
+				model: options.model.modelId,
+				stopReason: "aborted",
+				latencyMs: end.getTime() - start.getTime(),
+				playedMs: options.segmentPlayedMs(),
+				tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null },
+				providerTiming: null,
+				cost: 0,
+				error: "the model request was aborted before it answered",
+				toolCalls: [],
+				task: child?.id ?? null,
+			},
+		});
+	};
+
 	/** The task children by task id and by conversation. Each is kept for the run, to be resumed; it runs a container only during a turn. */
 	const tasks = new Map<string, TaskChild>();
 	const children = new Map<ConversationId, TaskChild>();
@@ -852,7 +899,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						return { text: taskText(child.id, "running", TASK_STARTED, "Background task started"), ok: true, attrs };
 					}
 
-					const cancel = () => void child.conversation.abort(context);
+					const cancel = () => void aborting(child.conversation);
 
 					abortSignal?.addEventListener("abort", cancel, { once: true });
 
@@ -927,6 +974,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				hook(GenerationTask, {
 					beforeRequest: async (request, api, { abortSignal }) => {
 						await unpaused(abortSignal);
+						await gate?.callStarts(api.conversationId, abortSignal);
+						requesting.set(api.conversationId, new Date());
 
 						const messages = sent(request.messages);
 
@@ -934,6 +983,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					},
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
+						requesting.delete(api.conversationId);
+						gate?.callEnds(api.conversationId);
 
 						const span = spanId();
 						const fork = forkTasks.get(api.conversationId);
@@ -965,7 +1016,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 								stopReason: message.stopReason,
 								latencyMs: message.durationMs ?? null,
 								playedMs: options.segmentPlayedMs(),
-								tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
+								tokens: {
+									input: message.usage.input,
+									output: message.usage.output,
+									cacheRead: message.usage.cacheRead,
+									cacheWrite: message.usage.cacheWrite,
+									reasoning: message.usage.reasoning ?? null,
+								},
+								providerTiming: takeProviderTiming(message.responseId),
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
 								toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
@@ -1013,30 +1071,41 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const harness = await Harness.open(
 		options.storage,
 		{
-			models: reportingSummaries(options.models, ({ message, start, end }) => {
-				compacted();
+			models: reportingSummaries(
+				options.models,
+				({ message, start, end }) => {
+					compacted();
 
-				return runtime.trace({
-					execution: null,
-					span: spanId(),
-					parent: turn,
-					kind: "compaction",
-					name: "summary",
-					start: start.toISOString(),
-					end: end.toISOString(),
-					status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
-					attrs: {
-						alias: writer?.alias ?? options.alias,
-						model: message.model,
-						stopReason: message.stopReason,
-						latencyMs: end.getTime() - start.getTime(),
-						playedMs: options.segmentPlayedMs(),
-						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
-						cost: message.usage.cost.total,
-						error: message.errorMessage ?? null,
-					},
-				});
-			}),
+					return runtime.trace({
+						execution: null,
+						span: spanId(),
+						parent: turn,
+						kind: "compaction",
+						name: "summary",
+						start: start.toISOString(),
+						end: end.toISOString(),
+						status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
+						attrs: {
+							alias: writer?.alias ?? options.alias,
+							model: message.model,
+							stopReason: message.stopReason,
+							latencyMs: end.getTime() - start.getTime(),
+							playedMs: options.segmentPlayedMs(),
+							tokens: {
+								input: message.usage.input,
+								output: message.usage.output,
+								cacheRead: message.usage.cacheRead,
+								cacheWrite: message.usage.cacheWrite,
+								reasoning: message.usage.reasoning ?? null,
+							},
+							providerTiming: takeProviderTiming(message.responseId),
+							cost: message.usage.cost.total,
+							error: message.errorMessage ?? null,
+						},
+					});
+				},
+				gate,
+			),
 			registry,
 			settings: { compaction: shelley ? { ...compaction, backgroundTokens: 0 } : compaction, steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined =>
@@ -1098,7 +1167,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		const cancel = () => {
 			finishedForks.add(fork.id);
-			void fork.abort(context);
+			void aborting(fork);
 		};
 
 		task.signal.addEventListener("abort", cancel, { once: true });
@@ -1118,7 +1187,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		} finally {
 			finishedForks.add(fork.id);
 			forkConversations.delete(fork);
-			await fork.abort(context);
+			await aborting(fork);
 			await forkEnv.cleanup(context);
 			forkEnvs.delete(fork.id);
 			task.signal.removeEventListener("abort", cancel);
@@ -1179,8 +1248,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			runtime.deaths.listen(null);
 			runtime.forks.listen(null);
 			await runtime.closeGame();
-			await Promise.all([...forkConversations, ...[...tasks.values()].map((child) => child.conversation)].map((conversation) => conversation.abort(context)));
-			await root.abort(context);
+			await Promise.all([...forkConversations, ...[...tasks.values()].map((child) => child.conversation)].map((conversation) => aborting(conversation)));
+			await aborting(root);
 			const start = new Date().toISOString();
 			const phase = { span: spanId(), limits, outputTokens: 0, spent: Promise.withResolvers<PostRunEnd>() };
 			const stopped = Promise.withResolvers<PostRunEnd>();
@@ -1196,7 +1265,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				await root.submit({ type: "input", content: timed(new Date().toISOString(), options.playedMs(0), RUN_OVER), requestId: "run-over" }, context);
 				const ended = await Promise.race([root.waitForIdle(context).then((): PostRunEnd => "turn-ended"), phase.spent.promise, stopped.promise]);
 
-				if (ended !== "turn-ended") await root.abort(context);
+				if (ended !== "turn-ended") await aborting(root);
 				await runtime.trace({
 					execution: null,
 					span: phase.span,
@@ -1225,21 +1294,21 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 			return runSteps([
 				{ name: "chat intake", run: () => intake },
-				{ name: "conversation", run: () => root.abort(context) },
+				{ name: "conversation", run: () => aborting(root) },
 				{ name: "turn watch", run: stopWatch },
 				{ name: "bash commands", run: () => bash.stop() },
 				{ name: "environment", run: () => env.cleanup(context) },
 				{
 					name: "forks",
 					run: async () => {
-						await Promise.all([...forkConversations].map((fork) => fork.abort(context)));
+						await Promise.all([...forkConversations].map((fork) => aborting(fork)));
 						await Promise.all(activeForks);
 					},
 				},
 				{
 					name: "subagents",
 					run: async () => {
-						await Promise.all([...tasks.values()].map((child) => child.conversation.abort(context)));
+						await Promise.all([...tasks.values()].map((child) => aborting(child.conversation)));
 						await Promise.all([...tasks.values()].map((child) => child.turn));
 					},
 				},

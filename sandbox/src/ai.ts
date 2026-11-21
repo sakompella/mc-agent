@@ -10,6 +10,7 @@ import { type FrameSetting, frameFormatFor, modelImage } from "./frame-format.ts
 import type { Images } from "./images.ts";
 import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
+import { takeProviderTiming } from "./provider-timing.ts";
 import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { RunSpend } from "./spend.ts";
@@ -139,7 +140,8 @@ export const createAi = (options: AiOptions) => {
 				);
 
 				usage = answer.usage;
-				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
+				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning ?? null };
+				attrs.providerTiming = takeProviderTiming(answer.responseId);
 				charge(alias.paid ? usage.cost.total : 0);
 
 				if (answer.stopReason === "error" || answer.stopReason === "aborted") return refuse("model-error", "the model call failed");

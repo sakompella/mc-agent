@@ -121,7 +121,7 @@ const RuntimeTraceLine = Type.Object(
 		name: Type.String({ minLength: 1, maxLength: 128 }),
 		start: Type.String(),
 		end: Type.Union([Type.String(), Type.Null()]),
-		status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown")]),
+		status: Type.Union([Type.Literal("ok"), Type.Literal("refused"), Type.Literal("error"), Type.Literal("unknown"), Type.Literal("aborted")]),
 		attrs: Type.Record(Type.String(), Type.Unknown()),
 	},
 	{ additionalProperties: false },

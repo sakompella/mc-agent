@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
+import { takeProviderTiming } from "../src/provider-timing.ts";
 
 const KIMI = Value.Parse(AiConfig, { aliases: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "high" } } });
 
@@ -41,6 +42,39 @@ const KIMI_ANSWER =
 	sseChunks({ tool_calls: [{ index: 0, id: "call_1", type: "function", function: { name: "bash", arguments: '{"command":"ls"}' } }] }, null) +
 	sseChunks({}, "tool_calls") +
 	`data: ${JSON.stringify({ id: "c1", object: "chat.completion.chunk", model: "ep-123", choices: [], usage: { prompt_tokens: 10, completion_tokens: 5, total_tokens: 15 } })}\n\ndata: [DONE]\n\n`;
+
+test("a Cerebras reply's time_info and reasoning tokens are kept for the span of its call, once", async () => {
+	const usage = {
+		id: "c9",
+		object: "chat.completion.chunk",
+		model: "ep-123",
+		choices: [],
+		usage: { prompt_tokens: 10, completion_tokens: 5, completion_tokens_details: { reasoning_tokens: 3 } },
+		time_info: { queue_time: 30.5, prompt_time: 0.25, completion_time: 1.5 },
+	};
+
+	const server = Bun.serve({
+		port: 0,
+		fetch: async () =>
+			new Response(`${sseChunks({ role: "assistant", reasoning: "x" }, null).replace("c1", "c9")}data: ${JSON.stringify(usage)}\n\ndata: [DONE]\n\n`, {
+				headers: { "content-type": "text/event-stream" },
+			}),
+	});
+
+	try {
+		const ai = configuredAiOptions(KIMI, "/unused", () => fetch, { CEREBRAS_BASE_URL: `http://127.0.0.1:${server.port}/v1`, CEREBRAS_API_KEY: "route-key" });
+		const main = ai.aliases.main;
+
+		if (main?.kind !== "llm") throw new Error("no main llm alias");
+		const answer = await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "Hi.", timestamp: 1 }] }, { apiKey: "route-key" });
+
+		expect(answer.usage.reasoning).toBe(3);
+		expect(takeProviderTiming(answer.responseId)).toEqual({ queueMs: 30_500, promptMs: 250, completionMs: 1500 });
+		expect(takeProviderTiming(answer.responseId)).toBeNull();
+	} finally {
+		await server.stop(true);
+	}
+});
 
 type Sent = {
 	messages: { role: string; reasoning?: string; tool_calls?: { id: string }[] }[];

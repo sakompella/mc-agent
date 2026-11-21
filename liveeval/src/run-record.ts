@@ -129,6 +129,8 @@ const Validity = Schema.Struct({
 	paused_s: Seconds,
 	unresumed_wait: Schema.Boolean,
 	rate_limited_calls: Count,
+	rate_limit_waits: Schema.optionalKey(Count),
+	rate_limit_wait_s: Schema.optionalKey(Seconds),
 	agent_outcome: Schema.NullOr(Schema.String),
 });
 
@@ -340,6 +342,8 @@ export const ResultRow = Schema.Union([
 		client_frames: Schema.NullOr(Schema.JsonObject),
 		agent_outcome: Schema.NullOr(Schema.String),
 		rate_limited_calls: Count,
+		rate_limit_waits: Schema.optionalKey(Count),
+		rate_limit_wait_s: Schema.optionalKey(Seconds),
 		code: Schema.optionalKey(CodeMetrics),
 	}),
 ]);
