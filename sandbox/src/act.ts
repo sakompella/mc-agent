@@ -22,7 +22,7 @@ export const ActArgs = Type.Object({
 
 export const ACT_DESCRIPTION = [
 	"Runs a short TypeScript snippet in a warm runtime: one Bun process in the sandbox, kept between calls, that holds an SDK connection and takes control before each snippet, so a call costs tens of milliseconds, not a new program.",
-	"The snippet is the body of an async function, or one expression; `await` works. In scope: `mcsdk`, `core` and `bot` (mcsdk's), `waitFor`, `state` (the `FairState` before the snippet ran) and `kept`, one object kept across calls for your own values. Import with `await import(...)`.",
+	"The snippet is the body of an async function, or one expression; `await` works. In scope: `mcsdk`, `core` and `bot` (mcsdk's), `waitFor`, `state` (the `FairState` before the snippet ran, read only when the snippet names it) and `kept`, one object kept across calls for your own values. Import with `await import(...)`.",
 	"The call answers the snippet's value (`return` it, or write one expression), its console output and the state after it, or what it threw.",
 	"Calls run one at a time. One that passes its `timeout` kills the runtime, which releases the keys and loses `kept`; the next call starts a new one. A program run with bash that takes control preempts the runtime until its next act.",
 	"Use act for a few quick steps at a time, such as look, observe, aim and mine; write a program and run it with bash for longer work.",

@@ -2,7 +2,7 @@
 /**
  * The warm runtime behind the main loop's `act` tool: one execution, kept for the run, that runs each snippet the main loop drops into DIR as `N.json`
  * (`{ code }`, N counting from 1) and answers it on stdout as one JSON line, `{ act: N, ok, result, output, state, ms }`. It writes `{ ready: true }` once it holds control.
- * A snippet is the body of an async function with `mcsdk`, `core`, `bot`, `waitFor`, `state` (the state before it ran) and `kept` (one object kept across snippets) in scope;
+ * A snippet is the body of an async function with `mcsdk`, `core`, `bot`, `waitFor`, `state` (the state before it ran, read only when the snippet names `state`, as each read waits for a frame) and `kept` (one object kept across snippets) in scope;
  * a snippet that is one expression answers its value. Its console output is its `output`, not this process's.
  */
 import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
@@ -82,9 +82,9 @@ const run = async (id: number, code: string): Promise<void> => {
 
 		if (control.isErr() || !control.value.held) capture(`control not held: ${control.isErr() ? control.error.kind : "the run is paused"}`);
 		const snippet = await load(id, code);
-		const before = await stateNow();
+		const state = /\bstate\b/.test(code) ? (await stateNow()).state : null;
 
-		result = await snippet({ mcsdk, core, bot: mcsdk.bot, waitFor: mcsdk.waitFor, state: before.state, kept });
+		result = await snippet({ mcsdk, core, bot: mcsdk.bot, waitFor: mcsdk.waitFor, state, kept });
 	} catch (error) {
 		ok = false;
 		result = error instanceof Error ? (error.stack ?? error.message) : String(error);
