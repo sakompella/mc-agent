@@ -98,9 +98,9 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 	];
 };
 
-/** The unit instances a set needs on this host: its server when the server runs here, its client when the client does, a tunnel when the client is on a Mac. */
+/** The unit instances a set needs on this host: its server when the server runs here (not for a player of another set's server, MC_PLAYER_OF), its client when the client does, a tunnel when the client is on a Mac. */
 export const instancesOf = (set: string, settings: Settings): ReadonlyArray<string> => {
-	const server = settings.get("MC_SERVER_SSH") ? [] : [`lamo-server@${set}.service`];
+	const server = settings.get("MC_SERVER_SSH") || settings.get("MC_PLAYER_OF") ? [] : [`lamo-server@${set}.service`];
 	const clientHost = settings.get("MC_CLIENT_SSH") ? (settings.get("MC_CLIENT_PLATFORM") === "Darwin" ? [`lamo-tunnel@${set}.service`] : []) : [`lamo-client@${set}.service`];
 
 	return [...server, ...clientHost];

@@ -112,6 +112,18 @@ test("the whitelist gets the tracked names and a named set's player, and keeps e
 	expect(entries).toContainEqual({ uuid: offlineUuid("lamo_b"), name: "lamo_b" });
 });
 
+test("max-players is 4 unless the set says MC_MAX_PLAYERS, and a value that is not a count is refused", async () => {
+	const dir = freshDir();
+
+	await setup(dir, SITE);
+	expect(text(dir, "server.properties")).toContain("max-players=4\n");
+
+	await setup(dir, { ...SITE, MC_MAX_PLAYERS: "12" });
+	expect(text(dir, "server.properties")).toContain("max-players=12\n");
+
+	for (const count of ["0", "x", "1000"]) expect(await failure(freshDir(), { ...SITE, MC_MAX_PLAYERS: count })).toContain("MC_MAX_PLAYERS");
+});
+
 test("an offline player's UUID is the one Java makes from its name", () => {
 	expect(offlineUuid("Notch")).toBe("b50ad385-829d-3141-a216-7e7d7539ba7f");
 });

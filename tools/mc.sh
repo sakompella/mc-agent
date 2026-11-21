@@ -31,6 +31,10 @@ fi
 # shellcheck source=/dev/null
 [[ -f $SITE_FILE ]] && source "$SITE_FILE"
 PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
+# A player of another set's server (tools/clients.sh) owns no server: only its client commands apply.
+if [[ -n ${MC_PLAYER_OF:-} ]]; then
+  case ${1:-} in up | down | sync-server | run-server) echo "set $LAMO_SET is a player of $MC_PLAYER_OF's server; run '$1' on set $MC_PLAYER_OF" >&2; exit 2 ;; esac
+fi
 # Open plains with a clear view (seed 424242).
 SPAWN_XYZ="900 77 101"
 SPAWN_POSE="900.5 77 101.5 0 5"
@@ -258,7 +262,7 @@ install_plugin() {
 
 # The files the server side needs from the checkout, laid out as in the repo under $MC_SERVER_DIR on the ssh host: server/, setup-server
 # bundled into one file that needs only bun (tools/src/setup-server.js, which server/run.sh runs where the checkout's .ts is missing), and
-# the four site.env keys server.properties is made from (mode 600: one is the RCON password), with the set's MC_PLAYER for the whitelist.
+# the site.env keys server.properties is made from (mode 600: one is the RCON password), with the set's MC_PLAYER for the whitelist.
 export_to_server() {
   local dir stage
   dir=$(quoted "$MC_SERVER_DIR")
@@ -267,7 +271,7 @@ export_to_server() {
   bun build "$ROOT/tools/src/setup-server.ts" --target=bun --outfile "$stage/tools/src/setup-server.js" >/dev/null
   COPYFILE_DISABLE=1 tar -C "$stage" --no-xattrs -cf - server tools | on_server "mkdir -p $dir && tar -xf - -C $dir"
   rm -rf "$stage"
-  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER|BLUEMAP_PORT)=' "$SITE_FILE" |
+  grep -E '^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER|BLUEMAP_PORT|MAX_PLAYERS)=' "$SITE_FILE" |
     on_server "mkdir -p $dir/run && umask 077 && cat > $dir/run/site.env"
 }
 
