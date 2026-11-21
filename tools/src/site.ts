@@ -40,6 +40,8 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	clientSsh: Schema.optional(Schema.NonEmptyArray(Schema.String)),
 	serverDir: Schema.optional(Schema.String),
 	clientDir: Schema.optional(Schema.String),
+	/** MC_CLIENT_LAUNCHER: a renamed copy of the JDK's java; the guard starts it with one @file of arguments, so the process list shows neither the game's class nor its paths. */
+	clientLauncher: Schema.optional(Schema.String),
 }) {
 	get isDefault(): boolean {
 		return this.name === DEFAULT_SET;
@@ -256,6 +258,7 @@ export class Sets extends Context.Service<
 						clientSsh: words("MC_CLIENT_SSH"),
 						serverDir: settings.get("MC_SERVER_DIR"),
 						clientDir: settings.get("MC_CLIENT_DIR"),
+						clientLauncher: settings.get("MC_CLIENT_LAUNCHER"),
 					});
 				});
 

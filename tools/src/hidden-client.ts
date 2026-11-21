@@ -53,6 +53,9 @@ export const hiddenCommand = (command: ReadonlyArray<string>, stage: Stage, hand
 		return hidden;
 	});
 
+/** Java's @argfile text for `args`: each one in double quotes, a backslash or quote escaped, one per line. */
+export const argumentFile = (args: ReadonlyArray<string>): string => `${args.map((arg) => `"${arg.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join("\n")}\n`;
+
 export interface GuardOptions {
 	/** 0 means no deadline, for long runs. */
 	readonly deadlineMs?: number;
@@ -89,9 +92,14 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 		const when = stamp(new Date(yield* Clock.currentTimeMillis));
 		const handshake = join(out, `handshake-${stage}-${when}`);
 		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: clientGcLog(root, set) });
-		const command = yield* hiddenCommand(launch, stage, handshake);
+		const hidden = yield* hiddenCommand(launch, stage, handshake);
 
 		yield* fs.makeDirectory(out, { recursive: true });
+
+		const argumentsPath = join(out, `launch-${stage}.args`);
+		const command = set.clientLauncher === undefined ? hidden : [set.clientLauncher, `@${argumentsPath}`];
+
+		if (set.clientLauncher !== undefined) yield* fs.writeFileString(argumentsPath, argumentFile(hidden.slice(1)));
 
 		return {
 			cwd: target,

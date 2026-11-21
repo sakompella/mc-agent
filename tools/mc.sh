@@ -293,13 +293,13 @@ cmd_run_server() {
   SERVER_DIR=$SERVER exec "$ROOT/server/run.sh" run
 }
 
-# The bridge port of a client on a Mac, forwarded to this host over ssh, in the foreground, for its boot unit.
+# The bridge port of a client on a Mac, forwarded to this host over ssh, in the foreground, for its boot unit. The far end is the ssh host's own loopback, or MC_TUNNEL_TARGET as that host sees it (a Mac behind a Lima VM: host.lima.internal).
 cmd_tunnel() {
   local ssh_command
   [[ -n ${MC_CLIENT_SSH:-} && ${MC_CLIENT_PLATFORM:-} == Darwin ]] || { echo "set $LAMO_SET's client is not on a Mac over ssh; there is no tunnel" >&2; return 2; }
   read -ra ssh_command <<< "$MC_CLIENT_SSH"
   exec "${ssh_command[0]}" -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
-    -L "127.0.0.1:${MC_CLIENT_PORT:?}:127.0.0.1:${MC_CLIENT_PORT}" "${ssh_command[@]:1}"
+    -L "127.0.0.1:${MC_CLIENT_PORT:?}:${MC_TUNNEL_TARGET:-127.0.0.1}:${MC_CLIENT_PORT}" "${ssh_command[@]:1}"
 }
 
 cmd_logs() {

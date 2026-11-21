@@ -455,6 +455,13 @@ test("tunnel forwards the set's bridge port to the same port on this host throug
 	expect(host.recorded()).toEqual(["ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -L 127.0.0.1:8773:127.0.0.1:8773 -i /k mac"]);
 });
 
+test("tunnel ends at MC_TUNNEL_TARGET, the bridge host as the ssh host sees it, when the set names one", () => {
+	const host = checkout(`${LOCAL}MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh vm"\nMC_CLIENT_DIR=/vm/relay\nMC_CLIENT_PORT=8777\nMC_TUNNEL_TARGET=host.lima.internal\n`);
+
+	expect(host.mc(["tunnel"]).code).toBe(0);
+	expect(host.recorded()).toEqual(["ssh -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 -L 127.0.0.1:8777:host.lima.internal:8777 vm"]);
+});
+
 test("wait-server returns once the server answers RCON, whatever an earlier run left in the console log", () => {
 	const host = checkout(LOCAL);
 
