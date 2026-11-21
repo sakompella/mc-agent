@@ -71,7 +71,10 @@
       "workspace": "${DIRECTOR_HOME}/state/workspace",
       "skipBootstrap": true,
       "model": {
-        "primary": "${DIRECTOR_MODEL}"
+        "primary": "${DIRECTOR_MODEL}",
+        "fallbacks": [
+          "anthropic/claude-sonnet-5-5"
+        ]
       },
       "models": {
         "cerebras/moonshotai-kimi-k3.1-pro-trial": {

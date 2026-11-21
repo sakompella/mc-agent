@@ -46,3 +46,4 @@ Rules:
 | [0046](ai-approved/0046-typescript-only.md) | The project is TypeScript; Python left at tag `python-final` | agent |
 | [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames available, not required | agent |
 | [0048](ai-approved/0048-team-runs.md) | Team runs: several agents on one world, no assigned roles, pushed messages and a shared folder, one team score | agent |
+| [0049](ai-approved/0049-openclaw-director.md) | A director outside the game (OpenClaw) runs the swarm: MCP tools over team runs, chat channels, scheduled check-ins, a world that lasts | agent |
