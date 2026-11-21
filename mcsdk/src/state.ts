@@ -18,7 +18,7 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
 	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
 
-	return entity.item === undefined ? { kind: entity.kind, side, size } : { kind: entity.kind, item: entity.item, side, size };
+	return { kind: entity.kind, item: entity.item, side, size };
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -127,7 +127,7 @@ const clip = (line: string, chars: number): string => (line.length <= chars ? li
 const hotbarText = (hotbar: Hotbar | null, inventory: readonly Slot[] | null): string | null => {
 	if (hotbar !== null) {
 		const stacks = hotbar.slots.flatMap((stack, slot) =>
-			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === undefined ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
+			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === null ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
 		);
 
 		return `hotbar, slot ${hotbar.selected + 1} selected${hotbar.slots[hotbar.selected] === null ? " (empty)" : ""}: ${stacks.join(", ") || "empty"}`;
@@ -204,7 +204,7 @@ export const stateText = (state: FairState): string => {
 			? null
 			: `in view: ${
 					[
-						...entities.slice(0, SHOWN.entities).map(({ kind, item, side, size }) => `${kind}${item === undefined ? "" : ` (${item})`} ${side} ${size}`),
+						...entities.slice(0, SHOWN.entities).map(({ kind, item, side, size }) => `${kind}${item === null ? "" : ` (${item})`} ${side} ${size}`),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
 					].join(", ") || "no entities"
 				}`;

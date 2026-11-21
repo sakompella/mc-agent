@@ -449,6 +449,12 @@ export class Game {
 			inventory: screen?.inventory ?? null,
 			sky: screen?.sky ?? null,
 			weather: screen?.weather ?? null,
+			heightGrid: null,
+			crosshair: null,
+			entities: null,
+			visibleSurfaces: null,
+			screenCues: null,
+			subtitles: null,
 		};
 
 		for (const read of reads) {
@@ -460,7 +466,7 @@ export class Game {
 					observation.crosshair = frame.crosshair;
 					break;
 				case "entities":
-					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box }) => ({ kind, box })) ?? null);
+					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box }) => ({ kind, box, item: null })) ?? null);
 					break;
 				case "visibleSurfaces":
 					observation.visibleSurfaces = frame.visibleSurfaces;

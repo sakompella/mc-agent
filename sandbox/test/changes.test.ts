@@ -29,7 +29,7 @@ const hud: gs.Generator<Hud> = gs.record({ health: small, hunger: small, armor: 
 const hotbarStack: gs.Generator<HotbarStack> = gs.composite((tc) => {
 	const durability = tc.draw(gs.optional(gs.sampledFrom([0.5, 1])));
 
-	return durability === null ? tc.draw(stack) : { ...tc.draw(stack), durability };
+	return { ...tc.draw(stack), durability };
 });
 
 const hotbar: gs.Generator<Hotbar> = gs.record({ slots: gs.arrays(gs.optional(hotbarStack), { minSize: 9, maxSize: 9 }), selected: small });
@@ -69,7 +69,12 @@ const seen = gs.composite((tc): Seen => {
 		inventory: tc.draw(gs.optional(inventory)),
 		sky: null,
 		weather: null,
+		heightGrid: null,
 		crosshair: tc.draw(gs.optional(crosshair)),
+		entities: null,
+		visibleSurfaces: null,
+		screenCues: null,
+		subtitles: null,
 	};
 });
 
@@ -104,12 +109,28 @@ const replayInventory = (slots: readonly Slot[], changes: NonNullable<Changed["i
 
 const shown = (screen: Seen["screen"]) => (screen === null ? null : { kind: screen.kind, title: screen.title });
 
+const NOTHING: Changed = {
+	health: null,
+	hunger: null,
+	armor: null,
+	air: null,
+	xpLevel: null,
+	hotbar: [],
+	durability: [],
+	selected: null,
+	screen: null,
+	slots: [],
+	carried: null,
+	inventory: [],
+	crosshair: null,
+};
+
 describe("what an action changed", () => {
 	test("a state compared with itself changed nothing", () => {
 		hegel.test((tc) => {
 			const state = tc.draw(seen);
 
-			expect(changesBetween(state, structuredClone(state))).toEqual({});
+			expect(changesBetween(state, structuredClone(state))).toEqual(NOTHING);
 		});
 	});
 
@@ -119,46 +140,48 @@ describe("what an action changed", () => {
 			const after = tc.draw(seen);
 			const changed = changesBetween(before, after);
 
-			for (const change of Object.values(changed)) if ("from" in change) expect(change.from).not.toEqual(change.to);
+			expect(Object.keys(changed).toSorted()).toEqual(Object.keys(NOTHING).toSorted());
+
+			for (const change of Object.values(changed)) if (change !== null && "from" in change) expect(change.from).not.toEqual(change.to);
 
 			if (before.hud !== null && after.hud !== null) {
-				const replayed = { ...before.hud, ...Object.fromEntries(HUD_KEYS.flatMap((key) => (changed[key] === undefined ? [] : [[key, changed[key].to]]))) };
+				const replayed = { ...before.hud, ...Object.fromEntries(HUD_KEYS.flatMap((key) => (changed[key] === null ? [] : [[key, changed[key].to]]))) };
 
 				expect(replayed).toEqual(after.hud);
-			} else expect(HUD_KEYS.filter((key) => key in changed)).toEqual([]);
+			} else expect(HUD_KEYS.filter((key) => changed[key] !== null)).toEqual([]);
 
 			if (before.hotbar !== null && after.hotbar !== null) {
-				expect(replayHotbar(before.hotbar.slots, changed.hotbar ?? [])).toEqual(after.hotbar.slots.map((slot) => (slot === null ? null : { name: slot.name, count: slot.count })));
+				expect(replayHotbar(before.hotbar.slots, changed.hotbar)).toEqual(after.hotbar.slots.map((slot) => (slot === null ? null : { name: slot.name, count: slot.count })));
 				expect(changed.selected?.to ?? before.hotbar.selected).toBe(after.hotbar.selected);
 
 				for (const [slot, now] of after.hotbar.slots.entries()) {
 					const was = before.hotbar.slots[slot] ?? null;
-					const change = changed.durability?.find((c) => c.slot === slot);
+					const change = changed.durability.find((c) => c.slot === slot);
 
 					if (was === null || now === null || was.name !== now.name) expect(change).toBeUndefined();
 					else expect(change === undefined ? (was.durability ?? null) : change.to).toBe(now.durability ?? null);
 				}
-			} else expect([changed.hotbar, changed.durability, changed.selected]).toEqual([undefined, undefined, undefined]);
+			} else expect([changed.hotbar, changed.durability, changed.selected]).toEqual([[], [], null]);
 
 			const sameScreen = before.screen?.id === after.screen?.id && Bun.deepEquals(shown(before.screen), shown(after.screen));
 
 			if (sameScreen) {
-				expect(changed.screen).toBeUndefined();
-				expect(replaySlots(before.slots, changed.slots ?? [])).toEqual(after.slots);
-				expect(changed.carried === undefined ? before.carried : changed.carried.to).toEqual(after.carried);
+				expect(changed.screen).toBeNull();
+				expect(replaySlots(before.slots, changed.slots)).toEqual(after.slots);
+				expect(changed.carried === null ? before.carried : changed.carried.to).toEqual(after.carried);
 			} else {
-				expect([changed.slots, changed.carried]).toEqual([undefined, undefined]);
+				expect([changed.slots, changed.carried]).toEqual([[], null]);
 				const from = shown(before.screen);
 				const to = shown(after.screen);
 
-				expect(changed.screen).toEqual(Bun.deepEquals(from, to) ? undefined : { from, to });
+				expect(changed.screen).toEqual(Bun.deepEquals(from, to) ? null : { from, to });
 			}
 
-			if (before.inventory !== null && after.inventory !== null) expect(replayInventory(before.inventory, changed.inventory ?? [])).toEqual(replayInventory(after.inventory, []));
-			else expect(changed.inventory).toBeUndefined();
+			if (before.inventory !== null && after.inventory !== null) expect(replayInventory(before.inventory, changed.inventory)).toEqual(replayInventory(after.inventory, []));
+			else expect(changed.inventory).toEqual([]);
 
 			if (before.crosshair != null && after.crosshair != null) expect(changed.crosshair?.to ?? before.crosshair).toEqual(after.crosshair);
-			else expect(changed.crosshair).toBeUndefined();
+			else expect(changed.crosshair).toBeNull();
 		});
 	});
 });

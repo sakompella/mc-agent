@@ -50,5 +50,5 @@ export function parseEntities(raw: JsonValue, frame: FrameSize): Result<Entities
 		return Result.err(new BadEntities({ message: "GET /entities did not answer a list of entities" }));
 	}
 
-	return Result.ok(raw.entities.map(({ kind, box, item }) => (item === undefined ? { kind, box: pixelBox(box, frame) } : { kind, box: pixelBox(box, frame), item })));
+	return Result.ok(raw.entities.map(({ kind, box, item }) => ({ kind, box: pixelBox(box, frame), item: item ?? null })));
 }

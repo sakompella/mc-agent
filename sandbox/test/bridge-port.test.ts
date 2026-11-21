@@ -489,7 +489,7 @@ describe("BridgePort over the current bridge", () => {
 			switch: "entities",
 			path: "/entities",
 			body: { entities: [{ kind: "Zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] },
-			parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }],
+			parsed: [{ kind: "Zombie", box: { left: 160, top: 180, right: 320, bottom: 360 }, item: null }],
 		},
 		{
 			switch: "visibleSurfaces",
@@ -594,7 +594,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.entities.body = { entities: [{ kind: "Cow", box: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 } }] };
 		bridge.frameSize = { width: 854, height: 480 };
 		const port = portOf(bridge, 150, { entities: true });
-		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "Cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
+		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "Cow", box: { left: 85, top: 96, right: 257, bottom: 192 }, item: null }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
 		bridge.stop();
@@ -850,8 +850,11 @@ describe("live pixels and the mod's screen", () => {
 		const inWorld: unknown = parseModScreen({ screen: "world", hotbar }).unwrap("world").hotbar;
 		const inChat: unknown = parseModScreen({ screen: "chat", title: "Chat", hotbar }).unwrap("chat").hotbar;
 
-		expect(inWorld).toEqual(hotbar);
-		expect(inChat).toEqual(hotbar);
+		expect(inWorld).toEqual({
+			selected: 1,
+			slots: [{ name: "Stone Pickaxe", count: 1, durability: 0.62 }, { name: "Cobblestone", count: 12, durability: null }, ...Array.from({ length: 7 }, () => null)],
+		});
+		expect(inChat).toEqual(inWorld);
 		expect(parseModScreen({ screen: "inventory", title: "Inventory", hotbar }).isErr()).toBe(true);
 		expect(parseModScreen({ screen: "world", hotbar: { selected: 9, slots } }).isErr()).toBe(true);
 		expect(parseModScreen({ screen: "world", hotbar: { selected: 0, slots: slots.slice(1) } }).isErr()).toBe(true);
@@ -860,6 +863,7 @@ describe("live pixels and the mod's screen", () => {
 		).toEqual({
 			name: "Diamond Sword",
 			count: 1,
+			durability: null,
 		});
 	});
 });

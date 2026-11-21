@@ -12,6 +12,9 @@ const afterOf = async (stepped: BotOutcome<StepResult>): Promise<StepAfter> => (
 
 const stack = (name: string, count: number) => ({ name, count });
 
+/** A hotbar stack as the state draws it, with no durability bar. */
+const hotbarStack = (name: string, count: number) => ({ ...stack(name, count), durability: null });
+
 /** How many of each item the slots hold. */
 const held = (slots: readonly Slot[] | null): Record<string, number> =>
 	Object.fromEntries(
@@ -94,6 +97,116 @@ describe("bot steps against the game simulator", () => {
 		expect(await sdk.bot.mine()).toMatchObject({ status: "error", error: { kind: "NoTarget" } });
 		expect(run.sim.applied.length).toBe(applied);
 	}, 15_000);
+
+	test("mine goes on while the crosshair stays on the log although its distance in blocks changes, and ends once the log is gone", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+		});
+		setTimeout(() => void (run.world.crosshairBlocks = 2), 300);
+		const after = await afterOf(await sdk.bot.mine());
+
+		run.world.crosshairBlocks = 1;
+		expect(after.endedBy).toBe("until");
+		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
+		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, from: null, to: stack("Oak Log", 1) }]);
+	}, 15_000);
+
+	test("mine waits pickupMs for a drop that does not come, none when it is 0, and says so with a bad pickupMs", async () => {
+		const mineUntilGone = async (pickupMs: number): Promise<number> => {
+			await fresh((world) => {
+				world.distance = 1;
+			});
+			setTimeout(() => void (run.world.target = "none"), 300);
+			const start = performance.now();
+			const after = await afterOf(await sdk.bot.mine({ pickupMs }));
+
+			expect(after.endedBy).toBe("until");
+			expect(after.changed.inventory).toEqual([]);
+			expect(after.dropped).toEqual([]);
+
+			return performance.now() - start;
+		};
+
+		expect(await mineUntilGone(0)).toBeLessThan(1100);
+		expect(await mineUntilGone(1500)).toBeGreaterThan(1700);
+		expect(await sdk.bot.mine({ pickupMs: -1 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pickupMs" } });
+	}, 20_000);
+
+	test("walk takes forward and strafe as 0 unless given", async () => {
+		await fresh();
+		const walked = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 600 }));
+
+		expect([walked.endedBy, walked.blocked]).toEqual(["limit", false]);
+		expect(walked.moved?.dz).toBeGreaterThan(1);
+		await fresh();
+		const still = await afterOf(await sdk.bot.walk({ maxMs: 300 }));
+
+		expect([still.endedBy, still.blocked]).toEqual(["limit", null]);
+	}, 20_000);
+
+	test("a wrong call of a step is refused, sends nothing, and says how the call is written", async () => {
+		await fresh();
+		const applied = run.sim.applied.length;
+		const named = (field: string, message: string) => ({ error: { field, message: expect.stringContaining(message) } });
+
+		// The calls below are wrong on purpose, so the SDK's types refuse each.
+		// @ts-expect-error positional arguments
+		const positional = await sdk.bot.walk(1, 500);
+		// @ts-expect-error no maxMs
+		const noMaxMs = await sdk.bot.walk({ forward: 1 });
+		// @ts-expect-error a field walk does not have
+		const unknown = await sdk.bot.walk({ forward: 1, maxMs: 500, durationMs: 500 });
+		// @ts-expect-error no argument
+		const nothing = await sdk.bot.walk();
+		// @ts-expect-error no options
+		const noOptions = await sdk.bot.hold("attack");
+		// @ts-expect-error not a button
+		const notButton = await sdk.bot.hold("dig", { maxMs: 100 });
+		// @ts-expect-error a number for the options
+		const number = await sdk.bot.mine(3000);
+		// @ts-expect-error a field mine does not have
+		const timeout = await sdk.bot.mine({ timeout: 3000 });
+		// @ts-expect-error an object for the name
+		const eatObject = await sdk.bot.eat({ name: "Bread" });
+		// @ts-expect-error a field equip does not have
+		const equipMax = await sdk.bot.equip("Bread", { maxMs: 3 });
+		// @ts-expect-error a grid instead of an object
+		const craftGrid = await sdk.bot.craft([["Oak Log"]]);
+		// @ts-expect-error a number for the slot
+		const quick = await sdk.bot.quickMove(5);
+		// @ts-expect-error no name
+		const find = await sdk.bot.findSlots();
+
+		for (const answered of [positional, noMaxMs, unknown, nothing, noOptions, notButton, number, timeout, eatObject, equipMax, craftGrid, quick, find])
+			expect(answered).toMatchObject({ status: "error", error: { kind: "BadArgument" } });
+		expect(positional).toMatchObject(named("arguments", "bot.walk({ forward?"));
+		expect(noMaxMs).toMatchObject(named("maxMs", "'maxMs' is required"));
+		expect(unknown).toMatchObject(named("durationMs", "unknown field 'durationMs'"));
+		expect(nothing).toMatchObject(named("arguments", "it takes one argument, not 0"));
+		expect(noOptions).toMatchObject(named("arguments", "bot.hold(action, { until?, maxMs: number"));
+		expect(notButton).toMatchObject(named("action", "bot.hold("));
+		expect(number).toMatchObject(named("options", "bot.mine({ maxMs?"));
+		expect(timeout).toMatchObject(named("timeout", "unknown field 'timeout'"));
+		expect(eatObject).toMatchObject(named("name", "bot.eat(name"));
+		expect(equipMax).toMatchObject(named("maxMs", "bot.equip(name"));
+		expect(craftGrid).toMatchObject(named("args", "bot.craft({ grid"));
+		expect(quick).toMatchObject(named("slot", "bot.quickMove("));
+		expect(find).toMatchObject(named("name", "bot.findSlots(name)"));
+		expect(run.sim.applied.length).toBe(applied);
+	}, 20_000);
+
+	test("every field of an after, its changed and its state is there, null or empty where nothing is", async () => {
+		await fresh();
+		const after = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 300 }));
+
+		expect(Object.keys(after).toSorted()).toEqual(["blocked", "changed", "dropped", "endedBy", "frame", "moved", "state"]);
+		expect(Object.keys(after.changed).toSorted()).toEqual(["air", "armor", "carried", "crosshair", "durability", "health", "hotbar", "hunger", "inventory", "screen", "selected", "slots", "xpLevel"]);
+		expect(Object.values(after.changed).filter((value) => value === undefined)).toEqual([]);
+		expect(after.changed).toMatchObject({ hotbar: [], inventory: [], slots: [], durability: [], health: null, screen: null });
+		const looked = (await (await sdk.bot.look({ yaw: 1, pitch: 0 })).unwrap("look").after).unwrap("its after");
+
+		expect([looked.moved, looked.blocked]).toEqual([null, null]);
+	}, 20_000);
 
 	test("each step call leaves one bot trace line: its endedBy once its after settled, or its refusal", async () => {
 		await fresh((world) => {
@@ -205,7 +318,7 @@ describe("bot steps against the game simulator", () => {
 		expect(moved.endedBy).toBe("done");
 		expect(moved.state.screen?.kind).toBe("game");
 		expect(moved.state.hotbar?.selected).toBe(1);
-		expect(moved.state.hotbar?.slots[1]).toEqual(stack("Bread", 2));
+		expect(moved.state.hotbar?.slots[1]).toEqual(hotbarStack("Bread", 2));
 		expect(moved.changed.inventory).toEqual([
 			{ group: "hotbar", index: 1, from: null, to: stack("Bread", 2) },
 			{ group: "inventory", index: 5, from: stack("Bread", 2), to: null },

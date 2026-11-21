@@ -1,9 +1,31 @@
 import { Result } from "better-result";
+import { craftCall, eatCall, equipCall, findSlotsCall, holdCall, mineCall, moveItemCall, quickMoveCall, walkCall } from "./calls.ts";
 import { changesBetween, type Seen } from "./changes.ts";
 import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
 import { fairState } from "./state.ts";
-import { heldStep, seenOf, type StepKit } from "./steps.ts";
-import type { After, Applied, Bot, BotError, BotOutcome, BotResult, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled, StepOptions, StepResult } from "./public.ts";
+import { heldStep, PICKUP_MS, seenOf, type StepKit } from "./steps.ts";
+import type {
+	After,
+	Applied,
+	Bot,
+	BotError,
+	BotOutcome,
+	BotResult,
+	ClickArgs,
+	Core,
+	Crosshair,
+	Held,
+	HelperRead,
+	InteractInput,
+	Log,
+	MoveKeys,
+	Observation,
+	Outcome,
+	Settled,
+	StepOptions,
+	StepResult,
+	WalkKeys,
+} from "./public.ts";
 
 const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames"];
 
@@ -18,6 +40,21 @@ const EAT_MS = 3000;
 const reasonOf = (error: BotError): { reason?: string } => (error.kind === "Busy" && error.reason !== undefined ? { reason: error.reason } : {});
 
 const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
+
+/** Whether the crosshair `from` one frame `to` another has left the block it was on: it names another block or nothing, or the block is out of reach. Its distance in whole blocks changing within reach does not say so. */
+const leftTheBlock = (from: Crosshair, to: Crosshair): boolean =>
+	from.kind !== to.kind || (from.kind === "target" && to.kind === "target" && (from.name !== to.name || (from.inReach === true && to.inReach === false)));
+
+/** The keys of a held move with `forward` and `strafe` 0 unless given. */
+const keysOf = ({ forward = 0, strafe = 0, gait, jump }: WalkKeys): MoveKeys => {
+	const keys: MoveKeys = { forward, strafe };
+
+	if (gait !== undefined) keys.gait = gait;
+
+	if (jump !== undefined) keys.jump = jump;
+
+	return keys;
+};
 
 /** `mcsdk.bot`, built on `core` alone: each action observes before its input and once a frame shows it, and its `after` holds what that frame shows and what changed. Each step also writes one `bot.STEP` line to the run's trace through `log`. */
 export const botMember = (core: Core, log: Log): Bot => {
@@ -40,7 +77,13 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 		if (measured.isErr()) return Result.err(measured.error);
 
-		return (await observe()).map((now) => ({ frame: now.frame, state: fairState(now), changed: changesBetween(before, withoutPixels(now)), ...measured.value }));
+		return (await observe()).map((now) => ({
+			frame: now.frame,
+			state: fairState(now),
+			changed: changesBetween(before, withoutPixels(now)),
+			moved: measured.value.moved ?? null,
+			blocked: measured.value.blocked ?? null,
+		}));
 	};
 
 	const act = async <T extends Applied | Held>(send: () => Promise<Outcome<T>>): Promise<Outcome<BotResult<T>>> => {
@@ -53,8 +96,12 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 	const kit: StepKit = { core, observe };
 
-	/** Holds attack on what the crosshair meets within reach until it meets something else, and waits for the drop. */
-	const mine = async ({ maxMs = MINE_MS, guards }: Partial<Omit<StepOptions, "until">> = {}): Promise<BotOutcome<StepResult>> => {
+	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing or the target leaves reach, and waits for the drop. */
+	const mine = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+		const called = mineCall(given);
+
+		if (called.isErr()) return Result.err(called.error);
+		const { maxMs = MINE_MS, pickupMs = PICKUP_MS, guards } = called.value;
 		const observed = await observe();
 
 		if (observed.isErr()) return Result.err(observed.error);
@@ -66,11 +113,16 @@ export const botMember = (core: Core, log: Log): Bot => {
 		if (target == null || target.kind !== "target" || target.inReach === false)
 			return Result.err({ kind: "NoTarget", phase: "validation", message: target == null ? "the run has the crosshair read off, or it gave nothing" : "nothing within reach is under the crosshair" });
 
-		return heldStep(kit, before, { button: "attack", picksUp: true }, { maxMs, guards, until: ({ changed }) => changed.crosshair !== undefined });
+		return heldStep(kit, before, { button: "attack", pickupMs }, { maxMs, guards, until: ({ changed }) => changed.crosshair !== null && leftTheBlock(changed.crosshair.from, changed.crosshair.to) });
 	};
 
 	/** Equips `name` unless it is selected, then holds use until hunger rises or the selected stack of `name` shrinks. */
-	const eat = async (name: string, { maxMs = EAT_MS, guards }: Partial<Omit<StepOptions, "until">> = {}): Promise<BotOutcome<StepResult>> => {
+	const eat = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+		const called = eatCall(given);
+
+		if (called.isErr()) return Result.err(called.error);
+		const { name, options } = called.value;
+		const { maxMs = EAT_MS, guards } = options;
 		const observed = await observe();
 
 		if (observed.isErr()) return Result.err(observed.error);
@@ -98,7 +150,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 				maxMs,
 				guards,
 				until: ({ changed }) =>
-					(changed.hunger !== undefined && changed.hunger.to > changed.hunger.from) || (changed.hotbar ?? []).some((count) => count.slot === slot && count.item === name && count.to < count.from),
+					(changed.hunger !== null && changed.hunger.to > changed.hunger.from) || changed.hotbar.some((count) => count.slot === slot && count.item === name && count.to < count.from),
 			},
 		);
 	};
@@ -108,6 +160,27 @@ export const botMember = (core: Core, log: Log): Bot => {
 		const before = await observe();
 
 		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, drive, options);
+	};
+
+	/** `walk`, which takes the move keys and the step's options as one object. */
+	const walk = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+		const called = walkCall(given);
+
+		if (called.isErr()) return Result.err(called.error);
+		const { until, maxMs, guards, ...rest } = called.value;
+		const keys = keysOf(rest);
+
+		return held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards });
+	};
+
+	/** `hold`: a button or move keys, then the step's options. */
+	const hold = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+		const called = holdCall(given);
+
+		if (called.isErr()) return Result.err(called.error);
+		const { action, options } = called.value;
+
+		return held(action === "attack" || action === "use" ? { button: action } : { keys: keysOf(action), walks: false }, options);
 	};
 
 	/**
@@ -142,20 +215,39 @@ export const botMember = (core: Core, log: Log): Bot => {
 		// SAFETY: `core.interact` answers a held button with `Held` and a click or a key with `Applied`, the type `interact` gives each input.
 		interact: (input: InteractInput) => act(() => core.interact(input)) as never,
 		gui: Object.freeze({ click: (args: ClickArgs) => act(() => core.gui.click(args)) }),
-		hold: traced("hold", (action, options) => held(action === "attack" || action === "use" ? { button: action } : { keys: action, walks: false }, options)),
+		hold: traced("hold", hold),
 		mine: traced("mine", mine),
-		walk: traced("walk", ({ until, maxMs, guards, ...keys }) => held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards })),
-		equip: traced("equip", (name, options) => equip(kit, name, options?.guards)),
+		walk: traced("walk", walk),
+		equip: traced("equip", async (...given: unknown[]) => {
+			const called = equipCall(given);
+
+			return called.isErr() ? Result.err(called.error) : equip(kit, called.value.name, called.value.options.guards);
+		}),
 		eat: traced("eat", eat),
-		findSlots: async (name) => {
-			const found = await findSlots(kit, name);
+		findSlots: async (...given: unknown[]) => {
+			const called = findSlotsCall(given);
+
+			if (called.isErr()) return Result.err(called.error);
+			const found = await findSlots(kit, called.value);
 
 			await log.info("bot.findSlots", found.isOk() ? { found: found.value.length } : { refused: found.error.kind });
 
 			return found;
 		},
-		moveItem: traced("moveItem", (args) => moveItem(kit, args)),
-		quickMove: traced("quickMove", (slot, options) => quickMove(kit, slot, options?.guards)),
-		craft: traced("craft", (args) => craft(kit, args)),
+		moveItem: traced("moveItem", async (...given: unknown[]) => {
+			const called = moveItemCall(given);
+
+			return called.isErr() ? Result.err(called.error) : moveItem(kit, called.value);
+		}),
+		quickMove: traced("quickMove", async (...given: unknown[]) => {
+			const called = quickMoveCall(given);
+
+			return called.isErr() ? Result.err(called.error) : quickMove(kit, called.value.slot, called.value.options.guards);
+		}),
+		craft: traced("craft", async (...given: unknown[]) => {
+			const called = craftCall(given);
+
+			return called.isErr() ? Result.err(called.error) : craft(kit, called.value);
+		}),
 	});
 };

@@ -117,6 +117,8 @@ export class World {
 	boxedIn: boolean;
 	/** The HUD's air, null while it is not shown. */
 	air: number | null = null;
+	/** The distance in whole blocks the crosshair reports for the log: a real one flickers with the feet's place. */
+	crosshairBlocks = 1;
 	target: Rendered["target"] = "tree";
 	distance = TREE_DISTANCES[0] ?? 12;
 	private treeNo = 0;
@@ -234,7 +236,7 @@ export class World {
 
 	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before. */
 	crosshair(): Crosshair {
-		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: 1, inReach: true } : { kind: "nothing" };
+		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "Oak Log", blocks: this.crosshairBlocks, inReach: true } : { kind: "nothing" };
 	}
 
 	/** Where the feet are within their block, as the mod reports it: each coordinate mod 1, to a hundredth. */
@@ -256,7 +258,16 @@ export class World {
 			kind: this.screen,
 			title: menu?.title ?? (this.screen === "death" ? "You died!" : null),
 			hud: { ...FULL_HUD, health: Math.max(0, this.health), hunger: this.hunger, air: this.air },
-			hotbar: inGame ? { selected: this.selected, slots: range(9, "hotbar").map((place) => this.stackAt(place)) } : null,
+			hotbar: inGame
+				? {
+						selected: this.selected,
+						slots: range(9, "hotbar").map((place) => {
+							const stack = this.stackAt(place);
+
+							return stack === null ? null : { ...stack, durability: null };
+						}),
+					}
+				: null,
 			effects: inGame ? [] : null,
 			inventory: own.flatMap((place) => {
 				const item = this.stackAt(place);

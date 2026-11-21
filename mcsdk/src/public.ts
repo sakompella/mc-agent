@@ -93,7 +93,7 @@ export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting
 export type Stack = { name: string; count: number };
 
 /** A hotbar stack as drawn: its name as displayed (as in `slots`), its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
-export type HotbarStack = Stack & { durability?: number };
+export type HotbarStack = Stack & { durability: number | null };
 
 /** The hotbar as drawn: its nine slots left to right, each a stack or null when empty, and the `selected` one, 0 to 8. */
 export type Hotbar = { slots: readonly (HotbarStack | null)[]; selected: number };
@@ -114,7 +114,7 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
  * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
  * its item's display name, only on a run with the `itemNames` read; never its count or components.
  */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item?: string };
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
@@ -177,7 +177,7 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; item?: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item: string | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
 export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
@@ -243,13 +243,13 @@ export type Observation = {
 	inventory: readonly Slot[] | null;
 	sky: SkyTime | null;
 	weather: Weather | null;
-	heightGrid?: HeightGrid | null;
-	crosshair?: Crosshair | null;
-	entities?: readonly SeenEntity[] | null;
-	visibleSurfaces?: readonly VisibleSurface[] | null;
-	screenCues?: ScreenCues | null;
+	heightGrid: HeightGrid | null;
+	crosshair: Crosshair | null;
+	entities: readonly SeenEntity[] | null;
+	visibleSurfaces: readonly VisibleSurface[] | null;
+	screenCues: ScreenCues | null;
 	/** The caption rows the game drew at the newest poll of the client, at most a quarter second before the call; `[]` when it drew none. Only in a run whose spec names `subtitles`. */
-	subtitles?: readonly SubtitleRow[] | null;
+	subtitles: readonly SubtitleRow[] | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
@@ -262,27 +262,28 @@ export type DurabilityChange = { slot: number; item: string } & Change<number | 
 export type SlotChange = { group: SlotGroup; index: number } & Change<Stack | null>;
 
 /**
- * What a player sees change between the frame before an input and the frame that shows it. A key is there only when its value changed and both frames show it:
- * `hotbar` and `durability` (a bar of an item that stayed in its slot) while the hotbar is drawn in both, `selected` the selected hotbar slot, the HUD's values while it is shown in both, `screen` when another screen opened
+ * What a player sees change between the frame before an input and the frame that shows it. Every key is always there. The single changes (`health`, `hunger`, `armor`, `air`, `xpLevel`,
+ * `selected`, `screen`, `carried`, `crosshair`) are `{ from, to }`, or null when the value did not change or a frame before or after does not show it; the lists are `[]` then:
+ * `hotbar` and `durability` (a bar of an item that stayed in its slot) while the hotbar is drawn in both, the HUD's values while it is shown in both, `screen` when another screen opened
  * (its kind and title, null when the client did not report it), `slots` and `carried` while the same menu is open in both, `inventory` the player's own slots
  * (`Observation.inventory`, an empty slot being absent there), and `crosshair` when the run has that read on.
  */
-export type Changed = { [K in keyof Hud]?: Change<Hud[K]> } & {
-	hotbar?: HotbarCount[];
-	durability?: DurabilityChange[];
-	selected?: Change<number>;
-	screen?: Change<{ kind: ScreenKind; title: string | null } | null>;
-	slots?: SlotChange[];
-	carried?: Change<Stack | null>;
-	inventory?: SlotChange[];
-	crosshair?: Change<Crosshair>;
+export type Changed = { [K in keyof Hud]: Change<Hud[K]> | null } & {
+	hotbar: HotbarCount[];
+	durability: DurabilityChange[];
+	selected: Change<number> | null;
+	screen: Change<{ kind: ScreenKind; title: string | null } | null> | null;
+	slots: SlotChange[];
+	carried: Change<Stack | null> | null;
+	inventory: SlotChange[];
+	crosshair: Change<Crosshair> | null;
 };
 
 /**
  * What a bot action's `after` resolves to: the id of the frame that shows the input, what that frame shows a player, what changed since the frame before the input,
- * and for a move or a held button its `settled` (`moved`, and a move's `blocked`). `state.chat` is empty: chat is in the events.
+ * and for a move or a held button its `settled`: `moved`, null when the client did not report it, and a move's `blocked`, null where it does not apply. `state.chat` is empty: chat is in the events.
  */
-export type After = { frame: string; state: FairState; changed: Changed } & Settled;
+export type After = { frame: string; state: FairState; changed: Changed; moved: Displacement | null; blocked: boolean | null };
 
 /** A bot action's result: the core result, and `after`, which resolves once a frame shows the input (after a hold, once its `settled` did). It never rejects. */
 export type BotResult<T> = T & { readonly after: Promise<Outcome<After>> };
@@ -299,8 +300,11 @@ export type Guards = { readonly [G in Guard]?: boolean };
  */
 export type StepEnd = Guard | "until" | "limit" | "blocked" | "done" | "no-result";
 
-/** What a bot step's `after` resolves to: an action's `After`, with what ended the step, `changed` being since the frame before its first input. */
-export type StepAfter = After & { endedBy: StepEnd };
+/**
+ * What a bot step's `after` resolves to: an action's `After`, with what ended the step, `changed` being since the frame before its first input. A step that sends no move or hold has `moved` and `blocked` null.
+ * `dropped` is for `mine`: the dropped items the frames of its pickup wait showed, at most at once, each by its name, null where the run has no `itemNames` read; `[]` when none was seen and for every other step.
+ */
+export type StepAfter = After & { endedBy: StepEnd; dropped: readonly (string | null)[] };
 
 /** A bot step's result: the `Applied` of its first input, with `ended` that of its last, resolved once its keys are up, and `after`, which never rejects. */
 export type StepResult = Applied & { readonly after: Promise<Outcome<StepAfter>> };
@@ -313,6 +317,12 @@ export type StepOptions = { until?: Until; maxMs: number; guards?: Guards };
 
 /** The move keys of a held move: `MoveArgs` without its duration. */
 export type MoveKeys = Omit<MoveArgs, "durationMs">;
+
+/** The keys `walk` and `hold` take: each is released unless given, `forward` and `strafe` being 0. */
+export type WalkKeys = Partial<MoveKeys>;
+
+/** `mine`'s options: `maxMs` (10 000 unless given), `pickupMs`, how long to wait for the drop to reach the inventory once the crosshair left the block (1500 unless given, 0 not at all), and `guards`. */
+export type MineOptions = { maxMs?: number; pickupMs?: number; guards?: Guards };
 
 /** A slot of the open menu, or with no menu open of the player's own inventory, by its group and index there. */
 export type SlotPlace = { group: SlotGroup; index: number };
@@ -346,11 +356,11 @@ export type Bot = {
 	interact<I extends InteractInput>(input: I): Promise<Outcome<BotResult<I extends { hold: Button } ? Held : Applied>>>;
 	readonly gui: { click(args: ClickArgs): Promise<Outcome<BotResult<Applied>>> };
 	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. */
-	hold(action: Button | MoveKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
-	/** Holds attack on what the crosshair meets within reach until the crosshair meets something else, then waits up to a second and a half for the drop to reach the inventory. `maxMs` is 10 000 by default. */
-	mine(options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
-	/** Holds the move keys until the feet stop moving, `until` holds, a guard fires or `maxMs` pass. */
-	walk(args: MoveKeys & StepOptions): Promise<BotOutcome<StepResult>>;
+	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
+	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing, or the target leaves reach (its distance changing within reach does not end it), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.dropped` names the dropped items seen. */
+	mine(options?: MineOptions): Promise<BotOutcome<StepResult>>;
+	/** Holds the move keys (`forward` and `strafe` are 0 unless given) until the feet stop moving, `until` holds, a guard fires or `maxMs` pass, for example `walk({ forward: 1, maxMs: 2000 })`. */
+	walk(args: WalkKeys & StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Selects the hotbar slot holding `name`; from the inventory, opens it, moves the stack into an empty hotbar slot (or the selected one, swapping) with clicks, closes it and selects it. From the game screen. */
 	equip(name: string, options?: { guards?: Guards }): Promise<BotOutcome<StepResult>>;
 	/** Equips `name` unless it is selected, and holds use until hunger rises or the selected stack shrinks. `maxMs` is 3000 by default. */

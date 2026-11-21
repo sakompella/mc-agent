@@ -78,10 +78,7 @@ const SlotSchema = Type.Object(
 	{ additionalProperties: false },
 );
 
-const HotbarStackSchema = Type.Object(
-	{ name: Line, count: Type.Integer({ minimum: 1, maximum: 99 }), durability: Type.Optional(Type.Number({ minimum: 0, maximum: 1 })) },
-	{ additionalProperties: false },
-);
+const HotbarStackSchema = Type.Object({ name: Line, count: Type.Integer({ minimum: 1, maximum: 99 }), durability: Nullable(Type.Number({ minimum: 0, maximum: 1 })) }, { additionalProperties: false });
 
 const HotbarSchema = Type.Object({ slots: Type.Array(Nullable(HotbarStackSchema), { minItems: 9, maxItems: 9 }), selected: Type.Integer({ minimum: 0, maximum: 8 }) }, { additionalProperties: false });
 

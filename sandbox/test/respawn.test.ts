@@ -152,6 +152,12 @@ const observation = (frame: string): Observation => ({
 	inventory: null,
 	sky: null,
 	weather: null,
+	heightGrid: null,
+	crosshair: null,
+	entities: null,
+	visibleSurfaces: null,
+	screenCues: null,
+	subtitles: null,
 });
 
 test("property: a death's frame resolves however many frames are observed after it until KEPT_DEATH_FRAMES newer deaths, while a frame only observed goes after KEPT_FRAMES newer ones", async () => {

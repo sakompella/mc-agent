@@ -39,7 +39,7 @@ describe("bot actions say what a player sees happen, against the game simulator"
 			{ group: "hotbar", index: 0, from: run.world.wood === 1 ? null : { name: "Oak Log", count: run.world.wood - 1 }, to: { name: "Oak Log", count: run.world.wood } },
 		]);
 		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "Oak Log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
-		expect(after.state.hotbar?.slots[0]).toEqual({ name: "Oak Log", count: run.world.wood });
+		expect(after.state.hotbar?.slots[0]).toEqual({ name: "Oak Log", count: run.world.wood, durability: null });
 		expect(after.state.crosshair).toEqual({ kind: "nothing" });
 	}, 15_000);
 

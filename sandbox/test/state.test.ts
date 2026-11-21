@@ -27,6 +27,8 @@ const tenth = (tc: hegel.TestCase, min: number, max: number): number => tc.draw(
 
 const stack = gs.composite((tc) => ({ name: tc.draw(name), count: tc.draw(gs.integers({ minValue: 1, maxValue: 64 })) }));
 
+const hotbarStack = gs.composite((tc) => ({ ...tc.draw(stack), durability: null }));
+
 const inventorySlot = gs.composite((tc): Slot => ({
 	group: tc.draw(gs.sampledFrom(["hotbar", "inventory", "armor", "offhand"] as const)),
 	index: tc.draw(gs.integers({ minValue: 0, maxValue: 26 })),
@@ -55,6 +57,7 @@ const entity = (frame: { width: number; height: number }) =>
 		return {
 			kind: tc.draw(name),
 			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 8, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 8, maxValue: frame.height })) },
+			item: null,
 		};
 	});
 
@@ -86,7 +89,7 @@ const observation = gs.composite((tc): Drawn => {
 				})),
 			),
 		),
-		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(stack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(hotbarStack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
 		slots: [],
 		carried: null,
 		camera: tc.draw(gs.optional(gs.composite((d) => ({ yaw: tenth(d, -180, 179.9), pitch: tenth(d, -90, 90) })))),
@@ -260,6 +263,12 @@ const fairStateBase: Observation = {
 	inventory: null,
 	sky: null,
 	weather: null,
+	heightGrid: null,
+	crosshair: null,
+	entities: null,
+	visibleSurfaces: null,
+	screenCues: null,
+	subtitles: null,
 };
 
 test("the ground names the cells straight ahead, then the fluids and deep drops beside them, nearest first", () => {
@@ -308,14 +317,14 @@ test("with the own column the ground starts at the feet, names a fluid there, an
 test("a named dropped item is shown with its name in the entities, and an unnamed one is plain", () => {
 	const entities: SeenEntity[] = [
 		{ kind: "Item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "Oak Log" },
-		{ kind: "Item", box: { left: 100, top: 300, right: 110, bottom: 310 } },
+		{ kind: "Item", box: { left: 100, top: 300, right: 110, bottom: 310 }, item: null },
 	];
 
 	const seen = fairState({ ...fairStateBase, entities });
 
 	expect(seen.entities).toEqual([
 		{ kind: "Item", item: "Oak Log", side: "ahead", size: "small" },
-		{ kind: "Item", side: "left", size: "small" },
+		{ kind: "Item", item: null, side: "left", size: "small" },
 	]);
 	expect(stateText(seen)).toContain("Item (Oak Log) ahead small, Item left small");
 });
@@ -379,7 +388,7 @@ test("property: over the simulator's states, the state matches the observation a
 		async (tc) => {
 			const clock = new VirtualClock(0);
 			const world = new World();
-			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 } }];
+			const entities = [{ kind: "Skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, item: null }];
 			const visibleSurfaces = [{ name: "Stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
 
 			const sim = new GameSim({
@@ -406,7 +415,7 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state).toEqual(seen === null ? undefined : fairState(seen));
 			expect(dump?.state.camera).toEqual(world.camera());
 			expect(dump?.state.inBlock).toEqual(world.inBlock());
-			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", side: "ahead", size: "large" }]);
+			expect(dump?.state.entities).toEqual([{ kind: "Skeleton", item: null, side: "ahead", size: "large" }]);
 			expect(dump?.text).toContain("in view: Skeleton ahead large");
 			expect(dump?.state.surfaces).toBeNull();
 			expect(dump?.state.cues).toBeNull();

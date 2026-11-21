@@ -1,25 +1,7 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
 import { fairState } from "./state.ts";
-import type {
-	BotError,
-	BotOutcome,
-	Button,
-	Core,
-	Displacement,
-	Guard,
-	Guards,
-	Held,
-	MoveKeys,
-	Observation,
-	Outcome,
-	PlumbingError,
-	Settled,
-	StepAfter,
-	StepEnd,
-	StepOptions,
-	StepResult,
-} from "./public.ts";
+import type { BotOutcome, Button, Core, Displacement, Guard, Guards, Held, MoveKeys, Observation, Outcome, PlumbingError, Settled, StepAfter, StepEnd, StepOptions, StepResult } from "./public.ts";
 
 /** What the bot's steps are built from: `core`, and the bot's observation with every helper read the run has on. */
 export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>> };
@@ -27,11 +9,14 @@ export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>>
 /** How often a held step looks at a new frame. */
 const POLL_MS = 100;
 
-/** How long the feet must keep their place within their block before a walk counts as blocked. */
-const BLOCKED_MS = 400;
+/** How long the feet must keep their place within their block before a walk counts as blocked: longer than the input takes to reach the client and show in a frame. */
+const BLOCKED_MS = 600;
 
-/** How long `mine` waits, once the crosshair changed, for the drop to reach the inventory. */
-const PICKUP_MS = 1500;
+/** How many different frames must show the feet in their place for a walk to count as blocked: a client that draws few frames shows the same feet in every poll without their standing still. */
+const BLOCKED_FRAMES = 4;
+
+/** How long `mine` waits, once the crosshair changed, for the drop to reach the inventory, when the call gives no `pickupMs`. */
+export const PICKUP_MS = 1500;
 
 /** The longest one core hold of a button and of move keys may last; a longer step chains them. */
 const HOLD_MAX_MS = { button: 10_000, move: 30_000 };
@@ -56,7 +41,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 	return on("air") && air(now) < air(last) ? "air" : null;
 };
 
-export const badArgument = (field: string, message: string): BotError => ({ kind: "BadArgument", phase: "validation", field, message });
+export const badArgument = (field: string, message: string): Extract<PlumbingError, { kind: "BadArgument" }> => ({ kind: "BadArgument", phase: "validation", field, message });
 
 /** The displacements added up, to a tenth of a block; undefined when none was reported. */
 const summed = (moves: readonly (Displacement | undefined)[]): Displacement | undefined => {
@@ -67,19 +52,21 @@ const summed = (moves: readonly (Displacement | undefined)[]): Displacement | un
 };
 
 /** What `after` holds once `now` is observed: the frame, what it shows, and what changed since `before`. */
-export const stepAfter = (before: Observation, now: Observation, endedBy: StepEnd, settled: Settled = {}): StepAfter => ({
+export const stepAfter = (before: Observation, now: Observation, endedBy: StepEnd, settled: Settled = {}, dropped: readonly (string | null)[] = []): StepAfter => ({
 	frame: now.frame,
 	state: fairState(now),
 	changed: changesBetween(seenOf(before), seenOf(now)),
-	...settled,
+	moved: settled.moved ?? null,
+	blocked: settled.blocked ?? null,
 	endedBy,
+	dropped,
 });
 
 /** What ended a held step, once something did, and the plumbing error that stopped it after its first input, if one did. */
 type Ending = { by: StepEnd | null; failure: PlumbingError | null };
 
-/** How a held step is driven: a button, or move keys; `walks` makes the feet keeping their place end it as `blocked`, and `picksUp` makes it wait, once `until` held, for the inventory to change. */
-export type Drive = { button: Button; walks?: never; picksUp?: boolean } | { keys: MoveKeys; walks: boolean; picksUp?: never };
+/** How a held step is driven: a button, or move keys; `walks` makes the feet keeping their place end it as `blocked`, and `pickupMs` makes it wait up to that long, once `until` held, for the inventory to change (0 not at all) and report what dropped. */
+export type Drive = { button: Button; walks?: never; pickupMs?: number } | { keys: MoveKeys; walks: boolean; pickupMs?: never };
 
 /**
  * Holds `drive` from `before` until a guard fires, `until` holds, a walk is blocked or `maxMs` pass, looking at a frame every `POLL_MS`, then stops it.
@@ -134,7 +121,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 
 	const watched = (async (): Promise<void> => {
 		let last = seenOf(before);
-		let still = { at: start, inBlock: before.inBlock };
+		let still = { at: start, inBlock: before.inBlock, frames: new Set([before.frame]) };
 
 		while (driving) {
 			await sleep(POLL_MS);
@@ -155,8 +142,12 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 			const inBlock = now.inBlock;
 
 			if (drive.walks === true && inBlock !== null && still.inBlock !== null) {
-				if (inBlock.x !== still.inBlock.x || inBlock.z !== still.inBlock.z) still = { at: performance.now(), inBlock };
-				else if (performance.now() - still.at >= BLOCKED_MS) return end("blocked");
+				if (inBlock.x !== still.inBlock.x || inBlock.z !== still.inBlock.z) still = { at: performance.now(), inBlock, frames: new Set([now.frame]) };
+				else {
+					still.frames.add(now.frame);
+
+					if (performance.now() - still.at >= BLOCKED_MS && still.frames.size >= BLOCKED_FRAMES) return end("blocked");
+				}
 			}
 
 			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return end("until");
@@ -185,26 +176,37 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		if (drive.walks === true) measured.blocked = endedBy === "blocked";
 		const now = await kit.observe();
 
-		if (now.isErr() || drive.picksUp !== true || endedBy !== "until") return now.map((seen) => stepAfter(before, seen, endedBy, measured));
+		if (now.isErr() || drive.pickupMs === undefined || endedBy !== "until") return now.map((seen) => stepAfter(before, seen, endedBy, measured));
+		const picked = await pickedUp(kit, before, now.value, drive.pickupMs);
 
-		return (await pickedUp(kit, before, now.value)).map((seen) => stepAfter(before, seen, endedBy, measured));
+		return picked.map(({ seen, dropped }) => stepAfter(before, seen, endedBy, measured, dropped));
 	};
 
 	return Result.ok({ command: first.command, appliedAt: first.appliedAt, ended: latest.ended, after: after() });
 };
 
-/** The first frame from `now` on whose inventory differs from `before`'s, or the last one within `PICKUP_MS`. */
-const pickedUp = async (kit: StepKit, before: Observation, now: Observation): Promise<Outcome<Observation>> => {
-	const until = performance.now() + PICKUP_MS;
-	let seen = now;
+/** The names of the dropped items a frame shows, null for one the run's reads do not name. */
+const droppedIn = (seen: Observation): (string | null)[] => (seen.entities ?? []).filter((entity) => entity.kind === "Item").map((entity) => entity.item);
 
-	while (changesBetween(seenOf(before), seenOf(seen)).inventory === undefined && performance.now() < until) {
+/**
+ * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed
+ * at most at once. `pickupMs` 0 looks at `now` alone.
+ */
+const pickedUp = async (kit: StepKit, before: Observation, now: Observation, pickupMs: number): Promise<Outcome<{ seen: Observation; dropped: (string | null)[] }>> => {
+	const until = performance.now() + pickupMs;
+	let seen = now;
+	let dropped = droppedIn(now);
+
+	while (changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 && performance.now() < until) {
 		await sleep(POLL_MS);
 		const next = await kit.observe();
 
-		if (next.isErr()) return next;
+		if (next.isErr()) return Result.err(next.error);
 		seen = next.value;
+		const items = droppedIn(seen);
+
+		if (items.length > dropped.length) dropped = items;
 	}
 
-	return Result.ok(seen);
+	return Result.ok({ seen, dropped });
 };

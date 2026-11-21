@@ -430,7 +430,7 @@ describe("per-run helper reads", () => {
 				const base = await sdk.core.observe();
 
 				if (base.isErr()) throw new Error(base.error.kind);
-				expect(["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"].filter((read) => read in base.value)).toEqual([]);
+				expect(base.value).toMatchObject({ heightGrid: null, crosshair: null, entities: null, visibleSurfaces: null, screenCues: null, subtitles: null });
 				const off = (["heightGrid", "crosshair", "entities", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const).find((read) => !reads.includes(read));
 
 				const [enabled] = reads;

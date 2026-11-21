@@ -73,11 +73,7 @@ function hudOf(raw: { health?: number; hunger?: number; armor?: number; air?: nu
 }
 
 function hotbarStackOf(raw: { name: string; count: number; durability?: number }): HotbarStack {
-	const stack: HotbarStack = { name: clip(raw.name), count: raw.count };
-
-	if (raw.durability !== undefined) stack.durability = raw.durability;
-
-	return stack;
+	return { name: clip(raw.name), count: raw.count, durability: raw.durability ?? null };
 }
 
 export function parseModScreen(raw: JsonValue): Result<ScreenState, BadScreenState> {
