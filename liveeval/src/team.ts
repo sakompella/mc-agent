@@ -91,7 +91,7 @@ export const rosterOf = (members: ReadonlyArray<Pick<Member, "entry">>): Readonl
 export const entryOf = (player: string, teamPlayer: TeamPlayer): RosterEntry => (teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
 
 /** The team's shared files: the roster, the mailbox each player's runtime appends to, and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`). */
-export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "shared", record: "team.json" } as const;
+export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
 
 const SHARED_DIRS = ["plans", "notes", "tools"] as const;
 
@@ -280,7 +280,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* stage.started;
 
 					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
-					const end = yield* watchTeam(stage, members, scores, start);
+					const end = yield* watchTeam(stage, members, scores, start, teamDir);
 					const server = yield* recording.server;
 					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
 					const { requested } = yield* Stop;
@@ -408,8 +408,12 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 		}),
 	);
 
-/** Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock seconds from `start`. */
-const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number) =>
+/**
+ * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
+ * seconds from `start`. After each poll it rewrites `live.json` in the team's directory: the time played and the cap, the team's score so far, each player's, and
+ * how many messages the mailbox holds, for whoever watches the run.
+ */
+const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string) =>
 	Effect.gen(function* () {
 		const { requested } = yield* Stop;
 		const elapsed = Effect.map(Clock.currentTimeMillis, (ms) => (ms - start) / 1000);
@@ -429,6 +433,18 @@ const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref
 			}
 
 			yield* Ref.set(scores, next);
+			const byPlayer = Object.fromEntries(Object.entries(next).map(([player, scoring]) => [player, scoring.fields]));
+
+			const live = {
+				run_id: stage.runId,
+				elapsed_s: round(at, 1),
+				seconds: stage.seconds,
+				score: teamFields(byPlayer),
+				by_player: byPlayer,
+				messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
+			};
+
+			yield* writeAtomic(`${teamDir}/${TEAM_FILES.live}`, `${JSON.stringify(live, null, 2)}\n`).pipe(Effect.ignore);
 			const end = teamEnd(Object.values(next).map((scoring) => scoring.end(at)));
 
 			if (end !== undefined) return yield* over(end);
