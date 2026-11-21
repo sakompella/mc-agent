@@ -132,7 +132,7 @@ const runProgramCommand = async (): Promise<number> => {
 		token: token.value,
 		clock: systemClock,
 		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
-		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal })),
+		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
 
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
@@ -212,7 +212,7 @@ const runAgentCommand = async (): Promise<number> => {
 		token: token.value,
 		clock: systemClock,
 		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
-		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal })),
+		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
 
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");

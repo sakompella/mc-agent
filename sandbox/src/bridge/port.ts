@@ -98,8 +98,8 @@ export class PortError extends TaggedError("PortError")<{ message: string }> {}
 
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
-/** Permanent loss of the native session. Times are on the broker's clock; lease ids never leave the transport. */
-export type ControlLoss = { session: ControlSessionId; at: number; expiresAt: number; reason: string };
+/** Permanent loss of the native session. Times are on the broker's clock; lease ids never leave the transport. `expiresAt` is null when the lease's keeper failed and its expiry is unknown. */
+export type ControlLoss = { session: ControlSessionId; at: number; expiresAt: number | null; reason: string };
 
 export interface GamePort {
 	readonly controlLost?: Promise<ControlLoss>;

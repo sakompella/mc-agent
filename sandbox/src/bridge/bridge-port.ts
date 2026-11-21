@@ -3,7 +3,7 @@ import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { type ChatRead, parseChatRead, parseChatSent } from "./chat.ts";
 import { Value } from "typebox/value";
-import type { Clock } from "./clock.ts";
+import { systemClock, type Clock } from "./clock.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import { type BootId, bootId, bridgeInstant, type ChatSendId, type ControlSessionId, type SessionId } from "./ids.ts";
 import {
@@ -29,7 +29,10 @@ import { type FrameSize, parseEntities } from "./entities.ts";
 import { parseSurfaces } from "./surfaces.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
-import { ModControl, type RenewalEvent } from "./mod-control.ts";
+import { ModControl } from "./mod-control.ts";
+import { controlRequest } from "./control-wire.ts";
+import type { RenewalEvent } from "./lease.ts";
+import { threadLease } from "./lease-thread.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
@@ -197,20 +200,11 @@ export class BridgePort implements GamePort {
 
 			if (!response.value.ok) return Result.err(new PortError({ message: "control session probe failed" }));
 
+			const connection = { baseUrl: this.options.baseUrl, token: this.options.token, timeoutMs: this.timeoutMs };
+			const request = controlRequest(connection, this.send);
+
 			const native = new ModControl(
-				(path, body) =>
-					body === undefined
-						? this.get(path)
-						: Result.tryPromise({
-								try: () =>
-									this.send(`${this.options.baseUrl}${path}`, {
-										method: "POST",
-										headers: { ...this.auth, "Content-Type": "application/json" },
-										body: JSON.stringify(body),
-										signal: AbortSignal.timeout(this.timeoutMs),
-									}),
-								catch: () => new PortError({ message: `POST ${path} failed` }),
-							}),
+				request,
 				(boot) => {
 					this.boot = bootId(boot);
 				},
@@ -220,6 +214,8 @@ export class BridgePort implements GamePort {
 					this.options.onControlLost?.(session);
 				},
 				this.options.onRenewal,
+				// A given fetch or clock cannot reach a worker thread, so a port with either keeps its lease on this thread.
+				this.options.fetch === undefined && this.options.clock === systemClock ? threadLease(connection, systemClock) : undefined,
 			);
 
 			const time = await native.time();
