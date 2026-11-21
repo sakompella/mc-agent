@@ -130,7 +130,7 @@ test("a Kimi reply's reasoning is sent back in the next request as the assistant
 
 		await ai.models.completeSimple(main.target, { messages: [{ role: "user", content: "Again.", timestamp: 3 }] }, { reasoning: "high", apiKey: "route-key" });
 		expect(bodies[2] !== undefined && "prompt_cache_key" in bodies[2]).toBe(false);
-		expect(bodies.every((body) => (body.max_completion_tokens ?? Infinity) <= 32_768)).toBe(true);
+		expect(bodies.every((body) => (body.max_completion_tokens ?? Infinity) <= 12_288)).toBe(true);
 	} finally {
 		await server.stop(true);
 	}
