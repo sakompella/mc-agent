@@ -516,7 +516,11 @@ const INTERRUPTED = { type: "Interrupted", message: "the run was interrupted" } 
 /** `watch` ends after which the contestant is not told the run is over: a planned kill, Ctrl-C. */
 const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 
-/** The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded. */
+/**
+ * The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded.
+ * `server` stops the plugin's run and copies its file into the run directory, once, and cannot be interrupted: the attempt runs it as a finalizer too, so a run that
+ * fails or is stopped by a second signal keeps its telemetry.
+ */
 const serverRecording = (runId: string, runDir: string) =>
 	Effect.gen(function* () {
 		const started = yield* Effect.result(startRun(serverRunId(runId)));
@@ -539,7 +543,22 @@ const serverRecording = (runId: string, runDir: string) =>
 			return { ...started.success, status: "ok" };
 		}).pipe(Effect.catch((error: TelemetryUnavailable | RconUnavailable | { readonly message: string }) => Effect.succeed({ ...started.success, status: `unavailable: ${error.message}` })));
 
-		return { server: stop };
+		const stopped = yield* Ref.make<Schema.JsonObject | undefined>(undefined);
+
+		const server = Effect.uninterruptible(
+			Effect.gen(function* () {
+				const earlier = yield* Ref.get(stopped);
+
+				if (earlier !== undefined) return earlier;
+				const result = yield* stop;
+
+				yield* Ref.set(stopped, result);
+
+				return result;
+			}),
+		);
+
+		return { server };
 	});
 
 /** The set's client and server where they run on this host, by their pid files (client/linux/run.sh, server/run.sh), and the agent's runtime. */
@@ -657,34 +676,36 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							yield* send(`scoreboard players set ${player} deaths 0`);
 							const recording = yield* serverRecording(stage.runId, runDir);
 
-							const resources = yield* recordResources(
-								runDir,
-								hostRoots(site.root),
-								resourceTargets(site, contestant),
-								site.set.clientSsh === undefined ? clientGcLog(site.root, site.set) : undefined,
-							);
+							return yield* Effect.gen(function* () {
+								const resources = yield* recordResources(
+									runDir,
+									hostRoots(site.root),
+									resourceTargets(site, contestant),
+									site.set.clientSsh === undefined ? clientGcLog(site.root, site.set) : undefined,
+								);
 
-							const watched = yield* Effect.gen(function* () {
-								yield* contestant.start(stage.objective, stage.seconds, runDir);
-								yield* stage.started;
-								yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
-								yield* writeDescribed;
+								const watched = yield* Effect.gen(function* () {
+									yield* contestant.start(stage.objective, stage.seconds, runDir);
+									yield* stage.started;
+									yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
+									yield* writeDescribed;
 
-								return yield* watch(stage, contestant, pauses, spec.reminder_every_s);
-							}).pipe(Effect.exit);
+									return yield* watch(stage, contestant, pauses, spec.reminder_every_s);
+								}).pipe(Effect.exit);
 
-							const server = yield* recording.server;
-							const resourceUse = yield* resources.stop;
-							const result = yield* watched;
+								const server = yield* recording.server;
+								const resourceUse = yield* resources.stop;
+								const result = yield* watched;
 
-							yield* Ref.set(endRef, result.end);
-							const deaths = yield* overNewConnection(deathCount(player));
-							const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
-							const unresumed = yield* pauses.unresumed;
+								yield* Ref.set(endRef, result.end);
+								const deaths = yield* overNewConnection(deathCount(player));
+								const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
+								const unresumed = yield* pauses.unresumed;
 
-							if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
+								if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-							return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
+								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS };
+							}).pipe(Effect.onExit(() => recording.server));
 						});
 
 						return yield* Effect.onExit(played, () => putBack);

@@ -3,8 +3,8 @@ import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
-import { requestBytesOf } from "./ai-config.ts";
-import { IMAGE_WINDOW } from "./image-window.ts";
+import { isAiConfig, requestBytesOf, requestImagesOf } from "./ai-config.ts";
+import { imageWindowFor } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
@@ -98,7 +98,7 @@ export const runAgent = async (
 			mainModel: options.model,
 			timeCapS: options.seconds,
 			tools: { available: TOOL_NAMES, disabled: options.disabled },
-			imageWindow: IMAGE_WINDOW,
+			imageWindow: imageWindowFor(requestImagesOf(isAiConfig(options.aiConfig) ? options.aiConfig.aliases[options.model]?.route : undefined)),
 			compaction: options.compaction ?? null,
 			spec: options.spec ?? null,
 		},
@@ -158,6 +158,7 @@ export const runAgent = async (
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
 			requestBytes: requestBytesOf(alias.route),
+			requestImages: requestImagesOf(alias.route),
 			stateDump: options.stateDump,
 			frames: options.frames,
 		});
