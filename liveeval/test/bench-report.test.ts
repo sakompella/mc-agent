@@ -139,10 +139,13 @@ test("code metrics show as each condition's means over its valid runs", () => {
 		first_input_s: null,
 		first_revision_s: null,
 		papercuts: { play: 0, post_run: 0 },
+		main_turn_s: 1,
+		model_latency: { main_turn: { count: executions, p50: lines ?? 0, p90: 9, p99: 9 } },
 	});
 
 	const [condition] = benchReport([bench("T1", 10, { code: code(2, null) }), bench("T1", 20, { code: code(5, 10) }), bench("T1", 30, { code: code(100, 100), status: "rate-limited" })]).conditions;
 	expect([condition?.code?.["executions"], condition?.code?.["lines_left"]]).toEqual([3.5, 10]);
+	expect([condition?.code?.["main_turns"], condition?.code?.["main_turn_p50_ms"], condition?.code?.["main_turn_s"], condition?.code?.["ai_call_s"]]).toEqual([3.5, 5, 1, undefined]);
 	expect(benchReport([bench("T1", 10)]).conditions[0]?.code).toBeUndefined();
 });
 
