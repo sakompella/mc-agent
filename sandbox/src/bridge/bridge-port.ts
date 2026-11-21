@@ -70,7 +70,7 @@ export type BridgePortOptions = {
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
 	gridNames?: boolean;
-	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
+	/** With the height grid, ask for this many cells ahead, 5 to 10 (`agent.height_grid.ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
 	gridAhead?: Ahead | null;
 	/** First forward rank, 0 for the own column and its neighbours, or 1 by default. */
 	gridFrom?: GridFrom;

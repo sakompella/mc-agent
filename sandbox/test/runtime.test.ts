@@ -439,6 +439,24 @@ describe("per-run helper reads", () => {
 	}
 });
 
+test("the manifest records how far the height grid reaches, the default's when the run does not say", async () => {
+	for (const [gridReach, switches] of [
+		[undefined, { gridAhead: 5, gridOwnColumn: false }],
+		[
+			{ ahead: 10, ownColumn: true },
+			{ gridAhead: 10, gridOwnColumn: true },
+		],
+	] as const) {
+		const t = await simRuntime({ reads: ["heightGrid"], gridReach });
+
+		try {
+			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches).toMatchObject(switches);
+		} finally {
+			await t.stop();
+		}
+	}
+});
+
 for (const closeFirst of [false, true]) {
 	test(`control loss ${closeFirst ? "after" : "before"} input closes ${closeFirst ? "preserves" : "invalidates"} the played outcome`, async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));

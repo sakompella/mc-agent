@@ -61,31 +61,38 @@ const highest = (cell: string): number | null => {
 
 const LATERAL = ["2 left", "1 left", "", "1 right", "2 right"] as const;
 
-/** The height grid as one short text: the centre row's cells ahead, then the fluids and deep drops in the rows beside it, nearest first. */
+/**
+ * The height grid as one short text: on a grid with the own column, its cell under the feet; the centre row's cells ahead; then the fluids and deep drops in the
+ * rows beside them, nearest first. A cell the rays did not see stays `?`.
+ */
 const groundText = (grid: HeightGrid): string => {
 	const skip = grid.from === 0 ? 1 : 0;
-	const cellAt = (row: number, ahead: number): string => grid.rows[row]?.[ahead + skip] ?? grid.names?.[row]?.[ahead + skip] ?? "?";
-	const width = (grid.rows[2]?.length ?? 0) - skip;
-	const centre = Array.from({ length: width }, (_, ahead) => cellAt(2, ahead));
+	const cellAt = (row: number, rank: number): string => grid.rows[row]?.[rank] ?? grid.names?.[row]?.[rank] ?? "?";
+	const ranks = grid.rows[2]?.length ?? 0;
+	const width = ranks - skip;
+	const centre = Array.from({ length: width }, (_, ahead) => cellAt(2, ahead + skip));
 	const turn = /turned (\d+)° (left|right)/.exec(grid.turn);
+	const where = (row: number, rank: number): string => (rank < skip ? `${LATERAL[row]} of the feet` : `${rank - skip + 1} ahead ${LATERAL[row]}`);
 
 	const hazards = [0, 1, 3, 4]
 		.flatMap((row) =>
-			Array.from({ length: width }, (_, ahead) => {
-				const height = grid.rows[row]?.[ahead + skip] ?? null;
-				const name = grid.names?.[row]?.[ahead + skip] ?? null;
+			Array.from({ length: ranks }, (_, rank) => {
+				const height = grid.rows[row]?.[rank] ?? null;
+				const name = grid.names?.[row]?.[rank] ?? null;
 				const top = height === null ? null : highest(height);
 
-				if (height === null && name !== null) return [{ ahead, text: `${name} ${ahead + 1} ahead ${LATERAL[row]}` }];
+				if (height === null && name !== null) return [{ rank, text: `${name} ${where(row, rank)}` }];
 
-				return top !== null && top <= DROP_BLOCKS ? [{ ahead, text: `drop ${height} ${ahead + 1} ahead ${LATERAL[row]}` }] : [];
+				return top !== null && top <= DROP_BLOCKS ? [{ rank, text: `drop ${height} ${where(row, rank)}` }] : [];
 			}).flat(),
 		)
-		.toSorted((a, b) => a.ahead - b.ahead)
+		.toSorted((a, b) => a.rank - b.rank)
 		.slice(0, SHOWN.hazards)
 		.map(({ text }) => text);
 
-	return [`1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`, ...hazards].join("; ");
+	const ahead = `1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`;
+
+	return [...(skip === 1 ? [`feet ${cellAt(2, 0)}`] : []), ahead, ...hazards].join("; ");
 };
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */

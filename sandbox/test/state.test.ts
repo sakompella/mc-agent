@@ -245,6 +245,25 @@ test("the ground names the cells straight ahead, then the fluids and deep drops 
 	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); Lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
 });
 
+test("with the own column the ground starts at the feet, names a fluid there, and keeps a hidden one unknown", () => {
+	const wide = (feet: string | null, beside: string | null, names: (string | null)[]): HeightGrid => ({
+		from: 0,
+		turn: "grid lined up with your view",
+		rows: [
+			["0", "0", "0", "0", "0", "0", "0"],
+			[beside, "0", "0", "0", "0", "0", "0"],
+			[feet, "0", "+0.5", "?", "?", "?", "-1"],
+			["0", "0", "0", "0", "0", "0", "0"],
+			["0", "0", "0", "0", "0", "0", "0"],
+		],
+		names: [Array(7).fill(null), [names[1] ?? null, ...Array(6).fill(null)], [names[2] ?? null, ...Array(6).fill(null)], Array(7).fill(null), Array(7).fill(null)],
+	});
+
+	expect(fairState({ ...fairStateBase, heightGrid: wide("?", "0", []) }).ground).toBe("feet ?; 1-6 ahead: 0 +0.5 ? ? ? -1");
+	expect(fairState({ ...fairStateBase, heightGrid: wide(null, null, [null, "Lava", "Water"]) }).ground).toBe("feet Water; 1-6 ahead: 0 +0.5 ? ? ? -1; Lava 1 left of the feet");
+	expect(fairState({ ...fairStateBase, heightGrid: wide("0", "-4", []) }).ground).toBe("feet 0; 1-6 ahead: 0 +0.5 ? ? ? -1; drop -4 1 left of the feet");
+});
+
 test("surfaces are placed across and down the frame, sized by their share of the grid, and named in the text", () => {
 	const surfaces: VisibleSurface[] = [
 		{ name: "Grass Block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },

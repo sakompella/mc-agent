@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
-import { conditionsDigest, encodeSpec, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
+import { conditionsDigest, encodeSpec, gridReachOf, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
 import { description, runRecord } from "./fixtures.ts";
@@ -118,6 +118,20 @@ test("a spec that leaves reads out has the three approved helper reads on, one t
 	expect(none.agent.reads).toEqual([]);
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(surfaces));
+});
+
+test("a spec's height grid reach is a condition of its own, left out the same condition as before, and refused without the heightGrid read", () => {
+	const play = { kind: "free", objective: "Make a crafting table." } as const;
+	const plain = specOf({ play, agent: { spend_cap_usd: 1 } }, "plain.json");
+	const wide = specOf({ play, agent: { spend_cap_usd: 1, height_grid: { ahead: 10, own_column: true } } }, "wide.json");
+
+	if (!Result.isSuccess(plain) || !Result.isSuccess(wide)) throw new Error("specs refused");
+	expect(gridReachOf(plain.success.agent.height_grid)).toEqual({ ahead: 5, ownColumn: false });
+	expect(gridReachOf(wide.success.agent.height_grid)).toEqual({ ahead: 10, ownColumn: true });
+	expect(encodeSpec(plain.success).agent).not.toHaveProperty("height_grid");
+	expect(conditionsDigest(plain.success)).not.toBe(conditionsDigest(wide.success));
+	expect(Result.isFailure(specOf({ play, agent: { spend_cap_usd: 1, reads: ["entities"], height_grid: { own_column: true } } }, "off.json"))).toBe(true);
+	expect(() => decode({ play, agent: { height_grid: { ahead: 11 } } })).toThrow();
 });
 
 test("a run's spend cap is the spec's, or the default of its kind of run, and a free play spec without one is refused", () => {
