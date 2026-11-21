@@ -75,8 +75,8 @@ export type EndedBash = BashRecord & { end: NonNullable<BashRecord["end"]> };
 
 export type BashArgs = { command: string; timeout?: number; async?: boolean };
 
-/** What a call answers: the ended command, or the running one. */
-export type BashAnswer = { kind: "ended"; record: EndedBash } | { kind: "running"; record: BashRecord };
+/** What a call answers: the ended command and the processes it left running (`left`, their PIDs in the environment), or the running one. */
+export type BashAnswer = { kind: "ended"; record: EndedBash; left: readonly number[] } | { kind: "running"; record: BashRecord };
 
 export type BashCommands = {
 	/** Starts a command in `env` and waits for it as its mode says; `signal` aborts it while the call still waits. */
@@ -102,8 +102,17 @@ export const statusText = (status: BashStatus, timeoutS: number | null): string 
 	}
 };
 
-export const endedText = ({ end, log, timeoutS }: EndedBash): string =>
-	`${statusText(end.status, timeoutS)}.${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
+/** What a command left running when it ended, as its answer says it. */
+const leftText = (left: readonly number[]): string =>
+	left.length === 0
+		? ""
+		: ` ${left.length === 1 ? "1 process it started is" : `${left.length} processes it started are`} still running (PID ${left.join(", ")}): ${left.length === 1 ? "it goes" : "they go"} on until killed with \`kill PID\` or until the run ends.`;
+
+export const endedText = ({ end, log, timeoutS }: EndedBash, left: readonly number[] = []): string =>
+	`${statusText(end.status, timeoutS)}.${leftText(left)}${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
+
+/** The line the environment's guardian writes when a command's own process has ended with processes left running: its exit code (a signal as 128 + its number), then their PIDs. */
+const LEFT_LINE = /lamo-guardian-left (\d+)((?: \d+)*)\n/;
 
 const RUN_END = "run-end";
 
@@ -145,10 +154,12 @@ const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
 
 /**
  * The run's bash commands. Each runs as `bash <cwd>/.bash/<id>.sh` in the environment, the command text in that file and not in any process's argv, so a `pkill -f` of
- * the agent's cannot match the shell running it, with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian, which kills
- * whatever the command leaves running when it ends. A command that answers `running` is no longer the call's: it ends by itself, by `kill`, by its timeout or at `stop`,
- * and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs` for its answer, log and record included.
- * A command's `timeout` counts only time outside the run's `pause`. Each command is marked running in `activity` from its start until its process ends.
+ * the agent's cannot match the shell running it, with its output in `<cwd>/.bash/<id>.log`, under the environment's guardian. A command ends when its own process does,
+ * and its answer and record say how. What it left running (started with `&` or `nohup`, or detached) stays, listed as `left` in the answer and the end event: it is part
+ * of the command until the last of those processes ends, a `kill` ends them, and so does `stop`. A command that answers `running` is no longer the call's: it ends by
+ * itself, by `kill`, by its timeout or at `stop`, and then `ended` hears it, once, and answers whether it put the end into the conversation. A call waits at most `waitMs`
+ * for its answer, log and record included. A command's `timeout` counts only time outside the run's `pause`, and stops counting when its own process ends.
+ * Each command is marked running in `activity` from its start until its last process ends.
  */
 export const openBashCommands = (options: {
 	records: string;
@@ -158,7 +169,7 @@ export const openBashCommands = (options: {
 	activity?: Activity;
 	lastInFlight?: (span: string) => InFlightCall | null;
 	started?: (record: BashRecord) => void;
-	ended: (record: EndedBash) => Promise<boolean>;
+	ended: (record: EndedBash, left: readonly number[]) => Promise<boolean>;
 }): BashCommands => {
 	const running = new Map<number, { controller: AbortController; done: Promise<void> }>();
 	let last = 0;
@@ -192,29 +203,20 @@ export const openBashCommands = (options: {
 
 		let answered: "not yet" | "ended" | "running" = record.mode === "async" ? "running" : "not yet";
 		const controller = new AbortController();
-		const inline = Promise.withResolvers<EndedBash>();
+		const inline = Promise.withResolvers<{ record: EndedBash; left: readonly number[] }>();
+		let timedOut: (() => void) | undefined;
+		let finishing: Promise<void> | null = null;
 
 		options.started?.(record);
 		write(record);
 		const release = options.activity?.begin();
 		let exec: ReturnType<typeof env.exec>;
 
-		try {
-			const written = await env.writeFile(script, `exec >${quoted(record.log)} 2>&1\n${args.command}`, BACKGROUND_CONTEXT);
-
-			if (!written.ok) throw new Error(`cannot write ${script}: ${written.error.message}`);
-			exec = env.exec(["bash", script], { env: { MCSDK_PARENT: record.span }, inheritEnv: true }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
-		} catch (error) {
-			release?.();
-			throw error;
-		}
-
-		const timedOut = args.timeout === undefined ? undefined : options.pause.deadline(args.timeout * 1000, () => controller.abort(TIMED_OUT));
-
-		const done = exec
-			.then(async (result): Promise<void> => {
+		/** The command's own process has ended, with its `status` and the processes it `left` running: record, answer, tell and trace it, once. */
+		const finish = (status: BashStatus, left: readonly number[]): Promise<void> =>
+			(finishing ??= (async () => {
+				timedOut?.();
 				const at = new Date().toISOString();
-				const status = statusOf(result, controller.signal);
 				const lastInFlight = options.lastInFlight?.(record.span) ?? null;
 				const tail = await logTail(env, record.log);
 				const ended: EndedBash = { ...record, end: { at, status, tail, event: false, lastInFlight } };
@@ -223,10 +225,10 @@ export const openBashCommands = (options: {
 
 				if (answered === "not yet") {
 					answered = "ended";
-					inline.resolve(ended);
+					inline.resolve({ record: ended, left });
 				}
 
-				const event = answered === "running" && (await options.ended(ended));
+				const event = answered === "running" && (await options.ended(ended, left));
 
 				if (event) write({ ...ended, end: { ...ended.end, event } });
 				await options.trace({
@@ -238,8 +240,36 @@ export const openBashCommands = (options: {
 					start: record.startedAt,
 					end: at,
 					status: status.kind === "exited" && status.code === 0 ? "ok" : "error",
-					attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, event },
+					attrs: { id, mode: record.mode, log: record.log, status: status.kind, exitCode: status.kind === "exited" ? status.code : null, left: left.length, event },
 				});
+			})());
+
+		let heard = "";
+
+		const onOutput = (text: string): void => {
+			heard += text;
+			const found = LEFT_LINE.exec(heard);
+
+			if (found === null) return;
+			heard = "";
+			void finish({ kind: "exited", code: Number(found[1]) }, (found[2] ?? "").split(" ").filter(Boolean).map(Number));
+		};
+
+		try {
+			const written = await env.writeFile(script, `exec >${quoted(record.log)} 2>&1\n${args.command}`, BACKGROUND_CONTEXT);
+
+			if (!written.ok) throw new Error(`cannot write ${script}: ${written.error.message}`);
+			exec = env.exec(["bash", script], { env: { MCSDK_PARENT: record.span }, inheritEnv: true, onOutput }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
+		} catch (error) {
+			release?.();
+			throw error;
+		}
+
+		timedOut = args.timeout === undefined ? undefined : options.pause.deadline(args.timeout * 1000, () => controller.abort(TIMED_OUT));
+
+		const done = exec
+			.then(async (result): Promise<void> => {
+				await finish(statusOf(result, controller.signal), []);
 				running.delete(id);
 			})
 			.finally(() => {
@@ -268,7 +298,7 @@ export const openBashCommands = (options: {
 			signal?.removeEventListener("abort", abort);
 		});
 
-		return ended === null ? { kind: "running", record } : { kind: "ended", record: ended };
+		return ended === null ? { kind: "running", record } : { kind: "ended", record: ended.record, left: ended.left };
 	};
 
 	return {
