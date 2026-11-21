@@ -33,7 +33,7 @@
               "image"
             ],
             "contextWindow": 262144,
-            "contextTokens": 60000,
+            "contextTokens": 100000,
             "maxTokens": 16384,
             "compat": {
               "supportsUsageInStreaming": true,
@@ -88,7 +88,8 @@
       "timeoutSeconds": 900,
       "utilityModel": "",
       "compaction": {
-        "thinkingLevel": "off"
+        "thinkingLevel": "off",
+        "model": "anthropic/claude-sonnet-5-5"
       }
     }
   },

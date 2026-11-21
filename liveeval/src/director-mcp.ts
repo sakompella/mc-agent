@@ -8,7 +8,7 @@ import { Effect, Result, Schema } from "effect";
 import { agentActivity, DIRECTOR, directorMail, listFiles, type Mail, newestScreen, offline, parseMail, type PlayerNow, playerLine, readPlayer, rosterNames, sharedPath, tryOr } from "./director.ts";
 import { encodeSpec, loadSpec } from "./run-spec.ts";
 import { memberRunId, TEAM_FILES } from "./team.ts";
-import { serverDir, Template, templatesDir } from "./worlds.ts";
+import { serverDir, templatesDir } from "./worlds.ts";
 
 /**
  * The director's MCP server (ADR-0049): a stdio JSON-RPC server, one message a line, through which an agent outside the game (an OpenClaw director) runs the swarm. It starts and
@@ -306,14 +306,13 @@ export class Director {
 		return Object.keys(score?.milestones ?? {});
 	}
 
-	/** Each player's state, from the server; its position from the start's block when the run gives its players coordinates. */
+	/** Each player's state, from the server; its position when the run gives its players coordinates. */
 	async #players(teamDir: string): Promise<ReadonlyArray<PlayerNow>> {
 		const spec = readJson(TeamSpec, join(teamDir, "spec.json"));
 		const names = rosterNames(teamDir).filter((name) => name !== DIRECTOR);
 
 		if (spec === undefined) return names.map((name) => offline(name, 0));
-		const template = spec.play.template === undefined ? undefined : readJson(Template, join(this.#templates(spec.set), spec.play.template, "template.json"));
-		const start = spec.agent.coordinates === true ? template?.start : undefined;
+		const coordinates = spec.agent.coordinates === true;
 		const root = this.#config.checkout;
 
 		const reads = Effect.scoped(
@@ -322,7 +321,7 @@ export class Director {
 				const target = yield* rconTarget(yield* sets.named(spec.set), root);
 
 				return yield* Effect.provide(
-					Effect.forEach(names, (name) => readPlayer(name, start)),
+					Effect.forEach(names, (name) => readPlayer(name, coordinates)),
 					Rcon.layer(target),
 				);
 			}),
@@ -568,7 +567,7 @@ export const TOOLS: ReadonlyArray<Tool> = [
 	{
 		name: "team_status",
 		description:
-			"The current or last team run: whether it is going, its objective and score, and a line per player (position from the start when the run gives positions, health, food, deaths, inventory) with what its agent did last.",
+			"The current or last team run: whether it is going, its objective and score, and a line per player (position x y z, the numbers the players' own coordinates show, when the run gives positions; health, food, deaths, inventory) with what its agent did last.",
 		inputSchema: schemaOf({}, []),
 		handle: decoded(NoArgs, (director) => director.status()),
 	},

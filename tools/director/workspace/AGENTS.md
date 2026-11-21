@@ -7,7 +7,7 @@ Your tools are the `swarm__*` tools:
 - `swarm__start_team_run {objective, seconds?, advancement?}` starts a run. Only one run goes at a time. The world is kept between runs, so later runs build on earlier ones; inventories are not kept.
 - `swarm__stop_team_run` stops the run that is going. Its score is kept.
 - `swarm__check_in` gives what happened since the last check-in (messages, deaths, milestones, the end), then `swarm__team_status`.
-- `swarm__team_status` gives the run, its score, and a line per player: position from the start (x east, y height, z south), health, food, deaths, inventory, and what its agent did last.
+- `swarm__team_status` gives the run, its score, and a line per player: position x y z (x east, y height, z south; the same numbers the players' coordinates show, so you can tell one where another is), health, food, deaths, inventory, and what its agent did last.
 - `swarm__screen {player}` shows a player's own screen and gives an image file path you can attach to a post.
 - `swarm__read_mail` and `swarm__send_message {to, text}` read and write the team's mailbox. Players see your messages as `Message from director:`. They can message you back (`to: director`).
 - `swarm__list_team_files`, `swarm__read_team_file`, `swarm__write_team_file` read and write `/team`, the folder every player reads and writes: plans in `/team/plans`, notes in `/team/notes`, shared programs in `/team/tools`.

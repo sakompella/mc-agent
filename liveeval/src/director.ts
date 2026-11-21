@@ -105,7 +105,7 @@ export const inventoryCounts = (snbt: string): ReadonlyArray<readonly [string, n
 	return [...counts].toSorted((left, right) => right[1] - left[1]);
 };
 
-/** What the server says of one player now. `position` is from the start's block, as the players' own `coordinates` read gives it (mod `Position`). */
+/** What the server says of one player now. `position` is the server's, which the players' own `coordinates` read gives within a block or so in a task world, whose clients count from the world spawn near 0 0 (mod `Position`). */
 export interface PlayerNow {
 	readonly name: string;
 	readonly online: boolean;
@@ -132,8 +132,8 @@ const numberOf = (reply: string): number | null => {
 
 const tenth = (value: number): number => Math.round(value * 10) / 10;
 
-/** What the server says of `player` now; `start` is the start's block x and z, for its position, when the run gives positions. */
-export const readPlayer = (player: string, start: readonly [number, number] | undefined) =>
+/** What the server says of `player` now, its position only when the run gives its players `coordinates`. */
+export const readPlayer = (player: string, coordinates: boolean) =>
 	Effect.gen(function* () {
 		const deaths = yield* deathCount(player).pipe(Effect.orElseSucceed(() => 0));
 		const feet = yield* Effect.result(readPosition(player));
@@ -146,7 +146,7 @@ export const readPlayer = (player: string, start: readonly [number, number] | un
 		const inventoryReply = yield* ask(`data get entity ${player} Inventory`);
 		const inventory = inventoryCounts(inventoryReply.slice(inventoryReply.indexOf("[")));
 
-		const position: Position | null = start === undefined ? null : [tenth(x - (start[0] + 0.5)), tenth(y), tenth(z - (start[1] + 0.5))];
+		const position: Position | null = coordinates ? [tenth(x), tenth(y), tenth(z)] : null;
 
 		return { name: player, online: true, position, dimension, health: health === null ? null : tenth(health), food, deaths, inventory } satisfies PlayerNow;
 	});
