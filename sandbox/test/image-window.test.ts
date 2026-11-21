@@ -6,7 +6,8 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
-import { IMAGE_WINDOW, imageBytesFor, windowImages } from "../src/image-window.ts";
+import { requestImagesOf } from "../src/ai-config.ts";
+import { IMAGE_WINDOW, imageBytesFor, imageWindowFor, windowImages } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
@@ -144,6 +145,28 @@ test("property: a request keeps its images within the byte budget, all but the n
 			expect(kept.slice(0, (requests[i - 1] ?? []).length).map((each, j) => each || (requests[i - 1]?.[j] ?? false))).toEqual(requests[i - 1] ?? []);
 		});
 	});
+});
+
+test("property: on a route that takes ten images a request, no request keeps more than ten, or fewer than the newest eight until a compaction", () => {
+	hegel.test((tc) => {
+		const count = tc.draw(gs.integers({ minValue: 1, maxValue: 100 }));
+		const messages = sizedImages(Array.from({ length: count }, () => 1));
+
+		for (let n = 1; n <= count; n++) {
+			const kept = windowImages(Infinity, imageWindowFor(10))(messages.slice(0, n + 1)).filter((message) => imagesOf(message) > 0).length;
+
+			expect(kept).toBeLessThanOrEqual(10);
+			expect(kept).toBeGreaterThanOrEqual(Math.min(n, 8));
+		}
+	});
+});
+
+test("a route's image window is the main window cut to the images it takes", () => {
+	expect(imageWindowFor(Infinity)).toEqual(IMAGE_WINDOW);
+	expect(imageWindowFor(10)).toEqual({ min: 8, max: 10 });
+	expect(imageWindowFor(4)).toEqual({ min: 4, max: 4 });
+	expect(imageWindowFor(requestImagesOf("cerebras")).max).toBe(10);
+	expect(imageWindowFor(requestImagesOf("anthropic"))).toEqual(IMAGE_WINDOW);
 });
 
 test("the image budget is the route's request limit less six bytes a token of the model's input limit, and none past it", () => {

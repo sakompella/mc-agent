@@ -6,6 +6,7 @@ import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { compactionFor, reportingSummaries, type SummaryCall } from "../src/compaction.ts";
 import cerebrasSpec from "../../liveeval/specs/t13-cerebras-qwen.json";
+import kimiSpec from "../../liveeval/specs/t13-cerebras-kimi.json";
 
 /** The context sizes at which pi-durable compacts: in the background above the first, blocking the turn above the second. */
 const thresholds = (maxInput: number) => {
@@ -100,6 +101,22 @@ test("the Cerebras spec's compaction blocks with room for a 16k answer, and a su
 	expect(window - blocking - 4_096).toBeGreaterThanOrEqual(16_384);
 	expect(blocking + summaryAnswer).toBeLessThanOrEqual(window);
 	expect(policy.backgroundTokens).toBeGreaterThan(policy.keepRecentTokens);
+});
+
+test("the Kimi spec starts on the Cerebras route, takes images, and compacts at the window's defaults below its input limit", () => {
+	const ai = configuredAiOptions(Value.Parse(AiConfig, kimiSpec.agent.ai_config), "/unused", () => fetch, {
+		CEREBRAS_BASE_URL: "http://localhost",
+		CEREBRAS_API_KEY: "fake",
+		TYPESAFEAI_BASE_URL: "http://localhost",
+		TYPESAFEAI_API_KEY: "fake",
+	});
+
+	const target = ai.aliases.main?.target;
+	const policy = compactionFor(target?.contextWindow ?? 0);
+
+	expect(target?.input).toContain("image");
+	expect(target?.cost.input).toBe(0);
+	expect(target?.contextWindow).toBeGreaterThan(policy.reserveTokens);
 });
 
 test("a summary request through the reporting models is reported with its reply, and a streamed turn is not", async () => {

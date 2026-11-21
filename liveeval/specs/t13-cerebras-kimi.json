@@ -1,0 +1,42 @@
+{
+  "label": "cerebras-kimi-t13",
+  "set": "lamo",
+  "play": {
+    "kind": "bench",
+    "task": "T13",
+    "seed": 1,
+    "template": "t13-w1"
+  },
+  "seconds": 1800,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "cerebras",
+          "model": "kimi-k3.1-pro",
+          "effort": "high"
+        },
+        "haiku": {
+          "route": "cerebras",
+          "model": "kimi-k3.1-pro",
+          "effort": "high"
+        },
+        "sonnet": {
+          "route": "cerebras",
+          "model": "kimi-k3.1-pro",
+          "effort": "high"
+        },
+        "opus": {
+          "route": "cerebras",
+          "model": "kimi-k3.1-pro",
+          "effort": "high"
+        },
+        "decision": {
+          "route": "typesafeai",
+          "model": "perplexity/pplx-decider-v1.2-20261016"
+        }
+      },
+      "spendUsd": 20
+    }
+  }
+}
