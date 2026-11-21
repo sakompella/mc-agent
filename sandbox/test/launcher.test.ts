@@ -1,5 +1,5 @@
 import { afterAll, describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, mkdtempSync, realpathSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { isAbsolute, join, resolve } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -7,6 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import {
 	type BrokerSocket,
 	brokerSocketAt,
+	clearRuntimeOfEarlierBoot,
 	type ContainerName,
 	type HostPath,
 	hostPath,
@@ -242,6 +243,42 @@ describe("the launcher's state directory", () => {
 
 		expect(stateDirAt(open).isErr()).toBe(true);
 		expect(stateDirAt(link).isErr()).toBe(true);
+	});
+});
+
+describe("podman's runtime directory after a reboot", () => {
+	const scratch = realpathSync(mkdtempSync(join(tmpdir(), "launcher-boot-")));
+	const BOOT = "dd4e5ac1-8ce6-45f8-9476-c60de767721c";
+
+	afterAll(() => rmSync(scratch, { recursive: true, force: true }));
+
+	/** A runtime directory as podman left it, its `alive` file naming the boot it ran under. */
+	const runtimeOf = (name: string, recorded: string | null): string => {
+		const runtime = join(scratch, name);
+
+		mkdirSync(join(runtime, "containers", "overlay"), { recursive: true });
+		mkdirSync(join(runtime, "libpod", "tmp"), { recursive: true });
+		mkdirSync(join(runtime, "crun"));
+
+		if (recorded !== null) writeFileSync(join(runtime, "libpod", "tmp", "alive"), `${recorded}\n`);
+
+		return runtime;
+	};
+
+	test("loses its runroot and tmp directory when podman's recorded boot id is another boot's, and keeps the rest", () => {
+		const runtime = runtimeOf("stale", "00000000-0000-0000-0000-000000000000");
+
+		clearRuntimeOfEarlierBoot(runtime, BOOT).unwrap();
+		expect([existsSync(join(runtime, "containers")), existsSync(join(runtime, "libpod", "tmp")), existsSync(join(runtime, "crun"))]).toEqual([false, false, true]);
+	});
+
+	test("is left as it is when the recorded boot id is this boot's or there is none", () => {
+		for (const recorded of [BOOT, null]) {
+			const runtime = runtimeOf(`kept-${recorded}`, recorded);
+
+			clearRuntimeOfEarlierBoot(runtime, BOOT).unwrap();
+			expect([existsSync(join(runtime, "containers")), existsSync(join(runtime, "libpod", "tmp"))]).toEqual([true, true]);
+		}
 	});
 });
 

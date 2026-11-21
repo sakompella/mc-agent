@@ -196,6 +196,25 @@ export type StateDir = Brand<string, "StateDir">;
 
 const STATE_LAYOUT = { store: "storage", runtime: "run", database: "libpod", volumes: "volumes" } as const;
 
+/** The kernel's id of this boot. */
+const BOOT_ID_FILE = "/proc/sys/kernel/random/boot_id";
+
+/**
+ * Podman keeps the boot id it ran under in `libpod/tmp/alive` of its runtime directory and refuses to start under another ("an unhandled reboot has occurred"). It expects that directory on a tmpfs, which a reboot empties,
+ * but the launcher's lives beside its code. When the recorded id is not `bootId`, clears the two directories podman names (its runroot, `containers`, and `libpod/tmp`); the images and containers' database are elsewhere in the state and stay.
+ * Nothing of the earlier boot can still run, so nothing live is removed. A runtime directory with no record is left to podman.
+ */
+export const clearRuntimeOfEarlierBoot = (runtime: string, bootId: string): Result<void, Refused> => {
+	const recorded = Result.try(() => readFileSync(join(runtime, "libpod", "tmp", "alive"), "utf8").trim());
+
+	if (recorded.isErr() || recorded.value === bootId) return Result.ok(undefined);
+
+	return Result.try(() => {
+		rmSync(join(runtime, "containers"), { recursive: true, force: true });
+		rmSync(join(runtime, "libpod", "tmp"), { recursive: true, force: true });
+	}).mapError((error) => new Refused({ message: `cannot clear podman's runtime state of an earlier boot in ${runtime}: ${String(error)}` }));
+};
+
 /** Make `root` and its runtime directory with mode 0700, or refuse when `root` is there already and open to others, someone else's or a symlink. `root` is checked before anything is made in it. */
 export const stateDirAt = (root: string): Result<StateDir, Refused> =>
 	hostPath(root)
@@ -216,8 +235,12 @@ export const stateDirAt = (root: string): Result<StateDir, Refused> =>
 				return Result.err(new Refused({ message: `the launcher's state directory ${path} must be a directory of this user with mode 0700` }));
 			const runtime = Result.try(() => mkdirSync(join(path, STATE_LAYOUT.runtime), { recursive: true, mode: 0o700 }));
 
+			if (runtime.isErr()) return Result.err(cannotMake(runtime.error));
+			const boot = Result.try(() => readFileSync(BOOT_ID_FILE, "utf8").trim());
+			const cleared = boot.isOk() ? clearRuntimeOfEarlierBoot(join(path, STATE_LAYOUT.runtime), boot.value) : Result.ok(undefined);
+
 			// SAFETY: just checked to be this user's directory, closed to group and others, and (by lstat) not a symlink.
-			return runtime.isOk() ? Result.ok(path as StateDir) : Result.err(cannotMake(runtime.error));
+			return cleared.isOk() ? Result.ok(path as StateDir) : Result.err(cleared.error);
 		});
 
 /** Where podman must keep its store, its config file aside: the graphroot and runroot in the launcher's state. */

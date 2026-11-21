@@ -203,7 +203,13 @@ const isPodmanInfrastructure = (mount: Mount): boolean =>
 		: (INFRASTRUCTURE_FILES.includes(mount.mountpoint) && /\/overlay-containers\/[0-9a-f]{64}\/userdata\//.test(mount.root)) ||
 			(/^\/(proc|sys)\//.test(mount.mountpoint) && mount.root.endsWith("/crun/.empty-directory"));
 
-const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && !isPodmanInfrastructure(mount));
+/**
+ * A filesystem the container made for itself is mounted whole, so its root is "/". A bind of a directory of a host tmpfs (a test run's TMPDIR on a host whose /tmp is tmpfs) also reports `tmpfs`, but its root is the directory's path in that tmpfs,
+ * so it is host-backed and the allowlist must name it.
+ */
+const isContainerOnly = (mount: Mount): boolean => CONTAINER_ONLY_FILESYSTEMS.includes(mount.fstype) && (mount.fstype !== "tmpfs" || mount.root === "/");
+
+const hostBackedMounts = (probed: Probed): Mount[] => probed.mounts.filter((mount) => !isContainerOnly(mount) && !isPodmanInfrastructure(mount));
 
 type Run = { dir: string; workspace: string; sdk: string; libraries: string; socketPath: string; tracePath: string; broker: SimRun; probed: Probed; startedAt: number };
 
