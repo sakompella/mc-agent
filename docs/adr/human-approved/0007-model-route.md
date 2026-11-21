@@ -16,7 +16,7 @@ Model calls go through four endpoints, each a base URL and key pair read from th
 
 - Claude: the Anthropic Messages API at `ANTHROPIC_BASE_URL`, with `ANTHROPIC_API_KEY` (route `anthropic`).
 - GPT: the OpenAI Responses API at `OPENAI_BASE_URL`, with `OPENAI_API_KEY` (route `openai`).
-- Cerebras models: the OpenAI Chat Completions API at `CEREBRAS_BASE_URL`, with `CEREBRAS_API_KEY` (route `cerebras`).
+- Cerebras models: the OpenAI Chat Completions API at `CEREBRAS_BASE_URL`, with `CEREBRAS_API_KEY` (route `cerebras`). A model served on a Dedicated endpoint (Kimi K3.1 Pro) is called by the endpoint ID the organization is assigned, which comes with its own optional base URL and key from the same untracked config (`CEREBRAS_<MODEL>_ENDPOINT_ID`, `_BASE_URL`, `_API_KEY`, `<MODEL>` the model's id in capitals, `_` for other characters), so no organization-specific ID is in tracked code.
 - `ai.decide`: any service that takes the TypeSafe Jev / Decider request, at `TYPESAFEAI_BASE_URL`, with `TYPESAFEAI_API_KEY` (route `typesafeai`).
 
 Each pair is optional. Model aliases (`main`, `haiku`, `sonnet`, `opus`, `decision`) map onto these routes. Code, tracked config and docs name no service behind an endpoint and give no default URL; each machine's values stay in its untracked config.

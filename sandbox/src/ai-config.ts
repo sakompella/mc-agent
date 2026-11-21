@@ -81,9 +81,12 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
  * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras has not published its window, answer limit or price. The window and answer limit are Moonshot's
  * (platform.kimi.ai, 1,048,576 tokens and 131,072 by default) and the price is 0 while the endpoint is zero-priced. When `api.cerebras.ai/public/v1/models` lists the model, take
- * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. The id is the key; confirm it against the endpoint's `/v1/models`.
+ * `limits.max_context_length`, `limits.max_completion_tokens` and `pricing` (USD per token) from it. Cerebras serves it on a Dedicated endpoint, so a request names the organization's endpoint ID (`dedicatedEnv`), not `kimi-k3.1-pro`; the key here is the model's name.
  */
-const CEREBRAS_MODELS = new Map<string, Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost">>([
+const CEREBRAS_MODELS = new Map<
+	string,
+	Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost"> & { dedicated?: true }
+>([
 	[
 		"qwen-3.8-27b",
 		{
@@ -108,9 +111,17 @@ const CEREBRAS_MODELS = new Map<string, Pick<Model<"openai-completions">, "name"
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
 			headers: { "X-Client-Agent": "prime-agent" },
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+			dedicated: true,
 		},
 	],
 ]);
+
+/**
+ * The settings of a `dedicated` Cerebras model are the host environment's, beside the route's pair: Cerebras serves it on a Dedicated endpoint, which a request names by the
+ * endpoint ID the organization is assigned, not by the model's name. With `P` the model's id in capitals and `_` for each other character (`CEREBRAS_KIMI_K3_1_PRO`),
+ * `P_ENDPOINT_ID` is that ID, and `P_BASE_URL` and `P_API_KEY` are the endpoint's own where it is not behind the route's. Each left out is the route's pair's, and the model's name for the ID.
+ */
+const dedicatedEnv = (model: string): string => `CEREBRAS_${model.toUpperCase().replaceAll(/[^A-Z0-9]/g, "_")}`;
 
 /**
  * The most bytes a request body may have on each route: Anthropic's documented 32 MB for a Messages request, OpenAI's 50 MB for a request's
@@ -227,29 +238,35 @@ export const configuredAiOptions = (
 			);
 			aliases[name] = { ...alias, kind: "llm", paid, target };
 		} else if (alias.route === "cerebras") {
-			const { baseUrl, apiKey } = endpoint("cerebras");
 			const listed = CEREBRAS_MODELS.get(alias.model);
 
 			if (listed === undefined) throw new Error(`the cerebras route has no model ${alias.model}`);
+			const own = listed.dedicated === true ? dedicatedEnv(alias.model) : undefined;
+			const given = (suffix: string): string | undefined => (own === undefined ? undefined : env[`${own}_${suffix}`] || undefined);
+			const shared = given("BASE_URL") !== undefined && given("API_KEY") !== undefined ? undefined : endpoint("cerebras");
+			const baseUrl = given("BASE_URL") ?? shared?.baseUrl ?? "";
+			const apiKey = given("API_KEY") ?? shared?.apiKey ?? "";
+			const providerId = own === undefined ? "cerebras" : `cerebras-${alias.model}`;
+			const { dedicated: _dedicated, ...modelFacts } = listed;
 
 			const target: Model<"openai-completions"> = {
-				...listed,
-				id: alias.model,
-				provider: "cerebras",
+				...modelFacts,
+				id: given("ENDPOINT_ID") ?? alias.model,
+				provider: providerId,
 				api: "openai-completions",
 				baseUrl,
 				reasoning: true,
 				cost: isPriceZero("cerebras") ? ZERO_PRICE : listed.cost,
 			};
 
-			const previous = models.getModels("cerebras");
+			const previous = models.getModels(providerId);
 			models.setProvider(
 				counted(
 					sendingBy(
 						createProvider({
-							id: "cerebras",
+							id: providerId,
 							models: [...previous, target],
-							auth: { apiKey: { name: "CEREBRAS_API_KEY", resolve: async () => ({ auth: { apiKey } }) } },
+							auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
 							api: openAICompletionsApi(),
 						}),
 						mainLoop,
@@ -268,7 +285,10 @@ export const configuredAiOptions = (
 		}
 	}
 
-	const secrets = Object.values(ENV_PREFIX).flatMap((prefix) => env[`${prefix}_API_KEY`] || []);
+	const secrets = [
+		...Object.values(ENV_PREFIX).flatMap((prefix) => env[`${prefix}_API_KEY`] || []),
+		...Object.entries(env).flatMap(([name, value]) => (/^CEREBRAS_.+_API_KEY$/.test(name) && value ? [value] : [])),
+	];
 
 	return { aliases, models, records, fetchAs, secrets, spendUsd: raw.spendUsd, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
 };
