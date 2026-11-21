@@ -6,7 +6,8 @@ type LogError = PlumbingError | { kind: "Quota" | "TraceFailed"; message: string
 
 type Context = "plumbing" | "ai" | "log";
 
-const kinds = {
+/** The SDK error kind of each broker refusal code, null where the code has none of its own. */
+export const REFUSAL_KINDS = {
 	"bad-json": null,
 	"bad-request": "BadArgument",
 	"unknown-kind": null,
@@ -28,11 +29,16 @@ const kinds = {
 	"frames-off": "BadArgument",
 } as const satisfies Record<ErrorCode, PlumbingError["kind"] | AiError["kind"] | LogError["kind"] | null>;
 
+const isErrorCode = (code: string): code is ErrorCode => Object.hasOwn(REFUSAL_KINDS, code);
+
+/** The SDK's error kind for a broker refusal code, the code itself where the SDK has no kind of its own for it. */
+export const refusalKind = (code: string): string => (isErrorCode(code) ? (REFUSAL_KINDS[code] ?? code) : code);
+
 export function refusalError(refusal: Refusal, context: "ai"): AiError;
 export function refusalError(refusal: Refusal, context: "log"): LogError;
 export function refusalError(refusal: Refusal, context: "plumbing", reads?: readonly HelperRead[]): PlumbingError;
 export function refusalError(refusal: Refusal, context: Context, reads: readonly HelperRead[] = []): PlumbingError | AiError | LogError {
-	const kind = kinds[refusal.code];
+	const kind = REFUSAL_KINDS[refusal.code];
 
 	if (context === "ai") {
 		switch (kind) {

@@ -11,8 +11,8 @@ import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 
-/** The version `hello` reports. An SDK built for another one fails loudly. */
-export const PROTOCOL_VERSION = 13;
+/** The version `hello` reports: the SDK's own. An SDK built for another one fails loudly. */
+export { PROTOCOL as PROTOCOL_VERSION } from "../../mcsdk/src/protocol.ts";
 
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 

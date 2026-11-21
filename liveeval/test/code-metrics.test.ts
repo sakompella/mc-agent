@@ -100,12 +100,13 @@ test("plumbing errors count the executions that met each kind once, whoever answ
 			refusal("c", "request", 6, "bad-json"),
 			action("b", 7, "unknown", { error: "ApplicationUnknown" }),
 			action("b", 8),
+			refusal("d", "say", 9, "read-off"),
 		],
 		null,
 	);
 
-	expect(got.plumbing_errors).toEqual({ ApplicationUnknown: 1, BadArgument: 2, NoControl: 1 });
-	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl"]);
+	expect(got.plumbing_errors).toEqual({ ApplicationUnknown: 1, BadArgument: 2, NoControl: 1, ReadOff: 1 });
+	expect(Object.keys(got.plumbing_errors)).toEqual(["ApplicationUnknown", "BadArgument", "NoControl", "ReadOff"]);
 });
 
 test("the main model's turns and AI calls from code are timed, in play, and a stage with no sample is left out", () => {
@@ -147,6 +148,39 @@ test("time shares are the share of the played window each kind of activity cover
 
 	expect(got.time_share).toEqual({ main_turn: 0.3, bash: 0.1, compaction: 0.1, game_action: 0.1 });
 	expect(codeMetrics([], null).time_share).toEqual({ main_turn: 0, bash: 0, compaction: 0, game_action: 0 });
+});
+
+test("programs are counted by how they ended: the broker's reason, else the exit of the bash command whose last program they were", () => {
+	const ran = (id: string, start: number, parent: string | null, attrs: TraceLine["attrs"]): TraceLine => ({
+		...execution(id, start, start + 1, "/work/p.ts", id),
+		parent,
+		attrs: { ...attrs, socket: "main", fork: null },
+	});
+
+	const bash = (span: string, start: number, status: string, exitCode: number | null): TraceLine => ({ ...line("bash", "bash", start, start + 5, "ok", null, { status, exitCode }), span });
+
+	const got = codeMetrics(
+		[
+			ran("a", 1, "b1", { endedBy: "hung-up" }),
+			ran("b", 2, "b1", { endedBy: "hung-up" }),
+			bash("b1", 0, "exited", 0),
+			ran("c", 10, "b2", { endedBy: "hung-up" }),
+			bash("b2", 9, "exited", 137),
+			ran("d", 20, "b3", { endedBy: "hung-up" }),
+			bash("b3", 19, "exited", 2),
+			ran("e", 30, "b4", { endedBy: "hung-up" }),
+			bash("b4", 29, "timed-out", null),
+			ran("f", 40, "b5", { endedBy: "run-end" }),
+			bash("b5", 39, "run-ended", null),
+			ran("g", 50, "b6", { endedBy: "refusal-limit" }),
+			ran("h", 60, null, { endedBy: "hung-up" }),
+			ran("i", 70, "b7", {}),
+			{ ...ran("j", 80, "b8", {}), status: "interrupted" },
+		],
+		null,
+	);
+
+	expect(got.programs_ended).toEqual({ "exit 0": 1, "exit 2": 1, interrupted: 1, "refusal-limit": 1, "run-ended": 1, "signal 9": 1, "timed-out": 1, unknown: 3 });
 });
 
 test("AI calls are counted by kind, and an empty trace is all zero", () => {

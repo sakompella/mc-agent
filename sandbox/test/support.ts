@@ -9,6 +9,7 @@ import type { Applied, Held, HelperRead, Mcsdk, Outcome } from "../../mcsdk/src/
 import { connect } from "../../mcsdk/src/client.ts";
 import { type Broker, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
+import { checkoutImageInputs } from "../src/image-inputs.ts";
 import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
@@ -216,6 +217,9 @@ export const hostEnv = async (workspace: string, brokerSocket?: string): Promise
 /** What the simulator runtime's image inspection answers. */
 export const SIM_IMAGE_ID = "sim-image-id";
 
+/** The simulator runtime's image: the inputs label of the checkout's own build, so it is not stale. */
+export const SIM_IMAGE = { id: SIM_IMAGE_ID, inputs: checkoutImageInputs() };
+
 /** The set of a run against the simulator. */
 export const SIM_SET = { player: "sim", server: null, client: null };
 
@@ -247,7 +251,7 @@ export const simRuntime = async (
 			clock: systemClock,
 			about: SIM_ABOUT,
 			unshare: hostUnshare,
-			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			inspectImage: async () => Result.ok(SIM_IMAGE),
 			...more,
 		})
 	).unwrap();

@@ -15,7 +15,7 @@ import { deciderModel } from "../src/models/decider.ts";
 import { LIBRARY_STORE, runLayout, startRuntime } from "../src/runtime.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { hostUnshare, readTrace, SIM_ABOUT, SIM_IMAGE_ID, simRuntime } from "./support.ts";
+import { hostUnshare, readTrace, SIM_ABOUT, SIM_IMAGE, simRuntime } from "./support.ts";
 
 const SDK_SOURCE = join(import.meta.dir, "..", "..", "mcsdk");
 
@@ -187,7 +187,7 @@ test("runs under one root share one read-only bundle of the SDK's libraries, nam
 					clock: systemClock,
 					about: SIM_ABOUT,
 					unshare: hostUnshare,
-					inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+					inspectImage: async () => Result.ok(SIM_IMAGE),
 				})
 			)
 				.unwrap()
@@ -249,7 +249,7 @@ test("the runtime writes its manifest before it first asks anything of the game"
 			clock: systemClock,
 			about: SIM_ABOUT,
 			unshare: hostUnshare,
-			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			inspectImage: async () => Result.ok(SIM_IMAGE),
 		})
 	).unwrap();
 
@@ -291,7 +291,7 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 			clock: systemClock,
 			about: SIM_ABOUT,
 			unshare: hostUnshare,
-			inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+			inspectImage: async () => Result.ok(SIM_IMAGE),
 		})
 	).unwrap();
 
@@ -323,7 +323,7 @@ describe("a stop on the real bridge port", () => {
 				clock: systemClock,
 				about: SIM_ABOUT,
 				unshare: hostUnshare,
-				inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+				inspectImage: async () => Result.ok(SIM_IMAGE),
 			})
 		).unwrap();
 
@@ -431,7 +431,7 @@ for (const closeFirst of [false, true]) {
 				clock: systemClock,
 				about: SIM_ABOUT,
 				unshare: hostUnshare,
-				inspectImage: async () => Result.ok(SIM_IMAGE_ID),
+				inspectImage: async () => Result.ok(SIM_IMAGE),
 			})
 		).unwrap();
 
@@ -456,3 +456,45 @@ for (const closeFirst of [false, true]) {
 		}
 	});
 }
+
+describe("an image built from other inputs than the checkout's", () => {
+	const startWith = async (inputs: string | null) => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-test-")));
+		const sim = new GameSim({ clock: systemClock, world: new World() });
+
+		try {
+			const started = await startRuntime({
+				runsRoot: root,
+				run: "run-1",
+				image: imageRef("localhost/lamo-sandbox:latest").unwrap(),
+				port: sim,
+				clock: systemClock,
+				about: SIM_ABOUT,
+				unshare: hostUnshare,
+				inspectImage: async () => Result.ok({ ...SIM_IMAGE, inputs }),
+			});
+
+			const manifest = JSON.parse(readFileSync(runLayout(root, "run-1").manifest, "utf8"));
+
+			if (started.isOk()) await started.value.stop();
+
+			return { started, manifest };
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
+	};
+
+	test("refuses the run, naming the rebuild command, and finishes the manifest as failed", async () => {
+		for (const inputs of ["f".repeat(64), null]) {
+			const { started, manifest } = await startWith(inputs);
+
+			expect(started.isErr() && started.error.message).toContain("nix build .#sandbox-image");
+			expect(manifest.status).toBe("finished");
+			expect(manifest.outcome.failed).toContain("launcher store");
+		}
+	});
+
+	test("the checkout's own build starts", async () => {
+		expect((await startWith(SIM_IMAGE.inputs)).started.isOk()).toBe(true);
+	});
+});

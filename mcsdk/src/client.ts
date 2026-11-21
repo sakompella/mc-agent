@@ -27,12 +27,10 @@ import type {
 	WireOutcome,
 } from "./public.ts";
 import { createEvents, createWaitFor } from "./events.ts";
+import { PROTOCOL } from "./protocol.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
-
-/** The broker protocol this SDK speaks. */
-const PROTOCOL = 13;
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "aim" | "say" | "stop" | "interact" | "gui.click" }>;
 

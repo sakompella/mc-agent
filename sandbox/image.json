@@ -1,4 +1,11 @@
 {
   "name": "localhost/lamo-sandbox",
-  "tag": "latest"
+  "tag": "latest",
+  "inputs": [
+    "image.nix",
+    "src/env-server.ts",
+    "src/env-protocol.ts",
+    "process-guardian.c",
+    "../flake.lock"
+  ]
 }

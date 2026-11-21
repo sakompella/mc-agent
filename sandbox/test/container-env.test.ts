@@ -403,6 +403,26 @@ describe.skipIf(!available)("container resource limits", () => {
 		60_000,
 	);
 
+	test(
+		"a launch under umask 077 still opens the start gate to the container user",
+		async () =>
+			withLaunchSpec(async (spec) => {
+				const previous = process.umask(0o077);
+
+				try {
+					const container = (await launch({ ...spec, interactive: false, command: ["bash", "-c", "printf started"] }, "pipe")).unwrap();
+					const [code, stdout] = await Promise.all([container.proc.exited, new Response(container.proc.stdout).text(), new Response(container.proc.stderr).text()]);
+
+					expect(code).toBe(0);
+					expect(stdout).toBe("started");
+					await container.infrastructure;
+				} finally {
+					process.umask(previous);
+				}
+			}),
+		60_000,
+	);
+
 	test("a missing user bus refuses the launcher before container startup", async () => {
 		const result = await requireSystemd("podman", { PATH: process.env.PATH ?? "", DBUS_SESSION_BUS_ADDRESS: "unix:path=/does-not-exist/bus" });
 

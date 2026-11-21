@@ -183,6 +183,7 @@ export const CodeMetrics = Schema.Struct({
 	main_turn_s: Schema.optionalKey(Seconds),
 	ai_call_s: Schema.optionalKey(Seconds),
 	time_share: Schema.optionalKey(Schema.Record(Schema.String, Schema.Number)),
+	programs_ended: Schema.optionalKey(Counts),
 	plumbing_errors: Counts,
 	ai_calls: Counts,
 	bot_calls: Schema.optionalKey(Counts),
