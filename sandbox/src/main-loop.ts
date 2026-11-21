@@ -26,6 +26,7 @@ import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
 import type { GameEvent } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
+import { ACT_DESCRIPTION, ACT_TIMEOUT_MS, ActArgs, openActs } from "./act.ts";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import { openDeathLines } from "./death-lines.ts";
 import type { ForkTask } from "./fork.ts";
@@ -346,6 +347,8 @@ export type MainLoopOptions = {
 	stateDump?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
 	frames?: boolean;
+	/** The program of the warm runtime the `act` tool runs snippets in (`openActs`, `ACT_PROGRAM` in the container); the main conversation has the tool only when it is given. */
+	act?: string;
 	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries, by what its text leaves (`windowImagesIn`); no bound unless given. */
 	requestBytes?: number;
 	/** The most images a request on the main model's route may carry (`requestImagesOf`), which narrows the image window (`imageWindowFor`); no bound of its own unless given. */
@@ -435,7 +438,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		});
 
 	/** Runs one tool call as a span under the current turn, and traces it with its status. A call that throws is an error result. */
-	const traced = async (tool: ToolName | "compact" | "task", run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
+	const traced = async (tool: ToolName | "compact" | "task" | "act", run: (span: string) => Promise<ToolDone>, conversation: ConversationId): Promise<ToolExecutionResult> => {
 		const span = spanId();
 		const start = new Date().toISOString();
 		const done = (await Result.tryPromise(() => run(span))).match({ ok: (value): ToolDone => value, err: ({ message }): ToolDone => ({ text: message, ok: false, attrs: { error: message } }) });
@@ -547,15 +550,16 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const statesSent = new Map<ConversationId, string>();
 
 	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, or `State unchanged.` when `conversation` was sent the same last. */
-	const withState = async (text: string, conversation: ConversationId): Promise<string> => {
-		const dump = options.stateDump === true ? await runtime.state() : null;
+	const withState = async (text: string, conversation: ConversationId): Promise<string> => stated(text, options.stateDump === true ? ((await runtime.state())?.text ?? null) : null, conversation);
 
+	/** `text` and the state `dump`, or `State unchanged.` when `conversation` was sent the same last; `text` alone with no dump. */
+	const stated = (text: string, dump: string | null, conversation: ConversationId): string => {
 		if (dump === null) return text;
 
-		if (statesSent.get(conversation) === dump.text) return `${text}\n\nState unchanged.`;
-		statesSent.set(conversation, dump.text);
+		if (statesSent.get(conversation) === dump) return `${text}\n\nState unchanged.`;
+		statesSent.set(conversation, dump);
 
-		return `${text}\n\nState: ${dump.text}`;
+		return `${text}\n\nState: ${dump}`;
 	};
 
 	let env = await options.startEnv();
@@ -865,7 +869,33 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			),
 	});
 
-	const mainTools = [...tools, ...(shelley ? [compactTool] : []), taskTool];
+	const acts = openActs(options.act);
+
+	/** The act tool: the main conversation's way to sense and act several times a second, with no new process per call (`openActs`). */
+	const actTool = defineTool({
+		name: "act",
+		description: ACT_DESCRIPTION,
+		parameters: ActArgs,
+		executionMode: "sequential",
+		execute: (args, api, { abortSignal }) =>
+			traced(
+				"act",
+				async (span): Promise<ToolDone> => {
+					if (api.conversationId !== root.id) return { text: "Only the main agent can use act.", ok: false };
+					const answer = await acts.run(args.code, { env: await currentEnv(), span, timeoutMs: (args.timeout ?? ACT_TIMEOUT_MS / 1000) * 1000, signal: abortSignal });
+
+					if (answer.kind === "failed") return { text: answer.message, ok: false, attrs: { started: answer.started, error: answer.message } };
+					const { reply } = answer;
+					const head = `act ${reply.act}: ${reply.ok ? "ok" : "threw"} in ${reply.ms} ms`;
+					const text = [head, reply.result, reply.output === "" ? "" : `Output:\n${reply.output}`].filter((part) => part !== "").join("\n");
+
+					return { text: stated(text, options.stateDump === true ? reply.state : null, api.conversationId), ok: reply.ok, attrs: { act: reply.act, ms: reply.ms, started: answer.started } };
+				},
+				api.conversationId,
+			),
+	});
+
+	const mainTools = [...tools, ...(shelley ? [compactTool] : []), taskTool, ...(options.act === undefined ? [] : [actTool])];
 	let carriedAt = 0;
 	let carrying: Promise<void> | null = null;
 

@@ -68,6 +68,8 @@ const HARNESS_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS.md");
 /** The harness doc's section on the `compact` tool, for a run whose compaction is `shelley`. */
 const HARNESS_COMPACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-compact.md");
 
+const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-act.md");
+
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
 const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
@@ -275,7 +277,7 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
 };
 
 /**
- * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off and whether the agent
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
 const fillWorkspace = (
@@ -287,17 +289,19 @@ const fillWorkspace = (
 	porcelain: boolean,
 	frames: boolean,
 	bashWaitMs: number,
+	act: boolean,
 ): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
+	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${compact}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -347,6 +351,8 @@ export type RuntimeOptions = {
 	porcelain?: boolean;
 	/** Whether agent code and the run's models may get images, the game's frames among them, on unless false (`frames.ts`), recorded in the manifest's switches. */
 	frames?: boolean;
+	/** Whether the main loop has the `act` tool (`act.ts`), off unless true, recorded in the manifest's switches and stated in HARNESS.md. */
+	act?: boolean;
 	/** How long the mod keeps the control session without a renewal, the same value the run's bridge port was given, recorded in the manifest's limits; unset is the default. */
 	controlLeaseMs?: number;
 	host?: HostLaunch;
@@ -467,6 +473,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			options.porcelain !== false,
 			options.frames !== false,
 			options.bashWaitMs ?? BASH_WAIT_MS,
+			options.act === true,
 		),
 	);
 
@@ -494,6 +501,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			stateDump: options.stateDump ?? false,
 			porcelain: options.porcelain !== false,
 			frames: options.frames !== false,
+			act: options.act === true,
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
