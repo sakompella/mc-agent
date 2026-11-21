@@ -4,6 +4,7 @@ import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.l
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import defaults from "../ai-defaults.json";
+import { noteProviderTiming, TimedChunk } from "./provider-timing.ts";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
 import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
@@ -65,6 +66,27 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
  */
 /** A request's JSON body, whatever its fields. */
 const RequestBody = Type.Object({}, { additionalProperties: true });
+
+/** `provider` with each request's parsed stream chunks given to `noteProviderTiming`, so a call's span can carry the provider's timing. */
+const timedByProvider = (provider: Provider): Provider => {
+	const timed = <Options extends StreamOptions>(options: Options | undefined): Options | undefined => {
+		if (options === undefined) return options;
+
+		return {
+			...options,
+			onProviderStreamEvent: async (chunk, model) => {
+				if (Value.Check(TimedChunk, chunk)) noteProviderTiming(chunk);
+				await options.onProviderStreamEvent?.(chunk, model);
+			},
+		};
+	};
+
+	return {
+		...provider,
+		stream: (model, context, options) => provider.stream(model, context, timed(options)),
+		streamSimple: (model, context, options) => provider.streamSimple(model, context, timed(options)),
+	};
+};
 
 const cachedBySession = (provider: Provider): Provider => {
 	const keyed = <Options extends StreamOptions>(options: Options | undefined): Options | undefined => {
@@ -303,12 +325,14 @@ export const configuredAiOptions = (
 				counted(
 					sendingBy(
 						cachedBySession(
-							createProvider({
-								id: providerId,
-								models: [...previous, target],
-								auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
-								api: openAICompletionsApi(),
-							}),
+							timedByProvider(
+								createProvider({
+									id: providerId,
+									models: [...previous, target],
+									auth: { apiKey: { name: own === undefined ? "CEREBRAS_API_KEY" : `${own}_API_KEY`, resolve: async () => ({ auth: { apiKey } }) } },
+									api: openAICompletionsApi(),
+								}),
+							),
 						),
 						mainLoop,
 					),

@@ -33,6 +33,7 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { carriedTranscript } from "./carry.ts";
+import { takeProviderTiming } from "./provider-timing.ts";
 import { compactionFor, gameSummary, objectiveText, pinObjective, reportingSummaries } from "./compaction.ts";
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
@@ -965,7 +966,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 								stopReason: message.stopReason,
 								latencyMs: message.durationMs ?? null,
 								playedMs: options.segmentPlayedMs(),
-								tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
+								tokens: {
+									input: message.usage.input,
+									output: message.usage.output,
+									cacheRead: message.usage.cacheRead,
+									cacheWrite: message.usage.cacheWrite,
+									reasoning: message.usage.reasoning ?? null,
+								},
+								providerTiming: takeProviderTiming(message.responseId),
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
 								toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
@@ -1031,7 +1039,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						stopReason: message.stopReason,
 						latencyMs: end.getTime() - start.getTime(),
 						playedMs: options.segmentPlayedMs(),
-						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite },
+						tokens: { input: message.usage.input, output: message.usage.output, cacheRead: message.usage.cacheRead, cacheWrite: message.usage.cacheWrite, reasoning: message.usage.reasoning ?? null },
+						providerTiming: takeProviderTiming(message.responseId),
 						cost: message.usage.cost.total,
 						error: message.errorMessage ?? null,
 					},
