@@ -1,0 +1,44 @@
+{
+  "label": "director",
+  "set": "lamo_e",
+  "play": {
+    "kind": "free",
+    "objective": "The director gives the objective when it starts a run.",
+    "template": "t13-w1",
+    "respawn_protection_s": 30
+  },
+  "seconds": 900,
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "anthropic",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        }
+      },
+      "spendUsd": 3
+    },
+    "spend_cap_usd": 3,
+    "frames": false,
+    "coordinates": true
+  },
+  "team": {
+    "director": true,
+    "stagger_s": 5,
+    "players": [
+      {
+        "set": "lamo_e4",
+        "personality": "decisive, short messages"
+      },
+      {
+        "set": "lamo_e5",
+        "personality": "steady and thorough"
+      },
+      {
+        "set": "lamo_e6",
+        "personality": "careful planner who writes things down"
+      }
+    ]
+  }
+}

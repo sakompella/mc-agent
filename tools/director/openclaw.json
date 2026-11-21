@@ -1,0 +1,146 @@
+{
+  "gateway": {
+    "mode": "local",
+    "port": 18799,
+    "bind": "loopback",
+    "auth": {
+      "mode": "token",
+      "token": {
+        "source": "env",
+        "provider": "default",
+        "id": "OPENCLAW_GATEWAY_TOKEN"
+      }
+    }
+  },
+  "update": {
+    "checkOnStart": false
+  },
+  "models": {
+    "mode": "merge",
+    "providers": {
+      "cerebras": {
+        "baseUrl": "${CEREBRAS_BASE_URL}",
+        "apiKey": "${CEREBRAS_API_KEY}",
+        "api": "openai-completions",
+        "timeoutSeconds": 300,
+        "models": [
+          {
+            "id": "moonshotai-kimi-k3.1-pro-trial",
+            "name": "Kimi K3.1 Pro (Cerebras)",
+            "reasoning": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 262144,
+            "contextTokens": 60000,
+            "maxTokens": 16384,
+            "compat": {
+              "supportsUsageInStreaming": true,
+              "supportedReasoningEfforts": [
+                "low",
+                "medium",
+                "high"
+              ]
+            }
+          }
+        ]
+      },
+      "anthropic": {
+        "baseUrl": "${ANTHROPIC_BASE_URL}",
+        "apiKey": "${ANTHROPIC_API_KEY}",
+        "api": "anthropic-messages",
+        "models": [
+          {
+            "id": "claude-sonnet-5-5",
+            "name": "Claude Sonnet 5.5",
+            "reasoning": true,
+            "input": [
+              "text",
+              "image"
+            ],
+            "contextWindow": 200000,
+            "maxTokens": 32000
+          }
+        ]
+      }
+    }
+  },
+  "agents": {
+    "defaults": {
+      "workspace": "${DIRECTOR_HOME}/state/workspace",
+      "skipBootstrap": true,
+      "model": {
+        "primary": "${DIRECTOR_MODEL}"
+      },
+      "models": {
+        "cerebras/moonshotai-kimi-k3.1-pro-trial": {
+          "alias": "kimi"
+        },
+        "anthropic/claude-sonnet-5-5": {
+          "alias": "sonnet"
+        }
+      },
+      "thinkingDefault": "medium",
+      "timeoutSeconds": 900,
+      "utilityModel": "",
+      "compaction": {
+        "thinkingLevel": "off"
+      }
+    }
+  },
+  "memory": {
+    "search": {
+      "provider": "none"
+    }
+  },
+  "mcp": {
+    "servers": {
+      "swarm": {
+        "command": "${DIRECTOR_BUN}",
+        "args": [
+          "${DIRECTOR_REPO}/liveeval/src/director-mcp.ts",
+          "--state",
+          "${DIRECTOR_HOME}/swarm"
+        ],
+        "cwd": "${DIRECTOR_REPO}",
+        "env": {
+          "PATH": "${PATH}",
+          "HOME": "${HOME}",
+          "XDG_RUNTIME_DIR": "${XDG_RUNTIME_DIR}"
+        },
+        "requestTimeoutMs": 120000,
+        "connectionTimeoutMs": 20000
+      }
+    }
+  },
+  "tools": {
+    "profile": "messaging",
+    "alsoAllow": [
+      "memory_search",
+      "memory_get",
+      "cron",
+      "read",
+      "write",
+      "edit"
+    ],
+    "deny": [
+      "group:runtime",
+      "group:ui",
+      "group:web",
+      "group:nodes",
+      "apply_patch",
+      "gateway",
+      "plugins",
+      "sessions_spawn",
+      "subagents"
+    ],
+    "fs": {
+      "workspaceOnly": true
+    },
+    "toolSearch": false
+  },
+  "cron": {
+    "enabled": true
+  }
+}
