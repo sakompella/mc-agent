@@ -1,4 +1,5 @@
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { ACT_PROGRAM } from "./act.ts";
 import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
@@ -167,6 +168,7 @@ export const runAgent = async (
 			frameFormat: frameFormatFor(alias.route, options.frameFormat),
 			stateDump: options.stateDump,
 			frames: options.frames,
+			act: options.act === true ? ACT_PROGRAM : undefined,
 		});
 
 		opened.push({ name: "main loop", run: loop.stop });

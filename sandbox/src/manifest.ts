@@ -70,7 +70,7 @@ const ManifestFields = {
 	versions: Versions,
 	set: Type.Object({ player: NullableString, server: NullableString, client: NullableString }),
 	knowledge: Knowledge,
-	/** The helper reads on, how far the height grid reaches (`gridAhead`, `gridOwnColumn`), the PNG level, whether bash results, deaths and nudges end with the state (`stateDump`), whether `mcsdk` has `bot` (`porcelain`) and whether agent code and models may get images (`frames`) and the JPEG quality of the images the main loop's model gets, null for PNG (`jpegFrameQuality`); manifests from before each lack it. */
+	/** The helper reads on, how far the height grid reaches (`gridAhead`, `gridOwnColumn`), the PNG level, whether bash results, deaths and nudges end with the state (`stateDump`), whether `mcsdk` has `bot` (`porcelain`) and whether agent code and models may get images (`frames`), the JPEG quality of the images the main loop's model gets, null for PNG (`jpegFrameQuality`) and whether the main loop has the `act` tool (`act`); manifests from before each lack it. */
 	switches: Type.Object({
 		heightGrid: Type.Boolean(),
 		crosshair: Type.Boolean(),
@@ -86,6 +86,7 @@ const ManifestFields = {
 		porcelain: Type.Optional(Type.Boolean()),
 		frames: Type.Optional(Type.Boolean()),
 		jpegFrameQuality: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
+		act: Type.Optional(Type.Boolean()),
 	}),
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: Type.Record(
