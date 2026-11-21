@@ -28,8 +28,11 @@ export type Settled = { moved?: Displacement; blocked?: boolean };
 /** A move or a held button as it resolves at its keys' release: what `Applied` says, and `settled`, which resolves once the player is at rest. `settled` never rejects. */
 export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
 
-/** A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces` only when it names it. */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces";
+/**
+ * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces`,
+ * `itemNames`, `screenCues` and `subtitles` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
+ */
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -107,8 +110,11 @@ export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (str
  */
 export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null; inReach: boolean | null };
 
-/** A visible entity's kind and bounding rectangle in whole pixels of the source frame. */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number } };
+/**
+ * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
+ * its item's display name, only on a run with the `itemNames` read; never its count or components.
+ */
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item?: string };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
@@ -117,6 +123,33 @@ export type SeenEntity = { kind: string; box: { left: number; top: number; right
  * whole blocks only up to twelve, else null. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
  */
 export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks: number | null };
+
+/** A full-screen effect the frame draws over the world: the fire, the water, powder snow's frost, the block a camera is inside, or a portal. */
+export type ScreenOverlay = "fire" | "water" | "powderSnow" | "inWall" | "portal";
+
+/**
+ * The action cues the frame draws, each null (`overlays` empty) while it is not drawn, and never a count the screen does not show. `crack` is the stage, 0 to 9,
+ * of the crack overlay on the block under the crosshair. `attack` is how full the attack indicator's bar is, in eighths from 0 to 8, where the game draws it: at the
+ * crosshair or beside the hotbar, by the options. `overlays` are the full-screen effects in view (powder snow's frost only from a tenth of full). `furnace` is the
+ * flame (fuel left) and the arrow (smelting done), each in eighths from 1 to 8 and only while drawn, of the furnace screen that is open; no furnace elsewhere
+ * shows any. `actionBar`, `title` and `subtitle` are the texts the screen shows, one line of at most 120 characters. An input has not caused what a cue shows:
+ * it is only what the frame draws.
+ */
+export type ScreenCues = {
+	crack: number | null;
+	attack: { where: "crosshair" | "hotbar"; eighths: number } | null;
+	overlays: readonly ScreenOverlay[];
+	furnace: { flame: number | null; arrow: number | null } | null;
+	actionBar: string | null;
+	title: string | null;
+	subtitle: string | null;
+};
+
+/**
+ * A caption row as the game's subtitle overlay drew it: the text it showed and the arrow beside it, `left` for `<` and `right` for `>`, null where the
+ * game drew none (a sound ahead of the camera). Never where the sound is, what made it or how far.
+ */
+export type SubtitleRow = { text: string; cue: "left" | "right" | null };
 
 /**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
@@ -144,7 +177,7 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item?: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
 export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
@@ -155,9 +188,9 @@ export type InReach = { kind: "nothing" } | { kind: "target"; name: string; bloc
 /**
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
- * entities and block surfaces in view, the ground ahead as `ground`, the sky's time of day and weather, and the newest chat lines. Never coordinates, the biome,
- * light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or the run has its
- * helper read off (`crosshair`, `entities`, `surfaces`, `ground`).
+ * entities and block surfaces in view, the ground ahead as `ground`, the action cues the frame draws as `cues`, the sky's time of day and weather, the caption rows the game draws as `subtitles`, and the newest chat
+ * lines. Never coordinates, the biome, light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or
+ * the run has its helper read off (`crosshair`, `entities`, `surfaces`, `ground`, `cues`, `subtitles`).
  */
 export type FairState = {
 	screen: { kind: ScreenKind; title: string | null } | null;
@@ -170,7 +203,9 @@ export type FairState = {
 	crosshair: InReach | null;
 	entities: readonly EntityInView[] | null;
 	surfaces: readonly SurfaceInView[] | null;
+	subtitles: readonly SubtitleRow[] | null;
 	ground: string | null;
+	cues: ScreenCues | null;
 	sky: SkyTime | null;
 	weather: Weather | null;
 	chat: readonly ChatLine[];
@@ -212,6 +247,9 @@ export type Observation = {
 	crosshair?: Crosshair | null;
 	entities?: readonly SeenEntity[] | null;
 	visibleSurfaces?: readonly VisibleSurface[] | null;
+	screenCues?: ScreenCues | null;
+	/** The caption rows the game drew at the newest poll of the client, at most a quarter second before the call; `[]` when it drew none. Only in a run whose spec names `subtitles`. */
+	subtitles?: readonly SubtitleRow[] | null;
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
@@ -356,6 +394,8 @@ export type Decision<C extends Record<string, string> = Record<string, string>> 
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }
 	| { kind: "chat.gap"; lost: number | null }
+	| { kind: "subtitles.changed"; rows: SubtitleRow[] }
+	| { kind: "subtitles.gap"; lost: number | null }
 	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
 	| { kind: "hud.changed"; hud: Hud | null }
 	| { kind: "hotbar.changed"; from: Hotbar | null; to: Hotbar | null }

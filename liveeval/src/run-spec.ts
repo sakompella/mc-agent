@@ -4,7 +4,8 @@ import { Effect, Result, Schema, type Types } from "effect";
 import { type AiConfig as AiConfigType, isAiConfig } from "../../sandbox/src/ai-config.ts";
 import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
 import { BASH_WAIT_MS } from "../../sandbox/src/bash.ts";
-import { DEFAULT_READS, HELPER_READS } from "../../sandbox/src/helper-reads.ts";
+import { ASKABLE_AHEAD } from "../../sandbox/src/bridge/height-grid.ts";
+import { DEFAULT_GRID_REACH, DEFAULT_READS, type GridReach, HELPER_READS } from "../../sandbox/src/helper-reads.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
 import { Rules } from "./bench-tasks.ts";
@@ -63,13 +64,25 @@ export const CompactionSettings = Schema.Struct({
 export type CompactionSettings = typeof CompactionSettings.Type;
 
 /**
+ * How far the height grid reaches (`GridReach`, sandbox/src/helper-reads.ts): `ahead`, the cells ahead in each row, 5 to 10, and `own_column`, whether each row starts
+ * with the rank of the player's own column. Each left out is the default's; a spec without the `heightGrid` read is refused one.
+ */
+export const HeightGridSettings = Schema.Struct({ ahead: Schema.optionalKey(Schema.Literals(ASKABLE_AHEAD)), own_column: Schema.optionalKey(Schema.Boolean) });
+
+/** The run's height grid reach from its spec's `agent.height_grid`. */
+export const gridReachOf = (settings: typeof HeightGridSettings.Type | undefined): GridReach => ({
+	ahead: settings?.ahead ?? DEFAULT_GRID_REACH.ahead,
+	ownColumn: settings?.own_column ?? DEFAULT_GRID_REACH.ownColumn,
+});
+
+/**
  * What all of a run's model calls may cost in US dollars at list prices, when its spec gives no `agent.spend_cap_usd`: the scenes run ten to thirty minutes, which cost at most about
  * $2.50 at the dearest hourly spend measured ($5 an hour), and a bench task may run longer. Free play has no default; its spec names one.
  */
 export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as const;
 
 /**
- * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge,
+ * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, the height grid's reach, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge,
  * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off).
  * `frame_format` (`png` or `jpeg`) is the format of the images the run's models get, where the spec names one in place of each model's route's (`frameFormatFor`), and `frame_quality` the JPEG quality, 1 to 100.
@@ -79,6 +92,7 @@ export const AgentSpec = Schema.Struct({
 	ai_config_file: Schema.optionalKey(Schema.NonEmptyString),
 	model: withDefault(Schema.NonEmptyString, "main"),
 	reads: withDefault(Schema.Array(Schema.Literals(HELPER_READS)), DEFAULT_READS),
+	height_grid: Schema.optionalKey(HeightGridSettings),
 	disabled_tools: withDefault(Schema.Array(Schema.Literals(TOOL_NAMES)), []),
 	max_pause_minutes: withDefault(NonNegative, 15),
 	bash_wait_ms: withDefault(Tokens, BASH_WAIT_MS),
@@ -148,6 +162,8 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 		const summaryAlias = agent.compaction?.summary_alias;
 
 		if (agent.frame_format === "png" && agent.frame_quality !== undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "frame_quality is the JPEG quality, and frame_format is png" }));
+
+		if (agent.height_grid !== undefined && !agent.reads.includes("heightGrid")) return yield* Result.fail(new SpecInvalid({ file, reason: "agent.height_grid needs the heightGrid read" }));
 
 		if (summaryAlias !== undefined && agent.compaction?.prompt === "stock")
 			return yield* Result.fail(new SpecInvalid({ file, reason: "compaction.summary_alias needs the game summary, and the prompt is stock" }));

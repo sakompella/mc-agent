@@ -5,7 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
-import { conditionsDigest, encodeSpec, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
+import { conditionsDigest, encodeSpec, gridReachOf, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
 import { description, runRecord } from "./fixtures.ts";
@@ -36,7 +36,7 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 
 	const agent = {
 		model: maybe(tc.draw(gs.sampledFrom(["main", "opus"]))),
-		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces"] as const), { maxSize: 4 }))),
+		reads: maybe(tc.draw(gs.arrays(gs.sampledFrom(["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues", "subtitles"] as const), { maxSize: 7 }))),
 		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
 		bash_wait_ms: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 60_000 }))),
@@ -109,15 +109,38 @@ test("the conditions digest changes with each field that changes the run, and no
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
-test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces only when named, each a different condition", () => {
+test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces, item names, screen cues and subtitles only when named, each a different condition", () => {
 	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
 	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });
 	const surfaces = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "visibleSurfaces"] } });
+	const items = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "itemNames"] } });
+	const cues = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "screenCues"] } });
+
+	const subtitles = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "subtitles"] } });
 
 	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid"]);
 	expect(none.agent.reads).toEqual([]);
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(surfaces));
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(items));
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(cues));
+	expect(conditionsDigest(surfaces)).not.toBe(conditionsDigest(cues));
+	expect(conditionsDigest(subtitles)).not.toBe(conditionsDigest(surfaces));
+	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(subtitles));
+});
+
+test("a spec's height grid reach is a condition of its own, left out the same condition as before, and refused without the heightGrid read", () => {
+	const play = { kind: "free", objective: "Make a crafting table." } as const;
+	const plain = specOf({ play, agent: { spend_cap_usd: 1 } }, "plain.json");
+	const wide = specOf({ play, agent: { spend_cap_usd: 1, height_grid: { ahead: 10, own_column: true } } }, "wide.json");
+
+	if (!Result.isSuccess(plain) || !Result.isSuccess(wide)) throw new Error("specs refused");
+	expect(gridReachOf(plain.success.agent.height_grid)).toEqual({ ahead: 5, ownColumn: false });
+	expect(gridReachOf(wide.success.agent.height_grid)).toEqual({ ahead: 10, ownColumn: true });
+	expect(encodeSpec(plain.success).agent).not.toHaveProperty("height_grid");
+	expect(conditionsDigest(plain.success)).not.toBe(conditionsDigest(wide.success));
+	expect(Result.isFailure(specOf({ play, agent: { spend_cap_usd: 1, reads: ["entities"], height_grid: { own_column: true } } }, "off.json"))).toBe(true);
+	expect(() => decode({ play, agent: { height_grid: { ahead: 11 } } })).toThrow();
 });
 
 test("a run's spend cap is the spec's, or the default of its kind of run, and a free play spec without one is refused", () => {

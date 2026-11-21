@@ -90,6 +90,57 @@ test("the broker polls chat, reports drops and restarts, and keeps readers indep
 	}
 });
 
+test("the broker takes in the drawn caption rows as changes, reports a drop and a restart, and gives an observation the rows drawn now", async () => {
+	const run = await simRun(new World(), { subtitles: true, reads: ["subtitles"] });
+
+	try {
+		const sdk = connect(run.layout.socket);
+		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
+		const rows = async () => unwrap(await sdk.core.observe({ reads: ["subtitles"] })).subtitles;
+
+		expect(await rows()).toEqual([]);
+		run.sim.captions.draw([{ text: "Zombie groans", cue: "left" }]);
+		const first = unwrap(await sdk.core.events.read({ cursor: start.cursor, waitMs: 2000 }));
+
+		expect(first.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [{ text: "Zombie groans", cue: "left" }] }));
+		expect(await rows()).toEqual([{ text: "Zombie groans", cue: "left" }]);
+		run.sim.captions.draw([]);
+		const gone = unwrap(await sdk.core.events.read({ cursor: first.cursor, waitMs: 2000 }));
+
+		expect(gone.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [] }));
+
+		for (let i = 0; i < 100; ++i) run.sim.captions.draw([{ text: `sound ${i}`, cue: null }]);
+		const dropped = unwrap(await sdk.core.events.read({ cursor: gone.cursor, waitMs: 2000 }));
+
+		expect(dropped.events).toContainEqual(expect.objectContaining({ kind: "subtitles.gap", lost: 36 }));
+		run.sim.captions.reboot();
+		run.sim.captions.draw([{ text: "Water flows", cue: "right" }]);
+		const reboot = unwrap(await sdk.core.events.read({ cursor: dropped.cursor, waitMs: 2000 }));
+
+		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.gap", lost: null }));
+		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [{ text: "Water flows", cue: "right" }] }));
+	} finally {
+		await run.stop();
+	}
+});
+
+test("a run without the subtitles read has no caption events", async () => {
+	const run = await simRun();
+
+	try {
+		const sdk = connect(run.layout.socket);
+		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
+
+		run.sim.captions.draw([{ text: "Zombie groans", cue: "left" }]);
+		run.sim.chat.arrive("Alex", "hello");
+		const batch = unwrap(await sdk.core.events.read({ cursor: start.cursor, waitMs: 2000 }));
+
+		expect(batch.events.map((event) => event.kind)).toEqual(["chat"]);
+	} finally {
+		await run.stop();
+	}
+});
+
 test("readers see grants and loss of control even without control", async () => {
 	const run = await simRun();
 

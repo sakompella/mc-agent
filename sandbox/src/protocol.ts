@@ -23,7 +23,15 @@ const closed = <K extends string, P extends Parameters<typeof Type.Object>[0]>(k
 
 const Axis = Type.Union([Type.Literal(-1), Type.Literal(0), Type.Literal(1)]);
 
-const HelperRead = Type.Union([Type.Literal("heightGrid"), Type.Literal("crosshair"), Type.Literal("entities"), Type.Literal("visibleSurfaces")]);
+const HelperRead = Type.Union([
+	Type.Literal("heightGrid"),
+	Type.Literal("crosshair"),
+	Type.Literal("entities"),
+	Type.Literal("visibleSurfaces"),
+	Type.Literal("itemNames"),
+	Type.Literal("screenCues"),
+	Type.Literal("subtitles"),
+]);
 
 /** The longest move a program may ask for, in milliseconds. */
 export const MAX_MOVE_MS = 30_000;
@@ -45,7 +53,7 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 
 const AimArgs = { yaw: Type.Number(), pitch: LookArgs.pitch };
 
-const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 4 })), pixels: Type.Optional(Type.Boolean()) };
+const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 7 })), pixels: Type.Optional(Type.Boolean()) };
 
 /** The most of a program's source `hello` carries, in characters. A longer source is sent as null. */
 export const MAX_SOURCE_CHARS = 48_000;

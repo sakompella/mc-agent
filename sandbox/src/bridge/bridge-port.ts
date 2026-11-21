@@ -26,6 +26,8 @@ import {
 import type { Camera, InBlock } from "../../../mcsdk/src/public.ts";
 import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
+import { parseScreenCues } from "./screen-cues.ts";
+import { parseSubtitleRead, type SubtitleRead } from "./subtitles.ts";
 import { parseSurfaces } from "./surfaces.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
@@ -70,7 +72,7 @@ export type BridgePortOptions = {
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
 	gridNames?: boolean;
-	/** With the height grid, ask for this many cells ahead, 5 to 10 (`--grid-ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
+	/** With the height grid, ask for this many cells ahead, 5 to 10 (`agent.height_grid.ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
 	gridAhead?: Ahead | null;
 	/** First forward rank, 0 for the own column and its neighbours, or 1 by default. */
 	gridFrom?: GridFrom;
@@ -80,8 +82,14 @@ export type BridgePortOptions = {
 	crosshair?: boolean;
 	/** The same for the entities in view (`entities`, `/entities`). */
 	entities?: boolean;
+	/** `entities` asks the mod to name the visible dropped items it can (`&items=1`). */
+	itemNames?: boolean;
 	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
 	visibleSurfaces?: boolean;
+	/** The same for the drawn action cues (`screenCues`, `/screen-cues`). */
+	screenCues?: boolean;
+	/** Poll the mod's caption changes (`subtitles`, `/subtitles`), which also has the mod turn the client's subtitle option on while they are polled. Off by default: then `/subtitles` is never requested. */
+	subtitles?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
 	pngLevel?: PngLevel | null;
 	/** Source resolution, or an explicit output size. Defaults to 640x360. */
@@ -97,11 +105,11 @@ export type PngLevel = (typeof PNG_LEVELS)[number];
 export type ReadRefusal = { path: string; query: string; status: number };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
-const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces"] as const;
+const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "screenCues"] as const;
 
 type ReadName = (typeof READ_NAMES)[number];
 
-const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities", visibleSurfaces: "/visible-surfaces" };
+const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities", visibleSurfaces: "/visible-surfaces", screenCues: "/screen-cues" };
 
 /** How long `newestFrame` waits for a frame encoder when the client answers `429 Encoder busy` (another program is reading a frame, or the viewer or recorder is), and how long it waits between asks: the observe's own wait. */
 const ENCODER_WAIT_MS = 500;
@@ -189,7 +197,13 @@ export class BridgePort implements GamePort {
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
 		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
-		this.endpoints = { heightGrid: switched(options.heightGrid), crosshair: switched(options.crosshair), entities: switched(options.entities), visibleSurfaces: switched(options.visibleSurfaces) };
+		this.endpoints = {
+			heightGrid: switched(options.heightGrid),
+			crosshair: switched(options.crosshair),
+			entities: switched(options.entities),
+			visibleSurfaces: switched(options.visibleSurfaces),
+			screenCues: switched(options.screenCues),
+		};
 	}
 
 	/** The mod's control session, found once by `GET /control/status`. A mod without control routes answers 404 there and is refused. */
@@ -247,8 +261,10 @@ export class BridgePort implements GamePort {
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
 
-	/** What follows `?frame=N` for a read: the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
+	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
+		if (name === "entities") return this.options.itemNames === true ? "&items=1" : "";
+
 		if (name !== "heightGrid") return "";
 		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
 
@@ -371,11 +387,12 @@ export class BridgePort implements GamePort {
 		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
 		const surfacesRead = frameSize === null ? Promise.resolve(null) : this.read("visibleSurfaces", seq, (raw) => parseSurfaces(raw, frameSize));
 
-		const [heightGrid, crosshair, entities, visibleSurfaces] = await Promise.all([
+		const [heightGrid, crosshair, entities, visibleSurfaces, screenCues] = await Promise.all([
 			this.read("heightGrid", seq, this.parseGrid),
 			this.read("crosshair", seq, parseCrosshair),
 			entitiesRead,
 			surfacesRead,
+			this.read("screenCues", seq, parseScreenCues),
 		]);
 
 		return Result.ok({
@@ -392,6 +409,7 @@ export class BridgePort implements GamePort {
 			crosshair,
 			entities,
 			visibleSurfaces,
+			screenCues,
 		});
 	}
 
@@ -546,23 +564,35 @@ export class BridgePort implements GamePort {
 		return control.isErr() ? Result.err(control.error) : control.value.release(session);
 	}
 
-	async readChat(after: number): PortResult<ChatRead> {
-		const answer = await this.get(`/chat?after=${after}`);
+	/** The JSON body of `GET path`. */
+	private async getJson(path: string): PortResult<JsonValue> {
+		const answer = await this.get(path);
 
 		if (answer.isErr()) return Result.err(answer.error);
 
 		if (!answer.value.ok) {
 			await answer.value.arrayBuffer();
 
-			return Result.err(new PortError({ message: `GET /chat answered ${answer.value.status}` }));
+			return Result.err(new PortError({ message: `GET ${path.split("?")[0]} answered ${answer.value.status}` }));
 		}
 
-		// SAFETY: a response body that parses is JSON data; parseChatRead checks its shape.
+		// SAFETY: a response body that parses is JSON data; the caller checks its shape.
 		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
 
-		if (body.isErr()) return Result.err(new PortError({ message: "GET /chat did not answer JSON" }));
+		return body.isErr() ? Result.err(new PortError({ message: `GET ${path.split("?")[0]} did not answer JSON` })) : Result.ok(body.value);
+	}
 
-		return parseChatRead(body.value).mapError((error) => new PortError({ message: error.message }));
+	async readChat(after: number): PortResult<ChatRead> {
+		const body = await this.getJson(`/chat?after=${after}`);
+
+		return body.isErr() ? Result.err(body.error) : parseChatRead(body.value).mapError((error) => new PortError({ message: error.message }));
+	}
+
+	async readSubtitles(after: number): PortResult<SubtitleRead | null> {
+		if (this.options.subtitles !== true) return Result.ok(null);
+		const body = await this.getJson(`/subtitles?after=${after}`);
+
+		return body.isErr() ? Result.err(body.error) : parseSubtitleRead(body.value).mapError((error) => new PortError({ message: error.message }));
 	}
 
 	async sendChat(id: ChatSendId, text: string): PortResult<void> {

@@ -80,9 +80,11 @@ object Lamo : ClientModInitializer {
     internal val crosshairs = ReadLease<CrosshairReport>("Crosshair")
     internal val entitiesInView = ReadLease<EntitiesReport>("Entities in view")
     internal val visibleSurfaces = ReadLease<SurfacesReport>("Visible surfaces")
+    internal val screenCues = ReadLease<ScreenCuesReport>("Screen cues")
 
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
-    internal fun readsWanted(now: Long) = heightGrids.wanted(now) || crosshairs.wanted(now) || entitiesInView.wanted(now) || visibleSurfaces.wanted(now)
+    internal fun readsWanted(now: Long) =
+        heightGrids.wanted(now) || crosshairs.wanted(now) || entitiesInView.wanted(now) || visibleSurfaces.wanted(now) || screenCues.wanted(now)
 
     @Volatile internal var captureSubmitMs = 0.0
 
@@ -165,6 +167,7 @@ object Lamo : ClientModInitializer {
     @JvmStatic
     fun frameStart() {
         HeightGridReader.frameStarted()
+        CueHooks.frameStarted(screenCues.wanted(System.nanoTime()))
         if (running != null) LOOP.record(System.nanoTime())
     }
 
@@ -240,6 +243,7 @@ object Lamo : ClientModInitializer {
         if (!drawThisCycle) return
         val now = System.nanoTime()
         STATS.record(now)
+        SubtitleCapture.frameDrawn(mc, now)
         val onDemand = demand
         if (onDemand == null && now - lastCapture < config.captureIntervalMs * 1_000_000L) return
         if (!busy.compareAndSet(false, true)) {
@@ -469,6 +473,7 @@ object Lamo : ClientModInitializer {
         publish(crosshairs, id, now) { SightReader.crosshair(mc) }
         publish(entitiesInView, id, now) { SightReader.entities(mc) }
         publish(visibleSurfaces, id, now) { SurfacesReader.read(mc) }
+        publish(screenCues, id, now) { ScreenCuesReader.read(mc) }
     }
 
     private fun <T> publish(lease: ReadLease<T>, id: Long, now: Long, compute: () -> T?) {

@@ -1,11 +1,13 @@
 import { Result, TaggedError } from "better-result";
 import type { ChatRead } from "./chat.ts";
+import type { SubtitleRead } from "./subtitles.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
 import type { Camera, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities, FrameSize } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
+import type { Cues } from "./screen-cues.ts";
 import type { Surfaces } from "./surfaces.ts";
 import type { ScreenState } from "./screen.ts";
 
@@ -28,8 +30,8 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
  * The mod reports the screen state beside the frame. It is null when the mod does not report one. `camera` is null with no world, and from an
- * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair`, `entities` and `visibleSurfaces`
- * are the mod's height grid, crosshair target, entities in view and visible block surfaces of the same moment, each only on runs that switch it on; null
+ * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair`, `entities`, `visibleSurfaces` and `screenCues`
+ * are the mod's height grid, crosshair target, entities in view, visible block surfaces and drawn action cues of the same moment, each only on runs that switch it on; null
  * otherwise, and whenever the mod has none.
  */
 export type BridgeFrame = {
@@ -48,6 +50,7 @@ export type BridgeFrame = {
 	crosshair: Crosshair | null;
 	entities: Entities | null;
 	visibleSurfaces: Surfaces | null;
+	screenCues: Cues | null;
 };
 
 /** `screenReported` says whether frames come with the mod's screen state. Without it the screen and the HUD are unknown. */
@@ -119,6 +122,8 @@ export interface GamePort {
 	status(session: ControlSessionId): PortResult<InputStatus>;
 	/** The chat messages the game client received after sequence number `after` of its current boot. A read removes nothing. */
 	readChat(after: number): PortResult<ChatRead>;
+	/** The changes in the caption rows the game client drew after sequence number `after` of its current boot; null when this run does not have `subtitles` on. A read removes nothing. */
+	readSubtitles(after: number): PortResult<SubtitleRead | null>;
 	/** Says `text` in game chat as the player, once per id within a game boot: a repeated id sends nothing and is answered like the first send. */
 	sendChat(id: ChatSendId, text: string): PortResult<void>;
 }

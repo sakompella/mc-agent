@@ -32,8 +32,8 @@ import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
 import { type EventStream, openEventLog } from "./events.ts";
-import { helperReadsFact } from "./helper-reads.ts";
 import { BASH_WAIT_MS } from "./bash.ts";
+import { DEFAULT_GRID_REACH, type GridReach, helperReadsFact } from "./helper-reads.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
@@ -347,6 +347,8 @@ export type RuntimeOptions = {
 	onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>;
 	knowledgeSeed?: string;
 	reads?: readonly HelperRead[];
+	/** How far the height grid reaches, recorded in the manifest's switches (`gridAhead`, `gridOwnColumn`); the default's when left out. */
+	gridReach?: GridReach;
 	spendCapUsd?: number;
 	/** How long a `bash` call waits before it answers `running`, in milliseconds; `BASH_WAIT_MS` unless given. The run's HARNESS.md states it. */
 	bashWaitMs?: number;
@@ -501,6 +503,11 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			crosshair: options.reads?.includes("crosshair") ?? false,
 			entities: options.reads?.includes("entities") ?? false,
 			visibleSurfaces: options.reads?.includes("visibleSurfaces") ?? false,
+			subtitles: options.reads?.includes("subtitles") ?? false,
+			screenCues: options.reads?.includes("screenCues") ?? false,
+			itemNames: options.reads?.includes("itemNames") ?? false,
+			gridAhead: (options.gridReach ?? DEFAULT_GRID_REACH).ahead,
+			gridOwnColumn: (options.gridReach ?? DEFAULT_GRID_REACH).ownColumn,
 			pngLevel: null,
 			stateDump: options.stateDump ?? false,
 			porcelain: options.porcelain !== false,

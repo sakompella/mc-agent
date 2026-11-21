@@ -7,7 +7,7 @@ import { Name } from "./sight.ts";
 
 /**
  * The height grid the lamo mod builds from what the screen shows (ADR-0030, `mod/README.md` "Height grid"): the ground height of the block
- * columns ahead, five rows of 5 cells, or of up to 10 on a run with `--grid-ahead`, plus a leading own rank with `--grid-from 0` (`mod/README.md` "How far ahead"), relative to the agent's
+ * columns ahead, five rows of 5 cells, or of up to 10 on a run whose spec asks (`agent.height_grid.ahead`), plus a leading own rank with `agent.height_grid.own_column` (`mod/README.md` "How far ahead"), relative to the agent's
  * feet, and how the grid sits against the view. The patterns below admit no other text, so no
  * label or coordinate can reach a model through it. `names` is included by default with the height grid, unless disabled (ADR-0030): per cell, the English
  * display name of what the rays met on top of that column, or null when they met no block or fluid. Where they met a fluid's surface the
@@ -24,8 +24,8 @@ const Cell = Type.String({ pattern: `^(${LEVEL}|${LEVEL}\\.\\.${LEVEL}\\?|>=${LE
 
 const Turn = Type.String({ pattern: "^grid (lined up with your view|turned (15|30|45)° (left|right) of your view)$" });
 
-/** The numbers of cells ahead a run may ask for with `--grid-ahead`. */
-const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
+/** The numbers of cells ahead a run may ask for (`agent.height_grid.ahead` of a run spec). */
+export const ASKABLE_AHEAD = [5, 6, 7, 8, 9, 10] as const;
 
 const GRID_FROM = [0, 1] as const;
 

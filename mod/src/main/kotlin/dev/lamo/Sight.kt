@@ -40,13 +40,22 @@ class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom
     fun wire(): Map<String, Double> = mapOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)
 }
 
-/** One entity in view: its kind (the entity type's display name) and the box of the frame its seen part spans. */
-class SightedEntity(val kind: String, val box: ScreenBox) {
+/**
+ * One entity in view: its kind (the entity type's display name) and the box of the frame its seen part spans. A dropped item may also carry [item], the display
+ * name of its item, never the stack's own name, count or components.
+ */
+class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null) {
     init {
         require(Sight.isName(kind)) { "not a display name: $kind" }
+        require(item == null || (kind == Sight.ITEM_KIND && Sight.isName(item))) { "only a dropped item has an item name, and it is a display name: $item" }
     }
 
-    fun wire(): Map<String, Any> = mapOf("kind" to kind, "box" to box.wire())
+    /** The item name goes out only when [items] asks for it. */
+    fun wire(items: Boolean = false): Map<String, Any> = buildMap {
+        put("kind", kind)
+        put("box", box.wire())
+        if (items) item?.let { put("item", it) }
+    }
 }
 
 /** What GET /entities may say (ADR-0030, entities in view): at most [Sight.MAX_ENTITIES] entities, the largest box first. The whole allow-list. */
@@ -55,11 +64,14 @@ class EntitiesReport(val entities: List<SightedEntity>) {
         require(entities.size <= Sight.MAX_ENTITIES) { "at most ${Sight.MAX_ENTITIES} entities" }
     }
 
-    fun wire(): Map<String, Any> = mapOf("entities" to entities.map { it.wire() })
+    fun wire(items: Boolean = false): Map<String, Any> = mapOf("entities" to entities.map { it.wire(items) })
 }
 
-/** An entity the game might draw: its kind, its box as drawn this frame, and whether the player is shown it at all (not invisible, rendered). */
-class Candidate(val kind: String, val box: Box, val drawn: Boolean)
+/**
+ * An entity the game might draw: its kind, its box as drawn this frame, and whether the player is shown it at all (not invisible, rendered). For a dropped
+ * item, [item] gives the display name of its item when the item is lit; it is asked only for an item big enough on screen to name.
+ */
+class Candidate(val kind: String, val box: Box, val drawn: Boolean, val item: () -> String? = { null })
 
 /**
  * The crosshair and entities reads, from what the frame draws and nothing else. The math uses no Minecraft type so it can be tested alone; [SightReader] is the
@@ -71,6 +83,15 @@ object Sight {
 
     const val MAX_ENTITIES = 8
     const val MIN_ENTITY_PIXELS = 8.0
+
+    /** The kind of a dropped item, as the entity type names it. */
+    const val ITEM_KIND = "Item"
+
+    /**
+     * A dropped item is named only when its visible box spans this many source-frame pixels on its smaller side: a stack's model is a 16 by 16 sprite or a
+     * small block, which the frame draws legibly at about that size and not at the entities read's 8.
+     */
+    const val MIN_ITEM_PIXELS = 12.0
 
     /** An English display name, nothing else: no digit, coordinate or punctuation can ride along. */
     private val NAME = Regex("[A-Za-z][A-Za-z '-]{0,47}")
@@ -98,7 +119,8 @@ object Sight {
      * The entities in view, the largest box first. An entity is in view when some sample point on its box is on the screen, not under [mask], and in line of
      * sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the box of another entity the player
      * is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out, as is
-     * one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame.
+     * one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame. A dropped item whose box is under [MIN_ITEM_PIXELS] stays a
+     * plain `Item`.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double, width: Int, height: Int): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
@@ -115,8 +137,9 @@ object Sight {
                     if (shown.isEmpty()) null
                     else {
                         val box = spanning(shown)
-                        if (minOf((box.right - box.left) * width, (box.bottom - box.top) * height) >= MIN_ENTITY_PIXELS) SightedEntity(candidate.kind, box)
-                        else null
+                        val pixels = minOf((box.right - box.left) * width, (box.bottom - box.top) * height)
+                        if (pixels < MIN_ENTITY_PIXELS) null
+                        else SightedEntity(candidate.kind, box, if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null)
                     }
                 }
         return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))
