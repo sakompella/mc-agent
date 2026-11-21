@@ -159,6 +159,7 @@ export const runAgent = async (
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
 			requestBytes: requestBytesOf(alias.route),
 			requestImages: requestImagesOf(alias.route),
+			bashWaitMs: options.bashWaitMs,
 			stateDump: options.stateDump,
 			frames: options.frames,
 		});

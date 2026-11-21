@@ -240,6 +240,7 @@ const runAgentCommand = async (): Promise<number> => {
 			disabled: agent.disabled_tools,
 			compaction: agent.compaction,
 			spendCapUsd: agent.spend_cap_usd,
+			bashWaitMs: agent.bash_wait_ms,
 			stateDump: agent.state_dump,
 			porcelain: agent.porcelain,
 			frames: agent.frames,

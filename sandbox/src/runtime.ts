@@ -31,6 +31,7 @@ import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { type Broker, type BrokerOptions, startBroker } from "./broker.ts";
 import { type EventStream, openEventLog } from "./events.ts";
 import { helperReadsFact } from "./helper-reads.ts";
+import { BASH_WAIT_MS } from "./bash.ts";
 import { createForks, type Forks } from "./fork.ts";
 import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
@@ -275,16 +276,26 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
  * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off and whether the agent
  * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
-const fillWorkspace = (workspace: string, reads: readonly HelperRead[], aliases: AiConfig["aliases"], stateDump: boolean, compacting: boolean, porcelain: boolean, frames: boolean): void => {
+const fillWorkspace = (
+	workspace: string,
+	reads: readonly HelperRead[],
+	aliases: AiConfig["aliases"],
+	stateDump: boolean,
+	compacting: boolean,
+	porcelain: boolean,
+	frames: boolean,
+	bashWaitMs: number,
+): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
+	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${stateOff}${botOff}${framesOff}${compact}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${compact}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -326,6 +337,8 @@ export type RuntimeOptions = {
 	knowledgeSeed?: string;
 	reads?: readonly HelperRead[];
 	spendCapUsd?: number;
+	/** How long a `bash` call waits before it answers `running`, in milliseconds; `BASH_WAIT_MS` unless given. The run's HARNESS.md states it. */
+	bashWaitMs?: number;
 	/** Whether the main loop ends bash results, deaths and nudges with the state, recorded in the manifest's switches. */
 	stateDump?: boolean;
 	/** Whether the run's `/node_modules/mcsdk` has `bot`, on unless false, recorded in the manifest's switches. */
@@ -449,6 +462,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			options.about.compaction?.prompt === "shelley",
 			options.porcelain !== false,
 			options.frames !== false,
+			options.bashWaitMs ?? BASH_WAIT_MS,
 		),
 	);
 

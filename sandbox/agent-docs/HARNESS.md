@@ -10,7 +10,7 @@ The tool calls of one reply run at the same time. If a reply has a bash call, al
 
 ## bash
 
-A bash call waits up to 15 seconds for its command. If the command ends by then, the call answers with its exit code and the tail of its output. If the command is still running, the call answers `running, id N`, and the command keeps running. When it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. With `async: true`, the call answers `running, id N` at once.
+A bash call waits up to the run's bash wait (the section `bash wait` at the end of this file) for its command. If the command ends by then, the call answers with its exit code and the tail of its output. If the command is still running, the call answers `running, id N`, and the command keeps running. When it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. With `async: true`, the call answers `running, id N` at once.
 
 The whole output of command N is in `/work/.bash/N.log`. You can read it while the command runs. Start a program that runs beside others, such as a watcher that notifies you, with `async: true`. Stop it with `kill`.
 
