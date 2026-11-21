@@ -114,9 +114,10 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 /**
  * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
  * its item's game id (`oak_log`), only on a run with the `itemNames` read; never its count or components. `kind` is the entity's game id (`zombie`). `blocks` is its distance in
- * whole blocks, only up to twelve, else null.
+ * whole blocks, only up to twelve, else null. Another player carries `name`, its profile name as the game's name tag shows it, within 64 blocks; null for
+ * every other entity, whatever its custom name.
  */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null };
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null; name: string | null };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
@@ -179,7 +180,7 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; item: string | null; blocks: number | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item: string | null; blocks: number | null; name: string | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /**
  * Where the player's feet are, in blocks to a tenth, from the world spawn the run starts at: `x` and `z` count from it, so the start reads about 0, 0, and `y` is the

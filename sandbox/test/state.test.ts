@@ -59,6 +59,7 @@ const entity = (frame: { width: number; height: number }) =>
 			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 8, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 8, maxValue: frame.height })) },
 			item: null,
 			blocks: tc.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))) ?? null,
+			name: null,
 		};
 	});
 
@@ -322,12 +323,12 @@ test("the state text names the nearest entities in view with their game id, a ro
 	const box = (left: number) => ({ left, top: 100, right: left + 60, bottom: 300 });
 
 	const entities: SeenEntity[] = [
-		{ kind: "cow", box: box(780), item: null, blocks: 9 },
-		{ kind: "zombie", box: box(10), item: null, blocks: 4 },
-		{ kind: "skeleton", box: box(400), item: null, blocks: null },
-		{ kind: "pig", box: box(10), item: null, blocks: 3 },
-		{ kind: "sheep", box: box(10), item: null, blocks: 5 },
-		{ kind: "spider", box: box(10), item: null, blocks: 6 },
+		{ kind: "cow", box: box(780), item: null, blocks: 9, name: null },
+		{ kind: "zombie", box: box(10), item: null, blocks: 4, name: null },
+		{ kind: "skeleton", box: box(400), item: null, blocks: null, name: null },
+		{ kind: "pig", box: box(10), item: null, blocks: 3, name: null },
+		{ kind: "sheep", box: box(10), item: null, blocks: 5, name: null },
+		{ kind: "spider", box: box(10), item: null, blocks: 6, name: null },
 	];
 
 	const text = stateText(fairState({ ...fairStateBase, entities, coordinates: { x: 12.34, y: 64, z: -3 } }));
@@ -339,17 +340,26 @@ test("the state text names the nearest entities in view with their game id, a ro
 	expect(stateText(fairState(fairStateBase))).not.toContain("x y z from the start");
 });
 
+test("another player is shown with its name in the entities and the state text", () => {
+	const entities: SeenEntity[] = [{ kind: "player", box: { left: 700, top: 100, right: 760, bottom: 300 }, item: null, blocks: 5, name: "lamo_e5" }];
+
+	const seen = fairState({ ...fairStateBase, entities });
+
+	expect(seen.entities).toEqual([{ kind: "player", item: null, blocks: 5, name: "lamo_e5", side: "right", size: "large" }]);
+	expect(stateText(seen)).toContain("nearby: player (lamo_e5) 6 right");
+});
+
 test("a named dropped item is shown with its name in the entities, and an unnamed one is plain", () => {
 	const entities: SeenEntity[] = [
-		{ kind: "item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "oak_log", blocks: 3 },
-		{ kind: "item", box: { left: 100, top: 300, right: 110, bottom: 310 }, item: null, blocks: null },
+		{ kind: "item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "oak_log", blocks: 3, name: null },
+		{ kind: "item", box: { left: 100, top: 300, right: 110, bottom: 310 }, item: null, blocks: null, name: null },
 	];
 
 	const seen = fairState({ ...fairStateBase, entities });
 
 	expect(seen.entities).toEqual([
-		{ kind: "item", item: "oak_log", blocks: 3, side: "ahead", size: "small" },
-		{ kind: "item", item: null, blocks: null, side: "left", size: "small" },
+		{ kind: "item", item: "oak_log", blocks: 3, name: null, side: "ahead", size: "small" },
+		{ kind: "item", item: null, blocks: null, name: null, side: "left", size: "small" },
 	]);
 	expect(stateText(seen)).toContain("nearby: item (oak_log) 3 ahead, item left");
 });
@@ -413,7 +423,7 @@ test("property: over the simulator's states, the state matches the observation a
 		async (tc) => {
 			const clock = new VirtualClock(0);
 			const world = new World();
-			const entities = [{ kind: "skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, item: null, blocks: 7 }];
+			const entities = [{ kind: "skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, item: null, blocks: 7, name: null }];
 			const visibleSurfaces = [{ name: "stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
 
 			const sim = new GameSim({
@@ -440,7 +450,7 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state).toEqual(seen === null ? undefined : fairState(seen));
 			expect(dump?.state.camera).toEqual(world.camera());
 			expect(dump?.state.inBlock).toEqual(world.inBlock());
-			expect(dump?.state.entities).toEqual([{ kind: "skeleton", item: null, blocks: 7, side: "ahead", size: "large" }]);
+			expect(dump?.state.entities).toEqual([{ kind: "skeleton", item: null, blocks: 7, name: null, side: "ahead", size: "large" }]);
 			expect(dump?.text).toContain("nearby: skeleton 8 ahead");
 			expect(dump?.state.surfaces).toBeNull();
 			expect(dump?.state.cues).toBeNull();

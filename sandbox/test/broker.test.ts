@@ -1169,8 +1169,9 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 		heightGrid: { turn: "grid lined up with your view", rows: [["0"]] },
 		crosshair: { kind: "target", name: "stone", blocks: 3, inReach: true } as const,
 		entities: [
-			{ kind: "pig", box: { left: 10, top: 20, right: 30, bottom: 40 }, item: null, blocks: 5 },
-			{ kind: "item", box: { left: 50, top: 60, right: 70, bottom: 80 }, item: "oak_log", blocks: null },
+			{ kind: "pig", box: { left: 10, top: 20, right: 30, bottom: 40 }, item: null, blocks: 5, name: null },
+			{ kind: "item", box: { left: 50, top: 60, right: 70, bottom: 80 }, item: "oak_log", blocks: null, name: null },
+			{ kind: "player", box: { left: 5, top: 6, right: 7, bottom: 8 }, item: null, blocks: 9, name: "lamo_e5" },
 		],
 		visibleSurfaces: [{ name: "oak_log", box: { left: 50, top: 20, right: 70, bottom: 90 }, cells: 5, turn: { yaw: -12, pitch: 3 }, blocks: null }],
 		screenCues: { crack: 2, attack: null, overlays: ["water"] as const, furnace: null, actionBar: null, title: null, subtitle: null },
@@ -1203,7 +1204,7 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 			const one = await sdk.core.observe({ reads: ["entities"] });
 
 			if (one.isErr()) throw new Error(one.error.kind);
-			expect(one.value.entities).toEqual(helpers.entities.map(({ kind, box, blocks }) => ({ kind, box, item: null, blocks })));
+			expect(one.value.entities).toEqual(helpers.entities.map(({ kind, box, blocks, name }) => ({ kind, box, item: null, blocks, name })));
 			expect(one.value).toHaveProperty("heightGrid", null);
 			expect(one.value).toHaveProperty("crosshair", null);
 			expect(one.value).toHaveProperty("visibleSurfaces", null);
