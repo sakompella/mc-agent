@@ -145,10 +145,10 @@ export const memberRunId = (teamRunId: string, player: string): string => `${tea
 /**
  * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
- * and every player back with each step attempted. Writes a run record per player, beside the team's run directory, and `team.json` in it.
+ * and every player back with each step attempted, after `saveWorld`, when given, once the world was set up. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
  */
-export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>, spec: LoadedSpec, staggerS: number) =>
+export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>, spec: LoadedSpec, staggerS: number, saveWorld?: Step<Rcon | FileSystem.FileSystem>) =>
 	Effect.scoped(
 		Effect.gen(function* () {
 			const fs = yield* FileSystem.FileSystem;
@@ -161,6 +161,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const now = Effect.map(Clock.currentTimeMillis, utc);
 			const startedAt = yield* now;
 			const scores = yield* Ref.make<Record<string, Scoring>>(Object.fromEntries(players.map((player) => [player, stage.scoring])));
+			const worldUp = yield* Ref.make(false);
 
 			if (new Set(players).size !== players.length) return yield* new TeamUnfit({ reason: `a player plays twice: ${players.join(", ")}` });
 
@@ -218,6 +219,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				const others = players.filter((player) => player !== first);
 
 				const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [
+					...(saveWorld !== undefined && (yield* Ref.get(worldUp)) ? [saveWorld] : []),
 					...others.flatMap((player): ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> => [
 						[`return ${player}`, send(OVERWORLD_SPAWN(player))],
 						[`clear ${player}`, send(`clear ${player}`)],
@@ -248,6 +250,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				yield* stage.setUp(teamDir);
+				yield* Ref.set(worldUp, true);
 				yield* send("scoreboard objectives add deaths deathCount");
 				yield* send("gamerule immediate_respawn false");
 

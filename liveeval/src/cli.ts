@@ -4,7 +4,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import { Rcon, rconTarget } from "@lamo/tools/rcon";
 import { Remote } from "@lamo/tools/remote";
 import { type GameSet, Sets } from "@lamo/tools/site";
-import { Cause, Clock, Console, Deferred, Effect, Exit, Layer, Option, Schema } from "effect";
+import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { arenaLock } from "./arena-lock.ts";
@@ -20,7 +20,7 @@ import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
-import { arenaStage, benchStage, freeStage, runTrial, type Site, Stop, takeDownTaskWorld } from "./runner.ts";
+import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
 import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
 import { entryOf, runTeam } from "./team.ts";
 import { drawScene } from "./scene.ts";
@@ -28,7 +28,7 @@ import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
 import { placesOf, restoreWorld } from "./world-backup.ts";
-import { buildTemplate, loadTemplate, randomSeed, serverDir, templatesDir } from "./worlds.ts";
+import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templatesDir } from "./worlds.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
@@ -236,6 +236,24 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued
 		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server, respawnProtectionS: play.respawn_protection_s }, contestant, { seconds: spec.seconds, kill });
 	});
 
+/** The step that saves the task world of the team run `spec` names as template `name` at its end (`team.save_world_as`), from the template it plays. */
+const worldSaver = (site: Site, spec: LoadedSpec, name: string) =>
+	Effect.gen(function* () {
+		const { play } = spec;
+
+		if (play.kind !== "free" && play.kind !== "bench") return yield* usage("only a run on a template saves its world");
+		const server = serverDir(ROOT, site.set.serverDir);
+		const templates = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
+		const played = play.kind === "free" ? play.template : (play.template ?? play.task);
+
+		if (played === undefined) return yield* usage("free play needs a template");
+		const from = yield* loadTemplate(played, templates);
+		const now = Effect.map(Clock.currentTimeMillis, (ms) => new Date(ms).toISOString());
+		const step: Step<Rcon | FileSystem.FileSystem> = [`save world as ${name}`, Effect.flatMap(now, (at) => saveTemplate(from, name, templates, server, at))];
+
+		return step;
+	});
+
 /** The team run `spec` names on the site's set: a contestant per player, each on its own set's client, and one stage, whose run directory holds the team's files. */
 const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<LoadedSpec["team"]>) =>
 	Effect.scoped(
@@ -256,8 +274,10 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 				}),
 			);
 
+			const saveWorld = team.save_world_as === undefined ? undefined : yield* worldSaver(site, spec, team.save_world_as);
+
 			trialRunning = true;
-			yield* Console.log(JSON.stringify(yield* runTeam(site, stage, members, spec, team.stagger_s)));
+			yield* Console.log(JSON.stringify(yield* runTeam(site, stage, members, spec, team.stagger_s, saveWorld)));
 		}),
 	);
 

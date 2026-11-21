@@ -1,6 +1,6 @@
 import { createHash } from "node:crypto";
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { Clock, Effect, FileSystem, Option, Schema } from "effect";
+import { Clock, Effect, FileSystem, Option, Predicate, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { at, type Criterion, WORLD_KEY } from "./bench-tasks.ts";
 import { UnexpectedReply } from "./replies.ts";
@@ -132,6 +132,29 @@ export const copyTaskWorld = (server: string, to: string) =>
 		const fs = yield* FileSystem.FileSystem;
 
 		for (const dimension of TASK_DIMENSIONS) if (yield* fs.exists(`${server}/${dimension}`)) yield* copyWorld(`${server}/${dimension}`, `${to}/${dimension}`);
+	});
+
+/** Marks a 64-bit seed in a template's JSON text, which is written as its digits, as a template Python made has it. */
+const BIG = "bigint:";
+
+/**
+ * Saves the task world, as the server flushes it now, as template `name` below `templates`, with `from`'s task, seed and start: a run on it starts from what this one left
+ * (ADR-0048). Only the overworld is kept, as in every template.
+ */
+export const saveTemplate = (from: Template, name: string, templates: string, server: string, now: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const world = `${templates}/${name}/world`;
+
+		yield* send("save-all flush");
+		yield* copyWorld(`${server}/${WORLD}`, world);
+		const template: Template = { ...from, name, sha256: yield* treeSha256(world), built_at: now };
+
+		const text = JSON.stringify(template, (_key, value) => (Predicate.isBigInt(value) ? `${BIG}${value}` : value), 2).replace(new RegExp(`"${BIG}(-?\\d+)"`, "g"), "$1");
+
+		yield* fs.writeFileString(`${templates}/${name}/template.json`, `${text}\n`);
+
+		return template;
 	});
 
 /** Unloads the task world without saving, puts the dimensions `copyTaskWorld` kept in `from` over its folders, and loads it. The players must be out of the world first. */
