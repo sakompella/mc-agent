@@ -163,6 +163,19 @@ test("a port that is not a port is refused with its key", async () => {
 	expect(failure).toMatchObject({ key: "MC_RCON_PORT" });
 });
 
+test("a set's control lease is the number MC_CONTROL_LEASE_MS gives, absent by default, and anything but 1 to 5000 is refused with its key", async () => {
+	const lease = (environment: Environment) => withSets(environment, Effect.flatMap(Sets, (sets) => sets.named("lamo")).pipe(Effect.map((set) => set.controlLeaseMs)));
+
+	expect(await lease({})).toBeUndefined();
+	expect(await lease({ MC_CONTROL_LEASE_MS: "2500" })).toBe(2500);
+
+	for (const text of ["0", "5001", "2.5", "slow"]) {
+		const failure = await withSets({ MC_CONTROL_LEASE_MS: text }, Effect.flip(Effect.flatMap(Sets, (sets) => sets.named("lamo"))));
+
+		expect(failure).toMatchObject({ key: "MC_CONTROL_LEASE_MS" });
+	}
+});
+
 test("`site.ts address` prints the selected set's server as JSON, and stops with a message for a set it cannot read", () => {
 	const run = (environment: Record<string, string>) => Bun.spawnSync(["bun", join(import.meta.dir, "..", "src", "site.ts"), "address"], { env: { PATH: process.env["PATH"] ?? "", ...environment } });
 	const address = run({ MC_SERVER_HOST: "10.1.2.3", MC_SERVER_PORT: "7" });

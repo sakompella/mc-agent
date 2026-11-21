@@ -19,12 +19,12 @@ import sandboxImage from "../image.json";
 const USAGE = `usage:
   bun src/cli.ts seccomp           print the hardened seccomp profile
   bun src/cli.ts seccomp-pin TAG   vendor the profile of a containers/common tag and write the pin
-  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] PROGRAM.ts
+  bun src/cli.ts program run --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--ai-config FILE] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--control-lease-ms MS] PROGRAM.ts
                                    make the run DIR/ID, start the broker on the bridge at URL with the token in FILE,
                                    and run PROGRAM.ts with bun run in a sandbox container until it ends; exit with its status.
                                    The program takes control itself (mcsdk.core.takeControl()) before it acts. Every helper read is on.
                                    The broker presses respawn a second after each death.
-  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--continue FILE]
+  bun src/cli.ts agent --config SPEC [--ai-config FILE] --runs-root DIR [--image IMAGE] --bridge URL --token-file FILE [--run-id ID] [--player NAME] [--server ADDRESS] [--liveeval-set NAME] [--control-lease-ms MS] [--continue FILE]
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
                                    for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
@@ -63,6 +63,7 @@ const { positionals, values } = parseArgs({
 		server: { type: "string" },
 		config: { type: "string" },
 		"liveeval-set": { type: "string" },
+		"control-lease-ms": { type: "string" },
 		continue: { type: "string" },
 	},
 });
@@ -80,6 +81,15 @@ const reportFailures = (failures: readonly StepFailure[], code: number): number 
 	for (const { step, message } of failures) console.error(`cleanup step failed: ${step}: ${message}`);
 
 	return failures.length > 0 ? 1 : code;
+};
+
+const controlLeaseMs = (): number | undefined => (values["control-lease-ms"] === undefined ? undefined : Number(values["control-lease-ms"]));
+
+/** The mod takes a lease of 1 to 5000 ms. */
+const leaseRefusal = (): string | null => {
+	const leaseMs = controlLeaseMs();
+
+	return leaseMs === undefined || (Number.isInteger(leaseMs) && leaseMs >= 1 && leaseMs <= 5000) ? null : `--control-lease-ms must be an integer from 1 to 5000: ${values["control-lease-ms"]}`;
 };
 
 const hostOf = (bridge: string, tokenFile: string) => ({ bridge: { url: bridge, tokenFile: realpathSync(tokenFile) }, liveevalSet: values["liveeval-set"] ?? null });
@@ -119,6 +129,10 @@ const runProgramCommand = async (): Promise<number> => {
 	const { "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
 	if (verb !== "run" || program === undefined || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
+
+	const refusal = leaseRefusal();
+
+	if (refusal !== null) return failed(refusal);
 	const image = imageRef(values.image ?? "");
 
 	if (image.isErr()) return failed(`${image.error.message}\n${USAGE}`);
@@ -131,6 +145,7 @@ const runProgramCommand = async (): Promise<number> => {
 		baseUrl: bridge,
 		token: token.value,
 		clock: systemClock,
+		controlLeaseMs: controlLeaseMs(),
 		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
 		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
@@ -148,6 +163,7 @@ const runProgramCommand = async (): Promise<number> => {
 			clock: systemClock,
 			set: { player: values.player ?? null, server: values.server ?? null, client: bridge },
 			host: hostOf(bridge, tokenFile),
+			controlLeaseMs: controlLeaseMs(),
 			aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")),
 		},
 		(kill) => {
@@ -192,6 +208,10 @@ const runAgentCommand = async (): Promise<number> => {
 	const { config, "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
 	if (config === undefined || rest.length > 0 || runsRoot === undefined || bridge === undefined || tokenFile === undefined) return failed(USAGE);
+
+	const refusal = leaseRefusal();
+
+	if (refusal !== null) return failed(refusal);
 	const loaded = loadSpec(config, values["ai-config"]);
 
 	if (loaded._tag === "Failure") return failed(loaded.failure.message);
@@ -211,6 +231,7 @@ const runAgentCommand = async (): Promise<number> => {
 		baseUrl: bridge,
 		token: token.value,
 		clock: systemClock,
+		controlLeaseMs: controlLeaseMs(),
 		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
 		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
 	});
@@ -237,6 +258,7 @@ const runAgentCommand = async (): Promise<number> => {
 			knowledgeSeed: agent.seed_knowledge,
 			set,
 			host: hostOf(bridge, tokenFile),
+			controlLeaseMs: controlLeaseMs(),
 			disabled: agent.disabled_tools,
 			compaction: agent.compaction,
 			spendCapUsd: agent.spend_cap_usd,

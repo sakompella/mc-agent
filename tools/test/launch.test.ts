@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { guardPlan, hiddenCommand } from "../src/hidden-client.ts";
+import { argumentFile, guardPlan, hiddenCommand } from "../src/hidden-client.ts";
 import { prepareHuman } from "../src/human-client.ts";
 import { buildLaunch, FabricManifest, launchCommand, rulesAllow, VanillaManifest } from "../src/make-launch-cmd.ts";
 import { Sets } from "../src/site.ts";
@@ -129,6 +129,26 @@ test("a named set's hidden client is the player of its set and logs under run/cl
 	expect(after(plan.argv, "--username")).toBe("lamo_b");
 	expect(plan.argv.some((word) => word.includes(`${root}/run/client/lamo_b/logs/client-gc.log`))).toBe(true);
 	expect(plan.argv).not.toContain("--quickPlayMultiplayer");
+});
+
+test("a set with MC_CLIENT_LAUNCHER starts the guard on the launcher with one argument file that holds the game's whole command", async () => {
+	const root = withBridgeJar(
+		fixtureLauncher(new Map([["run/sets/lamo_b.env", "MC_SERVER_PORT=25566\nMC_PLAYER=lamo_b\nMC_CLIENT_PORT=8767\nMC_CLIENT_TOKEN_FILE=/t/b.token\nMC_CLIENT_LAUNCHER=/jdk/bin/lamo-client\n"]])),
+		"sodium-min",
+		"built",
+	);
+
+	const plan = await withServices(root, { LAMO_SET: "lamo_b" }, guardPlan(root, "sodium-min", "world", { deadlineMs: 0, handshakeMs: 30_000 }));
+	const command = plan.argv.slice(plan.argv.indexOf("--") + 1);
+	const file = join(root, "logs/hidden-client/launch-world.args");
+
+	expect(command).toEqual(["/jdk/bin/lamo-client", `@${file}`]);
+	expect(readFileSync(file, "utf8")).toContain('"--username"\n"lamo_b"\n');
+	expect(readFileSync(file, "utf8")).toContain('"-Dlamo.hidden=true"');
+});
+
+test("an argument file quotes each argument on its own line and escapes backslashes and quotes", () => {
+	expect(argumentFile(["a b", 'say "hi"', "C:\\x"])).toBe('"a b"\n"say \\"hi\\""\n"C:\\\\x"\n');
 });
 
 const sha512 = (text: string): string => createHash("sha512").update(text).digest("hex");

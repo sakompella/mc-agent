@@ -17,11 +17,16 @@ self.onmessage = async (event: MessageEvent<ToWorker>) => {
 			const shift = performance.timeOrigin - message.timeOrigin;
 			const clock = { now: () => Math.round(shift + performance.now()), sleep: systemClock.sleep };
 
-			keeper = new LeaseKeeper(controlRequest(message.connection), clock, {
-				lost: (loss) => post({ kind: "lost", loss }),
-				renewal: (renewal) => post({ kind: "renewal", event: renewal }),
-				sampled: (offset) => post({ kind: "sampled", offset }),
-			});
+			keeper = new LeaseKeeper(
+				controlRequest(message.connection),
+				clock,
+				{
+					lost: (loss) => post({ kind: "lost", loss }),
+					renewal: (renewal) => post({ kind: "renewal", event: renewal }),
+					sampled: (offset) => post({ kind: "sampled", offset }),
+				},
+				message.leaseMs,
+			);
 
 			return;
 		}

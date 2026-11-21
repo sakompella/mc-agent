@@ -7,7 +7,7 @@ import { bridgeInstant, commandId, sessionId } from "../src/bridge/ids.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { ModControl } from "../src/bridge/mod-control.ts";
 import { join } from "node:path";
-import type { RenewalEvent } from "../src/bridge/lease.ts";
+import { CONTROL_LEASE_MS, type RenewalEvent } from "../src/bridge/lease.ts";
 import { threadLease } from "../src/bridge/lease-thread.ts";
 import type { ControlLoss } from "../src/bridge/port.ts";
 import { Result } from "better-result";
@@ -559,6 +559,46 @@ test("the lease is renewed while this thread is blocked for 1200 ms, and the ses
 	}
 });
 
+test.each([
+	["on the lease worker", {}],
+	["on this thread, with a given fetch", { fetch: (input: string | URL | Request, init?: RequestInit) => fetch(input, init) }],
+])("the port asks the mod for the lease it was given, at acquire and at every renewal, %s", async (_where, extra) => {
+	const asked: unknown[] = [];
+
+	const server = Bun.serve({
+		hostname: "127.0.0.1",
+		port: 0,
+		async fetch(request) {
+			const path = new URL(request.url).pathname;
+			const stamp = { boot: "mod-boot", nowMs: Date.now() };
+
+			if (path === "/control/status") return Response.json({ ...stamp, generation: 1, commands: [], heldKeys: [], lastReleaseAtMs: null });
+			const body: unknown = await request.json();
+			const leaseMs = Value.Check(Type.Object({ leaseMs: Type.Optional(Type.Number()) }), body) ? body.leaseMs : undefined;
+
+			if (path === "/control/acquire" || path === "/control/renew") {
+				asked.push(leaseMs);
+
+				return Response.json({ ...stamp, session: "native-session", generation: 1, lease: { id: `lease-${asked.length}`, expiresAtMs: Date.now() + (leaseMs ?? 0) } });
+			}
+
+			return Response.json(stamp);
+		},
+	});
+
+	const port = new BridgePort({ baseUrl: server.url.toString().replace(/\/$/, ""), token: "fake-secret", clock: systemClock, controlLeaseMs: 2500, ...extra });
+
+	try {
+		(await port.acquire(sessionId("test"))).unwrap();
+		await Bun.sleep(700);
+		expect(asked.length).toBeGreaterThanOrEqual(3);
+		expect(new Set(asked)).toEqual(new Set([2500]));
+	} finally {
+		await port.close();
+		server.stop(true);
+	}
+});
+
 test("closing the port stops renewal and releases the session", async () => {
 	const bridge = await bridgeProcess();
 	const renewals: RenewalEvent[] = [];
@@ -612,7 +652,7 @@ const connection = { baseUrl: "http://127.0.0.1:9", token: "t", timeoutMs: 100 }
 
 test("a lease worker that fails to start fails the acquire and reports no loss", async () => {
 	const { losses, events } = leaseEvents();
-	const lease = threadLease(connection, systemClock, join(import.meta.dir, "fixtures", "failing-lease-worker.ts"))(events);
+	const lease = threadLease(connection, systemClock, CONTROL_LEASE_MS, join(import.meta.dir, "fixtures", "failing-lease-worker.ts"))(events);
 	const acquired = await lease.acquire();
 	expect(acquired.isErr() && acquired.error.message).toContain("lease worker failed");
 	expect(losses).toEqual([]);
@@ -621,7 +661,7 @@ test("a lease worker that fails to start fails the acquire and reports no loss",
 
 test("a lease worker that fails while holding a session reports it lost once, and later requests fail", async () => {
 	const { losses, events } = leaseEvents();
-	const lease = threadLease(connection, systemClock, join(import.meta.dir, "fixtures", "crashing-lease-worker.ts"))(events);
+	const lease = threadLease(connection, systemClock, CONTROL_LEASE_MS, join(import.meta.dir, "fixtures", "crashing-lease-worker.ts"))(events);
 	(await lease.acquire()).unwrap();
 	await Bun.sleep(300);
 	expect(losses).toEqual([{ session: controlSessionId("crashing"), at: expect.any(Number), expiresAt: null, reason: expect.stringContaining("renewal crashed") }]);

@@ -31,7 +31,7 @@ import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid
 import type { ScreenState } from "./screen.ts";
 import { ModControl } from "./mod-control.ts";
 import { controlRequest } from "./control-wire.ts";
-import type { RenewalEvent } from "./lease.ts";
+import { CONTROL_LEASE_MS, LeaseKeeper, type RenewalEvent } from "./lease.ts";
 import { threadLease } from "./lease-thread.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
@@ -56,6 +56,8 @@ export type InputBody = {
 export type BridgePortOptions = {
 	onControlLost?: (session: ControlSessionId) => void;
 	onRenewal?: (event: RenewalEvent) => void;
+	/** How long the mod keeps the control session without a renewal, 1 to 5000 ms; a bridge far from the broker needs more than the default to ride out a slow round trip. */
+	controlLeaseMs?: number;
 	baseUrl: string;
 	token: string;
 	clock: Clock;
@@ -207,6 +209,7 @@ export class BridgePort implements GamePort {
 
 			const connection = { baseUrl: this.options.baseUrl, token: this.options.token, timeoutMs: this.timeoutMs };
 			const request = controlRequest(connection, this.send);
+			const leaseMs = this.options.controlLeaseMs ?? CONTROL_LEASE_MS;
 
 			const native = new ModControl(
 				request,
@@ -220,7 +223,9 @@ export class BridgePort implements GamePort {
 				},
 				this.options.onRenewal,
 				// A given fetch or clock cannot reach a worker thread, so a port with either keeps its lease on this thread.
-				this.options.fetch === undefined && this.options.clock === systemClock ? threadLease(connection, systemClock) : undefined,
+				this.options.fetch === undefined && this.options.clock === systemClock
+					? threadLease(connection, systemClock, leaseMs)
+					: (events) => new LeaseKeeper(request, this.options.clock, events, leaseMs),
 			);
 
 			const time = await native.time();
