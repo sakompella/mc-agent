@@ -86,7 +86,7 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  */
 const CEREBRAS_MODELS = new Map<
 	string,
-	Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost"> & { dedicated?: true }
+	Pick<Model<"openai-completions">, "name" | "input" | "contextWindow" | "maxTokens" | "thinkingLevelMap" | "compat" | "headers" | "cost"> & { dedicated?: true; requestImages?: number }
 >([
 	[
 		"qwen-3.8-27b",
@@ -113,6 +113,7 @@ const CEREBRAS_MODELS = new Map<
 			headers: { "X-Client-Agent": "prime-agent" },
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			dedicated: true,
+			requestImages: 100,
 		},
 	],
 ]);
@@ -141,11 +142,16 @@ export const requestBytesOf = (route: string): number => REQUEST_BYTES.get(route
 /**
  * The most images a request may carry on each route, where one is documented: ten on Cerebras, the most a Pay as You Go account's request takes on its
  * shared endpoints; one more gets a 413 whatever its bytes (the 2026-11-15 request with eleven frames that failed was 1.5 MB, under the byte limit).
- * A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
+ * A model's entry overrides its route's: Kimi K3.1 Pro on a Dedicated endpoint takes up to 100 (`requestImages` in `CEREBRAS_MODELS`, inference-docs.cerebras.ai/capabilities/image-inputs,
+ * 2026-11-21), subject to the organization's limits. A route not listed has no limit of its own, and the main loop's image window (`IMAGE_WINDOW`) applies.
  */
 const REQUEST_IMAGES = new Map<string, number>([["cerebras", 10]]);
 
-export const requestImagesOf = (route: string | undefined): number => (route === undefined ? Infinity : (REQUEST_IMAGES.get(route) ?? Infinity));
+export const requestImagesOf = (route: string | undefined, model?: string): number => {
+	if (route === undefined) return Infinity;
+
+	return (route === "cerebras" && model !== undefined ? CEREBRAS_MODELS.get(model)?.requestImages : undefined) ?? REQUEST_IMAGES.get(route) ?? Infinity;
+};
 
 /** The service the main loop's model calls are waited out as, in `rate-limits.jsonl`. */
 const MAIN_LOOP_SERVICE = "main-loop";
@@ -248,7 +254,7 @@ export const configuredAiOptions = (
 			const baseUrl = given("BASE_URL") ?? shared?.baseUrl ?? "";
 			const apiKey = given("API_KEY") ?? shared?.apiKey ?? "";
 			const providerId = own === undefined ? "cerebras" : `cerebras-${alias.model}`;
-			const { dedicated: _dedicated, ...modelFacts } = listed;
+			const { dedicated: _dedicated, requestImages: _requestImages, ...modelFacts } = listed;
 
 			const target: Model<"openai-completions"> = {
 				...modelFacts,

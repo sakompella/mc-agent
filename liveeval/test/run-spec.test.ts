@@ -196,3 +196,15 @@ test("a spec's compaction thresholds, as the manifest records them, join the des
 	expect(comparison(description({ agent: { compaction } }))).not.toBe(comparison(description()));
 	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
 });
+
+test("the Kimi T13 spec loads with every llm alias on Kimi, so no call goes to another model, and a bash wait under the default", () => {
+	const loaded = loadSpec(join(import.meta.dir, "..", "specs", "t13-cerebras-kimi.json"));
+
+	if (!Result.isSuccess(loaded)) throw new Error(loaded.failure.message);
+	const { aliases } = loaded.success.agent.ai_config;
+	const llm = Object.entries(aliases).filter(([, alias]) => alias.route !== "typesafeai");
+
+	expect(llm.map(([name]) => name).toSorted()).toEqual(["haiku", "main", "opus", "sonnet"]);
+	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/kimi-k3.1-pro"]));
+	expect(loaded.success.agent.bash_wait_ms).toBeLessThan(15_000);
+});

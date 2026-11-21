@@ -89,6 +89,8 @@ export const runAgent = async (
 	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
 	const playedMs = (agoMs?: number): number => playedBefore + limit.playedMs(agoMs);
 
+	const mainAlias = isAiConfig(options.aiConfig) ? options.aiConfig.aliases[options.model] : undefined;
+
 	const runtime = await startRuntime({
 		...options,
 		about: {
@@ -98,7 +100,7 @@ export const runAgent = async (
 			mainModel: options.model,
 			timeCapS: options.seconds,
 			tools: { available: TOOL_NAMES, disabled: options.disabled },
-			imageWindow: imageWindowFor(requestImagesOf(isAiConfig(options.aiConfig) ? options.aiConfig.aliases[options.model]?.route : undefined)),
+			imageWindow: imageWindowFor(requestImagesOf(mainAlias?.route, mainAlias?.model)),
 			compaction: options.compaction ?? null,
 			spec: options.spec ?? null,
 		},
@@ -158,7 +160,7 @@ export const runAgent = async (
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
 			requestBytes: requestBytesOf(alias.route),
-			requestImages: requestImagesOf(alias.route),
+			requestImages: requestImagesOf(alias.route, alias.model),
 			bashWaitMs: options.bashWaitMs,
 			stateDump: options.stateDump,
 			frames: options.frames,

@@ -37,6 +37,7 @@
         }
       },
       "spendUsd": 20
-    }
+    },
+    "bash_wait_ms": 3000
   }
 }
