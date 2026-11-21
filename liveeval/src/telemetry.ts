@@ -74,8 +74,11 @@ const measureClock = Effect.gen(function* () {
 	return best ?? { seconds: 0, rttMs: 0 };
 });
 
-/** Callers hold the arena lock, so a run still open belongs to a process that died: it is closed first. */
-export const startRun = (runId: string) =>
+/**
+ * Callers hold the arena lock, so a run still open belongs to a process that died: it is closed first. The plugin tracks the set's player, and `players` besides
+ * (a team run's) while the run is open.
+ */
+export const startRun = (runId: string, players: ReadonlyArray<string> = []) =>
 	Effect.gen(function* () {
 		const open = yield* lamo("run status");
 
@@ -86,7 +89,7 @@ export const startRun = (runId: string) =>
 
 		const clock = yield* measureClock;
 
-		yield* lamo(`run start ${runId}`);
+		yield* lamo(`run start ${[runId, ...players].join(" ")}`);
 
 		return { status: "recording", clock_offset_s: round(clock.seconds, 4), clock_rtt_ms: round(clock.rttMs, 1) };
 	});

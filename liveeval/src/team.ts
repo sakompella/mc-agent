@@ -254,7 +254,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* send(`scoreboard players set ${member.set.player} deaths 0`);
 				}
 
-				const recording = yield* serverRecording(stage.runId, teamDir);
+				const recording = yield* serverRecording(stage.runId, teamDir, players);
 
 				return yield* Effect.gen(function* () {
 					const start = yield* Clock.currentTimeMillis;
