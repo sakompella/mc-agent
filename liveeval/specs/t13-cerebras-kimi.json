@@ -38,7 +38,7 @@
       },
       "spendUsd": 20
     },
-    "bash_wait_ms": 3000,
+    "bash_wait_ms": 30000,
     "compaction": {
       "background_start_tokens": 40000,
       "keep_recent_tokens": 6000,
