@@ -246,6 +246,8 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 					options.set.name,
 				];
 
+				if (options.set.controlLeaseMs !== undefined) flags.push("--control-lease-ms", String(options.set.controlLeaseMs));
+
 				if (options.continued !== undefined) {
 					const continued = `${dir}/continue.json`;
 

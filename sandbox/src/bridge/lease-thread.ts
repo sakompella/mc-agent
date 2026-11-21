@@ -14,7 +14,7 @@ declare global {
 }
 
 /** Messages to the lease worker. `timeOrigin` is the owning thread's `performance.timeOrigin`, so the worker's times are on the owner's clock. */
-export type ToWorker = { kind: "start"; connection: Connection; timeOrigin: number } | { kind: "acquire"; id: number } | { kind: "stop"; id: number };
+export type ToWorker = { kind: "start"; connection: Connection; leaseMs: number; timeOrigin: number } | { kind: "acquire"; id: number } | { kind: "stop"; id: number };
 
 export type FromWorker =
 	| { kind: "acquired"; id: number; result: { ok: true; acquisition: Acquisition } | { ok: false; message: string } }
@@ -33,9 +33,9 @@ const WORKER = new URL("./lease-worker.ts", import.meta.url).href;
  * alive only while a request to it is open, so it renews no longer than its process lives.
  */
 export const threadLease =
-	(connection: Connection, clock: Clock, script: string = WORKER): LeaseFactory =>
+	(connection: Connection, clock: Clock, leaseMs: number, script: string = WORKER): LeaseFactory =>
 	(events) =>
-		new ThreadLease(connection, clock, events, script);
+		new ThreadLease(connection, clock, leaseMs, events, script);
 
 class ThreadLease implements Lease {
 	private worker: Worker | null = null;
@@ -48,6 +48,7 @@ class ThreadLease implements Lease {
 	constructor(
 		private readonly connection: Connection,
 		private readonly clock: Clock,
+		private readonly leaseMs: number,
 		private readonly events: LeaseEvents,
 		private readonly script: string,
 	) {}
@@ -64,7 +65,7 @@ class ThreadLease implements Lease {
 
 		worker.addEventListener("close", () => this.fail("lease worker exited"));
 		worker.unref();
-		this.post(worker, { kind: "start", connection: this.connection, timeOrigin: performance.timeOrigin });
+		this.post(worker, { kind: "start", connection: this.connection, leaseMs: this.leaseMs, timeOrigin: performance.timeOrigin });
 		this.worker = worker;
 
 		return worker;

@@ -21,6 +21,7 @@ import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import type { Clock } from "./bridge/clock.ts";
 import { RATE_LIMIT_POLICY, type RateLimitPolicy } from "./models/rate-limit.ts";
+import { CONTROL_LEASE_MS } from "./bridge/lease.ts";
 import type { GamePort, ControlLoss } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
 import { type AiConfig, aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
@@ -345,6 +346,8 @@ export type RuntimeOptions = {
 	porcelain?: boolean;
 	/** Whether agent code and the run's models may get images, the game's frames among them, on unless false (`frames.ts`), recorded in the manifest's switches. */
 	frames?: boolean;
+	/** How long the mod keeps the control session without a renewal, the same value the run's bridge port was given, recorded in the manifest's limits; unset is the default. */
+	controlLeaseMs?: number;
 	host?: HostLaunch;
 	/**
 	 * The workspace of the run this one continues, copied whole as root of the containers' user namespace in place of a seed, its bash logs (`.bash`) and event log left out:
@@ -493,7 +496,14 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		},
 		models: config?.aliases ?? {},
 		mainModel: about.mainModel,
-		limits: { resources: RESOURCE_LIMITS, ...aiLimits(config ?? undefined), spendCapUsd: options.spendCapUsd ?? null, ...LOG_LIMITS, timeCapS: about.timeCapS },
+		limits: {
+			resources: RESOURCE_LIMITS,
+			...aiLimits(config ?? undefined),
+			spendCapUsd: options.spendCapUsd ?? null,
+			controlLeaseMs: options.controlLeaseMs ?? CONTROL_LEASE_MS,
+			...LOG_LIMITS,
+			timeCapS: about.timeCapS,
+		},
 		tools: about.tools,
 		imageWindow: about.imageWindow,
 		compaction: about.compaction ?? null,

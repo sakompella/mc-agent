@@ -39,6 +39,7 @@ export class LeaseKeeper implements Lease {
 		private readonly request: ControlRequest,
 		private readonly clock: Clock,
 		private readonly events: LeaseEvents,
+		private readonly leaseMs: number = CONTROL_LEASE_MS,
 	) {}
 
 	private error<T>(message: string): Result<T, PortError> {
@@ -48,7 +49,7 @@ export class LeaseKeeper implements Lease {
 	async acquire(): PortResult<Acquisition> {
 		const epoch = ++this.epoch;
 		const started = this.clock.now();
-		const response = await this.request("/control/acquire", { leaseMs: CONTROL_LEASE_MS });
+		const response = await this.request("/control/acquire", { leaseMs: this.leaseMs });
 
 		if (response.isErr()) return Result.err(response.error);
 		const raw = await Result.tryPromise(() => response.value.json());
@@ -101,7 +102,7 @@ export class LeaseKeeper implements Lease {
 
 		let status: number | null = null;
 
-		const renewal = this.request("/control/renew", { session: current.session.id, leaseId: current.lease, leaseMs: CONTROL_LEASE_MS }).then(async (response) => {
+		const renewal = this.request("/control/renew", { session: current.session.id, leaseId: current.lease, leaseMs: this.leaseMs }).then(async (response) => {
 			status = response.isOk() ? response.value.status : null;
 
 			return response.isErr() ? Result.err(response.error) : Result.tryPromise({ try: () => response.value.json(), catch: () => new PortError({ message: "renewal unreadable" }) });

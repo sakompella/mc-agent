@@ -42,6 +42,8 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	clientDir: Schema.optional(Schema.String),
 	/** MC_CLIENT_LAUNCHER: a renamed copy of the JDK's java; the guard starts it with one @file of arguments, so the process list shows neither the game's class nor its paths. */
 	clientLauncher: Schema.optional(Schema.String),
+	/** MC_CONTROL_LEASE_MS: how long the mod keeps the control session without a renewal, 1 to 5000; unset is the broker's default. */
+	controlLeaseMs: Schema.optional(Schema.Int),
 }) {
 	get isDefault(): boolean {
 		return this.name === DEFAULT_SET;
@@ -245,6 +247,12 @@ export class Sets extends Context.Service<
 
 					const address = yield* server(name);
 
+					const leaseText = settings.get("MC_CONTROL_LEASE_MS");
+
+					if (leaseText !== undefined && !(/^\d+$/.test(leaseText) && Number(leaseText) >= 1 && Number(leaseText) <= 5000)) {
+						return yield* Effect.fail(new ConfigInvalid({ set: name, file, key: "MC_CONTROL_LEASE_MS", reason: "must be a whole number of milliseconds from 1 to 5000" }));
+					}
+
 					return new GameSet({
 						name,
 						player,
@@ -259,6 +267,7 @@ export class Sets extends Context.Service<
 						serverDir: settings.get("MC_SERVER_DIR"),
 						clientDir: settings.get("MC_CLIENT_DIR"),
 						clientLauncher: settings.get("MC_CLIENT_LAUNCHER"),
+						controlLeaseMs: leaseText === undefined ? undefined : Number(leaseText),
 					});
 				});
 
