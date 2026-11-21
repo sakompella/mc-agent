@@ -280,6 +280,8 @@ Check `ssh mac-a 'uptime; memory_pressure'` before starting. Do not run more tha
 
 `lamo_d` is a second set of the same shape: BlueMap 8104, its own Mac checkout `~/.local/share/lamo/mc-agent-tampering-d`, LaunchAgent `dev.lamo.mc.lamo_d.client`, tunnel `lamo-tunnel@lamo_d.service`. Each Mac client needs its own checkout (its own `client/main` link, `client/_mods_cache`, compiled guard, `mod/build/libs/lamo-0.1.0.jar` and `bun install`): clone the repo next to the others, then link or copy those from an existing Mac checkout and put the set's token and `run/sets/NAME.env` there. Commands below take the set name in place of `lamo_c`; the bridge port is the set's own (8776 for `lamo_d`).
 
+Start the server with `tools/mc.sh --set lamo_d up`, or run `tools/mc.sh --set lamo_d sync-server` before starting `lamo-server@lamo_d.service`: the unit runs `run.sh setup`, which does not install the lamo-telemetry plugin, and `up` skips `sync-server` when the server already runs. Without that plugin every bench run fails at start with `/lamo world unload ...: Unknown command`. After `sync-server`, restart the server and then the client.
+
 Run these steps on server-box. The tunnel is the boot unit `lamo-tunnel@lamo_c.service` ("Boot units"), which runs in hp's user manager, outside T3's service cgroup, and restarts after a lost SSH connection. `status` and `up` check the bridge on hp through this tunnel, not only on the Mac.
 
 1. Start the tunnel (it starts at boot).
