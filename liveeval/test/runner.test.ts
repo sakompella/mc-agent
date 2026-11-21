@@ -85,10 +85,13 @@ const fakeGame = (refuse: (command: string) => boolean = () => false) => {
 	return game;
 };
 
+/** What the fake server's telemetry file holds. */
+const TELEMETRY = '{"type":"run_start"}\n{"type":"run_stop","reason":"stop"}\n';
+
 /** Nothing listens on port 9. */
 const NO_BRIDGE = "http://127.0.0.1:9";
 
-const rig = (refuse?: (command: string) => boolean, bridgeUrl: string = mod.url) => {
+const rig = (refuse?: (command: string) => boolean, bridgeUrl: string = mod.url, telemetryMs = 0) => {
 	const root = mkdtempSync(join(tmpdir(), "liveeval-runner-"));
 	const tokenFile = join(root, "bridge.token");
 
@@ -99,7 +102,7 @@ const rig = (refuse?: (command: string) => boolean, bridgeUrl: string = mod.url)
 
 	const services = Layer.mergeAll(
 		Layer.succeed(GameConnection, GameConnection.of({ rcon: game.layer })),
-		Layer.succeed(Telemetry, Telemetry.of({ events: () => Effect.succeed("") })),
+		Layer.succeed(Telemetry, Telemetry.of({ events: () => Effect.as(Effect.sleep(telemetryMs), TELEMETRY) })),
 		Layer.succeed(TestBots, TestBots.of({ start: () => Effect.die("this test runs no bots") })),
 		Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)),
 		Remote.layer(set),
@@ -145,6 +148,8 @@ interface Twist {
 	readonly readiesAsAgent?: boolean;
 	/** The set's bridge does not answer. */
 	readonly bridgeDown?: boolean;
+	/** How long the server's telemetry file takes to read, and a second Ctrl-C after the first while it is read. */
+	readonly slowTelemetry?: boolean;
 }
 
 const programmingAgentOn = (site: Site) =>
@@ -157,7 +162,7 @@ const programmingAgentOn = (site: Site) =>
 	);
 
 const trial = (twist: Twist = {}) => {
-	const { site, game, services } = rig(twist.refuse, twist.bridgeDown === true ? NO_BRIDGE : mod.url);
+	const { site, game, services } = rig(twist.refuse, twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.slowTelemetry === true ? 300 : 0);
 	const screens: Array<string> = [];
 
 	mod.screenIs(twist.screen ?? "world");
@@ -177,6 +182,13 @@ const trial = (twist: Twist = {}) => {
 
 		if (twist.interruptOnStart === true) {
 			yield* Deferred.await(began);
+
+			if (twist.slowTelemetry === true) {
+				run.interruptUnsafe();
+				yield* Effect.sleep(100);
+				run.interruptUnsafe();
+			}
+
 			yield* Fiber.interrupt(run);
 		}
 
@@ -371,6 +383,26 @@ test("an interrupted run still puts the arena and the spawnpoint back, and leave
 	expect(existsSync(site.places.changes)).toBe(false);
 	expect(existsSync(site.places.respawnRecord(PLAYER, site.set.player))).toBe(false);
 	expect(recordOf(runDir).failure.type).toBe("Interrupted");
+});
+
+test("an interrupted run, and a run that fails after the contestant started, still copy the server's telemetry into its run directory (#248)", async () => {
+	const playsOn = (person: Contestant): Contestant => ({ ...person, ended: Effect.succeed(false) });
+	const interrupted = await trial({ contestant: playsOn, interruptOnStart: true });
+	const failed = await trial({ contestant: (person) => ({ ...person, start: () => Effect.fail(new RunFailed({ reason: "the contestant did not start" })) }) });
+
+	expect(Exit.hasInterrupts(interrupted.exit)).toBe(true);
+	expect(Exit.isFailure(failed.exit)).toBe(true);
+
+	for (const { runDir } of [interrupted, failed]) expect(readFileSync(join(runDir, "server.jsonl"), "utf8")).toBe(TELEMETRY);
+});
+
+test("more signals while the server's telemetry is being read do not cut the copy short, and it is made once (#248)", async () => {
+	const playsOn = (person: Contestant): Contestant => ({ ...person, ended: Effect.succeed(false) });
+	const { exit, runDir, commands } = await trial({ contestant: playsOn, interruptOnStart: true, slowTelemetry: true });
+
+	expect(Exit.hasInterrupts(exit)).toBe(true);
+	expect(readFileSync(join(runDir, "server.jsonl"), "utf8")).toBe(TELEMETRY);
+	expect(commands.filter((command) => command === "lamo run stop")).toHaveLength(1);
 });
 
 test("a contestant whose report fails after the run leaves a failed record and no result", async () => {
