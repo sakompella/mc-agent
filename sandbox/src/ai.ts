@@ -16,7 +16,7 @@ import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { RunSpend } from "./spend.ts";
 import type { Json } from "./trace.ts";
 
-export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high"; paid: boolean } & (
+export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high" | "max"; paid: boolean } & (
 	| { kind: "llm"; target: Model<Api> }
 	| { kind: "decision"; target: ClassifierModel<ClassifierApi> }
 );

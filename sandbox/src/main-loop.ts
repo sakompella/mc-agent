@@ -286,7 +286,7 @@ export const systemPrompt = (player: string | null): string => {
 
 	return [
 		first,
-		"No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. The run ends at its time limit or when the objective is met. Start experimenting right away. You are able to use subagents with the task tool as you need, to parallelize work and to minimize what ends up in your context window.",
+		"No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. The run ends at its time limit or when the objective is met. Start experimenting right away. Each of your turns can take a while to come back, so make each one count: write complete programs that run for minutes, handle what can go wrong (mobs, low health, getting stuck, a full inventory) and report back with mcsdk.core.notify, rather than taking many small steps. You are able to use subagents with the task tool as you need, to parallelize work and to minimize what ends up in your context window.",
 		...rest,
 	].join("\n\n");
 };
@@ -312,7 +312,7 @@ export type MainLoopOptions = {
 	models: Models;
 	model: ModelRef;
 	alias: string;
-	effort?: "low" | "medium" | "high";
+	effort?: "low" | "medium" | "high" | "max";
 	instructions: string;
 	/** The system prompt of a fresh task child (`subagentPrompt`); `instructions` unless given. */
 	subagentInstructions?: string;
@@ -345,7 +345,7 @@ export type MainLoopOptions = {
 	 */
 	objective: string;
 	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
-	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" } | undefined;
+	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, or `State unchanged.` where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/**

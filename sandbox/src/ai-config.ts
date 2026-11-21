@@ -25,7 +25,7 @@ export const AiConfig = Type.Object(
 		aliases: Type.Record(
 			Type.String(),
 			Type.Object(
-				{ route: Route, model: Type.String({ minLength: 1 }), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high")])) },
+				{ route: Route, model: Type.String({ minLength: 1 }), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])) },
 				{ additionalProperties: false },
 			),
 		),
