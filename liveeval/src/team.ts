@@ -95,6 +95,12 @@ export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "
 
 const SHARED_DIRS = ["plans", "notes", "tools"] as const;
 
+/**
+ * How the players other than the first are spread round the start, in blocks: at least `apart` from each other, within `within` of it, on the surface. Players on one
+ * block stand in each other's view and way. Their respawn point stays the start.
+ */
+const SPREAD = { apart: 2, within: 5 } as const;
+
 class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { reason: Schema.String }) {
 	override get message(): string {
 		return this.reason;
@@ -138,7 +144,7 @@ const countLines = (path: string) =>
 export const memberRunId = (teamRunId: string, player: string): string => `${teamRunId}-${player}`;
 
 /**
- * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, starts each player's
+ * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
  * and every player back with each step attempted. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
@@ -247,6 +253,9 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				yield* send("gamerule immediate_respawn false");
 
 				for (const player of [...players.filter((player) => player !== main), ...players.filter((player) => player === main)]) yield* stage.build(player, teamDir, () => Effect.void);
+				const [first, ...others] = players;
+
+				if (first !== undefined && others.length > 0) yield* send(`execute at ${first} run spreadplayers ~ ~ ${SPREAD.apart} ${SPREAD.within} false ${others.join(" ")}`);
 				yield* Effect.sleep(stage.settle);
 
 				for (const member of members) {
