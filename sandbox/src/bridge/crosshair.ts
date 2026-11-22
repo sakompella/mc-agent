@@ -1,4 +1,5 @@
 import type { Crosshair } from "../../../mcsdk/src/public.ts";
+import { present } from "../../../mcsdk/src/present.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -25,5 +26,5 @@ export function parseCrosshair(raw: JsonValue): Result<Crosshair, BadCrosshair> 
 
 	if (raw.name === null) return Result.ok({ kind: "nothing" });
 
-	return Result.ok({ kind: "target", name: raw.name, blocks: raw.blocks ?? null, inReach: raw.in_reach ?? null });
+	return Result.ok(present({ kind: "target", name: raw.name, blocks: raw.blocks, inReach: raw.in_reach }));
 }

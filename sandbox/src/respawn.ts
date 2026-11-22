@@ -32,7 +32,7 @@ export const watchDeaths = (watch: DeathWatch) => {
 		const observation = await watch.observe();
 
 		if (observation !== null) watch.keep(observation);
-		const seen = { seq, at: time, frame: observation === null || observation.png === null ? null : observation.frame };
+		const seen = { seq, at: time, frame: observation === null || observation.png === undefined ? null : observation.frame };
 
 		await Bun.sleep(RESPAWN_DELAY_MS);
 

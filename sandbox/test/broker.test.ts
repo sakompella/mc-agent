@@ -6,6 +6,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Value } from "typebox/value";
+import { present } from "../../mcsdk/src/present.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
@@ -300,7 +301,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const sdk = await run.control();
 		const seen = await sdk.core.observe();
 
-		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game", title: null });
+		expect(seen.isOk() && seen.value.screen).toEqual({ id: expect.any(Number), kind: "game" });
 		expect(
 			seen.isOk() &&
 				Buffer.from(seen.value.png ?? "", "base64")
@@ -408,7 +409,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			await Bun.sleep(100);
 			const seen = (await sdk.core.observe()).unwrap("observe").camera;
 
-			if (seen === null) throw new Error("the observation has no camera");
+			if (seen === undefined) throw new Error("the observation has no camera");
 
 			return seen;
 		};
@@ -432,7 +433,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			await Bun.sleep(80);
 			const seen = (await sdk.core.observe()).unwrap("observe").camera;
 
-			if (seen === null) throw new Error("the observation has no camera");
+			if (seen === undefined) throw new Error("the observation has no camera");
 
 			return seen;
 		};
@@ -462,7 +463,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 			await Bun.sleep(120);
 			const seen = (await sdk.core.observe()).unwrap("observe").inBlock;
 
-			if (seen === null) throw new Error("the observation has no in-block position");
+			if (seen === undefined) throw new Error("the observation has no in-block position");
 
 			return { inBlock: seen, feet: run.world.feet };
 		};
@@ -1169,12 +1170,12 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 		heightGrid: { turn: "grid lined up with your view", rows: [["0"]] },
 		crosshair: { kind: "target", name: "stone", blocks: 3, inReach: true } as const,
 		entities: [
-			{ kind: "pig", box: { left: 10, top: 20, right: 30, bottom: 40 }, item: null, blocks: 5, name: null },
-			{ kind: "item", box: { left: 50, top: 60, right: 70, bottom: 80 }, item: "oak_log", blocks: null, name: null },
-			{ kind: "player", box: { left: 5, top: 6, right: 7, bottom: 8 }, item: null, blocks: 9, name: "lamo_e5" },
+			{ kind: "pig", box: { left: 10, top: 20, right: 30, bottom: 40 }, blocks: 5 },
+			{ kind: "item", box: { left: 50, top: 60, right: 70, bottom: 80 }, item: "oak_log" },
+			{ kind: "player", box: { left: 5, top: 6, right: 7, bottom: 8 }, blocks: 9, name: "lamo_e5" },
 		],
-		visibleSurfaces: [{ name: "oak_log", box: { left: 50, top: 20, right: 70, bottom: 90 }, cells: 5, turn: { yaw: -12, pitch: 3 }, blocks: null }],
-		screenCues: { crack: 2, attack: null, overlays: ["water"] as const, furnace: null, actionBar: null, title: null, subtitle: null },
+		visibleSurfaces: [{ name: "oak_log", box: { left: 50, top: 20, right: 70, bottom: 90 }, cells: 5, turn: { yaw: -12, pitch: 3 } }],
+		screenCues: { crack: 2, overlays: ["water"] as const },
 	};
 
 	const sim = new GameSim({ clock: systemClock, world: new World(), ...helpers });
@@ -1204,11 +1205,11 @@ test("the SDK gets only requested helpers from the observed frame, on either san
 			const one = await sdk.core.observe({ reads: ["entities"] });
 
 			if (one.isErr()) throw new Error(one.error.kind);
-			expect(one.value.entities).toEqual(helpers.entities.map(({ kind, box, blocks, name }) => ({ kind, box, item: null, blocks, name })));
-			expect(one.value).toHaveProperty("heightGrid", null);
-			expect(one.value).toHaveProperty("crosshair", null);
-			expect(one.value).toHaveProperty("visibleSurfaces", null);
-			expect(one.value).toHaveProperty("screenCues", null);
+			expect(one.value.entities).toEqual(helpers.entities.map(({ kind, box, blocks, name }) => present({ kind, box, blocks, name })));
+			expect(one.value).not.toHaveProperty("heightGrid");
+			expect(one.value).not.toHaveProperty("crosshair");
+			expect(one.value).not.toHaveProperty("visibleSurfaces");
+			expect(one.value).not.toHaveProperty("screenCues");
 		}
 	} finally {
 		await broker.stop();

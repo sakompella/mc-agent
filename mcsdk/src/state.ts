@@ -1,3 +1,4 @@
+import { present } from "./present.ts";
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
 /** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
@@ -18,7 +19,7 @@ const entityInView = (entity: SeenEntity, frame: { width: number; height: number
 	const side = centre < 1 / 3 ? "left" : centre > 2 / 3 ? "right" : "ahead";
 	const size = tall >= 0.4 ? "large" : tall >= 0.12 ? "medium" : "small";
 
-	return { kind: entity.kind, item: entity.item, blocks: entity.blocks, name: entity.name, side, size };
+	return present({ kind: entity.kind, item: entity.item, blocks: entity.blocks, name: entity.name, side, size });
 };
 
 /** A third of the frame: where `from` to `to`, fractions of its width or height, are centred. */
@@ -35,23 +36,23 @@ const SURFACE_CELLS = 576;
 const surfaceInView = (surface: VisibleSurface, frame: { width: number; height: number }): SurfaceInView => {
 	const share = surface.cells / SURFACE_CELLS;
 
-	return {
+	return present({
 		name: surface.name,
 		side: third(surface.box.left / frame.width, surface.box.right / frame.width, ["left", "ahead", "right"] as const),
 		level: third(surface.box.top / frame.height, surface.box.bottom / frame.height, ["high", "middle", "low"] as const),
 		size: share >= 0.1 ? "large" : share >= 0.02 ? "medium" : "small",
 		blocks: surface.blocks,
-	};
+	});
 };
 
-const inReach = (crosshair: Observation["crosshair"]): InReach | null => {
-	if (crosshair === undefined || crosshair === null) return null;
+const inReach = (crosshair: Observation["crosshair"]): InReach | undefined => {
+	if (crosshair === undefined) return undefined;
 
 	if (crosshair.kind === "nothing") return crosshair;
 
-	if (crosshair.inReach === null) return null;
+	if (crosshair.inReach === undefined) return undefined;
 
-	return crosshair.inReach && crosshair.blocks !== null ? { kind: "target", name: crosshair.name, blocks: crosshair.blocks } : { kind: "nothing" };
+	return crosshair.inReach && crosshair.blocks !== undefined ? { kind: "target", name: crosshair.name, blocks: crosshair.blocks } : { kind: "nothing" };
 };
 
 /** The highest a cell's ground can be, in blocks from the feet, or null when the rays prove no upper bound. */
@@ -99,9 +100,9 @@ const groundText = (grid: HeightGrid): string => {
 };
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
-export const fairState = (observation: Observation, chat: readonly ChatLine[] = []): FairState => {
-	return {
-		screen: observation.screen === null ? null : { kind: observation.screen.kind, title: observation.screen.title },
+export const fairState = (observation: Observation, chat: readonly ChatLine[] = []): FairState =>
+	present({
+		screen: observation.screen === undefined ? undefined : present({ kind: observation.screen.kind, title: observation.screen.title }),
 		hud: observation.hud,
 		effects: observation.effects,
 		hotbar: observation.hotbar,
@@ -110,16 +111,15 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		inBlock: observation.inBlock,
 		coordinates: observation.coordinates,
 		crosshair: inReach(observation.crosshair),
-		entities: observation.entities === undefined || observation.entities === null ? null : observation.entities.map((entity) => entityInView(entity, observation)),
-		surfaces: observation.visibleSurfaces === undefined || observation.visibleSurfaces === null ? null : observation.visibleSurfaces.map((surface) => surfaceInView(surface, observation)),
-		subtitles: observation.subtitles === undefined || observation.subtitles === null ? null : observation.subtitles.map(({ text, cue }) => ({ text, cue })),
-		ground: observation.heightGrid === undefined || observation.heightGrid === null ? null : groundText(observation.heightGrid),
-		cues: observation.screenCues ?? null,
+		entities: observation.entities?.map((entity) => entityInView(entity, observation)),
+		surfaces: observation.visibleSurfaces?.map((surface) => surfaceInView(surface, observation)),
+		subtitles: observation.subtitles?.map(({ text, cue }) => present({ text, cue })),
+		ground: observation.heightGrid === undefined ? undefined : groundText(observation.heightGrid),
+		cues: observation.screenCues,
 		sky: observation.sky,
 		weather: observation.weather,
-		chat: chat.slice(-SHOWN.chat).map(({ sender, text }) => ({ sender, text })),
-	};
-};
+		chat: chat.slice(-SHOWN.chat).map(({ sender, text }) => present({ sender, text })),
+	});
 
 /** A distance as the state text says it: whole blocks up to 3, then the nearest even number, so a mob that moves a little does not change the text. */
 const roughBlocks = (blocks: number): number => (blocks <= 3 ? blocks : 2 * Math.round(blocks / 2));
@@ -132,17 +132,17 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 
 const clip = (line: string, chars: number): string => (line.length <= chars ? line : `${line.slice(0, chars - 1)}…`);
 
-const hotbarText = (hotbar: Hotbar | null, inventory: readonly Slot[] | null): string | null => {
-	if (hotbar !== null) {
+const hotbarText = (hotbar: Hotbar | undefined, inventory: readonly Slot[] | undefined): string | null => {
+	if (hotbar !== undefined) {
 		const stacks = hotbar.slots.flatMap((stack, slot) =>
-			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === null ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
+			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === undefined ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
 		);
 
 		return `hotbar, slot ${hotbar.selected + 1} selected${hotbar.slots[hotbar.selected] === null ? " (empty)" : ""}: ${stacks.join(", ") || "empty"}`;
 	}
 
-	if (inventory === null) return null;
-	const stacks = inventory.flatMap(({ group, index, item }) => (group === "hotbar" && item !== null ? [`${index + 1} ${item.name}${item.count > 1 ? ` x${item.count}` : ""}`] : []));
+	if (inventory === undefined) return null;
+	const stacks = inventory.flatMap(({ group, index, item }) => (group === "hotbar" && item !== undefined ? [`${index + 1} ${item.name}${item.count > 1 ? ` x${item.count}` : ""}`] : []));
 
 	return `hotbar: ${stacks.join(", ") || "empty"}`;
 };
@@ -150,10 +150,10 @@ const hotbarText = (hotbar: Hotbar | null, inventory: readonly Slot[] | null): s
 const inventoryText = (inventory: readonly Slot[]): string => {
 	const counts = new Map<string, number>();
 
-	for (const { group, item } of inventory) if (group === "inventory" && item !== null) counts.set(item.name, (counts.get(item.name) ?? 0) + item.count);
+	for (const { group, item } of inventory) if (group === "inventory" && item !== undefined) counts.set(item.name, (counts.get(item.name) ?? 0) + item.count);
 	const stacks = [...counts].map(([name, count]) => `${name}${count > 1 ? ` x${count}` : ""}`);
 	const shown = stacks.length > SHOWN.stacks ? [...stacks.slice(0, SHOWN.stacks), `${stacks.length - SHOWN.stacks} more`] : stacks;
-	const worn = (group: Slot["group"]) => inventory.flatMap((slot) => (slot.group === group && slot.item !== null ? [slot.item.name] : []));
+	const worn = (group: Slot["group"]) => inventory.flatMap((slot) => (slot.group === group && slot.item !== undefined ? [slot.item.name] : []));
 	const armor = worn("armor");
 	const offhand = worn("offhand");
 
@@ -168,15 +168,15 @@ const inventoryText = (inventory: readonly Slot[]): string => {
 const CUE_TEXT_CHARS = 40;
 
 const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle }: ScreenCues): string => {
-	const quoted = (label: string, text: string | null): string | null => (text === null ? null : `${label} "${clip(text, CUE_TEXT_CHARS)}"`);
+	const quoted = (label: string, text: string | undefined): string | null => (text === undefined ? null : `${label} "${clip(text, CUE_TEXT_CHARS)}"`);
 
 	const parts = [
-		crack === null ? null : `crack stage ${crack}/9`,
-		attack === null ? null : `attack bar ${attack.eighths}/8 at the ${attack.where}`,
+		crack === undefined ? null : `crack stage ${crack}/9`,
+		attack === undefined ? null : `attack bar ${attack.eighths}/8 at the ${attack.where}`,
 		overlays.length === 0 ? null : `overlays ${overlays.join(" ")}`,
-		furnace === null
+		furnace === undefined
 			? null
-			: `furnace ${[furnace.flame === null ? null : `flame ${furnace.flame}/8`, furnace.arrow === null ? null : `arrow ${furnace.arrow}/8`].filter((part) => part !== null).join(" ")}`,
+			: `furnace ${[furnace.flame === undefined ? null : `flame ${furnace.flame}/8`, furnace.arrow === undefined ? null : `arrow ${furnace.arrow}/8`].filter((part) => part !== null).join(" ")}`,
 		quoted("action bar", actionBar),
 		quoted("title", title),
 		quoted("subtitle", subtitle),
@@ -195,43 +195,44 @@ export const stateText = (state: FairState): string => {
 	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
 
 	const status = [
-		screen === null ? null : `screen ${screen.kind}${screen.title === null ? "" : ` "${screen.title}"`}`,
-		hud === null ? null : `health ${hud.health}/20, hunger ${hud.hunger}/20, armor ${hud.armor}${hud.air === null ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
-		effects === null || effects.length === 0 ? null : `effects ${effects.map(({ name, level }) => `${name}${level > 1 ? ` ${ROMAN[level] ?? level}` : ""}`).join(", ")}`,
-		sky === null ? null : `${sky}${weather === null || weather === "clear" ? "" : `, ${weather}`}`,
+		screen === undefined ? null : `screen ${screen.kind}${screen.title === undefined ? "" : ` "${screen.title}"`}`,
+		hud === undefined ? null : `health ${hud.health}/20, hunger ${hud.hunger}/20, armor ${hud.armor}${hud.air === undefined ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
+		effects === undefined || effects.length === 0 ? null : `effects ${effects.map(({ name, level }) => `${name}${level > 1 ? ` ${ROMAN[level] ?? level}` : ""}`).join(", ")}`,
+		sky === undefined ? null : `${sky}${weather === undefined || weather === "clear" ? "" : `, ${weather}`}`,
 	];
 
 	const view = [
-		camera === null ? null : `camera yaw ${camera.yaw.toFixed(1)} pitch ${camera.pitch.toFixed(1)}`,
-		coordinates === null ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
-		inBlock === null ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
-		crosshair === null ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
+		camera === undefined ? null : `camera yaw ${camera.yaw.toFixed(1)} pitch ${camera.pitch.toFixed(1)}`,
+		coordinates === undefined ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
+		inBlock === undefined ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
+		crosshair === undefined ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
 	];
 
 	const seen =
-		entities === null
+		entities === undefined
 			? null
 			: `nearby: ${
 					[
 						...nearest(entities).map(
-							({ kind, item, blocks, name, side }) => `${kind}${item === null ? "" : ` (${item})`}${name === null ? "" : ` (${name})`}${blocks === null ? "" : ` ${roughBlocks(blocks)}`} ${side}`,
+							({ kind, item, blocks, name, side }) =>
+								`${kind}${item === undefined ? "" : ` (${item})`}${name === undefined ? "" : ` (${name})`}${blocks === undefined ? "" : ` ${roughBlocks(blocks)}`} ${side}`,
 						),
 						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
 					].join(", ") || "no entities in view"
 				}`;
 
 	const shown =
-		surfaces === null
+		surfaces === undefined
 			? null
 			: `surfaces: ${
 					[
-						...surfaces.slice(0, SHOWN.surfaces).map(({ name, side, level, size, blocks }) => `${name} ${side} ${level} ${size}${blocks === null ? "" : ` ${blocks}b`}`),
+						...surfaces.slice(0, SHOWN.surfaces).map(({ name, side, level, size, blocks }) => `${name} ${side} ${level} ${size}${blocks === undefined ? "" : ` ${blocks}b`}`),
 						...(surfaces.length > SHOWN.surfaces ? [`${surfaces.length - SHOWN.surfaces} more`] : []),
 					].join(", ") || "none named"
 				}`;
 
 	const captions =
-		subtitles === null
+		subtitles === undefined
 			? null
 			: `subtitles: ${
 					[
@@ -244,13 +245,13 @@ export const stateText = (state: FairState): string => {
 		status.filter((part) => part !== null).join("; "),
 		view.filter((part) => part !== null).join("; "),
 		hotbarText(state.hotbar, state.inventory),
-		state.inventory === null ? null : inventoryText(state.inventory),
+		state.inventory === undefined ? null : inventoryText(state.inventory),
 		seen,
-		ground === null ? null : `ground ${ground}`,
+		ground === undefined ? null : `ground ${ground}`,
 		shown,
-		cues === null ? null : cuesText(cues),
+		cues === undefined ? null : cuesText(cues),
 		captions,
-		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === null ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
+		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 
 	return clip(lines.join("\n"), STATE_TEXT_CHARS);

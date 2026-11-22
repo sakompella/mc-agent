@@ -83,6 +83,7 @@ export type MainLoopEvent =
 	| { kind: "run-continued"; objective: string; leftSeconds: number; why: string; transcript: string }
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
+	| { kind: "server"; event: Extract<GameEvent, { kind: "server" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }>; delivery: NoteDelivery }
 	| { kind: "heartbeat"; beat: HeartbeatFired }
 	| { kind: "whisper"; event: Extract<GameEvent, { kind: "whisper" }> }
@@ -150,7 +151,9 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 		case "run-continued":
 			return at(now, runContinued(event.objective, event.leftSeconds, event.why, event.transcript));
 		case "chat":
-			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
+			return at(event.event.time, `Chat from ${event.event.sender}: ${event.event.text}`);
+		case "server":
+			return at(event.event.time, `Server message: ${event.event.text}`);
 		case "note":
 			return at(event.event.time, notesText(event.delivery));
 		case "heartbeat":
@@ -211,7 +214,7 @@ type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
 const requestIdOf = (event: MainLoopEvent): string =>
-	event.kind === "chat" || event.kind === "note" || event.kind === "whisper" || event.kind === "hurt" || event.kind === "disconnected" || event.kind === "reconnected"
+	event.kind === "chat" || event.kind === "server" || event.kind === "note" || event.kind === "whisper" || event.kind === "hurt" || event.kind === "disconnected" || event.kind === "reconnected"
 		? `${event.kind}-${event.event.seq}`
 		: event.kind === "heartbeat"
 			? `heartbeat-${event.beat.id}-${event.beat.count}`
@@ -1354,9 +1357,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				if (event.kind === "death") deathLines.death(event);
 
-				if (event.kind === "chat" && !event.own && event.sender !== null) void deliver({ kind: "chat", event });
+				if (event.kind === "chat" && !event.own) void deliver({ kind: "chat", event });
 
-				if (event.kind === "chat" && !event.own && event.sender === null) void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "chat", event }) : undefined));
+				if (event.kind === "server") void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "server", event }) : undefined));
 
 				if (event.kind === "note") void deliverNote(event);
 

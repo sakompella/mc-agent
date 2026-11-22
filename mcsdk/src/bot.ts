@@ -81,8 +81,8 @@ const leftTheBlock = (from: Crosshair, to: Crosshair): boolean =>
 	from.kind !== to.kind || (from.kind === "target" && to.kind === "target" && (from.name !== to.name || (from.inReach === true && to.inReach === false)));
 
 /** Why `mine` has no target: the crosshair is off, shows no block, or its block is out of reach. */
-const noTarget = (target: Crosshair | null | undefined): BotRefusal =>
-	target == null
+const noTarget = (target: Crosshair | undefined): BotRefusal =>
+	target === undefined
 		? { kind: "NoTarget", phase: "validation", reason: "read-off", message: "the run has the crosshair read off" }
 		: target.kind === "target"
 			? { kind: "NoTarget", phase: "validation", reason: "out-of-reach", message: "the block under the crosshair is out of reach" }
@@ -177,9 +177,14 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 		if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "mine works from the game screen"));
 
-		if (target == null || target.kind !== "target" || target.inReach === false) return Result.err(noTarget(target));
+		if (target === undefined || target.kind !== "target" || target.inReach === false) return Result.err(noTarget(target));
 
-		return heldStep(kit, before, { button: "attack", pickupMs }, { maxMs, guards, until: ({ changed }) => changed.crosshair !== null && leftTheBlock(changed.crosshair.from, changed.crosshair.to) });
+		return heldStep(
+			kit,
+			before,
+			{ button: "attack", pickupMs },
+			{ maxMs, guards, until: ({ changed }) => changed.crosshair !== undefined && leftTheBlock(changed.crosshair.from, changed.crosshair.to) },
+		);
 	};
 
 	/** Equips `name` unless it is selected, then holds use until hunger rises or the selected stack of `name` shrinks. */
@@ -216,7 +221,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 				maxMs,
 				guards,
 				until: ({ changed }) =>
-					(changed.hunger !== null && changed.hunger.to > changed.hunger.from) || changed.hotbar.some((count) => count.slot === slot && count.item === name && count.to < count.from),
+					(changed.hunger !== undefined && changed.hunger.to > changed.hunger.from) || changed.hotbar.some((count) => count.slot === slot && count.item === name && count.to < count.from),
 			},
 		);
 	};

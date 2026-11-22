@@ -23,7 +23,10 @@ import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
 import type { ActionOutcome as Outcome, SettledOutcome } from "./protocol.ts";
+import { present } from "../../mcsdk/src/present.ts";
 import { fairState, stateText } from "../../mcsdk/src/state.ts";
+import { shownHotbar, shownHud } from "./bridge/screen.ts";
+import type { Entities } from "./bridge/entities.ts";
 
 export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSize">): BridgePort => new BridgePort({ ...options, frameSize: "source" });
 
@@ -115,6 +118,13 @@ export const ENCODER_BUSY = "encoder-busy";
 
 /** The size of an observation's frame when the bridge reports none beside it (an older mod): the default game window's. */
 const DEFAULT_FRAME_SIZE = { width: 854, height: 480 } as const;
+
+/** The entities read, with a dropped item's name only when the run has the `itemNames` read. */
+const namedEntities = (entities: Entities | null, withItems: boolean): readonly sdk.SeenEntity[] | undefined => {
+	if (entities === null) return undefined;
+
+	return withItems ? entities : entities.map((entity) => present({ kind: entity.kind, box: entity.box, blocks: entity.blocks, name: entity.name }));
+};
 
 /** How many inputs' send times the game keeps for `latency`. */
 const KEPT_SENDS = 256;
@@ -438,55 +448,32 @@ export class Game {
 		if (frame === null) return null;
 		const { ref, screenId, png, size, capturedAtUtc, screen, camera, inBlock } = frame;
 
-		const observation: sdk.Observation = {
+		const observation: sdk.Observation = present({
 			frame: `${ref.boot}:${ref.seq}`,
 			...(size ?? DEFAULT_FRAME_SIZE),
-			png: this.frames ? Buffer.from(png).toString("base64") : null,
+			png: this.frames ? Buffer.from(png).toString("base64") : undefined,
 			capturedAt: capturedAtUtc,
-			screen: screen === null ? null : { id: screenId, kind: screen.kind, title: screen.title },
-			hud: screen?.hud ?? null,
-			hotbar: screen?.hotbar ?? null,
-			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) => (place === null ? [] : [{ group: place.group, index: place.index, item: item === null ? null : { name: item, count } }])),
-			carried: screen === null || screen.carried === null ? null : { name: screen.carried.item, count: screen.carried.count },
-			camera,
-			inBlock,
-			coordinates: reads.includes("coordinates") ? frame.coordinates : null,
-			effects: screen?.effects ?? null,
-			inventory: screen?.inventory ?? null,
-			sky: screen?.sky ?? null,
-			weather: screen?.weather ?? null,
-			heightGrid: null,
-			crosshair: null,
-			entities: null,
-			visibleSurfaces: null,
-			screenCues: null,
-			subtitles: null,
-		};
-
-		for (const read of reads) {
-			switch (read) {
-				case "heightGrid":
-					observation.heightGrid = frame.heightGrid;
-					break;
-				case "crosshair":
-					observation.crosshair = frame.crosshair;
-					break;
-				case "entities":
-					observation.entities = reads.includes("itemNames") ? frame.entities : (frame.entities?.map(({ kind, box, blocks, name }) => ({ kind, box, item: null, blocks, name })) ?? null);
-					break;
-				case "visibleSurfaces":
-					observation.visibleSurfaces = frame.visibleSurfaces;
-					break;
-				case "screenCues":
-					observation.screenCues = frame.screenCues;
-					break;
-				case "subtitles":
-					observation.subtitles = this.events.subtitles;
-					break;
-				case "coordinates":
-					break;
-			}
-		}
+			screen: screen === null ? undefined : present({ id: screenId ?? undefined, kind: screen.kind, title: screen.title ?? undefined }),
+			hud: shownHud(screen?.hud ?? null),
+			hotbar: shownHotbar(screen?.hotbar ?? null),
+			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) =>
+				place === null ? [] : [present({ group: place.group, index: place.index, item: item === null ? undefined : { name: item, count } })],
+			),
+			carried: screen === null || screen.carried === null ? undefined : { name: screen.carried.item, count: screen.carried.count },
+			camera: camera ?? undefined,
+			inBlock: inBlock ?? undefined,
+			coordinates: reads.includes("coordinates") ? (frame.coordinates ?? undefined) : undefined,
+			effects: screen?.effects ?? undefined,
+			inventory: screen?.inventory ?? undefined,
+			sky: screen?.sky ?? undefined,
+			weather: screen?.weather ?? undefined,
+			heightGrid: reads.includes("heightGrid") ? (frame.heightGrid ?? undefined) : undefined,
+			crosshair: reads.includes("crosshair") ? (frame.crosshair ?? undefined) : undefined,
+			entities: reads.includes("entities") ? namedEntities(frame.entities, reads.includes("itemNames")) : undefined,
+			visibleSurfaces: reads.includes("visibleSurfaces") ? (frame.visibleSurfaces ?? undefined) : undefined,
+			screenCues: reads.includes("screenCues") ? (frame.screenCues ?? undefined) : undefined,
+			subtitles: reads.includes("subtitles") ? (this.events.subtitles ?? undefined) : undefined,
+		});
 
 		return observation;
 	}
@@ -504,7 +491,7 @@ export class Game {
 
 		if (observation === null || observation === ENCODER_BUSY) return observation;
 		const { events } = await this.events.read(0, 0);
-		const chat = events.flatMap((event) => (event.kind === "chat" ? [{ sender: event.sender, text: event.text }] : []));
+		const chat = events.flatMap((event): sdk.ChatLine[] => (event.kind === "chat" ? [{ sender: event.sender, text: event.text }] : event.kind === "server" ? [{ text: event.text }] : []));
 		const state = fairState(observation, chat);
 
 		return { state, text: stateText(state) };

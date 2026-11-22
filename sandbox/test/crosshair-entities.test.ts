@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import type { JsonValue } from "@earendil-works/chord";
+import { present } from "../../mcsdk/src/present.ts";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type Crosshair, parseCrosshair } from "../src/bridge/crosshair.ts";
@@ -53,10 +54,10 @@ const jsonOf = (depth: number): gs.Generator<JsonValue> => {
 const json = jsonOf(3).map(wire);
 
 /** What the agent may read of a target: a game id, and a distance of 1 to 12 blocks or none. */
-const readableOnly = (target: { name: string; blocks: number | null }): void => {
+const readableOnly = (target: { name: string; blocks?: number }): void => {
 	expect(target.name).toMatch(/^[a-z][a-z0-9_]*$/u);
 
-	if (target.blocks !== null) expect(target.blocks >= 1 && target.blocks <= 12).toBe(true);
+	if (target.blocks !== undefined) expect(target.blocks >= 1 && target.blocks <= 12).toBe(true);
 };
 
 const notAnId = gs.tuples(name, gs.integers({ minValue: 0, maxValue: 60 }), gs.sampledFrom(["A", " ", ":", "-", "/", "é"])).map(([n, at, odd]) => `${n.slice(0, at)}${odd}${n.slice(at)}`);
@@ -76,7 +77,7 @@ describe("the crosshair target", () => {
 		hegel.test((tc) => {
 			const body = tc.draw(crosshairBodies);
 			const crosshair = parseCrosshair(wire(body)).unwrap("crosshair");
-			expect(crosshair).toEqual(body.name === null ? { kind: "nothing" } : { kind: "target", name: body.name, blocks: body.blocks ?? null, inReach: body.in_reach ?? null });
+			expect(crosshair).toEqual(body.name === null ? { kind: "nothing" } : present({ kind: "target", name: body.name, blocks: body.blocks, inReach: body.in_reach }));
 		});
 	});
 
@@ -102,11 +103,11 @@ describe("the crosshair target", () => {
 			],
 			[
 				{ name: "stone", blocks: 4 },
-				{ kind: "target", name: "stone", blocks: 4, inReach: null },
+				{ kind: "target", name: "stone", blocks: 4 },
 			],
 			[
 				{ name: "zombie", in_reach: false },
-				{ kind: "target", name: "zombie", blocks: null, inReach: false },
+				{ kind: "target", name: "zombie", inReach: false },
 			],
 			[{ name: null }, { kind: "nothing" }],
 		];
@@ -179,7 +180,7 @@ describe("the entities in view", () => {
 			parseEntities({ entities: [base] }, FRAME)
 				.unwrap("none")
 				.map((entity) => entity.blocks),
-		).toEqual([null]);
+		).toEqual([undefined]);
 		expect(
 			withBlocks(5)
 				.unwrap("five")

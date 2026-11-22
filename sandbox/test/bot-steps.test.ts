@@ -13,10 +13,10 @@ const afterOf = async <A extends After>(stepped: BotOutcome<StepResult<A>>): Pro
 const stack = (name: string, count: number) => ({ name, count });
 
 /** A hotbar stack as the state draws it, with no durability bar. */
-const hotbarStack = (name: string, count: number) => ({ ...stack(name, count), durability: null });
+const hotbarStack = stack;
 
 /** How many of each item the slots hold. */
-const held = (slots: readonly Slot[] | null): Record<string, number> =>
+const held = (slots: readonly Slot[] | undefined): Record<string, number> =>
 	Object.fromEntries(
 		Map.groupBy(slots ?? [], (slot) => slot.item?.name ?? "")
 			.entries()
@@ -91,7 +91,7 @@ describe("bot steps against the game simulator", () => {
 
 		expect(after.endedBy).toBe("until");
 		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
-		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, from: null, to: stack("oak_log", 1) }]);
+		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, to: stack("oak_log", 1) }]);
 		const applied = run.sim.applied.length;
 
 		expect(await sdk.bot.mine()).toMatchObject({ status: "error", error: { kind: "NoTarget" } });
@@ -108,7 +108,7 @@ describe("bot steps against the game simulator", () => {
 		run.world.crosshairBlocks = 1;
 		expect(after.endedBy).toBe("until");
 		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
-		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, from: null, to: stack("oak_log", 1) }]);
+		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, to: stack("oak_log", 1) }]);
 	}, 15_000);
 
 	test("mine waits pickupMs for a drop that does not come, none when it is 0, and says so with a bad pickupMs", async () => {
@@ -196,14 +196,13 @@ describe("bot steps against the game simulator", () => {
 		expect(run.sim.applied.length).toBe(applied);
 	}, 20_000);
 
-	test("an after has the fields of its family and no others: a walk's `moved` and `endedBy`, a look's neither; its changed has every key", async () => {
+	test("an after has the fields of its family and no others: a walk's `moved` and `endedBy`, a look's neither; its changed holds its lists and nothing else while nothing changed", async () => {
 		await fresh();
 		const after = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 300 }));
 
 		expect(Object.keys(after).toSorted()).toEqual(["changed", "endedBy", "frame", "moved", "state"]);
-		expect(Object.keys(after.changed).toSorted()).toEqual(["air", "armor", "carried", "crosshair", "durability", "health", "hotbar", "hunger", "inventory", "screen", "selected", "slots", "xpLevel"]);
-		expect(Object.values(after.changed).filter((value) => value === undefined)).toEqual([]);
-		expect(after.changed).toMatchObject({ hotbar: [], inventory: [], slots: [], durability: [], health: null, screen: null });
+		expect(Object.keys(after.changed).toSorted()).toEqual(["durability", "hotbar", "inventory", "slots"]);
+		expect(after.changed).toEqual({ hotbar: [], inventory: [], slots: [], durability: [] });
 		const looked = (await (await sdk.bot.look({ yaw: 1, pitch: 0 })).unwrap("look").after).unwrap("its after");
 
 		expect(Object.keys(looked).toSorted()).toEqual(["changed", "frame", "state"]);
@@ -257,7 +256,7 @@ describe("bot steps against the game simulator", () => {
 		expect(blocked.endedBy).toBe("blocked");
 		await fresh();
 		const startZ = (await sdk.core.observe()).unwrap().inBlock?.z;
-		const until = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000, until: ({ state }) => state.inBlock !== null && state.inBlock.z !== startZ }));
+		const until = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000, until: ({ state }) => state.inBlock !== undefined && state.inBlock.z !== startZ }));
 
 		expect(until.endedBy).toBe("until");
 		await fresh();
@@ -379,8 +378,8 @@ describe("bot steps against the game simulator", () => {
 		expect(moved.state.hotbar?.selected).toBe(1);
 		expect(moved.state.hotbar?.slots[1]).toEqual(hotbarStack("bread", 2));
 		expect(moved.changed.inventory).toEqual([
-			{ group: "hotbar", index: 1, from: null, to: stack("bread", 2) },
-			{ group: "inventory", index: 5, from: stack("bread", 2), to: null },
+			{ group: "hotbar", index: 1, to: stack("bread", 2) },
+			{ group: "inventory", index: 5, from: stack("bread", 2) },
 		]);
 		expect(await sdk.bot.equip("apple")).toMatchObject({ status: "error", error: { kind: "NoItem", item: "apple" } });
 	}, 20_000);
@@ -421,7 +420,7 @@ describe("bot steps against the game simulator", () => {
 
 		expect(table.changed.inventory).toEqual([
 			{ group: "hotbar", index: 1, from: stack("oak_planks", 8), to: stack("oak_planks", 4) },
-			{ group: "hotbar", index: 2, from: null, to: stack("crafting_table", 1) },
+			{ group: "hotbar", index: 2, to: stack("crafting_table", 1) },
 		]);
 	}, 20_000);
 

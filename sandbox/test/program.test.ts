@@ -61,7 +61,7 @@ const results = [await core.interact({ key: "inventory" })];
 
 await Bun.sleep(300);
 const open = await look();
-const log = open.slots.find((slot) => (slot.group === "hotbar" || slot.group === "inventory") && slot.item !== null && slot.item.name.endsWith("Log"));
+const log = open.slots.find((slot) => (slot.group === "hotbar" || slot.group === "inventory") && slot.item !== undefined && slot.item.name.endsWith("Log"));
 const screen = open.screen?.id ?? 0;
 
 results.push(await core.gui.click({ target: { group: log?.group ?? "hotbar", index: log?.index ?? 0 }, screen }));

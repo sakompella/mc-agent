@@ -15,6 +15,6 @@ const seen = await core.observe();
 
 if (seen.isErr()) throw new Error(`observe: ${seen.error.kind}`);
 
-for (const { group, index, item } of seen.value.slots) if (item !== null) console.log(`${group} ${index}: ${item.count} ${item.name}`);
+for (const { group, index, item } of seen.value.slots) if (item !== undefined) console.log(`${group} ${index}: ${item.count} ${item.name}`);
 
 await core.interact({ key: "close-screen" });

@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { present } from "./present.ts";
 import { badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
 import type { Applied, BotProblem, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepEnd } from "./public.ts";
 
@@ -24,7 +25,7 @@ const same = (a: SlotPlace, b: SlotPlace): boolean => a.group === b.group && a.i
 
 const own = (slot: Slot): boolean => slot.group === "hotbar" || slot.group === "inventory";
 
-export const wrongScreen = (seen: Observation, message: string): BotProblem => ({ kind: "WrongScreen", phase: "validation", screen: seen.screen?.kind ?? null, message });
+export const wrongScreen = (seen: Observation, message: string): BotProblem => present({ kind: "WrongScreen", phase: "validation", screen: seen.screen?.kind, message });
 
 const noItem = (item: string, message: string): BotProblem => ({ kind: "NoItem", phase: "validation", item, message });
 
@@ -127,7 +128,7 @@ const begin = async (kit: StepKit, before: Observation, guards: Guards | undefin
 const menuOf = (before: Observation): Result<Observation, BotProblem> => {
 	if (!MENU_SCREENS.includes(before.screen?.kind ?? "other")) return Result.err(wrongScreen(before, "no inventory, container or crafting screen is open"));
 
-	return before.carried === null ? Result.ok(before) : Result.err(badArgument("carried", "the cursor holds a stack; place it first"));
+	return before.carried === undefined ? Result.ok(before) : Result.err(badArgument("carried", "the cursor holds a stack; place it first"));
 };
 
 const slotAt = (seen: Observation, place: SlotPlace): Slot | undefined => seen.slots.find((slot) => same(slot, place));
@@ -140,24 +141,24 @@ export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from
 
 	if (menu.isErr()) return menu;
 	const before = menu.value;
-	const stack = slotAt(before, from)?.item ?? null;
+	const stack = slotAt(before, from)?.item;
 	const there = slotAt(before, to);
 
-	if (stack === null) return Result.err(badArgument("from", "the slot is empty or not on this screen"));
+	if (stack === undefined) return Result.err(badArgument("from", "the slot is empty or not on this screen"));
 
 	if (there === undefined || same(from, to) || to.group === "result") return Result.err(badArgument("to", "the slot is not another slot of this screen that takes a stack"));
 	const moving = count ?? stack.count;
 
 	if (!Number.isSafeInteger(moving) || moving < 1 || moving > stack.count) return Result.err(badArgument("count", `count is a whole number from 1 to the stack's ${stack.count}`));
 
-	if (moving < stack.count && there.item !== null && there.item.name !== stack.name) return Result.err(badArgument("to", "part of a stack goes only onto an empty slot or one of the same item"));
+	if (moving < stack.count && there.item !== undefined && there.item.name !== stack.name) return Result.err(badArgument("to", "part of a stack goes only onto an empty slot or one of the same item"));
 	const [first, ...rest] = moveClicks(from, stack.count, to, moving);
 	const run = await begin(kit, before, guards, kit.core.gui.click({ ...first, screen: before.screen?.id ?? 0 }));
 
 	if (run.isErr()) return Result.err(run.error);
 	const { clicks, look, last } = run.value;
 
-	return Result.ok(await runThrough(run.value, [() => clicks(rest), () => look(), async () => (last().carried === null ? Result.ok(null) : clicks([left(from)]))]));
+	return Result.ok(await runThrough(run.value, [() => clicks(rest), () => look(), async () => (last().carried === undefined ? Result.ok(null) : clicks([left(from)]))]));
 };
 
 export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards): Promise<Stepped> => {
@@ -168,7 +169,7 @@ export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards):
 
 	if (menu.isErr()) return menu;
 
-	if (slotAt(menu.value, slot)?.item == null) return Result.err(badArgument("slot", "the slot is empty or not on this screen"));
+	if (slotAt(menu.value, slot)?.item === undefined) return Result.err(badArgument("slot", "the slot is empty or not on this screen"));
 	const run = await begin(kit, menu.value, guards, kit.core.gui.click({ ...shifted(slot), screen: menu.value.screen?.id ?? 0 }));
 
 	return run.map((started) => started.end("done"));
@@ -181,7 +182,7 @@ export const equip = async (kit: StepKit, name: string, guards?: Guards): Promis
 	const before = observed.value;
 	const hotbar = before.hotbar;
 
-	if (before.screen?.kind !== "game" || hotbar === null) return Result.err(wrongScreen(before, "equip works from the game screen with the hotbar drawn"));
+	if (before.screen?.kind !== "game" || hotbar === undefined) return Result.err(wrongScreen(before, "equip works from the game screen with the hotbar drawn"));
 	const holding = (index: number): boolean => hotbar.slots[index]?.name === name;
 	const inHotbar = holding(hotbar.selected) ? hotbar.selected : hotbar.slots.findIndex((_, index) => holding(index));
 
@@ -201,7 +202,7 @@ export const equip = async (kit: StepKit, name: string, guards?: Guards): Promis
 			() => look(true),
 			() => clicks([left(source), left(target)]),
 			() => look(),
-			async () => (last().carried === null ? Result.ok(null) : clicks([left(source)])),
+			async () => (last().carried === undefined ? Result.ok(null) : clicks([left(source)])),
 			() => key("close-screen"),
 			() => look(true),
 			() => key(HOTBAR_KEYS[target.index] ?? "hotbar-1"),
@@ -251,7 +252,7 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: C
 
 		if (menu.isErr()) return menu;
 
-		if (before.slots.some((slot) => slot.group === "crafting" && slot.item !== null)) return Result.err(badArgument("grid", "the crafting grid is not empty"));
+		if (before.slots.some((slot) => slot.group === "crafting" && slot.item !== undefined)) return Result.err(badArgument("grid", "the crafting grid is not empty"));
 	}
 
 	const lay = layClicks(stacks, cells.value, count);
@@ -263,14 +264,14 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: C
 	if (run.isErr()) return Result.err(run.error);
 	const { clicks, key, look, last } = run.value;
 	const result = { group: "result", index: 0 } as const;
-	const occupied = (): Click[] => last().slots.flatMap((slot) => (slot.group === "crafting" && slot.item !== null ? [shifted(slot)] : []));
+	const occupied = (): Click[] => last().slots.flatMap((slot) => (slot.group === "crafting" && slot.item !== undefined ? [shifted(slot)] : []));
 	const close = async (): Promise<Outcome<null>> => (opens ? key("close-screen") : Result.ok(null));
 
 	/** Looks until a frame shows a result, as the game's server fills the result slot only once it has the grid, or `RESULT_WAIT_MS` pass. */
 	const resultShown = async (): Promise<Outcome<StepEnd | null>> => {
 		const until = performance.now() + RESULT_WAIT_MS;
 
-		while (slotAt(last(), result)?.item == null && performance.now() < until) {
+		while (slotAt(last(), result)?.item === undefined && performance.now() < until) {
 			await new Promise((done) => setTimeout(done, 100));
 			const fired = await look();
 
@@ -287,7 +288,7 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: C
 			() => look(),
 			() => resultShown(),
 			async () => {
-				if (slotAt(last(), result)?.item != null) return clicks([shifted(result)]);
+				if (slotAt(last(), result)?.item !== undefined) return clicks([shifted(result)]);
 				const returned = await clicks(occupied());
 
 				return returned.isErr() ? returned : (await close()).map(() => "no-result" as const);

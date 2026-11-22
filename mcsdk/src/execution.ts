@@ -27,7 +27,11 @@ export const programHello = (): Hello => {
 
 	if (parent !== undefined && parent !== "") hello.parent = parent;
 
-	if (entry !== undefined) hello.program = { path: entry, source: entrySource !== null && JSON.stringify(entrySource).length <= MAX_SOURCE_JSON ? entrySource : null };
+	if (entry !== undefined) {
+		hello.program = { path: entry };
+
+		if (entrySource !== null && JSON.stringify(entrySource).length <= MAX_SOURCE_JSON) hello.program.source = entrySource;
+	}
 
 	return hello;
 };

@@ -1,18 +1,20 @@
 import { expect, test } from "bun:test";
+import { present } from "../../mcsdk/src/present.ts";
 import { type Note, notesText, openNotes } from "../src/notes.ts";
 
-const note = (seq: number, text: string, program: string | null = "/work/code/watch.ts"): Note => ({
-	kind: "note",
-	execution: "x-1",
-	program,
-	text,
-	seq,
-	time: `2026-11-22T12:00:${String(seq).padStart(2, "0")}.000Z`,
-});
+const note = (seq: number, text: string, program: string | false = "/work/code/watch.ts"): Note =>
+	present({
+		kind: "note",
+		execution: "x-1",
+		program: program === false ? undefined : program,
+		text,
+		seq,
+		time: `2026-11-22T12:00:${String(seq).padStart(2, "0")}.000Z`,
+	});
 
 test("one note reads as before; several read as one event, each line with its time and program, after the count dropped", () => {
 	expect(notesText({ notes: [note(1, "health 20 -> 14")], dropped: 0 })).toBe("Note from /work/code/watch.ts: health 20 -> 14");
-	expect(notesText({ notes: [note(1, "a"), note(2, "b", null)], dropped: 3 })).toBe("Notes from programs:\n3 notes dropped\n12:00:01 /work/code/watch.ts: a\n12:00:02 x-1: b");
+	expect(notesText({ notes: [note(1, "a"), note(2, "b", false)], dropped: 3 })).toBe("Notes from programs:\n3 notes dropped\n12:00:01 /work/code/watch.ts: a\n12:00:02 x-1: b");
 });
 
 test("the notes put in during any 60 s hold at most 4000 characters: past that the oldest waiting ones are dropped, until the window moves on", () => {

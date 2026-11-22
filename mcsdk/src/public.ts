@@ -114,7 +114,8 @@ export type FailureCode = (typeof FAILURE_CODES)[number];
 /** What a bot error says beside its `kind`: a `code` from the closed set, and a `hint` that says what to call next. */
 export type Failure = { code: FailureCode; hint: string };
 
-export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
+/** The HUD as drawn. `air` is there only while bubbles are drawn (underwater or below full air). */
+export type Hud = { health: number; hunger: number; armor: number; air?: number; xpLevel: number };
 
 /** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
 export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";
@@ -123,44 +124,44 @@ export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting
 export type Stack = { name: string; count: number };
 
 /** A hotbar stack as drawn: its name as displayed (as in `slots`), its size and, while the item's durability bar is drawn, how full the bar is, from 0 to 1 in its 13 steps. */
-export type HotbarStack = Stack & { durability: number | null };
+export type HotbarStack = Stack & { durability?: number };
 
-/** The hotbar as drawn: its nine slots left to right, each a stack or null when empty, and the `selected` one, 0 to 8. */
+/** The hotbar as drawn: its nine slots left to right, each a stack or `null` when empty (a place in a row, not a field), and the `selected` one, 0 to 8. */
 export type Hotbar = { slots: readonly (HotbarStack | null)[]; selected: number };
 
-/** One visible slot of the open menu: its group, its index in the group, and its stack, or null when it is empty. */
-export type Slot = { group: SlotGroup; index: number; item: Stack | null };
+/** One visible slot of the open menu: its group, its index in the group, and its stack, which is absent when the slot is empty. */
+export type Slot = { group: SlotGroup; index: number; item?: Stack };
 
 /** The visible ground-height grid, with optional block and fluid names. */
 export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
 
 /**
  * What the crosshair meets, with whole-block distance only up to twelve blocks, and whether it is within the player's reach (the game's block or entity
- * interaction range, 4.5 and 3 blocks in survival), where the game outlines it and an attack or use lands; null from a mod that does not say.
+ * interaction range, 4.5 and 3 blocks in survival), where the game outlines it and an attack or use lands. `blocks` is absent past twelve blocks, and `inReach` where the mod does not say.
  */
-export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks: number | null; inReach: boolean | null };
+export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; blocks?: number; inReach?: boolean };
 
 /**
  * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
  * its item's game id (`oak_log`), only on a run with the `itemNames` read; never its count or components. `kind` is the entity's game id (`zombie`). `blocks` is its distance in
- * whole blocks, only up to twelve, else null. Another player carries `name`, its profile name as the game's name tag shows it, within 64 blocks; null for
- * every other entity, whatever its custom name.
+ * whole blocks, only up to twelve, else absent. Another player carries `name`, its profile name as the game's name tag shows it, within 64 blocks; no other
+ * entity has one, whatever its custom name.
  */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null; name: string | null };
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item?: string; blocks?: number; name?: string };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
  * meshed and big enough to make out: its game id (`grass_block`); the rectangle of the source frame, in whole pixels, that the cells naming it span; how many of the
  * 576 cells named it (the box can hold cells that did not); the camera turn that puts its middle sample under the crosshair; and that sample's distance in
- * whole blocks only up to twelve, else null. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
+ * whole blocks only up to twelve, else absent. Never coordinates. Unnamed cells (sky, entities, masked by the HUD or hand, dark, too far) split patches.
  */
-export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks: number | null };
+export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks?: number };
 
 /** A full-screen effect the frame draws over the world: the fire, the water, powder snow's frost, the block a camera is inside, or a portal. */
 export type ScreenOverlay = "fire" | "water" | "powderSnow" | "inWall" | "portal";
 
 /**
- * The action cues the frame draws, each null (`overlays` empty) while it is not drawn, and never a count the screen does not show. `crack` is the stage, 0 to 9,
+ * The action cues the frame draws, each absent (`overlays` empty) while it is not drawn, and never a count the screen does not show. `crack` is the stage, 0 to 9,
  * of the crack overlay on the block under the crosshair. `attack` is how full the attack indicator's bar is, in eighths from 0 to 8, where the game draws it: at the
  * crosshair or beside the hotbar, by the options. `overlays` are the full-screen effects in view (powder snow's frost only from a tenth of full). `furnace` is the
  * flame (fuel left) and the arrow (smelting done), each in eighths from 1 to 8 and only while drawn, of the furnace screen that is open; no furnace elsewhere
@@ -168,20 +169,20 @@ export type ScreenOverlay = "fire" | "water" | "powderSnow" | "inWall" | "portal
  * it is only what the frame draws.
  */
 export type ScreenCues = {
-	crack: number | null;
-	attack: { where: "crosshair" | "hotbar"; eighths: number } | null;
+	crack?: number;
+	attack?: { where: "crosshair" | "hotbar"; eighths: number };
 	overlays: readonly ScreenOverlay[];
-	furnace: { flame: number | null; arrow: number | null } | null;
-	actionBar: string | null;
-	title: string | null;
-	subtitle: string | null;
+	furnace?: { flame?: number; arrow?: number };
+	actionBar?: string;
+	title?: string;
+	subtitle?: string;
 };
 
 /**
- * A caption row as the game's subtitle overlay drew it: the text it showed and the arrow beside it, `left` for `<` and `right` for `>`, null where the
+ * A caption row as the game's subtitle overlay drew it: the text it showed and the arrow beside it, `left` for `<` and `right` for `>`, absent where the
  * game drew none (a sound ahead of the camera). Never where the sound is, what made it or how far.
  */
-export type SubtitleRow = { text: string; cue: "left" | "right" | null };
+export type SubtitleRow = { text: string; cue?: "left" | "right" };
 
 /**
  * Where the camera points, in degrees to a tenth, with the signs of `Turn` and of Minecraft: `pitch` from -90 (straight up) to 90 (straight down),
@@ -205,11 +206,11 @@ export type SkyTime = "day" | "dusk" | "night" | "dawn";
 /** The weather as the sky shows it. */
 export type Weather = "clear" | "rain" | "thunder";
 
-/** A chat line as the chat shows it: `sender` null for a line from the server. */
-export type ChatLine = { sender: string | null; text: string };
+/** A chat line as the chat shows it: `sender` is absent for a line from the server. */
+export type ChatLine = { sender?: string; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; item: string | null; blocks: number | null; name: string | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item?: string; blocks?: number; name?: string; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /**
  * Where the player's feet are, in blocks to a tenth, from the world spawn the run starts at: `x` and `z` count from it, so the start reads about 0, 0, and `y` is the
@@ -218,7 +219,7 @@ export type EntityInView = { kind: string; item: string | null; blocks: number |
 export type Coordinates = { x: number; y: number; z: number };
 
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
-export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks: number | null };
+export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks?: number };
 
 /** What the crosshair meets within the player's reach ([Crosshair]'s `inReach`); `nothing` beyond. */
 export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
@@ -227,26 +228,26 @@ export type InReach = { kind: "nothing" } | { kind: "target"; name: string; bloc
  * What a player sees on screen, or can see at any moment at no cost, at one frame: the screen, the HUD and status effects, the hotbar, the whole
  * inventory as its screen (key E) shows it, the camera and where the feet are within their block, what the crosshair meets within reach, the
  * entities and block surfaces in view, the ground ahead as `ground`, the action cues the frame draws as `cues`, the sky's time of day and weather, the caption rows the game draws as `subtitles`, and the newest chat
- * lines. Never coordinates, the biome, light levels or anything only the debug screen or the server knows. A field is null where the client does not report it or
+ * lines. Never coordinates, the biome, light levels or anything only the debug screen or the server knows. A field is absent where the client does not report it or
  * the run has its helper read off (`crosshair`, `entities`, `surfaces`, `ground`, `cues`, `subtitles`).
  */
 export type FairState = {
-	screen: { kind: ScreenKind; title: string | null } | null;
-	hud: Hud | null;
-	effects: readonly Effect[] | null;
-	hotbar: Hotbar | null;
-	inventory: readonly Slot[] | null;
-	camera: Camera | null;
-	inBlock: InBlock | null;
-	coordinates: Coordinates | null;
-	crosshair: InReach | null;
-	entities: readonly EntityInView[] | null;
-	surfaces: readonly SurfaceInView[] | null;
-	subtitles: readonly SubtitleRow[] | null;
-	ground: string | null;
-	cues: ScreenCues | null;
-	sky: SkyTime | null;
-	weather: Weather | null;
+	screen?: { kind: ScreenKind; title?: string };
+	hud?: Hud;
+	effects?: readonly Effect[];
+	hotbar?: Hotbar;
+	inventory?: readonly Slot[];
+	camera?: Camera;
+	inBlock?: InBlock;
+	coordinates?: Coordinates;
+	crosshair?: InReach;
+	entities?: readonly EntityInView[];
+	surfaces?: readonly SurfaceInView[];
+	subtitles?: readonly SubtitleRow[];
+	ground?: string;
+	cues?: ScreenCues;
+	sky?: SkyTime;
+	weather?: Weather;
 	chat: readonly ChatLine[];
 };
 
@@ -254,70 +255,78 @@ export type FairState = {
 export type StateDump = { state: FairState; text: string };
 
 /**
- * The newest frame and what the client showed with it. `frame` names the frame; `width` and `height` are its size in pixels; `png` is its bytes in base64, null in a run with frames off,
+ * The newest frame and what the client showed with it. `frame` names the frame; `width` and `height` are its size in pixels; `png` is its bytes in base64, absent in a run with frames off,
  * which gives agent code no image of the screen. `camera` is where the frame's
- * camera pointed, null when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
- * at the frame, null when there is no player or the client does not report it.
- * `screen` is null when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is null when the client does not number it. `hud` is null while the HUD is not shown,
+ * camera pointed, absent when the client shows no world or does not report it. `inBlock` is where the player's feet were within their block
+ * at the frame, absent when there is no player or the client does not report it.
+ * `screen` is absent when the client does not report its screen; its `id` numbers the open screen and changes whenever another one opens, and is absent when the client does not number it. `hud` is absent while the HUD is not shown,
  * and `hotbar` while the hotbar is not drawn (a menu is open, the HUD is hidden, in spectator mode) or the client does not report it.
- * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; empty and null elsewhere.
- * `effects` are the status effects whose icons are drawn, null while the HUD is not shown. `inventory` is the player's own inventory as its screen (key E)
+ * `slots` are the visible slots of an open inventory, container or crafting screen, and `carried` the stack on the mouse cursor there; `[]` and absent elsewhere.
+ * `effects` are the status effects whose icons are drawn, absent while the HUD is not shown. `inventory` is the player's own inventory as its screen (key E)
  * shows it at any moment, open or not: the occupied slots of the hotbar, inventory, armor and off hand groups. `sky` and `weather` are what the sky shows,
- * null while the player cannot see it: a screen covers the world, the Nether, the End, underground or under a roof. Each is null when the client does not report it.
+ * absent while the player cannot see it: a screen covers the world, the Nether, the End, underground or under a roof. Each is absent when the client does not report it.
  */
 export type Observation = {
 	frame: string;
 	width: number;
 	height: number;
-	png: string | null;
+	png?: string;
 	capturedAt: string;
-	screen: { id: number | null; kind: ScreenKind; title: string | null } | null;
-	hud: Hud | null;
-	hotbar: Hotbar | null;
+	screen?: { id?: number; kind: ScreenKind; title?: string };
+	hud?: Hud;
+	hotbar?: Hotbar;
 	slots: Slot[];
-	carried: Stack | null;
-	camera: Camera | null;
-	inBlock: InBlock | null;
-	/** The player's feet from the run's world spawn; null in a run without the `coordinates` read, and with no player. */
-	coordinates: Coordinates | null;
-	effects: readonly Effect[] | null;
-	inventory: readonly Slot[] | null;
-	sky: SkyTime | null;
-	weather: Weather | null;
-	heightGrid: HeightGrid | null;
-	crosshair: Crosshair | null;
-	entities: readonly SeenEntity[] | null;
-	visibleSurfaces: readonly VisibleSurface[] | null;
-	screenCues: ScreenCues | null;
+	carried?: Stack;
+	camera?: Camera;
+	inBlock?: InBlock;
+	/** The player's feet from the run's world spawn; absent in a run without the `coordinates` read, and with no player. */
+	coordinates?: Coordinates;
+	effects?: readonly Effect[];
+	inventory?: readonly Slot[];
+	sky?: SkyTime;
+	weather?: Weather;
+	heightGrid?: HeightGrid;
+	crosshair?: Crosshair;
+	entities?: readonly SeenEntity[];
+	visibleSurfaces?: readonly VisibleSurface[];
+	screenCues?: ScreenCues;
 	/** The caption rows the game drew at the newest poll of the client, at most a quarter second before the call; `[]` when it drew none. Only in a run whose spec names `subtitles`. */
-	subtitles: readonly SubtitleRow[] | null;
+	subtitles?: readonly SubtitleRow[];
 };
 
 /** A value as the frame before an input showed it and as the frame that shows the input does. */
 export type Change<T> = { from: T; to: T };
 
-/** How full the durability bar of `item` in hotbar `slot` was drawn, from 0 to 1, or null when no bar was drawn. */
-export type DurabilityChange = { slot: number; item: string } & Change<number | null>;
+/** The change of something that may be absent in either frame: `from` or `to` is absent where it was not there. */
+export type Presence<T> = { from?: T; to?: T };
 
-/** A stack of the open menu that changed, by its group and index. */
-export type SlotChange = { group: SlotGroup; index: number } & Change<Stack | null>;
+/** How full the durability bar of `item` in hotbar `slot` was drawn, from 0 to 1; `from` or `to` is absent where no bar was drawn. */
+export type DurabilityChange = { slot: number; item: string } & Presence<number>;
+
+/** A stack of the open menu that changed, by its group and index; `from` or `to` is absent where the slot was empty. */
+export type SlotChange = { group: SlotGroup; index: number } & Presence<Stack>;
 
 /**
- * What a player sees change between the frame before an input and the frame that shows it. Every key is always there. The single changes (`health`, `hunger`, `armor`, `air`, `xpLevel`,
- * `selected`, `screen`, `carried`, `crosshair`) are `{ from, to }`, or null when the value did not change or a frame before or after does not show it; the lists are `[]` then:
+ * What a player sees change between the frame before an input and the frame that shows it. The single changes (`health`, `hunger`, `armor`, `air`, `xpLevel`,
+ * `selected`, `screen`, `carried`, `crosshair`) are `{ from, to }`, absent when the value did not change or a frame before or after does not show it; the lists are always there, `[]` then:
  * `hotbar` and `durability` (a bar of an item that stayed in its slot) while the hotbar is drawn in both, the HUD's values while it is shown in both, `screen` when another screen opened
- * (its kind and title, null when the client did not report it), `slots` and `carried` while the same menu is open in both, `inventory` the player's own slots
+ * (its kind and title, `from` or `to` absent when the client did not report it), `slots` and `carried` while the same menu is open in both, `inventory` the player's own slots
  * (`Observation.inventory`, an empty slot being absent there), and `crosshair` when the run has that read on.
  */
-export type Changed = { [K in keyof Hud]: Change<Hud[K]> | null } & {
+export type Changed = {
+	health?: Change<number>;
+	hunger?: Change<number>;
+	armor?: Change<number>;
+	air?: Presence<number>;
+	xpLevel?: Change<number>;
 	hotbar: HotbarCount[];
 	durability: DurabilityChange[];
-	selected: Change<number> | null;
-	screen: Change<{ kind: ScreenKind; title: string | null } | null> | null;
+	selected?: Change<number>;
+	screen?: Presence<{ kind: ScreenKind; title?: string }>;
 	slots: SlotChange[];
-	carried: Change<Stack | null> | null;
+	carried?: Presence<Stack>;
 	inventory: SlotChange[];
-	crosshair: Change<Crosshair> | null;
+	crosshair?: Change<Crosshair>;
 };
 
 /**
@@ -392,7 +401,7 @@ export type CraftGrid = readonly (readonly (string | null)[])[];
  */
 export type BotRefusal =
 	| { kind: "NoItem"; phase: "validation"; item: string; message: string }
-	| { kind: "WrongScreen"; phase: "validation"; screen: ScreenKind | null; message: string }
+	| { kind: "WrongScreen"; phase: "validation"; screen?: ScreenKind; message: string }
 	| { kind: "NoTarget"; phase: "validation"; reason: "read-off" | "nothing" | "out-of-reach"; message: string };
 
 /** What a bot step fails with before the bot says more of it: `BotError` is this with a `code` and a `hint`. */
@@ -492,21 +501,22 @@ export type HurtCause = (typeof HURT_CAUSES)[number];
 export type HurtAttacker = { kind: string; blocks?: number; side: "left" | "ahead" | "right" };
 
 export type EventBody =
-	| { kind: "chat"; sender: string | null; own: boolean; text: string }
+	| { kind: "chat"; sender: string; own: boolean; text: string }
+	| { kind: "server"; text: string }
 	| { kind: "whisper"; from: string; to: string; text: string; own: boolean }
 	| { kind: "hurt"; cause: HurtCause; amount: number; attacker?: HurtAttacker }
 	| { kind: "disconnected"; reason: string; rejoining: boolean }
 	| { kind: "reconnected"; attempts: number }
-	| { kind: "chat.gap"; lost: number | null }
+	| { kind: "chat.gap"; lost?: number }
 	| { kind: "subtitles.changed"; rows: SubtitleRow[] }
-	| { kind: "subtitles.gap"; lost: number | null }
-	| { kind: "screen.changed"; screen: { kind: ScreenKind; title: string | null; id: number | null } | null }
-	| { kind: "hud.changed"; hud: Hud | null }
-	| { kind: "hotbar.changed"; from: Hotbar | null; to: Hotbar | null }
+	| { kind: "subtitles.gap"; lost?: number }
+	| { kind: "screen.changed"; screen?: { kind: ScreenKind; title?: string; id?: number } }
+	| { kind: "hud.changed"; hud?: Hud }
+	| { kind: "hotbar.changed"; from?: Hotbar; to?: Hotbar }
 	| { kind: "death" }
 	| { kind: "control.granted"; execution: string }
 	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
-	| { kind: "note"; execution: string; program: string | null; text: string }
+	| { kind: "note"; execution: string; program?: string; text: string }
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
@@ -628,7 +638,7 @@ export type HeartbeatArgs = { ms: number; every?: boolean; note?: string };
 export type PendingHeartbeat = { id: string; every: boolean; ms: number; leftMs: number; note: string | null };
 
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
-export type Hello = { parent?: string; program?: { path: string; source: string | null } };
+export type Hello = { parent?: string; program?: { path: string; source?: string } };
 
 /**
  * Every request kind the broker takes from the sandbox, with its arguments and the result it answers. The SDK's calls are built on these;

@@ -31,13 +31,13 @@ export const createImages = (read: (path: WorkspaceImagePath) => Promise<ImageRe
 
 	return {
 		remember: (observation: Observation): void => {
-			if (observation.png === null) return;
+			if (observation.png === undefined) return;
 			frames.set(observation.frame, observation.png);
 
 			if (frames.size > KEPT_FRAMES) frames.delete(frames.keys().next().value ?? "");
 		},
 		keep: (observation: Observation): void => {
-			if (observation.png === null) return;
+			if (observation.png === undefined) return;
 			kept.set(observation.frame, observation.png);
 
 			if (kept.size > KEPT_DEATH_FRAMES) kept.delete(kept.keys().next().value ?? "");

@@ -1,4 +1,5 @@
 import type { VisibleSurface } from "../../../mcsdk/src/public.ts";
+import { present } from "../../../mcsdk/src/present.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -42,5 +43,5 @@ export function parseSurfaces(raw: JsonValue, frame: FrameSize): Result<Surfaces
 		return Result.err(new BadSurfaces({ message: "GET /visible-surfaces did not answer a list of surfaces" }));
 	}
 
-	return Result.ok(raw.surfaces.map(({ name, box, cells, turn, blocks }) => ({ name, box: pixelBox(box, frame), cells, turn: { yaw: turn.yaw, pitch: turn.pitch }, blocks: blocks ?? null })));
+	return Result.ok(raw.surfaces.map(({ name, box, cells, turn, blocks }) => present({ name, box: pixelBox(box, frame), cells, turn: { yaw: turn.yaw, pitch: turn.pitch }, blocks })));
 }

@@ -9,6 +9,6 @@ const { screen, hud, camera, slots, carried } = seen.value;
 
 console.log(JSON.stringify({ screen, hud, camera }));
 
-for (const { group, index, item } of slots) if (item !== null) console.log(`${group} ${index}: ${item.count} ${item.name}`);
+for (const { group, index, item } of slots) if (item !== undefined) console.log(`${group} ${index}: ${item.count} ${item.name}`);
 
-if (carried !== null) console.log(`carried: ${carried.count} ${carried.name}`);
+if (carried !== undefined) console.log(`carried: ${carried.count} ${carried.name}`);

@@ -1,4 +1,5 @@
 import type { SeenEntity } from "../../../mcsdk/src/public.ts";
+import { present } from "../../../mcsdk/src/present.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -53,5 +54,5 @@ export function parseEntities(raw: JsonValue, frame: FrameSize): Result<Entities
 		return Result.err(new BadEntities({ message: "GET /entities did not answer a list of entities" }));
 	}
 
-	return Result.ok(raw.entities.map(({ kind, box, item, blocks, name }) => ({ kind, box: pixelBox(box, frame), item: item ?? null, blocks: blocks ?? null, name: name ?? null })));
+	return Result.ok(raw.entities.map(({ kind, box, item, blocks, name }) => present({ kind, box: pixelBox(box, frame), item, blocks, name })));
 }
