@@ -125,6 +125,20 @@ Open `http://<server-box tailnet address>:8771/`.
 
 Its call summaries and Story tab call the `openai` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
 
+## Replays of a set (recording proxy)
+
+`tools/src/replay-proxy.ts` sits between a client and the set's Paper server and writes each connection as a ReplayMod replay (`.mcpr`), with no change to the client or the server. It forwards every byte and keeps the server's packets from the login on, decompressed. The server never sends a player its own movement, so the proxy adds the recording player to the replay from the movement the client sends: it is spawned at its first position after each login or respawn, then moved and its head turned, and its arm swings. Armour, held items, sneaking and the other players' view of it are not added. Only Minecraft 1.21.11 (protocol 774) is recorded; other connections are only forwarded.
+
+```sh
+nix develop -c bun tools/src/replay-proxy.ts serve --listen 127.0.0.1:25600 --out logs/replays   # backend: the set's MC_SERVER_HOST:MC_SERVER_PORT, or --backend HOST:PORT
+client/linux/run.sh start --name lamo --port 8766 --node 128 --server 127.0.0.1:25600            # the set's client, pointed at the proxy (stop it first)
+nix develop -c bun tools/src/replay-proxy.ts dump logs/replays/lamo-20261121-224524.mcpr          # metadata, first records, records by phase and packet id
+```
+
+Each connection becomes `PLAYER-STAMP.mcpr` in `--out` when it closes (`.mcpr.part` while it is open; Ctrl-C closes the open ones). Put the client back on the server with the same `start` and `--server MC_SERVER_HOST:MC_SERVER_PORT` after a stop.
+
+To watch one: install ReplayMod for Fabric 1.21.11 (Modrinth, `replaymod-1.21.11-*.jar`, with Fabric API) in a normal client, copy the `.mcpr` into that game directory's `replay_recordings/`, start the game, open Replay Viewer from the title screen, select the replay and Load. The camera starts free; the agent is the player entity with the set's player name.
+
 ## Paper server
 
 The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 54846016 bytes).
