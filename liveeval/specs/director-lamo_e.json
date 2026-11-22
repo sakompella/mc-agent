@@ -33,6 +33,7 @@
   },
   "team": {
     "director": true,
+    "home": "swarm",
     "stagger_s": 5,
     "players": [
       {
