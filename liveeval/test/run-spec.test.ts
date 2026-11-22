@@ -279,6 +279,19 @@ test("a spec's agent.coordinates (off by default) adds the coordinates read, onc
 	expect(conditionsDigest(decode({ play, agent: { coordinates: true } }))).not.toBe(conditionsDigest(decode({ play })));
 });
 
+test("a spec's agent.sight is screen by default, around adds the around read once, and sets runs apart", () => {
+	const play = { kind: "bench" as const, task: "T13", seed: 1 };
+	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "a.json")).agent;
+
+	expect(loaded({}).sight).toBe("screen");
+	expect(loaded({}).reads).not.toContain("around");
+	expect(loaded({ sight: "around" }).reads).toEqual([...loaded({}).reads, "around"]);
+	expect(loaded({ sight: "around", reads: ["entities", "around"] }).reads).toEqual(["entities", "around"]);
+	// SAFETY: a spec file is untyped JSON; "everywhere" is not a sight the type allows, which is what the check is for.
+	expect(Result.isFailure(specOf({ play, agent: { sight: "everywhere" } } as never, "a.json"))).toBe(true);
+	expect(conditionsDigest(decode({ play, agent: { sight: "around" } }))).not.toBe(conditionsDigest(decode({ play })));
+});
+
 test("a spec's agent.wiki (off by default) is the default wiki directory for true, a path relative to the spec otherwise, and sets runs apart", () => {
 	const play = { kind: "bench" as const, task: "T13", seed: 1 };
 	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "/specs/a.json")).agent;

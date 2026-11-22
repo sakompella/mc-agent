@@ -80,11 +80,17 @@ object Lamo : ClientModInitializer {
     internal val crosshairs = ReadLease<CrosshairReport>("Crosshair")
     internal val entitiesInView = ReadLease<EntitiesReport>("Entities in view")
     internal val visibleSurfaces = ReadLease<SurfacesReport>("Visible surfaces")
+    internal val around = ReadLease<AroundReport>("Around")
     internal val screenCues = ReadLease<ScreenCuesReport>("Screen cues")
 
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
     internal fun readsWanted(now: Long) =
-        heightGrids.wanted(now) || crosshairs.wanted(now) || entitiesInView.wanted(now) || visibleSurfaces.wanted(now) || screenCues.wanted(now)
+        heightGrids.wanted(now) ||
+            crosshairs.wanted(now) ||
+            entitiesInView.wanted(now) ||
+            visibleSurfaces.wanted(now) ||
+            around.wanted(now) ||
+            screenCues.wanted(now)
 
     @Volatile internal var captureSubmitMs = 0.0
 
@@ -479,6 +485,7 @@ object Lamo : ClientModInitializer {
         publish(crosshairs, id, now) { SightReader.crosshair(mc) }
         publish(entitiesInView, id, now) { SightReader.entities(mc) }
         publish(visibleSurfaces, id, now) { SurfacesReader.read(mc) }
+        publish(around, id, now) { AroundReader.read(mc) }
         publish(screenCues, id, now) { ScreenCuesReader.read(mc) }
     }
 

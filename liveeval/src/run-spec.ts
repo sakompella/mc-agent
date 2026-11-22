@@ -108,6 +108,7 @@ export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as c
  * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off), and `act`, whether the main loop has the `act` tool (off unless the spec turns it on).
  * `coordinates` (off unless the spec turns it on) gives the agent the player's feet from the world spawn the run starts at, in the SDK's observations and the state lines (ADR-0030 otherwise keeps the position out); it adds the `coordinates` read to `reads`, which can also name it.
+ * `sight` (`screen` by default, or `around`) is what the agent may see (ADR-0030, ADR-0052): `screen` is what a player's screen shows; `around` adds the `around` read, the blocks and entities in every direction that have a line of sight from the player's eyes within 48 blocks, for runs where turning to look costs too many turns. It never lets an input act on what it names: breaks, uses and attacks land only on what the crosshair meets. `sight` is part of the spec's digest, so runs compare only with runs of the same sight.
  * `frame_format` (`png` or `jpeg`) is the format of the images the run's models get, where the spec names one in place of each model's route's (`frameFormatFor`), and `frame_quality` the JPEG quality, 1 to 100.
  */
 export const AgentSpec = Schema.Struct({
@@ -131,6 +132,7 @@ export const AgentSpec = Schema.Struct({
 	frame_quality: Schema.optionalKey(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 100 })))),
 	act: withDefault(Schema.Boolean, false),
 	coordinates: withDefault(Schema.Boolean, false),
+	sight: withDefault(Schema.Literals(["screen", "around"]), "screen"),
 });
 
 const SetName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/)));
@@ -222,7 +224,8 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (spendCap === undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "a free play spec names agent.spend_cap_usd, the most all its model calls may cost in US dollars" }));
 
-		const reads = agent.coordinates && !agent.reads.includes("coordinates") ? [...agent.reads, "coordinates" as const] : agent.reads;
+		const withCoordinates = agent.coordinates && !agent.reads.includes("coordinates") ? [...agent.reads, "coordinates" as const] : agent.reads;
+		const reads = agent.sight === "around" && !withCoordinates.includes("around") ? [...withCoordinates, "around" as const] : withCoordinates;
 
 		const resolved: Types.Mutable<LoadedSpec["agent"]> = {
 			...agent,

@@ -4,7 +4,7 @@ import type { SubtitleRead } from "./subtitles.ts";
 import type { GameEventRead } from "./game-events.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
-import type { Camera, Coordinates, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Around, Camera, Coordinates, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities, FrameSize } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
@@ -31,8 +31,8 @@ export type BridgeFrameRef = { boot: BootId; seq: number };
 
 /**
  * The mod reports the screen state beside the frame. It is null when the mod does not report one. `camera` is null with no world, and from an
- * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair`, `entities`, `visibleSurfaces` and `screenCues`
- * are the mod's height grid, crosshair target, entities in view, visible block surfaces and drawn action cues of the same moment, each only on runs that switch it on; null
+ * older mod; `inBlock` without a player, and from an older mod. `heightGrid`, `crosshair`, `entities`, `visibleSurfaces`, `around` and `screenCues`
+ * are the mod's height grid, crosshair target, entities in view, visible block surfaces, what is in sight all around and drawn action cues of the same moment, each only on runs that switch it on; null
  * otherwise, and whenever the mod has none.
  */
 export type BridgeFrame = {
@@ -53,6 +53,7 @@ export type BridgeFrame = {
 	crosshair: Crosshair | null;
 	entities: Entities | null;
 	visibleSurfaces: Surfaces | null;
+	around: Around | null;
 	screenCues: Cues | null;
 };
 

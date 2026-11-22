@@ -471,6 +471,7 @@ export class Game {
 			crosshair: reads.includes("crosshair") ? (frame.crosshair ?? undefined) : undefined,
 			entities: reads.includes("entities") ? namedEntities(frame.entities, reads.includes("itemNames")) : undefined,
 			visibleSurfaces: reads.includes("visibleSurfaces") ? (frame.visibleSurfaces ?? undefined) : undefined,
+			around: reads.includes("around") ? (frame.around ?? undefined) : undefined,
 			screenCues: reads.includes("screenCues") ? (frame.screenCues ?? undefined) : undefined,
 			subtitles: reads.includes("subtitles") ? (this.events.subtitles ?? undefined) : undefined,
 		});
