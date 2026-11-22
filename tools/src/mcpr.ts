@@ -190,10 +190,11 @@ export class McprWriter {
 	/** Stops writing and removes the `.part`. */
 	async abandon(): Promise<void> {
 		clearInterval(this.flusher);
+		this.deflate.removeAllListeners("data");
 		this.deflate.destroy();
 
 		const closed = once(this.file, "close");
-		this.file.destroy();
+		this.file.end();
 		await closed;
 		await rm(`${this.path}.part`, { force: true });
 	}
