@@ -98,6 +98,9 @@ let
         pkgs.gnused
         pkgs.procps
         pkgs.python3
+        pkgs.gawk
+        pkgs.diffutils
+        pkgs.file
         envServer
         processGuardian
         tsrs
