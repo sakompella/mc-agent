@@ -205,12 +205,15 @@ test("the judge refuses edits past the limit, oversized files and skills that do
 	expect(bad?.refused).toContain("does not type-check");
 });
 
-test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, and lets general play advice through", () => {
+test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, lets general play advice through, and reads numbers as coordinates only in prose", () => {
 	for (const text of ["use rcon", "run /give @p iron_sword", "the world seed", "press F3", "server telemetry shows", "on t13-w2 the trees", "go to 120 64 -30", "x=250"])
 		expect([text, fairnessFindings(text).length > 0]).toEqual([text, true]);
 
 	for (const text of ["Craft a wooden pickaxe before mining stone: bot.craft('wooden_pickaxe').", "Dig down in a staircase, never straight down.", "Sleep at night or light the area."])
 		expect(fairnessFindings(text)).toEqual([]);
+
+	expect(fairnessFindings("a skill", "for (const pitch of [0, 15, 30, -15, -30]) {}")).toEqual([]);
+	expect(fairnessFindings("a skill", "await core.say('/tp @s 0 64 0');")).toEqual(["names a server command"]);
 });
 
 test("a skill that uses the SDK type-checks, and one with a type error does not", () => {
@@ -232,7 +235,7 @@ test("library files read back to the description, evidence and body they were wr
 	expect(parseEntry("skills/a.ts", skillFile(entry))).toEqual({ path: "skills/a.ts", ...entry });
 });
 
-test("a team run's records are every player's, the mailbox and the shared folder", () => {
+test("a team run's records are every player's and the shared folder", () => {
 	const t = scratch();
 
 	try {
@@ -240,13 +243,11 @@ test("a team run's records are every player's, the mailbox and the shared folder
 
 		place(team, {
 			"team.json": JSON.stringify({ score: { done: false }, players: [{ run_id: t.run }, { run_id: "gone" }] }),
-			"mail.jsonl": `${JSON.stringify({ from: "Ivy", to: "all", text: "I take the trees" })}\n`,
 			"shared/plans/split.md": "Ivy: trees",
 		});
 		const read = readRun(team);
 
 		expect(read.players.map((player) => player.run)).toEqual([t.run]);
-		expect(read.team?.mail).toContain("I take the trees");
 		expect(read.team?.shared).toEqual([{ path: "plans/split.md", text: "Ivy: trees" }]);
 	} finally {
 		rmSync(t.root, { recursive: true, force: true });

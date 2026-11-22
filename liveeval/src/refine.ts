@@ -27,7 +27,7 @@ export const MAX_ENTRIES = 80;
 /** How much of the players' conversations, in characters, one refine request carries in all; each player gets an equal share, cut in the middle. */
 const CONVERSATION_CHARS = 600_000;
 
-/** How much of a player's workspace (its own notes and programs) and of a team's shared folder and mailbox a request carries, in characters. */
+/** How much of a player's workspace (its own notes and programs) and of a team's shared folder a request carries, in characters. */
 const WORKSPACE_CHARS = 40_000;
 
 const FILE_CHARS = 6_000;
@@ -153,11 +153,11 @@ export type PlayerRecords = {
 	readonly libraryCommit: string | null;
 };
 
-/** A run as the refine step reads it: its players, and for a team run the mailbox and the shared folder. */
+/** A run as the refine step reads it: its players, and for a team run the team score and the shared folder, players' own folders (`/team/home/NAME`) included. */
 export type RunRecords = {
 	readonly run: string;
 	readonly players: readonly PlayerRecords[];
-	readonly team: { readonly score: Schema.Json; readonly mail: string; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }> } | null;
+	readonly team: { readonly score: Schema.Json; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }> } | null;
 };
 
 const readAs = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string): S["Type"] => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(readFileSync(file, "utf8"));
@@ -237,19 +237,18 @@ export const readPlayer = (runDir: string): PlayerRecords => {
 	};
 };
 
-/** A run's records from its directory under `logs/runs`: a team run's (`team.json`) has every player's, the mailbox and the shared folder. */
+/** A run's records from its directory under `logs/runs`: a team run's (`team.json`) has every player's and the shared folder. */
 export const readRun = (runDir: string): RunRecords => {
 	const teamFile = join(runDir, "team.json");
 
 	if (!existsSync(teamFile)) return { run: basename(runDir), players: [readPlayer(runDir)], team: null };
 	const team = readAs(TeamFile, teamFile);
 	const ids = (team.players ?? []).map((player) => player.run_id);
-	const mail = existsSync(join(runDir, "mail.jsonl")) ? readFileSync(join(runDir, "mail.jsonl"), "utf8") : "";
 
 	return {
 		run: basename(runDir),
 		players: ids.flatMap((id) => (existsSync(join(dirname(runDir), id, "run.json")) ? [readPlayer(join(dirname(runDir), id))] : [])),
-		team: { score: team.score ?? null, mail: mail.slice(-TEAM_CHARS / 2), shared: textFiles(join(runDir, "shared"), TEAM_CHARS / 2) },
+		team: { score: team.score ?? null, shared: textFiles(join(runDir, "shared"), TEAM_CHARS) },
 	};
 };
 
@@ -343,20 +342,23 @@ export const indexOf = (entries: readonly Entry[]): string => {
 
 /**
  * What a library must never hold (ADR-0030, ADR-0050): server-side access and what only the server or the debug screen knows, and the position of anything in a world, which
- * would also make a bench world's replay a test of memory. Each pattern says why it refuses.
+ * would also make a bench world's replay a test of memory. Each pattern says why it refuses. `prose` patterns, numbers that read as coordinates, check a learning's text and every
+ * edit's description and evidence, not a program's code, where three numbers in a row are as often a list of angles.
  */
-export const FAIRNESS_LINT: ReadonlyArray<readonly [RegExp, string]> = [
-	[/\brcon\b/i, "names RCON"],
-	[/(^|[\s`"'(])\/(tp|teleport|give|gamemode|setblock|fill|summon|effect|time|weather|kill|locate|seed|execute|spawnpoint|setworldspawn)\b/im, "names a server command"],
-	[/\bseeds?\b/i, "names a world seed"],
-	[/\bF3\b/, "names the debug screen"],
-	[/\btelemetry\b|\bserver[ -]log/i, "names server telemetry or logs"],
-	[/\bt\d+-w\d+\b/i, "names a bench world"],
-	[/-?\d{2,6}(\.\d+)?\s*[, ]\s*-?\d{1,3}(\.\d+)?\s*[, ]\s*-?\d{2,6}(\.\d+)?\b/, "has coordinates (three numbers in a row)"],
-	[/\b[xz]\s*[=:]\s*-?\d{2,}/i, "has a coordinate"],
+export const FAIRNESS_LINT: ReadonlyArray<{ readonly pattern: RegExp; readonly why: string; readonly prose?: true }> = [
+	{ pattern: /\brcon\b/i, why: "names RCON" },
+	{ pattern: /(^|[\s`"'(])\/(tp|teleport|give|gamemode|setblock|fill|summon|effect|time|weather|kill|locate|seed|execute|spawnpoint|setworldspawn)\b/im, why: "names a server command" },
+	{ pattern: /\bseeds?\b/i, why: "names a world seed" },
+	{ pattern: /\bF3\b/, why: "names the debug screen" },
+	{ pattern: /\btelemetry\b|\bserver[ -]log/i, why: "names server telemetry or logs" },
+	{ pattern: /\bt\d+-w\d+\b/i, why: "names a bench world" },
+	{ pattern: /-?\d{2,6}(\.\d+)?\s*[, ]\s*-?\d{1,3}(\.\d+)?\s*[, ]\s*-?\d{2,6}(\.\d+)?\b/, why: "has coordinates (three numbers in a row)", prose: true },
+	{ pattern: /\b[xz]\s*[=:]\s*-?\d{2,}/i, why: "has a coordinate", prose: true },
 ];
 
-export const fairnessFindings = (content: string): string[] => FAIRNESS_LINT.flatMap(([pattern, why]) => (pattern.test(content) ? [why] : []));
+/** Why `prose` and `code` (a program, if the edit is a skill) are refused by the fairness lint; empty when they pass. */
+export const fairnessFindings = (prose: string, code = ""): string[] =>
+	FAIRNESS_LINT.flatMap(({ pattern, why, prose: proseOnly }) => (pattern.test(prose) || (proseOnly !== true && pattern.test(code)) ? [why] : []));
 
 /** The SDK the skills import, and the compiler and Bun types they are checked with, from this checkout (`sandbox/README.md`). */
 const SDK_ENTRY = join(CHECKOUT, "mcsdk", "src", "index.ts");
@@ -436,7 +438,8 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (content.trim() === "" || content.split("\n").length > limits.lines || content.length > limits.chars)
 			return refuse(`the content is empty or over ${limits.lines} lines or ${limits.chars} characters`);
-		const findings = fairnessFindings(`${description}\n${content}\n${edit.evidence.map((each) => each.what).join("\n")}`);
+		const told = `${description}\n${edit.evidence.map((each) => each.what).join("\n")}`;
+		const findings = learning ? fairnessFindings(`${told}\n${content}`) : fairnessFindings(told, content);
 
 		if (findings.length > 0) return refuse(`fairness lint: ${findings.join("; ")}`);
 
@@ -506,9 +509,7 @@ export const requestText = (library: readonly Entry[], runs: readonly RunRecords
 	const runText = (run: RunRecords): string =>
 		[
 			`# Run ${run.run}${run.team === null ? "" : ` (a team run of ${run.players.length} players)`}`,
-			...(run.team === null
-				? []
-				: [`## Team score\n${JSON.stringify(run.team.score)}`, `## Messages (mail.jsonl)\n${run.team.mail || "(none)"}`, `## Shared folder (/team)\n${files(run.team.shared)}`]),
+			...(run.team === null ? [] : [`## Team score\n${JSON.stringify(run.team.score)}`, `## Shared folder (/team, with each player's /team/home/NAME)\n${files(run.team.shared)}`]),
 			...run.players.map((player) =>
 				[
 					`## Player run ${player.run}`,
