@@ -14,24 +14,72 @@ const PLACE: ReadonlyMap<string, string> = new Map([
 	["smithing_trim", "smithing_table"],
 ]);
 
-/** The word for what uses an item in a recipe: `crafting`, `furnace`, `stonecutter` and so on. */
+/** The place a recipe is done at: `crafting`, `furnace`, `stonecutter` and so on. */
 export const placeOf = (recipe: Recipe): string => PLACE.get(recipe.kind) ?? recipe.kind;
 
-const TOO_MANY_ALTERNATIVES = 6;
+const VERB: ReadonlyMap<string, string> = new Map([
+	["crafting", "craft"],
+	["furnace", "smelt"],
+	["blast_furnace", "blast"],
+	["smoker", "smoke"],
+	["campfire", "cook"],
+	["stonecutter", "cut"],
+	["smithing_table", "smith"],
+]);
 
-/** One slot as text: `oak_planks`, a tag as `#planks`, alternatives as `a | b`, a long list of alternatives shortened. */
-export const slotText = (ingredient: Ingredient, usedTags: Set<string>): string => {
-	for (const entry of ingredient) if (entry.startsWith("#")) usedTags.add(entry.slice(1));
+/** What is done at a place, in the one word the pages lead with: `craft`, `smelt`, `blast`, `smoke`, `cook`, `cut` or `smith`. */
+export const verbOfPlace = (place: string): string => VERB.get(place) ?? place;
 
-	if (ingredient.length > TOO_MANY_ALTERNATIVES) return `any of ${ingredient.length} (${ingredient.slice(0, 3).join(" | ")} ...)`;
+const verbOf = (recipe: Recipe): string => verbOfPlace(placeOf(recipe));
 
-	return ingredient.join(" | ");
+/** What a recipe's text needs to name a slot: the data, to resolve tags to items, and the tags named so far, which `tags.md` lists. */
+export interface RecipeContext {
+	readonly data: GameData;
+	readonly usedTags: Set<string>;
+}
+
+/** A slot as it reads in a recipe, and the line that says what a short name stands for, when it needs one. */
+interface SlotName {
+	readonly label: string;
+	readonly legend: string | null;
+}
+
+const SHOWN_MEMBERS = 6;
+
+const membersText = (members: ReadonlyArray<string>): string =>
+	members.length <= SHOWN_MEMBERS ? members.join(", ") : `${members.slice(0, SHOWN_MEMBERS).join(", ")}, ... (${members.length} in all; tags.md)`;
+
+/**
+ * One slot, with tags resolved to items: a slot that only one item fits reads as that item (`iron_ingot` for `#iron_tool_materials`); a tag with several items reads `any planks` with the legend
+ * `any planks: oak_planks, spruce_planks, ...`; a few alternatives read `a | b`, and many `any of 15` with a legend.
+ */
+const slotName = (context: RecipeContext, ingredient: Ingredient): SlotName => {
+	const tags = ingredient.filter((entry) => entry.startsWith("#")).map((entry) => entry.slice(1));
+
+	for (const tag of tags) context.usedTags.add(tag);
+	const concrete = [...new Set(ingredient.flatMap((entry) => (entry.startsWith("#") ? context.data.tagMembers("item", entry.slice(1)) : [entry])))];
+
+	if (concrete.length === 1) return { label: concrete[0] ?? "", legend: null };
+
+	if (ingredient.length === 1 && tags.length === 1) {
+		const label = `any ${tags[0]}`;
+
+		return { label, legend: `${label}: ${membersText(concrete)}` };
+	}
+
+	if (concrete.length <= SHOWN_MEMBERS) return { label: concrete.join(" | "), legend: null };
+
+	const label = `any of ${concrete.length}`;
+
+	return { label, legend: `${label}: ${membersText(concrete)}` };
 };
+
+const legendLines = (names: ReadonlyArray<SlotName>, indent: string): string[] => [...new Set(names.flatMap((name) => (name.legend === null ? [] : [`${indent}${name.legend}`])))];
 
 const countText = (recipe: Recipe): string => `${recipe.result.count} ${recipe.result.id}`;
 
-const gridLines = (rows: ReadonlyArray<ReadonlyArray<Ingredient | null>>, usedTags: Set<string>): string[] => {
-	const cells = rows.map((row) => row.map((slot) => (slot === null ? "." : slotText(slot, usedTags))));
+const gridLines = (names: ReadonlyArray<ReadonlyArray<SlotName | null>>): string[] => {
+	const cells = names.map((row) => row.map((name) => name?.label ?? "."));
 	const widths = (cells[0] ?? []).map((_, column) => Math.max(...cells.map((row) => (row[column] ?? "").length)));
 
 	return cells.map(
@@ -45,42 +93,53 @@ const gridLines = (rows: ReadonlyArray<ReadonlyArray<Ingredient | null>>, usedTa
 
 const inventoryFit = (recipe: Recipe): boolean => (recipe.rows === null ? recipe.inputs.length <= 4 : recipe.rows.length <= 2 && recipe.rows.every((row) => row.length <= 2));
 
-/** The lines of a crafting recipe: a grid for a shaped one, a list for a shapeless one. */
-export const craftingLines = (recipe: Recipe, usedTags: Set<string>): string[] => {
-	const where = inventoryFit(recipe) ? "fits the 2x2 inventory grid, or a crafting_table" : "needs a crafting_table (3x3)";
+/** The lines of a crafting recipe: `craft (where) makes N item`, the grid or the ingredients, then what each `any ...` stands for. */
+export const craftingLines = (recipe: Recipe, context: RecipeContext): string[] => {
+	const where = inventoryFit(recipe) ? "inventory or crafting_table" : "crafting_table";
 
 	if (recipe.rows !== null) {
-		return [`- shaped, ${where}, makes ${countText(recipe)}:`, "", ...gridLines(recipe.rows, usedTags), ""];
+		const names = recipe.rows.map((row) => row.map((slot) => (slot === null ? null : slotName(context, slot))));
+
+		return [
+			`craft (${where}) makes ${countText(recipe)}:`,
+			...gridLines(names),
+			...legendLines(
+				names.flat().flatMap((name) => (name === null ? [] : [name])),
+				"  ",
+			),
+		];
 	}
 
-	return [`- shapeless, ${where}, makes ${countText(recipe)}: ${recipe.inputs.map((slot) => slotText(slot, usedTags)).join(" + ")}`];
+	const names = recipe.inputs.map((slot) => slotName(context, slot));
+
+	return [`craft (${where}) makes ${countText(recipe)} from ${names.map((name) => name.label).join(" + ")}`, ...legendLines(names, "  ")];
 };
 
 const seconds = (ticks: number): string => `${Number((ticks / 20).toFixed(2))} s`;
 
-const COOKING_NAME: ReadonlyMap<string, string> = new Map([
-	["smelting", "furnace (smelting)"],
-	["blasting", "blast_furnace (blasting)"],
-	["smoking", "smoker (smoking)"],
-	["campfire_cooking", "campfire"],
-]);
-
-/** The lines for the cooking recipes that make an item: one line per place and time, listing what goes in. */
-export const cookingLines = (recipes: ReadonlyArray<Recipe>, usedTags: Set<string>): string[] => {
+/** The lines for the cooking recipes that make an item: one line per verb and time, listing what goes in, then what each `any ...` stands for. */
+export const cookingLines = (recipes: ReadonlyArray<Recipe>, context: RecipeContext): string[] => {
 	const groups = new Map<string, string[]>();
+	const names: SlotName[] = [];
 
 	for (const recipe of recipes) {
-		const key = `${COOKING_NAME.get(recipe.kind) ?? recipe.kind}, ${seconds(recipe.cookingTicks ?? 0)} per item`;
+		const key = `${verbOf(recipe)} (${placeOf(recipe)}, ${seconds(recipe.cookingTicks ?? 0)} each)`;
+		const inputs = recipe.inputs.map((slot) => slotName(context, slot));
 
-		groups.set(key, [...(groups.get(key) ?? []), ...recipe.inputs.map((slot) => slotText(slot, usedTags))].toSorted());
+		names.push(...inputs);
+		groups.set(key, [...(groups.get(key) ?? []), ...inputs.map((name) => name.label)].toSorted());
 	}
 
-	return [...groups].map(([key, inputs]) => `- ${key}: ${inputs.join(", ")}`);
+	return [...[...groups].map(([key, inputs]) => `${key}: ${inputs.join(", ")}`), ...legendLines(names, "  ")];
 };
 
 /** The lines for the stonecutter and smithing recipes that make an item. */
-export const otherLines = (recipes: ReadonlyArray<Recipe>, usedTags: Set<string>): string[] =>
-	recipes.map((recipe) => `- ${placeOf(recipe)}, makes ${countText(recipe)}: ${recipe.inputs.map((slot) => slotText(slot, usedTags)).join(" + ")}`);
+export const otherLines = (recipes: ReadonlyArray<Recipe>, context: RecipeContext): string[] =>
+	recipes.flatMap((recipe) => {
+		const names = recipe.inputs.map((slot) => slotName(context, slot));
+
+		return [`${verbOf(recipe)} (${placeOf(recipe)}) makes ${countText(recipe)} from ${names.map((name) => name.label).join(" + ")}`, ...legendLines(names, "  ")];
+	});
 
 const COOKING_KINDS = new Set(["smelting", "blasting", "smoking", "campfire_cooking"]);
 

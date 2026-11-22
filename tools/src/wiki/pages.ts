@@ -1,7 +1,7 @@
 import { FUEL_TICKS, MOBS, SMELT_TICKS, WOOD_BURN_TICKS, type Scope } from "./scope.ts";
 import type { GameData, ItemFacts, ToolRule } from "./game-data.ts";
 import { dropDetail, dropLine, tableDrops, type Drop } from "./loot.ts";
-import { cookingLines, craftingLines, otherLines, recipesFor, usedInIndex } from "./recipes.ts";
+import { cookingLines, craftingLines, otherLines, recipesFor, usedInIndex, verbOfPlace } from "./recipes.ts";
 
 const MORE_LIMIT = 10;
 
@@ -44,9 +44,7 @@ export const pageContext = (data: GameData, scope: Scope): PageContext => ({
 	fishing: new Map([...sourcesFrom(data, "gameplay/fishing/")].map(([item, found]) => [item, found.filter(({ source }) => ["fish", "junk", "treasure"].includes(source))] as const)),
 });
 
-const display = (context: PageContext, id: string): string => context.data.names.get(id) ?? id;
-
-const more = (shown: number, total: number): string[] => (total > shown ? [`- and ${total - shown} more`] : []);
+const more = (shown: number, total: number, what: string): string[] => (total > shown ? [`and ${total - shown} more ${what}`] : []);
 
 const number = (value: number): string => String(Number(value.toFixed(2)));
 
@@ -82,23 +80,22 @@ const mineSeconds = (hardness: number, speed: number, drops: boolean): string =>
 };
 
 const needsText = (tier: string | null, tool: string | null): string => {
-	if (tier === null) return "any tool, or the bare hand";
+	if (tier === null) return "no tool";
 
-	if (tier === "any") return `a ${tool ?? "tool"} of any tier`;
+	if (tier === "any") return `${tool ?? "tool"}, any tier`;
 
-	return `a ${tool ?? "tool"} of tier ${tier} or better`;
+	return `${tool ?? "tool"}, tier ${tier} or better`;
 };
 
+/** The block's `needs`, `hardness` and `time` lines. */
 const miningLines = (context: PageContext, block: string): string[] => {
 	const facts = context.data.blocks.get(block);
 
 	if (facts === undefined) return [];
 
-	if (facts.hardness < 0) return ["- cannot be broken in survival"];
+	if (facts.hardness < 0) return ["needs: unbreakable in survival"];
 
 	const tool = toolKind(context, block);
-	const tier = neededTier(context, block);
-	const needs = needsText(tier, tool);
 	const harvest = facts.harvestTools;
 	const hand = mineSeconds(facts.hardness, 1, harvest === null);
 
@@ -113,65 +110,83 @@ const miningLines = (context: PageContext, block: string): string[] => {
 
 					const drops = harvest === null || harvest.includes(`${tierName}_${tool}`);
 
-					return [`${tierName}_${tool} ${mineSeconds(facts.hardness, speed, drops)}${drops ? "" : " (no drop)"}`];
+					return [`${tierName}_${tool} ${mineSeconds(facts.hardness, speed, drops)}${drops ? "" : " (drops nothing)"}`];
 				});
 
 	return [
-		`- the drops need: ${needs}`,
-		`- time to break, no enchantments, standing on the ground, not in water: bare hand ${hand}${harvest === null ? "" : " (no drop)"}${tools.length === 0 ? "" : `; ${tools.join("; ")}`}`,
+		`needs: ${needsText(neededTier(context, block), tool)}`,
+		`hardness: ${number(facts.hardness)}`,
+		`time: bare hand ${hand}${harvest === null ? "" : " (drops nothing)"}${tools.length === 0 ? "" : `; ${tools.join("; ")}`}`,
 	];
 };
 
 const veinLines = (context: PageContext, block: string): string[] =>
 	context.data.oreVeins
 		.filter((vein) => vein.blocks.includes(block))
-		.map(
-			(vein) =>
-				`- ${vein.feature}: veins of up to ${vein.size} blocks, ${vein.frequency}, y ${vein.lowestY} to ${Math.min(vein.highestY, context.data.worldMinY + context.data.worldHeight - 1)} (${vein.spread === "trapezoid" ? "most common near the middle of that range" : "evenly spread over that range"})${vein.discardOnAirExposure > 0 ? `, blocks touching air are skipped ${vein.discardOnAirExposure * 100}% of the time` : ""}${vein.onlyInBiomes === null ? "" : `; only in the biomes ${vein.onlyInBiomes.join(", ")}`}`,
-		);
+		.map((vein) => {
+			const top = context.data.worldMinY + context.data.worldHeight - 1;
+			const densest = vein.spread === "trapezoid" ? `, densest near ${Math.round((vein.lowestY + vein.highestY) / 2)}` : "";
+			const air = vein.discardOnAirExposure > 0 ? `, ${vein.discardOnAirExposure * 100}% of blocks touching air skipped` : "";
+			const biomes = vein.onlyInBiomes === null ? "" : `; biomes: ${vein.onlyInBiomes.join(", ")}`;
+
+			return `${vein.feature}: veins up to ${vein.size} blocks, ${vein.frequency}, y ${vein.lowestY} to ${Math.min(vein.highestY, top)}${densest}${air}${biomes}`;
+		});
 
 const GROUPED_FROM = 5;
 
-/** The lines for a list of drops: one line each, except that five or more drops alike in all but the item (the sheep's wool colours) share one line. */
-const dropsSection = (drops: ReadonlyArray<Drop>): string[] => {
-	if (drops.length === 0) return ["- nothing"];
+/** The `drops:` lines for a list of drops: one line each, except that five or more drops alike in all but the item (the sheep's wool colours) share one line. */
+const dropsLines = (drops: ReadonlyArray<Drop>): string[] => {
+	if (drops.length === 0) return ["drops: nothing"];
 
 	const groups = Map.groupBy(drops, dropDetail);
 
-	return [...groups].flatMap(([detail, group]) => (group.length >= GROUPED_FROM ? [`- one of ${group.map((drop) => drop.item).join(" | ")}: ${detail}`] : group.map((drop) => `- ${dropLine(drop)}`)));
+	return [...groups].flatMap(([detail, group]) =>
+		group.length >= GROUPED_FROM ? [`drops: one of ${group.map((drop) => drop.item).join(" | ")}: ${detail}`] : group.map((drop) => `drops: ${dropLine(drop)}`),
+	);
 };
 
-/** The fuel facts of an item, as lines: how long it burns and how many items it smelts. */
+/** The `fuel:` line of an item: how long it burns and how many items it smelts. */
 const fuelLines = (context: PageContext, id: string): string[] => {
 	const burnsAsWood = context.data.tagMembers("item", "logs_that_burn").includes(id) || context.data.tagMembers("item", "planks").includes(id);
 	const ticks = burnsAsWood ? WOOD_BURN_TICKS : FUEL_TICKS.get(id);
 
-	return ticks === undefined ? [] : [`- fuel: burns ${number(ticks / 20)} s, smelts ${number(ticks / SMELT_TICKS)} items in a furnace`];
+	return ticks === undefined ? [] : [`fuel: ${number(ticks / 20)} s, smelts ${number(ticks / SMELT_TICKS)} items`];
 };
 
-const statLines = (context: PageContext, id: string, facts: ItemFacts): string[] => {
-	const lines = [`- stacks to ${facts.maxStack}`];
+const TAG_SHOWN = 8;
 
-	if (facts.maxDamage !== null) lines.push(`- durability: ${facts.maxDamage} uses`);
+const blocksText = (context: PageContext, blocks: ReadonlyArray<string>): string =>
+	blocks
+		.map((entry) => {
+			if (entry.startsWith("#mineable/")) return `blocks for the ${entry.slice("#mineable/".length)}`;
+
+			if (!entry.startsWith("#")) return entry;
+
+			const members = context.data.tagMembers("block", entry.slice(1));
+
+			return members.length <= TAG_SHOWN ? members.join(", ") : `${members.slice(0, TAG_SHOWN).join(", ")}, ... (${members.length} in all)`;
+		})
+		.join(", ");
+
+const TIER_OF_INCORRECT = /^#incorrect_for_(\w+)_tool$/;
+
+const statLines = (context: PageContext, id: string, facts: ItemFacts): string[] => {
+	const lines = [`stack: ${facts.maxStack}`];
+
+	if (facts.maxDamage !== null) lines.push(`durability: ${facts.maxDamage}`);
 
 	if (facts.attackDamage !== null)
-		lines.push(
-			`- attack damage: ${number(facts.attackDamage + 1)} (${number((facts.attackDamage + 1) / 2)} hearts) at full swing charge; swing cooldown ${number(1 / (4 + (facts.attackSpeed ?? 0)))} s`,
-		);
+		lines.push(`damage: ${number(facts.attackDamage + 1)} (${number((facts.attackDamage + 1) / 2)} hearts) at full charge; cooldown ${number(1 / (4 + (facts.attackSpeed ?? 0)))} s`);
 
-	if (facts.armor !== null && facts.equipSlot !== null) lines.push(`- armor: ${facts.armor} points (slot ${facts.equipSlot})${facts.armorToughness ? `, toughness ${facts.armorToughness}` : ""}`);
+	if (facts.armor !== null && facts.equipSlot !== null) lines.push(`armor: ${facts.armor} (${facts.equipSlot})${facts.armorToughness ? `, toughness ${facts.armorToughness}` : ""}`);
 
-	if (facts.food !== null) lines.push(`- food: restores ${facts.food.nutrition} hunger points (${number(facts.food.nutrition / 2)} drumsticks), saturation ${number(facts.food.saturation)}`);
+	if (facts.food !== null) lines.push(`food: ${facts.food.nutrition} hunger (${number(facts.food.nutrition / 2)} drumsticks), saturation ${number(facts.food.saturation)}`);
 
-	for (const rule of facts.toolRules) {
-		if (rule.speed === undefined || rule.speed > 1000) continue;
+	for (const rule of facts.toolRules) if (rule.speed !== undefined && rule.speed <= 1000) lines.push(`mines: ${blocksText(context, rule.blocks)} at speed ${number(rule.speed)}`);
 
-		lines.push(`- mining speed ${number(rule.speed)} on ${rule.blocks.join(", ")}${rule.correct_for_drops === true ? " (the right tool for their drops)" : ""}`);
-	}
+	const tier = facts.toolRules.flatMap((rule) => (rule.correct_for_drops === false ? rule.blocks.flatMap((entry) => TIER_OF_INCORRECT.exec(entry)?.[1] ?? []) : []))[0];
 
-	const incorrect = facts.toolRules.find((rule) => rule.correct_for_drops === false);
-
-	if (incorrect !== undefined) lines.push(`- blocks in ${incorrect.blocks.join(", ")} give no drops with it`);
+	if (tier !== undefined) lines.push(`tier: ${tier}`);
 
 	return [...lines, ...fuelLines(context, id)];
 };
@@ -182,8 +197,11 @@ const sourceLines = (found: ReadonlyArray<{ source: string; drop: Drop }>, label
 	return [
 		...ordered
 			.slice(0, MORE_LIMIT)
-			.map(({ source, drop }) => `- ${label} ${source}: ${drop.amount}${drop.when.length === 0 ? "" : `, ${drop.when.join(", ")}`}${drop.notes.length === 0 ? "" : ` (${drop.notes.join("; ")})`}`),
-		...more(MORE_LIMIT, ordered.length),
+			.map(
+				({ source, drop }) =>
+					`drops from ${label} ${source}: ${drop.amount}${drop.when.length === 0 ? "" : `, ${drop.when.join(", ")}`}${drop.notes.length === 0 ? "" : ` (${drop.notes.join("; ")})`}`,
+			),
+		...more(MORE_LIMIT, ordered.length, `${label}s`),
 	];
 };
 
@@ -198,10 +216,15 @@ const usedInLines = (context: PageContext, id: string): string[] => {
 
 	const ordered = results.toSorted(([first], [second]) => rank(first) - rank(second) || first.localeCompare(second));
 
-	return [...ordered.slice(0, USED_IN_LIMIT).map(([result, places]) => `- ${result} (${[...places].join(", ")})`), ...more(USED_IN_LIMIT, ordered.length)];
+	const verbs = Map.groupBy(
+		ordered.slice(0, USED_IN_LIMIT).flatMap(([result, places]) => [...places].map((place) => ({ result, verb: verbOfPlace(place) }))),
+		({ verb }) => verb,
+	);
+
+	return [...[...verbs].map(([verb, entries]) => `${verb}: ${entries.map(({ result }) => result).join(", ")}`), ...more(USED_IN_LIMIT, ordered.length, "items")];
 };
 
-/** The page of one item. */
+/** The page of one item: how to get it first, then its stats, then what it goes into. */
 export const itemPage = (context: PageContext, id: string): string => {
 	const { data } = context;
 	const facts = data.items.get(id);
@@ -209,79 +232,61 @@ export const itemPage = (context: PageContext, id: string): string => {
 	if (facts === undefined) throw new Error(`no item ${id} in the data`);
 
 	const recipes = recipesFor(data, id);
-	const crafting = recipes.crafting.slice(0, RECIPE_LIMIT).flatMap((recipe) => craftingLines(recipe, context.usedTags));
-	const cooking = cookingLines(recipes.cooking, context.usedTags);
-	const other = otherLines(recipes.other.slice(0, RECIPE_LIMIT), context.usedTags);
-	const mined = sourceLines(context.blockDrops.get(id) ?? [], "from mining block");
-	const mobs = sourceLines(context.mobDrops.get(id) ?? [], "dropped by mob");
-	const fished = sourceLines(context.fishing.get(id) ?? [], "from fishing, table");
+	const crafting = recipes.crafting.slice(0, RECIPE_LIMIT).flatMap((recipe) => craftingLines(recipe, context));
+	const cooking = cookingLines(recipes.cooking, context);
+	const other = otherLines(recipes.other.slice(0, RECIPE_LIMIT), context);
+	const mined = sourceLines(context.blockDrops.get(id) ?? [], "block");
+	const mobs = sourceLines(context.mobDrops.get(id) ?? [], "mob");
+	const fished = sourceLines(context.fishing.get(id) ?? [], "fishing table");
 	const obtain = [...crafting, ...cooking, ...other, ...mined, ...mobs, ...fished];
-	const block = context.scope.blocks.includes(id) ? [`placed as block ${id}: blocks/${id}.md`] : [];
+	const block = context.scope.blocks.includes(id) ? [`block: blocks/${id}.md`] : [];
 	const used = usedInLines(context, id);
 
 	return [
-		`# ${id} (${display(context, id)})`,
-		"",
-		"kind: item",
-		"",
-		"## Facts",
-		"",
-		...statLines(context, id, facts),
-		...block.map((line) => `- ${line}`),
+		`# ${id}`,
 		"",
 		"## How to get it",
 		"",
-		...(obtain.length === 0 ? ["- not craftable, not a block drop and not a mob drop in the data (it is found in the world, such as in chests)"] : obtain),
+		...(obtain.length === 0 ? ["found in the world (chests, structures)"] : obtain),
 		"",
-		"## Used in",
+		"## Stats",
 		"",
-		...(used.length === 0 ? ["- no recipe"] : used),
+		...statLines(context, id, facts),
+		...block,
+		...(used.length === 0 ? [] : ["", "## Used in", "", ...used]),
 		"",
 	].join("\n");
 };
 
-/** The page of one block. */
+/** The page of one block: what mining it needs and takes, and what it drops, together. */
 export const blockPage = (context: PageContext, id: string): string => {
 	const { data } = context;
 	const table = data.lootTables.get(`blocks/${id}`);
 	const drops = table === undefined ? [] : tableDrops(table, data.lootTables);
 	const veins = veinLines(context, id);
-	const facts = data.blocks.get(id);
 
 	return [
-		`# ${id} (${display(context, id)})`,
+		`# ${id}`,
 		"",
-		"kind: block",
-		"",
-		"## Facts",
-		"",
-		...(facts === undefined ? [] : [`- hardness ${number(facts.hardness)}, blast resistance ${number(facts.resistance)}`]),
-		...(context.scope.items.includes(id) ? [`- as an item: items/${id}.md`] : []),
-		"",
-		"## Mining",
+		"## Mine",
 		"",
 		...miningLines(context, id),
-		"",
-		"## Drops when broken",
-		"",
-		...dropsSection(drops),
-		...(veins.length === 0 ? [] : ["", "## Where it generates", "", ...veins, "- overview: mechanics/ore-generation.md"]),
+		...dropsLines(drops),
+		...(context.scope.items.includes(id) ? [`item: items/${id}.md`] : []),
+		...(veins.length === 0 ? [] : ["", "## Generates", "", ...veins]),
 		"",
 	].join("\n");
 };
 
 const SPAWN_RULES: ReadonlyMap<string, string> = new Map([
-	[
-		"monster",
-		"spawn rule: appears in the dark, at block light 0 and sky light at most {light}, at least 24 blocks from the player (so on the surface mostly at night, and underground any time); despawns when the player is far",
-	],
-	["creature", "spawn rule: appears with a new chunk's world generation, on grass blocks in daylight, and mostly stays; use a breeding item to get more"],
-	["water_creature", "spawn rule: appears in water"],
-	["underground_water_creature", "spawn rule: appears in water underground"],
-	["water_ambient", "spawn rule: appears in water, as a school"],
-	["ambient", "spawn rule: appears in the dark"],
-	["axolotls", "spawn rule: appears in the water of lush caves"],
-	["misc", "spawn rule: only by special means"],
+	["monster", "appears in the dark (block light 0, sky light at most {light}), at least 24 blocks from the player: on the surface mostly at night, underground any time"],
+	["creature", "appears with a new chunk's world generation, on grass blocks in daylight, and stays; breeding makes more"],
+	["water_creature", "appears in water"],
+	["underground_water_creature", "appears in water underground"],
+	["water_ambient", "appears in water, as a school"],
+	["ambient", "appears in the dark"],
+	["axolotls", "appears in the water of lush caves"],
+	["misc", "appears by special means only"],
 ]);
 
 const NETHER = new Set(["nether_wastes", "soul_sand_valley", "crimson_forest", "warped_forest", "basalt_deltas"]);
@@ -312,13 +317,13 @@ const spawnLines = (context: PageContext, id: string): string[] => {
 		].flat();
 
 		return [
-			`- ${entry.category}, in groups of ${entry.groupSize}: ${where.join("; ")}`,
-			`  ${(SPAWN_RULES.get(entry.category) ?? "spawn rule: see the wiki").replace("{light}", String(context.data.monsterSpawnLightMax))}`,
+			`${entry.category}, groups of ${entry.groupSize}: ${where.join("; ")}`,
+			`  ${(SPAWN_RULES.get(entry.category) ?? "see the game's rules").replace("{light}", String(context.data.monsterSpawnLightMax))}`,
 		];
 	});
 };
 
-/** The page of one mob. */
+/** The page of one mob: how to fight it, what it drops, where it spawns. */
 export const mobPage = (context: PageContext, id: string): string => {
 	const { data } = context;
 	const facts = MOBS.get(id);
@@ -327,26 +332,24 @@ export const mobPage = (context: PageContext, id: string): string => {
 	const spawns = spawnLines(context, id);
 
 	return [
-		`# ${id} (${display(context, id)})`,
+		`# ${id}`,
 		"",
-		"kind: mob",
-		"",
-		"## Facts",
+		"## Fight",
 		"",
 		...(facts === undefined
 			? []
 			: [
-					`- ${facts.temperament}; health ${facts.health} (${facts.health / 2} hearts)${facts.meleeDamage === null ? "" : `; melee damage ${facts.meleeDamage} on Normal difficulty`}`,
-					...(facts.notes === "" ? [] : [`- ${facts.notes}`]),
+					`${facts.temperament}, health ${facts.health} (${facts.health / 2} hearts)${facts.meleeDamage === null ? "" : `, melee ${facts.meleeDamage} on Normal`}`,
+					...(facts.notes === "" ? [] : [facts.notes]),
 				]),
 		"",
-		"## Drops when killed",
+		"## Drops",
 		"",
-		...dropsSection(drops),
+		...dropsLines(drops),
 		"",
-		"## Where it spawns",
+		"## Spawns",
 		"",
-		...(spawns.length === 0 ? ["- not from the biomes' spawn lists"] : spawns),
+		...(spawns.length === 0 ? ["not in the biomes' spawn lists"] : spawns),
 		"",
 	].join("\n");
 };

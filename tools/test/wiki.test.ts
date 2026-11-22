@@ -43,52 +43,74 @@ test("ids are bare: no page says minecraft: before an id", () => {
 	for (const [path, text] of pages) expect({ path, found: /minecraft:/.test(text) }).toEqual({ path, found: false });
 });
 
-test("a shaped recipe shows its grid, and a tag in it is listed with its members in tags.md", () => {
-	expect(page("items/iron_pickaxe.md")).toContain(
-		"    #iron_tool_materials  #iron_tool_materials  #iron_tool_materials\n    .                     stick                 .\n    .                     stick                 .",
+test("a shaped recipe shows its grid with tags resolved: a tag of one item reads as the item, a tag of many as any NAME with the items listed below, and tags.md lists the members", () => {
+	expect(page("items/iron_pickaxe.md")).toContain("    iron_ingot  iron_ingot  iron_ingot\n    .           stick       .\n    .           stick       .");
+	expect(page("items/stick.md")).toContain(
+		"craft (inventory or crafting_table) makes 4 stick:\n    any planks\n    any planks\n  any planks: oak_planks, spruce_planks, birch_planks, jungle_planks, acacia_planks, dark_oak_planks, ... (12 in all; tags.md)",
 	);
-	expect(page("tags.md")).toContain("- #iron_tool_materials: iron_ingot");
+	expect(page("items/oak_planks.md")).toContain("makes 4 oak_planks from any oak_logs\n  any oak_logs: oak_log, oak_wood, stripped_oak_log, stripped_oak_wood");
+	expect(page("tags.md")).toContain("any iron_tool_materials: iron_ingot");
+	expect(page("tags.md")).toContain("any planks: oak_planks, spruce_planks");
 });
 
-test("an item page gives every way to get it and what it is used in", () => {
+test("an item page starts with how to get it, then its stats, then what it is used in", () => {
+	for (const id of SCOPE.items) {
+		const text = page(`items/${id}.md`);
+		const at = ["## How to get it", "## Stats", "## Used in"].map((heading) => text.indexOf(heading));
+
+		expect(at.slice(0, 2).every((found, index) => found > (at[index - 1] ?? -1))).toBe(true);
+		expect(at[2] === -1 || (at[2] ?? 0) > (at[1] ?? 0)).toBe(true);
+	}
+});
+
+test("an item page gives every way to get it, led by the verb: craft, smelt, blast, drops, and what it is used in", () => {
 	const ingot = page("items/iron_ingot.md");
 
-	expect(ingot).toContain("furnace (smelting), 10 s per item: iron_ore, raw_iron");
-	expect(ingot).toContain("blast_furnace (blasting), 5 s per item: iron_ore, raw_iron");
-	expect(ingot).toContain("makes 9 iron_ingot: iron_block");
-	expect(ingot).toContain("- iron_pickaxe (crafting)");
+	expect(ingot).toContain("smelt (furnace, 10 s each): iron_ore, raw_iron");
+	expect(ingot).toContain("blast (blast_furnace, 5 s each): iron_ore, raw_iron");
+	expect(ingot).toContain("makes 9 iron_ingot from iron_block");
+	expect(ingot).toContain("craft: iron_pickaxe");
+	expect(page("items/cooked_beef.md")).toContain("smoke (smoker, 5 s each): beef");
 });
 
-test("an item page gives its stats: durability, damage, food, fuel", () => {
-	expect(page("items/iron_pickaxe.md")).toContain("durability: 250 uses");
-	expect(page("items/cooked_beef.md")).toContain("restores 8 hunger points");
-	expect(page("items/stick.md")).toContain("fuel: burns 5 s, smelts 0.5 items");
-	expect(page("items/oak_planks.md")).toContain("fuel: burns 15 s");
+test("an item page gives its stats as key: value lines", () => {
+	expect(page("items/iron_pickaxe.md")).toContain("durability: 250");
+	expect(page("items/cooked_beef.md")).toContain("food: 8 hunger");
+	expect(page("items/stick.md")).toContain("fuel: 5 s, smelts 0.5 items");
+	expect(page("items/oak_planks.md")).toContain("fuel: 15 s");
+});
+
+test("the README says where each kind of page is, and lists no ids", () => {
+	const readme = page("README.md");
+
+	expect(readme).toContain("items/ID.md:");
+	expect(readme).toContain("mechanics/NAME.md: tools-and-mining, ore-generation");
+	expect(readme).not.toContain("iron_pickaxe");
 });
 
 test("a block page says the tool tier, the seconds to break with each tool and the drops by tool", () => {
 	const ore = page("blocks/iron_ore.md");
 
-	expect(ore).toContain("a pickaxe of tier stone or better");
-	expect(ore).toContain("bare hand 15 s (no drop)");
+	expect(ore).toContain("needs: pickaxe, tier stone or better");
+	expect(ore).toContain("time: bare hand 15 s (drops nothing)");
 	expect(ore).toContain("stone_pickaxe 1.15 s");
-	expect(ore).toContain("iron_ore 1, with Silk Touch");
-	expect(ore).toContain("raw_iron 1, without Silk Touch (more with Fortune)");
-	expect(page("blocks/oak_leaves.md")).toContain("oak_sapling 1, 5% chance, higher with Fortune");
+	expect(ore).toContain("drops: iron_ore 1, with Silk Touch");
+	expect(ore).toContain("drops: raw_iron 1, without Silk Touch (more with Fortune)");
+	expect(page("blocks/oak_leaves.md")).toContain("drops: oak_sapling 1, 5% chance, higher with Fortune");
 });
 
 test("an ore's page and the ore generation page take heights from the world generation data", () => {
-	expect(page("blocks/iron_ore.md")).toContain("ore_iron_upper: veins of up to 9 blocks, 90 per chunk, y 80 to 319");
+	expect(page("blocks/iron_ore.md")).toContain("ore_iron_upper: veins up to 9 blocks, 90 per chunk, y 80 to 319, densest near 232");
 	expect(page("mechanics/ore-generation.md")).toContain("| ore_iron_upper | iron_ore, deepslate_iron_ore | 9 | 90 per chunk | 80 to 319 | middle 232 | plains |");
 });
 
 test("a mob page says its drops and where it spawns", () => {
 	const cow = page("mobs/cow.md");
 
-	expect(cow).toContain("passive; health 10 (5 hearts)");
-	expect(cow).toContain("leather 0-2 (more with Looting)");
-	expect(cow).toContain("creature, in groups of 4: Overworld plains");
-	expect(page("mobs/zombie.md")).toContain("monster, in groups of 4: Overworld desert, plains");
+	expect(cow).toContain("passive, health 10 (5 hearts)");
+	expect(cow).toContain("drops: leather 0-2 (more with Looting)");
+	expect(cow).toContain("creature, groups of 4: Overworld plains");
+	expect(page("mobs/zombie.md")).toContain("monster, groups of 4: Overworld desert, plains");
 });
 
 test("the wiki is the same on every run, and writeWiki writes each page to its path", () => {
