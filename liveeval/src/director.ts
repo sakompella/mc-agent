@@ -8,27 +8,26 @@ import { CLIENT_FRAMES_DIR } from "./run-files.ts";
 import { memberRunId, TEAM_FILES } from "./team.ts";
 
 /**
- * The director's reads and writes of a team run (ADR-0049): the roster, the mailbox, the shared folder, the score, each player's state and newest client screen.
- * The director is not a player: it reads the server and the run's files, as the evaluator does, and reaches the players only by the mailbox.
+ * The director's reads and writes of a team run (ADR-0049): the roster, the team's chat, the shared folder, the score, each player's state and newest client screen.
+ * The director is not a player: it reads the server and the run's files, as the evaluator does, and reaches the players only by the game's chat, as a server message.
  */
 
 /** What `attempt` answers, or `fallback` when it throws. */
 export const tryOr = <A, B>(attempt: () => A, fallback: B): A | B => Result.getOrElse(Result.try(attempt), () => fallback);
 
-/** The sender name of the director's messages in the mailbox; no player can have it, since a player name has no letters but its own set's. */
+/** The director's name in the roster and in the chat log; no player can have it, since a player name has no letters but its own set's. */
 export const DIRECTOR = "director";
 
-/** One line of the mailbox, numbered from 1 in the order written. */
-export interface Mail {
+/** One line of the team's chat log, numbered from 1 in the order written. */
+export interface ChatLine {
 	readonly n: number;
 	readonly time: string;
 	readonly from: string;
-	readonly to: string;
 	readonly text: string;
 }
 
-/** The mailbox's lines, numbered; a line that is not a message is skipped but keeps its number. */
-export const parseMail = (text: string): ReadonlyArray<Mail> =>
+/** The chat log's lines, numbered; a line that is not a chat line is skipped but keeps its number. */
+export const parseChat = (text: string): ReadonlyArray<ChatLine> =>
 	text
 		.split("\n")
 		.filter((line) => line.trim() !== "")
@@ -36,21 +35,40 @@ export const parseMail = (text: string): ReadonlyArray<Mail> =>
 			const parsed = Result.try(() => JSON.parse(line));
 
 			if (Result.isFailure(parsed)) return [];
-			const { time, from, to, text: body } = parsed.success;
+			const { time, from, text: body } = parsed.success;
 
-			return [time, from, to, body].every(Predicate.isString) ? [{ n: index + 1, time, from, to, text: body }] : [];
+			return [time, from, body].every(Predicate.isString) ? [{ n: index + 1, time, from, text: body }] : [];
 		});
 
-/** The longest message a player may send (mcsdk `message`); the director keeps to it. */
-export const MAX_MESSAGE_CHARS = 1000;
+/** The longest text one `tellraw` of the director's carries; a longer text is said in several. */
+export const SAY_CHARS = 256;
 
-/** A message from the director to `to` (a player of `roster` or `all`), as a mailbox line, or why it cannot be sent. */
-export const directorMail = (roster: ReadonlyArray<string>, to: string, text: string, time: string): Result.Result<string, string> => {
-	if (to !== "all" && !roster.includes(to)) return Result.fail(`${to} is not on the team: send to all or one of ${roster.join(", ")}`);
+/** The longest text the director says at once. */
+export const MAX_SAY_CHARS = 1000;
 
-	if (text.trim() === "" || text.length > MAX_MESSAGE_CHARS) return Result.fail(`a message is 1 to ${MAX_MESSAGE_CHARS} characters`);
+/**
+ * What the director says, as the server commands that say it to every player, as `<director> TEXT` in chat (a server message to the players, one `tellraw` per
+ * `SAY_CHARS`, cut at spaces where it can), and its line for the chat log; or why it cannot be said.
+ */
+export const directorSay = (text: string, time: string): Result.Result<{ commands: ReadonlyArray<string>; line: string }, string> => {
+	const said = text.replace(/\s+/g, " ").trim();
 
-	return Result.succeed(`${JSON.stringify({ time, from: DIRECTOR, to, text })}\n`);
+	if (said === "" || said.length > MAX_SAY_CHARS) return Result.fail(`say 1 to ${MAX_SAY_CHARS} characters`);
+	const parts: string[] = [];
+	let rest = said;
+
+	while (rest.length > 0) {
+		const space = rest.length <= SAY_CHARS ? rest.length : rest.lastIndexOf(" ", SAY_CHARS);
+		const end = space > 0 ? space : SAY_CHARS;
+
+		parts.push(rest.slice(0, end));
+		rest = rest.slice(end).trimStart();
+	}
+
+	return Result.succeed({
+		commands: parts.map((part) => `tellraw @a ${JSON.stringify({ text: `<${DIRECTOR}> ${part}` })}`),
+		line: `${JSON.stringify({ time, from: DIRECTOR, text: said })}\n`,
+	});
 };
 
 /** `path` below the team's shared folder `shared`, or none when it leaves the folder. */

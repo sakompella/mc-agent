@@ -5,14 +5,29 @@ import { BunServices } from "@effect/platform-bun";
 import { Rcon, rconTarget } from "@lamo/tools/rcon";
 import { Sets } from "@lamo/tools/site";
 import { Effect, Result, Schema } from "effect";
-import { agentActivity, DIRECTOR, directorMail, listFiles, type Mail, newestScreen, offline, parseMail, type PlayerNow, playerLine, readPlayer, rosterNames, sharedPath, tryOr } from "./director.ts";
+import {
+	agentActivity,
+	type ChatLine,
+	DIRECTOR,
+	directorSay,
+	listFiles,
+	newestScreen,
+	offline,
+	parseChat,
+	type PlayerNow,
+	playerLine,
+	readPlayer,
+	rosterNames,
+	sharedPath,
+	tryOr,
+} from "./director.ts";
 import { encodeSpec, loadSpec } from "./run-spec.ts";
 import { memberRunId, TEAM_FILES } from "./team.ts";
 import { serverDir, templatesDir } from "./worlds.ts";
 
 /**
  * The director's MCP server (ADR-0049): a stdio JSON-RPC server, one message a line, through which an agent outside the game (an OpenClaw director) runs the swarm. It starts and
- * stops team runs from the director's base spec, reads each player's state and screen, the mailbox, the shared folder and the score, and sends messages as `director`.
+ * stops team runs from the director's base spec, reads each player's state and screen, the team's chat, the shared folder and the score, and says things in chat as `<director>`.
  * Keys and the RCON password stay in this process: nothing it answers holds them.
  *
  * `bun liveeval/src/director-mcp.ts --state DIR`: `DIR/director.json` is the config; DIR also holds the current run, the check-in cursor and the specs the server wrote.
@@ -45,10 +60,10 @@ const Current = Schema.Struct({ unit: Schema.String, label: Schema.String, spec:
 
 type Current = typeof Current.Type;
 
-/** What the last check-in saw of the current team run: the mailbox's lines, each player's deaths, the milestones reached, and whether the run had ended. */
+/** What the last check-in saw of the current team run: the chat log's lines, each player's deaths, the milestones reached, and whether the run had ended. */
 const Cursor = Schema.Struct({
 	team_run_id: Schema.String,
-	mail: Schema.Number,
+	chat: Schema.Number,
 	deaths: Schema.Record(Schema.String, Schema.Number),
 	milestones: Schema.Array(Schema.String),
 	ended: Schema.Boolean,
@@ -64,7 +79,7 @@ const Score = Schema.Struct({
 });
 
 /** `live.json`, which the runner rewrites after each poll of the score. */
-const Live = Schema.Struct({ elapsed_s: Schema.Number, seconds: Schema.Number, score: Score, ended: Schema.Union([Schema.Boolean, Schema.String]), messages: Schema.Number });
+const Live = Schema.Struct({ elapsed_s: Schema.Number, seconds: Schema.Number, score: Score, ended: Schema.Union([Schema.Boolean, Schema.String]), chat_lines: Schema.Number });
 
 /** `team.json`, the team run's record at its end. */
 const Final = Schema.Struct({
@@ -117,7 +132,7 @@ const failed = (value: string): ToolResult => ({ content: [{ type: "text", text:
 
 const textOf = (result: ToolResult): string => result.content.map((each) => (each.type === "text" ? each.text : "")).join("\n");
 
-const mailText = (line: Mail): string => `#${line.n} ${line.time.slice(11, 19)} ${line.from} -> ${line.to}: ${line.text}`;
+const chatText = (line: ChatLine): string => `#${line.n} ${line.time.slice(11, 19)} <${line.from}> ${line.text}`;
 
 /** One team run's director: the runs it starts and what it reads of them. */
 export class Director {
@@ -297,7 +312,7 @@ export class Director {
 
 		if (final !== undefined) return `final score: ${JSON.stringify(final.score ?? final.failure)}`;
 
-		return live === undefined ? "score: none yet" : `score so far (${Math.round(live.elapsed_s)} of ${live.seconds} s, ${live.messages} messages): ${JSON.stringify(live.score)}`;
+		return live === undefined ? "score: none yet" : `score so far (${Math.round(live.elapsed_s)} of ${live.seconds} s, ${live.chat_lines} chat lines): ${JSON.stringify(live.score)}`;
 	}
 
 	#milestones(teamDir: string): ReadonlyArray<string> {
@@ -332,7 +347,7 @@ export class Director {
 		return Result.isSuccess(read) ? read.success : names.map((name) => offline(name, 0));
 	}
 
-	/** What changed since the last check-in, then the status: new messages, deaths, milestones, and the run's end. */
+	/** What changed since the last check-in, then the status: new chat, deaths, milestones, and the run's end. */
 	async checkIn(): Promise<ToolResult> {
 		const teamDir = this.#teamDir();
 
@@ -340,14 +355,14 @@ export class Director {
 		const teamRunId = basename(teamDir);
 		const cursorFile = join(this.#state, "check-in.json");
 		const saved = readJson(Cursor, cursorFile);
-		const before: Cursor = saved?.team_run_id === teamRunId ? saved : { team_run_id: teamRunId, mail: 0, deaths: {}, milestones: [], ended: false };
-		const mail = parseMail(tryOr(() => readFileSync(join(teamDir, TEAM_FILES.mail), "utf8"), ""));
+		const before: Cursor = saved?.team_run_id === teamRunId ? saved : { team_run_id: teamRunId, chat: 0, deaths: {}, milestones: [], ended: false };
+		const chat = parseChat(tryOr(() => readFileSync(join(teamDir, TEAM_FILES.chat), "utf8"), ""));
 		const players = await this.#players(teamDir);
 		const milestones = this.#milestones(teamDir);
 		const ended = existsSync(join(teamDir, TEAM_FILES.record));
 
 		const news = [
-			...mail.filter((line) => line.n > before.mail).map(mailText),
+			...chat.filter((line) => line.n > before.chat).map(chatText),
 			...players.filter((now) => now.deaths > (before.deaths[now.name] ?? 0)).map((now) => `${now.name} died (${now.deaths} deaths so far)`),
 			...milestones.filter((name) => !before.milestones.includes(name)).map((name) => `milestone reached: ${name}`),
 			...(ended && !before.ended ? ["the run ended"] : []),
@@ -355,7 +370,7 @@ export class Director {
 
 		writeJson(cursorFile, {
 			team_run_id: teamRunId,
-			mail: mail.at(-1)?.n ?? before.mail,
+			chat: chat.at(-1)?.n ?? before.chat,
 			deaths: Object.fromEntries(players.map((now) => [now.name, Math.max(now.deaths, before.deaths[now.name] ?? 0)])),
 			milestones: [...new Set([...before.milestones, ...milestones])],
 			ended,
@@ -387,31 +402,43 @@ export class Director {
 		};
 	}
 
-	readMail(since: number, limit: number): ToolResult {
+	readChat(since: number, limit: number): ToolResult {
 		const teamDir = this.#teamDir();
 
 		if (teamDir === undefined) return failed("no team run yet");
-		const lines = parseMail(tryOr(() => readFileSync(join(teamDir, TEAM_FILES.mail), "utf8"), "")).filter((line) => line.n > since);
+		const lines = parseChat(tryOr(() => readFileSync(join(teamDir, TEAM_FILES.chat), "utf8"), "")).filter((line) => line.n > since);
 
-		return text(lines.length === 0 ? "no messages" : lines.slice(-limit).map(mailText).join("\n"));
+		return text(lines.length === 0 ? "no chat" : lines.slice(-limit).map(chatText).join("\n"));
 	}
 
-	send(to: string, body: string): ToolResult {
+	async say(body: string): Promise<ToolResult> {
 		const teamDir = this.#teamDir();
+		const spec = teamDir === undefined ? undefined : readJson(TeamSpec, join(teamDir, "spec.json"));
 
-		if (teamDir === undefined || !this.#active()) return failed("no run is going: players hear messages only while they play");
+		if (teamDir === undefined || spec === undefined || !this.#active()) return failed("no run is going: players hear the director only while they play");
+		const said = directorSay(body, new Date().toISOString());
 
-		const line = directorMail(
-			rosterNames(teamDir).filter((name) => name !== DIRECTOR),
-			to,
-			body,
-			new Date().toISOString(),
-		);
+		if (Result.isFailure(said)) return failed(said.failure);
+		const root = this.#config.checkout;
 
-		if (Result.isFailure(line)) return failed(line.failure);
-		appendFileSync(join(teamDir, TEAM_FILES.mail), line.success);
+		const sent = Effect.scoped(
+			Effect.gen(function* () {
+				const sets = yield* Sets;
+				const target = yield* rconTarget(yield* sets.named(spec.set), root);
 
-		return text(`sent to ${to}`);
+				yield* Effect.provide(
+					Effect.forEach(said.success.commands, (command) => Rcon.use((rcon) => rcon.command(command))),
+					Rcon.layer(target),
+				);
+			}),
+		).pipe(Effect.provide(Sets.layer(root, process.env)), Effect.provide(BunServices.layer));
+
+		const result = await Effect.runPromise(Effect.result(sent));
+
+		if (Result.isFailure(result)) return failed(`the server did not take it: ${result.failure.message}`);
+		appendFileSync(join(teamDir, TEAM_FILES.chat), said.success.line);
+
+		return text(`said in chat as <${DIRECTOR}>`);
 	}
 
 	#shared(): string | undefined {
@@ -487,9 +514,9 @@ const StartArgs = Schema.Struct({
 
 const PlayerArgs = Schema.Struct({ player: Schema.String });
 
-const ReadMailArgs = Schema.Struct({ since: Schema.optionalKey(Schema.Number), limit: Schema.optionalKey(Schema.Number) });
+const ReadChatArgs = Schema.Struct({ since: Schema.optionalKey(Schema.Number), limit: Schema.optionalKey(Schema.Number) });
 
-const SendArgs = Schema.Struct({ to: Schema.String, text: Schema.String });
+const SayArgs = Schema.Struct({ text: Schema.String });
 
 const PathArgs = Schema.Struct({ path: Schema.String });
 
@@ -573,7 +600,7 @@ export const TOOLS: ReadonlyArray<Tool> = [
 	},
 	{
 		name: "check_in",
-		description: "What happened since the last check_in (new messages, deaths, milestones, the run's end), then team_status. Call it on each scheduled check.",
+		description: "What happened since the last check_in (new chat, deaths, milestones, the run's end), then team_status. Call it on each scheduled check.",
 		inputSchema: schemaOf({}, []),
 		handle: decoded(NoArgs, (director) => director.checkIn()),
 	},
@@ -584,16 +611,16 @@ export const TOOLS: ReadonlyArray<Tool> = [
 		handle: decoded(PlayerArgs, (director, { player }) => director.screen(player)),
 	},
 	{
-		name: "read_mail",
-		description: "The team's mailbox: every message players (and you) sent, numbered. `since` skips up to that number.",
-		inputSchema: schemaOf({ since: number("Show messages after this number."), limit: number("At most this many, the newest (default 40).") }, []),
-		handle: decoded(ReadMailArgs, (director, { since, limit }) => director.readMail(since ?? 0, limit ?? 40)),
+		name: "read_chat",
+		description: "The team's chat: every line players said in the game's chat, and what you said, numbered. `since` skips up to that number.",
+		inputSchema: schemaOf({ since: number("Show lines after this number."), limit: number("At most this many, the newest (default 40).") }, []),
+		handle: decoded(ReadChatArgs, (director, { since, limit }) => director.readChat(since ?? 0, limit ?? 40)),
 	},
 	{
-		name: "send_message",
-		description: `Sends a message, as ${DIRECTOR}, to one player or to all; it reaches them like a teammate's message at their next step. Up to 1000 characters.`,
-		inputSchema: schemaOf({ to: string("A player's name, or all."), text: string("The message.") }, ["to", "text"]),
-		handle: decoded(SendArgs, (director, args) => director.send(args.to, args.text)),
+		name: "say",
+		description: `Says text in the game's chat as <${DIRECTOR}>, to every player; it reaches each one as a server message at their next step. Up to 1000 characters.`,
+		inputSchema: schemaOf({ text: string("What to say.") }, ["text"]),
+		handle: decoded(SayArgs, (director, args) => director.say(args.text)),
 	},
 	{
 		name: "list_team_files",

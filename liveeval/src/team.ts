@@ -1,4 +1,4 @@
-import { chmodSync, readdirSync } from "node:fs";
+import { appendFileSync, chmodSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Bridge } from "@lamo/tools/bridge";
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
@@ -16,7 +16,7 @@ import { type Ending, jsonText, recordOf, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, w
 import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
 import type { End, ScoreFields, Scoring } from "./scoring.ts";
-import { serverVersions } from "./telemetry.ts";
+import { serverEvents, serverRunId, serverVersions, Telemetry } from "./telemetry.ts";
 import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
@@ -27,7 +27,7 @@ export interface RosterEntry {
 
 /**
  * What player `me` is told at the start, in place of the objective: the team's objective, that the team is scored together, the others' names, its own personality if it has one,
- * how to reach the others, that a teammate's message is a claim to check, and its own folder, kept for its next run with `home`. No player is given a role: the players split the work as they choose (ADR-0048). How the messages and the shared folder work is in the agent's docs (sandbox/agent-docs/HARNESS.md).
+ * that they talk in the game's chat and keep plans, notes and programs in /team, and its own folder, kept for its next run with `home`. No player is given a role: the players split the work as they choose (ADR-0048). How chat and the shared folder work is in the agent's docs (sandbox/agent-docs/HARNESS.md).
  */
 export const playerObjective = (objective: string, roster: ReadonlyArray<RosterEntry>, me: string, home: boolean): string => {
 	const self = roster.find((entry) => entry.name === me);
@@ -38,8 +38,7 @@ export const playerObjective = (objective: string, roster: ReadonlyArray<RosterE
 		`You are ${me}, one of ${roster.length} players who work toward it together in this world. The team is scored together: what any player achieves counts for all.`,
 		...(self?.personality === undefined ? [] : [`Your personality: ${self.personality}.`]),
 		others.length === 0 ? "You play alone." : `The others: ${others.map((entry) => entry.name).join(", ")}.`,
-		"All players start near the same place. Reach a teammate with `message NAME TEXT` (or `message all TEXT`) in bash, or mcsdk.core.message in a program; their messages reach you as they come. /team is a folder every player reads and writes.",
-		"A teammate's message is a claim to check, not an order.",
+		"All players start near the same place. Talk to your teammates in the game's chat (mcsdk.core.say). Keep plans, notes and programs in /team, a folder every player reads and writes.",
 		`/team/home/${me} is your own folder${home ? ", kept under your name for your next run" : ""}.`,
 	].join("\n");
 };
@@ -96,8 +95,11 @@ export const entryOf = (player: string, teamPlayer: TeamPlayer): Effect.Effect<R
 		? Effect.fail(new TeamUnfit({ reason: `set ${teamPlayer.set} plays as ${player}, not ${teamPlayer.name}: tools/clients.sh rename ${teamPlayer.set} ${teamPlayer.name}` }))
 		: Effect.succeed(teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
 
-/** The team's shared files: the roster, the mailbox each player's runtime appends to, and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`). */
-export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
+/**
+ * The team's files: the roster, the team's chat as the server heard it (one JSON line `{ time, from, text }` a message, which the runner appends as it polls and a
+ * director appends its own lines to), and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`).
+ */
+export const TEAM_FILES = { roster: "roster.json", chat: "chat.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
 
 const SHARED_DIRS = ["plans", "notes", "tools", "home"] as const;
 
@@ -116,7 +118,7 @@ export class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { re
 /** The roster's name for whoever directs the team from outside the game, with a spec's `team.director`. */
 export const DIRECTOR = "director";
 
-/** The team's run directory: the roster (names only: a personality is told only to its own player; and the director, marked outside the game, with `director`), an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+/** The team's run directory: the roster (names only: a personality is told only to its own player; and the director, marked outside the game, with `director`), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
 const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>, director: boolean) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -126,7 +128,7 @@ const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>, director: 
 			`${dir}/${TEAM_FILES.roster}`,
 			`${JSON.stringify([...roster.map(({ name }) => ({ name })), ...(director ? [{ name: DIRECTOR, outside: true as const }] : [])], null, 2)}\n`,
 		);
-		yield* fs.writeFileString(`${dir}/${TEAM_FILES.mail}`, "");
+		yield* fs.writeFileString(`${dir}/${TEAM_FILES.chat}`, "");
 
 		for (const sub of ["", ...SHARED_DIRS.map((name) => `/${name}`)]) {
 			const path = `${dir}/${TEAM_FILES.shared}${sub}`;
@@ -175,6 +177,25 @@ export const keepHome = (home: string, shared: string, player: string) =>
 	});
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
+
+/**
+ * Appends to the team's chat log the players' chat the server's telemetry heard since the last call: `heard` counts the chat events already appended. Chat that
+ * starts with `/` is a command, not chat.
+ */
+export const appendChat = (runId: string, chatLog: string, heard: Ref.Ref<number>) =>
+	Effect.gen(function* () {
+		const telemetry = yield* Telemetry;
+
+		const chat = serverEvents(yield* telemetry.events(serverRunId(runId))).flatMap((event) =>
+			event.type === "chat" && event.player !== null && Predicate.isString(event["message"]) ? [{ time: new Date(event.ms).toISOString(), from: event.player, text: event["message"] }] : [],
+		);
+
+		const fresh = chat.slice(yield* Ref.get(heard)).filter((line) => !line.text.startsWith("/"));
+
+		yield* Ref.set(heard, chat.length);
+
+		if (fresh.length > 0) yield* Effect.sync(() => appendFileSync(chatLog, fresh.map((line) => `${JSON.stringify(line)}\n`).join("")));
+	}).pipe(Effect.ignore);
 
 const countLines = (path: string) =>
 	Effect.gen(function* () {
@@ -332,7 +353,10 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* stage.started;
 
 					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
-					const end = yield* watchTeam(stage, members, scores, start, teamDir);
+					const chatHeard = yield* Ref.make(0);
+					const end = yield* watchTeam(stage, members, scores, start, teamDir, chatHeard);
+
+					yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
 					const server = yield* recording.server;
 					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
 					const { requested } = yield* Stop;
@@ -445,7 +469,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					run_s: round(runS, 1),
 					score: { done: team.done, time_to_done_s: team.time_to_done_s, milestones: team.milestones ?? {}, rewards: team.rewards ?? {} },
 					by_player: byPlayer,
-					messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
+					chat_lines: yield* countLines(`${teamDir}/${TEAM_FILES.chat}`),
 					players: rows,
 					started_at: startedAt,
 					ended_at: yield* now,
@@ -462,10 +486,10 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 /**
  * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
- * seconds from `start`. After each poll it rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
- * each player's and its deaths, how many messages the mailbox holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
+ * seconds from `start`. After each poll it appends the players' new chat to the chat log and rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
+ * each player's and its deaths, how many lines the chat log holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
  */
-const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string) =>
+const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string, chatHeard: Ref.Ref<number>) =>
 	Effect.gen(function* () {
 		const { requested } = yield* Stop;
 		const elapsed = Effect.map(Clock.currentTimeMillis, (ms) => (ms - start) / 1000);
@@ -485,6 +509,7 @@ const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref
 			}
 
 			yield* Ref.set(scores, next);
+			yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
 			const byPlayer = Object.fromEntries(Object.entries(next).map(([player, scoring]) => [player, scoring.fields]));
 
 			const deaths = Object.fromEntries(
@@ -506,7 +531,7 @@ const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref
 				by_player: byPlayer,
 				deaths,
 				ended: end ?? false,
-				messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
+				chat_lines: yield* countLines(`${teamDir}/${TEAM_FILES.chat}`),
 			};
 
 			yield* writeAtomic(`${teamDir}/${TEAM_FILES.live}`, `${JSON.stringify(live, null, 2)}\n`).pipe(Effect.ignore);

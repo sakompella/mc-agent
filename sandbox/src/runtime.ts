@@ -47,7 +47,7 @@ import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
-import { followMail, postMail, type Team } from "./team.ts";
+import type { Team } from "./team.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
@@ -315,7 +315,7 @@ const fillWorkspace = (
 	const teamDoc =
 		team === undefined
 			? ""
-			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game, directs the team)" : ""}`).join(", ")}.\n`;
+			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game: directs the team, and speaks in chat as <" + name + ">)" : ""}`).join(", ")}.\n`;
 
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
@@ -385,7 +385,7 @@ export type RuntimeOptions = {
 	 * the bash ids of the new run start again from 1. `knowledgeSeed` is not used with it.
 	 */
 	carriedWorkspace?: string;
-	/** The team the run plays in: its messages reach the main conversation as events, `message` requests go to its mailbox, and its shared folder is `/team` in the run's containers (`containerEnv`). */
+	/** The team the run plays in: its roster is in the harness doc, and its shared folder is `/team` in the run's containers (`containerEnv`). */
 	team?: Team;
 };
 
@@ -701,7 +701,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		images,
 		papercut,
-		team: team === undefined ? undefined : { player: team.player, roster: team.roster, post: (line) => postMail(team.mail, line) },
 		deaths: { onDeath },
 		onExecutions: (live) => {
 			liveExecutions = live;
@@ -726,8 +725,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 		return failed([broker.error.message, ...closed.map(({ step, message }) => `${step}: ${message}`)].join("; "));
 	}
-
-	const stopMail = team === undefined ? () => undefined : followMail(team.mail, team.player, ({ from, to, text }) => game.events.append({ kind: "message", from, to, text }));
 
 	let asked = 0;
 	let stopping: Promise<StepFailure[]> | null = null;
@@ -803,7 +800,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			(stopping ??= (async () => {
 				const own = await runSteps([
 					{ name: "workspace copy", run: saveWorkspace },
-					{ name: "mail follower", run: stopMail },
 					{ name: "broker", run: broker.value.stop },
 					{ name: "trace", run: () => trace.value.close() },
 					{ name: "event log", run: () => eventLog.value.close() },

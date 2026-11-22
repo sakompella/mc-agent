@@ -95,8 +95,6 @@ const SANDBOX_SCHEMAS = [
 	closed("say", { text: ChatText }),
 	closed("papercut", PapercutArgs),
 	closed("notify", { text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
-	closed("message", { to: Type.String({ minLength: 1, maxLength: 16 }), text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
-	closed("team.roster", {}),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("settled", { command: Type.String({ minLength: 1, maxLength: 256 }) }),
@@ -168,9 +166,6 @@ export type SandboxResults = AiResults & {
 	papercut: { recorded: true };
 	/** The note's sequence number in the run's events. */
 	notify: { seq: number };
-	/** The teammate or `all` the message went to; the mailbox line is the runtime's to deliver. */
-	message: { sent: true; to: string };
-	"team.roster": { player: string; roster: readonly sdk.TeamMember[] };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
 	settled: SettledOutcome;

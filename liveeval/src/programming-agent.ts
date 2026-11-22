@@ -143,7 +143,7 @@ export interface ProgrammingAgentOptions {
 	readonly image?: string;
 	/** The segment of a stopped run this one goes on from (`sandbox/src/cli.ts`, `--continue`): its agent's run directory, why it stopped, the run's play time. */
 	readonly continued?: { readonly from: string; readonly why: string; readonly played_s: number };
-	/** The team run's directory, with its roster, mailbox and shared folder (`team.ts`, `sandbox/src/cli.ts --team-dir`), when the agent plays in a team. */
+	/** The team run's directory, with its roster and shared folder (`team.ts`, `sandbox/src/cli.ts --team-dir`), when the agent plays in a team. */
 	readonly teamDir?: string;
 }
 
