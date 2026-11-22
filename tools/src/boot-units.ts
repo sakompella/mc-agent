@@ -81,7 +81,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 			name: "lamo-replay@.service",
 			text: [
 				section("Unit", ["Description=Recording proxy of set %i (replays)", "After=lamo-server@%i.service"]),
-				section("Service", ["Type=exec", line("ExecStart", ...mc("run-replay")), ...supervised(10, "SuccessExitStatus=143", "TimeoutStopSec=30")]),
+				section("Service", ["Type=exec", line("ExecStart", ...mc("run-replay")), ...supervised(10, "SuccessExitStatus=130 143", "TimeoutStopSec=30")]),
 				install,
 			].join("\n"),
 		},

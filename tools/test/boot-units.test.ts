@@ -91,6 +91,10 @@ test("the server unit is up once Paper has finished loading, and a stop that Pap
 	expect(unit).toContain("Restart=on-failure");
 });
 
+test("the recording proxy stops cleanly on SIGTERM, which Effect's runtime answers with 130", () => {
+	expect(hostUnits(ENV_FILE).find((file) => file.name === "lamo-replay@.service")?.text).toContain("SuccessExitStatus=130 143");
+});
+
 test("a set's client starts after its server and restarts with it, but does not pull it in", () => {
 	const unit = hostUnits(ENV_FILE).find((file) => file.name === "lamo-client@.service")?.text ?? "";
 
