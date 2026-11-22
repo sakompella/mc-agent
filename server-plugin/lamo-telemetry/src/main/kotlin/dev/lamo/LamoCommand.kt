@@ -141,6 +141,9 @@ internal class LamoCommand(
         const val USAGE =
             "usage: /lamo run start <id> [<player>...] | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"
         private const val TICKS_PER_SECOND = 20
+
+        /** `run start <id>`: the three words before the player names. */
+        private const val START_ARGS = 3
         private val PLAYER_NAME = Regex("[A-Za-z0-9_]{1,16}")
 
         fun parse(args: Array<String>): Parsed =
@@ -148,9 +151,9 @@ internal class LamoCommand(
                 args.firstOrNull() == "world" -> parseWorld(args.drop(1))
                 args.firstOrNull() == "respawn" -> parseRespawn(args.drop(1))
                 args.firstOrNull() != "run" -> Parsed.Invalid(USAGE)
-                args.size >= 3 && args[1] == "start" ->
+                args.size >= START_ARGS && args[1] == "start" ->
                     try {
-                        val players = args.drop(3)
+                        val players = args.drop(START_ARGS)
                         require(players.all(PLAYER_NAME::matches)) { "a player name must match ${PLAYER_NAME.pattern}" }
                         Parsed.Start(RunId(args[2]), players)
                     } catch (e: IllegalArgumentException) {

@@ -9,6 +9,10 @@ import com.google.gson.JsonPrimitive
 import kotlin.math.abs
 
 internal object Json {
+    /** Numbers below this are rounded to four decimals; larger ones are written as they are. */
+    private const val ROUNDABLE_BELOW = 1e12
+    private const val ROUNDING_STEPS = 10_000.0
+
     private val gson = GsonBuilder().serializeNulls().disableHtmlEscaping().create()
 
     fun line(event: Event): String =
@@ -38,7 +42,7 @@ internal object Json {
     private fun number(d: Double): JsonElement =
         when {
             !d.isFinite() -> JsonNull.INSTANCE
-            abs(d) < 1e12 -> JsonPrimitive(Math.round(d * 10_000) / 10_000.0)
+            abs(d) < ROUNDABLE_BELOW -> JsonPrimitive(Math.round(d * ROUNDING_STEPS) / ROUNDING_STEPS)
             else -> JsonPrimitive(d)
         }
 }

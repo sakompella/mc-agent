@@ -30,7 +30,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
 
     private class Line(val event: Event) : Item
 
-    private class Open(val file: Path, val done: CompletableFuture<Void?>) : Item
+    private class Open(val file: Path, val done: CompletableFuture<Unit>) : Item
 
     private class Close(val done: CompletableFuture<RunSummary>) : Item
 
@@ -100,7 +100,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
         check(active == null) { "run ${active?.value} is already active" }
         val file = runFile(id)
         check(!Files.exists(file)) { "run id ${id.value} was used before" }
-        val done = CompletableFuture<Void?>()
+        val done = CompletableFuture<Unit>()
         queue.add(Open(file, done))
         done.awaitWriter()
         droppedRecords.set(0)
@@ -129,7 +129,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
     private fun <T> CompletableFuture<T>.awaitWriter(): T =
         try {
             get(CONTROL_TIMEOUT_S, TimeUnit.SECONDS)
-        } catch (e: ExecutionException) {
+        } catch (@Suppress("SwallowedException") e: ExecutionException) { // its cause is what gets thrown; the wrapper adds nothing
             throw e.cause as? IOException ?: IOException(e.cause)
         } catch (e: TimeoutException) {
             throw IOException("writer thread did not answer in $CONTROL_TIMEOUT_S s", e)
@@ -211,7 +211,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
         try {
             sinks.run = OpenRun(open.file, Files.newBufferedWriter(open.file, UTF_8, CREATE_NEW, WRITE))
             runEventCount.set(0)
-            open.done.complete(null)
+            open.done.complete(Unit)
         } catch (e: IOException) {
             open.done.completeExceptionally(e)
         }

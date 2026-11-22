@@ -21,7 +21,10 @@ class RecorderTest {
         recorder = Recorder(dir, 1_000, Logger.getAnonymousLogger())
     }
 
-    @AfterEach fun shut() = recorder.close()
+    @AfterEach
+    fun shut() {
+        recorder.close()
+    }
 
     private fun event(tick: Long, type: String) = Event(tick, 1_000 + tick, "lamo", type, mapOf("n" to tick))
 
@@ -77,8 +80,8 @@ class RecorderTest {
     fun eventsReachTheFileWithoutAStopWithinAFewHundredMillis() {
         val id = RunId("r1")
         recorder.startRun(id)
-        repeat(50) {
-            recorder.emit(event(it.toLong(), "tick"))
+        repeat(50) { tick ->
+            recorder.emit(event(tick.toLong(), "tick"))
             Thread.sleep(20)
         }
         assertTrue(Files.readAllLines(recorder.runFile(id)).size >= 30)

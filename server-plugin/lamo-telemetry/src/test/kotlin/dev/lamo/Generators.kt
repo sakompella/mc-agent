@@ -4,6 +4,7 @@ import com.google.gson.JsonElement
 import com.google.gson.JsonParser
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
+import com.google.gson.stream.JsonToken
 import dev.hegel.Generator
 import dev.hegel.Generators.booleans
 import dev.hegel.Generators.characters
@@ -61,8 +62,10 @@ internal val event: Generator<Event> = composite { tc: TestCase ->
 
 /** Parses with a real, strict JSON reader, so the property tests do not trust the code under test to read its own output. */
 internal fun parseStrictly(json: String): JsonElement {
-    val reader = JsonReader(StringReader(json)).apply { strictness = Strictness.STRICT }
-    return JsonParser.parseReader(reader).also { assertTrue(reader.peek() == com.google.gson.stream.JsonToken.END_DOCUMENT, "text after the value") }
+    return JsonReader(StringReader(json)).use { reader ->
+        reader.strictness = Strictness.STRICT
+        JsonParser.parseReader(reader).also { assertTrue(reader.peek() == JsonToken.END_DOCUMENT, "text after the value") }
+    }
 }
 
 /** [expected] is what was handed to [Json]; [actual] is what came back out of a parser. */
