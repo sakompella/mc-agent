@@ -134,6 +134,9 @@ The switch is `MC_REPLAY_PORT` in the set's settings file, off when unset. With 
 
 Nothing deletes replays: the spools (`MC_SERVER_DIR/replays/` of each set) and the per-run cuts (`logs/runs/RUN*/replays/`) only grow. A connected client takes about 31 MB an hour, compressed, while it plays (7.8 MB in 15 minutes of a T11 run); a server with four clients playing all day, about 3 GB a day. The proxy appends a line to `MC_SERVER_DIR/replays/usage.jsonl` when it starts and when the day changes: the local `date`, the time `at`, and the spool's `bytes` and number of `files`. The switch needs the server on the host whose units run it; a server reached over `MC_SERVER_SSH` gets no proxy.
 
+`bun tools/src/replay-backfill.ts [--since ISO] [--set SET] [--dry-run] [RUN_DIR...]` cuts the replay of each scored run that has none (one recorded before its set had the switch, or whose cut failed) from its server's spool, MC_PLAYER_OF's for a team member, over the record's start to end, and adds `recordings.replay` to its `run.json`; a `run.json` liveeval would not write back byte for byte keeps its text and gets `replays/backfill.json` instead.
+It only reads spools, open `.part` files included, and prints one line per run; `--dry-run` writes nothing.
+
 Turn it on for a set (here `lamo_b`; the default set's file is `run/site.env`), under the set's live lock:
 
 ```sh
