@@ -74,6 +74,7 @@ const gatherReport = (facts: StepFacts, ending: Ending): GatherAfter => ({
 	gained: facts.gathered?.gained ?? [],
 	tried: facts.gathered?.tried ?? 0,
 	skipped: facts.gathered?.skipped ?? [],
+	leaves: facts.gathered?.leaves ?? 0,
 });
 
 const clickReport = ({ frame, state, changed }: StepFacts, ending: Ending): ClickAfter => ({ frame, state, changed, ...ending });

@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
@@ -114,16 +114,16 @@ test("the conditions digest changes with each field that changes the run, and no
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
-test("a spec that leaves reads out has the three approved helper reads on, one that says none has none, and visible surfaces, item names, screen cues and subtitles only when named, each a different condition", () => {
+test("a spec that leaves reads out has the entities, crosshair, height grid and visible surfaces reads on, one that says none has none, and item names, screen cues and subtitles only when named, each a different condition", () => {
 	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
 	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });
-	const surfaces = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "visibleSurfaces"] } });
+	const surfaces = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid"] } });
 	const items = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "itemNames"] } });
 	const cues = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "screenCues"] } });
 
 	const subtitles = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: ["entities", "crosshair", "heightGrid", "subtitles"] } });
 
-	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid"]);
+	expect(plain.agent.reads).toEqual(["entities", "crosshair", "heightGrid", "visibleSurfaces"]);
 	expect(none.agent.reads).toEqual([]);
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(none));
 	expect(conditionsDigest(plain)).not.toBe(conditionsDigest(surfaces));
@@ -274,22 +274,32 @@ test("a spec's agent.coordinates (off by default) adds the coordinates read, onc
 	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "a.json")).agent;
 
 	expect(loaded({}).reads).not.toContain("coordinates");
-	expect(loaded({ coordinates: true }).reads).toEqual([...loaded({}).reads, "coordinates"]);
-	expect(loaded({ coordinates: true, reads: ["entities", "coordinates"] }).reads).toEqual(["entities", "coordinates"]);
+	expect(loaded({ coordinates: true }).reads).toEqual(["entities", "crosshair", "heightGrid", "visibleSurfaces", "coordinates", "around"]);
+	expect(loaded({ coordinates: true, reads: ["entities", "coordinates"] }).reads).toEqual(["entities", "coordinates", "around"]);
 	expect(conditionsDigest(decode({ play, agent: { coordinates: true } }))).not.toBe(conditionsDigest(decode({ play })));
 });
 
-test("a spec's agent.sight is screen by default, around adds the around read once, and sets runs apart", () => {
+test("a spec's agent.sight is around by default and adds the around read once, screen leaves it off, and each sets runs apart", () => {
 	const play = { kind: "bench" as const, task: "T13", seed: 1 };
 	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "a.json")).agent;
 
-	expect(loaded({}).sight).toBe("screen");
-	expect(loaded({}).reads).not.toContain("around");
-	expect(loaded({ sight: "around" }).reads).toEqual([...loaded({}).reads, "around"]);
-	expect(loaded({ sight: "around", reads: ["entities", "around"] }).reads).toEqual(["entities", "around"]);
+	expect(loaded({}).sight).toBe("around");
+	expect(loaded({}).reads).toEqual(["entities", "crosshair", "heightGrid", "visibleSurfaces", "around"]);
+	expect(loaded({ sight: "screen" }).reads).toEqual(["entities", "crosshair", "heightGrid", "visibleSurfaces"]);
+	expect(loaded({ reads: ["entities", "around"] }).reads).toEqual(["entities", "around"]);
+	expect(loaded({ reads: ["entities"] }).reads).toEqual(["entities", "around"]);
+	expect(loaded({ sight: "screen", reads: ["entities"] }).reads).toEqual(["entities"]);
 	// SAFETY: a spec file is untyped JSON; "everywhere" is not a sight the type allows, which is what the check is for.
 	expect(Result.isFailure(specOf({ play, agent: { sight: "everywhere" } } as never, "a.json"))).toBe(true);
-	expect(conditionsDigest(decode({ play, agent: { sight: "around" } }))).not.toBe(conditionsDigest(decode({ play })));
+	expect(conditionsDigest(decode({ play, agent: { sight: "screen" } }))).not.toBe(conditionsDigest(decode({ play })));
+});
+
+test("the example specs load, and smoke-screen is the screen-sight, three-read condition smoke used to be", () => {
+	const load = (name: string) => Result.getOrThrow(specOf(JSON.parse(readFileSync(new URL(`../specs/${name}.json`, import.meta.url), "utf8")), `${name}.json`)).agent;
+
+	expect(load("smoke").sight).toBe("around");
+	expect(load("smoke-screen").sight).toBe("screen");
+	expect(load("smoke-screen").reads).toEqual(["entities", "crosshair", "heightGrid"]);
 });
 
 test("a spec's agent.wiki (off by default) is the default wiki directory for true, a path relative to the spec otherwise, and sets runs apart", () => {

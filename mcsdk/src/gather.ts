@@ -53,6 +53,17 @@ const PICKUP_MAX_MS = 2500;
 /** How long `mine` waits for the drop to reach the inventory before `gather` walks onto it. */
 const MINE_PICKUP_MS = 600;
 
+/** Leaves, and only leaves, stand in the way of a log and are broken for it: the crosshair is on one when it is. */
+const isLeaves = (name: string): boolean => name.endsWith("_leaves");
+
+/** How long the leaves on the line to a block are mined at once, and how many times in a row leaves are cleared before the block is given up. */
+const LEAVES_MS = 5000;
+
+const MAX_LEAF_CLEARS = 6;
+
+/** What leaves drop that a walk over the drop picks up: counted as no gain of the block the gather is after. */
+const LEAF_DROP = /_sapling$|^(stick|apple)$/;
+
 const isRefusal = (error: BotProblem): error is BotRefusal => error.kind === "NoItem" || error.kind === "WrongScreen" || error.kind === "NoTarget" || error.kind === "Aborted";
 
 /** The items a frame shows the player holds, by game id: the hotbar and the inventory. */
@@ -91,8 +102,8 @@ const inReach = (seen: Observation, id: string): boolean => {
 	return target?.kind === "target" && target.name === id && (target.inReach === true || (target.inReach === undefined && target.blocks !== undefined && target.blocks <= REACH_BLOCKS));
 };
 
-/** What a gather knows as it goes: its first and latest input, how it ended or failed, the blocks it gave up on and the bearings they were at, and how many blocks it went for. */
-type Run = { first?: Applied; latest?: Applied; by: StepEnd | null; failure: PlumbingError | null; skipped: Skipped[]; bearings: number[]; tried: number };
+/** What a gather knows as it goes: its first and latest input, how it ended or failed, the blocks it gave up on and the bearings they were at, how many blocks it went for and how many leaves it broke on the way. */
+type Run = { first?: Applied; latest?: Applied; by: StepEnd | null; failure: PlumbingError | null; skipped: Skipped[]; bearings: number[]; tried: number; leaves: number };
 
 type Approach = { kind: "reached" } | { kind: "stopped" } | { kind: "gave-up"; reason: Skipped["reason"]; at?: number };
 
@@ -122,9 +133,9 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		return Result.err({ kind: "NoItem", phase: "validation", item: leastTool(plan), message: `${id} drops nothing without a ${leastTool(plan)} or better, and none is held` });
 	const started = performance.now();
 	const remaining = (): number => maxMs - (performance.now() - started);
-	const budget = (ms: number): number => Math.max(1, Math.min(ms, Math.ceil(remaining())));
+	const budget = (ms: number): number => Math.max(1, Math.min(Math.ceil(ms), Math.ceil(remaining())));
 
-	const run: Run = { by: null, failure: null, skipped: [], bearings: [], tried: 0 };
+	const run: Run = { by: null, failure: null, skipped: [], bearings: [], tried: 0, leaves: 0 };
 
 	let last = seenOf(before);
 	let now = before;
@@ -234,7 +245,38 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 	const ahead = (seen: Observation): boolean =>
 		seen.crosshair?.kind === "target" && seen.crosshair.name === id && !run.bearings.some((skipped) => seen.camera !== undefined && apart(skipped, seen.camera.yaw) < SKIP_DEGREES);
 
-	const gain = (seen: Observation): number => total(gainOf(changesBetween(seenOf(before), seenOf(seen)).inventory));
+	/** What the inventory gained since the call, less what leaves dropped: the drops of the leaves broken on the way are not the block's. */
+	const counted = ({ name }: { name: string }): boolean => run.leaves === 0 || !LEAF_DROP.test(name);
+
+	const gains = (seen: Observation): { name: string; count: number }[] => gainOf(changesBetween(seenOf(before), seenOf(seen)).inventory).filter(counted);
+
+	const gain = (seen: Observation): number => total(gains(seen));
+
+	/** Whether the crosshair is on a block of leaves within reach, and the gather is not after leaves itself. */
+	const leavesAhead = (seen: Observation): boolean => {
+		const target = seen.crosshair;
+
+		return (
+			!isLeaves(id) && target?.kind === "target" && isLeaves(target.name) && (target.inReach === true || (target.inReach === undefined && target.blocks !== undefined && target.blocks <= REACH_BLOCKS))
+		);
+	};
+
+	/** Breaks the leaves on the line to the block, with the crosshair on each as it breaks, until the crosshair is on something else or the run ends; false when the run ended. */
+	const clearLeaves = async (): Promise<boolean> => {
+		for (let clears = 0; clears < MAX_LEAF_CLEARS && leavesAhead(now); clears++) {
+			const mined = await take(await mineStep(kit, { maxMs: budget(LEAVES_MS), pickupMs: 0, guards, signal }));
+
+			if (mined === null) return false;
+
+			if (mined.isErr()) return true;
+			run.leaves += 1;
+
+			if ((await watch()) === null) return false;
+			last = seenOf(now);
+		}
+
+		return true;
+	};
 
 	/** Pitches the camera, down first, until a block of `id` is within reach under the crosshair: where a trunk's foot is. */
 	const sweep = async (): Promise<boolean> => {
@@ -286,6 +328,13 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 			if (aimed === null) return { kind: "stopped" };
 
 			if (inReach(aimed, id)) return { kind: "reached" };
+
+			if (leavesAhead(aimed)) {
+				if (!(await clearLeaves())) return { kind: "stopped" };
+
+				if (inReach(now, id)) return { kind: "reached" };
+			}
+
 			const keys = jumping ? ({ forward: 1, strafe: 0, jump: true } as const) : ({ forward: 1, strafe: 0 } as const);
 
 			const walked = await take(
@@ -308,6 +357,14 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 
 			if (walked.value.endedBy === "blocked") {
 				if (inReach(now, id)) return { kind: "reached" };
+
+				if (leavesAhead(now)) {
+					if (!(await clearLeaves())) return { kind: "stopped" };
+
+					if (inReach(now, id)) return { kind: "reached" };
+					jumping = false;
+					continue;
+				}
 
 				if (jumping) return { kind: "gave-up", reason: "blocked", at };
 				jumping = true;
@@ -341,7 +398,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		}
 
 		const need = count - held;
-		const mined = await take(await mineStep(kit, { maxMs: budget(MINE_MS), pickupMs: MINE_PICKUP_MS, guards, signal }, ({ changed }) => total(gainOf(changed.inventory)) >= need));
+		const mined = await take(await mineStep(kit, { maxMs: budget(MINE_MS), pickupMs: MINE_PICKUP_MS, guards, signal }, ({ changed }) => total(gainOf(changed.inventory).filter(counted)) >= need));
 
 		if (mined === null) return "stopped";
 
@@ -359,7 +416,10 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		}
 
 		const ms = Math.min(PICKUP_MAX_MS, PICKUP_BASE_MS + (away ?? 2) * PICKUP_PER_BLOCK_MS);
-		const walked = await take(await heldStep(kit, seen, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: budget(ms), guards, signal, until: ({ changed }) => changed.inventory.length > 0 }));
+
+		const walked = await take(
+			await heldStep(kit, seen, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: budget(ms), guards, signal, until: ({ changed }) => total(gainOf(changed.inventory).filter(counted)) > 0 }),
+		);
 
 		if (walked === null) return "stopped";
 		const after = await watch();
@@ -433,7 +493,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 
 		return seen.map((frame) => ({
 			...stepAfter(before, frame, run.by ?? "done"),
-			gathered: { got: gain(frame), gained: gainOf(changesBetween(seenOf(before), seenOf(frame)).inventory), tried: run.tried, skipped: run.skipped },
+			gathered: { got: gain(frame), gained: gains(frame), tried: run.tried, skipped: run.skipped, leaves: run.leaves },
 		}));
 	};
 
