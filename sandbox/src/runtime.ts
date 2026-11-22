@@ -1,21 +1,5 @@
 import type { HelperRead, StateDump } from "../../mcsdk/src/public.ts";
-import {
-	appendFileSync,
-	chmodSync,
-	copyFileSync,
-	cpSync,
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	readlinkSync,
-	renameSync,
-	rmSync,
-	statSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -39,7 +23,7 @@ import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
-import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge, WIKI_DIR, WIKI_POINTER } from "./knowledge.ts";
 import { checkoutImageInputs, staleImageRefusal } from "./image-inputs.ts";
 import { type ImageInfo, inspectImage, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
@@ -306,7 +290,10 @@ const fillWorkspace = (
 	act: boolean,
 	team: Team | undefined,
 ): void => {
-	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
+	const hasWiki = existsSync(join(workspace, WIKI_DIR));
+	const readme = readFileSync(join(SDK_SOURCE, "README.md"), "utf8");
+
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "README.md"), hasWiki ? readme.replace("\n## ", `\n${WIKI_POINTER}\n\n## `) : readme);
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
@@ -362,6 +349,8 @@ export type RuntimeOptions = {
 	rateLimitPolicy?: RateLimitPolicy;
 	onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>;
 	knowledgeSeed?: string;
+	/** A generated game wiki (`tools/src/wiki.ts`), a directory, copied into the workspace as `wiki`; its sha256 goes in the manifest's `knowledge.wikiSha256`. Not used with `carriedWorkspace`, which keeps whatever its `wiki` was. */
+	wikiDirectory?: string;
 	reads?: readonly HelperRead[];
 	/** How far the height grid reaches, recorded in the manifest's switches (`gridAhead`, `gridOwnColumn`); the default's when left out. */
 	gridReach?: GridReach;
@@ -489,6 +478,14 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				: `cannot carry the workspace ${options.carriedWorkspace}: ${String(seeded.error)}`,
 		);
 	const seedSha256 = seeded.value;
+
+	const wikiSeeded =
+		options.carriedWorkspace !== undefined || options.wikiDirectory === undefined
+			? Result.ok(null)
+			: (await unshareCommand([process.execPath, KNOWLEDGE, "--wiki", resolve(options.wikiDirectory), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
+
+	if (wikiSeeded.isErr()) return fail(`cannot copy the wiki ${options.wikiDirectory}: ${String(wikiSeeded.error)}`);
+	const wikiSha256 = wikiSeeded.value;
 	const { aiConfig, about, team } = options;
 	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
@@ -521,7 +518,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		code: codeRevision(),
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value.id : null, made.value),
 		set: about.set,
-		knowledge: { seedSha256 },
+		knowledge: wikiSha256 === null ? { seedSha256 } : { seedSha256, wikiSha256 },
 		switches: {
 			heightGrid: options.reads?.includes("heightGrid") ?? false,
 			crosshair: options.reads?.includes("crosshair") ?? false,

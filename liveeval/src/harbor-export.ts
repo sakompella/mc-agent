@@ -168,7 +168,7 @@ const describedPart = (description: PythonFields, raw: boolean): PythonFields =>
 					resources: scalars(settings["resources"]),
 					pause: scalars(settings["pause"]),
 					switches: scalars(settings["switches"]),
-					knowledge: isFields(knowledge) ? pick(knowledge, "seedSha256") : null,
+					knowledge: isFields(knowledge) ? pick(knowledge, "seedSha256", "wikiSha256") : null,
 					args: raw ? (settings["args"] ?? []) : flags(texts(settings["args"])),
 				}
 			: null,

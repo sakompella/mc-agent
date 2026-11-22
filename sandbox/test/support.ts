@@ -237,7 +237,21 @@ export const simRuntime = async (
 	more: Partial<
 		Pick<
 			RuntimeOptions,
-			"aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads" | "gridReach" | "porcelain" | "frames" | "bashWaitMs" | "frameFormat" | "team"
+			| "aiConfig"
+			| "env"
+			| "about"
+			| "rateLimitPolicy"
+			| "onRateLimit"
+			| "knowledgeSeed"
+			| "wikiDirectory"
+			| "unshare"
+			| "reads"
+			| "gridReach"
+			| "porcelain"
+			| "frames"
+			| "bashWaitMs"
+			| "frameFormat"
+			| "team"
 		>
 	> = {},
 	world: World = new World(),

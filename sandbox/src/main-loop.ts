@@ -30,6 +30,7 @@ import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { ACT_DESCRIPTION, ACT_TIMEOUT_MS, ActArgs, openActs } from "./act.ts";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
 import { openDeathLines } from "./death-lines.ts";
+import { WIKI_POINTER } from "./knowledge.ts";
 import type { ForkTask } from "./fork.ts";
 import type { Team } from "./team.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
@@ -326,9 +327,9 @@ const duration = (seconds: number): string => {
 };
 
 /** The paragraphs of the system prompt, the main conversation's and a fresh task child's alike: the player, the sandbox, the workspace, the SDK, the messages and `papercut`. */
-const sandboxParagraphs = (player: string | null): string[] => [
+const sandboxParagraphs = (player: string | null, wiki: boolean): string[] => [
 	`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
-	"Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with `bun run`. `tsc` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.",
+	`Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with \`bun run\`. \`tsc\` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.${wiki ? ` ${WIKI_POINTER}` : ""}`,
 	'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
 	"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
 	"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",
@@ -338,10 +339,10 @@ const sandboxParagraphs = (player: string | null): string[] => [
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It says the run's rules, that no one answers during it or reads the
  * replies, and its end, at the time limit or when the objective is met; the objective and the time limit are in the first message (`runStarted`). Its advice is to start
  * experimenting right away (Aditya, 2026-10-28) and to use subagents through the task tool (Aditya, 2026-11-15). It names the sandbox, the workspace, the SDK,
- * the messages and the `papercut` command, and points at the docs; the tools describe themselves.
+ * the messages and the `papercut` command, and points at the docs, and at the wiki when the run has one; the tools describe themselves.
  */
-export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">): string => {
-	const [first, ...rest] = sandboxParagraphs(player);
+export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">, wiki = false): string => {
+	const [first, ...rest] = sandboxParagraphs(player, wiki);
 
 	const silence =
 		team === undefined
@@ -356,7 +357,7 @@ export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">)
 };
 
 /** A fresh task child's system prompt: the main one without the run's rules and advice, as the child works on its task, not on the run's objective. */
-export const subagentPrompt = (player: string | null): string => sandboxParagraphs(player).join("\n\n");
+export const subagentPrompt = (player: string | null, wiki = false): string => sandboxParagraphs(player, wiki).join("\n\n");
 
 /** What a tool call answers: the text the model gets, whether it went well, the attributes of its trace span, and for a bash command the log of its whole output. */
 type ToolDone = { text: string; ok: boolean; attrs?: Record<string, Json>; log?: string };
