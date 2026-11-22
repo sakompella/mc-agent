@@ -242,6 +242,48 @@ describe("bash in the main loop, on a host environment", () => {
 		}
 	}, 120_000);
 
+	test("exit code 1 with no output answers as no output and is not an error; exit code 1 with output stays one", async () => {
+		const t = await simRuntime({ about: ABOUT });
+
+		const model = scriptedModel((heard) =>
+			heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "echo nope | grep yes" }), fauxToolCall("bash", { command: "echo why; exit 1" })] : [],
+		);
+
+		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace), 5_000);
+
+		await loop.deliver(testerSays("go"));
+		await until(() => model.results.length === 2);
+		await loop.stop();
+		expect(model.results).toEqual([
+			{ text: "no output (exit 1).", isError: false },
+			{ text: `exit code 1. Output (tail of ${join(t.runtime.layout.workspace, ".bash", "2.log")}):\nwhy\n`, isError: true },
+		]);
+		expect(records(t).map((record) => record.end?.status)).toEqual([
+			{ kind: "exited", code: 1 },
+			{ kind: "exited", code: 1 },
+		]);
+		await t.stop();
+	}, 60_000);
+
+	test("a timed-out command that pipes a program into tail keeps what the program wrote, and its answer says it was killed and where the log is", async () => {
+		const t = await simRuntime({ about: ABOUT });
+
+		const model = scriptedModel((heard) =>
+			heard === "Chat from tester: go" ? [fauxToolCall("bash", { command: "(for i in 1 2 3 4; do echo line$i; done; sleep 30) | tail -2; echo never", timeout: 1 })] : [],
+		);
+
+		const loop = await open(t, model, () => hostEnv(t.runtime.layout.workspace), 20_000);
+
+		await loop.deliver(testerSays("go"));
+		await until(() => model.results.length === 1, 30_000);
+		await loop.stop();
+		const log = join(t.runtime.layout.workspace, ".bash", "1.log");
+
+		expect(model.results).toEqual([{ text: `timed out after 1 s and was killed. Output (tail of ${log}, which holds everything it wrote before the kill):\nline3\nline4\n`, isError: true }]);
+		expect(records(t)[0]?.end?.status).toEqual({ kind: "timed-out" });
+		await t.stop();
+	}, 60_000);
+
 	test("a timeout ends a command; stopping the loop aborts a command still in its wait and ends one that answered running", async () => {
 		const t = await simRuntime({ about: ABOUT });
 
@@ -257,7 +299,7 @@ describe("bash in the main loop, on a host environment", () => {
 
 		await loop.deliver(testerSays("timeout"));
 		await until(() => ended(model, 1).length === 1);
-		expect(ended(model, 1)[0]).toMatch(/^bash 1 ended: ran \d+\.\d s, timed out after 0\.3 s\./);
+		expect(ended(model, 1)[0]).toMatch(/^bash 1 ended: ran \d+\.\d s, timed out after 0\.3 s and was killed\./);
 		await loop.deliver(testerSays("long"));
 		await until(() => records(t).length === 3);
 		await Bun.sleep(200);
@@ -465,8 +507,8 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			expect(performance.now() - started).toBeLessThan(10_000);
 			expect(model.results).toEqual([
 				{ text: "exit code 0. Output (tail of /work/.bash/1.log):\nquick\n", isError: false },
-				{ text: "running, id 2. Output so far is in /work/.bash/2.log; its end arrives as a message.", isError: false },
-				{ text: "running, id 3. Output so far is in /work/.bash/3.log; its end arrives as a message.", isError: false },
+				{ text: "running, id 2. Output so far is in /work/.bash/2.log; Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
+				{ text: "running, id 3. Output so far is in /work/.bash/3.log; Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
 			]);
 			await until(() => ended(model, 2).length === 1);
 			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran 2\.\d s, exit code 0\. Output \(tail of \/work\/\.bash\/2\.log\):\nslow\n$/)]);

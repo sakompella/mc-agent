@@ -435,7 +435,14 @@ describe("bot steps against the game simulator", () => {
 			world.items.set("hotbar:0", stack("oak_planks", 5));
 			world.items.set("inventory:7", stack("stick", 2));
 		});
-		expect(await sdk.bot.craft({ grid: pickaxe })).toMatchObject({ status: "error", error: { kind: "WrongScreen", screen: "game" } });
+		expect(await sdk.bot.craft({ grid: pickaxe })).toMatchObject({
+			status: "error",
+			error: {
+				kind: "WrongScreen",
+				screen: "game",
+				message: expect.stringContaining('needs an open crafting table, and the game screen is open: face a crafting table in reach and core.interact({ click: "use" }) to open it'),
+			},
+		});
 		run.world.screen = "crafting";
 		await Bun.sleep(150);
 		const crafted = await afterOf(await sdk.bot.craft({ grid: pickaxe }));

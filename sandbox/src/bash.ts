@@ -108,11 +108,75 @@ const leftText = (left: readonly number[]): string =>
 		? ""
 		: ` ${left.length === 1 ? "1 process it started is" : `${left.length} processes it started are`} still running (PID ${left.join(", ")}): ${left.length === 1 ? "it goes" : "they go"} on until killed with \`kill PID\` or until the run ends.`;
 
-export const endedText = ({ end, log, timeoutS }: EndedBash, left: readonly number[] = []): string =>
-	`${statusText(end.status, timeoutS)}.${leftText(left)}${end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`} Output (tail of ${log}):\n${end.tail}`;
+/** Whether a command ended with exit code 1 and wrote nothing: a `grep` or `pgrep` that found nothing, or a `test` that was false. That is an answer, not an error. */
+export const endedQuietlyWithOne = ({ end }: EndedBash): boolean => end.status.kind === "exited" && end.status.code === 1 && end.tail.trim() === "";
+
+const inFlightText = ({ end }: EndedBash): string =>
+	end.lastInFlight == null ? "" : ` Last in-flight call: ${end.lastInFlight.kind} (request ${end.lastInFlight.request}, execution ${end.lastInFlight.execution}, started ${end.lastInFlight.start}).`;
+
+export const endedText = (ended: EndedBash, left: readonly number[] = []): string => {
+	const { end, log, timeoutS } = ended;
+
+	if (endedQuietlyWithOne(ended)) return `no output (exit 1).${leftText(left)}${inFlightText(ended)}`;
+
+	if (end.status.kind === "timed-out")
+		return `timed out after ${timeoutS} s and was killed.${leftText(left)}${inFlightText(ended)} Output (tail of ${log}, which holds everything it wrote before the kill):\n${end.tail}`;
+
+	return `${statusText(end.status, timeoutS)}.${leftText(left)}${inFlightText(ended)} Output (tail of ${log}):\n${end.tail}`;
+};
 
 /** The line the environment's guardian writes when a command's own process has ended with processes left running: its exit code (a signal as 128 + its number), then their PIDs. */
 const LEFT_LINE = /lamo-guardian-left (\d+)((?: \d+)*)\n/;
+
+/**
+ * Run in the environment when a command's `timeout` has passed, before the command is killed. A command that pipes a program into `tail`, `head` or `grep` shows nothing when the whole tree is killed at once, as the filter dies before it writes.
+ * This stops the command's shell, so no later command starts, and ends the programs at the head of its pipelines, which gives the programs after them the end of their input: they write what they have to the log and exit. It waits for them, a second and a half at most.
+ * `$1` is a regular expression for the command line of the shell, `bash /work/.bash/N.sh`.
+ */
+const DRAIN_PIPES = `
+roots=$(pgrep -f -- "$1") || exit 0
+alive() { [ -d /proc/$1 ] && ! grep -q '^State:[[:space:]]*Z' /proc/$1/status 2>/dev/null; }
+all=""; queue=$roots
+while [ -n "$queue" ]; do
+  next=""
+  for p in $queue; do all="$all $p"; next="$next $(pgrep -P "$p")"; done
+  queue=$(echo $next)
+done
+for r in $roots; do kill -STOP "$r" 2>/dev/null; done
+declare -A fdout fdin
+for p in $all; do fdout[$p]=$(readlink /proc/$p/fd/1 2>/dev/null); fdin[$p]=$(readlink /proc/$p/fd/0 2>/dev/null); done
+heads=""
+for p in $all; do
+  case \${fdout[$p]} in pipe:*) ;; *) continue;; esac
+  fed=0
+  for q in $all; do [ "$q" != "$p" ] && [ "\${fdout[$q]}" = "\${fdin[$p]}" ] && fed=1; done
+  [ $fed = 0 ] && heads="$heads $p"
+done
+[ -n "$heads" ] || exit 0
+for p in $heads; do kill -TERM "$p" 2>/dev/null; done
+readers=""; fed=" $heads "
+changed=1
+while [ $changed = 1 ]; do
+  changed=0
+  for p in $all; do
+    case "$readers $heads" in *" $p "*|*" $p") continue;; esac
+    for q in $fed; do
+      if [ "\${fdin[$p]}" = "\${fdout[$q]}" ] && [ -n "\${fdin[$p]}" ]; then readers="$readers $p"; fed="$fed $p"; changed=1; break; fi
+    done
+  done
+done
+for i in $(seq 30); do
+  waiting=0
+  for p in $readers; do alive $p && waiting=1; done
+  [ $waiting = 0 ] && break
+  sleep 0.05
+done
+`;
+
+/** The longest the draining of a timed-out command's pipes may take, the environment's own start of it included, before the command is killed anyway. */
+const DRAIN_MS = 3_000;
+
+const regexEscaped = (text: string): string => text.replace(/[\\^$.*+?()[\]{}|/]/g, "\\$&");
 
 const RUN_END = "run-end";
 
@@ -265,7 +329,13 @@ export const openBashCommands = (options: {
 			throw error;
 		}
 
-		timedOut = args.timeout === undefined ? undefined : options.pause.deadline(args.timeout * 1000, () => controller.abort(TIMED_OUT));
+		const drain = async (): Promise<void> => {
+			const drained = env.exec(["bash", "-c", DRAIN_PIPES, "drain", `^bash ${regexEscaped(script)}$`], { inheritEnv: true }, BACKGROUND_CONTEXT);
+
+			await Promise.race([drained, Bun.sleep(DRAIN_MS)]).catch(() => undefined);
+		};
+
+		timedOut = args.timeout === undefined ? undefined : options.pause.deadline(args.timeout * 1000, () => void drain().then(() => controller.abort(TIMED_OUT)));
 
 		const done = exec
 			.then(async (result): Promise<void> => {

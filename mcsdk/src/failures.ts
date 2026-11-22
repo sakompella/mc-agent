@@ -35,7 +35,7 @@ export const failureOf = (error: BotProblem): Failure => {
 		case "Aborted":
 			return { code: "aborted", hint: "the signal you passed was already aborted, so nothing was sent: make a new signal, or call without one" };
 		case "WrongScreen":
-			return { code: "wrong_screen", hint: "open or close screens as the message says (a key press does it), then call again" };
+			return { code: "wrong_screen", hint: "open or close screens as the message says (a key press, inventory or close-screen, does it; a crafting table opens when you use it), then call again" };
 		case "NoTarget":
 			switch (error.reason) {
 				case "read-off":

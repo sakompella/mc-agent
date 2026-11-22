@@ -4,6 +4,7 @@ import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 import type * as sdk from "../../mcsdk/src/public.ts";
 import { GuiClickArgs, InteractArgs } from "./interact.ts";
+import { explainFit } from "./schema-fit.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
@@ -302,7 +303,7 @@ const parserOf =
 		if (!Value.Check(schema, value)) {
 			const field = fieldOf(schema, value);
 
-			return Result.err(new ProtocolError({ code: "bad-request", message: `the ${kind} request does not fit its schema at ${field}`, field, id }));
+			return Result.err(new ProtocolError({ code: "bad-request", message: `the ${kind} request does not fit its schema at ${field}: ${explainFit(schema, value, field)}`, field, id }));
 		}
 
 		// SAFETY: the value fits the schema of its kind, one member of the union R is the static type of.
