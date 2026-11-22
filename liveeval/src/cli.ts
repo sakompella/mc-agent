@@ -20,7 +20,7 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
-import { addHandWritten, type Edit, initLibrary, readLibrary, refine } from "./refine.ts";
+import { addHandWritten, type Edit, entryFile, initLibrary, readLibrary, refine, skillTypeErrors } from "./refine.ts";
 import { pinLibrary, REFINE_MODEL, refineAfterRun, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
@@ -455,9 +455,24 @@ const libraryAdd = Command.make(
 		}),
 ).pipe(Command.withDescription("Adds a hand-written learning or skill to a library, checked as the refine step's edits are but needing no evidence, and marked hand-written (ADR-0050)."));
 
+const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(Flag.withDescription("the library's git repository")) }, ({ repo }) =>
+	Effect.gen(function* () {
+		const failures = readLibrary(resolve(repo)).flatMap((entry) => {
+			if (!entry.path.endsWith(".ts") || entry.retired !== null) return [];
+			const errors = skillTypeErrors(entryFile(entry));
+
+			return errors === "" ? [] : [`${entry.path}\n${errors}`];
+		});
+
+		yield* Console.log(failures.length === 0 ? "every current skill type-checks against this checkout's SDK" : failures.join("\n\n"));
+
+		if (failures.length > 0) return yield* usage(`${failures.length} skills do not type-check`);
+	}),
+).pipe(Command.withDescription("Type-checks every current skill of a library against this checkout's SDK, as after an SDK change (ADR-0050)."));
+
 const library = Command.make("library", {}, () => usage("name a library command: see library --help")).pipe(
 	Command.withDescription('The library of notes and programs a run may start with at /library (ADR-0050, RUNBOOK.md, "Library").'),
-	Command.withSubcommands([libraryInit, libraryRefine, libraryAdd]),
+	Command.withSubcommands([libraryInit, libraryRefine, libraryAdd, libraryCheck]),
 );
 
 const liveeval = Command.make("liveeval", {}, () => usage("name a command: see --help")).pipe(

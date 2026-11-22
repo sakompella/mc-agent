@@ -490,6 +490,7 @@ nix develop -c bun run liveeval library refine --library ~/lamo/library --dry-ru
 nix develop -c bun run liveeval library refine --library ~/lamo/library logs/runs/RUN_ID ...  # commit them; a team run's directory brings every player
 nix develop -c bun run liveeval library add --library ~/lamo/library --description 'Prints the state' \
   --run 'bun run /library/skills/status.ts' --prints 'the state as JSON' skills/status.ts FILE.ts      # a hand-written seed, marked as such
+nix develop -c bun run liveeval library check --library ~/lamo/library                        # type-check every current skill against this checkout's SDK (after an SDK change)
 git -C ~/lamo/library log --stat                                                               # what each refine changed, and from which runs
 git -C ~/lamo/library revert COMMIT                                                            # roll a refine back
 ```
