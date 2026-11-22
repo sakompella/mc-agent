@@ -58,11 +58,11 @@
         "@lamo/core": "workspace:*",
         "@lamo/liveeval": "workspace:*",
         "effect": "catalog:",
+        "minecraft-data": "3.117.0",
       },
       "devDependencies": {
         "@hegeldev/hegel": "^0.4.10",
         "@types/bun": "catalog:",
-        "minecraft-data": "3.117.0",
         "tsrs": "catalog:",
       },
     },

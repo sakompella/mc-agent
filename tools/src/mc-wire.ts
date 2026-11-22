@@ -142,6 +142,26 @@ export class PacketReader {
 		return this.take(1).readUInt8(0);
 	}
 
+	i8(): number {
+		return this.take(1).readInt8(0);
+	}
+
+	i16(): number {
+		return this.take(2).readInt16BE(0);
+	}
+
+	bool(): boolean {
+		return this.u8() !== 0;
+	}
+
+	raw(length: number): Buffer {
+		return this.take(length);
+	}
+
+	skip(length: number): void {
+		this.take(length);
+	}
+
 	private take(length: number): Buffer {
 		if (this.at + length > this.bytes.length) throw new Error("a packet ends inside a field");
 
