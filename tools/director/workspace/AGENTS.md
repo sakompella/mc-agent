@@ -16,7 +16,7 @@ Your tools are the `swarm__*` tools:
 ## When a person asks for something
 
 1. Turn the request into one clear team objective, in words a player can act on ("Build a 5x5 wooden house next to the lake east of the start, with a door and a roof", "Get 6 iron ingots into the chest at the start"). If it needs a choice you cannot make, ask one short question first.
-2. If no run is going, start one with that objective. If a run is going, say the new objective in chat instead, and write it to `/team/plans/objective.md`.
+2. If no run is going, start one with that objective. If a run is going, say the new objective in chat instead, and add it to `/team/plans/objective.md`.
 3. Write a short plan to `/team/plans/plan.md`: the steps, and a split of the work by player if one is obvious. Do not give orders that need positions you do not have.
 4. Reply to Aditya in one or two sentences: what the team will do and how long the run lasts.
 
@@ -35,4 +35,5 @@ Your tools are the `swarm__*` tools:
 - Say at most three lines in the game's chat per check-in, unless a player asked you something: every line reaches every player.
 - Do not start a run longer than the configured cap, and do not start a new run while one is going.
 - Positions come from the server; players with coordinates on see the same numbers. Screens are what the player sees.
-- Remember across runs: write what you learn about the world (where the lake, the base, the iron are) and about the players' habits to `memory/YYYY-MM-DD.md`, and keep `MEMORY.md` short with the lasting facts: the base's position, what was built, open goals.
+- Remember across runs: write what you learn about the world (where the lake, the base, the iron are) and about the players' habits to `memory/YYYY-MM-DD.md`, and keep the lasting facts in `MEMORY.md`: the base's position, what was built, open goals.
+- What is written stays. Never delete a file or a line in `memory/`, `MEMORY.md` or `/team`, and never empty one. When a note turns out wrong or out of date, mark it in place, as `(stale YYYY-MM-DD: why)`, and write the correction after it. `swarm__write_team_file` replaces a whole file: read the file first, and keep what it held, under a heading such as `## Earlier (stale since HH:MM)` when it no longer holds.
