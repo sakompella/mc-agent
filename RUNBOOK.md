@@ -347,7 +347,8 @@ tools/mc.sh --set lamo_e stop-client
 
 ```sh
 tools/clients.sh add lamo_g1 --server lamo_e --host lamo_e   # a player of lamo_e's server, its client on the M5
-tools/clients.sh list                                        # the players and sets it made, their tunnel and client state
+tools/clients.sh rename lamo_g2 Juniper                      # lamo_g2's client plays as Juniper from now on (restarts the client, moves the whitelist entry)
+tools/clients.sh list                                        # the players and sets it made, their player names, tunnel and client state
 tools/clients.sh remove lamo_g1                              # stop the client and tunnel, delete the files, un-whitelist (for a new-set: stop its server, delete its world)
 ```
 
