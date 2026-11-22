@@ -3,9 +3,10 @@ import { mkdtemp, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { guiAt, HOTBAR } from "../src/gui-state.ts";
-import { packet, varInt } from "../src/mc-wire.ts";
-import { CLICKS, guiTimeline } from "../src/replay-gui.ts";
-import { zipOf } from "../src/testing/zip-fixture.ts";
+import { Clientbound, ClientboundPhases, packet, varInt } from "../src/mc-wire.ts";
+import { McprWriter, metaData, openReplay } from "../src/mcpr.ts";
+import { clicksPath, cutReplay } from "../src/replay-cut.ts";
+import { guiTimeline } from "../src/replay-gui.ts";
 import { Zip } from "../src/zip.ts";
 
 /** The first two minutes of a T13 run's replay (lamo_b, 2026-11-22), kept to its phase changes and GUI packets: the player crafts at a crafting table from 82 s. */
@@ -51,10 +52,11 @@ test("a replay's screen packets fold into the GUI at a time: the crafting table,
 	expect(guiAt(timeline.events, (opened?.at ?? 0) - 1).screen).toBeNull();
 });
 
-test("the player's clicks stored beside the recording are read on its clock and fill the slots they change", async () => {
+test("the player's clicks the proxy stores beside a connection file come through a run's cut, on its clock, and fill the slots they change", async () => {
 	const zip = Zip.read(await readFile(FIXTURE));
+	const date: number = JSON.parse(zip.file("connection.json").toString()).date;
 	const opened = (await guiTimeline(FIXTURE)).events.find((event) => event.kind === "open_screen");
-	const time = (opened?.at ?? 0) - JSON.parse(zip.file("connection.json").toString()).date + 500;
+	const time = (opened?.at ?? 0) - date + 500;
 
 	const lines = [
 		{ time, packet: "window_click", data: packet(0x11, varInt(1), varInt(5), i16(1), Buffer.from([0]), varInt(0), varInt(1), i16(1), hashed(OAK_PLANKS, 1), hashed(OAK_PLANKS, 4)) },
@@ -62,10 +64,29 @@ test("the player's clicks stored beside the recording are read on its clock and 
 		{ time: time + 200, packet: "close_window", data: packet(0x12, varInt(1)) },
 	].map(({ data, ...line }) => JSON.stringify({ ...line, data: data.toString("base64") }));
 
-	const path = join(await mkdtemp(join(tmpdir(), "replay-gui-")), "lamo_b.mcpr");
-	await writeFile(path, zipOf([...zip.names.map((name) => [name, zip.file(name), name === "recording.tmcpr"] as const), [CLICKS, Buffer.from(`${lines.join("\n")}\n`)]], false));
+	const spool = await mkdtemp(join(tmpdir(), "replay-gui-"));
+	const source = join(spool, "lamo_b-1.mcpr");
+	const { connection, records } = await openReplay(FIXTURE);
+	const writer = new McprWriter(source, connection);
+	const phases = new ClientboundPhases();
+	let last = 0;
 
-	const timeline = await guiTimeline(path);
+	// The fixture keeps no chunks, and a cut's header runs to the first ones: a Chunk Batch Start after the play Login ends it.
+	for await (const { time, packet: bytes } of records()) {
+		const { phase, id } = phases.read(bytes);
+		writer.record(time, bytes);
+		last = time;
+
+		if (phase === "play" && id === Clientbound.login) writer.record(time, packet(Clientbound.chunkBatchStart));
+	}
+
+	await writer.finish(metaData(connection, phases, last));
+	await writeFile(clicksPath(source), `${lines.join("\n")}\n`);
+
+	const cut = join(spool, "run.mcpr");
+	await cutReplay([source], { start: date, end: date + 10 * 60_000 }, cut);
+
+	const timeline = await guiTimeline(cut);
 	const clicked = guiAt(timeline.events, (opened?.at ?? 0) + 650);
 
 	expect(timeline.clicks).toBe(true);

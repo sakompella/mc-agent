@@ -27,7 +27,8 @@
     "@lamo/core": "workspace:*",
     "@lamo/liveeval": "workspace:*",
     "effect": "catalog:",
-    "minecraft-data": "3.117.0"
+    "minecraft-data": "3.117.0",
+    "minecraft-protocol": "1.68.0"
   },
   "devDependencies": {
     "@hegeldev/hegel": "^0.4.10",

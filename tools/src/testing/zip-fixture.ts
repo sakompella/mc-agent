@@ -1,13 +1,12 @@
 import { crc32, deflateRawSync } from "node:zlib";
 
-/** A zip archive of `files` (name to bytes), each stored when its own `deflate` (else `deflate`) is false and deflated otherwise; what a jar is made of. */
-export const zipOf = (files: ReadonlyArray<readonly [name: string, data: Uint8Array, deflate?: boolean]>, deflateAll = true): Buffer => {
+/** A zip archive of `files` (name to bytes), each stored when `deflate` is false and deflated otherwise; what a jar is made of. */
+export const zipOf = (files: ReadonlyArray<readonly [name: string, data: Uint8Array]>, deflate = true): Buffer => {
 	const parts: Array<Buffer> = [];
 	const directory: Array<Buffer> = [];
 	let offset = 0;
 
-	for (const [name, data, own] of files) {
-		const deflate = own ?? deflateAll;
+	for (const [name, data] of files) {
 		const raw = Buffer.from(data);
 		const body = deflate ? deflateRawSync(raw) : raw;
 		const label = Buffer.from(name);

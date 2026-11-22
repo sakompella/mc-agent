@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { appendFileSync, existsSync } from "node:fs";
 import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join, resolve } from "node:path";
@@ -7,12 +7,36 @@ import { Argument, Command, Flag } from "effect/cli";
 import { isoLocal, stamp } from "./local-time.ts";
 import { angle, Clientbound, ClientboundPhases, f32, f64, Frames, framePacket, MC_VERSION, packet, PacketReader, PROTOCOL, Serverbound, varInt } from "./mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay } from "./mcpr.ts";
-import { ConnectionHeader, finishPart } from "./replay-cut.ts";
+import { clicksPath, ConnectionHeader, finishPart } from "./replay-cut.ts";
+import { PlayerEquipment } from "./replay-fill.ts";
 import { replaySpool, type ServerAddress, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool } from "./tool.ts";
 
 /** `minecraft:player` in the entity type registry of 1.21.11. */
 const PLAYER_ENTITY_TYPE = 155;
+
+/**
+ * The serverbound play packets of the player's GUI use, by id, as minecraft-data 1.21.11 names them: container clicks, closes and buttons, the held slot,
+ * the recipe book, creative slots and item picks. Player Action counts only when it drops items or swaps hands (`GUI_ACTIONS`).
+ */
+const GUI_PACKETS = new Map([
+	[0x10, "enchant_item"],
+	[0x11, "window_click"],
+	[0x12, "close_window"],
+	[0x23, "pick_item_from_block"],
+	[0x24, "pick_item_from_entity"],
+	[0x26, "craft_recipe_request"],
+	[0x28, "block_dig"],
+	[0x2d, "recipe_book"],
+	[0x2e, "displayed_recipe"],
+	[0x34, "held_item_slot"],
+	[0x37, "set_creative_slot"],
+]);
+
+const PLAYER_ACTION = 0x28;
+
+/** Player Action's statuses that drop the held stack or item (3, 4) or swap hands (6). */
+const GUI_ACTIONS = new Set([3, 4, 6]);
 
 /** The handshake's next state for a login, and for a login after a transfer. */
 const LOGIN_INTENTS = new Set([2, 3]);
@@ -37,6 +61,8 @@ export interface Recording {
 	readonly record: (time: number, packet: Buffer) => void;
 	/** Called before a Respawn at `time` is recorded: where a long connection may start its next part. */
 	readonly respawn: (time: number) => void;
+	/** A serverbound packet of the player's GUI use (`GUI_PACKETS`) at `time`, under its minecraft-data name. */
+	readonly click: (time: number, name: string, packet: Buffer) => void;
 }
 
 /**
@@ -52,6 +78,7 @@ export class Recorder {
 	private serverPhase: "handshake" | "login" | "configuration" | "play" = "handshake";
 	private recording: Recording | undefined;
 	private self: Self | undefined;
+	private equipment = new PlayerEquipment();
 	/** Why parsing stopped: a status request, another protocol or a packet that did not read. A login was being recorded when `serverName` is set. */
 	stopped: string | undefined;
 	player: string | undefined;
@@ -110,10 +137,12 @@ export class Recorder {
 		if (phase === "play" && id === Clientbound.respawn) this.recording?.respawn(time);
 
 		if (phase === "play" && id === Clientbound.login) {
+			this.equipment = new PlayerEquipment();
 			this.self = { entityId: this.phases.entityId, uuid: this.phases.uuid, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, onGround: false, placed: false, spawned: false, pending: [] };
 		} else if (phase === "play" && id === Clientbound.respawn && this.self !== undefined) {
 			this.self.placed = false;
 			this.self.spawned = false;
+			this.equipment.unshown();
 		} else if (phase === "play" && id === Clientbound.setEntityData && this.self !== undefined && !this.self.spawned) {
 			const reader = new PacketReader(bytes);
 			reader.varInt();
@@ -122,6 +151,18 @@ export class Recorder {
 		}
 
 		this.record(time, bytes);
+
+		if (phase === "play") {
+			this.equipment.clientbound(id, bytes);
+			this.showEquipment(time);
+		}
+	}
+
+	/** Records Set Equipment for the added player when what it holds or wears changed. */
+	private showEquipment(time: number): void {
+		const shown = this.self?.spawned === true ? this.equipment.equipment(this.self.entityId) : undefined;
+
+		if (shown !== undefined) this.record(time, shown);
 	}
 
 	private fromClient(bytes: Buffer, time: number): void {
@@ -152,9 +193,28 @@ export class Recorder {
 			if (id === Serverbound.finishConfiguration) this.serverPhase = "play";
 		} else if (id === Serverbound.configurationAcknowledged) {
 			this.serverPhase = "configuration";
-		} else if (this.self !== undefined && this.phases.phase === "play") {
-			this.move(this.self, id, reader, time);
+		} else if (this.phases.phase === "play") {
+			this.click(id, bytes, time);
+			this.equipment.serverbound(id, bytes);
+			this.showEquipment(time);
+
+			if (this.self !== undefined) this.move(this.self, id, reader, time);
 		}
+	}
+
+	private click(id: number, bytes: Buffer, time: number): void {
+		const name = GUI_PACKETS.get(id);
+
+		if (name === undefined) return;
+
+		if (id === PLAYER_ACTION) {
+			const reader = new PacketReader(bytes);
+			reader.varInt();
+
+			if (!GUI_ACTIONS.has(reader.varInt())) return;
+		}
+
+		this.recording?.click(time, name, bytes);
 	}
 
 	/** Adds the player to the replay at its first position after a login or respawn, then moves it as it reports moving. */
@@ -206,6 +266,8 @@ export class Recorder {
 			);
 
 			for (const data of self.pending.splice(0)) this.record(time, data);
+
+			this.showEquipment(time);
 		} else {
 			this.record(
 				time,
@@ -300,6 +362,11 @@ export class RotatingReplay implements Recording {
 		this.last = time - this.offset;
 		this.size += 8 + packet.length;
 		this.writer.record(this.last, packet);
+	}
+
+	/** Appends the click to the sidecar of the part being written, `PLAYER-STAMP.clicks.jsonl`, on the part's clock. */
+	click(time: number, name: string, packet: Buffer): void {
+		appendFileSync(clicksPath(this.writer.path), `${JSON.stringify({ time: time - this.offset, packet: name, data: packet.toString("base64") })}\n`);
 	}
 
 	respawn(time: number): void {

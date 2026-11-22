@@ -158,8 +158,17 @@ export class PacketReader {
 		return this.take(length);
 	}
 
+	get offset(): number {
+		return this.at;
+	}
+
 	skip(length: number): void {
 		this.take(length);
+	}
+
+	/** The bytes not read yet. */
+	rest(): Buffer {
+		return this.take(this.bytes.length - this.at);
 	}
 
 	private take(length: number): Buffer {
@@ -204,14 +213,22 @@ export const Clientbound = {
 	addEntity: 0x01,
 	animate: 0x02,
 	chunkBatchStart: 0x0c,
+	containerClose: 0x11,
+	containerSetContent: 0x12,
+	containerSetSlot: 0x14,
 	entityPositionSync: 0x23,
 	levelChunkWithLight: 0x2c,
 	login: 0x30,
+	openScreen: 0x39,
 	playerInfoRemove: 0x43,
 	playerInfoUpdate: 0x44,
 	respawn: 0x50,
 	rotateHead: 0x51,
+	setCursorItem: 0x5e,
 	setEntityData: 0x61,
+	setEquipment: 0x64,
+	setHeldSlot: 0x67,
+	setPlayerInventory: 0x6a,
 	startConfiguration: 0x74,
 } as const;
 
@@ -221,9 +238,11 @@ export const Serverbound = {
 	loginAcknowledged: 0x03,
 	finishConfiguration: 0x03,
 	configurationAcknowledged: 0x0f,
+	containerClick: 0x11,
 	movePosition: 0x1d,
 	movePositionRotation: 0x1e,
 	moveRotation: 0x1f,
+	setCarriedItem: 0x34,
 	swing: 0x3c,
 } as const;
 

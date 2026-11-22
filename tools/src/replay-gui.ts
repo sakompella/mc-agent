@@ -4,24 +4,11 @@ import { dirname, join } from "node:path";
 import { Console, Effect, Option, Predicate, Schema } from "effect";
 import { Argument, Command } from "effect/cli";
 import { type GuiEvent, GuiTimeline, MENUS, type Slot } from "./gui-state.ts";
-import { ClientboundPhases, PacketReader } from "./mc-wire.ts";
+import { Clientbound, ClientboundPhases, PacketReader } from "./mc-wire.ts";
 import { openReplay } from "./mcpr.ts";
+import { CLICKS } from "./replay-cut.ts";
 import { runTool } from "./tool.ts";
 import { Zip } from "./zip.ts";
-
-/** The player's own GUI packets, stored in a run's replay beside the recording: one JSON object a line, `{time, packet, data}` (`run-viewer/README.md`, "GUI"). */
-export const CLICKS = "clicks.jsonl";
-
-/** Clientbound play packets of 1.21.11 (minecraft-data's `protocol.json`) that change the player's GUI. */
-const Clientbound = {
-	containerClose: 0x11,
-	containerSetContent: 0x12,
-	containerSetSlot: 0x14,
-	openScreen: 0x39,
-	setCursorItem: 0x5e,
-	setCarriedItem: 0x67,
-	setPlayerInventory: 0x6a,
-} as const;
 
 const itemNames = (): ReadonlyArray<string> => {
 	const data = join(dirname(Bun.fileURLToPath(import.meta.resolve("minecraft-data/package.json"))), "minecraft-data", "data", "pc", "1.21.11", "items.json");
@@ -247,7 +234,7 @@ const screenEvent = (id: number, reader: PacketReader, at: number): GuiEvent | u
 			return { kind: "set_player_inventory", at, slot, item: readStack(reader) };
 		}
 
-		case Clientbound.setCarriedItem:
+		case Clientbound.setHeldSlot:
 			return { kind: "set_carried_item", at, slot: reader.varInt() };
 		default:
 			return undefined;
