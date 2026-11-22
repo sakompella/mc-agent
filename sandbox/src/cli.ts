@@ -31,8 +31,8 @@ const USAGE = `usage:
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
                                    Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited. When all its model calls
                                    together have cost the spec's spend_cap_usd (a free play spec names it), it ends as spend-capped.
-                                   SIGUSR1 ends the run as finished; after it or the time cap the agent has a short post-run turn to file
-                                   papercuts. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
+                                   SIGUSR1 ends the run as finished; after it or the time cap the agent has a post-run turn to file
+                                   papercuts and leave programs and notes for its later runs. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
                                    --continue makes the run the next segment of a stopped one: FILE is JSON { from, why, played_s }, the earlier
                                    segment's run directory, why it stopped and the play time of the segments before; --config gives what is left
                                    --team-dir makes the run one player of a team (needs --player): DIR holds roster.json (a JSON array of { name, outside? })

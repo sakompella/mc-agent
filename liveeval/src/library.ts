@@ -1,9 +1,10 @@
-import { readFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { parseSettings, withEnvironment } from "@lamo/tools/site";
 import { Console, Effect, Layer, Redacted, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { refine, RefineFailed, RefineModel } from "./refine.ts";
+import { harvest, refine, RefineFailed, RefineModel } from "./refine.ts";
 import { type LoadedSpec, SpecInvalid } from "./run-spec.ts";
 
 /** The model the refine step asks unless told another: a strong model off the run's critical path (ADR-0050). */
@@ -35,19 +36,31 @@ export const refineModelLayer = (envFile: string, model: string = REFINE_MODEL.m
 		}),
 	);
 
-/** After a scored run whose spec has `agent.library.refine`, refines the library from the run's directory; a refine that fails is reported, and the run's record stands. */
-export const refineAfterRun = (spec: LoadedSpec, runDir: string, root: string) => {
-	const library = spec.agent.library;
+/** The library a run's leftovers are kept in when its spec names none: `~/lamo/library` (RUNBOOK.md, "Library"). */
+export const DEFAULT_LIBRARY = join(homedir(), "lamo", "library");
 
-	if (library?.refine !== true) return Effect.void;
+/**
+ * After every scored run: keeps what its agents left for later runs as candidates in its spec's library, else `DEFAULT_LIBRARY` (`harvest`), and with `agent.library.refine` also
+ * refines the library from the run (`refine`). A library that does not exist is reported and skipped, and so is a step that fails; the run's record stands either way.
+ */
+export const keepAfterRun = (spec: LoadedSpec, runDir: string, root: string) => {
+	const repo = spec.agent.library?.repo ?? DEFAULT_LIBRARY;
 
-	return refine(library.repo, [runDir]).pipe(
-		Effect.flatMap((refined) =>
-			Console.error(
-				`refine of ${library.repo} from ${runDir}: ${refined.commit ?? "no commit"}; ${[...refined.harvested, ...refined.verdicts].map(({ edit, refused }) => `${edit.op} ${edit.path}${refused === null ? "" : ` refused: ${refused}`}`).join("; ") || "no edits"}`,
-			),
-		),
-		Effect.provide(refineModelLayer(join(root, ".env"))),
-		Effect.catch((error) => Console.error(`refine of ${library.repo} from ${runDir} failed: ${error.message}`)),
+	if (!existsSync(join(repo, ".git"))) return Console.error(`no library at ${repo} (liveeval library init): what ${runDir} left is not kept`);
+
+	const kept =
+		spec.agent.library?.refine === true
+			? refine(repo, [runDir]).pipe(
+					Effect.map(
+						(refined) =>
+							`refine of ${repo} from ${runDir}: ${refined.commit ?? "no commit"}; ${refined.kept.length} candidates kept; ${refined.verdicts.map(({ edit, refused }) => `${edit.op} ${edit.path}${refused === null ? "" : ` refused: ${refused}`}`).join("; ") || "no edits"}`,
+					),
+					Effect.provide(refineModelLayer(join(root, ".env"))),
+				)
+			: harvest(repo, [runDir]).pipe(Effect.map((harvested) => `harvest into ${repo} from ${runDir}: ${harvested.commit ?? "nothing left"}; ${harvested.kept.length} candidates kept`));
+
+	return kept.pipe(
+		Effect.flatMap(Console.error),
+		Effect.catch((error) => Console.error(`keeping ${runDir} in ${repo} failed: ${error.message}`)),
 	);
 };

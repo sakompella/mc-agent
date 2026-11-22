@@ -23,8 +23,8 @@ const RECONCILE_COMMAND = ["bun", "src/cli.ts", "reconcile"];
 /** The runtime inspects the image and writes its manifest before it starts a container. */
 const MANIFEST_WAIT_MS = 120_000;
 
-/** The agent's post-run turn is bounded at 120 s (POST_RUN_LIMITS in sandbox/src/main-loop.ts), then it stops its runtime. */
-const POST_RUN_WAIT = "180 seconds";
+/** The agent's post-run turn is bounded at 600 s (POST_RUN_LIMITS in sandbox/src/main-loop.ts), then it stops its runtime. */
+const POST_RUN_WAIT = "660 seconds";
 
 /** How long a terminated agent may take to exit before it is killed. */
 const STOP_GRACE = "10 seconds";

@@ -4,7 +4,22 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, Layer, Result } from "effect";
 import { pinLibrary } from "../src/library.ts";
-import { addHandWritten, type Edit, entryFile, fairnessFindings, initLibrary, judge, MAX_EDITS, parseEntry, readRun, refine, RefineModel, skillTypeErrors } from "../src/refine.ts";
+import {
+	addHandWritten,
+	type Edit,
+	entryFile,
+	fairnessFindings,
+	harvest,
+	initLibrary,
+	judge,
+	MAX_EDITS,
+	parseEntry,
+	readLibrary,
+	readRun,
+	refine,
+	RefineModel,
+	skillTypeErrors,
+} from "../src/refine.ts";
 import { specOf } from "../src/run-spec.ts";
 
 const git = (repo: string, ...args: string[]): string =>
@@ -190,38 +205,52 @@ test("an update keeps the file's earlier evidence, a retire keeps the file marke
 	}
 });
 
-test("programs an agent saved in /work/skills, and a team's in /team/tools and /team/home, go into the library with their run, and one without a header does not", async () => {
+test("harvest keeps what each player left in /work/skills and /work/notes, and a team's /team/tools, /team/notes and homes, as candidates under their run; a later run's files of the same names delete nothing; runs get none of it", async () => {
 	const t = scratch();
 
 	try {
 		await Effect.runPromise(initLibrary(t.repo));
-		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "skills"), { "Chop Trees.ts": `// Chops the tree in front until no log is left.\n${SKILL}`, "bare.ts": SKILL });
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace"), {
+			"skills/Chop Trees.ts": `// Chops the tree in front until no log is left.\n${SKILL}`,
+			"notes/drowning.md": "Drowned at 4:10 walking into a lake; check for water before each step.\n",
+		});
 		const team = join(t.root, "logs", "runs", "team-run");
 
 		place(team, {
 			"team.json": JSON.stringify({ players: [{ run_id: t.run }] }),
 			"shared/tools/scan.ts": `/** Scans for ore. */\n${SKILL}`,
-			"shared/home/Ivy/notes.md": "not a program",
+			"shared/notes/plan.md": "Ivy mines, Wren chops.\n",
+			"shared/home/Ivy/notes.md": "my own notes\n",
 		});
-		const model = scripted([{ edits: [] }, { edits: [] }]);
+		const harvested = await Effect.runPromise(harvest(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }));
+
+		expect(harvested.kept.map((kept) => [kept.path, kept.typeErrors])).toEqual([
+			[`candidates/${t.run}/skills/Chop Trees.ts`, ""],
+			[`candidates/${t.run}/notes/drowning.md`, null],
+			["candidates/team-run/team/tools/scan.ts", ""],
+			["candidates/team-run/team/notes/plan.md", null],
+			["candidates/team-run/team/home/Ivy/notes.md", null],
+		]);
+		expect(readFileSync(join(t.repo, "candidates", t.run, "notes", "drowning.md"), "utf8")).toContain("Drowned at 4:10");
+		expect(readLibrary(t.repo)).toEqual([]);
+		expect(git(t.repo, "log", "-1", "--format=%s")).toBe("harvest: team-run (5 candidates)");
+
+		const later = "20261122-later-run";
+
+		place(join(t.root, "logs", "runs", later), { "run.json": readFileSync(join(t.root, "logs", "runs", t.run, "run.json"), "utf8").replaceAll(t.run, later) });
+		place(join(t.root, "logs", "programming-runs", later, "records"), { "manifest.json": "{}", "conversation.txt": "" });
+		place(join(t.root, "logs", "programming-runs", later, "records", "workspace", "notes"), { "drowning.md": "a later run's note\n" });
+		await Effect.runPromise(harvest(t.repo, [join(t.root, "logs", "runs", later)], { typeErrors: NO_TYPE_ERRORS }));
+
+		expect(readFileSync(join(t.repo, "candidates", t.run, "notes", "drowning.md"), "utf8")).toContain("Drowned at 4:10");
+		expect(readFileSync(join(t.repo, "candidates", later, "notes", "drowning.md"), "utf8")).toBe("a later run's note\n");
+
+		const model = scripted([{ edits: [] }]);
 		const refined = await Effect.runPromise(refine(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
 
-		expect(refined.harvested.map((verdict) => [verdict.edit.path, verdict.refused === null])).toEqual([
-			["skills/chop-trees.ts", true],
-			["skills/bare.ts", false],
-			["skills/scan.ts", true],
-		]);
-		const chop = parseEntry("skills/chop-trees.ts", readFileSync(join(t.repo, "skills", "chop-trees.ts"), "utf8"));
-
-		expect(chop.source).toBe("agent");
-		expect(chop.description).toBe("Chops the tree in front until no log is left.");
-		expect(chop.evidence).toEqual([{ run: t.run, what: "saved as /work/skills/Chop Trees.ts for future runs" }]);
-		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain(`(saved by the agent of ${t.run})`);
-		expect(model.asked[0]).toContain("--- skills/chop-trees.ts");
-
-		const again = await Effect.runPromise(refine(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
-
-		expect(again.harvested[0]?.edit).toMatchObject({ op: "update", path: "skills/chop-trees.ts" });
+		expect(refined.kept).toHaveLength(5);
+		expect(model.asked[0]).toContain("--- /work/notes/drowning.md");
+		expect(git(t.repo, "log", "-1", "--format=%s")).toBe("refine: team-run (0 accepted, 0 refused, 5 candidates kept)");
 	} finally {
 		rmSync(t.root, { recursive: true, force: true });
 	}

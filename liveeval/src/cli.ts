@@ -20,8 +20,8 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
-import { addHandWritten, type Edit, entryFile, initLibrary, readLibrary, refine, skillTypeErrors } from "./refine.ts";
-import { pinLibrary, REFINE_MODEL, refineAfterRun, refineModelLayer } from "./library.ts";
+import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, skillTypeErrors } from "./refine.ts";
+import { DEFAULT_LIBRARY, keepAfterRun, pinLibrary, REFINE_MODEL, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
 import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
@@ -286,7 +286,7 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 
 			yield* Console.log(JSON.stringify(ended));
 
-			if (ended.outcome === "scored") yield* refineAfterRun(spec, teamDir, ROOT);
+			if (ended.outcome === "scored") yield* keepAfterRun(spec, teamDir, ROOT);
 		}),
 	);
 
@@ -331,7 +331,7 @@ const run = Command.make(
 					return yield* runTrial(site, stage, contestant, { ...spec, seconds: stage.seconds });
 				});
 
-				return Effect.flatMap(played(once, spec.retry_rate_limited), (result) => (result.status === "ok" ? refineAfterRun(spec, result.run_dir, ROOT) : Effect.void));
+				return Effect.flatMap(played(once, spec.retry_rate_limited), (result) => (result.status === "ok" ? keepAfterRun(spec, result.run_dir, ROOT) : Effect.void));
 			});
 		}),
 ).pipe(Command.withDescription("Plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md)."));
@@ -423,10 +423,23 @@ const libraryRefine = Command.make(
 	},
 	(flags) =>
 		refine(resolve(flags.repo), flags.runs, { dryRun: flags.dryRun }).pipe(
-			Effect.flatMap((refined) => Console.log(jsonText({ commit: refined.commit, runs: refined.runs, harvested: refined.harvested, verdicts: refined.verdicts }))),
+			Effect.flatMap((refined) => Console.log(jsonText({ commit: refined.commit, runs: refined.runs, kept: refined.kept, verdicts: refined.verdicts }))),
 			Effect.provide(refineModelLayer(join(ROOT, ".env"), flags.model, flags.effort)),
 		),
 ).pipe(Command.withDescription("Refines a library from finished runs: a model proposes small edits with evidence, a script checks each, and the accepted ones become one commit (ADR-0050)."));
+
+const libraryHarvest = Command.make(
+	"harvest",
+	{
+		repo: Flag.String("library").pipe(Flag.withDefault(DEFAULT_LIBRARY), Flag.withDescription(`the library's git repository (default ${DEFAULT_LIBRARY})`)),
+		runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("run directories under logs/runs: a player's run, or a team run's directory")),
+	},
+	(flags) => Effect.flatMap(harvest(resolve(flags.repo), flags.runs), (harvested) => Console.log(jsonText(harvested))),
+).pipe(
+	Command.withDescription(
+		"Keeps what finished runs' agents left for later runs (/work/skills, /work/notes, a team's tools, notes and homes) in a library as candidates, as every run does when it ends (ADR-0050).",
+	),
+);
 
 const libraryAdd = Command.make(
 	"add",
@@ -472,7 +485,7 @@ const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(F
 
 const library = Command.make("library", {}, () => usage("name a library command: see library --help")).pipe(
 	Command.withDescription('The library of notes and programs a run may start with at /library (ADR-0050, RUNBOOK.md, "Library").'),
-	Command.withSubcommands([libraryInit, libraryRefine, libraryAdd, libraryCheck]),
+	Command.withSubcommands([libraryInit, libraryHarvest, libraryRefine, libraryAdd, libraryCheck]),
 );
 
 const liveeval = Command.make("liveeval", {}, () => usage("name a command: see --help")).pipe(
