@@ -97,6 +97,7 @@ let
         pkgs.gnugrep
         pkgs.gnused
         pkgs.procps
+        pkgs.python3
         envServer
         processGuardian
         tsrs
@@ -122,7 +123,5 @@ let
 in
 {
   runtime = image runtimeImage.name [ ];
-  probe = image "localhost/lamo-sandbox-probe" [
-    pkgs.python3
-  ];
+  probe = image "localhost/lamo-sandbox-probe" [ ];
 }
