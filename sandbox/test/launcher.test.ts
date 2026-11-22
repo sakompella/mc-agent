@@ -23,8 +23,11 @@ import {
 	refusalOfStoreDir,
 	ROOTFUL_SOCKET,
 	type SandboxSpec,
+	type SharedDir,
+	sharedDirAt,
 	type StateDir,
 	stateDirAt,
+	TEAM_MOUNT,
 	type Workspace,
 	workspaceUnder,
 } from "../src/launcher.ts";
@@ -68,6 +71,39 @@ describe("the podman command line", () => {
 			expect(args.slice(args.length - command.length)).toEqual(command);
 			expect(args.indexOf(CANON.image)).toBe(args.length - command.length - 1);
 		});
+	});
+});
+
+describe("the team's shared folder", () => {
+	const mounts = (args: string[]): string[] => args.flatMap((arg, i) => (args[i - 1] === "--mount" ? [arg] : []));
+
+	test("is mounted read-write at /team, without chown, only when the spec has one", () => {
+		// SAFETY: only formatted into the command line.
+		const shared = "/h/team/shared" as SharedDir;
+		const without = mounts(podmanArgs(CANON, CANON_CONFIG, CANON_NAME));
+		const withShared = mounts(podmanArgs({ ...CANON, shared }, CANON_CONFIG, CANON_NAME));
+
+		expect(without.some((mount) => mount.includes(`target=${TEAM_MOUNT}`))).toBe(false);
+		expect(withShared.filter((mount) => !without.includes(mount))).toEqual([`type=bind,source=/h/team/shared,target=${TEAM_MOUNT},rw`]);
+	});
+
+	test("must be an existing directory not reached through a symlink", () => {
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "shared-test-")));
+
+		try {
+			mkdirSync(join(root, "dir"));
+			writeFileSync(join(root, "file"), "");
+			symlinkSync(join(root, "dir"), join(root, "link"));
+			symlinkSync(root, join(root, "dir", "up"));
+
+			expect<string>(sharedDirAt(join(root, "dir")).unwrap()).toBe(join(root, "dir"));
+
+			for (const bad of ["file", "link", "missing", "dir/up/dir"]) expect(sharedDirAt(join(root, bad)).isErr()).toBe(true);
+			expect(sharedDirAt("relative").isErr()).toBe(true);
+			expect(sharedDirAt(`${root}/a,b`).isErr()).toBe(true);
+		} finally {
+			rmSync(root, { recursive: true, force: true });
+		}
 	});
 });
 

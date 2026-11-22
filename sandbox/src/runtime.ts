@@ -47,6 +47,7 @@ import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
+import { followMail, postMail, type Team } from "./team.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
 import type { Death } from "./respawn.ts";
@@ -70,6 +71,9 @@ const HARNESS_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS.md");
 const HARNESS_COMPACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-compact.md");
 
 const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-act.md");
+
+/** The harness doc's section on the team's messages and shared folder, for a run that has a team. */
+const HARNESS_TEAM_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-team.md");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
@@ -299,6 +303,7 @@ const fillWorkspace = (
 	frames: boolean,
 	bashWaitMs: number,
 	act: boolean,
+	team: Team | undefined,
 ): void => {
 	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
@@ -306,11 +311,17 @@ const fillWorkspace = (
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
+
+	const teamDoc =
+		team === undefined
+			? ""
+			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game, directs the team)" : ""}`).join(", ")}.\n`;
+
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -374,6 +385,8 @@ export type RuntimeOptions = {
 	 * the bash ids of the new run start again from 1. `knowledgeSeed` is not used with it.
 	 */
 	carriedWorkspace?: string;
+	/** The team the run plays in: its messages reach the main conversation as events, `message` requests go to its mailbox, and its shared folder is `/team` in the run's containers (`containerEnv`). */
+	team?: Team;
 };
 
 /** The runtime of one run: its directory, the broker the sandbox's executions talk to, and what the main loop needs beside them. */
@@ -473,7 +486,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				: `cannot carry the workspace ${options.carriedWorkspace}: ${String(seeded.error)}`,
 		);
 	const seedSha256 = seeded.value;
-	const { aiConfig, about } = options;
+	const { aiConfig, about, team } = options;
 	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
 	const filled = Result.try(() =>
@@ -487,6 +500,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			options.frames !== false,
 			options.bashWaitMs ?? BASH_WAIT_MS,
 			options.act === true,
+			options.team,
 		),
 	);
 
@@ -537,6 +551,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		imageWindow: about.imageWindow,
 		compaction: about.compaction ?? null,
 		spec: about.spec ?? null,
+		team: team === undefined ? null : { dir: team.dir, roster: team.roster },
 		pause: options.rateLimitPolicy ?? RATE_LIMIT_POLICY,
 		objective: about.objective,
 		outcome: null,
@@ -686,6 +701,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		images,
 		papercut,
+		team: team === undefined ? undefined : { player: team.player, roster: team.roster, post: (line) => postMail(team.mail, line) },
 		deaths: { onDeath },
 		onExecutions: (live) => {
 			liveExecutions = live;
@@ -710,6 +726,8 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 		return failed([broker.error.message, ...closed.map(({ step, message }) => `${step}: ${message}`)].join("; "));
 	}
+
+	const stopMail = team === undefined ? () => undefined : followMail(team.mail, team.player, ({ from, to, text }) => game.events.append({ kind: "message", from, to, text }));
 
 	let asked = 0;
 	let stopping: Promise<StepFailure[]> | null = null;
@@ -785,6 +803,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			(stopping ??= (async () => {
 				const own = await runSteps([
 					{ name: "workspace copy", run: saveWorkspace },
+					{ name: "mail follower", run: stopMail },
 					{ name: "broker", run: broker.value.stop },
 					{ name: "trace", run: () => trace.value.close() },
 					{ name: "event log", run: () => eventLog.value.close() },

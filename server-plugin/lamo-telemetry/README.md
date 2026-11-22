@@ -12,7 +12,7 @@ tools/mc.sh sync-server             # from the repo root: build, copy to the ser
 tools/mc.sh down && tools/mc.sh up  # Paper loads plugins at start
 ```
 
-`sync-server` copies the jar to `plugins/lamo-telemetry.jar.new`, compares the sha256 on both sides, then renames it into place. It also copies `client/player_name.txt` to `plugins/LamoTelemetry/player_name.txt`. The plugin tracks the name in that file.
+`sync-server` copies the jar to `plugins/lamo-telemetry.jar.new`, compares the sha256 on both sides, then renames it into place. It also copies `client/player_name.txt` to `plugins/LamoTelemetry/player_name.txt`. The plugin tracks the name in that file, and the players a run names at its start while it is open.
 
 ## Commands
 
@@ -20,7 +20,7 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 
 | Command | Effect |
 | --- | --- |
-| `/lamo run start <id>` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Reply has `server_ms` and `tick`. |
+| `/lamo run start <id> [<player>...]` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Each player named (a team run's players, `docs/LIVE_TESTS.md`, "Team runs") is tracked too until the run stops: recorded, and guarded at respawn. Reply has `server_ms` and `tick`. |
 | `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type and dropped records. The file is complete when the reply arrives. |
 | `/lamo run status` | Run state, queue length, dropped records, tracked players, the sample period, `server_ms`, `tick`, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
 | `/lamo respawn protect <seconds>` | Needs an open run. For the rest of it, each respawn of a tracked player gives them Resistance V for `<seconds>` (0 to 60; 0 for none). Cleared when a run starts or stops. Reply has `protect_s`. |

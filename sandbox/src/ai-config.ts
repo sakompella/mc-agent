@@ -135,8 +135,8 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
  * 2026-11-09 change log): it always reasons and takes no `none`. Cerebras requires the full assistant reply, reasoning and tool calls, in later requests and takes no `clear_thinking` from Kimi; pi-ai's chat completions adapter
  * sends a reply's reasoning back under the field it arrived in, `reasoning`, as the documentation shows, and a test holds that to a recorded request shape.
  * The hackathon's trial model is `moonshotai-kimi-k3.1-pro-trial` on the standard API and key (private preview until 2026-11-23 10:00 PT). Its limits are those of the organization's Cerebras console (2026-11-21): a 262,144-token window,
- * 40,960 answer tokens, 1,000 requests and 1,000,000 tokens a minute, 100,000 uncached tokens a minute (cached tokens are not counted against that), and 10 images a request. It reasons only when a request sends `reasoning_effort`, which every alias of the spec does.
- * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 32,768, under the console's 40,960, to leave the request's input room under the 100,000. The price is 0 while the endpoint is zero-priced.
+ * 40,960 answer tokens, 1,000 requests a minute, and, since Cerebras halved every participant's quota on 2026-11-21, 500,000 tokens and 50,000 uncached tokens a minute (cached tokens are not counted against that), and 10 images a request. It reasons only when a request sends `reasoning_effort`, which every alias of the spec does.
+ * Cerebras holds a request to the quota by its input plus `max_completion_tokens`, so the answer limit here is 12,288, under the console's 40,960, to leave the request's input room under the 50,000. The price is 0 while the endpoint is zero-priced.
  * A Dedicated endpoint is named by its ID (`dedicatedEnv`, optional here: left out, the request names the model's id).
  */
 const CEREBRAS_MODELS = new Map<
@@ -162,7 +162,7 @@ const CEREBRAS_MODELS = new Map<
 			name: "Kimi K3.1 Pro (Cerebras)",
 			input: ["text", "image"],
 			contextWindow: 262_144,
-			maxTokens: 32_768,
+			maxTokens: 12_288,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: "max" },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
 			headers: { "X-Client-Agent": "prime-agent" },

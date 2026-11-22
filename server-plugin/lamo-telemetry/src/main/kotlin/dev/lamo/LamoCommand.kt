@@ -9,8 +9,9 @@ import org.bukkit.command.TabExecutor
 internal data class Build(val plugin: String, val pluginSha256: String?, val server: String)
 
 /**
- * `/lamo run start <id>`, `run stop`, `run status`, `respawn protect <seconds>` ([RespawnGuard]), and `world create|load|unload` for task worlds ([Worlds]).
- * Every reply is one line of JSON with an `ok` field, so the evaluator can parse what comes back over RCON.
+ * `/lamo run start <id> [<player>...]` (the players are tracked too while the run is open, as a team run's are), `run stop`, `run status`, `respawn protect
+ * <seconds>` ([RespawnGuard]), and `world create|load|unload` for task worlds ([Worlds]). Every reply is one line of JSON with an `ok` field, so the evaluator
+ * can parse what comes back over RCON.
  */
 internal class LamoCommand(
     private val recorder: Recorder,
@@ -22,7 +23,7 @@ internal class LamoCommand(
     private val currentTick: () -> Int,
 ) : TabExecutor {
     sealed interface Parsed {
-        data class Start(val id: RunId) : Parsed
+        data class Start(val id: RunId, val players: List<String> = emptyList()) : Parsed
 
         data object Stop : Parsed
 
@@ -56,7 +57,7 @@ internal class LamoCommand(
     fun handle(parsed: Parsed): Map<String, Any?> =
         try {
             when (parsed) {
-                is Parsed.Start -> start(parsed.id)
+                is Parsed.Start -> start(parsed.id, parsed.players)
                 Parsed.Stop -> stop("stop")
                 Parsed.Status -> status()
                 is Parsed.Protect -> protect(parsed.seconds)
@@ -78,6 +79,7 @@ internal class LamoCommand(
         recorder.emit(Event(currentTick().toLong(), now, null, "run_stop", mapOf("run" to id.value, "reason" to reason)))
         val summary = recorder.stopRun()
         guard.clear()
+        tracked.endRun()
         return mapOf(
             "ok" to true,
             "run" to id.value,
@@ -98,9 +100,10 @@ internal class LamoCommand(
         return mapOf("ok" to true, "protect_s" to seconds)
     }
 
-    private fun start(id: RunId): Map<String, Any?> {
+    private fun start(id: RunId, players: List<String>): Map<String, Any?> {
         recorder.startRun(id)
         guard.clear()
+        tracked.startRun(players)
         val now = System.currentTimeMillis()
         recorder.emit(
             Event(
@@ -136,17 +139,20 @@ internal class LamoCommand(
 
     companion object {
         const val USAGE =
-            "usage: /lamo run start <id> | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"
+            "usage: /lamo run start <id> [<player>...] | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"
         private const val TICKS_PER_SECOND = 20
+        private val PLAYER_NAME = Regex("[A-Za-z0-9_]{1,16}")
 
         fun parse(args: Array<String>): Parsed =
             when {
                 args.firstOrNull() == "world" -> parseWorld(args.drop(1))
                 args.firstOrNull() == "respawn" -> parseRespawn(args.drop(1))
                 args.firstOrNull() != "run" -> Parsed.Invalid(USAGE)
-                args.size == 3 && args[1] == "start" ->
+                args.size >= 3 && args[1] == "start" ->
                     try {
-                        Parsed.Start(RunId(args[2]))
+                        val players = args.drop(3)
+                        require(players.all(PLAYER_NAME::matches)) { "a player name must match ${PLAYER_NAME.pattern}" }
+                        Parsed.Start(RunId(args[2]), players)
                     } catch (e: IllegalArgumentException) {
                         Parsed.Invalid(e.message.orEmpty())
                     }

@@ -353,9 +353,20 @@ class GoldenTest {
             recorder.emit(Event(Fakes.TICK.toLong(), 1_000, "alpha", "tick", mapOf("x" to 0.5)))
             recorder.emit(damage)
             awaitWriter { recorder.runEvents == 4L }
-            listOf("run status", "run stop", "run stop", "run start golden-1", "run status", "run stop extra", "run start golden-3").forEach {
-                transcript.append(type(it))
-            }
+            listOf(
+                    "run status",
+                    "run stop",
+                    "run stop",
+                    "run start golden-1",
+                    "run status",
+                    "run stop extra",
+                    "run start golden-4 bad!name",
+                    "run start golden-3 lamo_b Team_C",
+                    "run status",
+                )
+                .forEach {
+                    transcript.append(type(it))
+                }
             listOf(
                     "world create bench_t1 -42",
                     "world create world 1",
@@ -378,6 +389,7 @@ class GoldenTest {
                 .forEach { transcript.append(type(it)) }
             assertEquals(60 * 20, guard.protectTicks)
             transcript.append("> shutdown\n").append(steady(Json.of(command.stop("shutdown")))).append('\n')
+            transcript.append(type("run status"))
             for (typed in listOf("", "r", "run ", "run start", "run start x", "run stop x", "world ")) {
                 val completions = command.onTabComplete(sender, lamo, "lamo", typed.split(" ").toTypedArray())
                 transcript.append("> tab $typed => ").append(Json.of(mapOf("completions" to completions))).append('\n')

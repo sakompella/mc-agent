@@ -515,7 +515,7 @@ describe("BridgePort over the current bridge", () => {
 			switch: "entities",
 			path: "/entities",
 			body: { entities: [{ kind: "zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] },
-			parsed: [{ kind: "zombie", box: { left: 160, top: 180, right: 320, bottom: 360 }, item: null, blocks: null }],
+			parsed: [{ kind: "zombie", box: { left: 160, top: 180, right: 320, bottom: 360 }, item: null, blocks: null, name: null }],
 		},
 		{
 			switch: "visibleSurfaces",
@@ -620,9 +620,20 @@ describe("BridgePort over the current bridge", () => {
 		bridge.entities.body = { entities: [{ kind: "cow", box: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 } }] };
 		bridge.frameSize = { width: 854, height: 480 };
 		const port = portOf(bridge, 150, { entities: true });
-		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "cow", box: { left: 85, top: 96, right: 257, bottom: 192 }, item: null, blocks: null }]);
+		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "cow", box: { left: 85, top: 96, right: 257, bottom: 192 }, item: null, blocks: null, name: null }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
+		bridge.stop();
+	});
+
+	test("a player's name is read as its profile name, and anything else is refused", async () => {
+		const bridge = new FakeBridge();
+		const player = { kind: "player", box: { left: 0, top: 0, right: 0.5, bottom: 0.5 } };
+		bridge.entities.body = { entities: [{ ...player, name: "lamo_e5" }] };
+		const port = portOf(bridge, 150, { entities: true });
+		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "player", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: null, blocks: null, name: "lamo_e5" }]);
+		bridge.entities.body = { entities: [{ ...player, name: "Lamo E5 at 10 64" }] };
+		expect((await port.newestFrame()).unwrap("a position for a name")?.entities).toBeNull();
 		bridge.stop();
 	});
 
@@ -634,7 +645,7 @@ describe("BridgePort over the current bridge", () => {
 		await without.newestFrame();
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7");
 		const port = portOf(bridge, 150, { entities: true, itemNames: true });
-		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log", blocks: null }]);
+		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log", blocks: null, name: null }]);
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7&items=1");
 		bridge.entities.body = { entities: [{ ...item, item: "Oak Log 10 64" }] };
 		expect((await port.newestFrame()).unwrap("a count for a name")?.entities).toBeNull();

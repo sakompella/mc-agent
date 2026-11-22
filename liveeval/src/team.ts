@@ -1,0 +1,469 @@
+import { chmodSync } from "node:fs";
+import type { Bridge } from "@lamo/tools/bridge";
+import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
+import type { Remote } from "@lamo/tools/remote";
+import type { GameSet } from "@lamo/tools/site";
+import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Predicate, Ref, Result, Schema, type Types } from "effect";
+import { round } from "@lamo/core/python-numbers";
+import { arenaLock } from "./arena-lock.ts";
+import type { Client, Contestant, Needs } from "./contestant.ts";
+import { isOnline } from "./contestant.ts";
+import { GameConnection, overNewConnection } from "./game.ts";
+import { deathCount, PlayerOffline, readPosition } from "./replies.ts";
+import type { Description } from "./run-record.ts";
+import { type Ending, jsonText, recordOf, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
+import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
+import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
+import type { End, ScoreFields, Scoring } from "./scoring.ts";
+import { serverVersions } from "./telemetry.ts";
+import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
+
+/** A player of the team: its name in the game and, told only to itself, its personality. */
+export interface RosterEntry {
+	readonly name: string;
+	readonly personality?: string;
+}
+
+/**
+ * What player `me` is told at the start, in place of the objective: the team's objective, that the team is scored together, the others' names, its own personality if it has one,
+ * and how to reach the others. No player is given a role: the players split the work as they choose (ADR-0048). How the messages and the shared folder work is in the agent's docs (sandbox/agent-docs/HARNESS.md).
+ */
+export const playerObjective = (objective: string, roster: ReadonlyArray<RosterEntry>, me: string): string => {
+	const self = roster.find((entry) => entry.name === me);
+	const others = roster.filter((entry) => entry.name !== me);
+
+	return [
+		`Team objective: ${objective}`,
+		`You are ${me}, one of ${roster.length} players who work toward it together in this world. The team is scored together: what any player achieves counts for all.`,
+		...(self?.personality === undefined ? [] : [`Your personality: ${self.personality}.`]),
+		others.length === 0 ? "You play alone." : `The others: ${others.map((entry) => entry.name).join(", ")}.`,
+		"All players start at the same place. Reach a teammate with `message NAME TEXT` (or `message all TEXT`) in bash, or mcsdk.core.message in a program; their messages reach you as they come. /team is a folder every player reads and writes.",
+	].join("\n");
+};
+
+/**
+ * The team's score from each player's score, by player: done when any player is, at the earliest; each milestone at the first player to reach it; the rewards
+ * summed over the players (ingots held by the team, say), `done` 1 or 0; the bench fields summed where they are numbers.
+ */
+export const teamFields = (byPlayer: Readonly<Record<string, ScoreFields>>): ScoreFields => {
+	const all = Object.values(byPlayer);
+	const doneAt = all.flatMap((fields) => (fields.done && fields.time_to_done_s !== null ? [fields.time_to_done_s] : []));
+	const milestones: Record<string, number> = {};
+	const rewards: Record<string, number> = {};
+	const bench: Record<string, number> = {};
+
+	for (const fields of all) {
+		for (const [name, at] of Object.entries(fields.milestones ?? {})) milestones[name] = Math.min(milestones[name] ?? Infinity, at);
+
+		for (const [name, value] of Object.entries(fields.rewards ?? {})) rewards[name] = (rewards[name] ?? 0) + value;
+
+		for (const [name, value] of Object.entries(fields.bench ?? {})) if (Predicate.isNumber(value)) bench[name] = (bench[name] ?? 0) + value;
+	}
+
+	return {
+		done: all.some((fields) => fields.done),
+		time_to_done_s: doneAt.length === 0 ? null : Math.min(...doneAt),
+		milestones,
+		rewards: { ...rewards, done: all.some((fields) => fields.done) ? 1 : 0 },
+		bench,
+	};
+};
+
+/** The first end a player's score ends the team's run with: a player who met the objective ends it for all; a player's own end (a death in a one-life task) does not. */
+export const teamEnd = (ends: ReadonlyArray<End | undefined>): End | undefined => (ends.includes("done") ? "done" : undefined);
+
+/** What a team member's steps need besides the run's: its own client's bridge and the commands that reach its host. */
+export type MemberServices = Bridge | Remote;
+
+/** One player of a team run: its set, its entry in the roster, its run spec as its agent plays it, its contestant, and its client's services. */
+export interface Member {
+	readonly set: GameSet;
+	readonly entry: RosterEntry;
+	readonly spec: LoadedSpec;
+	readonly contestant: Contestant;
+	readonly services: Context.Context<MemberServices>;
+}
+
+/** The roster of the players of `team`, by player name. */
+export const rosterOf = (members: ReadonlyArray<Pick<Member, "entry">>): ReadonlyArray<RosterEntry> => members.map((member) => member.entry);
+
+/** A player's entry: `player` is its name in the game, from its set. */
+export const entryOf = (player: string, teamPlayer: TeamPlayer): RosterEntry => (teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
+
+/** The team's shared files: the roster, the mailbox each player's runtime appends to, and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`). */
+export const TEAM_FILES = { roster: "roster.json", mail: "mail.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
+
+const SHARED_DIRS = ["plans", "notes", "tools"] as const;
+
+/**
+ * How the players other than the first are spread round the start, in blocks: at least `apart` from each other, within `within` of it, on the surface. Players on one
+ * block stand in each other's view and way. Their respawn point stays the start.
+ */
+const SPREAD = { apart: 2, within: 5 } as const;
+
+class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { reason: Schema.String }) {
+	override get message(): string {
+		return this.reason;
+	}
+}
+
+/** The roster's name for whoever directs the team from outside the game, with a spec's `team.director`. */
+export const DIRECTOR = "director";
+
+/** The team's run directory: the roster (names only: a personality is told only to its own player; and the director, marked outside the game, with `director`), an empty mailbox, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>, director: boolean) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		yield* fs.makeDirectory(dir, { recursive: true });
+		yield* fs.writeFileString(
+			`${dir}/${TEAM_FILES.roster}`,
+			`${JSON.stringify([...roster.map(({ name }) => ({ name })), ...(director ? [{ name: DIRECTOR, outside: true as const }] : [])], null, 2)}\n`,
+		);
+		yield* fs.writeFileString(`${dir}/${TEAM_FILES.mail}`, "");
+
+		for (const sub of ["", ...SHARED_DIRS.map((name) => `/${name}`)]) {
+			const path = `${dir}/${TEAM_FILES.shared}${sub}`;
+
+			yield* fs.makeDirectory(path, { recursive: true });
+			yield* Effect.sync(() => chmodSync(path, 0o777));
+		}
+	});
+
+const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
+
+const countLines = (path: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		return (yield* fs.readFileString(path)).split("\n").filter((line) => line.trim() !== "").length;
+	}).pipe(Effect.orElseSucceed(() => 0));
+
+/** Where a member's own run directory is: beside the team's, named after it and the player, so the run viewer and `liveeval history` show each player as a run. */
+export const memberRunId = (teamRunId: string, player: string): string => `${teamRunId}-${player}`;
+
+/**
+ * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
+ * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
+ * and every player back with each step attempted, after `saveWorld`, when given, once the world was set up. Writes a run record per player, beside the team's run directory, and `team.json` in it.
+ * The game is not frozen while one agent waits out a rate limit: the others play on.
+ */
+export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>, spec: LoadedSpec, staggerS: number, saveWorld?: Step<Rcon | FileSystem.FileSystem>) =>
+	Effect.scoped(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+			const teamDir = `${site.runsDir}/${stage.runId}`;
+			const roster = rosterOf(members);
+			const main = site.set.player;
+			const players = members.map((member) => member.set.player);
+			const runDirOf = (member: Member): string => `${site.runsDir}/${memberRunId(stage.runId, member.set.player)}`;
+			const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
+			const now = Effect.map(Clock.currentTimeMillis, utc);
+			const startedAt = yield* now;
+			const scores = yield* Ref.make<Record<string, Scoring>>(Object.fromEntries(players.map((player) => [player, stage.scoring])));
+			const worldUp = yield* Ref.make(false);
+
+			if (new Set(players).size !== players.length) return yield* new TeamUnfit({ reason: `a player plays twice: ${players.join(", ")}` });
+
+			for (const member of members) {
+				if (member.set.serverPort !== site.set.serverPort || member.set.rconPort !== site.set.rconPort || member.set.serverHost !== site.set.serverHost)
+					return yield* new TeamUnfit({ reason: `set ${member.set.name} plays on ${member.set.serverHost}:${member.set.serverPort}, not on set ${site.set.name}'s server (tools/clients.sh add)` });
+			}
+
+			yield* arenaLock(site.places.arenaLock);
+
+			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
+			const { rcon } = yield* GameConnection;
+
+			/** Each player's client as it reports itself before its agent starts, which the agent's start needs (its frame size). */
+			const clients = new Map<string, Client>();
+
+			const describe = (member: Member) =>
+				Effect.gen(function* () {
+					const description: Types.Mutable<Description> = {
+						set: member.set.name,
+						server: yield* Effect.orElseSucceed(Effect.provide(serverVersions, rcon), () => UNKNOWN_SERVER),
+						client: clients.get(member.set.player) ?? UNKNOWN_CLIENT,
+						agent: yield* member.contestant.settings,
+						verifier: stage.verifier,
+						restoration: stage.restoration,
+						agent_manifest: yield* member.contestant.manifest,
+						spec_digest: conditionsDigest(member.spec),
+					};
+
+					return description;
+				});
+
+			const record = (member: Member, ending: Ending) =>
+				Effect.gen(function* () {
+					const runDir = runDirOf(member);
+
+					return yield* recordOf({
+						task: stage.task,
+						agent: yield* as(member, member.contestant.agent(runDir)),
+						runId: memberRunId(stage.runId, member.set.player),
+						set: member.set.name,
+						player: member.set.player,
+						runDir,
+						startedAt,
+						endedAt: yield* now,
+						description: yield* describe(member),
+						spec: encodeSpec(member.spec),
+						ending,
+					});
+				});
+
+			const putBack = Effect.gen(function* () {
+				const stopped = yield* attemptAll<Needs>(members.map((member): Step<Needs> => [`${member.set.player} stop`, as(member, member.contestant.stop)]));
+				const [first] = players;
+				const others = players.filter((player) => player !== first);
+
+				const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [
+					...(saveWorld !== undefined && (yield* Ref.get(worldUp)) ? [saveWorld] : []),
+					...others.flatMap((player): ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> => [
+						[`return ${player}`, send(OVERWORLD_SPAWN(player))],
+						[`clear ${player}`, send(`clear ${player}`)],
+						[`restore respawn ${player}`, restoreRespawn(site.places, main, player, player !== main)],
+					]),
+					...(first === undefined ? [] : stage.putBack(first)),
+				];
+
+				const reconnected = yield* Effect.result(overNewConnection(attemptAll(steps)));
+				const failures = [...stopped, ...(Result.isSuccess(reconnected) ? reconnected.success : [{ step: "cleanup connection", reason: reconnected.failure.message }])];
+
+				if (failures.length > 0) return yield* new PartialCleanup({ failures });
+
+				yield* fs.remove(site.places.benchWorld, { force: true });
+			});
+
+			const played = Effect.gen(function* () {
+				yield* makeTeamDir(teamDir, roster, spec.team?.director ?? false);
+				yield* writeSpec(teamDir, encodeSpec(spec));
+
+				for (const member of members) {
+					yield* fs.makeDirectory(runDirOf(member), { recursive: true });
+					yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
+				}
+
+				for (const player of players) if (!(yield* isOnline(player))) return yield* new PlayerOffline({ player, reply: "is not on the server: start its client (tools/clients.sh, RUNBOOK.md)" });
+
+				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
+
+				yield* stage.setUp(teamDir);
+				yield* Ref.set(worldUp, true);
+				yield* send("scoreboard objectives add deaths deathCount");
+				yield* send("gamerule immediate_respawn false");
+
+				for (const player of [...players.filter((player) => player !== main), ...players.filter((player) => player === main)]) yield* stage.build(player, teamDir, () => Effect.void);
+				const [first, ...others] = players;
+
+				if (first !== undefined && others.length > 0) yield* send(`execute at ${first} run spreadplayers ~ ~ ${SPREAD.apart} ${SPREAD.within} false ${others.join(" ")}`);
+				yield* Effect.sleep(stage.settle);
+
+				for (const member of members) {
+					yield* as(member, member.contestant.ready);
+					yield* send(`scoreboard players set ${member.set.player} deaths 0`);
+				}
+
+				const recording = yield* serverRecording(stage.runId, teamDir, players);
+
+				return yield* Effect.gen(function* () {
+					const start = yield* Clock.currentTimeMillis;
+
+					yield* Effect.forEach(
+						members,
+						(member, index) =>
+							Effect.andThen(
+								Effect.sleep(`${index * staggerS} seconds`),
+								as(member, member.contestant.start(playerObjective(stage.objective, roster, member.set.player), stage.seconds, runDirOf(member))),
+							),
+						{ concurrency: "unbounded", discard: true },
+					);
+					yield* stage.started;
+
+					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
+					const end = yield* watchTeam(stage, members, scores, start, teamDir);
+					const server = yield* recording.server;
+					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
+					const { requested } = yield* Stop;
+
+					if (end.end !== "stopped") yield* Effect.forEach(members, (member) => member.contestant.finish(Deferred.await(requested)), { concurrency: "unbounded", discard: true });
+
+					return { ...end, server, deaths };
+				}).pipe(Effect.onExit(() => recording.server));
+			});
+
+			const attempt = Effect.provide(
+				Effect.onExit(played, () => putBack),
+				rcon,
+			);
+
+			const recordFailure = (exit: Exit.Exit<unknown, unknown>) =>
+				Effect.gen(function* () {
+					if (Exit.isSuccess(exit)) return;
+					const error = Cause.squash(exit.cause);
+
+					const failure = Cause.hasInterruptsOnly(exit.cause)
+						? INTERRUPTED
+						: {
+								type: error instanceof Error && "_tag" in error ? String(error._tag) : error instanceof Error ? error.name : "Defect",
+								message: error instanceof Error ? error.message : String(error),
+							};
+
+					yield* writeAtomic(
+						`${teamDir}/${TEAM_FILES.record}`,
+						`${JSON.stringify({ run_id: stage.runId, outcome: "failed", failure, players: roster, started_at: startedAt, ended_at: yield* now }, null, 2)}\n`,
+					).pipe(Effect.ignore);
+
+					for (const member of members)
+						if (yield* fs.exists(runDirOf(member)).pipe(Effect.orElseSucceed(() => false)))
+							yield* Effect.flatMap(record(member, { outcome: "failed", failure }), (failed) => writeRecord(runDirOf(member), failed)).pipe(Effect.ignore);
+				});
+
+			const scored = Effect.gen(function* () {
+				const { end, runS, server, deaths } = yield* attempt;
+				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
+				const team = teamFields(byPlayer);
+				const rows: Array<Schema.JsonObject> = [];
+
+				for (const [index, member] of members.entries()) {
+					const runDir = runDirOf(member);
+					const reported = yield* Effect.result(as(member, member.contestant.report(runDir)));
+
+					if (Result.isFailure(reported)) {
+						yield* Effect.flatMap(record(member, { outcome: "failed", failure: { type: reported.failure._tag, message: reported.failure.message } }), (failed) => writeRecord(runDir, failed));
+						rows.push({
+							player: member.set.player,
+							set: member.set.name,
+							run_id: memberRunId(stage.runId, member.set.player),
+							agent_outcome: null,
+							failure: reported.failure.message,
+						});
+						continue;
+					}
+
+					const report = reported.success;
+					const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
+					const agentOutcome = report?.agentOutcome ?? null;
+
+					const own = byPlayer[member.set.player];
+
+					const scoredRecord = yield* record(member, {
+						outcome: "scored",
+						verifier: {
+							rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
+							end,
+							done: team.done,
+							time_to_done_s: team.time_to_done_s,
+							run_s: round(runS, 1),
+							milestones: team.milestones ?? {},
+							deaths: deaths[index] ?? 0,
+							bench: {
+								...team.bench,
+								team_run: stage.runId,
+								player: own === undefined ? null : { done: own.done, time_to_done_s: own.time_to_done_s, milestones: own.milestones ?? {}, rewards: own.rewards ?? {} },
+							},
+						},
+						validity: {
+							status: rateLimitedCalls > 0 || agentOutcome === "rate-limited" ? "rate-limited" : "ok",
+							paused_s: 0,
+							unresumed_wait: false,
+							rate_limited_calls: rateLimitedCalls,
+							agent_outcome: agentOutcome,
+						},
+						usage: report?.usage ?? null,
+						recordings: { server, client_frames: report?.clientFrames ?? null },
+						extra: report?.code === undefined ? {} : { code: report.code },
+					});
+
+					yield* writeRecord(runDir, scoredRecord);
+					rows.push({
+						player: member.set.player,
+						set: member.set.name,
+						run_id: memberRunId(stage.runId, member.set.player),
+						agent_outcome: agentOutcome,
+						cost_usd: report?.usage.cost_usd ?? null,
+					});
+				}
+
+				const summary = {
+					run_id: stage.runId,
+					outcome: "scored",
+					task: stage.task.id,
+					objective: stage.objective,
+					end,
+					run_s: round(runS, 1),
+					score: { done: team.done, time_to_done_s: team.time_to_done_s, milestones: team.milestones ?? {}, rewards: team.rewards ?? {} },
+					by_player: byPlayer,
+					messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
+					players: rows,
+					started_at: startedAt,
+					ended_at: yield* now,
+				};
+
+				yield* writeAtomic(`${teamDir}/${TEAM_FILES.record}`, `${jsonText(JSON.parse(JSON.stringify(summary)), 2)}\n`);
+
+				return summary;
+			});
+
+			return yield* Effect.onExit(scored, recordFailure);
+		}),
+	);
+
+/**
+ * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
+ * seconds from `start`. After each poll it rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
+ * each player's and its deaths, how many messages the mailbox holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
+ */
+const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string) =>
+	Effect.gen(function* () {
+		const { requested } = yield* Stop;
+		const elapsed = Effect.map(Clock.currentTimeMillis, (ms) => (ms - start) / 1000);
+		const over = (end: string) => Effect.map(elapsed, (runS) => ({ end, runS }));
+
+		while (true) {
+			if (yield* Deferred.isDone(requested)) return yield* over("stopped");
+			const tick = yield* Clock.currentTimeMillis;
+			const at = yield* elapsed;
+			const ended = yield* Effect.forEach(members, (member) => member.contestant.ended);
+			const next: Record<string, Scoring> = {};
+
+			for (const [player, scoring] of Object.entries(yield* Ref.get(scores))) {
+				const polled = yield* Effect.result(Effect.flatMap(readPosition(player), (position) => scoring.poll(player, at, position)));
+
+				next[player] = Result.isSuccess(polled) ? polled.success : scoring;
+			}
+
+			yield* Ref.set(scores, next);
+			const byPlayer = Object.fromEntries(Object.entries(next).map(([player, scoring]) => [player, scoring.fields]));
+
+			const deaths = Object.fromEntries(
+				yield* Effect.forEach(Object.keys(next), (player) =>
+					Effect.map(
+						Effect.orElseSucceed(deathCount(player), () => null),
+						(count) => [player, count] as const,
+					),
+				),
+			);
+
+			const end = teamEnd(Object.values(next).map((scoring) => scoring.end(at))) ?? (ended.every(Boolean) ? "contestant-ended" : at >= stage.seconds ? "time" : undefined);
+
+			const live = {
+				run_id: stage.runId,
+				elapsed_s: round(at, 1),
+				seconds: stage.seconds,
+				score: teamFields(byPlayer),
+				by_player: byPlayer,
+				deaths,
+				ended: end ?? false,
+				messages: yield* countLines(`${teamDir}/${TEAM_FILES.mail}`),
+			};
+
+			yield* writeAtomic(`${teamDir}/${TEAM_FILES.live}`, `${JSON.stringify(live, null, 2)}\n`).pipe(Effect.ignore);
+
+			if (end !== undefined) return yield* over(end);
+			const wait = Math.max(0, stage.scoring.pollS * 1000 - ((yield* Clock.currentTimeMillis) - tick));
+
+			if (yield* Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(wait), false))) return yield* over("stopped");
+		}
+	});

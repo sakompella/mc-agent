@@ -19,6 +19,9 @@ export type Workspace = Brand<string, "Workspace">;
 /** An existing unix socket, not a symlink: the broker's socket, the one host file the container gets besides the workspace, the SDK and its libraries. */
 export type BrokerSocket = Brand<string, "BrokerSocket">;
 
+/** An existing directory, not a symlink and not reached through one, that a team's players share: mounted read-write without `chown`, so podman leaves its owner alone. */
+export type SharedDir = Brand<string, "SharedDir">;
+
 /** An image reference that cannot be read as a podman option. */
 export type ImageRef = Brand<string, "ImageRef">;
 
@@ -58,6 +61,16 @@ export const brokerSocketAt = (raw: string): Result<BrokerSocket, BadSpec> =>
 		Result.try(() => lstatSync(path).isSocket()).unwrapOr(false) ? Result.ok(path as BrokerSocket) : Result.err(new BadSpec({ message: `${path} is not a unix socket` })),
 	);
 
+export const sharedDirAt = (raw: string): Result<SharedDir, BadSpec> =>
+	hostPath(raw).andThen((path: string) => {
+		const real = Result.try(() => ({ directory: lstatSync(path).isDirectory(), real: realpathSync(path) }));
+
+		// SAFETY: lstat found a directory at the path itself, and the path equals its own real path, so no symlink is on it.
+		return real.isOk() && real.value.directory && real.value.real === path
+			? Result.ok(path as SharedDir)
+			: Result.err(new BadSpec({ message: `${path} is not an existing directory reached without a symlink` }));
+	});
+
 export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	// SAFETY: the pattern admits only a non-empty reference with no whitespace that does not start with a dash.
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
@@ -74,6 +87,8 @@ export type SandboxSpec = {
 	readonly interactive: boolean;
 	readonly image: ImageRef;
 	readonly command: readonly string[];
+	/** The folder the players of a team share, mounted read-write at `TEAM_MOUNT`; none for a run without a team. */
+	readonly shared?: SharedDir;
 	/** The run the container belongs to, as its `lamo.run` label: what `removeRunContainers` finds it by after the runtime died. */
 	readonly run?: RunLabel;
 };
@@ -107,6 +122,9 @@ export const LIBRARIES_MOUNT = "/node_modules";
 export const SDK_MOUNT = "/node_modules/mcsdk";
 
 export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
+
+/** Where a team's shared folder is in each container of a run that has a team. */
+export const TEAM_MOUNT = "/team";
 
 /** The container user's uid and gid. The process is not container root, and its ids map to subordinate ones with no host groups. */
 const CONTAINER_ID = 1000;
@@ -180,6 +198,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	`type=bind,source=${spec.sdk},target=${SDK_MOUNT},ro`,
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
+	...(spec.shared === undefined ? [] : ["--mount", `type=bind,source=${spec.shared},target=${TEAM_MOUNT},rw`]),
 	...(spec.interactive ? ["--interactive"] : []),
 	...(spec.run === undefined ? [] : ["--label", `${RUN_LABEL_KEY}=${spec.run}`]),
 	spec.image,

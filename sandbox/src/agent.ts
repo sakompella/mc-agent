@@ -15,6 +15,7 @@ import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 import { runSteps, type Step, type StepFailure } from "./steps.ts";
 import { openIdleClock } from "./idle.ts";
+import type { Team } from "./team.ts";
 import type { Json } from "./trace.ts";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
@@ -47,16 +48,24 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapU
  */
 export type Continued = { why: string; playedMs: number; workspace: string; transcript: string };
 
-/** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run. */
+/** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run, and with the team's shared folder when the run has a team. */
 export const containerEnv =
-	(runsRoot: string, image: ImageRef, capability: "main" | "fork") =>
+	(runsRoot: string, image: ImageRef, capability: "main" | "fork", team?: Team) =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
 		ContainerExecutionEnv.start(
 			workspaceUnder(runsRoot, layout.workspace)
 				.andThen((workspace) =>
 					hostPath(layout.sdk).andThen((sdk) =>
 						hostPath(layout.libraries).andThen((libraries) =>
-							brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({ workspace, sdk, libraries, brokerSocket, image, run: runLabel(layout.dir) })),
+							brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({
+								workspace,
+								sdk,
+								libraries,
+								brokerSocket,
+								image,
+								shared: team?.shared,
+								run: runLabel(layout.dir),
+							})),
 						),
 					),
 				)
@@ -135,7 +144,7 @@ export const runAgent = async (
 		const alias = llmAlias(options.model, "main loop's model");
 		const writer = options.compaction?.summary_alias;
 		const writerAlias = writer === undefined ? undefined : llmAlias(writer, "compaction summaries'");
-		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main");
+		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main", options.team);
 		const storage = await openNodeSqliteStorage(layout.session);
 
 		opened.push({ name: "session store", run: () => storage.close(BACKGROUND_CONTEXT) });
@@ -147,11 +156,11 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
-			instructions: systemPrompt(options.set.player),
+			instructions: systemPrompt(options.set.player, options.team),
 			subagentInstructions: subagentPrompt(options.set.player),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
-			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork"))(layout),
+			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork", options.team))(layout),
 			activity: idle,
 			playedMs,
 			segmentPlayedMs: () => limit.playedMs(),

@@ -67,7 +67,7 @@ const MAX_BURN_WAIT_MS = 12_000;
 const BOT_JOIN_MS = 60_000;
 
 /** Bump when how bench verifiers poll changes; a task's own changes bump its revision. */
-const OVERWORLD_SPAWN = (player: string): string => `execute in ${OVERWORLD} run tp ${player} ${SPAWN_POSE}`;
+export const OVERWORLD_SPAWN = (player: string): string => `execute in ${OVERWORLD} run tp ${player} ${SPAWN_POSE}`;
 
 /** The player still held a milestone after the clear, so a score would not be its own. */
 export class StartNotClean extends Schema.TaggedError<StartNotClean>()("StartNotClean", { player: Schema.String, held: Schema.Array(Schema.String) }) {
@@ -150,7 +150,7 @@ const preparePlayer = (player: string) =>
 export type TrialError = RconUnavailable | UnexpectedReply | PlayerOffline | RunFailed | PartialCleanup | StartNotClean | TemplateChanged | TelemetryUnavailable | PlatformError.PlatformError;
 
 /** What a run plays, and how it is set up, scored and put back. */
-interface Stage {
+export interface Stage {
 	readonly name: string;
 	readonly objective: string;
 	readonly seconds: number;
@@ -544,7 +544,7 @@ const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<Retu
 	});
 
 /** A run ended by the second Ctrl-C, or by the process being stopped, after its world was put back. */
-const INTERRUPTED = { type: "Interrupted", message: "the run was interrupted" } as const;
+export const INTERRUPTED = { type: "Interrupted", message: "the run was interrupted" } as const;
 
 /** `watch` ends after which the contestant is not told the run is over: a planned kill, Ctrl-C. */
 const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
@@ -552,11 +552,11 @@ const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 /**
  * The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded.
  * `server` stops the plugin's run and copies its file into the run directory, once, and cannot be interrupted: the attempt runs it as a finalizer too, so a run that
- * fails or is stopped by a second signal keeps its telemetry.
+ * fails or is stopped by a second signal keeps its telemetry. `players` are tracked besides the set's player (a team run's).
  */
-const serverRecording = (runId: string, runDir: string) =>
+export const serverRecording = (runId: string, runDir: string, players: ReadonlyArray<string> = []) =>
 	Effect.gen(function* () {
-		const started = yield* Effect.result(startRun(serverRunId(runId)));
+		const started = yield* Effect.result(startRun(serverRunId(runId), players));
 
 		if (Result.isFailure(started)) {
 			const reason = started.failure.message;

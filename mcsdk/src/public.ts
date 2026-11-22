@@ -114,9 +114,10 @@ export type Crosshair = { kind: "nothing" } | { kind: "target"; name: string; bl
 /**
  * A visible entity's kind and bounding rectangle in whole pixels of the source frame. A dropped item the frame shows near and lit enough carries `item`,
  * its item's game id (`oak_log`), only on a run with the `itemNames` read; never its count or components. `kind` is the entity's game id (`zombie`). `blocks` is its distance in
- * whole blocks, only up to twelve, else null.
+ * whole blocks, only up to twelve, else null. Another player carries `name`, its profile name as the game's name tag shows it, within 64 blocks; null for
+ * every other entity, whatever its custom name.
  */
-export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null };
+export type SeenEntity = { kind: string; box: { left: number; top: number; right: number; bottom: number }; item: string | null; blocks: number | null; name: string | null };
 
 /**
  * A patch of block or fluid surface in view, from a 32 by 18 grid of samples over the screen that each name the first surface drawn there when it is lit,
@@ -179,7 +180,7 @@ export type Weather = "clear" | "rain" | "thunder";
 export type ChatLine = { sender: string | null; text: string };
 
 /** An entity in view, by where its box sits across the frame and how much of the frame's height it covers: a rough distance, `large` being near. */
-export type EntityInView = { kind: string; item: string | null; blocks: number | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
+export type EntityInView = { kind: string; item: string | null; blocks: number | null; name: string | null; side: "left" | "ahead" | "right"; size: "small" | "medium" | "large" };
 
 /**
  * Where the player's feet are, in blocks to a tenth, from the world spawn the run starts at: `x` and `z` count from it, so the start reads about 0, 0, and `y` is the
@@ -412,6 +413,10 @@ export type DecisionArgs<C extends Record<string, string> = Record<string, strin
 
 export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
 
+/** One player of a team and what they were asked to do. */
+/** A name on the team's roster: a player, or with `outside`, someone who directs the team from outside the game and can be messaged. */
+export type TeamMember = { name: string; outside?: true };
+
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }
 	| { kind: "chat.gap"; lost: number | null }
@@ -424,6 +429,7 @@ export type EventBody =
 	| { kind: "control.granted"; execution: string }
 	| { kind: "control.lost"; execution: string; reason: "preempted" | "ended" | "paused" }
 	| { kind: "note"; execution: string; program: string | null; text: string }
+	| { kind: "message"; from: string; to: string; text: string }
 	| { kind: "gap"; from: number; to: number };
 
 export type GameEvent = EventBody & { seq: number; time: string };
@@ -565,6 +571,8 @@ export type BrokerRequests = {
 	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
 	papercut: { args: Papercut; result: { recorded: true } };
 	notify: { args: { text: string }; result: { seq: number } };
+	message: { args: { to: string; text: string }; result: { sent: true; to: string } };
+	"team.roster": { args: {}; result: { player: string; roster: readonly TeamMember[] } };
 	"ai.generate": { args: GenerateArgs; result: AiJson };
 	"ai.decide": { args: DecisionArgs; result: Decision };
 	"ai.fork": { args: ForkArgs; result: AiJson };
@@ -594,6 +602,12 @@ export type Core = InteractCore & {
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. The run takes at most 10 notes a minute; more are `Busy`. */
 	notify(text: string): Promise<Outcome<{ seq: number }>>;
+	/**
+	 * Sends `text` (1 to 1000 characters, not blank) to a teammate, or to everyone else on the team when `to` is `"all"`, in a run that has a team. It reaches the teammate's main conversation as `Message from YOU: text`
+	 * and is an event of kind `message` in their events. `to` must be a name on the team's roster (not your own); a run with no team, or another name, is `BadArgument`. The team takes at most 10 messages a minute from you; more are `Busy`.
+	 * A fork's programs cannot message (`NoControl`).
+	 */
+	message(to: string, text: string): Promise<Outcome<{ sent: true; to: string }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
 	/**

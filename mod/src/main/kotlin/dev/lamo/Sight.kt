@@ -42,12 +42,14 @@ class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom
 
 /**
  * One entity in view: its kind (the entity type's id without the namespace), the box of the frame its seen part spans, and [blocks], its distance from the eye
- * in whole blocks, only up to [Sight.NEAR]. A dropped item may also carry [item], the id of its item, never the stack's own name, count or components.
+ * in whole blocks, only up to [Sight.NEAR]. A dropped item may also carry [item], the id of its item, never the stack's own name, count or components. Another
+ * player may carry [name], the profile name its name tag shows; no other entity has a name here, not even a mob's custom name.
  */
-class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null, val blocks: Int? = null) {
+class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null, val blocks: Int? = null, val name: String? = null) {
     init {
         require(Sight.isName(kind)) { "not a game id: $kind" }
         require(item == null || (kind == Sight.ITEM_KIND && Sight.isName(item))) { "only a dropped item has an item id, and it is a game id: $item" }
+        require(name == null || (kind == Sight.PLAYER_KIND && Sight.isPlayerName(name))) { "only a player has a name, and it is a profile name: $name" }
         require(blocks == null || blocks in 1..Sight.NEAR) { "a distance is whole blocks from 1 to ${Sight.NEAR}: $blocks" }
     }
 
@@ -57,6 +59,7 @@ class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = nu
         put("box", box.wire())
         if (items) item?.let { put("item", it) }
         blocks?.let { put("blocks", it) }
+        name?.let { put("name", it) }
     }
 }
 
@@ -71,9 +74,10 @@ class EntitiesReport(val entities: List<SightedEntity>) {
 
 /**
  * An entity the game might draw: its kind, its box as drawn this frame, and whether the player is shown it at all (not invisible, rendered). For a dropped
- * item, [item] gives the game id of its item when the item is lit; it is asked only for an item big enough on screen to name.
+ * item, [item] gives the game id of its item when the item is lit; it is asked only for an item big enough on screen to name. For a player, [name] gives its
+ * profile name; it is asked only within [Sight.NAME_TAG_RANGE].
  */
-class Candidate(val kind: String, val box: Box, val drawn: Boolean, val item: () -> String? = { null })
+class Candidate(val kind: String, val box: Box, val drawn: Boolean, val item: () -> String? = { null }, val name: () -> String? = { null })
 
 /**
  * The crosshair and entities reads, from what the frame draws and nothing else. The math uses no Minecraft type so it can be tested alone; [SightReader] is the
@@ -89,6 +93,12 @@ object Sight {
     /** The kind of a dropped item, as the entity type's id names it. */
     const val ITEM_KIND = "item"
 
+    /** The kind of a player, as the entity type's id names it. */
+    const val PLAYER_KIND = "player"
+
+    /** The game draws a player's name tag only within this many blocks of the eye. */
+    const val NAME_TAG_RANGE = 64.0
+
     /**
      * A dropped item is named only when its visible box spans this many source-frame pixels on its smaller side: a stack's model is a 16 by 16 sprite or a
      * small block, which the frame draws legibly at about that size and not at the entities read's 8.
@@ -101,10 +111,15 @@ object Sight {
      */
     private val NAME = Regex("[a-z][a-z0-9_]{0,47}")
 
+    /** A player's profile name: 1 to 16 letters, digits and underscores. */
+    private val PLAYER_NAME = Regex("[A-Za-z0-9_]{1,16}")
+
     /** How much shorter than the whole distance a line of sight is checked, so a point on a face against a wall is not hidden by that wall. */
     private const val CLEARANCE = 1e-3
 
     fun isName(text: String) = NAME.matches(text)
+
+    fun isPlayerName(text: String) = PLAYER_NAME.matches(text)
 
     /** [distance] rounded to whole blocks, at least 1, or null beyond [NEAR]. */
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
@@ -125,7 +140,7 @@ object Sight {
      * sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the box of another entity the player
      * is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out, as is
      * one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame. A dropped item whose box is under [MIN_ITEM_PIXELS] stays a
-     * plain `Item`.
+     * plain `Item`. A player within [NAME_TAG_RANGE] carries its name.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double, width: Int, height: Int): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
@@ -151,6 +166,7 @@ object Sight {
                                 box,
                                 if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
                                 wholeBlocks(distance),
+                                if (candidate.kind == PLAYER_KIND && distance <= NAME_TAG_RANGE) candidate.name()?.takeIf(::isPlayerName) else null,
                             )
                     }
                 }

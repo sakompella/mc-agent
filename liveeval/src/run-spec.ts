@@ -119,14 +119,46 @@ export const AgentSpec = Schema.Struct({
 	coordinates: withDefault(Schema.Boolean, false),
 });
 
+const SetName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/)));
+
+/**
+ * One player of a team: the set whose client it plays through (the run's set, or a player of that set's server that `tools/clients.sh add` made),
+ * an optional personality, so that the players' attempts differ (no role: the players split the work themselves), and its agent's settings over the run's, key by key (an `ai_config` or `ai_config_file` here replaces the run's AI config).
+ */
+export const TeamPlayer = Schema.Struct({
+	set: SetName,
+	personality: Schema.optionalKey(Schema.NonEmptyString),
+	agent: Schema.optionalKey(Schema.JsonObject),
+});
+
+export type TeamPlayer = typeof TeamPlayer.Type;
+
+/** A template's name, a folder of the templates directory. */
+const TemplateName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)));
+
+/**
+ * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
+ * roster also names `director`, someone outside the game who reads and writes the team's mailbox (a person, or a program such as an OpenClaw director), whom the players may message.
+ * With `save_world_as`, the world as the run leaves it is saved as that template at its end, however it ends, for the next run to play on (ADR-0048).
+ */
+export const Team = Schema.Struct({
+	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
+	director: withDefault(Schema.Boolean, false),
+	stagger_s: withDefault(NonNegative, 5),
+	save_world_as: Schema.optionalKey(TemplateName),
+});
+
+export type Team = typeof Team.Type;
+
 /**
  * A run (`liveeval run SPEC`, `agent --config SPEC`): its set, what it plays, its time cap in seconds of play (the task's own when left out),
  * the agent, or a human test player instead, a planned kill, server reminders of the time left, and how often a rate-limited run is played again.
+ * With `team`, several agents play it together, one per player of `team.players`, on the set's server (`liveeval/src/team.ts`); `agent` is then each player's agent before its own settings.
  * `label` names the run and is not a condition of it.
  */
 export const RunSpec = Schema.Struct({
 	label: withDefault(Schema.NonEmptyString, "programming"),
-	set: withDefault(Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/))), "lamo"),
+	set: withDefault(SetName, "lamo"),
 	play: Play,
 	seconds: Schema.optionalKey(Seconds),
 	human: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isPattern(/^human_[a-z0-9]{1,10}$/)))),
@@ -134,6 +166,7 @@ export const RunSpec = Schema.Struct({
 	kill_at_s: Schema.optionalKey(NonNegative),
 	reminder_every_s: Schema.optionalKey(Seconds),
 	retry_rate_limited: withDefault(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))), 0),
+	team: Schema.optionalKey(Team),
 });
 
 export type RunSpec = typeof RunSpec.Type;
@@ -194,6 +227,11 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
 
+		if (spec.team !== undefined && spec.play.kind !== "bench" && spec.play.kind !== "free")
+			return yield* Result.fail(new SpecInvalid({ file, reason: "a team plays a bench task or free play on a template: one world for every player" }));
+
+		if (spec.team !== undefined && (spec.human !== undefined || spec.kill_at_s !== undefined)) return yield* Result.fail(new SpecInvalid({ file, reason: "a team run has no human and no kill" }));
+
 		return { ...spec, agent: resolved };
 	});
 
@@ -215,4 +253,23 @@ export const conditionsDigest = (spec: RunSpec): string => {
 	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, ...conditions } = encodeSpec(spec);
 
 	return digest(conditions);
+};
+
+/**
+ * The spec player `player` of `spec`'s team plays, as `resolveSpec` makes it: the run's, on the player's set, without the team, its agent the run's with the player's own
+ * settings over it, key by key; an AI config of the player's replaces the run's. Its spend cap is the player's own.
+ */
+export const teamPlayerSpec = (spec: LoadedSpec, player: TeamPlayer, file: string): Result.Result<LoadedSpec, SpecInvalid> => {
+	const { team: _team, agent, ...rest } = encodeSpec(spec);
+	const own = player.agent ?? {};
+	const { ai_config: _config, ...withoutConfig } = agent ?? {};
+	const base = "ai_config" in own || "ai_config_file" in own ? withoutConfig : agent;
+
+	return Result.flatMap(
+		Result.mapError(
+			Schema.decodeUnknownResult(RunSpec)({ ...rest, set: player.set, agent: { ...base, ...own } }),
+			(error) => new SpecInvalid({ file, reason: `team player ${player.set}: ${error.message}` }),
+		),
+		(decoded) => resolveSpec(decoded, file),
+	);
 };

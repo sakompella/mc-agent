@@ -7,7 +7,7 @@ import { GameSim, type SimOptions } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import type { Applied, Held, HelperRead, Mcsdk, Outcome } from "../../mcsdk/src/public.ts";
 import { connect } from "../../mcsdk/src/client.ts";
-import { type Broker, startBroker } from "../src/broker.ts";
+import { type Broker, type BrokerOptions, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { checkoutImageInputs } from "../src/image-inputs.ts";
 import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
@@ -135,7 +135,10 @@ export type SimRun = ReturnType<typeof tempRun> & {
 };
 
 /** The broker of one run on real sockets, driving the game simulator (`sim/`) in real time, with the simulator options in `more`. */
-export const simRun = async (world: World = new World(), { reads, ...more }: Pick<SimOptions, "aims" | "crosshair" | "subtitles"> & { reads?: readonly HelperRead[] } = {}): Promise<SimRun> => {
+export const simRun = async (
+	world: World = new World(),
+	{ reads, team, ...more }: Pick<SimOptions, "aims" | "crosshair" | "subtitles"> & { reads?: readonly HelperRead[]; team?: BrokerOptions["team"] } = {},
+): Promise<SimRun> => {
 	const run = tempRun("broker-test-");
 	const sim = new GameSim({ clock: systemClock, world, ...more });
 
@@ -154,6 +157,7 @@ export const simRun = async (world: World = new World(), { reads, ...more }: Pic
 			trace,
 			game,
 			reads,
+			team,
 			papercut: (report, stamp, claimed) => papercuts.push({ report, stamp, claimed }),
 		})
 	).unwrap();
@@ -231,7 +235,10 @@ export type SimRuntime = { root: string; sim: GameSim; runtime: Runtime; write: 
 /** A runtime against the game simulator playing `world` in real time, with the model table, route variables and switches in `more`, and every frame `framePng` when given. Programs import `mcsdk` through a `node_modules` beside the run. */
 export const simRuntime = async (
 	more: Partial<
-		Pick<RuntimeOptions, "aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads" | "gridReach" | "porcelain" | "frames" | "bashWaitMs" | "frameFormat">
+		Pick<
+			RuntimeOptions,
+			"aiConfig" | "env" | "about" | "rateLimitPolicy" | "onRateLimit" | "knowledgeSeed" | "unshare" | "reads" | "gridReach" | "porcelain" | "frames" | "bashWaitMs" | "frameFormat" | "team"
+		>
 	> = {},
 	world: World = new World(),
 	framePng?: Uint8Array,
