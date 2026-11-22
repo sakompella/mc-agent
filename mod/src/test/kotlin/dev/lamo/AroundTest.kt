@@ -30,7 +30,7 @@ class AroundTest {
         val to = aim - eye
         val sample = RayCaster.cast(world, emptyList(), eye, to.normalized(), to.length() + 1.0)
         val stop = sample.stop
-        if (stop is Stop.Block && stop.x == c.x && stop.y == c.y && stop.z == c.z) eye + sample.direction * sample.length else null
+        if (stop is Stop.Block && c.isAt(stop.x, stop.y, stop.z)) eye + sample.direction * sample.length else null
     }
 
     @Test
@@ -83,7 +83,7 @@ class AroundTest {
 
     @Test
     fun `no place is named for an id none of whose candidates is in sight`() {
-        assertEquals(emptyList<Any>(), Around.places(listOf(candidate("diamond_ore", 0, 40, 3)), { null }))
+        assertEquals(emptyList<Any>(), Around.places(listOf(candidate("diamond_ore", 0, 40, 3))) { null })
     }
 
     @Test
