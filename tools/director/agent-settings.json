@@ -1,0 +1,7 @@
+{
+  "retry": {
+    "provider": {
+      "maxRetryDelayMs": 600000
+    }
+  }
+}
