@@ -1,7 +1,7 @@
 #!/usr/bin/env bun
 /**
- * Writes the director's OpenClaw config to the path given: `tools/director/openclaw.json`, with the Discord channel of `tools/director/discord.json` when DISCORD_GUILD_ID and
- * DISCORD_CHANNEL_ID are set (`openclaw.sh` reads them from the director's `discord.env`). The bot token stays an environment reference.
+ * Writes the director's OpenClaw config to the path given: `tools/director/openclaw.json`, with the chat channels of `channels.json` in the director's home
+ * (`DIRECTOR_HOME`) when there is one, an OpenClaw `channels` block such as Telegram's. Its secrets stay environment references (`openclaw.sh` reads `channels.env`).
  */
 import { join } from "node:path";
 
@@ -11,12 +11,8 @@ if (out === undefined) throw new Error("usage: bun tools/src/director-config.ts 
 
 const config = await Bun.file(join(import.meta.dir, "..", "director", "openclaw.json")).json();
 
-const { DISCORD_GUILD_ID: guild, DISCORD_CHANNEL_ID: channel } = process.env;
+const channels = Bun.file(join(process.env["DIRECTOR_HOME"] ?? ".", "channels.json"));
 
-if (guild !== undefined && guild !== "" && channel !== undefined && channel !== "") {
-	const discord = (await Bun.file(join(import.meta.dir, "..", "director", "discord.json")).text()).replaceAll("${DISCORD_GUILD_ID}", guild).replaceAll("${DISCORD_CHANNEL_ID}", channel);
-
-	Object.assign(config, JSON.parse(discord));
-}
+if (await channels.exists()) config.channels = await channels.json();
 
 await Bun.write(out, `${JSON.stringify(config, null, 2)}\n`);

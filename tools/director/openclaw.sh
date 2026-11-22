@@ -33,11 +33,11 @@ fi
 OPENCLAW_GATEWAY_TOKEN=$(cat "$home/state/gateway-token")
 export OPENCLAW_GATEWAY_TOKEN
 
-# Discord, once a bot token is there: $home/discord.env sets DISCORD_BOT_TOKEN, DISCORD_GUILD_ID and DISCORD_CHANNEL_ID.
-if [[ -f "$home/discord.env" ]]; then
+# Another chat channel than the TUI and CLI, if one is wanted: $home/channels.json is its OpenClaw `channels` block, $home/channels.env its secrets.
+if [[ -f "$home/channels.env" ]]; then
 	set -a
 	# shellcheck source=/dev/null
-	. "$home/discord.env"
+	. "$home/channels.env"
 	set +a
 fi
 
