@@ -204,6 +204,24 @@ cmd_up() {
 
 player_online() { $RCON "list" | grep -qw -- "$PLAYER"; }  # -w: tb_lamo is not lamo
 
+# After a client start: the player must be in the server's list. A client whose connect failed stays on the menu's
+# "Failed to connect" screen, so it is restarted, up to JOIN_TRIES starts in all, and the command fails if it never joins (#259).
+# Only the host that has the server's RCON settings checks; a Mac's own run of this script, over ssh, does not.
+JOIN_TRIES=3
+client_joined() {
+  [[ -n ${MC_RCON_PASSWORD:-} ]] || return 0
+  local try
+  for try in $(seq "$JOIN_TRIES"); do
+    wait_for 90 "$PLAYER to join set $LAMO_SET's server" player_online && return 0
+    if ((try < JOIN_TRIES)); then
+      echo "restarting the client of $PLAYER (start $((try + 1)) of $JOIN_TRIES)" >&2
+      client_restart
+    fi
+  done
+  echo "mc.sh: $PLAYER did not join set $LAMO_SET's server after $JOIN_TRIES client starts" >&2
+  return 1
+}
+
 place_player() {
   echo "rcon: $($RCON "spawnpoint $PLAYER $SPAWN_XYZ")"
   echo "rcon: $($RCON "tp $PLAYER $SPAWN_POSE")"
@@ -329,10 +347,10 @@ case ${1:-} in
   reset) place_player ;;
   down) cmd_down ;;
   status) cmd_status ;;
-  start-client) client_prepare; client_start ;;
+  start-client) client_prepare; client_start; client_joined ;;
   stop-client) client_stop ;;
   client-status) client_state ;;
-  restart-client) client_restart ;;
+  restart-client) client_restart; client_joined ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   run-server) cmd_run_server ;;
   wait-server) wait_for 240 "server RCON" server_answers ;;

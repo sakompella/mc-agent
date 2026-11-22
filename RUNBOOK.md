@@ -37,6 +37,7 @@ tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log i
 tools/mc.sh reset        # put lamo back at the spawn
 tools/mc.sh stop-client     # stop only the hidden client; start-client starts it again without touching the server
 tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
+                            # start-client and restart-client then wait for the player to join, restart a client that did not (3 starts in all), and fail if it never joins
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
