@@ -32,6 +32,8 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	player: Schema.String,
 	serverHost: Schema.String,
 	serverPort: Schema.Int,
+	/** MC_REPLAY_PORT: the switch for replays. Paper listens on it, on the server's host, and the recording proxy takes the server port (`tools/src/replay-proxy.ts`). */
+	replayPort: Schema.optional(Schema.Int),
 	rconPort: Schema.Int,
 	rconPassword: Schema.optional(Schema.Redacted(Schema.String)),
 	bridgeUrl: Schema.String,
@@ -52,6 +54,9 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 
 /** Where the client of `set` logs its garbage collection, below the checkout that starts it (tools/src/make-launch-cmd.ts, client/linux/run.sh). */
 export const clientGcLog = (root: string, set: GameSet): string => (set.isDefault ? join(root, "run", "logs", "client-gc.log") : join(root, "run", "client", set.player, "logs", "client-gc.log"));
+
+/** Where the recording proxy of `set` writes each connection's replay: `replays/` in its MC_SERVER_DIR, or in the checkout `root` when that is unset, as for `tools/mc.sh`. */
+export const replaySpool = (root: string, set: GameSet): string => join(set.serverDir ?? root, "replays");
 
 export const settingsFile = (root: string, name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(root, "run", "sets", `${name}.env`));
 
@@ -258,6 +263,7 @@ export class Sets extends Context.Service<
 						player,
 						serverHost: address.host,
 						serverPort: address.port,
+						replayPort: settings.get("MC_REPLAY_PORT") === undefined ? undefined : yield* portOf(name, settings, "MC_REPLAY_PORT", undefined),
 						rconPort: yield* portOf(name, settings, "MC_RCON_PORT", DEFAULT_RCON_PORT),
 						rconPassword: password === undefined ? undefined : Redacted.make(password),
 						bridgeUrl: bridge.url,

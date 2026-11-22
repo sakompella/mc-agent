@@ -41,7 +41,7 @@ export const PLAY_CPU_WEIGHT = 400;
 
 const section = (name: string, lines: ReadonlyArray<string>): string => [`[${name}]`, ...lines, ""].join("\n");
 
-/** The unit files of a host: a server, a client and a tunnel template, each instanced by set name, and the run viewer. */
+/** The unit files of a host: a server, a client, a recording proxy and a tunnel template, each instanced by set name, and the run viewer. */
 export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArray<UnitFile> => {
 	const command = (...words: ReadonlyArray<Word>): ReadonlyArray<Word> => (envFile === undefined ? ["/usr/bin/env", ...words] : [join(root, "tools", "with-env.sh"), envFile, ...words]);
 	const mc = (...verb: ReadonlyArray<Word>) => command(join(root, "tools", "mc.sh"), "--set", SET, ...verb);
@@ -78,6 +78,14 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 			].join("\n"),
 		},
 		{
+			name: "lamo-replay@.service",
+			text: [
+				section("Unit", ["Description=Recording proxy of set %i (replays)", "After=lamo-server@%i.service"]),
+				section("Service", ["Type=exec", line("ExecStart", ...mc("run-replay")), ...supervised(10, "SuccessExitStatus=143", "TimeoutStopSec=30")]),
+				install,
+			].join("\n"),
+		},
+		{
 			name: "lamo-tunnel@.service",
 			text: [section("Unit", ["Description=SSH tunnel to the bridge of set %i on its Mac"]), section("Service", ["Type=exec", line("ExecStart", ...mc("tunnel")), ...supervised(15)]), install].join(
 				"\n",
@@ -98,9 +106,13 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 	];
 };
 
-/** The unit instances a set needs on this host: its server when the server runs here (not for a player of another set's server, MC_PLAYER_OF), its client when the client does, a tunnel when the client is on a Mac. */
+/**
+ * The unit instances a set needs on this host: its server when the server runs here (not for a player of another set's server, MC_PLAYER_OF), with its recording proxy when it has
+ * MC_REPLAY_PORT, its client when the client does, a tunnel when the client is on a Mac.
+ */
 export const instancesOf = (set: string, settings: Settings): ReadonlyArray<string> => {
-	const server = settings.get("MC_SERVER_SSH") || settings.get("MC_PLAYER_OF") ? [] : [`lamo-server@${set}.service`];
+	const replay = settings.get("MC_REPLAY_PORT") ? [`lamo-replay@${set}.service`] : [];
+	const server = settings.get("MC_SERVER_SSH") || settings.get("MC_PLAYER_OF") ? [] : [`lamo-server@${set}.service`, ...replay];
 	const clientHost = settings.get("MC_CLIENT_SSH") ? (settings.get("MC_CLIENT_PLATFORM") === "Darwin" ? [`lamo-tunnel@${set}.service`] : []) : [`lamo-client@${set}.service`];
 
 	return [...server, ...clientHost];

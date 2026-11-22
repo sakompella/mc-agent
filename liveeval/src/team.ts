@@ -12,7 +12,8 @@ import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount, PlayerOffline, readPosition } from "./replies.ts";
 import type { Description } from "./run-record.ts";
-import { type Ending, jsonText, recordOf, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
+import { runReplay } from "./replays.ts";
+import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
 import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
 import type { End, ScoreFields, Scoring } from "./scoring.ts";
@@ -225,6 +226,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
 			const now = Effect.map(Clock.currentTimeMillis, utc);
 			const startedAt = yield* now;
+			const windowStart = yield* Clock.currentTimeMillis;
 			const scores = yield* Ref.make<Record<string, Scoring>>(Object.fromEntries(players.map((player) => [player, stage.scoring])));
 			const worldUp = yield* Ref.make(false);
 			const home = spec.team?.home === undefined ? undefined : teamHomeDir(site.runsDir, spec.team.home);
@@ -355,6 +357,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
 					const chatHeard = yield* Ref.make(0);
 					const end = yield* watchTeam(stage, members, scores, start, teamDir, chatHeard);
+					const windowEnd = yield* Clock.currentTimeMillis;
 
 					yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
 					const server = yield* recording.server;
@@ -363,7 +366,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 					if (end.end !== "stopped") yield* Effect.forEach(members, (member) => member.contestant.finish(Deferred.await(requested)), { concurrency: "unbounded", discard: true });
 
-					return { ...end, server, deaths };
+					return { ...end, server, deaths, windowEnd };
 				}).pipe(Effect.onExit(() => recording.server));
 			});
 
@@ -395,7 +398,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				});
 
 			const scored = Effect.gen(function* () {
-				const { end, runS, server, deaths } = yield* attempt;
+				const { end, runS, server, deaths, windowEnd } = yield* attempt;
 				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
 				const team = teamFields(byPlayer);
 				const rows: Array<Schema.JsonObject> = [];
@@ -421,6 +424,10 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const agentOutcome = report?.agentOutcome ?? null;
 
 					const own = byPlayer[member.set.player];
+					const replay = yield* runReplay(site.root, site.set, member.set.player, { start: windowStart, end: windowEnd }, runDir);
+					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
+
+					if (replay !== undefined) recordings.replay = replay;
 
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",
@@ -446,7 +453,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 							agent_outcome: agentOutcome,
 						},
 						usage: report?.usage ?? null,
-						recordings: { server, client_frames: report?.clientFrames ?? null },
+						recordings,
 						extra: report?.code === undefined ? {} : { code: report.code },
 					});
 

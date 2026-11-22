@@ -7,6 +7,7 @@
     "./bridge-control": "./src/bridge-control.ts",
     "./rcon": "./src/rcon.ts",
     "./remote": "./src/remote.ts",
+    "./replay-cut": "./src/replay-cut.ts",
     "./site": "./src/site.ts",
     "./testing/fake-bridge": "./src/testing/fake-bridge.ts",
     "./testing/fake-control": "./src/testing/fake-control.ts",

@@ -171,3 +171,78 @@ export const angle = (degrees: number): Buffer => Buffer.from([Math.floor((degre
 
 /** The uncompressed packet with id `id` and the fields `fields`. */
 export const packet = (id: number, ...fields: ReadonlyArray<Uint8Array>): Buffer => Buffer.concat([varInt(id), ...fields]);
+
+/** Minecraft 1.21.11; the packet ids below are this protocol's. */
+export const PROTOCOL = 774;
+
+export const MC_VERSION = "1.21.11";
+
+export const Clientbound = {
+	loginSuccess: 0x02,
+	loginCompression: 0x03,
+	finishConfiguration: 0x03,
+	addEntity: 0x01,
+	animate: 0x02,
+	chunkBatchStart: 0x0c,
+	entityPositionSync: 0x23,
+	levelChunkWithLight: 0x2c,
+	login: 0x30,
+	playerInfoRemove: 0x43,
+	playerInfoUpdate: 0x44,
+	respawn: 0x50,
+	rotateHead: 0x51,
+	setEntityData: 0x61,
+	startConfiguration: 0x74,
+} as const;
+
+export const Serverbound = {
+	intention: 0x00,
+	loginStart: 0x00,
+	loginAcknowledged: 0x03,
+	finishConfiguration: 0x03,
+	configurationAcknowledged: 0x0f,
+	movePosition: 0x1d,
+	movePositionRotation: 0x1e,
+	moveRotation: 0x1f,
+	swing: 0x3c,
+} as const;
+
+export type Phase = "login" | "configuration" | "play";
+
+export interface PhasedPacket {
+	readonly phase: Phase;
+	readonly id: number;
+}
+
+/** Follows the phase of the clientbound packets, one packet at a time, and keeps what a replay's metadata needs: the player's UUID and entity id. */
+export class ClientboundPhases {
+	phase: Phase = "login";
+	uuid = Buffer.alloc(16);
+	entityId = -1;
+
+	/** The phase and the id of `packet`, read before the phase changes that it makes. */
+	read(packet: Buffer): PhasedPacket {
+		const reader = new PacketReader(packet);
+		const id = reader.varInt();
+		const phase = this.phase;
+
+		if (phase === "login" && id === Clientbound.loginSuccess) {
+			this.uuid = Buffer.from(reader.uuid());
+			this.phase = "configuration";
+		} else if (phase === "configuration" && id === Clientbound.finishConfiguration) {
+			this.phase = "play";
+		} else if (phase === "play" && id === Clientbound.startConfiguration) {
+			this.phase = "configuration";
+		} else if (phase === "play" && id === Clientbound.login) {
+			this.entityId = reader.i32();
+		}
+
+		return { phase, id };
+	}
+
+	get uuidText(): string {
+		const hex = this.uuid.toString("hex");
+
+		return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+	}
+}

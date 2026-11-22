@@ -17,6 +17,7 @@ import { deathCount, PlayerOffline, readPosition, UnexpectedReply } from "./repl
 import { type Description, digest, type Segment, taskVersion } from "./run-record.ts";
 import { hostRoots, recordResources, type Targets } from "./resources.ts";
 import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
+import { runReplay } from "./replays.ts";
 import {
 	type Ending,
 	type Record as RunRecordValue,
@@ -636,6 +637,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 			const writeDescribed = Effect.flatMap(describe, (description) => writeDescription(runDir, { task: stage.task, description }));
 			const recorded = encodeSpec(spec);
 			const startedAt = yield* Ref.make<string | undefined>(undefined);
+			const windowStart = yield* Ref.make(0);
 			const now = Effect.map(Clock.currentTimeMillis, utc);
 
 			const record = (ending: Ending) =>
@@ -667,6 +669,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
 						yield* fs.makeDirectory(runDir, { recursive: true });
 						yield* Ref.set(startedAt, yield* now);
+						yield* Ref.set(windowStart, yield* Clock.currentTimeMillis);
 						const files = optionsFiles(site.root, site.set);
 
 						yield* Ref.set(facts, { server: yield* serverVersions, client: yield* contestant.client });
@@ -729,6 +732,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 								const server = yield* recording.server;
 								const resourceUse = yield* resources.stop;
 								const result = yield* watched;
+								const windowEnd = yield* Clock.currentTimeMillis;
 
 								yield* Ref.set(endRef, result.end);
 								const deaths = yield* overNewConnection(deathCount(player));
@@ -737,7 +741,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 								if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits };
+								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits, windowEnd };
 							}).pipe(Effect.onExit(() => recording.server));
 						});
 
@@ -760,9 +764,14 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const scoredTrial = Effect.gen(function* () {
-				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS, waits } = yield* attempt;
+				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS, waits, windowEnd } = yield* attempt;
+				const replay = yield* runReplay(site.root, site.set, player, { start: yield* Ref.get(windowStart), end: windowEnd }, runDir);
+
 				const report = yield* contestant.report(runDir);
 				const fields = watched.scoring.fields;
+				const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null, resources: resourceUse };
+
+				if (replay !== undefined) recordings.replay = replay;
 				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
 				const agentOutcome = report?.agentOutcome ?? null;
 				const status = optionsChanged.length > 0 ? OPTIONS_CHANGED : rateLimitedCalls > 0 || agentOutcome === "rate-limited" || unresumed ? "rate-limited" : "ok";
@@ -806,7 +815,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						agent_outcome: agentOutcome,
 					},
 					usage: report?.usage ?? null,
-					recordings: { server, client_frames: report?.clientFrames ?? null, resources: resourceUse },
+					recordings,
 					extra,
 				});
 

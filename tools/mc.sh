@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Persistent Minecraft stack. Settings and host roles are in RUNBOOK.md.
 # Usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
-#        tools/mc.sh [--set NAME] run-server | wait-server | tunnel      what the boot units run (RUNBOOK.md, "Boot units")
+#        tools/mc.sh [--set NAME] run-server | wait-server | run-replay | tunnel      what the boot units run (RUNBOOK.md, "Boot units")
 #        tools/mc.sh install-units                              install and enable the boot units
 set -euo pipefail
 
@@ -33,7 +33,7 @@ fi
 PLAYER=${MC_PLAYER:-$(cat "$ROOT/client/player_name.txt")}
 # A player of another set's server (tools/clients.sh) owns no server: only its client commands apply.
 if [[ -n ${MC_PLAYER_OF:-} ]]; then
-  case ${1:-} in up | down | sync-server | run-server) echo "set $LAMO_SET is a player of $MC_PLAYER_OF's server; run '$1' on set $MC_PLAYER_OF" >&2; exit 2 ;; esac
+  case ${1:-} in up | down | sync-server | run-server | run-replay) echo "set $LAMO_SET is a player of $MC_PLAYER_OF's server; run '$1' on set $MC_PLAYER_OF" >&2; exit 2 ;; esac
 fi
 # Open plains with a clear view (seed 424242).
 SPAWN_XYZ="900 77 101"
@@ -317,6 +317,13 @@ cmd_run_server() {
   SERVER_DIR=$SERVER exec "$ROOT/server/run.sh" run
 }
 
+# The set's recording proxy in the foreground, for its boot unit: it takes MC_SERVER_PORT, Paper listens on MC_REPLAY_PORT (RUNBOOK.md, "Replays of a set").
+cmd_run_replay() {
+  [[ -z ${MC_SERVER_SSH:-} ]] || { echo "set $LAMO_SET's server runs over ssh; run this on the server host" >&2; return 2; }
+  [[ -n ${MC_REPLAY_PORT:-} ]] || { echo "set $LAMO_SET has no MC_REPLAY_PORT, so it records no replays" >&2; return 2; }
+  exec "$(bun_path)" "$ROOT/tools/src/replay-proxy.ts" serve
+}
+
 # The bridge port of a client on a Mac, forwarded to this host over ssh, in the foreground, for its boot unit. The far end is the ssh host's own loopback, or MC_TUNNEL_TARGET as that host sees it (a Mac behind a Lima VM: host.lima.internal).
 cmd_tunnel() {
   local ssh_command
@@ -353,9 +360,10 @@ case ${1:-} in
   restart-client) client_restart; client_joined ;;
   sync-server) shift; cmd_sync_server "$@" ;;
   run-server) cmd_run_server ;;
+  run-replay) cmd_run_replay ;;
   wait-server) wait_for 240 "server RCON" server_answers ;;
   tunnel) cmd_tunnel ;;
   install-units) shift; exec "$(bun_path)" "$ROOT/tools/src/boot-units.ts" "$@" ;;
   logs) shift; cmd_logs "$@" ;;
-  *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | run-server | wait-server | tunnel | logs [-f] [server|client|guard]; $0 install-units" >&2; exit 2 ;;
+  *) echo "usage: $0 [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | run-server | wait-server | run-replay | tunnel | logs [-f] [server|client|guard]; $0 install-units" >&2; exit 2 ;;
 esac
