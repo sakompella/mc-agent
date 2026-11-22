@@ -496,7 +496,7 @@ git -C ~/lamo/library revert COMMIT                                             
 
 - The refine model is `claude-opus-5-5` at high effort on the `anthropic` pair of the checkout's `.env` (`--model`, `--effort`). One refine is one request of about 15,000 tokens plus the runs' conversations (up to 600,000 characters in all, cut in the middle).
 - Each file starts with a header: its description, for a skill how to run it and what it prints, `source` (`refine`, `agent` or `hand-written`), `retired` once it no longer holds, and its evidence; `README.md` is generated from the headers, current files first. The library only grows: the refine step adds, updates and retires (marks) files and never deletes one, and never edits a hand-written file; a library with hand-written files is its own condition.
-- A refine first harvests the programs a run's agents saved in `/work/skills` (and a team's `/team/tools` and `/team/home/NAME`): each with a header comment that type-checks goes into `skills/` as `source: agent`, named by its file.
+- A refine first harvests the programs a run's agents saved in `/work/skills` (and a team's `/team/tools` and `/team/home/NAME`): each with a header comment that type-checks against the SDK its run used goes into `skills/` as `source: agent`, named by its file.
 - `agent.library.refine: true` refines after each scored run (a team run's once, from the team's directory); a refine that fails is printed and the run's record stands. Two refines of one library wait for each other.
 - Build a library for a comparison from runs on other worlds than the ones it is tested on, and say which runs built it; `git -C ~/lamo/library log` lists them.
 
