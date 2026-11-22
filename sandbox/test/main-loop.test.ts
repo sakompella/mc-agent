@@ -12,6 +12,7 @@ import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
 import type { HeartbeatListener } from "../src/heartbeats.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted, subagentPrompt, systemPrompt } from "../src/main-loop.ts";
+import { WIKI_POINTER } from "../src/knowledge.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
@@ -1104,7 +1105,7 @@ test("a main loop whose cleanup fails after a failed opening keeps both the open
 });
 
 test("the system prompts of the main conversation and of a task child name /work/wiki only in a run that has the wiki, and are the same otherwise", () => {
-	const sentence = " /work/wiki is a reference of the game by id: recipes, drops, tools, mobs and mechanics; grep or read it.";
+	const sentence = ` ${WIKI_POINTER}`;
 
 	expect(systemPrompt("lamo")).not.toContain("/work/wiki");
 	expect(subagentPrompt("lamo")).not.toContain("/work/wiki");

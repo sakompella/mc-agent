@@ -15,6 +15,12 @@ export const WIKI_DIR = "wiki";
 /** Where `tools/src/wiki.ts` writes the game wiki, and where a run spec's `agent.wiki: true` reads it from. */
 export const DEFAULT_WIKI_DIRECTORY = join(homedir(), "lamo", "wiki", "1.21.11");
 
+/**
+ * The sentence that tells an agent of a run with the wiki where it is: the system prompts end their workspace paragraph with it, and `/work/docs/README.md` carries it before its first section.
+ * `wiki` first, then what it is, then the cases for reading it.
+ */
+export const WIKI_POINTER = "The wiki at /work/wiki has a page per game id. Look up an item to craft or smelt it, a block to mine it, a mob to fight or hunt it; /work/wiki/README.md has the layout.";
+
 /** The folders of a workspace a seed fills. */
 export const SEEDED_DIRS = [KNOWLEDGE_DIR, CODE_DIR] as const;
 

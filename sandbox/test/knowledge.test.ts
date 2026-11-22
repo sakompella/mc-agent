@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { checkPodman, unshare } from "../src/launcher.ts";
-import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge, prepareWiki, WIKI_DIR } from "../src/knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge, prepareWiki, WIKI_DIR, WIKI_POINTER } from "../src/knowledge.ts";
 import { simRuntime } from "./support.ts";
 
 type Files = Record<string, string>;
@@ -177,7 +177,7 @@ test("a wiki is copied to the workspace as it is, its hash names the copied file
 	}
 });
 
-test("a run with a wiki has it in /work/wiki, its hash in the manifest and a line about it in README.md and HARNESS.md; a run without has none of these", async () => {
+test("a run with a wiki has it in /work/wiki, its hash in the manifest and the pointer in docs/README.md; a run without has none of these", async () => {
 	const files = { "README.md": "index", "items/stick.md": "stick" };
 	const wiki = place(scratch(), files);
 	const expected = prepareWiki(scratch(), wiki);
@@ -186,13 +186,11 @@ test("a run with a wiki has it in /work/wiki, its hash in the manifest and a lin
 
 	try {
 		expect(tree(join(withWiki.runtime.layout.workspace, WIKI_DIR))).toEqual(files);
-		expect(readFileSync(join(withWiki.runtime.layout.workspace, KNOWLEDGE_DIR, "HARNESS.md"), "utf8")).toContain("## Wiki\n");
-		expect(readFileSync(join(withWiki.runtime.layout.workspace, KNOWLEDGE_DIR, "README.md"), "utf8").split("\n## ")[0]).toContain("/work/wiki");
+		expect(readFileSync(join(withWiki.runtime.layout.workspace, KNOWLEDGE_DIR, "README.md"), "utf8").split("\n## ")[0]).toContain(WIKI_POINTER);
 		await withWiki.runtime.stop();
 		expect(JSON.parse(readFileSync(withWiki.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: null, wikiSha256: expected });
 
 		expect(readdirSync(without.runtime.layout.workspace)).not.toContain(WIKI_DIR);
-		expect(readFileSync(join(without.runtime.layout.workspace, KNOWLEDGE_DIR, "HARNESS.md"), "utf8")).not.toContain("## Wiki");
 		expect(readFileSync(join(without.runtime.layout.workspace, KNOWLEDGE_DIR, "README.md"), "utf8")).not.toContain("/work/wiki");
 		await without.runtime.stop();
 		expect(JSON.parse(readFileSync(without.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: null });
