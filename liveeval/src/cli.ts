@@ -270,7 +270,7 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 					const contestant = yield* programmingAgent({ root: ROOT, set, server, spec: playerSpec, teamDir });
 					const services = yield* Layer.build(Layer.mergeAll(Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)), Remote.layer(set)));
 
-					return { set, entry: entryOf(set.player, player), spec: playerSpec, contestant, services };
+					return { set, entry: yield* entryOf(set.player, player), spec: playerSpec, contestant, services };
 				}),
 			);
 

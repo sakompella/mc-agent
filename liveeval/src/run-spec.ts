@@ -123,29 +123,33 @@ const SetName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{
 
 /**
  * One player of a team: the set whose client it plays through (the run's set, or a player of that set's server that `tools/clients.sh add` made),
- * an optional personality, so that the players' attempts differ (no role: the players split the work themselves), and its agent's settings over the run's, key by key (an `ai_config` or `ai_config_file` here replaces the run's AI config).
+ * its name in the game, which must be the name that set's client plays as (`tools/clients.sh rename` changes that; the run does not), an optional personality, so that the players' attempts differ (no role: the players split the work themselves), and its agent's settings over the run's, key by key (an `ai_config` or `ai_config_file` here replaces the run's AI config).
  */
 export const TeamPlayer = Schema.Struct({
 	set: SetName,
+	name: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{3,16}$/)))),
 	personality: Schema.optionalKey(Schema.NonEmptyString),
 	agent: Schema.optionalKey(Schema.JsonObject),
 });
 
 export type TeamPlayer = typeof TeamPlayer.Type;
 
-/** A template's name, a folder of the templates directory. */
+/** A name that is one folder: a template's, in the templates directory, or a team home's, in `logs/team-homes`. */
 const TemplateName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)));
 
 /**
  * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
  * roster also names `director`, someone outside the game who reads and writes the team's mailbox (a person, or a program such as an OpenClaw director), whom the players may message.
  * With `save_world_as`, the world as the run leaves it is saved as that template at its end, however it ends, for the next run to play on (ADR-0048).
+ * With `home`, each player's own folder `/team/home/NAME` starts as the team home of that name left it and is kept there at the run's end, however it ends, so a
+ * player's notes last from run to run under its name (`logs/team-homes/HOME/NAME`).
  */
 export const Team = Schema.Struct({
 	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
 	director: withDefault(Schema.Boolean, false),
 	stagger_s: withDefault(NonNegative, 5),
 	save_world_as: Schema.optionalKey(TemplateName),
+	home: Schema.optionalKey(TemplateName),
 });
 
 export type Team = typeof Team.Type;

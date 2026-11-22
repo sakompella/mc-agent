@@ -3,10 +3,11 @@
 # Usage: tools/clients.sh add NAME --server SET --host SET     a player NAME on SET's server, its client on the Mac that set HOST uses
 #        tools/clients.sh new-set NAME --host SET [--max-players N]   a new set: a server on hp (own world, ports, RCON password) and its player's client on that Mac
 #        tools/clients.sh remove NAME                          stop the client and tunnel and delete the player's files (a new-set's server and world too)
+#        tools/clients.sh rename SET NAME                      the player of set SET (made by `add`) plays as NAME from now on: its client restarts under the new name
 #        tools/clients.sh list                                 the players made by `add`
 #        tools/clients.sh game-forward SERVER_SET HOST_SET     make SERVER_SET's game port reachable on HOST_SET's Mac (`add` checks and says when it is not)
 #        tools/clients.sh sync HOST_SET                        copy this checkout's tools/mc.sh and tools/src to HOST_SET's Mac checkout
-# NAME is the player name and the name of its set (3 to 16 letters, digits or _). The server set is where the world is; the host set is any
+# NAME is the player name and, for `add`, the name of its set too, until `rename` gives the player another (3 to 16 letters, digits or _). The server set is where the world is; the host set is any
 # set whose client runs on the Mac (it supplies the ssh command, checkout, launcher and tunnel target). Needs bun (or `nix develop -c`).
 set -euo pipefail
 
@@ -69,6 +70,34 @@ cmd_add() {
   require_set "$host"
   exec 9> "$ROOT/run/clients.lock"; flock 9  # one at a time: the port choice and the first-run setup of the game files do not share
   provision "$name" "$server" "$host"
+}
+
+cmd_rename() {
+  local set=${1:-} name=${2:-} file server ssh dir sync_dir old
+  [[ $name =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "rename SET NAME: NAME is 3 to 16 letters, digits or _"
+  file=$(set_file "$set")
+  [[ -f $file ]] || die "no set $set"
+  server=$(get "$file" MC_PLAYER_OF)
+  [[ -n $server ]] || die "$set was not made by clients.sh add"
+  old=$(get "$file" MC_PLAYER)
+  [[ $old != "$name" ]] || die "$set already plays as $name"
+  ! grep -lx "MC_PLAYER=$name" "$SETS"/*.env > /dev/null || die "another set plays as $name"
+  ssh=$(get "$file" MC_CLIENT_SSH)
+  dir=$(get "$file" MC_CLIENT_DIR)
+  sync_dir=$(get "$file" MC_CLIENT_SYNC_DIR); sync_dir=${sync_dir:-$dir}
+  exec 9> "$ROOT/run/clients.lock"; flock 9
+  "$ROOT/tools/mc.sh" --set "$set" stop-client || echo "stop-client failed; going on" >&2
+  rcon "$server" "kick $old" > /dev/null 2>&1 || true
+  rcon "$server" "whitelist remove $old" > /dev/null 2>&1 || true
+  rcon "$server" "whitelist add $name" > /dev/null
+  sed -i "s/^MC_PLAYER=.*/MC_PLAYER=$name/" "$file"
+  # the Mac's copy of the settings, and the client's game directory, which keeps its options and caches under the player's name
+  on_host "$ssh" "umask 077; sed 's/^MC_PLAYER=.*/MC_PLAYER=$name/' $sync_dir/run/sets/$set.env > $sync_dir/run/sets/$set.env.new && mv $sync_dir/run/sets/$set.env.new $sync_dir/run/sets/$set.env && { [[ -e $sync_dir/run/client/$name || ! -e $sync_dir/run/client/$old ]] || mv $sync_dir/run/client/$old $sync_dir/run/client/$name; }"
+  "$ROOT/tools/mc.sh" --set "$set" start-client
+  wait_for 180 "the bridge of $set" health "$set"
+  joined() { rcon "$server" list | grep -qw -- "$name"; }
+  wait_for 90 "$name to join $server" joined
+  echo "renamed: set $set plays as $name on $server (was $old)"
 }
 
 cmd_new_set() {
@@ -173,10 +202,11 @@ provision() {
 }
 
 cmd_remove() {
-  local name=${1:-} file ssh dir sync_dir server dir_of_server port
+  local name=${1:-} file ssh dir sync_dir server dir_of_server port player
   file=$(set_file "$name")
   [[ -f $file ]] || die "no set $name"
   server=$(get "$file" MC_PLAYER_OF)
+  player=$(get "$file" MC_PLAYER)
   [[ -n $server ]] || grep -q 'made by tools/clients.sh new-set' "$file" || die "$name was not made by clients.sh"
   ssh=$(get "$file" MC_CLIENT_SSH)
   dir=$(get "$file" MC_CLIENT_DIR)
@@ -184,8 +214,8 @@ cmd_remove() {
   "$ROOT/tools/mc.sh" --set "$name" stop-client || echo "stop-client failed; going on" >&2
   systemctl --user stop "lamo-tunnel-$name.service" 2> /dev/null || true
   if [[ -n $server ]]; then
-    rcon "$server" "kick $name" > /dev/null 2>&1 || true
-    rcon "$server" "whitelist remove $name" > /dev/null 2>&1 || true
+    rcon "$server" "kick $player" > /dev/null 2>&1 || true
+    rcon "$server" "whitelist remove $player" > /dev/null 2>&1 || true
   else  # a new-set's own server: stop it, then delete its world (the directory it made, server-NAME, and no other)
     systemctl --user stop "lamo-server-$name.service" "lamo-game-$name-*.service" 2> /dev/null || true
     if [[ -n $(get "$file" MC_TUNNEL_TARGET) ]]; then  # the VM's socket-proxy units for the game port (game-forward)
@@ -195,7 +225,7 @@ cmd_remove() {
     dir_of_server=$(get "$file" MC_SERVER_DIR)
     [[ $dir_of_server == "$HOME/lamo/server-$name" ]] && rm -rf "$dir_of_server"
   fi
-  on_host "$ssh" "rm -rf $sync_dir/run/client/$name $sync_dir/run/sets/$name.env $sync_dir/run/sets/$name.token $sync_dir/run/launchd/dev.lamo.mc.$name.client.plist"
+  on_host "$ssh" "rm -rf $sync_dir/run/client/$player $sync_dir/run/sets/$name.env $sync_dir/run/sets/$name.token $sync_dir/run/launchd/dev.lamo.mc.$name.client.plist"
   rm -f "$file" "$SETS/$name.token"
   echo "removed $name"
 }
@@ -205,7 +235,7 @@ cmd_list() {
   for file in "$SETS"/*.env; do
     name=$(basename "$file" .env)
     grep -qE '^MC_PLAYER_OF=|made by tools/clients.sh new-set' "$file" || continue
-    printf '%s server=%s bridge=%s tunnel=%s client=%s\n' "$name" "$(get "$file" MC_PLAYER_OF || true)" "$(get "$file" MC_CLIENT_PORT)" \
+    printf '%s player=%s server=%s bridge=%s tunnel=%s client=%s\n' "$name" "$(get "$file" MC_PLAYER)" "$(get "$file" MC_PLAYER_OF || true)" "$(get "$file" MC_CLIENT_PORT)" \
       "$(systemctl --user is-active "lamo-tunnel-$name.service" 2> /dev/null || true)" "$(health "$name" && echo up || echo down)"
   done
 }
@@ -247,8 +277,9 @@ case ${1:-} in
   add) shift; cmd_add "$@" ;;
   new-set) shift; cmd_new_set "$@" ;;
   remove) shift; cmd_remove "$@" ;;
+  rename) shift; cmd_rename "$@" ;;
   list) cmd_list ;;
   game-forward) shift; cmd_game_forward "$@" ;;
   sync) shift; cmd_sync "$@" ;;
-  *) sed -n '2,11p' "$0" >&2; exit 2 ;;
+  *) sed -n '2,12p' "$0" >&2; exit 2 ;;
 esac
