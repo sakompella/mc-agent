@@ -40,12 +40,16 @@ class ScreenBox(val left: Double, val top: Double, val right: Double, val bottom
     fun wire(): Map<String, Double> = mapOf("left" to left, "top" to top, "right" to right, "bottom" to bottom)
 }
 
+/** The [Candidate.tag] and [SightedEntity.tag] of an entity nobody needs to find again. */
+const val NO_TAG = -1
+
 /**
  * One entity in view: its kind (the entity type's id without the namespace), the box of the frame its seen part spans, and [blocks], its distance from the eye
  * in whole blocks, only up to [Sight.NEAR]. A dropped item may also carry [item], the id of its item, never the stack's own name, count or components. Another
- * player may carry [name], the profile name its name tag shows; no other entity has a name here, not even a mob's custom name.
+ * player may carry [name], the profile name its name tag shows; no other entity has a name here, not even a mob's custom name. [tag] is the [Candidate]'s, for
+ * the mod to find an entity again in the report (the one that hit the player); it is never sent.
  */
-class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null, val blocks: Int? = null, val name: String? = null) {
+class SightedEntity(val kind: String, val box: ScreenBox, val item: String? = null, val blocks: Int? = null, val name: String? = null, val tag: Int = NO_TAG) {
     init {
         require(Sight.isName(kind)) { "not a game id: $kind" }
         require(item == null || (kind == Sight.ITEM_KIND && Sight.isName(item))) { "only a dropped item has an item id, and it is a game id: $item" }
@@ -77,7 +81,14 @@ class EntitiesReport(val entities: List<SightedEntity>) {
  * item, [item] gives the game id of its item when the item is lit; it is asked only for an item big enough on screen to name. For a player, [name] gives its
  * profile name; it is asked only within [Sight.NAME_TAG_RANGE].
  */
-class Candidate(val kind: String, val box: Box, val drawn: Boolean, val item: () -> String? = { null }, val name: () -> String? = { null })
+class Candidate(
+    val kind: String,
+    val box: Box,
+    val drawn: Boolean,
+    val item: () -> String? = { null },
+    val name: () -> String? = { null },
+    val tag: Int = NO_TAG,
+)
 
 /**
  * The crosshair and entities reads, from what the frame draws and nothing else. The math uses no Minecraft type so it can be tested alone; [SightReader] is the
@@ -167,6 +178,7 @@ object Sight {
                                 if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
                                 wholeBlocks(distance),
                                 if (candidate.kind == PLAYER_KIND && distance <= NAME_TAG_RANGE) candidate.name()?.takeIf(::isPlayerName) else null,
+                                candidate.tag,
                             )
                     }
                 }

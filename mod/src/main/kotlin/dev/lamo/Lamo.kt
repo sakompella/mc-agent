@@ -371,6 +371,8 @@ object Lamo : ClientModInitializer {
         val now = System.currentTimeMillis()
         lastTickAt?.let { pace = mapOf("fps" to drawnFps(), "tickIntervalMs" to (now - it).toInt()) }
         lastTickAt = now
+        GameEventCapture.tick(Minecraft.getInstance())
+        Reconnector.tick(Minecraft.getInstance(), now)
         // Notice screens that open and close between frames, so a click on the older one is refused.
         screens.observe(Minecraft.getInstance().screen)
         for (action in taps) if (action !in holds.held) down(action, false)

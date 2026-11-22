@@ -28,7 +28,9 @@ abstract class ChatListenerMixin {
         received: Instant,
         cir: CallbackInfoReturnable<Boolean>,
     ) {
-        ChatBridge.playerMessageStarted(sender.id(), sender.name(), message.decoratedContent().string)
+        val kind = type.chatType().unwrapKey().map { it.identifier().path }.orElse("")
+        val target = type.targetName().map { it.string }.orElse(null)
+        ChatBridge.playerMessageStarted(sender.id(), sender.name(), message.decoratedContent().string, kind, target)
     }
 
     @Inject(require = 1, method = ["showMessageToPlayer"], at = [At("RETURN")])

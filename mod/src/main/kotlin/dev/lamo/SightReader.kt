@@ -60,6 +60,7 @@ internal object SightReader {
                     drawnToPlayer(mc, frame, it),
                     item = { litItemName(frame.level, it, nightVision, darken) },
                     name = { (it as? Player)?.gameProfile?.name() },
+                    tag = it.id,
                 )
             }
         Sight.entities(
