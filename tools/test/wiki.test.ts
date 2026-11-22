@@ -73,7 +73,7 @@ test("a block page says the tool tier, the seconds to break with each tool and t
 	expect(ore).toContain("bare hand 15 s (no drop)");
 	expect(ore).toContain("stone_pickaxe 1.15 s");
 	expect(ore).toContain("iron_ore 1, with Silk Touch");
-	expect(ore).toContain("raw_iron 1, otherwise (more with Fortune)");
+	expect(ore).toContain("raw_iron 1, without Silk Touch (more with Fortune)");
 	expect(page("blocks/oak_leaves.md")).toContain("oak_sapling 1, 5% chance, higher with Fortune");
 });
 

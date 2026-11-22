@@ -1,6 +1,6 @@
 import { FUEL_TICKS, MOBS, SMELT_TICKS, WOOD_BURN_TICKS, type Scope } from "./scope.ts";
 import type { GameData, ItemFacts, ToolRule } from "./game-data.ts";
-import { dropLine, tableDrops, type Drop } from "./loot.ts";
+import { dropDetail, dropLine, tableDrops, type Drop } from "./loot.ts";
 import { cookingLines, craftingLines, otherLines, recipesFor, usedInIndex } from "./recipes.ts";
 
 const MORE_LIMIT = 10;
@@ -130,7 +130,16 @@ const veinLines = (context: PageContext, block: string): string[] =>
 				`- ${vein.feature}: veins of up to ${vein.size} blocks, ${vein.frequency} per chunk, y ${vein.lowestY} to ${Math.min(vein.highestY, context.data.worldMinY + context.data.worldHeight - 1)} (${vein.spread === "trapezoid" ? "most common near the middle of that range" : "evenly spread over that range"})${vein.discardOnAirExposure > 0 ? `, blocks touching air are skipped ${vein.discardOnAirExposure * 100}% of the time` : ""}${vein.onlyInBiomes === null ? "" : `; only in the biomes ${vein.onlyInBiomes.join(", ")}`}`,
 		);
 
-const dropsSection = (drops: ReadonlyArray<Drop>): string[] => (drops.length === 0 ? ["- nothing"] : drops.map((drop) => `- ${dropLine(drop)}`));
+const GROUPED_FROM = 5;
+
+/** The lines for a list of drops: one line each, except that five or more drops alike in all but the item (the sheep's wool colours) share one line. */
+const dropsSection = (drops: ReadonlyArray<Drop>): string[] => {
+	if (drops.length === 0) return ["- nothing"];
+
+	const groups = Map.groupBy(drops, dropDetail);
+
+	return [...groups].flatMap(([detail, group]) => (group.length >= GROUPED_FROM ? [`- one of ${group.map((drop) => drop.item).join(" | ")}: ${detail}`] : group.map((drop) => `- ${dropLine(drop)}`)));
+};
 
 /** The fuel facts of an item, as lines: how long it burns and how many items it smelts. */
 const fuelLines = (context: PageContext, id: string): string[] => {

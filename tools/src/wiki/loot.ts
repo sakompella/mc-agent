@@ -92,6 +92,9 @@ const quantityOf = (parts: ReadonlyArray<LootPart> | undefined): Quantity => {
 	return { amount: count === undefined ? "1" : amountOf(count), notes: functions.flatMap((part) => FUNCTION_NOTES.get(bare(part.function ?? "")) ?? []) };
 };
 
+/** What holds for a child of alternatives that has no condition of its own, when the children before it had these: `without Silk Touch` when they are all tools, else `otherwise`. */
+const otherwiseText = (earlier: ReadonlyArray<string>): string => (earlier.every((text) => text.startsWith("with ")) ? `without ${[...new Set(earlier.map(withoutWith))].join(" or ")}` : "otherwise");
+
 const dropsOf = (entry: LootEntry, inherited: ReadonlyArray<string>, tables: ReadonlyMap<string, LootTable>): Drop[] => {
 	const when = [...inherited, ...conditionsText(entry.conditions)];
 
@@ -108,9 +111,9 @@ const dropsOf = (entry: LootEntry, inherited: ReadonlyArray<string>, tables: Rea
 
 		case "alternatives":
 			return (entry.children ?? []).flatMap((child, index, children) => {
-				const earlierHadConditions = children.slice(0, index).some((sibling) => conditionsText(sibling.conditions).length > 0);
+				const earlier = children.slice(0, index).flatMap((sibling) => conditionsText(sibling.conditions));
 
-				return dropsOf(child, conditionsText(child.conditions).length === 0 && earlierHadConditions ? [...when, "otherwise"] : when, tables);
+				return dropsOf(child, conditionsText(child.conditions).length === 0 && earlier.length > 0 ? [...when, otherwiseText(earlier)] : when, tables);
 			});
 		case "group":
 		case "sequence":
@@ -137,9 +140,12 @@ export const tableDrops = (table: LootTable, tables: ReadonlyMap<string, LootTab
 };
 
 /** A drop as one line of text: `raw_iron 1 (more with Fortune)` or `iron_ore 1, with Silk Touch`. */
-export const dropLine = (drop: Drop): string => {
+export const dropLine = (drop: Drop): string => `${drop.item} ${dropDetail(drop)}`;
+
+/** What a drop says besides its item: `1, with Silk Touch (more with Fortune)`. */
+export const dropDetail = (drop: Drop): string => {
 	const conditions = drop.when.length === 0 ? "" : `, ${drop.when.join(", ")}`;
 	const notes = drop.notes.length === 0 ? "" : ` (${drop.notes.join("; ")})`;
 
-	return `${drop.item} ${drop.amount}${conditions}${notes}`;
+	return `${drop.amount}${conditions}${notes}`;
 };
