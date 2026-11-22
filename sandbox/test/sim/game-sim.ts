@@ -25,8 +25,10 @@ import type { HeightGrid } from "../../src/bridge/height-grid.ts";
 import type { Cues } from "../../src/bridge/screen-cues.ts";
 import type { Surfaces } from "../../src/bridge/surfaces.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
+import type { GameEventRead } from "../../src/bridge/game-events.ts";
 import { encodeFrame } from "./render.ts";
 import { SimChat } from "./sim-chat.ts";
+import { SimModEvents } from "./sim-mod-events.ts";
 import { SimSubtitles } from "./sim-subtitles.ts";
 import type { SubtitleRead } from "../../src/bridge/subtitles.ts";
 import type { World } from "./world.ts";
@@ -118,6 +120,8 @@ export class GameSim implements GamePort {
 	readonly chat: SimChat;
 	/** The game client's caption rows. A test draws them with `captions.draw`. */
 	readonly captions: SimSubtitles;
+	/** The game client's hurt, whisper and connection events. A test makes them with `modEvents.happen`. */
+	readonly modEvents: SimModEvents;
 	readonly chatFaults: ChatFaults = { loseReadResponses: 0, loseSendResponses: 0 };
 	readonly applied: AppliedRecord[] = [];
 	readonly revokes: RevokeRecord[] = [];
@@ -168,6 +172,7 @@ export class GameSim implements GamePort {
 		this.boot = this.bootId();
 		this.chat = new SimChat({ salt: this.salt, capacity: options.chatCapacity });
 		this.captions = new SimSubtitles(this.salt);
+		this.modEvents = new SimModEvents(this.salt);
 	}
 
 	private bootId = (): BootId => bootId(`bridge-boot-${this.salt}-${this.bootNo}`);
@@ -546,6 +551,12 @@ export class GameSim implements GamePort {
 		return Result.ok(this.options.subtitles === true ? this.captions.read(after) : null);
 	}
 
+	async readGameEvents(after: number): PortResult<GameEventRead> {
+		await this.latency();
+
+		return Result.ok(this.modEvents.read(after));
+	}
+
 	async sendChat(id: ChatSendId, text: string): PortResult<void> {
 		await this.latency();
 		this.chat.send(id, text);
@@ -564,6 +575,7 @@ export class GameSim implements GamePort {
 	restart(): void {
 		this.chat.reboot();
 		this.captions.reboot();
+		this.modEvents.reboot();
 		this.bootNo += 1;
 		this.boot = this.bootId();
 		this.generation = 0;

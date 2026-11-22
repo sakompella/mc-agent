@@ -9,6 +9,8 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { createEvents } from "../../mcsdk/src/events.ts";
 import type { DamageEvent, EventsArgs, GameEvent, Hotbar, HotbarSlotEvent, Outcome } from "../../mcsdk/src/public.ts";
 import { EventStream } from "../src/events.ts";
+import { gameEventIntake } from "../src/bridge/game-events.ts";
+import { bootId } from "../src/bridge/ids.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { rawExecution, simRun } from "./support.ts";
 
@@ -119,6 +121,29 @@ test("the broker takes in the drawn caption rows as changes, reports a drop and 
 
 		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.gap", lost: null }));
 		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [{ text: "Water flows", cue: "right" }] }));
+	} finally {
+		await run.stop();
+	}
+});
+
+test("the broker puts the mod's hurt, whisper and connection events into the journal, and takes the events of a new boot whole", async () => {
+	const run = await simRun(new World());
+
+	try {
+		const sdk = connect(run.layout.socket);
+		const start = unwrap(await sdk.core.events.read({ cursor: 0 }));
+
+		run.sim.modEvents.happen({ kind: "hurt", cause: "melee", amount: 3, attacker: { kind: "zombie", blocks: 2, side: "left" } });
+		run.sim.modEvents.happen({ kind: "whisper", from: "Alex", to: "lamo_a", text: "hi", own: false });
+		const first = unwrap(await sdk.core.events.read({ cursor: start.cursor, waitMs: 2000 }));
+
+		expect(first.events).toContainEqual(expect.objectContaining({ kind: "hurt", cause: "melee", amount: 3, attacker: { kind: "zombie", blocks: 2, side: "left" } }));
+		run.sim.modEvents.reboot();
+		run.sim.modEvents.happen({ kind: "reconnected", attempts: 1 });
+		const reboot = unwrap(await sdk.core.events.read({ cursor: first.cursor, waitMs: 2000 }));
+
+		expect(reboot.events.map((event) => event.kind)).toContain("reconnected");
+		expect(first.events).toContainEqual(expect.objectContaining({ kind: "whisper", from: "Alex", to: "lamo_a", text: "hi", own: false }));
 	} finally {
 		await run.stop();
 	}
@@ -556,4 +581,13 @@ test("a handler's exception rejects ended", async () => {
 	} finally {
 		await run.stop();
 	}
+});
+
+test("a run's first read of the mod's events takes none, the later ones the events after the cursor, and a new boot all of its events", () => {
+	const row = (seq: number) => ({ seq, event: { kind: "reconnected", attempts: seq } as const });
+	const read = (boot: string, seqs: number[]) => ({ boot: bootId(boot), oldest: 1, newest: Math.max(0, ...seqs), events: seqs.map(row) });
+
+	expect(gameEventIntake(null, read("a", [1, 2]))).toEqual([]);
+	expect(gameEventIntake({ boot: bootId("a"), seq: 1 }, read("a", [3, 1, 2])).map((each) => each.seq)).toEqual([2, 3]);
+	expect(gameEventIntake({ boot: bootId("a"), seq: 5 }, read("b", [2, 1])).map((each) => each.seq)).toEqual([1, 2]);
 });

@@ -53,6 +53,8 @@ const CRAFT: CallSignature = {
 	required: ["grid"],
 };
 
+const MSG: CallSignature = { usage: "bot.msg(name, text), for example bot.msg('Alex', 'meet me at the tree')", fields: [], required: [] };
+
 const FIND_SLOTS: CallSignature = { usage: "bot.findSlots(name), for example bot.findSlots('Oak Log')", fields: [], required: [] };
 
 // oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
@@ -148,6 +150,32 @@ const namedCall = (signature: CallSignature, given: Given): Result<{ name: strin
 export const eatCall = (given: Given) => namedCall(EAT, given);
 
 export const equipCall = (given: Given) => namedCall(EQUIP, given);
+
+/** The longest chat message the game takes, and so the longest `/msg NAME TEXT`. */
+const CHAT_MAX = 256;
+
+/** A player's name: 1 to 16 letters, digits or underscores. */
+const PLAYER_NAME = /^[A-Za-z0-9_]{1,16}$/;
+
+/** `msg`'s two arguments: a player's name, and the text to whisper to them, which `msg` sends as the command `/msg NAME TEXT`. */
+export const msgCall = (given: Given): Result<{ name: string; text: string }, BadArgument> => {
+	const [name, text] = given;
+
+	// oxlint-disable-next-line anti-slop/no-known-value-widening -- agent code is untyped at run time, so `name` is unknown until `isText` says it is a string
+	if (!isText(name)) return Result.err(nameProblem(MSG, name));
+
+	// oxlint-disable-next-line anti-slop/no-known-value-widening -- agent code is untyped at run time, so `text` is unknown until `isText` says it is a string
+	if (!isText(text)) return Result.err(wrongCall(MSG, "text", `text must be a string, not ${describe(text)}`));
+
+	if (!PLAYER_NAME.test(name)) return Result.err(wrongCall(MSG, "name", "name is a player's name: 1 to 16 letters, digits or underscores"));
+
+	if (text.trim() === "") return Result.err(wrongCall(MSG, "text", "text is blank"));
+	const room = CHAT_MAX - `/msg ${name} `.length;
+
+	if (text.length > room) return Result.err(wrongCall(MSG, "text", `text is ${text.length} characters, and a whisper to ${name} takes at most ${room}`));
+
+	return refusing(countProblem(MSG, given, 2, false)).map(() => ({ name, text }));
+};
 
 /** `findSlots`'s argument: an item's name. */
 export const findSlotsCall = (given: Given): Result<string, BadArgument> => {

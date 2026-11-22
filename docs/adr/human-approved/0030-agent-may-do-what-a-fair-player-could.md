@@ -14,6 +14,7 @@
 - Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29; text first, ADR-0047): the Context sentence on pixels, the frame listed last among the allowed examples, and the Consequences sentence on text. The file is renamed to match its title; the fairness rule is unchanged.
 - Stale fact fixed by an agent, 2026-11-15: the whole inventory is read at any moment (Aditya's decision, 2026-10-29), not only in the menus that draw it; and the frame line names the run switch that withholds images (ADR-0047).
 - Amended by an agent on Aditya's instruction of 2026-11-21: a run spec's `agent.coordinates`, off by default, gives the run the feet's position from the world spawn the run starts at (the `coordinates` read), a test switch behind which the coordinates ban does not hold; production runs keep the ban. Entities in view carry their distance in whole blocks up to twelve, as the crosshair does, and blocks, items and entities are named by their game id without the namespace (`oak_log`, `zombie`) in place of their display names.
+- Amended by an agent on Aditya's instruction of 2026-11-22: the cause of each hit the player takes (a closed list of words from the damage type) and, when a frame showed it, what hit the player, its distance up to twelve blocks and the third of the screen it was in. A player sees the hit by the red tilt of the screen and the subtitles, and sees the attacker when it is in view; nothing beyond that goes out.
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 
 ## Context

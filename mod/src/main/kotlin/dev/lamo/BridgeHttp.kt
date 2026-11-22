@@ -158,6 +158,12 @@ internal object BridgeHttp {
                 SubtitleCapture.lease.want(System.nanoTime())
                 json(x, 200, SubtitleCapture.buffer.read(after).wire())
             }
+            "/game-events" -> {
+                expect(method, "GET")
+                val query = x.requestURI.rawQuery.orEmpty()
+                val after = if (query.isEmpty()) 0L else requireNotNull(chatQuery.matchEntire(query)) { "Expected after=<seq>" }.groupValues[1].toLong()
+                json(x, 200, GameEventCapture.buffer.read(after).wire())
+            }
             "/screen" -> {
                 expect(method, "GET")
                 Lamo.awaitFreshFrame()

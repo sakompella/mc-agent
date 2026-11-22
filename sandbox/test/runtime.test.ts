@@ -260,6 +260,7 @@ test("the runtime writes its manifest before it first asks anything of the game"
 		status: (session) => asked(() => sim.status(session)),
 		readChat: (after) => asked(() => sim.readChat(after)),
 		readSubtitles: (after) => asked(() => sim.readSubtitles(after)),
+		readGameEvents: (after) => asked(() => sim.readGameEvents(after)),
 		sendChat: (id, text) => asked(() => sim.sendChat(id, text)),
 	};
 
@@ -300,6 +301,7 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 		status: (session) => sim.status(session),
 		readChat: (after) => sim.readChat(after),
 		readSubtitles: (after) => sim.readSubtitles(after),
+		readGameEvents: (after) => sim.readGameEvents(after),
 		sendChat: (id, text) => sim.sendChat(id, text),
 		close: async () => {
 			throw new Error("the bridge is gone");

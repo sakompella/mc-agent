@@ -38,7 +38,9 @@
     "ScreenEffectRendererStaticMixin",
     "GuiOverlayMixin",
     "EntityRendererAccessor",
-    "DeathScreenMixin"
+    "DeathScreenMixin",
+    "ClientPacketListenerMixin",
+    "ClientCommonPacketListenerMixin"
   ],
   "injectors": {
     "defaultRequire": 1

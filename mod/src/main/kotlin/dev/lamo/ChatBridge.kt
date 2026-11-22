@@ -23,14 +23,18 @@ object ChatBridge {
     private val wire = GsonBuilder().serializeNulls().create()
     private const val SEND_WAIT_MS = 2000L
 
-    private class PlayerMessage(val sender: UUID, val name: String, val text: String)
+    /** The chat types of vanilla's `/msg`: what the recipient gets, and what the sender gets back. */
+    private const val WHISPER_IN = "msg_command_incoming"
+    private const val WHISPER_OUT = "msg_command_outgoing"
+
+    private class PlayerMessage(val sender: UUID, val name: String, val text: String, val chatType: String, val target: String?)
 
     /** The player message the client is showing now. Set and read on the client thread only. */
     private var showing: PlayerMessage? = null
 
     @JvmStatic
-    fun playerMessageStarted(sender: UUID, name: String, text: String) {
-        showing = PlayerMessage(sender, name, text)
+    fun playerMessageStarted(sender: UUID, name: String, text: String, chatType: String, target: String?) {
+        showing = PlayerMessage(sender, name, text, chatType, target)
     }
 
     @JvmStatic
@@ -50,7 +54,11 @@ object ChatBridge {
             buffer.add(null, false, text)
             return
         }
-        buffer.add(player.name, player.sender == Minecraft.getInstance().player?.uuid, player.text)
+        val own = player.sender == Minecraft.getInstance().player?.uuid
+        if (player.chatType == WHISPER_IN || player.chatType == WHISPER_OUT) {
+            val to = player.target ?: Minecraft.getInstance().player?.gameProfile?.name() ?: ""
+            GameEventCapture.buffer.add(GameEvents.whisper(player.name, to, player.text, own))
+        } else buffer.add(player.name, own, player.text)
     }
 
     fun readJson(after: Long): String {
@@ -79,7 +87,7 @@ object ChatBridge {
                 return@execute
             }
             try {
-                connection.sendChat(text)
+                if (WhisperCommand.matches(text)) connection.sendCommand(text.substring(1)) else connection.sendChat(text)
                 done.complete(Unit)
             } catch (e: RuntimeException) {
                 done.completeExceptionally(e)

@@ -39,6 +39,9 @@ These are the messages:
 - `Server message:`: a line from the server.
 - `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it. Notes that came while you worked go in as one message, `Notes from programs:`, with a line `HH:MM:SS PROGRAM: text` (UTC) per note; its time is the newest note's. Past 4000 characters of notes in 60 s, the oldest waiting notes are dropped, and the message says how many.
 - `Heartbeat ID:`: a heartbeat you set fired (see "Heartbeats").
+- `Whisper from NAME:`: a private message from another player (`/msg`). Answer with `mcsdk.bot.msg(name, text)`.
+- `Hurt N: ...`: you took a hit of `N` half hearts. It says what hit you when you saw it (`zombie, 2 blocks left`) or the kind of damage (`fall damage`, `lava`). It tells you what you could see on the screen, no more. A bot step that a hit ends (`endedBy: "damage"`) has the hits in its `hurt` too. Hits of one cause that nothing in view made (fire, lava) are told at most once in three seconds.
+- `Disconnected from the server:` and `Back on the server after N tries.`: the connection ended and came back. The game client rejoins by itself: waits of 5, 10, 20, 40 and 60 seconds, at most 8 tries in a row. Your programs keep running and keep control.
 - `bash N ended:`: the end of a bash command that answered `running`.
 - `<task id="task-N" ...>`: the answer of a subagent started with `background: true`.
 - `The run is still going:` (see "Stops").

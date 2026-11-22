@@ -58,6 +58,16 @@ data class ChatRequest(val id: String, val text: String) {
     }
 }
 
+/**
+ * The vanilla whisper command, `/msg NAME TEXT` (or `/tell`, `/w`), which a player may use without operator rights. It is the only command the bridge sends:
+ * any other text, a slash included, goes out as the chat message it is, so the agent cannot run a command the server's rules would let this player run.
+ */
+object WhisperCommand {
+    private val SHAPE = Regex("/(msg|tell|w) [A-Za-z0-9_]{1,16} \\S.*")
+
+    fun matches(text: String): Boolean = SHAPE.matches(text)
+}
+
 /** The send could not be made now (no world, or the client thread did not answer in time). Nothing was sent, and a retry may succeed. */
 class ChatUnavailable(val status: Int, message: String) : RuntimeException(message)
 

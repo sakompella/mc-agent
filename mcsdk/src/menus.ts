@@ -1,6 +1,6 @@
 import { Result } from "better-result";
-import { badArgument, guardBetween, seenOf, type StepKit, stepAfter } from "./steps.ts";
-import type { Applied, BotError, BotOutcome, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepEnd, StepResult } from "./public.ts";
+import { badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
+import type { Applied, BotProblem, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepEnd } from "./public.ts";
 
 /** One click of a menu run. */
 type Click = { target: SlotPlace; button: "left" | "right"; shift?: boolean };
@@ -24,9 +24,9 @@ const same = (a: SlotPlace, b: SlotPlace): boolean => a.group === b.group && a.i
 
 const own = (slot: Slot): boolean => slot.group === "hotbar" || slot.group === "inventory";
 
-export const wrongScreen = (seen: Observation, message: string): BotError => ({ kind: "WrongScreen", phase: "validation", screen: seen.screen?.kind ?? null, message });
+export const wrongScreen = (seen: Observation, message: string): BotProblem => ({ kind: "WrongScreen", phase: "validation", screen: seen.screen?.kind ?? null, message });
 
-const noItem = (item: string, message: string): BotError => ({ kind: "NoItem", phase: "validation", item, message });
+const noItem = (item: string, message: string): BotProblem => ({ kind: "NoItem", phase: "validation", item, message });
 
 /** The slots of the open menu, or with none open the player's own inventory's occupied ones. */
 const slotsOf = (seen: Observation): readonly Slot[] => (seen.slots.length > 0 ? seen.slots : (seen.inventory ?? []));
@@ -98,16 +98,16 @@ const menuRun = (kit: StepKit, before: Observation, guards: Guards | undefined, 
 				return fired;
 			}),
 		/** The run's result once `endedBy` ended it. */
-		end: (endedBy: StepEnd): StepResult => ({ ...first, ended: latest.ended, after: kit.observe().then((now) => now.map((seen) => stepAfter(before, seen, endedBy))) }),
+		end: (endedBy: StepEnd): InnerStep => ({ ...first, ended: latest.ended, after: kit.observe().then((now) => now.map((seen) => stepAfter(before, seen, endedBy))) }),
 		/** The run's result once `failure` stopped it after its first input. */
-		fail: (failure: PlumbingError): StepResult => ({ ...first, ended: latest.ended, after: Promise.resolve(Result.err(failure)) }),
+		fail: (failure: PlumbingError): InnerStep => ({ ...first, ended: latest.ended, after: Promise.resolve(Result.err(failure)) }),
 	};
 };
 
 type MenuRun = ReturnType<typeof menuRun>;
 
 /** Runs `steps` in turn until one ends the run, then ends it: by the first plumbing error, the guard a look saw, or `done`. */
-const runThrough = async (run: MenuRun, steps: readonly (() => Promise<Outcome<StepEnd | null>>)[]): Promise<StepResult> => {
+const runThrough = async (run: MenuRun, steps: readonly (() => Promise<Outcome<StepEnd | null>>)[]): Promise<InnerStep> => {
 	for (const step of steps) {
 		const stepped = await step();
 
@@ -124,7 +124,7 @@ const begin = async (kit: StepKit, before: Observation, guards: Guards | undefin
 	(await first).map((applied) => menuRun(kit, before, guards, applied));
 
 /** `before`, the open menu's frame, with no stack on the cursor, or why a click run cannot start from it. */
-const menuOf = (before: Observation): BotOutcome<Observation> => {
+const menuOf = (before: Observation): Result<Observation, BotProblem> => {
 	if (!MENU_SCREENS.includes(before.screen?.kind ?? "other")) return Result.err(wrongScreen(before, "no inventory, container or crafting screen is open"));
 
 	return before.carried === null ? Result.ok(before) : Result.err(badArgument("carried", "the cursor holds a stack; place it first"));
@@ -132,7 +132,7 @@ const menuOf = (before: Observation): BotOutcome<Observation> => {
 
 const slotAt = (seen: Observation, place: SlotPlace): Slot | undefined => seen.slots.find((slot) => same(slot, place));
 
-export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>> => {
+export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<Stepped> => {
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -160,7 +160,7 @@ export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from
 	return Result.ok(await runThrough(run.value, [() => clicks(rest), () => look(), async () => (last().carried === null ? Result.ok(null) : clicks([left(from)]))]));
 };
 
-export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards): Promise<BotOutcome<StepResult>> => {
+export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards): Promise<Stepped> => {
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -174,7 +174,7 @@ export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards):
 	return run.map((started) => started.end("done"));
 };
 
-export const equip = async (kit: StepKit, name: string, guards?: Guards): Promise<BotOutcome<StepResult>> => {
+export const equip = async (kit: StepKit, name: string, guards?: Guards): Promise<Stepped> => {
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -210,7 +210,7 @@ export const equip = async (kit: StepKit, name: string, guards?: Guards): Promis
 };
 
 /** The named cells of `grid` laid on a grid `size` wide, row by row, or why the pattern is not one. */
-const cellsOf = (grid: CraftGrid, size: number): BotOutcome<{ index: number; name: string }[]> => {
+const cellsOf = (grid: CraftGrid, size: number): Result<{ index: number; name: string }[], BotProblem> => {
 	const fits = grid.length >= 1 && grid.length <= 3 && grid.every((row) => row.length >= 1 && row.length <= 3);
 
 	if (!fits) return Result.err(badArgument("grid", "a pattern is 1 to 3 rows of 1 to 3 cells"));
@@ -219,7 +219,7 @@ const cellsOf = (grid: CraftGrid, size: number): BotOutcome<{ index: number; nam
 	return cells.length === 0 ? Result.err(badArgument("grid", "the pattern names no item")) : Result.ok(cells);
 };
 
-export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>> => {
+export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<Stepped> => {
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);

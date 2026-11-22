@@ -113,4 +113,20 @@ class ChatSendsTest {
         }
         assertEquals(if (remembered) 1 else 0, delivered.size)
     }
+
+    @Test
+    fun onlyTheWhisperCommandIsACommand() {
+        for (whisper in listOf("/msg Alex hi there", "/tell lamo_b hello", "/w Alex x")) assertTrue(WhisperCommand.matches(whisper), whisper)
+        for (other in
+            listOf(
+                "/kill Alex",
+                "/msg",
+                "/msg Alex",
+                "/msg Alex ",
+                "msg Alex hi",
+                "/msg seventeen_chars_xx hi",
+                "/msg Alex hi\n/kill",
+                "/gamemode creative",
+            )) assertFalse(WhisperCommand.matches(other), other)
+    }
 }

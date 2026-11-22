@@ -469,7 +469,7 @@ class SightTest {
     @Test
     fun theEntitiesWireHasExactlyTheseKeys() {
         assertEquals(setOf("entities"), EntitiesReport::class.java.declaredFields.map { it.name }.toSet())
-        assertEquals(setOf("kind", "box", "item", "blocks", "name"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("kind", "box", "item", "blocks", "name", "tag"), SightedEntity::class.java.declaredFields.map { it.name }.toSet())
         assertEquals(setOf("left", "top", "right", "bottom"), ScreenBox::class.java.declaredFields.map { it.name }.toSet())
         val report =
             EntitiesReport(listOf(SightedEntity("iron_golem", ScreenBox(0.5, 0.25, 0.75, 1.0)), SightedEntity("zombie", ScreenBox(0.0, 0.5, 0.125, 0.75))))
