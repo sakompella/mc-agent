@@ -43,8 +43,8 @@ const filesIn = (root: string): string[] =>
 		.map((entry) => join(entry.parentPath, entry.name).slice(root.length + 1))
 		.sort();
 
-test("a run gets the index, learnings and skills of the library at the commit its ref named, readable by everyone, and none of the refine step's files", () => {
-	const repo = repoWith({ "README.md": "# index\n", "learnings/a.md": "a\n", "skills/b.ts": "b\n", "refine/history.jsonl": "{}\n" });
+test("a run gets the index, learnings and skills of the library at the commit its ref named, readable by everyone, and none of the refine step's files or candidates", () => {
+	const repo = repoWith({ "README.md": "# index\n", "learnings/a.md": "a\n", "skills/b.ts": "b\n", "refine/history.jsonl": "{}\n", "candidates/run-1/notes/c.md": "c\n" });
 	const first = git(repo, "rev-parse", "HEAD");
 	const out = mkdtempSync(join(tmpdir(), "library-out-"));
 
@@ -66,7 +66,7 @@ test("a run gets the index, learnings and skills of the library at the commit it
 	}
 });
 
-test("a run with a library records its commit, says what /library is in HARNESS.md and starts with an empty /work/skills; a run without one describes itself as before", async () => {
+test("a run with a library records its commit and says what /library is in HARNESS.md; a run without one describes itself as before; both start with empty /work/skills and /work/notes", async () => {
 	const repo = repoWith({ "README.md": "# index\n", "learnings/a.md": "a\n" });
 	const commitSha = git(repo, "rev-parse", "HEAD");
 
@@ -76,7 +76,7 @@ test("a run with a library records its commit, says what /library is in HARNESS.
 
 			try {
 				const harness = readFileSync(join(t.runtime.layout.workspace, KNOWLEDGE_DIR, "HARNESS.md"), "utf8");
-				const skills = existsSync(join(t.runtime.layout.workspace, "skills"));
+				const kept = ["skills", "notes"].map((dir) => readdirSync(join(t.runtime.layout.workspace, dir)));
 
 				await t.runtime.stop();
 				const { knowledge } = JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8"));
@@ -84,7 +84,7 @@ test("a run with a library records its commit, says what /library is in HARNESS.
 				expect(knowledge).toEqual(library === undefined ? { seedSha256: null } : { seedSha256: null, libraryCommit: commitSha });
 				expect(harness.includes("## The library")).toBe(library !== undefined);
 				expect(existsSync(join(t.runtime.layout.runLibrary, "learnings", "a.md"))).toBe(library !== undefined);
-				expect(skills).toBe(library !== undefined);
+				expect(kept).toEqual([[], []]);
 			} finally {
 				t.remove();
 			}
@@ -94,9 +94,8 @@ test("a run with a library records its commit, says what /library is in HARNESS.
 	}
 });
 
-test("the prompts name /library and /work/skills only for a run that has a library", () => {
+test("the prompts name /library only for a run that has a library", () => {
 	expect(systemPrompt("p", undefined, { library: true })).toContain("/library/README.md lists them.");
-	expect(systemPrompt("p", undefined, { library: true })).toContain("/work/skills carries over to your future runs");
 	expect(subagentPrompt("p", { library: true })).toContain("/library/README.md lists them.");
 	expect(systemPrompt("p")).not.toContain("/library");
 	expect(subagentPrompt("p")).not.toContain("/library");

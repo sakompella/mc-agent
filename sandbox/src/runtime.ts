@@ -61,8 +61,8 @@ const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-ac
 /** The harness doc's section on the team's messages and shared folder, for a run that has a team. */
 const HARNESS_TEAM_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-team.md");
 
-/** The workspace folder whose programs a run with a library carries into the library for its future runs: `/work/skills` (ADR-0050). */
-const SKILLS_DIR = "skills";
+/** The workspace folders the agent leaves programs and notes in for its later runs, which the library keeps after every run (ADR-0050): `/work/skills` and `/work/notes`. */
+const KEPT_DIRS = ["skills", "notes"] as const;
 
 /** The harness doc's section on `/library`, for a run that has a library snapshot (ADR-0050). */
 const HARNESS_LIBRARY_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-library.md");
@@ -284,7 +284,7 @@ const jpegQualityOf = (aliases: AiConfig["aliases"], mainModel: string | null, o
 
 /**
  * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool, whether the agent
- * compacts its own context, its team and whether it has a library snapshot at `/library`, in `docs`; an empty `skills` for a run with a library, over any a seed had, and the example programs in `code` unless a seed gave one.
+ * compacts its own context, its team and whether it has a library snapshot at `/library`, in `docs`; the `skills` and `notes` folders, and the example programs in `code` unless a seed gave one.
  */
 const fillWorkspace = (
 	workspace: string,
@@ -322,7 +322,7 @@ const fillWorkspace = (
 		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}${libraryDoc}`,
 	);
 
-	if (library) mkdirSync(join(workspace, SKILLS_DIR), { recursive: true });
+	for (const dir of KEPT_DIRS) mkdirSync(join(workspace, dir), { recursive: true });
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
 	cpSync(CODE_TEMPLATE, join(workspace, CODE_DIR), { recursive: true });

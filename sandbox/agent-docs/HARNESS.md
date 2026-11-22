@@ -74,4 +74,6 @@ When you die, the harness keeps a frame of the death screen. About a second late
 
 ## The end of the run
 
-The run ends at its time limit or when the objective is met. Then game input closes, and one last message says that the run is over. This message starts the post-run turn, which has limits on time and output. Bash commands that are still running keep running, without game input, and their end messages still arrive.
+The run ends at its time limit or when the objective is met. Then game input closes, and one last message says that the run is over. This message starts the post-run turn, which has limits on time (10 minutes) and output. Files and bash still work in it. Bash commands that are still running keep running, without game input, and their end messages still arrive.
+
+`/work/skills` and `/work/notes` start empty. After the run, everything in them is kept with this run named as its source, for later runs; a review decides which later runs get. A program there starts with a header comment: what it does, how to call it and what it returns.

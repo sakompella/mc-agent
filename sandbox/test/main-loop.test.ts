@@ -850,7 +850,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			await loop.stop();
 
 			expect([...model.listed].sort()).toEqual([...TOOL_NAMES, "task"].sort());
-			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "events.jsonl", "walk.ts"]);
+			expect(readdirSync(layout.workspace).sort()).toEqual(["code", "docs", "events.jsonl", "notes", "skills", "walk.ts"]);
 			expect(readFileSync(join(layout.workspace, "walk.ts"), "utf8")).toBe(WALK);
 			expect(readdirSync(layout.bash)).toEqual([]);
 			expect(existsSync(layout.papercuts)).toBe(false);
@@ -940,6 +940,28 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 
 			expect(turns.length).toBeGreaterThan(0);
 			expect(turns.every((line) => line.parent === phase?.span)).toBe(true);
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+	}, 60_000);
+
+	test("with game input closed, the turn can still write: a program it leaves in /work/skills and a lesson in /work/notes stay in the workspace for the harvest", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const skill = "// Chops the log in front. Run: bun run /work/skills/chop.ts. Prints the logs held.\nconsole.log(0);\n";
+		const note = "Drowned at 4:10 walking into a lake. Check the ground ahead for water before each step.\n";
+
+		const model = scriptedModel((heard) =>
+			heard === RUN_OVER ? [fauxToolCall("bash", { command: `echo ${btoa(skill)} | base64 -d > skills/chop.ts && echo ${btoa(note)} | base64 -d > notes/drowning.md` })] : [],
+		);
+
+		const loop = await open(t, model);
+
+		try {
+			await loop.postRun(LIMITS, new AbortController().signal);
+
+			expect(readFileSync(join(t.runtime.layout.workspace, "skills", "chop.ts"), "utf8")).toBe(skill);
+			expect(readFileSync(join(t.runtime.layout.workspace, "notes", "drowning.md"), "utf8")).toBe(note);
 		} finally {
 			await loop.stop();
 			await t.stop();

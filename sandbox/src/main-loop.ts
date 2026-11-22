@@ -194,7 +194,7 @@ const timed = (at: string, playedMs: number, text: string): string => {
 /** The bounds of the post-run turn: how long it may take, and how many output tokens its replies may use in all. */
 export type PostRunLimits = { ms: number; outputTokens: number };
 
-export const POST_RUN_LIMITS: PostRunLimits = { ms: 300_000, outputTokens: 40_000 };
+export const POST_RUN_LIMITS: PostRunLimits = { ms: 600_000, outputTokens: 60_000 };
 
 /** The first event of a run, which starts its first turn: the objective and the time limit, `seconds` of play. */
 export const runStarted = (objective: string, seconds: number): string => `${objectiveText(objective)}\n\nThe run has started. Its time limit is ${duration(seconds)} of play.`;
@@ -208,7 +208,7 @@ export const runContinued = (objective: string, leftSeconds: number, why: string
 
 /** The one event of the post-run turn. */
 export const RUN_OVER =
-	"The run is over, and game input is closed. If the SDK, the tools or the docs got in your way, file each problem with papercut. Then write extensively about how you felt about the run.";
+	"The run is over, and game input is closed. Files and bash still work. If the SDK, the tools or the docs got in your way, file each problem with papercut. Then leave things better for your later runs: /work/skills and /work/notes are kept for them. Fix or add programs in /work/skills, each starting with a header comment that says what it does, how to call it and what it returns. Write short lessons in /work/notes/NAME.md: what happened, with times, and what to do differently. Then write extensively about how you felt about the run.";
 
 /** How the post-run turn ended: the conversation ended its turn, a limit of `PostRunLimits` passed, or the run was stopped. */
 type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
@@ -338,7 +338,7 @@ const sandboxParagraphs = (player: string | null, folders: RunFolders): string[]
 	`Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with \`bun run\`. \`tsc\` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.${folders.wiki === true ? ` ${WIKI_POINTER}` : ""}`,
 	...(folders.library === true
 		? [
-				"/library is a read-only folder of notes and programs kept from earlier runs; /library/README.md lists them. /work/skills carries over to your future runs: save programs worth reusing there, each with a header saying what it does, how to call it and what it returns.",
+				"/library is a read-only folder of notes and programs kept from earlier runs; /library/README.md lists them. /work/skills and /work/notes are kept for your later runs: save programs worth reusing in /work/skills, each with a header saying what it does, how to call it and what it returns, and lessons in /work/notes.",
 			]
 		: []),
 	'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
