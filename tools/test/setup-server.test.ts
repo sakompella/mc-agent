@@ -54,6 +54,14 @@ test("a second run changes nothing, even after Paper adds keys to server.propert
 	expect(statSync(join(dir, "server.properties")).mode & 0o777).toBe(0o600);
 });
 
+test("with MC_REPLAY_PORT Paper takes that port and BlueMap keeps its own", async () => {
+	const dir = freshDir();
+
+	await setup(dir, { ...SITE, MC_REPLAY_PORT: "35566" });
+	expect(text(dir, "server.properties")).toContain("server-port=35566\n");
+	expect(text(dir, "plugins/BlueMap/webserver.conf")).toContain("port: 8101");
+});
+
 test("a value java.util.Properties would read back differently is escaped, and the file stays stable", async () => {
 	const unescaped = (stored: string): string => stored.replace(/\\(.)/g, "$1");
 

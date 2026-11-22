@@ -95,6 +95,7 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | --- | --- | --- |
 | `lamo-server@SET.service` | `tools/mc.sh --set SET run-server` (`run.sh setup`, then `server/run.sh run`); up once the server answers RCON | each set whose server runs on this host (no `MC_SERVER_SSH`) |
 | `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set whose client runs on this host (no `MC_CLIENT_SSH`) |
+| `lamo-replay@SET.service` | `tools/mc.sh --set SET run-replay`, the recording proxy (`tools/src/replay-proxy.ts serve`) | each set whose server runs on this host and has `MC_REPLAY_PORT` ("Replays of a set") |
 | `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
@@ -124,6 +125,34 @@ XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart lamo-viewer     # after 
 Open `http://<server-box tailnet address>:8771/`.
 
 Its call summaries and Story tab call the `openai` endpoint in the root `.env` and cache the answers in `logs/run-summaries/` (`run-viewer/README.md`, "Summaries"); `--no-summaries` turns them off.
+
+## Replays of a set (recording proxy)
+
+`tools/src/replay-proxy.ts` sits between the clients and a set's Paper server and writes each connection as a ReplayMod replay (`.mcpr`), with no change to the clients. It forwards every byte and keeps the server's packets from the login on, decompressed. The server never sends a player its own movement, so the proxy adds the recording player to the replay from the movement the client sends: it is spawned at its first position after each login or respawn, then moved and its head turned, and its arm swings. Armour, held items, sneaking and the other players' view of it are not added. Only Minecraft 1.21.11 (protocol 774) is recorded; other connections, status pings among them, are only forwarded.
+
+The switch is `MC_REPLAY_PORT` in the set's settings file, off when unset. With it, `setup-server` gives Paper that port (`server-port`, on `MC_SERVER_HOST` as before) and the unit `lamo-replay@SET` runs the proxy on `MC_SERVER_HOST:MC_SERVER_PORT`, so clients and test bots connect where they always did. RCON and BlueMap keep their ports. The proxy writes `PLAYER-STAMP.mcpr.part` for each open connection in the set's spool, `MC_SERVER_DIR/replays/`, and renames it to `PLAYER-STAMP.mcpr` when the connection closes; on start it finishes any `.part` a killed proxy left. Test bots are recorded like players. A long connection is written as parts: once a part is 6 hours old or holds 2 GiB of records uncompressed (`--rotate-hours`, `--rotate-gib`), the next Respawn ends it and starts the next part, which begins with a copy of the connection's header (login, configuration, the play Login, the player list) and that Respawn. Parts change only at a Respawn, because a Respawn resets the client's world; a connection with no Respawn stays in one part, up to the zip's 4 GiB. Every run moves its players with a Respawn, so a connection that plays runs rotates. liveeval cuts each run's replay from the spool, across parts when a run spans one (docs/LIVE_TESTS.md, "Replays").
+
+Nothing deletes replays: the spools (`MC_SERVER_DIR/replays/` of each set) and the per-run cuts (`logs/runs/RUN*/replays/`) only grow. A connected client takes about 31 MB an hour, compressed, while it plays (7.8 MB in 15 minutes of a T11 run); a server with four clients playing all day, about 3 GB a day. The proxy appends a line to `MC_SERVER_DIR/replays/usage.jsonl` when it starts and when the day changes: the local `date`, the time `at`, and the spool's `bytes` and number of `files`. The switch needs the server on the host whose units run it; a server reached over `MC_SERVER_SSH` gets no proxy.
+
+Turn it on for a set (here `lamo_b`; the default set's file is `run/site.env`), under the set's live lock:
+
+```sh
+echo MC_REPLAY_PORT=35566 >> run/sets/lamo_b.env      # a free port, unique per host
+tools/mc.sh install-units                              # writes lamo-replay@.service, enables lamo-replay@lamo_b
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user restart lamo-server@lamo_b.service   # run.sh setup moves Paper to 35566; the client reconnects after its server
+XDG_RUNTIME_DIR=/run/user/1000 systemctl --user start lamo-replay@lamo_b.service
+bun tools/src/rcon.ts list                             # with LAMO_SET=lamo_b: the player is back
+```
+
+Turn it off by removing the key, `systemctl --user disable --now lamo-replay@lamo_b.service` and restarting the server.
+
+By hand, beside any server: `serve --listen HOST:PORT --backend HOST:PORT --out DIR`, and point a client at the listen address.
+
+```sh
+nix develop -c bun tools/src/replay-proxy.ts dump ~/lamo/server/replays/lamo-20261122-101500.mcpr.part   # a replay, open or finished: its connection, first records, records by phase and packet id
+```
+
+To watch one: install ReplayMod for Fabric 1.21.11 (Modrinth, `replaymod-1.21.11-*.jar`, with Fabric API) in a normal client, copy the `.mcpr` into that game directory's `replay_recordings/`, start the game, open Replay Viewer from the title screen, select the replay and Load. The camera starts free; the agent is the player entity with the set's player name.
 
 ## Paper server
 

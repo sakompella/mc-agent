@@ -91,6 +91,10 @@ test("the server unit is up once Paper has finished loading, and a stop that Pap
 	expect(unit).toContain("Restart=on-failure");
 });
 
+test("the recording proxy stops cleanly on SIGTERM, which Effect's runtime answers with 130", () => {
+	expect(hostUnits(ENV_FILE).find((file) => file.name === "lamo-replay@.service")?.text).toContain("SuccessExitStatus=130 143");
+});
+
 test("a set's client starts after its server and restarts with it, but does not pull it in", () => {
 	const unit = hostUnits(ENV_FILE).find((file) => file.name === "lamo-client@.service")?.text ?? "";
 
@@ -119,6 +123,8 @@ test("a set gets a server where its server runs, a client where its client runs,
 	expect(instancesOf("lamo", settingsOf("MC_SERVER_HOST=1.2.3.4\n"))).toEqual(["lamo-server@lamo.service", "lamo-client@lamo.service"]);
 	expect(instancesOf("lamo_c", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_c.service", "lamo-tunnel@lamo_c.service"]);
 	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_CLIENT_SSH="ssh linux"\n'))).toEqual([]);
+	expect(instancesOf("lamo", settingsOf("MC_REPLAY_PORT=35565\n"))).toEqual(["lamo-server@lamo.service", "lamo-replay@lamo.service", "lamo-client@lamo.service"]);
+	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_REPLAY_PORT=35565\n'))).toEqual(["lamo-client@far.service"]);
 	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\n'))).toEqual(["lamo-client@far.service"]);
 	expect(instancesOf("lamo_e2", settingsOf('MC_PLAYER_OF=lamo_e\nMC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-tunnel@lamo_e2.service"]);
 });
@@ -138,7 +144,7 @@ test("install writes the unit files, reloads the user manager, then enables the 
 
 	const instances = await installUnits(plan, directory, manager).pipe(Effect.provide(Sets.layer(root, {})), Effect.provide(BunServices.layer), Effect.runPromise);
 
-	expect(readdirSync(directory).toSorted()).toEqual(["lamo-client@.service", "lamo-server@.service", "lamo-tunnel@.service", "lamo-viewer.service"]);
+	expect(readdirSync(directory).toSorted()).toEqual(["lamo-client@.service", "lamo-replay@.service", "lamo-server@.service", "lamo-tunnel@.service", "lamo-viewer.service"]);
 	expect(unitFiles(plan).map((file) => readFileSync(join(directory, file.name), "utf8"))).toEqual(unitFiles(plan).map((file) => file.text));
 	expect(instances).toEqual([
 		"lamo-server@lamo.service",

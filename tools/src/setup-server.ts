@@ -188,7 +188,8 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 		if (!/^[1-9]\d{0,2}$/.test(maxPlayers)) return yield* fail(TOOL, "MC_MAX_PLAYERS must be a whole number from 1 to 999");
 
 		const template = yield* fs.readFileString(join(source, "server.properties.template"));
-		const filled = new Map([...values, ["MC_MAX_PLAYERS", maxPlayers]]);
+		const paperPort = values.get("MC_REPLAY_PORT") ?? values.get("MC_SERVER_PORT");
+		const filled = new Map([...values, ["MC_MAX_PLAYERS", maxPlayers], ...(paperPort === undefined ? [] : [["MC_PAPER_PORT", paperPort] as const])]);
 		const escaped = (name: string): string | undefined => Option.getOrUndefined(Option.map(Option.fromNullishOr(filled.get(name)), propertiesEscape));
 		const rendered = yield* substitute(template, escaped);
 

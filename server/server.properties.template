@@ -1,7 +1,8 @@
 # Rendered to server.properties by tools/src/setup-server.ts with the MC_* keys of run/site.env (the environment overrides them).
+# MC_PAPER_PORT is MC_REPLAY_PORT when the set records replays (the recording proxy then has MC_SERVER_PORT), else MC_SERVER_PORT.
 # Only keys that differ from Paper's defaults are listed. Paper adds the rest on start.
 server-ip=${MC_SERVER_HOST}
-server-port=${MC_SERVER_PORT}
+server-port=${MC_PAPER_PORT}
 enable-rcon=true
 rcon.port=${MC_RCON_PORT}
 rcon.password=${MC_RCON_PASSWORD}
