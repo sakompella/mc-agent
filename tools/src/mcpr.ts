@@ -152,7 +152,8 @@ export class McprWriter {
 		this.deflate.write(bytes);
 	}
 
-	async finish(metadata: ReplayMetaData): Promise<void> {
+	/** Ends the recording and adds `metaData.json`, its CRC and `entries`, stored entries ReplayMod does not read (name and content). */
+	async finish(metadata: ReplayMetaData, entries: ReadonlyArray<readonly [string, Buffer]> = []): Promise<void> {
 		clearInterval(this.flusher);
 
 		const ended = once(this.deflate, "end");
@@ -167,6 +168,9 @@ export class McprWriter {
 		this.write(descriptor);
 		this.entries.push({ name: Buffer.from(RECORDING), flags: STREAMED_FLAGS, method: DEFLATED, crc: this.crc, compressed: this.compressed, size: this.size, offset: this.recordingOffset });
 		this.stored(METADATA, Buffer.from(JSON.stringify(metadata)));
+
+		for (const [name, data] of entries) this.stored(name, data);
+
 		this.stored(RECORDING_CRC, Buffer.from(String(this.crc)));
 
 		const directoryOffset = this.written;

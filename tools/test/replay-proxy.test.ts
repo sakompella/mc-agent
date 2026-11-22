@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
 import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, join } from "node:path";
+import { parseJson } from "@lamo/core/python-json";
 import { crc32, deflateSync } from "node:zlib";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
@@ -21,6 +22,11 @@ const wire = (body: Buffer, threshold: number): Buffer => {
 };
 
 const UUID = Buffer.alloc(16, 0xab);
+
+/** Captured from lamo's client (1.21.11): the hotbar's second slot selected, and a left click on inventory slot 9 that picks up a diamond chestplate. */
+const HELD_SLOT_1 = Buffer.from("340001", "hex");
+
+const CLICK_SLOT_9 = Buffer.from("11000b000900000100090001cb07010000", "hex");
 
 const DATE = Date.UTC(2026, 10, 22, 3, 4, 5);
 
@@ -97,7 +103,7 @@ test("a session is recorded from Login Success, without Set Compression, and the
 	const recorder = new Recorder(1000, (player) => {
 		begun.push(player);
 
-		return { record: (_time, bytes) => void recorded.push(Buffer.from(bytes)), respawn: () => undefined };
+		return { record: (_time, bytes) => void recorded.push(Buffer.from(bytes)), respawn: () => undefined, click: () => undefined };
 	});
 
 	let now = 1000;
@@ -127,7 +133,7 @@ test("a session is recorded from Login Success, without Set Compression, and the
 });
 
 test("a status ping is forwarded and not recorded", () => {
-	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable(), respawn: () => expect.unreachable() }));
+	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable(), respawn: () => expect.unreachable(), click: () => expect.unreachable() }));
 
 	recorder.serverbound(wire(packet(0x00, varInt(PROTOCOL), string("localhost"), Buffer.from([0x63, 0xdd]), varInt(1)), -1), 0);
 	recorder.clientbound(wire(packet(0x00, string("{}")), -1), 0);
@@ -215,7 +221,7 @@ test("an open .part reads up to its last flush, and one left behind is finished"
 	await open.abandon();
 });
 
-test("a long connection goes on in a new part at the next Respawn, and a run's cut reads across the parts", async () => {
+test("a long connection goes on in a new part at the next Respawn, and a run's cut reads across the parts; GUI clicks go to each part's sidecar and into the cut on its clock", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "parts-"));
 	let replay: RotatingReplay | undefined;
 
@@ -240,10 +246,15 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 	toClient(100, packet(0x0c));
 	toClient(1000, packet(0x2c, Buffer.alloc(50, 4)));
 	toClient(2000, packet(0x50, Buffer.alloc(20, 5)));
+	toServer(1800, HELD_SLOT_1);
+	toServer(2200, CLICK_SLOT_9);
+	toServer(2300, packet(0x28, varInt(0), Buffer.alloc(8), Buffer.from([1]), varInt(5)));
 	toClient(2500, packet(0x2c, Buffer.alloc(50, 6)));
 	toClient(3000, packet(0x44, Buffer.from([0x01]), Buffer.alloc(20, 2)));
 	toClient(6000, packet(0x50, Buffer.alloc(20, 7)));
+	toServer(6200, packet(0x28, varInt(6), Buffer.alloc(8), Buffer.from([0]), varInt(0)));
 	toClient(6500, packet(0x2c, Buffer.alloc(50, 8)));
+	toServer(7500, packet(0x12, varInt(0)));
 	toClient(8000, packet(0x50, Buffer.alloc(20, 9)));
 	await replay?.finish();
 
@@ -281,6 +292,22 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 		[4500, 0x50],
 		[5000, 0x2c],
 	]);
+	const clicks = (lines: string) => lines.split("\n").flatMap((line) => (line === "" ? [] : [parseJson(line)]));
+	const click = (time: number, name: string, bytes: Buffer) => ({ time, packet: name, data: bytes.toString("base64") });
+	const drop = packet(0x28, varInt(6), Buffer.alloc(8), Buffer.from([0]), varInt(0));
+
+	expect(clicks(await readFile(join(dir, `${basename(parts[0] ?? "", ".mcpr")}.clicks.jsonl`), "utf8"))).toEqual([
+		click(1800, "held_item_slot", HELD_SLOT_1),
+		click(2200, "window_click", CLICK_SLOT_9),
+	]);
+	expect(clicks(await readFile(join(dir, `${basename(parts[1] ?? "", ".mcpr")}.clicks.jsonl`), "utf8"))).toEqual([click(200, "block_dig", drop), click(1500, "close_window", packet(0x12, varInt(0)))]);
+	expect(
+		clicks(
+			Zip.read(await readFile(join(dir, "run.mcpr")))
+				.file("clicks.jsonl")
+				.toString(),
+		),
+	).toEqual([click(700, "window_click", CLICK_SLOT_9), click(4700, "block_dig", drop)]);
 	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual(parts.slice(1));
 	expect(await connectionFiles(dir, "lamo_b", window)).toEqual([]);
 });

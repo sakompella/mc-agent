@@ -1,5 +1,7 @@
-import { readdir, rename, rm } from "node:fs/promises";
+import { readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { fieldOf } from "@lamo/core/json";
+import { parseJson } from "@lamo/core/python-json";
 import { Clientbound, ClientboundPhases, type PhasedPacket } from "./mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay } from "./mcpr.ts";
 
@@ -45,6 +47,27 @@ export class ConnectionHeader {
 	}
 }
 
+/** The entry of a cut that holds the player's GUI clicks in its window, one JSON line each: `{"time", "packet", "data"}` on the clock of the records (`run-viewer/README.md`, "GUI"). */
+export const CLICKS = "clicks.jsonl";
+
+/** The clicks sidecar of a connection file in a spool, `PLAYER-STAMP.clicks.jsonl` beside `PLAYER-STAMP.mcpr` (or its `.mcpr.part`). */
+export const clicksPath = (replay: string): string => replay.replace(/\.mcpr(\.part)?$/, `.${CLICKS}`);
+
+/** The clicks of `source` (a connection file whose date is `date`) from `from` to the window's end, as lines on the clock of a cut that starts at the window's start. */
+const clicksIn = async (source: string, date: number, from: number, window: Window): Promise<ReadonlyArray<string>> => {
+	const text = await readFile(clicksPath(source), "utf8").catch(() => "");
+
+	return text
+		.split("\n")
+		.filter((line) => line !== "")
+		.flatMap((line) => {
+			const click = parseJson(line);
+			const at = date + Number(fieldOf(click, "time"));
+
+			return at < from || at > window.end ? [] : [JSON.stringify({ time: Math.max(0, at - window.start), packet: fieldOf(click, "packet"), data: fieldOf(click, "data") })];
+		});
+};
+
 const isRespawn = ({ phase, id }: PhasedPacket): boolean => phase === "play" && id === Clientbound.respawn;
 
 /**
@@ -52,7 +75,8 @@ const isRespawn = ({ phase, id }: PhasedPacket): boolean => phase === "play" && 
  * `.mcpr.part`, see `connectionFiles`): a later one begins with a copy of the header, then the Respawn it was started at, so it is read from that Respawn on.
  * The cut is the header, the player list changes up to its start, then the records from the first Respawn at or after the window's start (a run's setup moves
  * the player into the task world, which sends fresh chunks) up to its end, or from the window's start when no Respawn falls in it. Times count from the window's
- * start, which becomes the replay's date; the header is at time 0. Undefined when no record falls in the window.
+ * start, which becomes the replay's date; the header is at time 0. The player's GUI clicks from the sources' sidecars over the same span go in its `clicks.jsonl`.
+ * Undefined when no record falls in the window.
  */
 export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, out: string): Promise<Written | undefined> => {
 	const header = new ConnectionHeader();
@@ -60,10 +84,12 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 	let connection: Connection | undefined;
 	let writer: McprWriter | undefined;
 	let fromRespawn = false;
+	let beganAt = window.start;
+	const read: Array<readonly [string, number]> = [];
 	let count = 0;
 	let last = 0;
 
-	const begin = async (atRespawn: boolean, of: Connection): Promise<McprWriter> => {
+	const begin = async (atRespawn: boolean, of: Connection, at: number): Promise<McprWriter> => {
 		await writer?.abandon();
 
 		const started = new McprWriter(out, { ...of, date: window.start, part: 0 });
@@ -72,6 +98,7 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 
 		count = header.packets.length;
 		fromRespawn = atRespawn;
+		beganAt = at;
 		writer = started;
 
 		return started;
@@ -83,6 +110,7 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 		let copied = index > 0;
 
 		connection ??= replay.connection;
+		read.push([source, replay.connection.date]);
 
 		for await (const { time, packet } of replay.records()) {
 			const at = replay.connection.date + time;
@@ -98,7 +126,7 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 			if (header.add(phased, packet)) continue;
 
 			const respawn = isRespawn(phased) && at >= window.start;
-			const target = respawn && !fromRespawn ? await begin(true, replay.connection) : (writer ?? (at >= window.start ? await begin(false, replay.connection) : undefined));
+			const target = respawn && !fromRespawn ? await begin(true, replay.connection, at) : (writer ?? (at >= window.start ? await begin(false, replay.connection, at) : undefined));
 
 			if (target === undefined) continue;
 
@@ -110,7 +138,9 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 
 	if (writer === undefined || connection === undefined) return undefined;
 
-	await writer.finish(metaData({ ...connection, date: window.start, part: 0 }, first, last));
+	const clicks = (await Promise.all(read.map(([source, date]) => clicksIn(source, date, beganAt, window)))).flat();
+
+	await writer.finish(metaData({ ...connection, date: window.start, part: 0 }, first, last), clicks.length === 0 ? [] : [[CLICKS, Buffer.from(clicks.map((line) => `${line}\n`).join(""))]]);
 
 	return { records: count, duration: last };
 };
