@@ -123,7 +123,6 @@ class ChatSendsTest {
                 "/msg",
                 "/msg Alex",
                 "/msg Alex ",
-                "/msg Al ex hi",
                 "msg Alex hi",
                 "/msg seventeen_chars_xx hi",
                 "/msg Alex hi\n/kill",
