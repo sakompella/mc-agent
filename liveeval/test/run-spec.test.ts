@@ -5,6 +5,7 @@ import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
+import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { conditionsDigest, encodeSpec, gridReachOf, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
@@ -94,6 +95,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["max_pause_minutes", { max_pause_minutes: 0 }],
 			["bash_wait_ms", { bash_wait_ms: 2000 }],
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
+			["wiki", { wiki: true }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
 			["spend_cap_usd", { spend_cap_usd: 3 }],
 			["porcelain", { porcelain: false }],
@@ -270,4 +272,18 @@ test("a spec's agent.coordinates (off by default) adds the coordinates read, onc
 	expect(loaded({ coordinates: true }).reads).toEqual([...loaded({}).reads, "coordinates"]);
 	expect(loaded({ coordinates: true, reads: ["entities", "coordinates"] }).reads).toEqual(["entities", "coordinates"]);
 	expect(conditionsDigest(decode({ play, agent: { coordinates: true } }))).not.toBe(conditionsDigest(decode({ play })));
+});
+
+test("a spec's agent.wiki (off by default) is the default wiki directory for true, a path relative to the spec otherwise, and sets runs apart", () => {
+	const play = { kind: "bench" as const, task: "T13", seed: 1 };
+	const loaded = (agent: Encoded["agent"]) => Result.getOrThrow(specOf({ play, agent }, "/specs/a.json")).agent;
+
+	expect(loaded({}).wiki).toBeUndefined();
+	expect(loaded({ wiki: false }).wiki).toBeUndefined();
+	expect(loaded({ wiki: true }).wiki).toBe(DEFAULT_WIKI_DIRECTORY);
+	expect(loaded({ wiki: "../wikis/mine" }).wiki).toBe("/wikis/mine");
+	const digestOf = (agent: Encoded["agent"]) => conditionsDigest(Result.getOrThrow(specOf({ play, agent }, "/specs/a.json")));
+
+	expect(digestOf({ wiki: false })).toBe(digestOf({}));
+	expect(digestOf({ wiki: true })).not.toBe(digestOf({}));
 });

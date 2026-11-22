@@ -266,6 +266,7 @@ const runAgentCommand = async (): Promise<number> => {
 			seconds: spec.seconds ?? AGENT_SECONDS,
 			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: agent.max_pause_minutes * 60_000 },
 			knowledgeSeed: agent.seed_knowledge,
+			wikiDirectory: agent.wiki,
 			set,
 			host: hostOf(bridge, tokenFile),
 			controlLeaseMs: controlLeaseMs(),

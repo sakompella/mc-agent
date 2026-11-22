@@ -50,8 +50,11 @@ const Limits = Type.Object({
 	timeCapS: Type.Union([Type.Number(), Type.Null()]),
 });
 
-/** The sha256 of the files `/work/skills` and `/work/wiki` were filled with at the start; null when they started empty. */
-const Knowledge = Type.Object({ seedSha256: NullableString });
+/**
+ * The sha256 of the files `/work/docs` and `/work/code` were filled with from a seed at the start, null when no seed was given; and, only in a run that had the game wiki, `wikiSha256`, the sha256 of the files
+ * `/work/wiki` was filled with.
+ */
+const Knowledge = Type.Object({ seedSha256: NullableString, wikiSha256: Type.Optional(Type.String()) });
 
 /** The main conversation's tools and those disabled in it; null when no main loop ran. */
 const Tools = Type.Union([Type.Object({ available: Type.Immutable(Type.Array(Type.String())), disabled: Type.Immutable(Type.Array(Type.String())) }), Type.Null()]);

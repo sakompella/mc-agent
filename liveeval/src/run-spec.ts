@@ -6,6 +6,7 @@ import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
 import { BASH_WAIT_MS } from "../../sandbox/src/bash.ts";
 import { ASKABLE_AHEAD } from "../../sandbox/src/bridge/height-grid.ts";
 import { DEFAULT_GRID_REACH, DEFAULT_READS, type GridReach, HELPER_READS } from "../../sandbox/src/helper-reads.ts";
+import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
 import { Rules } from "./bench-tasks.ts";
@@ -108,6 +109,7 @@ export const AgentSpec = Schema.Struct({
 	max_pause_minutes: withDefault(NonNegative, 15),
 	bash_wait_ms: withDefault(Tokens, BASH_WAIT_MS),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
+	wiki: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.NonEmptyString])),
 	compaction: Schema.optionalKey(CompactionSettings),
 	spend_cap_usd: Schema.optionalKey(Seconds),
 	state_dump: withDefault(Schema.Boolean, true),
@@ -176,7 +178,7 @@ export const RunSpec = Schema.Struct({
 export type RunSpec = typeof RunSpec.Type;
 
 /** A spec as a run plays it, its AI config inline. */
-export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never; readonly spend_cap_usd: number } };
+export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never; readonly spend_cap_usd: number; readonly wiki?: string } };
 
 export const encodeSpec = Schema.encodeSync(RunSpec);
 
@@ -199,7 +201,7 @@ const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: s
  */
 export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> =>
 	Result.gen(function* () {
-		const { ai_config: inline, ai_config_file: named, seed_knowledge: knowledge, ...agent } = spec.agent;
+		const { ai_config: inline, ai_config_file: named, seed_knowledge: knowledge, wiki, ...agent } = spec.agent;
 		const given = [inline, named, aiConfigFile].filter((each) => each !== undefined);
 
 		if (given.length > 1) return yield* Result.fail(new SpecInvalid({ file, reason: "gives more than one AI config (ai_config, ai_config_file, --ai-config): keep one" }));
@@ -230,6 +232,9 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 			return yield* Result.fail(new SpecInvalid({ file, reason: `compaction.summary_alias ${summaryAlias} is not an llm alias of the AI config` }));
 
 		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
+
+		if (wiki === true) resolved.wiki = DEFAULT_WIKI_DIRECTORY;
+		else if (wiki !== false && wiki !== undefined) resolved.wiki = resolve(dirname(file), wiki);
 
 		if (spec.team !== undefined && spec.play.kind !== "bench" && spec.play.kind !== "free")
 			return yield* Result.fail(new SpecInvalid({ file, reason: "a team plays a bench task or free play on a template: one world for every player" }));

@@ -1,4 +1,5 @@
 import { lstatSync, mkdirSync, readdirSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 import { copyTree } from "./copy-tree.ts";
 
@@ -7,6 +8,12 @@ export const KNOWLEDGE_DIR = "docs";
 
 /** The folder of the agent's workspace that holds its programs: `/work/code`. */
 export const CODE_DIR = "code";
+
+/** The folder of the agent's workspace that holds the game wiki, when the run has one: `/work/wiki`. */
+export const WIKI_DIR = "wiki";
+
+/** Where `tools/src/wiki.ts` writes the game wiki, and where a run spec's `agent.wiki: true` reads it from. */
+export const DEFAULT_WIKI_DIRECTORY = join(homedir(), "lamo", "wiki", "1.21.11");
 
 /** The folders of a workspace a seed fills. */
 export const SEEDED_DIRS = [KNOWLEDGE_DIR, CODE_DIR] as const;
@@ -18,11 +25,12 @@ const entriesBelow = (root: string, dir: string): string[] =>
 		return [path, ...(entry.isDirectory() ? entriesBelow(root, path) : [])];
 	});
 
-/** The sha256 of the directories and files of the seeded folders in `workspace`: their paths, and each file's length and bytes. */
-const digest = (workspace: string): string => {
+/** The sha256 of the directories and files of the folders `directories` of `workspace` that exist: their paths, and each file's length and bytes. */
+const digest = (workspace: string, directories: readonly string[]): string => {
 	const hash = new Bun.CryptoHasher("sha256");
 
-	for (const path of SEEDED_DIRS.filter((name) => readdirSync(workspace).includes(name))
+	for (const path of directories
+		.filter((name) => readdirSync(workspace).includes(name))
 		.flatMap((name) => [name, ...entriesBelow(workspace, name)])
 		.sort()) {
 		if (lstatSync(join(workspace, path)).isDirectory()) {
@@ -56,11 +64,24 @@ export const prepareKnowledge = (workspace: string, seed: string | null): string
 		}
 	}
 
-	return seed === null ? null : digest(workspace);
+	return seed === null ? null : digest(workspace, SEEDED_DIRS);
+};
+
+/**
+ * Copies the generated game wiki `wiki`, a directory, into `workspace` as `wiki`, answering the sha256 of what was copied (paths, lengths and bytes, read back from the copy).
+ * Throws on a wiki holding anything but directories and regular files, or a missing one. Run through `podman unshare` like `prepareKnowledge`: `bun knowledge.ts --wiki WIKI WORKSPACE` prints the hash as JSON.
+ */
+export const prepareWiki = (workspace: string, wiki: string): string => {
+	lstatSync(wiki);
+	const skipped = copyTree(wiki, join(workspace, WIKI_DIR));
+
+	if (skipped.length > 0) throw new Error(`the wiki holds what is neither a file nor a directory: ${skipped.join(", ")}`);
+
+	return digest(workspace, [WIKI_DIR]);
 };
 
 if (import.meta.main) {
-	const [seed = "", workspace = ""] = process.argv.slice(2);
+	const [first = "", second = "", third = ""] = process.argv.slice(2);
 
-	process.stdout.write(JSON.stringify(prepareKnowledge(workspace, seed)));
+	process.stdout.write(JSON.stringify(first === "--wiki" ? prepareWiki(third, second) : prepareKnowledge(second, first)));
 }

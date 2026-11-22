@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { checkPodman, unshare } from "../src/launcher.ts";
-import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "../src/knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge, prepareWiki, WIKI_DIR } from "../src/knowledge.ts";
 import { simRuntime } from "./support.ts";
 
 type Files = Record<string, string>;
@@ -154,5 +154,49 @@ test.skipIf(podman.isErr())("a seed owned by a subordinate uid, as an earlier ru
 	} finally {
 		await asContainerUser("rm", "-rf", seed);
 		rmSync(reference, { recursive: true });
+	}
+});
+
+test("a wiki is copied to the workspace as it is, its hash names the copied files, and a wiki with a symlink is refused", () => {
+	const files = { "README.md": "index", "items/stick.md": "stick", "mechanics/time.md": "day" };
+	const [wiki, other, workspace, sameWorkspace, otherWorkspace, refusedWorkspace] = [scratch(), scratch(), scratch(), scratch(), scratch(), scratch()];
+
+	try {
+		place(wiki, files);
+		place(other, { ...files, "items/stick.md": "a stick" });
+		const hash = prepareWiki(workspace, wiki);
+
+		expect(tree(join(workspace, WIKI_DIR))).toEqual(files);
+		expect(readdirSync(workspace)).toEqual([WIKI_DIR]);
+		expect(prepareWiki(sameWorkspace, wiki)).toBe(hash);
+		expect(prepareWiki(otherWorkspace, other)).not.toBe(hash);
+		symlinkSync("/etc/passwd", join(wiki, "link"));
+		expect(() => prepareWiki(refusedWorkspace, wiki)).toThrow("neither a file nor a directory");
+	} finally {
+		for (const dir of [wiki, other, workspace, sameWorkspace, otherWorkspace, refusedWorkspace]) rmSync(dir, { recursive: true });
+	}
+});
+
+test("a run with a wiki has it in /work/wiki, its hash in the manifest and a Wiki section in HARNESS.md; a run without has none of the three", async () => {
+	const files = { "README.md": "index", "items/stick.md": "stick" };
+	const wiki = place(scratch(), files);
+	const expected = prepareWiki(scratch(), wiki);
+	const withWiki = await simRuntime({ wikiDirectory: wiki });
+	const without = await simRuntime();
+
+	try {
+		expect(tree(join(withWiki.runtime.layout.workspace, WIKI_DIR))).toEqual(files);
+		expect(readFileSync(join(withWiki.runtime.layout.workspace, KNOWLEDGE_DIR, "HARNESS.md"), "utf8")).toContain("## Wiki\n");
+		await withWiki.runtime.stop();
+		expect(JSON.parse(readFileSync(withWiki.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: null, wikiSha256: expected });
+
+		expect(readdirSync(without.runtime.layout.workspace)).not.toContain(WIKI_DIR);
+		expect(readFileSync(join(without.runtime.layout.workspace, KNOWLEDGE_DIR, "HARNESS.md"), "utf8")).not.toContain("## Wiki");
+		await without.runtime.stop();
+		expect(JSON.parse(readFileSync(without.runtime.layout.manifest, "utf8")).knowledge).toEqual({ seedSha256: null });
+	} finally {
+		withWiki.remove();
+		without.remove();
+		rmSync(wiki, { recursive: true });
 	}
 });

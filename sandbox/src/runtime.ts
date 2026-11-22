@@ -39,7 +39,7 @@ import { createImages, KEPT_DEATH_FRAMES } from "./images.ts";
 import { FRAMES_OFF_DOC, imageFree } from "./frames.ts";
 import type { ImageRead } from "./workspace-image.ts";
 import { Game } from "./game.ts";
-import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge } from "./knowledge.ts";
+import { CODE_DIR, KNOWLEDGE_DIR, prepareKnowledge, WIKI_DIR } from "./knowledge.ts";
 import { checkoutImageInputs, staleImageRefusal } from "./image-inputs.ts";
 import { type ImageInfo, inspectImage, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
@@ -74,6 +74,8 @@ const HARNESS_COMPACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNES
 const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-act.md");
 
 /** The harness doc's section on the team's messages and shared folder, for a run that has a team. */
+const HARNESS_WIKI_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-wiki.md");
+
 const HARNESS_TEAM_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-team.md");
 
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
@@ -312,6 +314,7 @@ const fillWorkspace = (
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
+	const wikiDoc = existsSync(join(workspace, WIKI_DIR)) ? `\n${readFileSync(HARNESS_WIKI_DOC, "utf8")}` : "";
 
 	const teamDoc =
 		team === undefined
@@ -322,7 +325,7 @@ const fillWorkspace = (
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${wikiDoc}${teamDoc}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -362,6 +365,8 @@ export type RuntimeOptions = {
 	rateLimitPolicy?: RateLimitPolicy;
 	onRateLimit?: Partial<Record<keyof PauseEffects, () => void>>;
 	knowledgeSeed?: string;
+	/** A generated game wiki (`tools/src/wiki.ts`), a directory, copied into the workspace as `wiki`; its sha256 goes in the manifest's `knowledge.wikiSha256`. Not used with `carriedWorkspace`, which keeps whatever its `wiki` was. */
+	wikiDirectory?: string;
 	reads?: readonly HelperRead[];
 	/** How far the height grid reaches, recorded in the manifest's switches (`gridAhead`, `gridOwnColumn`); the default's when left out. */
 	gridReach?: GridReach;
@@ -489,6 +494,14 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				: `cannot carry the workspace ${options.carriedWorkspace}: ${String(seeded.error)}`,
 		);
 	const seedSha256 = seeded.value;
+
+	const wikiSeeded =
+		options.carriedWorkspace !== undefined || options.wikiDirectory === undefined
+			? Result.ok(null)
+			: (await unshareCommand([process.execPath, KNOWLEDGE, "--wiki", resolve(options.wikiDirectory), layout.workspace])).andThen((text) => Result.try(() => String(JSON.parse(text))));
+
+	if (wikiSeeded.isErr()) return fail(`cannot copy the wiki ${options.wikiDirectory}: ${String(wikiSeeded.error)}`);
+	const wikiSha256 = wikiSeeded.value;
 	const { aiConfig, about, team } = options;
 	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
@@ -521,7 +534,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		code: codeRevision(),
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value.id : null, made.value),
 		set: about.set,
-		knowledge: { seedSha256 },
+		knowledge: wikiSha256 === null ? { seedSha256 } : { seedSha256, wikiSha256 },
 		switches: {
 			heightGrid: options.reads?.includes("heightGrid") ?? false,
 			crosshair: options.reads?.includes("crosshair") ?? false,

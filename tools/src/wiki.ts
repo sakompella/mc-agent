@@ -2,6 +2,7 @@ import { existsSync, mkdirSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
+import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { loadGameData } from "./wiki/game-data.ts";
 import { writeWiki } from "./wiki/generate.ts";
 import { jarSource } from "./wiki/source.ts";
@@ -11,7 +12,7 @@ const DEFAULT_JAR = join(homedir(), "lamo", "server", "server", "cache", "mojang
 const USAGE = `usage: bun tools/src/wiki.ts [--out DIR] [--jar FILE]
 
 Writes the game wiki for the agent (docs/adr/ai-approved/0051-game-wiki.md) from the vanilla server's data.
-  --out DIR     where the pages go, emptied first (default ~/lamo/wiki/1.21.11)
+  --out DIR     where the pages go, emptied first (default ${DEFAULT_WIKI_DIRECTORY}, where a run spec's agent.wiki: true reads it)
   --jar FILE    Mojang's server jar, the one the server's cache holds (default ${DEFAULT_JAR})
 JAVA names the Java 21 binary that runs the jar's data generator for the item report (default java); its output is kept in ~/.cache/lamo-wiki-reports.`;
 
@@ -24,7 +25,7 @@ if (values.help === true) {
 
 const jar = resolve(values.jar ?? DEFAULT_JAR);
 
-const out = resolve(values.out ?? join(homedir(), "lamo", "wiki", "1.21.11"));
+const out = resolve(values.out ?? DEFAULT_WIKI_DIRECTORY);
 
 const reportsOf = (): string => {
 	const work = join(homedir(), ".cache", "lamo-wiki-reports", basename(jar));
