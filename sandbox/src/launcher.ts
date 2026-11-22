@@ -76,7 +76,7 @@ export const imageRef = (raw: string): Result<ImageRef, BadSpec> =>
 	/^[^\s-]\S*$/.test(raw) ? Result.ok(raw as ImageRef) : Result.err(new BadSpec({ message: `${JSON.stringify(raw)} is not an image reference` }));
 
 /**
- * What a sandbox container is given: its workspace, the SDK and the libraries it vendors (both read-only), the broker's socket, whether its stdin stays open, the image and the command to run. Nothing else varies.
+ * What a sandbox container is given: its workspace, the SDK and the libraries it vendors (both read-only), the broker's socket, whether its stdin stays open, the image and the command to run, and a team's shared folder and the run's library snapshot where it has them. Nothing else varies.
  * The SDK and libraries directories must be readable by other users: the container user is a different uid on the host.
  */
 export type SandboxSpec = {
@@ -89,6 +89,8 @@ export type SandboxSpec = {
 	readonly command: readonly string[];
 	/** The folder the players of a team share, mounted read-write at `TEAM_MOUNT`; none for a run without a team. */
 	readonly shared?: SharedDir;
+	/** The run's snapshot of the library (notes and programs kept from earlier runs, ADR-0050), mounted read-only at `RUN_LIBRARY_MOUNT`; none for a run without one. */
+	readonly runLibrary?: HostPath;
 	/** The run the container belongs to, as its `lamo.run` label: what `removeRunContainers` finds it by after the runtime died. */
 	readonly run?: RunLabel;
 };
@@ -125,6 +127,9 @@ export const BROKER_SOCKET_MOUNT = "/run/broker.sock";
 
 /** Where a team's shared folder is in each container of a run that has a team. */
 export const TEAM_MOUNT = "/team";
+
+/** Where the run's library snapshot is in each container of a run that has one. */
+export const RUN_LIBRARY_MOUNT = "/library";
 
 /** The container user's uid and gid. The process is not container root, and its ids map to subordinate ones with no host groups. */
 const CONTAINER_ID = 1000;
@@ -173,7 +178,7 @@ const FIXED_FLAGS: readonly string[] = [
 const CONFIG_FILES = { containers: "containers.conf", storage: "storage.conf", registries: "registries.conf", mounts: "mounts.conf", seccomp: "seccomp.json", hooks: "hooks.d" } as const;
 
 /**
- * The whole podman command line. Every flag but the four host paths, the config directory, the container's name, its run label and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
+ * The whole podman command line. Every flag but the host paths (the workspace, the SDK, its libraries, the broker's socket, and a team's shared folder and the run's library snapshot where it has them), the config directory, the container's name, its run label and `--interactive` is a constant; the command comes after the image so it cannot be read as an option.
  * The namespaces and the proxy are set on the command line, which beats PODMAN_USERNS and the caller's proxy variables.
  * In rootless podman `--userns host` is the user's own user namespace: container root is the host user and every other uid is a subordinate one, which is why the process runs as 1000.
  * `--default-mounts-file` names the launcher's empty mounts.conf, so no system or user mounts.conf adds a mount; containers.conf cannot set it.
@@ -199,6 +204,7 @@ export const podmanArgs = (spec: SandboxSpec, configDir: HostPath, name: Contain
 	"--mount",
 	`type=bind,source=${spec.brokerSocket},target=${BROKER_SOCKET_MOUNT}`,
 	...(spec.shared === undefined ? [] : ["--mount", `type=bind,source=${spec.shared},target=${TEAM_MOUNT},rw`]),
+	...(spec.runLibrary === undefined ? [] : ["--mount", `type=bind,source=${spec.runLibrary},target=${RUN_LIBRARY_MOUNT},ro`]),
 	...(spec.interactive ? ["--interactive"] : []),
 	...(spec.run === undefined ? [] : ["--label", `${RUN_LABEL_KEY}=${spec.run}`]),
 	spec.image,

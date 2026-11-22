@@ -4,7 +4,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import { Rcon, rconTarget } from "@lamo/tools/rcon";
 import { Remote } from "@lamo/tools/remote";
 import { type GameSet, Sets } from "@lamo/tools/site";
-import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Schema } from "effect";
+import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Result, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { arenaLock } from "./arena-lock.ts";
@@ -19,6 +19,8 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
+import { initLibrary, refine } from "./refine.ts";
+import { pinLibrary, REFINE_MODEL, refineAfterRun, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
 import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
@@ -96,7 +98,7 @@ const onSet = <A, E, R>(name: string | undefined, program: (site: Site) => Effec
 
 let trialRunning = false;
 
-/** Plays the attempt `once` makes, again while it is rate-limited and retries are left; the rate-limited ones stay in their run directories. */
+/** Plays the attempt `once` makes, again while it is rate-limited and retries are left; the rate-limited ones stay in their run directories. Answers the last attempt's result. */
 const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly run_dir: string }, E, R>, retries: number) =>
 	Effect.gen(function* () {
 		trialRunning = true;
@@ -111,6 +113,8 @@ const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly ru
 		}
 
 		yield* Console.log(jsonText(result));
+
+		return result;
 	});
 
 const restore = Command.make("restore", {}, () =>
@@ -277,7 +281,11 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 			const saveWorld = team.save_world_as === undefined ? undefined : yield* worldSaver(site, spec, team.save_world_as);
 
 			trialRunning = true;
-			yield* Console.log(JSON.stringify(yield* runTeam(site, stage, members, spec, team.stagger_s, saveWorld)));
+			const ended = yield* runTeam(site, stage, members, spec, team.stagger_s, saveWorld);
+
+			yield* Console.log(JSON.stringify(ended));
+
+			if (ended.outcome === "scored") yield* refineAfterRun(spec, teamDir, ROOT);
 		}),
 	);
 
@@ -306,7 +314,7 @@ const run = Command.make(
 				);
 			}
 
-			const spec = yield* Effect.fromResult(loadSpec(args.spec, Option.getOrUndefined(args.aiConfig)));
+			const spec = yield* Effect.fromResult(Result.flatMap(loadSpec(args.spec, Option.getOrUndefined(args.aiConfig)), (loaded) => pinLibrary(loaded, args.spec)));
 
 			if (spec.human !== undefined && spec.kill_at_s !== undefined) return yield* usage("a human run has no kill: leave kill_at_s out");
 
@@ -322,7 +330,7 @@ const run = Command.make(
 					return yield* runTrial(site, stage, contestant, { ...spec, seconds: stage.seconds });
 				});
 
-				return played(once, spec.retry_rate_limited);
+				return Effect.flatMap(played(once, spec.retry_rate_limited), (result) => (result.status === "ok" ? refineAfterRun(spec, result.run_dir, ROOT) : Effect.void));
 			});
 		}),
 ).pipe(Command.withDescription("Plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md)."));
@@ -399,11 +407,36 @@ const bench = Command.make("bench", {}, () => usage("name a bench command: see b
 	Command.withSubcommands([benchTasks, benchTemplate, benchRestore, report]),
 );
 
+const libraryInit = Command.make("init", { repo: Argument.String("repo").pipe(Argument.withDescription("the library's git repository, made if missing")) }, ({ repo }) =>
+	Effect.andThen(initLibrary(resolve(repo)), Console.log(`library ${resolve(repo)} ready`)),
+).pipe(Command.withDescription("Makes a directory a library: a git repository with README.md, learnings/, skills/ and the refine log, in a first commit (ADR-0050)."));
+
+const libraryRefine = Command.make(
+	"refine",
+	{
+		repo: Flag.String("library").pipe(Flag.withDescription("the library's git repository")),
+		runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("run directories under logs/runs: a player's run, or a team run's directory")),
+		model: Flag.String("model").pipe(Flag.withDefault(REFINE_MODEL.model), Flag.withDescription(`the Claude model on the anthropic route (default ${REFINE_MODEL.model})`)),
+		effort: Flag.String("effort").pipe(Flag.withDefault(REFINE_MODEL.effort), Flag.withDescription(`its effort (default ${REFINE_MODEL.effort})`)),
+		dryRun: Flag.Boolean("dry-run").pipe(Flag.withDescription("print the proposed edits and verdicts without changing the library")),
+	},
+	(flags) =>
+		refine(resolve(flags.repo), flags.runs, { dryRun: flags.dryRun }).pipe(
+			Effect.flatMap((refined) => Console.log(jsonText({ commit: refined.commit, runs: refined.runs, verdicts: refined.verdicts }))),
+			Effect.provide(refineModelLayer(join(ROOT, ".env"), flags.model, flags.effort)),
+		),
+).pipe(Command.withDescription("Refines a library from finished runs: a model proposes small edits with evidence, a script checks each, and the accepted ones become one commit (ADR-0050)."));
+
+const library = Command.make("library", {}, () => usage("name a library command: see library --help")).pipe(
+	Command.withDescription('The library of notes and programs a run may start with at /library (ADR-0050, RUNBOOK.md, "Library").'),
+	Command.withSubcommands([libraryInit, libraryRefine]),
+);
+
 const liveeval = Command.make("liveeval", {}, () => usage("name a command: see --help")).pipe(
 	Command.withDescription("The live evaluator: plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md), and reads run records."),
 );
 
-const root = liveeval.pipe(Command.withSubcommands([run, restore, bench, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
+const root = liveeval.pipe(Command.withSubcommands([run, restore, bench, library, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
 
 /** `--set NAME` comes first and becomes LAMO_SET before any settings are read, for the commands that act on a set; a run's spec names its own. */
 const argv = process.argv[2] === "--set" ? [...process.argv.slice(0, 2), ...process.argv.slice(4)] : process.argv;
@@ -419,6 +452,7 @@ const program = Command.runWith(root, { version: "0.0.0" })(argv.slice(2)).pipe(
 		ConfigInvalid: (error) => failWith(error.message),
 		UsageError: (error) => failWith(error.message),
 		SpecInvalid: (error) => failWith(error.message),
+		RefineFailed: (error) => failWith(error.message),
 	}),
 	Effect.provideService(Stop, Stop.of({ requested: stop })),
 	Effect.provide(Sets.layer(ROOT, process.env)),

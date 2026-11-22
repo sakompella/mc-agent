@@ -31,6 +31,7 @@ import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
 import { type Heartbeats, openHeartbeats } from "./heartbeats.ts";
+import { exportRunLibrary, type RunLibrary } from "./run-library.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import type { Team } from "./team.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
@@ -60,6 +61,9 @@ const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-ac
 /** The harness doc's section on the team's messages and shared folder, for a run that has a team. */
 const HARNESS_TEAM_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-team.md");
 
+/** The harness doc's section on `/library`, for a run that has a library snapshot (ADR-0050). */
+const HARNESS_LIBRARY_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-library.md");
+
 const COPY_TREE = resolve(import.meta.dir, "copy-tree.ts");
 
 const KNOWLEDGE = resolve(import.meta.dir, "knowledge.ts");
@@ -72,7 +76,7 @@ const EVENT_LOG = "events.jsonl";
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
  * and the agent records: the manifest, the SDK the run used (mounted read-only), a record per bash command, blobs named by their sha256,
- * the papercut log, the main loop's session store, its text export and the transcript a continuation carries (`carriedTranscript`), the rate-limit pause lines the evaluator follows, and the workspace as the run left it.
+ * the papercut log, the main loop's session store, its text export and the transcript a continuation carries (`carriedTranscript`), the rate-limit pause lines the evaluator follows, the workspace as the run left it, and the run's library snapshot (mounted read-only) when it has one.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -94,6 +98,7 @@ export const runLayout = (runsRoot: string, run: string) => {
 		carry: join(records, "carry.txt"),
 		rateLimits: join(records, "rate-limits.jsonl"),
 		savedWorkspace: join(records, "workspace"),
+		runLibrary: join(records, "library"),
 		socket: join(dir, "control", "broker.sock"),
 		forkSocket: join(dir, "control", "fork.sock"),
 		runtimeSocket: join(dir, "control", "runtime.sock"),
@@ -275,8 +280,8 @@ const jpegQualityOf = (aliases: AiConfig["aliases"], mainModel: string | null, o
 };
 
 /**
- * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool and whether the agent
- * compacts its own context, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool, whether the agent
+ * compacts its own context, its team and whether it has a library snapshot at `/library`, in `docs`, over any a seed had, and the example programs in `code` unless a seed gave one.
  */
 const fillWorkspace = (
 	workspace: string,
@@ -289,6 +294,7 @@ const fillWorkspace = (
 	bashWaitMs: number,
 	act: boolean,
 	team: Team | undefined,
+	library: boolean,
 ): void => {
 	const hasWiki = existsSync(join(workspace, WIKI_DIR));
 	const readme = readFileSync(join(SDK_SOURCE, "README.md"), "utf8");
@@ -305,11 +311,12 @@ const fillWorkspace = (
 			? ""
 			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game: directs the team, and speaks in chat as <" + name + ">)" : ""}`).join(", ")}.\n`;
 
+	const libraryDoc = library ? `\n${readFileSync(HARNESS_LIBRARY_DOC, "utf8")}` : "";
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}${libraryDoc}`,
 	);
 
 	if (existsSync(join(workspace, CODE_DIR))) return;
@@ -351,6 +358,8 @@ export type RuntimeOptions = {
 	knowledgeSeed?: string;
 	/** A generated game wiki (`tools/src/wiki.ts`), a directory, copied into the workspace as `wiki`; its sha256 goes in the manifest's `knowledge.wikiSha256`. Not used with `carriedWorkspace`, which keeps whatever its `wiki` was. */
 	wikiDirectory?: string;
+	/** The library the run starts with (ADR-0050): the git repository `repo` at `ref`, exported into the records and mounted read-only at `/library`; the manifest records the commit. */
+	library?: RunLibrary;
 	reads?: readonly HelperRead[];
 	/** How far the height grid reaches, recorded in the manifest's switches (`gridAhead`, `gridOwnColumn`); the default's when left out. */
 	gridReach?: GridReach;
@@ -486,6 +495,12 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	if (wikiSeeded.isErr()) return fail(`cannot copy the wiki ${options.wikiDirectory}: ${String(wikiSeeded.error)}`);
 	const wikiSha256 = wikiSeeded.value;
+
+	const library = options.library;
+	const exported = library === undefined ? undefined : exportRunLibrary(library.repo, library.ref, layout.runLibrary);
+
+	if (exported?.isErr() === true) return fail(`cannot give the run its library: ${exported.error.message}`);
+	const libraryCommit = exported?.unwrap();
 	const { aiConfig, about, team } = options;
 	const config = aiConfig === undefined ? undefined : isAiConfig(aiConfig) ? aiConfig : null;
 
@@ -501,11 +516,18 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			options.bashWaitMs ?? BASH_WAIT_MS,
 			options.act === true,
 			options.team,
+			library !== undefined,
 		),
 	);
 
 	if (filled.isErr()) return fail(`cannot fill the workspace ${layout.workspace}: ${String(filled.error)}`);
 	const inspected = await (options.inspectImage ?? ((image) => inspectImage(image)))(options.image);
+
+	const knowledge: Manifest["knowledge"] = { seedSha256 };
+
+	if (wikiSha256 !== null) knowledge.wikiSha256 = wikiSha256;
+
+	if (libraryCommit !== undefined) knowledge.libraryCommit = libraryCommit;
 
 	let manifest: Manifest = {
 		schemaVersion: MANIFEST_VERSION,
@@ -518,7 +540,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		code: codeRevision(),
 		versions: hostVersions(options.image, inspected.isOk() ? inspected.value.id : null, made.value),
 		set: about.set,
-		knowledge: wikiSha256 === null ? { seedSha256 } : { seedSha256, wikiSha256 },
+		knowledge,
 		switches: {
 			heightGrid: options.reads?.includes("heightGrid") ?? false,
 			crosshair: options.reads?.includes("crosshair") ?? false,

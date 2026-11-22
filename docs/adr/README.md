@@ -47,4 +47,5 @@ Rules:
 | [0047](ai-approved/0047-text-first.md) | The agent plays from text first, with keyboard-and-mouse input; frames available, not required | agent |
 | [0048](ai-approved/0048-team-runs.md) | Team runs: several agents on one world, no assigned roles, pushed messages and a shared folder, one team score | agent |
 | [0049](ai-approved/0049-openclaw-director.md) | A director outside the game (OpenClaw) runs the swarm: MCP tools over team runs, chat channels, scheduled check-ins, a world that lasts | agent |
+| [0050](ai-approved/0050-run-library.md) | Behind a switch: a library of learnings and skills outside the runs, mounted read-only at `/library`, refined after each run by a separate model and a script gate | agent |
 | [0051](ai-approved/0051-game-wiki.md) | A game wiki generated from the game's data (items, blocks, mobs, mechanics) in `/work/wiki`, behind `agent.wiki`; a reference, no advice | agent |

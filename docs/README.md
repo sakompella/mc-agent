@@ -18,4 +18,5 @@ Outside `docs/`:
 - GitHub Issues (`agents/issue-tracker.md`) hold what is broken, unfinished or next, and what waits on the user.
 - `../RUNBOOK.md` has the commands for the whole stack and which machine holds which role; `../CONTEXT.md` the vocabulary.
 - Package READMEs: `../mod/` (the bridge API), `../sandbox/` (the agent, launcher, broker, seccomp pin), `../mcsdk/` (the SDK's calls and errors), `../run-viewer/`, `../testbots/`, `../core/`, `../client/`, `../server-plugin/lamo-telemetry/`.
+- The library of learnings and skills that runs may start with at `/library` (ADR-0050) lives outside the repo; `../RUNBOOK.md`, "Library", has its commands.
 - `../server/PAPER_CONFIG.md` lists every Paper setting changed and why; `../bench/RESULTS.md` has the renderer and server benchmarks.

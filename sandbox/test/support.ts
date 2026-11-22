@@ -252,6 +252,21 @@ export const simRuntime = async (
 			| "bashWaitMs"
 			| "frameFormat"
 			| "team"
+			| "aiConfig"
+			| "env"
+			| "about"
+			| "rateLimitPolicy"
+			| "onRateLimit"
+			| "knowledgeSeed"
+			| "library"
+			| "unshare"
+			| "reads"
+			| "gridReach"
+			| "porcelain"
+			| "frames"
+			| "bashWaitMs"
+			| "frameFormat"
+			| "team"
 		>
 	> = {},
 	world: World = new World(),

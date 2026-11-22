@@ -1,0 +1,273 @@
+import { expect, test } from "bun:test";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { dirname, join } from "node:path";
+import { Effect, Layer, Result } from "effect";
+import { pinLibrary } from "../src/library.ts";
+import { type Edit, fairnessFindings, initLibrary, judge, MAX_EDITS, parseEntry, readRun, refine, RefineModel, skillFile, learningFile, skillTypeErrors } from "../src/refine.ts";
+import { specOf } from "../src/run-spec.ts";
+
+const git = (repo: string, ...args: string[]): string =>
+	Bun.spawnSync(["git", "-C", repo, ...args], { stdout: "pipe" })
+		.stdout.toString()
+		.trim();
+
+const place = (root: string, files: Record<string, string>): void => {
+	for (const [path, content] of Object.entries(files)) {
+		mkdirSync(join(root, dirname(path)), { recursive: true });
+		writeFileSync(join(root, path), content);
+	}
+};
+
+/** A logs directory with one scored player run `RUN`, as liveeval and the sandbox leave it, and a library repository beside it. */
+const scratch = () => {
+	const root = mkdtempSync(join(tmpdir(), "refine-"));
+	const run = "20261121-120000-lamo_f-bench-T13-1-probe";
+	const agentDir = `../../programming-runs/${run}`;
+
+	place(root, {
+		[`logs/runs/${run}/run.json`]: JSON.stringify({
+			task: { id: "bench/T13", objective: "Make an iron sword." },
+			trial: { run_id: run },
+			spec: { play: { kind: "bench", template: "t13-w1" } },
+			outcome: "scored",
+			validity: { status: "ok" },
+			verifier: { milestones: { stone_age: 120 }, deaths: 3, bench: { total: 0, samples: [[0, 0]] } },
+			usage: { cost_usd: 1.5 },
+			files: { agent_manifest: `${agentDir}/records/manifest.json`, conversation: `${agentDir}/records/conversation.txt` },
+		}),
+		[`logs/programming-runs/${run}/records/manifest.json`]: "{}",
+		[`logs/programming-runs/${run}/records/conversation.txt`]:
+			"[user] Objective: Make an iron sword.\n[call bash] bun run code/chop.ts\n[user] The run is over. I died to a zombie at night in a cave.",
+		[`logs/programming-runs/${run}/records/papercut.jsonl`]: `${JSON.stringify({ report: { summary: "mine waits", expected: "no wait", happened: "1.5 s wait" } })}\n`,
+		[`logs/programming-runs/${run}/records/workspace/code/chop.ts`]: "// chops a tree\n",
+		[`logs/programming-runs/${run}/records/workspace/code/tsconfig.json`]: readFileSync(join(import.meta.dir, "..", "..", "sandbox", "code-template", "tsconfig.json"), "utf8"),
+		[`logs/programming-runs/${run}/records/workspace/docs/README.md`]: "the SDK readme",
+		[`logs/programming-runs/${run}/records/workspace/docs/plan.md`]: "my plan",
+	});
+
+	return { root, run, runDir: join(root, "logs", "runs", run), repo: join(root, "library") };
+};
+
+/** A model that answers each request with the next of `answers`, keeping the requests it got. */
+const scripted = (answers: ReadonlyArray<unknown>) => {
+	const asked: string[] = [];
+	let next = 0;
+
+	const layer = Layer.succeed(
+		RefineModel,
+		RefineModel.of({
+			name: "fake",
+			ask: (_system, user) =>
+				Effect.sync(() => {
+					asked.push(user);
+
+					return `Here are the edits:\n\`\`\`json\n${JSON.stringify(answers[next++])}\n\`\`\``;
+				}),
+		}),
+	);
+
+	return { asked, layer };
+};
+
+const learning = (run: string, path = "learnings/night-caves.md", op: Edit["op"] = "add"): Edit => ({
+	op,
+	path,
+	description: "Stay out of dark caves at night without armor",
+	content: "Dark caves at night spawn zombies; light the way or wait for day.",
+	evidence: [{ run, what: "died to a zombie in a dark cave at night" }],
+	reason: "deaths",
+});
+
+const SKILL = 'import { mcsdk } from "mcsdk";\n\nawait mcsdk.core.takeControl();\nconsole.log(JSON.stringify(await mcsdk.core.state()));\n';
+
+const NO_TYPE_ERRORS = (): string => "";
+
+test("a refine commits the accepted edits with the index and a log line, names the run, and gives the model the run's records and the library", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		const first = git(t.repo, "rev-parse", "HEAD");
+
+		const model = scripted([
+			{
+				edits: [
+					learning(t.run),
+					{ op: "add", path: "skills/print-state.ts", description: "Prints the state", content: SKILL, evidence: [{ run: t.run, what: "ran it often" }], reason: "orientation" },
+					{ ...learning(t.run, "learnings/spawn.md"), content: "The spawn is at 120, 64, -30." },
+					{ ...learning(t.run, "learnings/other.md"), evidence: [{ run: "some-other-run", what: "x" }] },
+					{ ...learning(t.run, "notes/x.md") },
+					{ ...learning(t.run, "learnings/missing.md", "update") },
+				],
+			},
+		]);
+
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const refused = refined.verdicts.filter((verdict) => verdict.refused !== null).map((verdict) => verdict.edit.path);
+
+		expect(refused).toEqual(["learnings/spawn.md", "learnings/other.md", "notes/x.md", "learnings/missing.md"]);
+		expect(refined.commit).toBe(git(t.repo, "rev-parse", "HEAD"));
+		expect(git(t.repo, "rev-parse", "HEAD~1")).toBe(first);
+		expect(git(t.repo, "log", "-1", "--format=%s")).toBe(`refine: ${t.run} (2 accepted, 4 refused)`);
+		expect(git(t.repo, "status", "--porcelain")).toBe("");
+
+		const note = parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8"));
+
+		expect(note.description).toBe("Stay out of dark caves at night without armor");
+		expect(note.evidence).toEqual([{ run: t.run, what: "died to a zombie in a dark cave at night" }]);
+		expect(readFileSync(join(t.repo, "skills", "print-state.ts"), "utf8").endsWith(SKILL)).toBe(true);
+		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain(`\`learnings/night-caves.md\`: Stay out of dark caves at night without armor (from ${t.run})`);
+		expect(existsSync(join(t.repo, "learnings", "spawn.md"))).toBe(false);
+
+		const log = JSON.parse(readFileSync(join(t.repo, "refine", "history.jsonl"), "utf8").trim());
+
+		expect(log.runs).toEqual([t.run]);
+		expect(log.parent).toBe(first);
+		expect(log.edits.map((edit: { path: string }) => edit.path)).toEqual(["learnings/night-caves.md", "skills/print-state.ts"]);
+
+		const [request = ""] = model.asked;
+
+		for (const part of ["I died to a zombie", "mine waits", "/work/code/chop.ts", "/work/docs/plan.md", "a bench world that later runs replay", '"stone_age":120']) expect(request).toContain(part);
+
+		for (const part of ["--- /work/code/tsconfig.json", "--- /work/docs/README.md", '"samples"']) expect(request).not.toContain(part);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
+test("an update keeps the file's earlier evidence, a remove deletes it, and a dry run leaves the library as it was", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+
+		const model = scripted([
+			{ edits: [learning(t.run)] },
+			{ edits: [{ ...learning(t.run, "learnings/night-caves.md", "update"), evidence: [{ run: t.run, what: "died again" }] }] },
+			{ edits: [{ op: "remove", path: "learnings/night-caves.md", evidence: [{ run: t.run, what: "it was wrong" }], reason: "wrong" }] },
+			{ edits: [learning(t.run, "learnings/dry.md")] },
+		]);
+
+		const once = (dryRun = false) => Effect.runPromise(refine(t.repo, [t.runDir], { dryRun, typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+
+		await once();
+		await once();
+		expect(parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8")).evidence.map((each) => each.what)).toEqual([
+			"died to a zombie in a dark cave at night",
+			"died again",
+		]);
+		await once();
+		expect(existsSync(join(t.repo, "learnings", "night-caves.md"))).toBe(false);
+		const head = git(t.repo, "rev-parse", "HEAD");
+		const dry = await once(true);
+
+		expect(dry.commit).toBeNull();
+		expect(dry.verdicts.map((verdict) => verdict.refused)).toEqual([null]);
+		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
+		expect(existsSync(join(t.repo, "learnings", "dry.md"))).toBe(false);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
+test("a model answer without edits fails the refine and leaves the library as it was", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		const head = git(t.repo, "rev-parse", "HEAD");
+		const exit = await Effect.runPromiseExit(refine(t.repo, [t.runDir]).pipe(Effect.provide(scripted([{ notEdits: true }]).layer)));
+
+		expect(exit._tag).toBe("Failure");
+		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
+		expect(existsSync(join(t.repo, ".git", "refine.lock"))).toBe(false);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
+test("the judge refuses edits past the limit, oversized files and skills that do not type-check", () => {
+	const runs = new Set(["r"]);
+	const many = Array.from({ length: MAX_EDITS + 2 }, (_, index) => learning("r", `learnings/n${index}.md`));
+	const verdicts = judge(many, [], runs, NO_TYPE_ERRORS);
+
+	expect(verdicts.filter((verdict) => verdict.refused === null)).toHaveLength(MAX_EDITS);
+	expect(verdicts.slice(MAX_EDITS).every((verdict) => verdict.refused?.startsWith("more than") === true)).toBe(true);
+
+	const [long] = judge([{ ...learning("r"), content: "line\n".repeat(60) }], [], runs, NO_TYPE_ERRORS);
+
+	expect(long?.refused).toContain("over 40 lines");
+
+	const skill: Edit = { op: "add", path: "skills/bad.ts", description: "bad", content: "const x: number = 'a';", evidence: [{ run: "r", what: "x" }], reason: "x" };
+	const [bad] = judge([skill], [], runs, () => "skill.ts(1,7): error TS2322");
+
+	expect(bad?.refused).toContain("does not type-check");
+});
+
+test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, and lets general play advice through", () => {
+	for (const text of ["use rcon", "run /give @p iron_sword", "the world seed", "press F3", "server telemetry shows", "on t13-w2 the trees", "go to 120 64 -30", "x=250"])
+		expect([text, fairnessFindings(text).length > 0]).toEqual([text, true]);
+
+	for (const text of ["Craft a wooden pickaxe before mining stone: bot.craft('wooden_pickaxe').", "Dig down in a staircase, never straight down.", "Sleep at night or light the area."])
+		expect(fairnessFindings(text)).toEqual([]);
+});
+
+test("a skill that uses the SDK type-checks, and one with a type error does not", () => {
+	expect(skillTypeErrors(SKILL)).toBe("");
+	expect(skillTypeErrors(`${SKILL}const wrong: number = "a";\n`)).toContain("TS2322");
+});
+
+test("library files read back to the description, evidence and body they were written from", () => {
+	const entry = {
+		description: "d",
+		evidence: [
+			{ run: "r1", what: "w1" },
+			{ run: "r2", what: "w2" },
+		],
+		body: "body\n",
+	};
+
+	expect(parseEntry("learnings/a.md", learningFile(entry))).toEqual({ path: "learnings/a.md", ...entry });
+	expect(parseEntry("skills/a.ts", skillFile(entry))).toEqual({ path: "skills/a.ts", ...entry });
+});
+
+test("a team run's records are every player's, the mailbox and the shared folder", () => {
+	const t = scratch();
+
+	try {
+		const team = join(t.root, "logs", "runs", "team-run");
+
+		place(team, {
+			"team.json": JSON.stringify({ score: { done: false }, players: [{ run_id: t.run }, { run_id: "gone" }] }),
+			"mail.jsonl": `${JSON.stringify({ from: "Ivy", to: "all", text: "I take the trees" })}\n`,
+			"shared/plans/split.md": "Ivy: trees",
+		});
+		const read = readRun(team);
+
+		expect(read.players.map((player) => player.run)).toEqual([t.run]);
+		expect(read.team?.mail).toContain("I take the trees");
+		expect(read.team?.shared).toEqual([{ path: "plans/split.md", text: "Ivy: trees" }]);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
+test("a spec's library repository is relative to the spec, and the run pins its ref to the commit it names", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		const file = join(t.root, "spec.json");
+
+		const spec = Result.getOrThrow(
+			specOf({ play: { kind: "free", objective: "x" }, agent: { spend_cap_usd: 1, ai_config: { aliases: { main: { route: "anthropic", model: "m" } } }, library: { repo: "library" } } }, file),
+		);
+
+		expect(spec.agent.library).toEqual({ repo: t.repo, ref: "HEAD", refine: false });
+		expect(Result.getOrThrow(pinLibrary(spec, file)).agent.library?.ref).toBe(git(t.repo, "rev-parse", "HEAD"));
+		expect(Result.isFailure(pinLibrary({ ...spec, agent: { ...spec.agent, library: { repo: t.repo, ref: "nope", refine: false } } }, file))).toBe(true);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});

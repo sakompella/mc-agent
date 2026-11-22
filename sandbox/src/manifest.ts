@@ -51,10 +51,10 @@ const Limits = Type.Object({
 });
 
 /**
- * The sha256 of the files `/work/docs` and `/work/code` were filled with from a seed at the start, null when no seed was given; and, only in a run that had the game wiki, `wikiSha256`, the sha256 of the files
- * `/work/wiki` was filled with.
+ * What the agent started with beyond the base workspace: the sha256 of the files a seed put in `/work/docs` and `/work/code`, null when no seed was given; only in a run that had the game
+ * wiki, `wikiSha256`, the sha256 of the files `/work/wiki` was filled with; and only in a run that had a library (ADR-0050), `libraryCommit`, the commit mounted at `/library`.
  */
-const Knowledge = Type.Object({ seedSha256: NullableString, wikiSha256: Type.Optional(Type.String()) });
+const Knowledge = Type.Object({ seedSha256: NullableString, wikiSha256: Type.Optional(Type.String()), libraryCommit: Type.Optional(Type.String()) });
 
 /** The main conversation's tools and those disabled in it; null when no main loop ran. */
 const Tools = Type.Union([Type.Object({ available: Type.Immutable(Type.Array(Type.String())), disabled: Type.Immutable(Type.Array(Type.String())) }), Type.Null()]);

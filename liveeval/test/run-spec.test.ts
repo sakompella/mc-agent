@@ -96,6 +96,8 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["bash_wait_ms", { bash_wait_ms: 2000 }],
 			["seed_knowledge", { seed_knowledge: "/runs/earlier/records/workspace" }],
 			["wiki", { wiki: true }],
+			["library", { library: { repo: "/library" } }],
+			["library refine", { library: { repo: "/library", refine: true } }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
 			["spend_cap_usd", { spend_cap_usd: 3 }],
 			["porcelain", { porcelain: false }],
