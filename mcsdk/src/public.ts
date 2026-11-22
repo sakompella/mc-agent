@@ -593,7 +593,7 @@ export type Core = InteractCore & {
 	aim(args: AimArgs): Promise<Outcome<Applied>>;
 	/** Sends one chat message as the player. Chat holds no key, so it needs no control. */
 	say(text: string): Promise<Outcome<Applied>>;
-	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. The run takes at most 10 notes a minute; more are `Busy`. */
+	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. A note is never refused for rate: notes that wait go in together as one event, and past 4000 characters of notes in any 60 s the oldest waiting ones are dropped. */
 	notify(text: string): Promise<Outcome<{ seq: number }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;

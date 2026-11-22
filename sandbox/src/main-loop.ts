@@ -13,6 +13,7 @@ import {
 	type Conversation,
 	type ModelRef,
 	type Storage,
+	type Submission,
 	type ConversationId,
 	type ToolExecutionApi,
 	type ToolExecutionResult,
@@ -34,6 +35,7 @@ import type { Team } from "./team.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
+import { type NoteDelivery, notesText, openNotes } from "./notes.ts";
 import { carriedTranscript } from "./carry.ts";
 import { takeProviderTiming } from "./provider-timing.ts";
 import { openCallGate } from "./call-gate.ts";
@@ -71,7 +73,7 @@ export const MAX_RESULT_CHARS = 20_000;
 const CARRY_EVERY_MS = 30_000;
 
 /**
- * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, the notes of programs that waited together (`event` the newest), the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
  * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
@@ -79,7 +81,7 @@ export type MainLoopEvent =
 	| { kind: "run-continued"; objective: string; leftSeconds: number; why: string; transcript: string }
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
-	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
+	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }>; delivery: NoteDelivery }
 	| { kind: "bash-ended"; record: EndedBash; left: readonly number[] }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
@@ -109,7 +111,7 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 		case "chat":
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "note":
-			return at(event.event.time, `Note from ${event.event.program ?? event.event.execution}: ${event.event.text}`);
+			return at(event.event.time, notesText(event.delivery));
 		case "bash-ended":
 			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record, event.left)}`);
 		case "env-restarted":
@@ -560,14 +562,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	let queued = 0;
 	let inbox = Promise.resolve();
 
-	/**
-	 * Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came,
-	 * each stamped with its time as it comes; during a pause they wait for the resume.
-	 */
-	const submit = (event: MainLoopEvent): Promise<boolean> => {
+	/** Runs `step` unless the loop is stopping, after the steps before it and, during a pause, after the resume; answers whether it ran. */
+	const enqueue = (step: () => Promise<void>): Promise<boolean> => {
 		if (!open) return Promise.resolve(false);
-		const content = eventText(event, options.playedMs);
-
 		submitting += 1;
 
 		const submitted = inbox
@@ -575,9 +572,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				await runtime.pause.resumed(closing.signal);
 
 				if (!open) return false;
-				const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content, root.id) : content;
-
-				await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
+				await step();
 
 				return true;
 			})
@@ -592,6 +587,33 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 		return submitted;
 	};
+
+	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came, each stamped with its time as it comes. */
+	const submit = (event: MainLoopEvent): Promise<boolean> => {
+		const content = eventText(event, options.playedMs);
+
+		return enqueue(async () => {
+			const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content, root.id) : content;
+
+			await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
+		});
+	};
+
+	const notes = openNotes();
+
+	/** The input holding the last delivery of notes, while the conversation may not have taken it yet. */
+	let notesSent: { submission: Submission; delivery: NoteDelivery } | null = null;
+
+	/** Puts a program's note into the conversation with the notes still waiting there: an input the conversation has not taken yet is withdrawn, and its notes go in again with this one, as one event. */
+	const deliverNote = (note: Extract<GameEvent, { kind: "note" }>): Promise<boolean> =>
+		enqueue(async () => {
+			if (notesSent !== null && (await notesSent.submission.abort(context)) === "aborted") notes.putBack(notesSent.delivery);
+			notes.add(note);
+			const delivery = notes.take();
+			const event: MainLoopEvent = { kind: "note", event: note, delivery };
+
+			notesSent = { submission: await root.submit({ type: "input", content: eventText(event, options.playedMs), whenBusy: "steer", requestId: requestIdOf(event) }, context), delivery };
+		});
 
 	/** No conversation, the main one or a fork, starts a model call or a tool call while the run is paused, except in the post-run turn. */
 	const unpaused = async (signal: AbortSignal | undefined): Promise<void> => {
@@ -1267,7 +1289,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				if (event.kind === "chat" && !event.own && event.sender === null) void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "chat", event }) : undefined));
 
-				if (event.kind === "note") void deliver({ kind: "note", event });
+				if (event.kind === "note") void deliverNote(event);
 			}
 		}
 	};

@@ -37,7 +37,7 @@ These are the messages:
 - The first message: the objective and the time limit. In a continued run, it gives the time left and your earlier conversation.
 - `Chat from NAME:`: chat from another player.
 - `Server message:`: a line from the server.
-- `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it.
+- `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it. Notes that came while you worked go in as one message, `Notes from programs:`, with a line `HH:MM:SS PROGRAM: text` (UTC) per note; its time is the newest note's. Past 4000 characters of notes in 60 s, the oldest waiting notes are dropped, and the message says how many.
 - `bash N ended:`: the end of a bash command that answered `running`.
 - `<task id="task-N" ...>`: the answer of a subagent started with `background: true`.
 - `The run is still going:` (see "Stops").

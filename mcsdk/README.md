@@ -240,7 +240,7 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 ### Chat and notes
 
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign. Chat has no command or tool of its own: code calls `say`.
-- `notify(text)` puts `text` (1 to 1000 characters, not blank) into the main conversation as the message `Note from PROGRAM: text`, PROGRAM being the program's path, with the time it was sent in front like every message. It resolves with `{ seq }`, the note's place in the events, where it is a `note`. The run takes at most 10 notes in any 60 seconds, from all its programs together; one more is `Busy` and goes nowhere. A fork's programs cannot notify (`NoControl`).
+- `notify(text)` puts `text` (1 to 1000 characters, not blank) into the main conversation as the message `Note from PROGRAM: text`, PROGRAM being the program's path, with the time it was sent in front like every message. It resolves with `{ seq }`, the note's place in the events, where it is a `note`. Notes are never refused for rate. Notes that wait for the main conversation, from any of the run's programs, go in at its next boundary as one message: `Notes from programs:`, then one line `HH:MM:SS PROGRAM: text` per note, with the time (UTC) it was sent. The notes put in during any 60 seconds hold at most 4000 characters; past that, the oldest waiting notes are dropped, and the message says `N notes dropped`. A fork's programs cannot notify (`NoControl`).
 
 ### `send(request)`
 

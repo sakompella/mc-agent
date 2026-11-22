@@ -22,7 +22,6 @@ import {
 	type Papercut,
 	PROTOCOL_VERSION,
 	LOG_LIMITS,
-	NOTE_LIMITS,
 	parseRuntimeRequest,
 	parseSandboxRequest,
 	type ProtocolError,
@@ -265,11 +264,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	const logUsage = { records: 0, bytes: 0 };
 
-	/** When each note of the last `NOTE_LIMITS.windowMs` was taken, in milliseconds. */
-	let notedAt: number[] = [];
-
-	/** When each message of the last `NOTE_LIMITS.windowMs` was sent, in milliseconds; messages have a limit of their own, the notes' numbers. */
-
 	const reserveLog = (text: string): boolean => {
 		const bytes = Buffer.byteLength(text, "utf8");
 
@@ -491,12 +485,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "notify": {
-				const at = now().getTime();
-
-				notedAt = notedAt.filter((noted) => at - noted < NOTE_LIMITS.windowMs);
-
-				if (notedAt.length >= NOTE_LIMITS.notes) return refused(id, { code: "busy", message: `the run takes at most ${NOTE_LIMITS.notes} notes in ${NOTE_LIMITS.windowMs / 1000} s` }, request.kind);
-				notedAt.push(at);
 				game.events.append({ kind: "note", execution: execution.id, program: execution.program, text: request.text });
 				const seq = game.events.cursor;
 

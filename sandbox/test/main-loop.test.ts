@@ -315,6 +315,31 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("notes that wait during a tool call go in at the next boundary as one event, each line with its time and program", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch.ts", source: null } }));
+
+		const model = scriptedModel((heard) => {
+			if (heard !== "Chat from tester: go") return [];
+			void (async () => {
+				for (const text of ["one", "two", "three"]) (await program.core.notify(text)).unwrap();
+			})();
+
+			return [fauxToolCall("bash", { command: "sleep 2" })];
+		});
+
+		const loop = await open(t, model);
+
+		await loop.deliver(testerSays("go"));
+		await until(() => model.heard.length === 2);
+		await loop.stop();
+
+		expect(model.heard[1]).toMatch(
+			/^Notes from programs:\n\d{2}:\d{2}:\d{2} \/work\/code\/watch\.ts: one\n\d{2}:\d{2}:\d{2} \/work\/code\/watch\.ts: two\n\d{2}:\d{2}:\d{2} \/work\/code\/watch\.ts: three$/,
+		);
+		await t.stop();
+	}, 60_000);
+
 	test("a bash command's end, a server message and a death that come during one tool call all go in at the next boundary, each with the time it happened and the time played", async () => {
 		const world = new World([], { autoRespawnMs: null });
 		const t = await simRuntime({ about: ABOUT }, world);
