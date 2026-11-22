@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs OpenClaw for the swarm's director (RUNBOOK.md, "OpenClaw director"): `tools/director/openclaw.sh gateway run` starts its Gateway in the
 # foreground; any other arguments are an OpenClaw command against it (`agent --agent main --message TEXT`, `tui`, `cron list`).
-# State lives in DIRECTOR_HOME (default ~/lamo/openclaw-director), never in git. Needs Node 24 (nix) and the checkout's .env (the model routes).
+# State lives in DIRECTOR_HOME (default ~/lamo/openclaw-director), never in git. Needs Node 24 (nix) and the checkout's .env (the Anthropic route).
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/../.." && pwd)
@@ -12,7 +12,6 @@ node_bin=$(nix build --no-link --print-out-paths nixpkgs#nodejs_24)/bin
 export PATH="$node_bin:$PATH"
 export DIRECTOR_HOME="$home" DIRECTOR_REPO="$repo"
 export DIRECTOR_BUN=${DIRECTOR_BUN:-$(command -v bun)}
-export DIRECTOR_MODEL=${DIRECTOR_MODEL:-cerebras/moonshotai-kimi-k3.1-pro-trial}
 export OPENCLAW_STATE_DIR="$home/state" OPENCLAW_CONFIG_PATH="$home/state/openclaw.json"
 export OPENCLAW_NO_AUTO_UPDATE=1 OPENCLAW_DISABLE_BONJOUR=1 OPENCLAW_DISABLE_CRON_HOST_EXECUTION=1
 
@@ -22,8 +21,8 @@ if [[ ! -x "$home/pkg/node_modules/.bin/openclaw" ]]; then
 	npm install --prefix "$home/pkg" --no-fund --no-audit "openclaw@$version"
 fi
 
-# The model routes' pairs only, from the checkout's .env: OpenClaw gets no other key.
-for name in CEREBRAS_BASE_URL CEREBRAS_API_KEY ANTHROPIC_BASE_URL ANTHROPIC_API_KEY; do
+# The Anthropic route's pair only, from the checkout's .env: OpenClaw gets no other key.
+for name in ANTHROPIC_BASE_URL ANTHROPIC_API_KEY; do
 	export "$name=$(sed -n "s/^$name=//p" "$repo/.env" | tail -1)"
 done
 
