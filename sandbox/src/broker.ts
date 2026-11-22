@@ -1,4 +1,5 @@
 import type { HelperRead } from "../../mcsdk/src/public.ts";
+import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
 import { chmodSync, rmSync, statSync } from "node:fs";
 import { createServer, type Server, type Socket } from "node:net";
@@ -33,6 +34,7 @@ import {
 	type SandboxRequest,
 	type SandboxResults,
 } from "./protocol.ts";
+import type { Heartbeats } from "./heartbeats.ts";
 import { once, runSteps, type StepFailure } from "./steps.ts";
 import { type Json, spanId, type Trace, type TraceLine } from "./trace.ts";
 
@@ -85,7 +87,7 @@ export type ExecutionEnd = "hung-up" | "refusal-limit" | "run-end";
 type Connection = { socket: Socket; capability: "main" | "fork"; execution: Execution | null };
 
 /** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs or speak for it. */
-const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify"]);
+const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify", "heartbeat", "heartbeat.list", "heartbeat.cancel"]);
 
 /** One answer and how its trace line reads. `line` is the whole trace line of a request that is one. */
 /** `latency`, for an applied game input, is how it went through the bridge, which its trace line waits for; the answer does not. */
@@ -124,6 +126,8 @@ export type BrokerOptions = {
 	blob?: (text: string) => string;
 	/** Keeps a papercut report where nothing in the sandbox can read it, stamped with the execution that filed it, the report's span and the run's phase (`post-run` once game input is closed), with the parent its execution claimed beside the stamp. */
 	papercut: (report: Papercut, stamp: { execution: string; span: string; phase: "play" | "post-run" }, claimed: { parent: string | null }) => void;
+	/** The run's heartbeats, which `heartbeat` requests set, list and cancel. Without them those requests are refused. */
+	heartbeats?: Pick<Heartbeats, "set" | "list" | "cancel">;
 	now?: () => Date;
 };
 
@@ -351,7 +355,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (execution === null) return refused(id, { code: "not-bound", message: "send hello first" }, request.kind);
 
 		if (connection.capability === "fork" && FORK_REFUSED.has(request.kind))
-			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat or notify the main conversation" }, request.kind);
+			return refused(id, { code: "no-control", message: "this socket cannot control the player, send chat, or notify or wake the main conversation" }, request.kind);
 
 		if (control.closed && ["control.take", "say", "move", "look", "aim", "stop", "interact", "gui.click"].includes(request.kind))
 			return refused(id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
@@ -489,6 +493,41 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				const seq = game.events.cursor;
 
 				return { response: ok<"notify">({ seq }), kind: "event", name: request.kind, status: "ok", attrs: { seq, text: request.text } };
+			}
+
+			case "heartbeat":
+			case "heartbeat.list":
+			case "heartbeat.cancel": {
+				const { heartbeats } = options;
+
+				if (heartbeats === undefined) return refused(id, { code: "bad-request", message: "this run has no heartbeats" }, request.kind);
+
+				if (request.kind === "heartbeat.list") {
+					const pending = heartbeats.list();
+
+					return { response: ok<"heartbeat.list">({ heartbeats: pending }), kind: "event", name: request.kind, status: "ok", attrs: { pending: pending.length } };
+				}
+
+				if (request.kind === "heartbeat.cancel") {
+					if (!heartbeats.cancel(request.heartbeat)) return refused(id, { code: "bad-request", message: `no heartbeat ${request.heartbeat} is pending`, field: "/heartbeat" }, request.kind);
+
+					return { response: ok<"heartbeat.cancel">({ cancelled: request.heartbeat }), kind: "event", name: request.kind, status: "ok", attrs: { heartbeat: request.heartbeat } };
+				}
+
+				const every = request.every === true;
+				const note = request.note ?? null;
+				const set = heartbeats.set({ ms: request.ms, every, note });
+
+				if (set.isErr())
+					return refused(
+						id,
+						set.error === "full"
+							? { code: "busy", message: `at most ${HEARTBEAT_LIMITS.pending} heartbeats are pending at once; cancel one first` }
+							: { code: "bad-request", message: "the run is over: no heartbeat fires after it" },
+						request.kind,
+					);
+
+				return { response: ok<"heartbeat">(set.value), kind: "event", name: request.kind, status: "ok", attrs: { id: set.value.id, ms: request.ms, every, note } };
 			}
 
 			case "papercut": {

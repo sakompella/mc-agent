@@ -10,6 +10,7 @@ import { imageFree } from "../src/frames.ts";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import type { BashRecord } from "../src/bash.ts";
 import { connect } from "../../mcsdk/src/client.ts";
+import type { HeartbeatListener } from "../src/heartbeats.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted } from "../src/main-loop.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
@@ -109,6 +110,18 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 	});
 
 const NUDGE = "The run is still going:";
+
+/** Heartbeats a test fires by hand, through `hear()`, the main loop's listener (null once it stopped listening). */
+const handHeartbeats = () => {
+	let hear: HeartbeatListener | null = null;
+
+	return {
+		listen: (next: HeartbeatListener | null) => {
+			hear = next;
+		},
+		hear: () => hear,
+	};
+};
 
 const START = { kind: "run-started", objective: "Make a crafting table.", seconds: 3600 } as const;
 
@@ -435,6 +448,36 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(heardWhileConnected).toBe(1);
 		expect(model.heard.slice(1).every((heard) => heard.startsWith(NUDGE))).toBe(true);
+		await t.stop();
+	}, 60_000);
+
+	test("a pending one-shot heartbeat holds off the nudge; each heartbeat that fires starts a turn with its note, and the nudge comes once none is pending", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const heartbeats = handHeartbeats();
+		const loop = await openTimed({ ...t, runtime: { ...t.runtime, heartbeats } }, model);
+		const time = new Date().toISOString();
+
+		heartbeats.hear()?.pending(1);
+		await loop.deliver(START);
+		await until(() => model.answers() === 1);
+		await Bun.sleep(500);
+		const heardWhilePending = model.heard.length;
+
+		heartbeats.hear()?.fired({ id: "h2", everyMs: 300_000, note: null, time, count: 1 });
+		await until(() => model.answers() === 2);
+		await Bun.sleep(500);
+		const heardWithRecurring = model.heard.length;
+
+		heartbeats.hear()?.fired({ id: "h1", everyMs: null, note: "check the furnace", time, count: 1 });
+		heartbeats.hear()?.pending(0);
+		await until(() => model.heard.length >= 4);
+		await loop.stop();
+
+		expect(heardWhilePending).toBe(1);
+		expect(heardWithRecurring).toBe(2);
+		expect(model.heard.slice(0, 4)).toEqual([RUN_STARTED, "Heartbeat h2 (every 5m).", "Heartbeat h1: check the furnace", `${NUDGE} 1 hour left. Keep working.`]);
+		expect(heartbeats.hear()).toBeNull();
 		await t.stop();
 	}, 60_000);
 

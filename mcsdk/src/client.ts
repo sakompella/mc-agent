@@ -161,6 +161,8 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		say: (text) => act({ kind: "say", text }),
 		// SAFETY: the broker answers `notify` with the note's `seq`, and `hello` checked it speaks this protocol.
 		notify: async (text) => (await call({ kind: "notify", text })).map((result) => result as { seq: number }),
+		// SAFETY: the broker answers `heartbeat` with the heartbeat's id, and `hello` checked it speaks this protocol.
+		heartbeat: async (args) => (await call({ kind: "heartbeat", ...args })).map((result) => result as { id: string }),
 		// SAFETY: the broker answers `message` with `{ sent, to }`, and `hello` checked it speaks this protocol.
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act, hold),

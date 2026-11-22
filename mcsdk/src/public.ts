@@ -572,6 +572,9 @@ export type BrokerRequests = {
 	log: { args: { level?: LogLevel; event: string; fields?: LogFields }; result: { span: string } };
 	papercut: { args: Papercut; result: { recorded: true } };
 	notify: { args: { text: string }; result: { seq: number } };
+	heartbeat: { args: HeartbeatArgs; result: { id: string } };
+	"heartbeat.list": { args: {}; result: { heartbeats: PendingHeartbeat[] } };
+	"heartbeat.cancel": { args: { heartbeat: string }; result: { cancelled: string } };
 	"ai.generate": { args: GenerateArgs; result: AiJson };
 	"ai.decide": { args: DecisionArgs; result: Decision };
 	"ai.fork": { args: ForkArgs; result: AiJson };
@@ -601,6 +604,12 @@ export type Core = InteractCore & {
 	say(text: string): Promise<Outcome<Applied>>;
 	/** Puts `text` into the main conversation as a note from this program, and resolves with the note's `seq` in the events. A note is never refused for rate: notes that wait go in together as one event, and past 4000 characters of notes in any 60 s the oldest waiting ones are dropped. */
 	notify(text: string): Promise<Outcome<{ seq: number }>>;
+	/**
+	 * Sets a heartbeat and resolves with its id (`h1`, `h2`, ...). It wakes the main conversation with the message `Heartbeat ID: NOTE` after `ms` of play, once, or with `every: true`
+	 * each `ms` until it is cancelled or the run ends; time the run is paused does not count. A pending one-shot counts as something of the agent's running, so no nudge comes while it waits.
+	 * At most 8 are pending at once; one more is `Busy`. `send({ kind: "heartbeat.list" })` lists the pending ones and `send({ kind: "heartbeat.cancel", heartbeat: ID })` cancels one. A fork's programs cannot set one (`NoControl`).
+	 */
+	heartbeat(args: HeartbeatArgs): Promise<Outcome<{ id: string }>>;
 	/** Ends this program's hold and look at once, and resolves when the keys are released. */
 	stop(): Promise<Outcome<Applied>>;
 	/**

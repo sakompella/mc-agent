@@ -46,6 +46,7 @@ import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAb
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
 import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
+import { type Heartbeats, openHeartbeats } from "./heartbeats.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import type { Team } from "./team.ts";
 import { type HostLaunch, type HostRecord, processStart, writeHostRecord } from "./reconcile.ts";
@@ -406,13 +407,15 @@ export type Runtime = {
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
 	/** Hears how many programs are connected to the broker: at once, and again each time one connects or ends. One listener at a time; null stops it. */
 	readonly executions: { listen(hear: ((live: number) => void) | null): void };
+	/** The heartbeats the run's programs set: each firing, and how many one-shots are pending. They end when game input closes, and a continued run starts with none. */
+	readonly heartbeats: Pick<Heartbeats, "listen">;
 	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */
 	state(): Promise<StateDump | null>;
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
 	/** What the run's model calls have cost, against its cap; `capped` resolves once the cap is reached. */
 	readonly spend: RunSpend;
-	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`. */
+	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`, and the pending heartbeats end. */
 	closeGame(): Promise<void>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
 	trace(line: Extract<RuntimeRequest, { kind: "trace.write" }>["line"]): Promise<void>;
@@ -579,6 +582,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 	if (trace.isErr()) return failed(trace.error.message);
 
 	const pause = openRunPause(options.clock);
+	const heartbeats = openHeartbeats(options.clock, pause);
 
 	const rateLimits = runRateLimits(
 		layout.rateLimits,
@@ -701,6 +705,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		forks,
 		images,
 		papercut,
+		heartbeats,
 		deaths: { onDeath },
 		onExecutions: (live) => {
 			liveExecutions = live;
@@ -786,6 +791,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				hear?.(liveExecutions);
 			},
 		},
+		heartbeats,
 		state: () => game.state(options.reads ?? []),
 		ai: aiOptions.value,
 		spend,
@@ -794,11 +800,13 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 			if (closed.isErr()) throw closed.error;
 			inputClosed = true;
+			heartbeats.end();
 		},
 		trace: writeTrace,
 		stop: (outcome = null, failures = []) =>
 			(stopping ??= (async () => {
 				const own = await runSteps([
+					{ name: "heartbeats", run: heartbeats.end },
 					{ name: "workspace copy", run: saveWorkspace },
 					{ name: "broker", run: broker.value.stop },
 					{ name: "trace", run: () => trace.value.close() },

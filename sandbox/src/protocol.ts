@@ -10,6 +10,7 @@ import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
 import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
+import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 
 /** The version `hello` reports: the SDK's own. An SDK built for another one fails loudly. */
 export { PROTOCOL as PROTOCOL_VERSION } from "../../mcsdk/src/protocol.ts";
@@ -81,6 +82,11 @@ const PapercutArgs = {
 	reproduce: Type.Optional(Type.String({ maxLength: 8000 })),
 };
 
+/** A note: 1 to `NOTE_LIMITS.chars` characters, not blank. */
+const NoteText = Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" });
+
+const HeartbeatArgs = { ms: Type.Integer({ minimum: HEARTBEAT_LIMITS.minMs, maximum: HEARTBEAT_LIMITS.maxMs }), every: Type.Optional(Type.Boolean()), note: Type.Optional(NoteText) };
+
 const SANDBOX_SCHEMAS = [
 	...AI_SCHEMAS,
 	ForkSchema,
@@ -94,7 +100,10 @@ const SANDBOX_SCHEMAS = [
 	closed("aim", AimArgs),
 	closed("say", { text: ChatText }),
 	closed("papercut", PapercutArgs),
-	closed("notify", { text: Type.String({ minLength: 1, maxLength: NOTE_LIMITS.chars, pattern: "\\S" }) }),
+	closed("notify", { text: NoteText }),
+	closed("heartbeat", HeartbeatArgs),
+	closed("heartbeat.list", {}),
+	closed("heartbeat.cancel", { heartbeat: Type.String({ minLength: 1, maxLength: 16 }) }),
 	closed("stop", {}),
 	closed("interact", InteractArgs),
 	closed("settled", { command: Type.String({ minLength: 1, maxLength: 256 }) }),
@@ -166,6 +175,10 @@ export type SandboxResults = AiResults & {
 	papercut: { recorded: true };
 	/** The note's sequence number in the run's events. */
 	notify: { seq: number };
+	/** The new heartbeat's id. */
+	heartbeat: { id: string };
+	"heartbeat.list": { heartbeats: sdk.PendingHeartbeat[] };
+	"heartbeat.cancel": { cancelled: string };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
 	settled: SettledOutcome;
@@ -233,9 +246,10 @@ const _sameContract: [
 	Same<Omit<Extract<SandboxRequest, { kind: "aim" }>, "id" | "kind">, sdk.AimArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
 	Same<Papercut, SdkPapercut>,
+	Same<Omit<Extract<SandboxRequest, { kind: "heartbeat" }>, "id" | "kind">, sdk.HeartbeatArgs>,
 	Same<SandboxResults, { [K in keyof sdk.BrokerRequests]: sdk.BrokerRequests[K]["result"] }>,
 	Same<SandboxRequest["kind"], sdk.BrokerRequest["kind"]>,
-] = [true, true, true, true, true, true, true, true];
+] = [true, true, true, true, true, true, true, true, true];
 
 void _sameContract;
 
