@@ -1,5 +1,5 @@
 import { Match, Option, Schema } from "effect";
-import { AsyncData } from "foldkit";
+import { AsyncData, CustomElement } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
@@ -22,6 +22,9 @@ export interface ViewInputs {
 	readonly nav: () => Html;
 	readonly lives: () => Html;
 }
+
+/** The 3D world round the players (`src/world/element.ts`). */
+const runWorld = CustomElement.define({ tag: "run-world", properties: { run: Schema.String, at: Schema.Number }, events: {} });
 
 const clientFrameUrl = (run: Run, image: string): string => `/api/runs/${encodeURIComponent(run.id)}/client-frames/${image}`;
 
@@ -174,6 +177,11 @@ const frameView = (h: H, watch: Watch): Html => {
 	const since = (at: number): string => clockText(at - run.startedAt);
 
 	return FrameSource.match(watch.frame, {
+		World: () => {
+			const world = runWorld.withMessage(h);
+
+			return h.div([h.Class("frame world")], [world([world.Run(run.id), world.At(playhead)])]);
+		},
 		Client: () =>
 			h.div(
 				[h.Class("frame client")],
@@ -268,7 +276,7 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 					...Option.toArray(Option.map(still, ({ x, z }) => `Did not move: stayed at x ${Math.floor(x)}, z ${Math.floor(z)}.`)),
 				].filter((fact) => fact !== "");
 
-	const client = FrameSource.match(watch.frame, { Agent: () => false, Client: () => true });
+	const shows = (source: FrameSource["_tag"]): boolean => watch.frame._tag === source;
 	const moved = Option.filter(track, (shown) => shown.samples.length > 0 && Option.isNone(still));
 
 	return [
@@ -283,7 +291,7 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 							? [
 									h.button(
 										[
-											h.Class(client ? "clienttoggle on" : "clienttoggle"),
+											h.Class(shows("Client") ? "clienttoggle on" : "clienttoggle"),
 											h.Title("Show the client's own screen, which the evaluator recorded and the agent never saw"),
 											h.OnClick(Message.ToggledClientScreen()),
 										],
@@ -291,6 +299,14 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 									),
 								]
 							: []),
+						h.button(
+							[
+								h.Class(shows("World") ? "clienttoggle on" : "clienttoggle"),
+								h.Title("Show the world round the players in 3D, with their paths, from the server's telemetry and world files; the agent never saw it"),
+								h.OnClick(Message.ToggledWorld()),
+							],
+							["3D world"],
+						),
 						...facts.map((fact) => h.keyed("span")(fact, [], [fact])),
 					],
 				),
@@ -522,7 +538,7 @@ const tabLabel = (tab: Tab, watch: Watch): string => {
 
 const sideView = (h: H, model: Model, watch: Watch, reached: number): Html => {
 	const { run } = watch;
-	const picked = FrameSource.match(watch.frame, { Agent: ({ picked: look }) => look, Client: () => Option.none<string>() });
+	const picked = FrameSource.match(watch.frame, { Agent: ({ picked: look }) => look, Client: () => Option.none<string>(), World: () => Option.none<string>() });
 
 	const pane: Readonly<Record<Tab, () => Html>> = {
 		steps: () => stepList(stepListOf, [h, run, reached, watch.open, watch.summaries]),

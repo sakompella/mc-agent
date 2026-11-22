@@ -4,15 +4,16 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { type GameSet, Sets } from "@lamo/tools/site";
 import type { Json } from "@lamo/core/json";
-import { Decision, Heatmap, Papercuts, Run, RunSummaries, SetNames, Summaries } from "../wire.ts";
+import { Decision, Heatmap, Papercuts, Run, RunSummaries, Scene, SetNames, Summaries } from "../wire.ts";
 import { mapFile } from "./bluemap.ts";
 import { BOUNDARY, LiveFeed } from "./live.ts";
 import { type DecisionLog, DecisionInvalid, items, parseDecision, readReports } from "./papercuts.ts";
 import { RunRecords, type RunNotFound } from "./run-records.ts";
+import { sceneOf, SceneUnavailable, type WorldPlaces } from "./scene.ts";
 import { Summarizer } from "./summaries.ts";
 import { FilterInvalid, heatmap, parseFilters } from "./tracks.ts";
 
-/** What the routes read from beyond the services: the evaluator's root, the pages, the bundled scripts, the decision log and each set's BlueMap maps. */
+/** What the routes read from beyond the services: the evaluator's root, the pages, the bundled scripts, the decision log, each set's BlueMap maps and where its worlds are. */
 export interface Site {
 	readonly evalsRoot: string;
 	readonly runsRoot: string;
@@ -20,6 +21,7 @@ export interface Site {
 	readonly scripts: ReadonlyMap<string, Uint8Array>;
 	readonly decisions: DecisionLog;
 	readonly maps: ReadonlyMap<string, string>;
+	readonly worlds: ReadonlyMap<string, WorldPlaces>;
 }
 
 const PAGES: ReadonlyMap<string, string> = new Map([
@@ -179,6 +181,18 @@ const GET: ReadonlyArray<Route> = [
 			),
 	],
 	[
+		/^\/api\/runs\/([^/]+)\/scene$/,
+		(match, _, site) =>
+			Effect.gen(function* () {
+				const scene = sceneOf(site.evalsRoot, match[1] ?? "", (set) => site.worlds.get(set));
+
+				if (scene instanceof SceneUnavailable) return text(404, scene.reason);
+				const encoded = yield* Schema.encodeEffect(Scene)(scene).pipe(Effect.orDie);
+
+				return send(200, Bun.gzipSync(JSON.stringify(encoded)), "application/json", { "Content-Encoding": "gzip", ...NO_CACHE });
+			}).pipe(some),
+	],
+	[
 		/^\/api\/runs\/([^/]+)\/summaries$/,
 		(match) =>
 			RunRecords.use((records) => records.read(match[1] ?? "")).pipe(
@@ -266,5 +280,5 @@ export const app = (site: Site) =>
 		return Option.getOrElse(answered, () => text(404, "not found"));
 	});
 
-export const mapsOf = (sets: ReadonlyArray<GameSet>, dirOf: (set: GameSet) => string | undefined): ReadonlyMap<string, string> =>
+export const mapsOf = <A>(sets: ReadonlyArray<GameSet>, dirOf: (set: GameSet) => A | undefined): ReadonlyMap<string, A> =>
 	new Map(sets.flatMap((set) => Option.toArray(Option.fromUndefinedOr(dirOf(set))).map((dir) => [set.name, dir] as const)));

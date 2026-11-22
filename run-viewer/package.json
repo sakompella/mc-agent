@@ -13,11 +13,13 @@
     "@lamo/liveeval": "workspace:*",
     "@lamo/tools": "workspace:*",
     "effect": "catalog:",
-    "foldkit": "catalog:"
+    "foldkit": "catalog:",
+    "three": "0.186.1"
   },
   "devDependencies": {
     "@hegeldev/hegel": "^0.4.10",
     "@types/bun": "catalog:",
+    "@types/three": "0.186.0",
     "tsrs": "catalog:"
   }
 }

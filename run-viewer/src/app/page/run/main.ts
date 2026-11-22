@@ -28,8 +28,8 @@ export type Zoom = typeof Zoom.Type;
 
 export const spanOf = (zoom: Zoom): number => (zoom === "all" ? Infinity : zoom * 60_000);
 
-/** What the frame shows: the agent's frames, with the look picked from a step or the looks grid when several share a time, or the client's own screen as the evaluator recorded it. */
-export const FrameSource = defineTaggedUnion({ Agent: { picked: Schema.Option(Schema.String) }, Client: {} });
+/** What the frame shows: the agent's frames, with the look picked from a step or the looks grid when several share a time, the client's own screen as the evaluator recorded it, or the 3D world round the players. */
+export const FrameSource = defineTaggedUnion({ Agent: { picked: Schema.Option(Schema.String) }, Client: {}, World: {} });
 
 export type FrameSource = typeof FrameSource.Type;
 
@@ -94,6 +94,7 @@ export const Message = defineMessageUnion({
 	ToggledStep: { key: Schema.String, open: Schema.Boolean },
 	ChoseTab: { tab: Tab },
 	ToggledClientScreen: {},
+	ToggledWorld: {},
 	CompletedKeepInView: {},
 });
 
@@ -308,7 +309,10 @@ const windowOfWatch = (model: Model, watch: Watch) => windowAt(watch.run, model.
 /** Moves the playhead; a look picked with it shows that image of the agent's rather than the client's screen. */
 const seek = (model: Model, watch: Watch, at: number, picked: Option.Option<string>): Return => {
 	const playhead = clamp(at, watch.run, model.now);
-	const frame = Option.isSome(picked) ? FrameSource.Agent({ picked }) : FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked }), Client: () => watch.frame });
+
+	const frame = Option.isSome(picked)
+		? FrameSource.Agent({ picked })
+		: FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked }), Client: () => watch.frame, World: () => watch.frame });
 
 	return { model: withWatch(model, inView(model, { ...watch, playhead, frame, scrolledAway: false, following: isLive(watch.run) && playhead >= endOf(watch.run, model.now) - 1000 })) };
 };
@@ -377,7 +381,7 @@ const ticked = (model: Model, now: number, elapsed: number): Return => {
 				const live = isLive(watch.run);
 
 				const ended = playhead >= end;
-				const frame = FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked: Option.none() }), Client: () => watch.frame });
+				const frame = FrameSource.match(watch.frame, { Agent: () => FrameSource.Agent({ picked: Option.none() }), Client: () => watch.frame, World: () => watch.frame });
 
 				return { model: withWatch(later, inView(later, { ...watch, playhead, frame, playing: ended ? live : true, following: ended ? live : watch.following })) };
 			}
@@ -453,9 +457,9 @@ export const update = (model: Model, message: Message): Return =>
 			watched(model, (watch) => ({ model: withWatch(model, { ...watch, open: open ? [...watch.open.filter((shown) => shown !== key), key] : watch.open.filter((shown) => shown !== key) }) })),
 		ChoseTab: ({ tab }) => ({ model: modifyFields(model, { tab: () => tab }) }),
 		ToggledClientScreen: () =>
-			watched(model, (watch) => ({
-				model: withWatch(model, { ...watch, frame: FrameSource.match(watch.frame, { Agent: () => FrameSource.Client(), Client: () => FrameSource.Agent({ picked: Option.none() }) }) }),
-			})),
+			watched(model, (watch) => ({ model: withWatch(model, { ...watch, frame: Predicate.isTagged(watch.frame, "Client") ? FrameSource.Agent({ picked: Option.none() }) : FrameSource.Client() }) })),
+		ToggledWorld: () =>
+			watched(model, (watch) => ({ model: withWatch(model, { ...watch, frame: Predicate.isTagged(watch.frame, "World") ? FrameSource.Agent({ picked: Option.none() }) : FrameSource.World() }) })),
 		CompletedKeepInView: () => ({ model }),
 	});
 

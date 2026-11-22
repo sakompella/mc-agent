@@ -1,4 +1,5 @@
 import { Runtime } from "foldkit";
+import "../world/element.ts";
 import { init, Message, Model, subscriptions, update, view } from "./main.ts";
 
 Runtime.run(
