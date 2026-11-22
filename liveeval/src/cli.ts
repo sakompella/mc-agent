@@ -418,7 +418,7 @@ const libraryRefine = Command.make(
 		runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("run directories under logs/runs: a player's run, or a team run's directory")),
 		model: Flag.String("model").pipe(Flag.withDefault(REFINE_MODEL.model), Flag.withDescription(`the Claude model on the anthropic route (default ${REFINE_MODEL.model})`)),
 		effort: Flag.String("effort").pipe(Flag.withDefault(REFINE_MODEL.effort), Flag.withDescription(`its effort (default ${REFINE_MODEL.effort})`)),
-		dryRun: Flag.Boolean("dry-run").pipe(Flag.withDescription("print the proposed edits and verdicts without changing the library")),
+		dryRun: Flag.Boolean("dry-run").pipe(Flag.withDefault(false), Flag.withDescription("print the proposed edits and verdicts without changing the library")),
 	},
 	(flags) =>
 		refine(resolve(flags.repo), flags.runs, { dryRun: flags.dryRun }).pipe(
