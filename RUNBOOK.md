@@ -390,6 +390,7 @@ tools/director/openclaw.sh cron enable JOB_ID                                   
 ```
 
 - The TUI and `agent --agent main` both talk to the director's main session, where its scheduled check-ins report too, so the TUI shows them as they come.
+- The director talks to the players in the game's chat, as `<director>` (`swarm__say`), and reads theirs from the team run's `chat.jsonl` (`swarm__read_chat`); every player hears every line.
 - `openclaw.sh` takes the Cerebras and Anthropic pairs from the checkout's `.env`, and no other key. `DIRECTOR_MODEL=anthropic/claude-sonnet-5-5` makes Sonnet the primary when Cerebras queues; Sonnet is always the fallback. One call can name a model: `agent --model sonnet`, or `/model sonnet` in the TUI. Kimi's context is capped at 32K tokens and its answers at 12K: Cerebras admits a request by its input plus its most output against the org's 50K uncached tokens a minute, which Kimi players share.
 - The first `gateway run` writes `~/lamo/openclaw-director/swarm/director.json`: the checkout runs are played from, the base spec, `world` (the template that keeps the swarm's world; each run saves to it), `max_seconds`, the live lock (`~/lamo/tmp/live-lamo_e.lock`, which each run holds) and where screens are copied. Edit it there.
 - Make the check-in job once: `openclaw.sh cron add --name director-check-in --every 8m --session main --agent main --no-deliver --message 'Scheduled check-in: follow the Check-in program in AGENTS.md. If no run is going and none just ended, reply NO_REPLY.'`.
