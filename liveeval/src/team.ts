@@ -182,7 +182,7 @@ const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => 
  * Appends to the team's chat log the players' chat the server's telemetry heard since the last call: `heard` counts the chat events already appended. Chat that
  * starts with `/` is a command, not chat.
  */
-const appendChat = (runId: string, chatLog: string, heard: Ref.Ref<number>) =>
+export const appendChat = (runId: string, chatLog: string, heard: Ref.Ref<number>) =>
 	Effect.gen(function* () {
 		const telemetry = yield* Telemetry;
 
