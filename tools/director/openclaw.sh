@@ -42,6 +42,9 @@ if [[ -f "$home/channels.env" ]]; then
 fi
 
 "$DIRECTOR_BUN" "$repo/tools/src/director-config.ts" "$OPENCLAW_CONFIG_PATH"
+# The agent's own settings, beside its sessions: how long a turn waits out a model's Retry-After before it falls back.
+mkdir -p "$home/state/agents/main/agent"
+cp "$repo/tools/director/agent-settings.json" "$home/state/agents/main/agent/settings.json"
 
 if [[ ${1:-} == gateway ]]; then
 	cp "$repo"/tools/director/workspace/*.md "$home/state/workspace/"
