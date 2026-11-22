@@ -1,0 +1,28 @@
+{
+  "channels": {
+    "discord": {
+      "enabled": true,
+      "token": {
+        "source": "env",
+        "provider": "default",
+        "id": "DISCORD_BOT_TOKEN"
+      },
+      "intents": {
+        "messageContent": true
+      },
+      "dmPolicy": "disabled",
+      "groupPolicy": "allowlist",
+      "guilds": {
+        "${DISCORD_GUILD_ID}": {
+          "requireMention": false,
+          "channels": {
+            "${DISCORD_CHANNEL_ID}": {
+              "enabled": true,
+              "requireMention": false
+            }
+          }
+        }
+      }
+    }
+  }
+}
