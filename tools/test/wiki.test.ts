@@ -79,7 +79,7 @@ test("a block page says the tool tier, the seconds to break with each tool and t
 
 test("an ore's page and the ore generation page take heights from the world generation data", () => {
 	expect(page("blocks/iron_ore.md")).toContain("ore_iron_upper: veins of up to 9 blocks, 90 per chunk, y 80 to 319");
-	expect(page("mechanics/ore-generation.md")).toContain("| ore_iron_upper | iron_ore, deepslate_iron_ore | 9 | 90 | 80 to 319 | middle 232 | plains |");
+	expect(page("mechanics/ore-generation.md")).toContain("| ore_iron_upper | iron_ore, deepslate_iron_ore | 9 | 90 per chunk | 80 to 319 | middle 232 | plains |");
 });
 
 test("a mob page says its drops and where it spawns", () => {

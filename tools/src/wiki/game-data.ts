@@ -105,7 +105,7 @@ export interface OreVein {
 	readonly feature: string;
 	readonly blocks: ReadonlyArray<string>;
 	readonly size: number;
-	/** How many veins per chunk, as text (`90`, or `1 in 9 chunks`). */
+	/** How many veins there are, as text (`90 per chunk`, or `1 per 9 chunks`). */
 	readonly frequency: string;
 	readonly spread: string;
 	readonly lowestY: number;
@@ -304,7 +304,14 @@ const loadOreVeins = (source: DataSource, worldMinY: number, worldHeight: number
 					feature: nameOf(path),
 					blocks: (configured.config.targets ?? []).map((target) => bare(target.state.Name)),
 					size: configured.config.size ?? 0,
-					frequency: count === undefined ? (chance === undefined ? "1" : `1 in ${chance} chunks`) : Predicate.isNumber(count) ? String(count) : `${count.min_inclusive} to ${count.max_inclusive}`,
+					frequency:
+						count === undefined
+							? chance === undefined
+								? "1 per chunk"
+								: `1 per ${chance} chunks`
+							: Predicate.isNumber(count)
+								? `${count} per chunk`
+								: `${count.min_inclusive} to ${count.max_inclusive} per chunk`,
 					spread: bare(height.type),
 					lowestY: at(height.min_inclusive),
 					highestY: at(height.max_inclusive),

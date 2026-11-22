@@ -127,7 +127,7 @@ const veinLines = (context: PageContext, block: string): string[] =>
 		.filter((vein) => vein.blocks.includes(block))
 		.map(
 			(vein) =>
-				`- ${vein.feature}: veins of up to ${vein.size} blocks, ${vein.frequency} per chunk, y ${vein.lowestY} to ${Math.min(vein.highestY, context.data.worldMinY + context.data.worldHeight - 1)} (${vein.spread === "trapezoid" ? "most common near the middle of that range" : "evenly spread over that range"})${vein.discardOnAirExposure > 0 ? `, blocks touching air are skipped ${vein.discardOnAirExposure * 100}% of the time` : ""}${vein.onlyInBiomes === null ? "" : `; only in the biomes ${vein.onlyInBiomes.join(", ")}`}`,
+				`- ${vein.feature}: veins of up to ${vein.size} blocks, ${vein.frequency}, y ${vein.lowestY} to ${Math.min(vein.highestY, context.data.worldMinY + context.data.worldHeight - 1)} (${vein.spread === "trapezoid" ? "most common near the middle of that range" : "evenly spread over that range"})${vein.discardOnAirExposure > 0 ? `, blocks touching air are skipped ${vein.discardOnAirExposure * 100}% of the time` : ""}${vein.onlyInBiomes === null ? "" : `; only in the biomes ${vein.onlyInBiomes.join(", ")}`}`,
 		);
 
 const GROUPED_FROM = 5;
