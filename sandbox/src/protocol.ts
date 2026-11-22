@@ -57,7 +57,7 @@ const AimArgs = { yaw: Type.Number(), pitch: LookArgs.pitch };
 
 const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 7 })), pixels: Type.Optional(Type.Boolean()) };
 
-/** The most of a program's source `hello` carries, in characters. A longer source is sent as null. */
+/** The most of a program's source `hello` carries, in characters. A longer source is left out. */
 export const MAX_SOURCE_CHARS = 48_000;
 
 const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.Null()]);
@@ -66,9 +66,7 @@ const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.N
 const HelloArgs = {
 	protocol: Type.Integer(),
 	parent: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
-	program: Type.Optional(
-		Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Union([Type.String({ maxLength: MAX_SOURCE_CHARS }), Type.Null()]) }, { additionalProperties: false }),
-	),
+	program: Type.Optional(Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Optional(Type.String({ maxLength: MAX_SOURCE_CHARS })) }, { additionalProperties: false })),
 };
 
 /** Chat as a player can type it: not blank, no control character, DEL or section sign (the server disconnects a client that sends one). */

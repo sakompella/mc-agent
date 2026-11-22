@@ -31,7 +31,7 @@ test("cursor reads preserve every retained event exactly once and mark exactly t
 			const cursor = tc.draw(gs.integers({ minValue: 0, maxValue: count }));
 			const stream = new EventStream(run.sim);
 
-			for (let i = 1; i <= count; ++i) stream.append({ kind: "chat", sender: null, own: false, text: String(i) });
+			for (let i = 1; i <= count; ++i) stream.append({ kind: "server", text: String(i) });
 
 			const batch = await stream.read(cursor, 0);
 
@@ -43,7 +43,7 @@ test("cursor reads preserve every retained event exactly once and mark exactly t
 
 			if (missing > 0) expect(gap[0]).toMatchObject({ from: cursor + 1, to: first - 1, seq: first - 1 });
 			expect(batch.cursor).toBe(count);
-			expect(batch.events.filter((event) => event.kind === "chat").map((event) => event.seq)).toEqual(
+			expect(batch.events.filter((event) => event.kind === "server").map((event) => event.seq)).toEqual(
 				Array.from({ length: count - Math.max(cursor, first - 1) }, (_, i) => Math.max(cursor, first - 1) + i + 1),
 			);
 		});
@@ -80,7 +80,8 @@ test("the broker polls chat, reports drops and restarts, and keeps readers indep
 		run.sim.chat.arrive("Alex", "after reboot");
 		const reboot = unwrap(await sdk.core.events.read({ cursor: overflow.cursor, waitMs: 2000 }));
 
-		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "chat.gap", lost: null }));
+		expect(reboot.events.find((event) => event.kind === "chat.gap")).toBeDefined();
+		expect(reboot.events.find((event) => event.kind === "chat.gap")).not.toHaveProperty("lost");
 		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "chat", text: "after reboot" }));
 		const sequences = [...batch.events, ...overflow.events, ...reboot.events].map((event) => event.seq);
 
@@ -111,7 +112,7 @@ test("the broker takes in the drawn caption rows as changes, reports a drop and 
 
 		expect(gone.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [] }));
 
-		for (let i = 0; i < 100; ++i) run.sim.captions.draw([{ text: `sound ${i}`, cue: null }]);
+		for (let i = 0; i < 100; ++i) run.sim.captions.draw([{ text: `sound ${i}` }]);
 		const dropped = unwrap(await sdk.core.events.read({ cursor: gone.cursor, waitMs: 2000 }));
 
 		expect(dropped.events).toContainEqual(expect.objectContaining({ kind: "subtitles.gap", lost: 36 }));
@@ -119,7 +120,8 @@ test("the broker takes in the drawn caption rows as changes, reports a drop and 
 		run.sim.captions.draw([{ text: "Water flows", cue: "right" }]);
 		const reboot = unwrap(await sdk.core.events.read({ cursor: dropped.cursor, waitMs: 2000 }));
 
-		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.gap", lost: null }));
+		expect(reboot.events.find((event) => event.kind === "subtitles.gap")).toBeDefined();
+		expect(reboot.events.find((event) => event.kind === "subtitles.gap")).not.toHaveProperty("lost");
 		expect(reboot.events).toContainEqual(expect.objectContaining({ kind: "subtitles.changed", rows: [{ text: "Water flows", cue: "right" }] }));
 	} finally {
 		await run.stop();
@@ -371,8 +373,8 @@ test("the journal gets hotbar.changed with the hotbar before and after; a mod wi
 		const start = await stream.read(0, 0);
 
 		expect(start.events.map((event) => event.kind)).not.toContain("hotbar.changed");
-		const first: Hotbar = { selected: 0, slots: [{ name: "oak_log", count: 3, durability: null }, ...empty.slice(1)] };
-		const second: Hotbar = { selected: 2, slots: [{ name: "oak_log", count: 2, durability: null }, ...empty.slice(1)] };
+		const first: Hotbar = { selected: 0, slots: [{ name: "oak_log", count: 3 }, ...empty.slice(1)] };
+		const second: Hotbar = { selected: 2, slots: [{ name: "oak_log", count: 2 }, ...empty.slice(1)] };
 
 		const wire = (hotbar: Hotbar) => ({ selected: hotbar.selected, slots: hotbar.slots.map((stack) => (stack === null ? null : { name: stack.name, count: stack.count })) });
 
@@ -383,10 +385,10 @@ test("the journal gets hotbar.changed with the hotbar before and after; a mod wi
 		screen = { screen: "inventory", title: "Inventory" };
 		const hidden = await stream.read(changed.cursor, 1000);
 
-		expect([...shown.events, ...changed.events, ...hidden.events].filter((event) => event.kind === "hotbar.changed")).toEqual([
-			expect.objectContaining({ from: null, to: first }),
-			expect.objectContaining({ from: first, to: second }),
-			expect.objectContaining({ from: second, to: null }),
+		expect([...shown.events, ...changed.events, ...hidden.events].flatMap((event) => (event.kind === "hotbar.changed" ? [[event.from, event.to]] : []))).toEqual([
+			[undefined, first],
+			[first, second],
+			[second, undefined],
 		]);
 	} finally {
 		stream.stop();
@@ -434,7 +436,7 @@ const fixedJournal =
 		return last === undefined ? Result.err({ kind: "ClientGone", phase: "dispatch" }) : Result.ok({ cursor: last.seq, events: after });
 	};
 
-const HUD = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
+const HUD = { health: 20, hunger: 20, armor: 0, xpLevel: 0 };
 
 test("property: on(['damage']) hands over each drop of the HUD's health after the call, from the last health shown before it, however the reads are batched", async () => {
 	await hegel.testAsync(async (tc) => {
@@ -443,7 +445,9 @@ test("property: on(['damage']) hands over each drop of the HUD's health after th
 		const time = "2026-10-28T12:00:00.000Z";
 
 		const events = readings.map((reading, i): GameEvent =>
-			reading === -2 ? { kind: "chat", sender: "Alex", own: false, text: "hi", seq: i + 1, time } : { kind: "hud.changed", hud: reading === -1 ? null : { ...HUD, health: reading }, seq: i + 1, time },
+			reading === -2
+				? { kind: "chat", sender: "Alex", own: false, text: "hi", seq: i + 1, time }
+				: { kind: "hud.changed", hud: reading === -1 ? undefined : { ...HUD, health: reading }, seq: i + 1, time },
 		);
 
 		const head = tc.draw(gs.integers({ minValue: 0, maxValue: events.length }));
@@ -455,7 +459,7 @@ test("property: on(['damage']) hands over each drop of the HUD's health after th
 		let shown: number | null = null;
 
 		for (const event of events) {
-			if (event.kind !== "hud.changed" || event.hud === null) continue;
+			if (event.kind !== "hud.changed" || event.hud === undefined) continue;
 
 			if (shown !== null && event.hud.health < shown && event.seq > head) drops.push({ kind: "damage", from: shown, to: event.hud.health, seq: event.seq, time });
 			shown = event.hud.health;
@@ -474,18 +478,18 @@ test("property: on(['hotbar.slot']) hands over changes that, applied to the hotb
 		const slot = gs.oneOf(gs.just(null), gs.tuples(gs.sampledFrom([...NAMES]), gs.integers({ minValue: 1, maxValue: 64 })));
 		const readings = tc.draw(gs.arrays(gs.oneOf(gs.just(null), gs.tuples(gs.arrays(slot, { minSize: 9, maxSize: 9 }), gs.integers({ minValue: 0, maxValue: 8 }))), { maxSize: 30 }));
 
-		const hotbars = readings.map((reading): Hotbar | null =>
-			reading === null ? null : { selected: reading[1], slots: reading[0].map((stack) => (stack === null ? null : { name: stack[0], count: stack[1], durability: null })) },
+		const hotbars = readings.map((reading): Hotbar | undefined =>
+			reading === null ? undefined : { selected: reading[1], slots: reading[0].map((stack) => (stack === null ? null : { name: stack[0], count: stack[1] })) },
 		);
 
-		const events = hotbars.map((to, i): GameEvent => ({ kind: "hotbar.changed", from: hotbars[i - 1] ?? null, to, seq: i + 1, time }));
+		const events = hotbars.map((to, i): GameEvent => ({ kind: "hotbar.changed", from: hotbars[i - 1], to, seq: i + 1, time }));
 		const head = tc.draw(gs.integers({ minValue: 0, maxValue: events.length }));
 		const seen: HotbarSlotEvent[] = [];
 		const subscription = createEvents(fixedJournal(events, head, tc.draw(gs.integers({ minValue: 1, maxValue: 5 })))).on(["hotbar.slot"], (change) => void seen.push(change));
 
 		expect(await subscription.ended).toMatchObject({ status: "error", error: { kind: "ClientGone" } });
 		const counts = (hotbar: Hotbar) => hotbar.slots.map((stack) => (stack === null ? new Map<string, number>() : new Map([[stack.name, stack.count]])));
-		const drawn = hotbars.flatMap((hotbar, i) => (hotbar === null ? [] : [{ hotbar, seq: i + 1 }]));
+		const drawn = hotbars.flatMap((hotbar, i) => (hotbar === undefined ? [] : [{ hotbar, seq: i + 1 }]));
 		const base = drawn.findLast(({ seq }) => seq <= head) ?? drawn[0];
 
 		if (base === undefined) return void expect(seen).toEqual([]);
@@ -518,9 +522,9 @@ test("on hands over only the kinds asked for, in order, from after the call; not
 		await sdk.core.events.read({ cursor: unwrap(await sdk.core.events.read({ cursor: null })).cursor, waitMs: 2000 });
 		const seen: string[] = [];
 
-		const subscription = sdk.core.events.on(["chat", "damage"], async (event) => {
+		const subscription = sdk.core.events.on(["chat", "server", "damage"], async (event) => {
 			await Bun.sleep(20);
-			seen.push(event.kind === "chat" ? event.text : `${event.from} -> ${event.to}`);
+			seen.push(event.kind === "chat" || event.kind === "server" ? event.text : `${event.from} -> ${event.to}`);
 		});
 
 		await Bun.sleep(300);
@@ -553,7 +557,7 @@ test("observations carry the hotbar, and on(['hotbar.slot']) sees a block come i
 		await Bun.sleep(300);
 		world.wood = 2;
 		await Bun.sleep(600);
-		expect(unwrap(await sdk.core.observe()).hotbar).toEqual({ selected: 0, slots: [{ name: "oak_log", count: 2, durability: null }, ...Array.from({ length: 8 }, () => null)] });
+		expect(unwrap(await sdk.core.observe()).hotbar).toEqual({ selected: 0, slots: [{ name: "oak_log", count: 2 }, ...Array.from({ length: 8 }, () => null)] });
 		world.wood = 0;
 		await Bun.sleep(600);
 		subscription.stop();

@@ -2,6 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
+import { present } from "../../../mcsdk/src/present.ts";
 import type { SubtitleRow } from "../../../mcsdk/src/public.ts";
 import type { BootId } from "./ids.ts";
 import { bootId, TEXT, text } from "./ids.ts";
@@ -40,7 +41,7 @@ export function parseSubtitleRead(raw: JsonValue): Result<SubtitleRead, BadSubti
 		boot: bootId(raw.boot),
 		oldest: raw.oldest,
 		newest: raw.newest,
-		events: raw.events.map(({ seq, rows }) => ({ seq, rows: rows.map((row) => ({ text: text(row.text, TEXT.message), cue: row.cue ?? null })) })),
+		events: raw.events.map(({ seq, rows }) => ({ seq, rows: rows.map((row) => present({ text: text(row.text, TEXT.message), cue: row.cue })) })),
 	});
 }
 

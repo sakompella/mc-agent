@@ -353,7 +353,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const t = await simRuntime({ about: ABOUT });
 		const model = scriptedModel(() => []);
 		const loop = await open(t, model);
-		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch-damage.ts", source: null } }));
+		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch-damage.ts" } }));
 
 		(await program.core.notify("health 20 -> 14 at 12:00:00 UTC")).unwrap();
 		await until(() => model.heard.length === 1);
@@ -365,7 +365,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 	test("notes that wait during a tool call go in at the next boundary as one event, each line with its time and program", async () => {
 		const t = await simRuntime({ about: ABOUT });
-		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch.ts", source: null } }));
+		const program = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/code/watch.ts" } }));
 
 		const model = scriptedModel((heard) => {
 			if (heard !== "Chat from tester: go") return [];

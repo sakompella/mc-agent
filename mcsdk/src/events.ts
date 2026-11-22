@@ -8,7 +8,7 @@ type HealthSeen = { health: number | null; damage: DamageEvent | null };
 
 /** What the HUD has shown after `event`, given it last showed `health`: a `hud.changed` with lower health is a drop. */
 export const damageAfter = (health: number | null, event: GameEvent): HealthSeen => {
-	if (event.kind !== "hud.changed" || event.hud === null) return { health, damage: null };
+	if (event.kind !== "hud.changed" || event.hud === undefined) return { health, damage: null };
 	const to = event.hud.health;
 
 	return { health: to, damage: health !== null && to < health ? { kind: "damage", from: health, to, seq: event.seq, time: event.time } : null };
@@ -19,7 +19,7 @@ type HotbarSeen = { hotbar: Hotbar | null; changes: HotbarSlotEvent[] };
 
 /** What the hotbar has shown after `event`, given it last showed `hotbar`: a `hotbar.changed` that draws a hotbar gives a change for each item whose count in a slot differs. */
 export const hotbarSlotsAfter = (hotbar: Hotbar | null, event: GameEvent): HotbarSeen => {
-	if (event.kind !== "hotbar.changed" || event.to === null) return { hotbar, changes: [] };
+	if (event.kind !== "hotbar.changed" || event.to === undefined) return { hotbar, changes: [] };
 
 	if (hotbar === null) return { hotbar: event.to, changes: [] };
 

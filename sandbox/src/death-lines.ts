@@ -3,7 +3,7 @@ import type { GameEvent } from "../../mcsdk/src/public.ts";
 /** How far apart in time a death and the game's chat line for it may be. */
 export const DEATH_LINE_MS = 2000;
 
-type ServerLine = Extract<GameEvent, { kind: "chat" }>;
+type ServerLine = Extract<GameEvent, { kind: "server" }>;
 
 type Claim = { at: number; line: string | null; claimed: PromiseWithResolvers<string | null> };
 

@@ -55,7 +55,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 		expect(open.screen).toEqual({ id: expect.any(Number), kind: "inventory", title: "Inventory" });
 		expect(open.screen?.id).not.toBe(before.screen?.id);
 		expect([count("result"), count("crafting"), count("armor"), count("inventory"), count("hotbar"), count("offhand")]).toEqual([1, 4, 4, 27, 9, 1]);
-		expect(open.carried).toBeNull();
+		expect(open.carried).toBeUndefined();
 		expect(await sdk.core.interact({ key: "close-screen" })).toMatchObject({ status: "ok" });
 		await Bun.sleep(120);
 		expect((await seen(sdk)).screen?.kind).toBe("game");
@@ -273,7 +273,7 @@ test("a click chosen on a screen goes to that screen, though an observation of a
 	sim.answers.push(chosen, newer);
 	const [clicked, observed] = await Promise.all([guiClick(game, "race", fence(1), { target: { group: "hotbar", index: 0 }, screen: chosen.screenId ?? 0 }), game.observe()]);
 
-	expect(observed?.screen?.id).toBe(newer.screenId);
+	expect(observed?.screen?.id).toBe(newer.screenId ?? undefined);
 	expect(clicked).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
 	expect(world.clicks).toEqual([]);
 	sim.stop();

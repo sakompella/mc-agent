@@ -3,8 +3,10 @@ import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
 import { gameEventIntake, type GameEventCursor } from "./bridge/game-events.ts";
+import { type Hotbar, shownHotbar, shownHud } from "./bridge/screen.ts";
 import { subtitleIntake, type SubtitleCursor } from "./bridge/subtitles.ts";
-import type { EventBody, EventsBatch, GameEvent, Hotbar, SubtitleRow } from "../../mcsdk/src/public.ts";
+import { present } from "../../mcsdk/src/present.ts";
+import type { EventBody, EventsBatch, GameEvent, SubtitleRow } from "../../mcsdk/src/public.ts";
 
 export const EventsReadSchema = Type.Object(
 	{
@@ -116,7 +118,7 @@ export class EventStream {
 		if (this.stopped || second.isErr() || second.value === null) return;
 		const intake = subtitleIntake(this.captions, second.value);
 
-		if (intake.gap !== null) this.append({ kind: "subtitles.gap", lost: intake.gap.lost });
+		if (intake.gap !== null) this.append(present({ kind: "subtitles.gap", lost: intake.gap.lost ?? undefined }));
 
 		for (const change of intake.changes) this.append({ kind: "subtitles.changed", rows: [...change.rows] });
 		this.rows = intake.changes.at(-1)?.rows ?? (rebooted ? [] : (this.rows ?? []));
@@ -151,9 +153,10 @@ export class EventStream {
 			if (current.isOk()) {
 				const intake = chatIntake(this.chat, current.value);
 
-				if (intake.sync?.kind === "chat-gap") this.append({ kind: "chat.gap", lost: intake.sync.lost });
+				if (intake.sync?.kind === "chat-gap") this.append(present({ kind: "chat.gap", lost: intake.sync.lost ?? undefined }));
 
-				for (const arrival of intake.arrivals) this.append({ kind: "chat", sender: arrival.sender, own: arrival.own, text: arrival.text });
+				for (const arrival of intake.arrivals)
+					this.append(arrival.sender === null ? { kind: "server", text: arrival.text } : { kind: "chat", sender: arrival.sender, own: arrival.own, text: arrival.text });
 				this.chat = { boot: current.value.boot, seq: current.value.newest };
 			}
 		}
@@ -170,7 +173,7 @@ export class EventStream {
 
 		if (nextScreen !== this.screen) {
 			this.screen = nextScreen;
-			this.append({ kind: "screen.changed", screen: { kind: screen.kind, title: screen.title, id: screenId } });
+			this.append({ kind: "screen.changed", screen: present({ kind: screen.kind, title: screen.title ?? undefined, id: screenId ?? undefined }) });
 
 			if (screen.kind === "death" && this.screenKind !== "death") this.append({ kind: "death" });
 			this.screenKind = screen.kind;
@@ -178,13 +181,13 @@ export class EventStream {
 
 		if (nextHud !== this.hud) {
 			this.hud = nextHud;
-			this.append({ kind: "hud.changed", hud: screen.hud });
+			this.append(present({ kind: "hud.changed", hud: shownHud(screen.hud) }));
 		}
 
 		const nextHotbar = JSON.stringify(screen.hotbar);
 
 		if (nextHotbar !== this.hotbar.json) {
-			this.append({ kind: "hotbar.changed", from: this.hotbar.value, to: screen.hotbar });
+			this.append(present({ kind: "hotbar.changed", from: shownHotbar(this.hotbar.value), to: shownHotbar(screen.hotbar) }));
 			this.hotbar = { json: nextHotbar, value: screen.hotbar };
 		}
 	}

@@ -1,3 +1,4 @@
+import { present } from "../../mcsdk/src/present.ts";
 import type { HelperRead } from "../../mcsdk/src/public.ts";
 import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
@@ -430,7 +431,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 				options.images?.remember(observation);
 				options.ai?.observe(observation);
-				const pixels = request.pixels === true && observation.png !== null ? pixelsOf(observation.png) : undefined;
+				const pixels = request.pixels === true && observation.png !== undefined ? pixelsOf(observation.png) : undefined;
 
 				if (pixels === null) return refused(id, { code: "client-gone", message: "the game client's frame is not a PNG the broker can decode" }, "observe");
 
@@ -489,7 +490,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			}
 
 			case "notify": {
-				game.events.append({ kind: "note", execution: execution.id, program: execution.program, text: request.text });
+				game.events.append(present({ kind: "note", execution: execution.id, program: execution.program ?? undefined, text: request.text }));
 				const seq = game.events.cursor;
 
 				return { response: ok<"notify">({ seq }), kind: "event", name: request.kind, status: "ok", attrs: { seq, text: request.text } };

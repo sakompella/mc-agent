@@ -1,4 +1,5 @@
 import type { ScreenCues, ScreenOverlay } from "../../../mcsdk/src/public.ts";
+import { present } from "../../../mcsdk/src/present.ts";
 import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
@@ -34,17 +35,19 @@ const ScreenCuesSchema = Type.Object(
 	{ additionalProperties: false },
 );
 
-/** The mod's answer: each cue it leaves out is null, and no overlays is an empty list. */
+/** The mod's answer: each cue it leaves out is absent, and no overlays is an empty list. */
 export function parseScreenCues(raw: JsonValue): Result<Cues, BadScreenCues> {
 	if (!Value.Check(ScreenCuesSchema, raw)) return Result.err(new BadScreenCues({ message: "GET /screen-cues did not answer screen cues" }));
 
-	return Result.ok({
-		crack: raw.crack ?? null,
-		attack: raw.attack === undefined ? null : { where: raw.attack.where, eighths: raw.attack.eighths },
-		overlays: (raw.overlays ?? []).map((name) => OVERLAY_NAMES[name]),
-		furnace: raw.furnace === undefined ? null : { flame: raw.furnace.flame ?? null, arrow: raw.furnace.arrow ?? null },
-		actionBar: raw.action_bar ?? null,
-		title: raw.title ?? null,
-		subtitle: raw.subtitle ?? null,
-	});
+	return Result.ok(
+		present({
+			crack: raw.crack,
+			attack: raw.attack === undefined ? undefined : { where: raw.attack.where, eighths: raw.attack.eighths },
+			overlays: (raw.overlays ?? []).map((name) => OVERLAY_NAMES[name]),
+			furnace: raw.furnace === undefined ? undefined : present({ flame: raw.furnace.flame, arrow: raw.furnace.arrow }),
+			actionBar: raw.action_bar,
+			title: raw.title,
+			subtitle: raw.subtitle,
+		}),
+	);
 }

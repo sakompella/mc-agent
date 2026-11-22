@@ -62,7 +62,8 @@ test("with frames off, both broker sockets observe a frame's id and size and no 
 			const seen = await sdk.core.observe();
 
 			if (seen.isErr()) throw new Error(seen.error.kind);
-			expect(seen.value).toMatchObject({ frame: expect.any(String), width: 1280, height: 720, png: null });
+			expect(seen.value).toMatchObject({ frame: expect.any(String), width: 1280, height: 720 });
+			expect(seen.value).not.toHaveProperty("png");
 			expect(seen.value).not.toHaveProperty("pixels");
 			expect(await sdk.core.observe({ pixels: true })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pixels" } });
 			const raw = await rawExecution(socket);

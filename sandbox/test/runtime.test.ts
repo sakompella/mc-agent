@@ -100,7 +100,10 @@ describe("the frames switch", () => {
 
 				if (frames === false) {
 					expect(seen).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pixels" } });
-					expect(await sdk.core.observe()).toMatchObject({ status: "ok", value: { png: null, width: 854, height: 480 } });
+					const framed = await sdk.core.observe();
+
+					expect(framed).toMatchObject({ status: "ok", value: { width: 854, height: 480 } });
+					expect(framed.unwrap()).not.toHaveProperty("png");
 				} else expect(seen).toMatchObject({ status: "ok", value: { png: expect.any(String), width: 854, height: 480, pixels: { width: expect.any(Number) } } });
 				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.frames).toBe(frames !== false);
 				expect(readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8").includes("This run has frames off")).toBe(frames === false);
@@ -175,8 +178,8 @@ describe("an execution's spend", () => {
 			env: { TYPESAFEAI_API_KEY: "fake-secret", TYPESAFEAI_BASE_URL: `http://127.0.0.1:${decisions.port}` },
 		});
 
-		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts", source: null } }));
-		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts", source: null } }));
+		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts" } }));
+		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts" } }));
 		const choices = { left: "go left", right: "go right" };
 		const answers = [await paid.ai.decide({ model: "fast", prompt: "well formed", choices }), await paid.ai.decide({ model: "fast", prompt: "malformed", choices })];
 
@@ -415,8 +418,6 @@ describe("per-run helper reads", () => {
 
 					if (reads.includes(read)) {
 						expect(answer.isOk()).toBe(true);
-
-						if (answer.isOk() && read !== "itemNames") expect(answer.value).toHaveProperty(read);
 					} else {
 						const readOff = Result.err({
 							kind: "ReadOff" as const,
@@ -433,7 +434,8 @@ describe("per-run helper reads", () => {
 				const base = await sdk.core.observe();
 
 				if (base.isErr()) throw new Error(base.error.kind);
-				expect(base.value).toMatchObject({ heightGrid: null, crosshair: null, entities: null, visibleSurfaces: null, screenCues: null, subtitles: null, coordinates: null });
+
+				for (const read of ["heightGrid", "crosshair", "entities", "visibleSurfaces", "screenCues", "subtitles", "coordinates"]) expect(base.value).not.toHaveProperty(read);
 				const off = all.find((read) => !reads.includes(read));
 
 				const [enabled] = reads;
@@ -447,15 +449,15 @@ describe("per-run helper reads", () => {
 	}
 });
 
-test("coordinates are the feet from the world spawn to a tenth in a run that has the read, and null otherwise", async () => {
+test("coordinates are the feet from the world spawn to a tenth in a run that has the read, and absent otherwise", async () => {
 	const on = await simRuntime({ reads: ["coordinates"] });
 	const off = await simRuntime({ reads: [] });
 
 	try {
 		const seen = async (t: typeof on) => (await connect(t.runtime.layout.socket).core.observe({ reads: [] })).unwrap().coordinates;
 
-		expect(await seen(off)).toBeNull();
-		expect(await seen(on)).toBeNull();
+		expect(await seen(off)).toBeUndefined();
+		expect(await seen(on)).toBeUndefined();
 		const given = (await connect(on.runtime.layout.socket).core.observe({ reads: ["coordinates"] })).unwrap().coordinates;
 
 		expect(given).toEqual({ x: 0, y: 64, z: 0 });

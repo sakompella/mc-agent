@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { fairState, STATE_LINE_CHARS, STATE_TEXT_CHARS, stateText } from "../../mcsdk/src/state.ts";
-import type { ChatLine, Crosshair, HeightGrid, InReach, Observation, ScreenCues, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
+import type { ChatLine, Crosshair, HeightGrid, HotbarStack, InReach, Observation, ScreenCues, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { fence } from "../src/bridge/ids.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -25,9 +25,12 @@ const name = gs.text({ minSize: 1, maxSize: 200 });
 
 const tenth = (tc: hegel.TestCase, min: number, max: number): number => tc.draw(gs.integers({ minValue: min * 10, maxValue: max * 10 })) / 10;
 
+/** A draw that is absent half the time, as an optional field is. */
+const optional = <T>(generator: gs.Generator<T>): gs.Generator<T | undefined> => gs.optional(generator).map((value) => value ?? undefined);
+
 const stack = gs.composite((tc) => ({ name: tc.draw(name), count: tc.draw(gs.integers({ minValue: 1, maxValue: 64 })) }));
 
-const hotbarStack = gs.composite((tc) => ({ ...tc.draw(stack), durability: null }));
+const hotbarStack = gs.composite((tc): HotbarStack => tc.draw(stack));
 
 const inventorySlot = gs.composite((tc): Slot => ({
 	group: tc.draw(gs.sampledFrom(["hotbar", "inventory", "armor", "offhand"] as const)),
@@ -57,9 +60,7 @@ const entity = (frame: { width: number; height: number }) =>
 		return {
 			kind: tc.draw(name),
 			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 8, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 8, maxValue: frame.height })) },
-			item: null,
-			blocks: tc.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))) ?? null,
-			name: null,
+			blocks: tc.draw(optional(gs.integers({ minValue: 1, maxValue: 12 }))),
 		};
 	});
 
@@ -77,27 +78,25 @@ const observation = gs.composite((tc): Drawn => {
 		...SMUGGLED,
 		frame: "b:1",
 		...frame,
-		png: tc.draw(gs.sampledFrom([null, pngHeader(1, 1)])),
+		png: tc.draw(optional(gs.just(pngHeader(1, 1)))),
 		capturedAt: new Date(0).toISOString(),
-		screen: { id: 1, kind: inGame ? "game" : tc.draw(gs.sampledFrom(["inventory", "container", "death", "menu"] as const)), title: inGame ? null : tc.draw(name) },
+		screen: { id: 1, kind: inGame ? "game" : tc.draw(gs.sampledFrom(["inventory", "container", "death", "menu"] as const)), title: inGame ? undefined : tc.draw(name) },
 		hud: tc.draw(
-			gs.optional(
+			optional(
 				gs.composite((d) => ({
 					health: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
 					hunger: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
 					armor: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
-					air: d.draw(gs.optional(gs.integers({ minValue: 0, maxValue: 10 }))),
+					air: d.draw(optional(gs.integers({ minValue: 0, maxValue: 10 }))),
 					xpLevel: d.draw(gs.integers({ minValue: 0, maxValue: 100 })),
 				})),
 			),
 		),
-		hotbar: tc.draw(gs.optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(hotbarStack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+		hotbar: tc.draw(optional(gs.composite((d) => ({ slots: Array.from({ length: 9 }, () => d.draw(gs.optional(hotbarStack))), selected: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
 		slots: [],
-		carried: null,
-		camera: tc.draw(gs.optional(gs.composite((d) => ({ yaw: tenth(d, -180, 179.9), pitch: tenth(d, -90, 90) })))),
-		coordinates: null,
+		camera: tc.draw(optional(gs.composite((d) => ({ yaw: tenth(d, -180, 179.9), pitch: tenth(d, -90, 90) })))),
 		inBlock: tc.draw(
-			gs.optional(
+			optional(
 				gs.composite((d) => ({
 					x: d.draw(gs.integers({ minValue: 0, maxValue: 99 })) / 100,
 					y: d.draw(gs.integers({ minValue: 0, maxValue: 99 })) / 100,
@@ -106,56 +105,54 @@ const observation = gs.composite((tc): Drawn => {
 			),
 		),
 		effects: tc.draw(
-			gs.optional(
+			optional(
 				gs.arrays(
 					gs.composite((d) => ({ name: d.draw(name), level: d.draw(gs.integers({ minValue: 1, maxValue: 12 })) })),
 					{ maxSize: 12 },
 				),
 			),
 		),
-		inventory: tc.draw(gs.optional(gs.arrays(inventorySlot, { maxSize: 41 }))),
-		sky: tc.draw(gs.optional(gs.sampledFrom(["day", "dusk", "night", "dawn"] as const))),
-		weather: tc.draw(gs.optional(gs.sampledFrom(["clear", "rain", "thunder"] as const))),
+		inventory: tc.draw(optional(gs.arrays(inventorySlot, { maxSize: 41 }))),
+		sky: tc.draw(optional(gs.sampledFrom(["day", "dusk", "night", "dawn"] as const))),
+		weather: tc.draw(optional(gs.sampledFrom(["clear", "rain", "thunder"] as const))),
 		crosshair: tc.draw(
-			gs.optional(
+			optional(
 				gs.oneOf<Crosshair>(
 					gs.just({ kind: "nothing" } as const),
 					gs.composite((d) => ({
 						kind: "target" as const,
 						name: d.draw(name),
-						blocks: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))),
-						inReach: d.draw(gs.optional(gs.booleans())),
+						blocks: d.draw(optional(gs.integers({ minValue: 1, maxValue: 12 }))),
+						inReach: d.draw(optional(gs.booleans())),
 					})),
 				),
 			),
 		),
-		entities: tc.draw(gs.optional(gs.arrays(entity(frame), { maxSize: 8 }))),
-		visibleSurfaces: tc.draw(gs.optional(gs.arrays(surface(frame), { maxSize: 16 }))),
-		screenCues: tc.draw(gs.optional(screenCues)),
+		entities: tc.draw(optional(gs.arrays(entity(frame), { maxSize: 8 }))),
+		visibleSurfaces: tc.draw(optional(gs.arrays(surface(frame), { maxSize: 16 }))),
+		screenCues: tc.draw(optional(screenCues)),
 		subtitles: tc.draw(
-			gs.optional(
+			optional(
 				gs.arrays(
-					gs.composite((d) => ({ text: d.draw(gs.sampledFrom(["Zombie groans", "Water flows"])), cue: d.draw(gs.sampledFrom(["left", "right", null] as const)) })),
+					gs.composite((d) => ({ text: d.draw(gs.sampledFrom(["Zombie groans", "Water flows"])), cue: d.draw(gs.sampledFrom(["left", "right", undefined] as const)) })),
 					{ maxSize: 8 },
 				),
 			),
 		),
-		heightGrid: tc.draw(gs.optional(grid)),
+		heightGrid: tc.draw(optional(grid)),
 	};
 
 	return { observation, frame };
 });
 
 const screenCues = gs.composite((tc): ScreenCues => ({
-	crack: tc.draw(gs.optional(gs.integers({ minValue: 0, maxValue: 9 }))),
-	attack: tc.draw(gs.optional(gs.composite((d) => ({ where: d.draw(gs.sampledFrom(["crosshair", "hotbar"] as const)), eighths: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
+	crack: tc.draw(optional(gs.integers({ minValue: 0, maxValue: 9 }))),
+	attack: tc.draw(optional(gs.composite((d) => ({ where: d.draw(gs.sampledFrom(["crosshair", "hotbar"] as const)), eighths: d.draw(gs.integers({ minValue: 0, maxValue: 8 })) })))),
 	overlays: tc.draw(gs.arrays(gs.sampledFrom(["fire", "water", "powderSnow", "inWall", "portal"] as const), { maxSize: 5, unique: true })),
-	furnace: tc.draw(
-		gs.optional(gs.composite((d) => ({ flame: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 8 }))), arrow: d.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 8 }))) }))),
-	),
-	actionBar: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
-	title: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
-	subtitle: tc.draw(gs.optional(gs.text({ minSize: 1, maxSize: 120 }))),
+	furnace: tc.draw(optional(gs.composite((d) => ({ flame: d.draw(optional(gs.integers({ minValue: 1, maxValue: 8 }))), arrow: d.draw(optional(gs.integers({ minValue: 1, maxValue: 8 }))) })))),
+	actionBar: tc.draw(optional(gs.text({ minSize: 1, maxSize: 120 }))),
+	title: tc.draw(optional(gs.text({ minSize: 1, maxSize: 120 }))),
+	subtitle: tc.draw(optional(gs.text({ minSize: 1, maxSize: 120 }))),
 }));
 
 const surface = (frame: { width: number; height: number }) =>
@@ -169,12 +166,12 @@ const surface = (frame: { width: number; height: number }) =>
 			box: { left, top, right: tc.draw(gs.integers({ minValue: left + 1, maxValue: frame.width })), bottom: tc.draw(gs.integers({ minValue: top + 1, maxValue: frame.height })) },
 			cells: tc.draw(gs.integers({ minValue: 1, maxValue: 576 })),
 			turn: { yaw: tc.draw(degrees), pitch: tc.draw(degrees) },
-			blocks: tc.draw(gs.optional(gs.integers({ minValue: 1, maxValue: 12 }))),
+			blocks: tc.draw(optional(gs.integers({ minValue: 1, maxValue: 12 }))),
 		};
 	});
 
 const chatLines = gs.arrays(
-	gs.composite((tc): ChatLine => ({ sender: tc.draw(gs.optional(name)), text: tc.draw(gs.text({ maxSize: 256 })) })),
+	gs.composite((tc): ChatLine => ({ sender: tc.draw(optional(name)), text: tc.draw(gs.text({ maxSize: 256 })) })),
 	{ maxSize: 8 },
 );
 
@@ -185,7 +182,7 @@ test("property: the state copies what the observation shows and derives the rest
 		const state = fairState(seen, chat);
 		const text = stateText(state);
 
-		expect(state.screen).toEqual(seen.screen === null ? null : { kind: seen.screen.kind, title: seen.screen.title });
+		expect(state.screen).toEqual(seen.screen === undefined ? undefined : { kind: seen.screen.kind, title: seen.screen.title });
 		expect([state.hud, state.hotbar, state.camera, state.inBlock, state.effects, state.inventory, state.sky, state.weather]).toEqual([
 			seen.hud,
 			seen.hotbar,
@@ -198,17 +195,17 @@ test("property: the state copies what the observation shows and derives the rest
 		]);
 		expect(state.chat).toEqual(chat.slice(-3));
 
-		const crosshair = seen.crosshair ?? null;
+		const crosshair = seen.crosshair;
 
-		const inReach: InReach | null =
-			crosshair === null || (crosshair.kind === "target" && crosshair.inReach === null)
-				? null
-				: crosshair.kind === "target" && crosshair.inReach === true && crosshair.blocks !== null
+		const inReach: InReach | undefined =
+			crosshair === undefined || (crosshair.kind === "target" && crosshair.inReach === undefined)
+				? undefined
+				: crosshair.kind === "target" && crosshair.inReach === true && crosshair.blocks !== undefined
 					? { kind: "target", name: crosshair.name, blocks: crosshair.blocks }
 					: { kind: "nothing" };
 
 		expect(state.crosshair).toEqual(inReach);
-		expect(state.entities?.map(({ kind }) => kind) ?? null).toEqual(seen.entities?.map(({ kind }) => kind) ?? null);
+		expect(state.entities?.map(({ kind }) => kind)).toEqual(seen.entities?.map(({ kind }) => kind));
 
 		for (const [i, { side }] of (state.entities ?? []).entries()) {
 			const box = seen.entities?.[i]?.box;
@@ -217,16 +214,17 @@ test("property: the state copies what the observation shows and derives the rest
 			expect(side === "left" ? centre < frame.width / 3 : side === "right" ? centre > (frame.width * 2) / 3 : centre >= frame.width / 3 && centre <= (frame.width * 2) / 3).toBe(true);
 		}
 
-		expect(state.subtitles).toEqual(seen.subtitles ?? null);
-		expect(state.ground === null).toBe((seen.heightGrid ?? null) === null);
-		expect(state.surfaces?.map(({ name, blocks }) => [name, blocks]) ?? null).toEqual(seen.visibleSurfaces?.map(({ name, blocks }) => [name, blocks]) ?? null);
+		expect(state.subtitles).toEqual(seen.subtitles);
+		expect(state.ground === undefined).toBe(seen.heightGrid === undefined);
+		expect(state.surfaces?.map(({ name, blocks }) => [name, blocks])).toEqual(seen.visibleSurfaces?.map(({ name, blocks }) => [name, blocks]));
 
-		expect(state.cues).toEqual(seen.screenCues ?? null);
+		expect(state.cues).toEqual(seen.screenCues);
 
 		const everything = `${JSON.stringify(state)}\n${text}`;
 
 		for (const smuggled of ["81234", "97531", "SMUGGLED_BIOME", "424242", "position", "biome", "light", "seed"]) expect(everything).not.toContain(smuggled);
-		expect(Object.keys(state).toSorted()).toEqual([
+
+		const allowed = [
 			"camera",
 			"chat",
 			"coordinates",
@@ -244,7 +242,10 @@ test("property: the state copies what the observation shows and derives the rest
 			"subtitles",
 			"surfaces",
 			"weather",
-		]);
+		];
+
+		for (const key of Object.keys(state)) expect(allowed).toContain(key);
+		expect(Object.values(state).every((value) => value !== undefined)).toBe(true);
 		expect(text.length).toBeLessThanOrEqual(STATE_TEXT_CHARS);
 
 		for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
@@ -254,26 +255,9 @@ const fairStateBase: Observation = {
 	frame: "b:1",
 	width: 854,
 	height: 480,
-	png: null,
 	capturedAt: new Date(0).toISOString(),
-	screen: { id: 1, kind: "game", title: null },
-	hud: null,
-	hotbar: null,
+	screen: { id: 1, kind: "game" },
 	slots: [],
-	carried: null,
-	camera: null,
-	inBlock: null,
-	coordinates: null,
-	effects: null,
-	inventory: null,
-	sky: null,
-	weather: null,
-	heightGrid: null,
-	crosshair: null,
-	entities: null,
-	visibleSurfaces: null,
-	screenCues: null,
-	subtitles: null,
 };
 
 test("the ground names the cells straight ahead, then the fluids and deep drops beside them, nearest first", () => {
@@ -323,12 +307,12 @@ test("the state text names the nearest entities in view with their game id, a ro
 	const box = (left: number) => ({ left, top: 100, right: left + 60, bottom: 300 });
 
 	const entities: SeenEntity[] = [
-		{ kind: "cow", box: box(780), item: null, blocks: 9, name: null },
-		{ kind: "zombie", box: box(10), item: null, blocks: 4, name: null },
-		{ kind: "skeleton", box: box(400), item: null, blocks: null, name: null },
-		{ kind: "pig", box: box(10), item: null, blocks: 3, name: null },
-		{ kind: "sheep", box: box(10), item: null, blocks: 5, name: null },
-		{ kind: "spider", box: box(10), item: null, blocks: 6, name: null },
+		{ kind: "cow", box: box(780), blocks: 9 },
+		{ kind: "zombie", box: box(10), blocks: 4 },
+		{ kind: "skeleton", box: box(400) },
+		{ kind: "pig", box: box(10), blocks: 3 },
+		{ kind: "sheep", box: box(10), blocks: 5 },
+		{ kind: "spider", box: box(10), blocks: 6 },
 	];
 
 	const text = stateText(fairState({ ...fairStateBase, entities, coordinates: { x: 12.34, y: 64, z: -3 } }));
@@ -341,44 +325,44 @@ test("the state text names the nearest entities in view with their game id, a ro
 });
 
 test("another player is shown with its name in the entities and the state text", () => {
-	const entities: SeenEntity[] = [{ kind: "player", box: { left: 700, top: 100, right: 760, bottom: 300 }, item: null, blocks: 5, name: "lamo_e5" }];
+	const entities: SeenEntity[] = [{ kind: "player", box: { left: 700, top: 100, right: 760, bottom: 300 }, blocks: 5, name: "lamo_e5" }];
 
 	const seen = fairState({ ...fairStateBase, entities });
 
-	expect(seen.entities).toEqual([{ kind: "player", item: null, blocks: 5, name: "lamo_e5", side: "right", size: "large" }]);
+	expect(seen.entities).toEqual([{ kind: "player", blocks: 5, name: "lamo_e5", side: "right", size: "large" }]);
 	expect(stateText(seen)).toContain("nearby: player (lamo_e5) 6 right");
 });
 
 test("a named dropped item is shown with its name in the entities, and an unnamed one is plain", () => {
 	const entities: SeenEntity[] = [
-		{ kind: "item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "oak_log", blocks: 3, name: null },
-		{ kind: "item", box: { left: 100, top: 300, right: 110, bottom: 310 }, item: null, blocks: null, name: null },
+		{ kind: "item", box: { left: 400, top: 300, right: 440, bottom: 340 }, item: "oak_log", blocks: 3 },
+		{ kind: "item", box: { left: 100, top: 300, right: 110, bottom: 310 } },
 	];
 
 	const seen = fairState({ ...fairStateBase, entities });
 
 	expect(seen.entities).toEqual([
-		{ kind: "item", item: "oak_log", blocks: 3, name: null, side: "ahead", size: "small" },
-		{ kind: "item", item: null, blocks: null, name: null, side: "left", size: "small" },
+		{ kind: "item", item: "oak_log", blocks: 3, side: "ahead", size: "small" },
+		{ kind: "item", side: "left", size: "small" },
 	]);
 	expect(stateText(seen)).toContain("nearby: item (oak_log) 3 ahead, item left");
 });
 
 test("surfaces are placed across and down the frame, sized by their share of the grid, and named in the text", () => {
 	const surfaces: VisibleSurface[] = [
-		{ name: "grass_block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 }, blocks: null },
+		{ name: "grass_block", box: { left: 0, top: 240, right: 854, bottom: 480 }, cells: 200, turn: { yaw: 0, pitch: 30 } },
 		{ name: "oak_log", box: { left: 600, top: 150, right: 640, bottom: 250 }, cells: 4, turn: { yaw: 25, pitch: -5 }, blocks: 7 },
 	];
 
 	const seen = fairState({ ...fairStateBase, visibleSurfaces: surfaces });
 
 	expect(seen.surfaces).toEqual([
-		{ name: "grass_block", side: "ahead", level: "low", size: "large", blocks: null },
+		{ name: "grass_block", side: "ahead", level: "low", size: "large" },
 		{ name: "oak_log", side: "right", level: "middle", size: "small", blocks: 7 },
 	]);
 	expect(stateText(seen)).toContain("surfaces: grass_block ahead low large, oak_log right middle small 7b");
 	expect(fairState({ ...fairStateBase, visibleSurfaces: [] }).surfaces).toEqual([]);
-	expect(fairState(fairStateBase).surfaces).toBeNull();
+	expect(fairState(fairStateBase).surfaces).toBeUndefined();
 });
 
 test("the cues are named in one line, each only while drawn, and a report of nothing says so", () => {
@@ -386,35 +370,30 @@ test("the cues are named in one line, each only while drawn, and a report of not
 		crack: 4,
 		attack: { where: "crosshair", eighths: 5 },
 		overlays: ["fire", "water"],
-		furnace: { flame: 6, arrow: null },
+		furnace: { flame: 6 },
 		actionBar: "Sleeping through the night",
 		title: "Day 3",
-		subtitle: null,
 	};
 
 	const seen = fairState({ ...fairStateBase, screenCues: cues });
-	const nothing: ScreenCues = { crack: null, attack: null, overlays: [], furnace: null, actionBar: null, title: null, subtitle: null };
+	const nothing: ScreenCues = { overlays: [] };
 
 	expect(seen.cues).toEqual(cues);
 	expect(stateText(seen)).toContain('cues: crack stage 4/9; attack bar 5/8 at the crosshair; overlays fire water; furnace flame 6/8; action bar "Sleeping through the night"; title "Day 3"');
 	expect(stateText(fairState({ ...fairStateBase, screenCues: nothing }))).toContain("cues: none drawn");
 	expect(stateText(fairState(fairStateBase))).not.toContain("cues:");
-	expect(fairState(fairStateBase).cues).toBeNull();
+	expect(fairState(fairStateBase).cues).toBeUndefined();
 });
 
 test("caption rows are copied as drawn, and the text puts the arrow on the side vanilla draws it", () => {
-	const subtitles = [
-		{ text: "Zombie groans", cue: "left" as const },
-		{ text: "Water flows", cue: null },
-		{ text: "Skeleton rattles", cue: "right" as const },
-	];
+	const subtitles = [{ text: "Zombie groans", cue: "left" as const }, { text: "Water flows" }, { text: "Skeleton rattles", cue: "right" as const }];
 
 	const seen = fairState({ ...fairStateBase, subtitles });
 
 	expect(seen.subtitles).toEqual(subtitles);
 	expect(stateText(seen)).toContain("subtitles: < Zombie groans, Water flows, Skeleton rattles >");
 	expect(stateText(fairState({ ...fairStateBase, subtitles: [] }))).toContain("subtitles: none");
-	expect(fairState(fairStateBase).subtitles).toBeNull();
+	expect(fairState(fairStateBase).subtitles).toBeUndefined();
 	expect(stateText(fairState(fairStateBase))).not.toContain("subtitles");
 });
 
@@ -423,7 +402,7 @@ test("property: over the simulator's states, the state matches the observation a
 		async (tc) => {
 			const clock = new VirtualClock(0);
 			const world = new World();
-			const entities = [{ kind: "skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, item: null, blocks: 7, name: null }];
+			const entities = [{ kind: "skeleton", box: { left: 400, top: 100, right: 460, bottom: 300 }, blocks: 7 }];
 			const visibleSurfaces = [{ name: "stone", box: { left: 0, top: 300, right: 854, bottom: 480 }, cells: 120, turn: { yaw: 0, pitch: 25 }, blocks: 3 }];
 
 			const sim = new GameSim({
@@ -450,13 +429,13 @@ test("property: over the simulator's states, the state matches the observation a
 			expect(dump?.state).toEqual(seen === null ? undefined : fairState(seen));
 			expect(dump?.state.camera).toEqual(world.camera());
 			expect(dump?.state.inBlock).toEqual(world.inBlock());
-			expect(dump?.state.entities).toEqual([{ kind: "skeleton", item: null, blocks: 7, name: null, side: "ahead", size: "large" }]);
+			expect(dump?.state.entities).toEqual([{ kind: "skeleton", blocks: 7, side: "ahead", size: "large" }]);
 			expect(dump?.text).toContain("nearby: skeleton 8 ahead");
-			expect(dump?.state.surfaces).toBeNull();
-			expect(dump?.state.cues).toBeNull();
+			expect(dump?.state.surfaces).toBeUndefined();
+			expect(dump?.state.cues).toBeUndefined();
 			const surfaces = await clock.until(game.state(["visibleSurfaces"]));
 			expect(surfaces?.state.surfaces).toEqual([{ name: "stone", side: "ahead", level: "low", size: "large", blocks: 3 }]);
-			expect(surfaces?.state.entities).toBeNull();
+			expect(surfaces?.state.entities).toBeUndefined();
 
 			sim.stop();
 		},

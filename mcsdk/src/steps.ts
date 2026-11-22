@@ -43,7 +43,7 @@ export const seenOf = ({ png: _png, ...seen }: Observation): Seen => seen;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (null air being full). */
+/** The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full). */
 export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
 	const air = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
@@ -52,7 +52,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 
 	if (on("screen") && now.screen?.id !== last.screen?.id) return "screen";
 
-	if (last.hud === null || now.hud === null) return null;
+	if (last.hud === undefined || now.hud === undefined) return null;
 
 	if (on("damage") && now.hud.health < last.hud.health) return "damage";
 
@@ -166,7 +166,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 			if (fired !== null) return end(fired);
 			const inBlock = now.inBlock;
 
-			if (drive.walks === true && inBlock !== null && still.inBlock !== null) {
+			if (drive.walks === true && inBlock !== undefined && still.inBlock !== undefined) {
 				if (inBlock.x !== still.inBlock.x || inBlock.z !== still.inBlock.z) still = { at: performance.now(), inBlock, frames: new Set([now.frame]) };
 				else {
 					still.frames.add(now.frame);
@@ -211,7 +211,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 };
 
 /** The dropped items a frame shows, each with its name when the run's reads name it. */
-const droppedIn = (seen: Observation): Dropped[] => (seen.entities ?? []).filter((entity) => entity.kind === "item").map((entity) => (entity.item === null ? {} : { name: entity.item }));
+const droppedIn = (seen: Observation): Dropped[] => (seen.entities ?? []).filter((entity) => entity.kind === "item").map((entity) => (entity.item === undefined ? {} : { name: entity.item }));
 
 /**
  * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed

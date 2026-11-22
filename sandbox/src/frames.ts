@@ -6,7 +6,7 @@ export const FRAMES_OFF_MESSAGE =
 
 /** The section of the workspace's HARNESS.md for a run with frames off. */
 export const FRAMES_OFF_DOC =
-	"This run has frames off. `observe` gives each frame's id, its size and every text read the run has on, but no image: `png` is null, and `pixels: true` is refused. `mcsdk.ai.generate` and `mcsdk.ai.decide` refuse `images`. `read` reads text files and refuses image files. A death's message names no frame. The README's parts on looking at a frame do not apply.";
+	"This run has frames off. `observe` gives each frame's id, its size and every text read the run has on, but no image: `png` is absent, and `pixels: true` is refused. `mcsdk.ai.generate` and `mcsdk.ai.decide` refuse `images`. `read` reads text files and refuses image files. A death's message names no frame. The README's parts on looking at a frame do not apply.";
 
 /** An invariant of a frames-off run broke: a model request carried an image. */
 export class ImageInRequest extends Error {

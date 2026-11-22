@@ -2,6 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { type TSchema, Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
+import { present } from "../../../mcsdk/src/present.ts";
 import type * as sdk from "../../../mcsdk/src/public.ts";
 
 /**
@@ -18,9 +19,10 @@ const SLOT_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting
 
 export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
 
-export type Hotbar = sdk.Hotbar;
+/** A hotbar stack as the mod reports it: `durability` is null while the item's bar is not drawn. */
+export type HotbarStack = sdk.Stack & { durability: number | null };
 
-export type HotbarStack = sdk.HotbarStack;
+export type Hotbar = { slots: readonly (HotbarStack | null)[]; selected: number };
 
 /** The parts of a menu, named the same in every menu: the player's hotbar, the rest of the inventory, armor and off hand, a crafting grid, a result slot, and any other container. */
 export const SLOT_GROUPS = ["hotbar", "inventory", "armor", "offhand", "crafting", "result", "container"] as const;
@@ -132,6 +134,19 @@ export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenS
 
 	return Result.ok(raw);
 }
+
+/** `hud` as the agent sees it: `air` is absent where the mod gave none. */
+export const shownHud = (hud: Hud | null): sdk.Hud | undefined => {
+	if (hud === null) return undefined;
+
+	return present({ health: hud.health, hunger: hud.hunger, armor: hud.armor, air: hud.air ?? undefined, xpLevel: hud.xpLevel });
+};
+
+/** `hotbar` as the agent sees it: a stack's `durability` is absent where no bar is drawn. */
+export const shownHotbar = (hotbar: Hotbar | null): sdk.Hotbar | undefined =>
+	hotbar === null
+		? undefined
+		: { selected: hotbar.selected, slots: hotbar.slots.map((stack) => (stack === null ? null : present({ name: stack.name, count: stack.count, durability: stack.durability ?? undefined }))) };
 
 export const FULL_HUD: Hud = { health: 20, hunger: 20, armor: 0, air: null, xpLevel: 0 };
 

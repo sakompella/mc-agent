@@ -59,7 +59,7 @@ export const createAi = (options: AiOptions) => {
 	const blob = (body: string): string => writeBlob(join(options.records, "blobs"), scrub(body));
 
 	const observe = (observation: Observation): void => {
-		if (observation.png !== null) blob(observation.png);
+		if (observation.png !== undefined) blob(observation.png);
 	};
 
 	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {

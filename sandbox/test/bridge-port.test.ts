@@ -524,7 +524,7 @@ describe("BridgePort over the current bridge", () => {
 			switch: "entities",
 			path: "/entities",
 			body: { entities: [{ kind: "zombie", box: { left: 0.25, top: 0.5, right: 0.5, bottom: 1 } }] },
-			parsed: [{ kind: "zombie", box: { left: 160, top: 180, right: 320, bottom: 360 }, item: null, blocks: null, name: null }],
+			parsed: [{ kind: "zombie", box: { left: 160, top: 180, right: 320, bottom: 360 } }],
 		},
 		{
 			switch: "visibleSurfaces",
@@ -540,10 +540,8 @@ describe("BridgePort over the current bridge", () => {
 				crack: 4,
 				attack: { where: "hotbar", eighths: 5 },
 				overlays: ["fire", "powderSnow"],
-				furnace: { flame: null, arrow: 3 },
+				furnace: { arrow: 3 },
 				actionBar: "Sleeping through the night",
-				title: null,
-				subtitle: null,
 			},
 		},
 	] as const)("the --$switch switch", (read) => {
@@ -629,7 +627,7 @@ describe("BridgePort over the current bridge", () => {
 		bridge.entities.body = { entities: [{ kind: "cow", box: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 } }] };
 		bridge.frameSize = { width: 854, height: 480 };
 		const port = portOf(bridge, 150, { entities: true });
-		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "cow", box: { left: 85, top: 96, right: 257, bottom: 192 }, item: null, blocks: null, name: null }]);
+		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
 		bridge.stop();
@@ -640,7 +638,7 @@ describe("BridgePort over the current bridge", () => {
 		const player = { kind: "player", box: { left: 0, top: 0, right: 0.5, bottom: 0.5 } };
 		bridge.entities.body = { entities: [{ ...player, name: "lamo_e5" }] };
 		const port = portOf(bridge, 150, { entities: true });
-		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "player", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: null, blocks: null, name: "lamo_e5" }]);
+		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "player", box: { left: 0, top: 0, right: 320, bottom: 180 }, name: "lamo_e5" }]);
 		bridge.entities.body = { entities: [{ ...player, name: "Lamo E5 at 10 64" }] };
 		expect((await port.newestFrame()).unwrap("a position for a name")?.entities).toBeNull();
 		bridge.stop();
@@ -654,7 +652,7 @@ describe("BridgePort over the current bridge", () => {
 		await without.newestFrame();
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7");
 		const port = portOf(bridge, 150, { entities: true, itemNames: true });
-		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log", blocks: null, name: null }]);
+		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log" }]);
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7&items=1");
 		bridge.entities.body = { entities: [{ ...item, item: "Oak Log 10 64" }] };
 		expect((await port.newestFrame()).unwrap("a count for a name")?.entities).toBeNull();
@@ -666,7 +664,7 @@ describe("BridgePort over the current bridge", () => {
 		const surface = { name: "stone", box: { left: 0, top: 0, right: 1, bottom: 1 }, cells: 576, turn: { yaw: 0, pitch: 0 } };
 		bridge.surfaces.body = { surfaces: [surface] };
 		const port = portOf(bridge, 150, { visibleSurfaces: true });
-		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 }, blocks: null }]);
+		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 } }]);
 		bridge.surfaces.body = { surfaces: [{ ...surface, blocks: 13 }] };
 		expect((await port.newestFrame()).unwrap("too precise")?.visibleSurfaces).toBeNull();
 		bridge.stop();
@@ -676,7 +674,7 @@ describe("BridgePort over the current bridge", () => {
 		const bridge = new FakeBridge();
 		bridge.cues.body = {};
 		const port = portOf(bridge, 150, { screenCues: true });
-		expect((await port.newestFrame()).unwrap("nothing drawn")?.screenCues).toEqual({ crack: null, attack: null, overlays: [], furnace: null, actionBar: null, title: null, subtitle: null });
+		expect((await port.newestFrame()).unwrap("nothing drawn")?.screenCues).toEqual({ overlays: [] });
 
 		for (const body of [{ crack: 10 }, { attack: { where: "hotbar", eighths: 9 } }, { furnace: { flame: 0 } }, { overlays: ["fire", "fire"] }, { overlays: [] }, { title: "" }]) {
 			bridge.cues.body = body;
@@ -922,13 +920,13 @@ describe("subtitles over the current bridge", () => {
 		expect(bridge.paths).not.toContain("/subtitles");
 		const port = portOf(bridge, 150, { subtitles: true });
 
-		for (let i = 1; i <= 6; i++) bridge.captions.draw([{ text: "Water flows", cue: i % 2 === 0 ? "right" : null }]);
+		for (let i = 1; i <= 6; i++) bridge.captions.draw([{ text: "Water flows", cue: i % 2 === 0 ? "right" : undefined }]);
 		const read = (await port.readSubtitles(3)).unwrap("read");
 		expect(read).toMatchObject({ boot: bridge.captions.boot, oldest: 3, newest: 7 });
 		expect(read?.events.map(({ seq, rows }) => [seq, rows[0]?.cue])).toEqual([
-			[4, null],
+			[4, undefined],
 			[5, "right"],
-			[6, null],
+			[6, undefined],
 			[7, "right"],
 		]);
 		bridge.stop();
@@ -937,7 +935,7 @@ describe("subtitles over the current bridge", () => {
 	test("an answer with an extra key or a row past the bound is an error", async () => {
 		const bridge = new FakeBridge();
 		const port = portOf(bridge, 150, { subtitles: true });
-		bridge.captions.draw(Array.from({ length: 9 }, (_, i) => ({ text: `row ${i}`, cue: null })));
+		bridge.captions.draw(Array.from({ length: 9 }, (_, i) => ({ text: `row ${i}` })));
 		expect((await port.readSubtitles(0)).isErr()).toBe(true);
 		bridge.stop();
 	});

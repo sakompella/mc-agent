@@ -4,7 +4,7 @@ import { join } from "node:path";
 import { connect } from "../../mcsdk/src/client.ts";
 import { simRun, simRuntime } from "./support.ts";
 
-const PROGRAM = { program: { path: "/work/code/watch.ts", source: null } };
+const PROGRAM = { program: { path: "/work/code/watch.ts" } };
 
 test("a note goes into the events under its execution and program, answers its seq and is traced", async () => {
 	const run = await simRun();
