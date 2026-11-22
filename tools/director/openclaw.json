@@ -18,34 +18,6 @@
   "models": {
     "mode": "merge",
     "providers": {
-      "cerebras": {
-        "baseUrl": "${CEREBRAS_BASE_URL}",
-        "apiKey": "${CEREBRAS_API_KEY}",
-        "api": "openai-completions",
-        "timeoutSeconds": 300,
-        "models": [
-          {
-            "id": "moonshotai-kimi-k3.1-pro-trial",
-            "name": "Kimi K3.1 Pro (Cerebras)",
-            "reasoning": true,
-            "input": [
-              "text",
-              "image"
-            ],
-            "contextWindow": 262144,
-            "contextTokens": 32000,
-            "maxTokens": 12000,
-            "compat": {
-              "supportsUsageInStreaming": true,
-              "supportedReasoningEfforts": [
-                "low",
-                "medium",
-                "high"
-              ]
-            }
-          }
-        ]
-      },
       "anthropic": {
         "baseUrl": "${ANTHROPIC_BASE_URL}",
         "apiKey": "${ANTHROPIC_API_KEY}",
@@ -71,15 +43,9 @@
       "workspace": "${DIRECTOR_HOME}/state/workspace",
       "skipBootstrap": true,
       "model": {
-        "primary": "${DIRECTOR_MODEL}",
-        "fallbacks": [
-          "anthropic/claude-sonnet-5-5"
-        ]
+        "primary": "anthropic/claude-sonnet-5-5"
       },
       "models": {
-        "cerebras/moonshotai-kimi-k3.1-pro-trial": {
-          "alias": "kimi"
-        },
         "anthropic/claude-sonnet-5-5": {
           "alias": "sonnet"
         }
@@ -88,8 +54,7 @@
       "timeoutSeconds": 900,
       "utilityModel": "",
       "compaction": {
-        "thinkingLevel": "off",
-        "model": "anthropic/claude-sonnet-5-5"
+        "thinkingLevel": "off"
       }
     }
   },
