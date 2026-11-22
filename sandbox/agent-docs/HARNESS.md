@@ -10,7 +10,7 @@ The tool calls of one reply run at the same time. If a reply has a bash call, al
 
 ## bash
 
-The sandbox has bun, bash, the usual shell tools and python3 (standard library only).
+The sandbox has bun, bash, the usual shell tools (grep, sed, awk, diff, file) and python3 (standard library only).
 
 A bash call waits up to the run's bash wait (the section `bash wait` at the end of this file) for its command. If the command ends by then, the call answers with its exit code and the tail of its output. If the command is still running, the call answers `running, id N`, and the command keeps running. When it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. With `async: true`, the call answers `running, id N` at once.
 
