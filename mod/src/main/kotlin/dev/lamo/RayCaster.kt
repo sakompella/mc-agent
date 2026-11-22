@@ -37,12 +37,12 @@ class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: Fluid
     val airBoundsSafe =
         drawn == collision &&
             drawn.size == 1 &&
-            drawn.single().let {
-                it.minX == 0.0 &&
-                    it.maxX == 1.0 &&
-                    it.minZ == 0.0 &&
-                    it.maxZ == 1.0 &&
-                    ((it.minY == 0.0 && (it.maxY == 0.5 || it.maxY == 1.0)) || (it.minY == 0.5 && it.maxY == 1.0))
+            drawn.single().let { shape ->
+                shape.minX == 0.0 &&
+                    shape.maxX == 1.0 &&
+                    shape.minZ == 0.0 &&
+                    shape.maxZ == 1.0 &&
+                    ((shape.minY == 0.0 && (shape.maxY == 0.5 || shape.maxY == 1.0)) || (shape.minY == 0.5 && shape.maxY == 1.0))
             }
 
     /**
@@ -121,9 +121,9 @@ object RayCaster {
         var y = floor(eye.y).toInt()
         var z = floor(eye.z).toInt()
         val own = world.at(x, y, z).fluid?.takeIf { eye.y < y + it.surface }?.kind
-        val stepX = if (direction.x > 0) 1 else -1
-        val stepY = if (direction.y > 0) 1 else -1
-        val stepZ = if (direction.z > 0) 1 else -1
+        val stepX = stepOf(direction.x)
+        val stepY = stepOf(direction.y)
+        val stepZ = stepOf(direction.z)
         val deltaX = delta(direction.x)
         val deltaY = delta(direction.y)
         val deltaZ = delta(direction.z)
@@ -133,7 +133,7 @@ object RayCaster {
         var entered = 0.0
         while (entered <= limit) {
             val leaves = min(nextX, min(nextY, nextZ))
-            val hit = hitIn(world.at(x, y, z), x, y, z, eye, direction, entered, leaves, own)
+            val hit = hitIn(Crossing(world.at(x, y, z), x, y, z, entered, leaves), eye, direction, own)
             if (hit != null && hit.distance <= limit) return RaySample(eye, direction, hit.distance, hit.end, hit.stop)
             entered = leaves
             when (leaves) {
@@ -155,48 +155,73 @@ object RayCaster {
         else RaySample(eye, direction, length, RayEnd.Clear)
     }
 
+    private fun stepOf(direction: Double) = if (direction > 0) 1 else -1
+
     private class Hit(val distance: Double, val end: RayEnd, val stop: Stop)
 
-    /** The nearest thing the ray meets in the block space at [x], [y], [z], which it crosses from [entered] to [leaves]. */
-    private fun hitIn(view: BlockView, x: Int, y: Int, z: Int, eye: Vector3, direction: Vector3, entered: Double, leaves: Double, own: FluidKind?): Hit? {
+    /** The block space [view] at [x], [y], [z], which the ray crosses from [entered] to [leaves]. */
+    private class Crossing(val view: BlockView, val x: Int, val y: Int, val z: Int, val entered: Double, val leaves: Double)
+
+    /** The nearest thing offered so far. A block and a fluid's edge at the same point: the block is what is seen there. */
+    private class Nearest {
         var best: Hit? = null
-        // A block and a fluid's edge at the same point: the block is what is seen there.
+
         fun offer(t: Double, end: RayEnd, stop: Stop) {
             val current = best
             if (current == null || t < current.distance - (if (end == RayEnd.NotGround) SLACK else 0.0)) best = Hit(t, end, stop)
         }
+    }
+
+    /** The nearest thing the ray meets in the block space of [cell]. */
+    private fun hitIn(cell: Crossing, eye: Vector3, direction: Vector3, own: FluidKind?): Hit? {
+        val nearest = Nearest()
+        offerDrawn(cell, eye, direction, nearest)
+        offerFluid(cell, eye, direction, own, nearest)
+        return nearest.best
+    }
+
+    private fun offerDrawn(cell: Crossing, eye: Vector3, direction: Vector3, nearest: Nearest) {
+        val view = cell.view
+        val x = cell.x
+        val y = cell.y
+        val z = cell.z
         for (box in view.drawn) {
             val (t, face) = entry(box.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction) ?: continue
             // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
             if (face == null) {
-                offer(0.0, RayEnd.NotGround, Stop.Block(x, y, z))
+                nearest.offer(0.0, RayEnd.NotGround, Stop.Block(x, y, z))
             } else {
                 // A collision face must coincide with the face actually seen. Fence collision tops above their drawn tops do not.
                 val colliding =
-                    view.collision.any {
-                        val collisionHit = entry(it.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
+                    view.collision.any { shape ->
+                        val collisionHit = entry(shape.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
                         collisionHit != null && collisionHit.second == face && abs(collisionHit.first - t) <= SLACK
                     }
                 val surface = if (colliding && face != Face.DOWN) eye.y + direction.y * t else null
-                offer(t, RayEnd.Block(x, y, z, face, surface, view.airBoundsSafe), Stop.Block(x, y, z))
+                nearest.offer(t, RayEnd.Block(x, y, z, face, surface, view.airBoundsSafe), Stop.Block(x, y, z))
             }
         }
-        val fluid = view.fluid
+    }
+
+    private fun offerFluid(cell: Crossing, eye: Vector3, direction: Vector3, own: FluidKind?, nearest: Nearest) {
+        val x = cell.x
+        val y = cell.y
+        val z = cell.z
+        val fluid = cell.view.fluid
         if (own != null) {
             // The ray enters a block space of its own fluid across a shared face, so its entry is on the fluid's surface at most.
             // What is seen where it leaves is its surface, or the other fluid that borders it.
-            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK)
-                offer(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
-            else if (direction.y > 0) {
+            if (fluid == null || fluid.kind != own || eye.y + direction.y * cell.entered > y + fluid.surface + SLACK) {
+                nearest.offer(cell.entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
+            } else if (direction.y > 0) {
                 val surface = (y + fluid.surface - eye.y) / direction.y
-                if (surface < leaves) offer(max(surface, entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
+                if (surface < cell.leaves) nearest.offer(max(surface, cell.entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
             }
         } else if (fluid != null) {
             entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let {
-                offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z))
+                nearest.offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z))
             }
         }
-        return best
     }
 
     /**

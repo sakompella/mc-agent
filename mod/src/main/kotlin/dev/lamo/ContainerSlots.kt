@@ -9,6 +9,8 @@ import net.minecraft.world.inventory.Slot
 
 /** One visible-slot policy for screen reports and named clicks. Client thread only. */
 internal object ContainerSlots {
+    private const val ITEM_SIZE = 16
+
     // Creative tabs rearrange and hide slots independently of isActive. Point clicks still work there.
     fun supported(type: Class<*>): Boolean =
         AbstractContainerScreen::class.java.isAssignableFrom(type) && !CreativeModeInventoryScreen::class.java.isAssignableFrom(type)
@@ -43,7 +45,7 @@ internal object ContainerSlots {
     fun center(left: Int, top: Int, slotX: Int, slotY: Int, width: Int, height: Int): GuiPoint? {
         val x = left.toDouble() + slotX
         val y = top.toDouble() + slotY
-        if (x < 0 || y < 0 || x + 16 > width || y + 16 > height) return null
-        return GuiPoint(x + 8, y + 8)
+        if (x !in 0.0..(width - ITEM_SIZE).toDouble() || y !in 0.0..(height - ITEM_SIZE).toDouble()) return null
+        return GuiPoint(x + ITEM_SIZE / 2, y + ITEM_SIZE / 2)
     }
 }

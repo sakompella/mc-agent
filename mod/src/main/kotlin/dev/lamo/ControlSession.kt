@@ -83,6 +83,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
      * [moved] is how far the player's feet moved over the hold this command started, once that hold has ended. [firstFrame] is the first frame captured after
      * the command was applied, which is the first to show it.
      */
+    @Suppress("DataClassShouldBeImmutable") // status() hands out copy() snapshots while the machine keeps updating the live record
     data class Record(
         val receipt: Receipt,
         var state: CommandState,
@@ -118,17 +119,6 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private var span: Span? = null
     private val unframed = mutableListOf<Record>()
 
-    companion object {
-        /**
-         * Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then
-         * is under 0.01.
-         */
-        private const val REST_STEP = 0.01
-
-        /** The longest a measurement runs on after its keys are released, such as a fall that has not landed. */
-        private const val SETTLE_CAP_MS = 1000L
-    }
-
     @Synchronized
     fun acquire(now: Long, leaseMs: Long = 1000): Grant {
         require(leaseMs in 1..5000) { "leaseMs must be 1..5000" }
@@ -157,14 +147,18 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
         refusal(session, now)?.let {
             return rejected(it, now)
         }
-        val current = grant!!
-        // A lost renewal reply retries the immediately previous id. Return the same lease without extending it.
-        if (leaseId == previousLease) return Answer.Renewed(current.session, generation, current.lease, boot, now)
-        if (leaseId != current.lease.id) return rejected(Refusal.BAD_REQUEST, now)
-        val next = current.copy(lease = lease(now, leaseMs), nowMs = now)
-        previousLease = current.lease.id
-        grant = next
-        return Answer.Renewed(next.session, generation, next.lease, boot, now)
+        val current = checkNotNull(grant)
+        return when {
+            // A lost renewal reply retries the immediately previous id. Return the same lease without extending it.
+            leaseId == previousLease -> Answer.Renewed(current.session, generation, current.lease, boot, now)
+            leaseId != current.lease.id -> rejected(Refusal.BAD_REQUEST, now)
+            else -> {
+                val next = current.copy(lease = lease(now, leaseMs), nowMs = now)
+                previousLease = current.lease.id
+                grant = next
+                Answer.Renewed(next.session, generation, next.lease, boot, now)
+            }
+        }
     }
 
     @Synchronized
@@ -173,7 +167,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             return rejected(it, now)
         }
         generation++
-        grant = grant!!.copy(generation = generation, nowMs = now)
+        grant = checkNotNull(grant).copy(generation = generation, nowMs = now)
         releasePending = true
         return Answer.Stopped(generation, now, boot, now)
     }
@@ -223,23 +217,23 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             receipts.putIfAbsent(command.commandId, receipt)
             records[command.commandId] =
                 Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
-            while (records.size > 256) records.remove(records.keys.first { it != span?.command })
+            while (records.size > RETAINED_COMMANDS) records.remove(records.keys.first { it != span?.command })
         }
         return receipt
     }
 
     private fun end(command: ControlCommand, state: CommandState, now: Long, reason: Refusal? = null, turn: Turn? = null) {
         if (state == CommandState.REJECTED || state == CommandState.EXPIRED) log(reason?.wire ?: state.name.lowercase())
-        records[command.commandId]?.let {
-            it.state = state
-            it.reason = reason
-            it.turn = turn
+        records[command.commandId]?.let { record ->
+            record.state = state
+            record.reason = reason
+            record.turn = turn
             if (state == CommandState.APPLIED) {
-                it.appliedAtMs = now
-                unframed += it
-                if (unframed.size > 256) unframed.removeFirst()
+                record.appliedAtMs = now
+                unframed += record
+                if (unframed.size > RETAINED_COMMANDS) unframed.removeFirst()
             } else {
-                it.endedAtMs = now
+                record.endedAtMs = now
             }
         }
     }
@@ -273,10 +267,10 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     }
 
     private fun releaseSpan(now: Long, feet: Feet?) {
-        span?.let {
-            if (it.releasedAtMs != null) return
-            it.releasedAtMs = now
-            it.last = feet
+        span?.let { measuring ->
+            if (measuring.releasedAtMs != null) return
+            measuring.releasedAtMs = now
+            measuring.last = feet
         }
     }
 
@@ -303,37 +297,43 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     @Synchronized
     fun tick(now: Long, releaseKeys: () -> Unit, apply: (InputRequest) -> Application, heldKeys: () -> List<String>, feet: Feet?) {
         settleSpan(now, feet)
-        if (grant?.let { now >= it.lease.expiresAtMs } == true) {
-            log(Refusal.LEASE_EXPIRED.wire)
-            revoke(now)
-            grant = null
-        }
+        expireLease(now)
         if (releasePending) {
             releaseKeys()
             lastReleaseAtMs = now
             releasePending = false
             releaseSpan(now, feet)
         }
-        while (queue.isNotEmpty()) {
-            val command = queue.removeFirst()
-            when {
-                command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
-                command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
-                else ->
-                    when (val application = apply(command.input)) {
-                        is Application.Refused -> end(command, CommandState.REJECTED, now, application.reason)
-                        is Application.Applied -> {
-                            if (command.input.releaseAll) lastReleaseAtMs = now
-                            end(command, CommandState.APPLIED, now, turn = application.turn)
-                            measure(command.input, command.commandId, now, feet)
-                        }
-                    }
-            }
-        }
+        while (queue.isNotEmpty()) runCommand(queue.removeFirst(), now, apply, feet)
         span?.let { if (now >= it.endsAtMs) releaseSpan(now, feet) }
         val currentKeys = heldKeys()
         if (held.isNotEmpty() && currentKeys.isEmpty()) lastReleaseAtMs = now
         held = currentKeys
+    }
+
+    private fun expireLease(now: Long) {
+        if (grant?.let { now >= it.lease.expiresAtMs } == true) {
+            log(Refusal.LEASE_EXPIRED.wire)
+            revoke(now)
+            grant = null
+        }
+    }
+
+    /** Applies [command] unless its session is gone or its deadline passed, and records what happened to it. */
+    private fun runCommand(command: ControlCommand, now: Long, apply: (InputRequest) -> Application, feet: Feet?) {
+        when {
+            command.session != grant?.session || command.generation != generation -> end(command, CommandState.REVOKED, now)
+            command.deadlineMs <= now -> end(command, CommandState.EXPIRED, now, Refusal.EXPIRED)
+            else ->
+                when (val application = apply(command.input)) {
+                    is Application.Refused -> end(command, CommandState.REJECTED, now, application.reason)
+                    is Application.Applied -> {
+                        if (command.input.releaseAll) lastReleaseAtMs = now
+                        end(command, CommandState.APPLIED, now, turn = application.turn)
+                        measure(command.input, command.commandId, now, feet)
+                    }
+                }
+        }
     }
 
     @Synchronized
@@ -348,4 +348,18 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
             "heldKeys" to held,
             "lastReleaseAtMs" to lastReleaseAtMs,
         )
+
+    companion object {
+        /** How many commands the status keeps, and how many applied ones wait for their first frame. */
+        private const val RETAINED_COMMANDS = 256
+
+        /**
+         * Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then
+         * is under 0.01.
+         */
+        private const val REST_STEP = 0.01
+
+        /** The longest a measurement runs on after its keys are released, such as a fall that has not landed. */
+        private const val SETTLE_CAP_MS = 1000L
+    }
 }

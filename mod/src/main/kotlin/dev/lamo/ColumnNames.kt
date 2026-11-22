@@ -21,17 +21,25 @@ object ColumnNames {
         val asked = HashMap<Stop, String?>()
         val highest = HashMap<BlockColumn, Highest>()
         for (ray in rays) {
-            val stop = ray.stop ?: continue
-            val column = surfaceColumn(ray) ?: continue
-            if (stop !in asked) asked[stop] = nameOf(stop)?.takeIf(Sight::isName)
-            val name = asked[stop] ?: continue
+            val stop = ray.stop
+            val column = surfaceColumn(ray)
+            val name = if (stop != null && column != null) askedName(asked, stop, nameOf) else null
+            if (stop == null || column == null || name == null) continue
             val y = ray.eye.y + ray.direction.y * ray.length
             val candidate = Top(name, fluid = stop is Stop.Fluid)
             val current = highest[column]
-            if (current == null || y > current.y || (y == current.y && candidate.isBefore(current.top))) highest[column] = Highest(y, candidate)
+            if (current == null || current.isBeatenBy(y, candidate)) highest[column] = Highest(y, candidate)
         }
         return highest.mapValues { it.value.top }
     }
+
+    /** The name of [stop], asked once however many rays ended on it, null when it has none or is not a game id. */
+    private fun askedName(asked: MutableMap<Stop, String?>, stop: Stop, nameOf: (Stop) -> String?): String? {
+        if (stop !in asked) asked[stop] = nameOf(stop)?.takeIf(Sight::isName)
+        return asked[stop]
+    }
+
+    private fun Highest.isBeatenBy(otherY: Double, candidate: Top) = otherY > y || (otherY == y && candidate.isBefore(top))
 
     private fun Top.isBefore(other: Top) = name < other.name || (name == other.name && fluid && !other.fluid)
 

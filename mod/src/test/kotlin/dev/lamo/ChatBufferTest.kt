@@ -113,7 +113,7 @@ class ChatBufferTest {
     @Test
     fun anEmptyBufferHoldsNothingAndStartsAtOne() {
         val read = ChatBuffer("b").read(0)
-        assertEquals(listOf<Long>(), read.events.map { it.seq })
+        assertEquals(emptyList<Long>(), read.events.map { it.seq })
         assertEquals(1L, read.oldest)
         assertEquals(0L, read.newest)
     }

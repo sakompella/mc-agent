@@ -66,10 +66,12 @@ data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, 
         /** 400 (an [IllegalArgumentException]) for any other query. */
         fun parse(query: String?): HeightGridQuery {
             val match =
-                requireNotNull(shape.matchEntire(query ?: "")) {
-                    "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1"
+                requireNotNull(shape.matchEntire(query.orEmpty())) {
+                    "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, " +
+                        "then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1"
                 }
-            val (frame, names, ahead, from) = match.destructured
+            val (frame, names, ahead) = match.destructured
+            val from = match.groupValues.last()
             return HeightGridQuery(
                 frame.toLong(),
                 names.isNotEmpty(),
@@ -82,6 +84,8 @@ data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, 
 
 /** The block columns at or in front of the agent's own column, along the block axis nearest its facing, five rows wide, as text and, on request, names. */
 object HeightGrid {
+    private const val TURN_STEP_DEG = 15
+
     const val DEFAULT_FROM = 1
 
     val FROM = 0..DEFAULT_FROM
@@ -105,12 +109,12 @@ object HeightGrid {
     private val FORWARD = listOf(BlockColumn(0, 1), BlockColumn(-1, 0), BlockColumn(0, -1), BlockColumn(1, 0))
 
     /** Quarter turns from south of the block axis nearest [yawDeg], 0..3. */
-    private fun quarter(yawDeg: Double) = Math.floorMod((yawDeg / 90).roundToInt(), 4)
+    private fun quarter(yawDeg: Double) = Math.floorMod((yawDeg / QUARTER_TURN_DEGREES).roundToInt(), FORWARD.size)
 
     /** How far the grid's forward axis is turned from the view, to the nearest 15°, -45..45. Positive is to the right. */
     fun turnDeg(yawDeg: Double): Int {
-        val viewFromAxis = yawDeg - 90.0 * (yawDeg / 90).roundToInt()
-        return (-viewFromAxis / 15).roundToInt() * 15
+        val viewFromAxis = yawDeg - QUARTER_TURN_DEGREES * (yawDeg / QUARTER_TURN_DEGREES).roundToInt()
+        return (-viewFromAxis / TURN_STEP_DEG).roundToInt() * TURN_STEP_DEG
     }
 
     /** The column of each cell: row by row as in [LATERAL], each by [AHEAD]. */
@@ -134,10 +138,7 @@ object HeightGrid {
     }
 
     fun turnText(deg: Int): String =
-        when {
-            deg == 0 -> "grid lined up with your view"
-            else -> "grid turned ${abs(deg)}° ${if (deg > 0) "right" else "left"} of your view"
-        }
+        if (deg == 0) "grid lined up with your view" else "grid turned ${abs(deg)}° ${if (deg > 0) "right" else "left"} of your view"
 
     /** ASCII only. Equal bounds are an exact height; otherwise a trailing `?` marks bounds. */
     fun cellText(heights: ColumnHeights?): String {

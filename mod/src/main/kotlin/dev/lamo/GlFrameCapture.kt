@@ -13,18 +13,12 @@ internal object GlFrameCapture {
     private var width = 0
     private var height = 0
     private var fence = 0L
-    private var id = 0L
-    private var capturedAt = 0L
-    private var screenId = 0L
-    private var screenReport: ScreenReport? = null
-    private var camera: CameraAngles? = null
-    private var inBlock: InBlock? = null
-    private var position: Position? = null
+    private var pending: Lamo.FrameMeta? = null
     private var submitMs = 0.0
 
-    fun submit(frameId: Long, at: Long, screen: Long, report: ScreenReport?, angles: CameraAngles?, feetInBlock: InBlock?, feetPosition: Position?) {
+    fun submit(frame: Lamo.FrameMeta) {
         val target = Minecraft.getInstance().mainRenderTarget
-        val texture = target.colorTexture as GlTexture
+        val texture = checkNotNull(target.colorTexture) as GlTexture
         width = target.width
         height = target.height
         val start = System.nanoTime()
@@ -39,7 +33,7 @@ internal object GlFrameCapture {
             check(GL32.glCheckFramebufferStatus(GL32.GL_READ_FRAMEBUFFER) == GL32.GL_FRAMEBUFFER_COMPLETE) { "Capture framebuffer is incomplete" }
             GL32.glReadBuffer(GL32.GL_COLOR_ATTACHMENT0)
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, pbo)
-            GL32.glBufferData(GL32.GL_PIXEL_PACK_BUFFER, width.toLong() * height * 4, GL32.GL_STREAM_READ)
+            GL32.glBufferData(GL32.GL_PIXEL_PACK_BUFFER, width.toLong() * height * FramePixels.BYTES_PER_PIXEL, GL32.GL_STREAM_READ)
             GL32.glPixelStorei(GL32.GL_PACK_ALIGNMENT, 1)
             GL32.glPixelStorei(GL32.GL_PACK_ROW_LENGTH, 0)
             GL32.glPixelStorei(GL32.GL_PACK_SKIP_ROWS, 0)
@@ -48,18 +42,12 @@ internal object GlFrameCapture {
             fence = GL32.glFenceSync(GL32.GL_SYNC_GPU_COMMANDS_COMPLETE, 0)
             check(fence != 0L) { "Capture fence allocation failed" }
             GL32.glFlush()
-            id = frameId
-            capturedAt = at
-            screenId = screen
-            screenReport = report
-            camera = angles
-            inBlock = feetInBlock
-            position = feetPosition
+            pending = frame
         } finally {
             GL32.glBindFramebuffer(GL32.GL_READ_FRAMEBUFFER, oldFbo)
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, oldPbo)
             for ((parameter, value) in packState) GL32.glPixelStorei(parameter, value)
-            submitMs = (System.nanoTime() - start) / 1e6
+            submitMs = (System.nanoTime() - start) / NANOS_PER_MS
         }
     }
 
@@ -71,16 +59,14 @@ internal object GlFrameCapture {
             GL32.glDeleteSync(fence)
             fence = 0
             Lamo.busy.set(false)
-            throw IllegalStateException("Capture fence wait failed")
+            error("Capture fence wait failed")
         }
         val start = System.nanoTime()
         val oldPbo = GL32.glGetInteger(GL32.GL_PIXEL_PACK_BUFFER_BINDING)
-        val pixels = ByteArray(width * height * 4)
+        val pixels = ByteArray(width * height * FramePixels.BYTES_PER_PIXEL)
         try {
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, pbo)
-            val mapped =
-                GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, pixels.size.toLong(), GL32.GL_MAP_READ_BIT)
-                    ?: throw IllegalStateException("Capture PBO mapping failed")
+            val mapped = GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, pixels.size.toLong(), GL32.GL_MAP_READ_BIT) ?: error("Capture PBO mapping failed")
             try {
                 mapped.get(pixels)
             } finally {
@@ -91,27 +77,21 @@ internal object GlFrameCapture {
             GL32.glDeleteSync(fence)
             fence = 0
         }
-        val readback = submitMs + (System.nanoTime() - start) / 1e6
+        val readback = submitMs + (System.nanoTime() - start) / NANOS_PER_MS
         val w = width
         val h = height
-        val frameId = id
-        val at = capturedAt
-        val screen = screenId
-        val report = screenReport
-        val angles = camera
-        val feetInBlock = inBlock
-        val feetPosition = position
+        val meta = checkNotNull(pending)
         try {
             Lamo.convert.execute {
                 try {
                     val start = System.nanoTime()
                     val image = FramePixels.image(FramePixels.rgbaBottomUp(pixels, w, h), w, h)
-                    Lamo.newest = Lamo.Frame(frameId, at, readback, (System.nanoTime() - start) / 1e6, image, screen, report, angles, feetInBlock, feetPosition)
+                    Lamo.newest = Lamo.Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, image)
                 } finally {
                     Lamo.busy.set(false)
                 }
             }
-        } catch (e: RuntimeException) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) { // rethrown after the busy flag is released
             Lamo.busy.set(false)
             throw e
         }

@@ -160,29 +160,32 @@ object Sight {
             drawn
                 .filter { isName(it.kind) && (it.box.centre() - view.eye).length() <= range }
                 .mapNotNull { candidate ->
-                    val distance = (candidate.box.centre() - view.eye).length()
                     val others = drawn.filter { it !== candidate }.map { it.box }
-                    val shown =
-                        samples(candidate.box).mapNotNull { point ->
-                            view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
-                        }
-                    if (shown.isEmpty()) null
-                    else {
-                        val box = spanning(shown)
-                        val pixels = minOf((box.right - box.left) * width, (box.bottom - box.top) * height)
-                        if (pixels < MIN_ENTITY_PIXELS) null
-                        else
-                            SightedEntity(
-                                candidate.kind,
-                                box,
-                                if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
-                                wholeBlocks(distance),
-                                if (candidate.kind == PLAYER_KIND && distance <= NAME_TAG_RANGE) candidate.name()?.takeIf(::isPlayerName) else null,
-                                candidate.tag,
-                            )
-                    }
+                    val shown = visiblePoints(candidate, others, view, blockers, mask)
+                    if (shown.isEmpty()) null else sighted(candidate, shown, (candidate.box.centre() - view.eye).length(), width, height)
                 }
         return EntitiesReport(seen.sortedByDescending { (it.box.right - it.box.left) * (it.box.bottom - it.box.top) }.take(MAX_ENTITIES))
+    }
+
+    /** The sample points of [candidate]'s box that are on the screen, not under [mask], and in line of sight past [others] and [blockers]. */
+    private fun visiblePoints(candidate: Candidate, others: List<Box>, view: FrameView, blockers: VoxelWorld, mask: ScreenMask) =
+        samples(candidate.box).mapNotNull { point ->
+            view.onScreen(point)?.takeIf { !mask.covers(it) && inLineOfSight(blockers, others, view.eye, point) }
+        }
+
+    /** The entity the [shown] points make, or null when its box is under [MIN_ENTITY_PIXELS] on its smaller side in a frame [width] by [height]. */
+    private fun sighted(candidate: Candidate, shown: List<Pair<Double, Double>>, distance: Double, width: Int, height: Int): SightedEntity? {
+        val box = spanning(shown)
+        val pixels = minOf((box.right - box.left) * width, (box.bottom - box.top) * height)
+        if (pixels < MIN_ENTITY_PIXELS) return null
+        return SightedEntity(
+            candidate.kind,
+            box,
+            if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
+            wholeBlocks(distance),
+            if (candidate.kind == PLAYER_KIND && distance <= NAME_TAG_RANGE) candidate.name()?.takeIf(::isPlayerName) else null,
+            candidate.tag,
+        )
     }
 
     /** The box spanning [points], each in normalized device coordinates (x -1 at the left edge, y 1 at the top). */

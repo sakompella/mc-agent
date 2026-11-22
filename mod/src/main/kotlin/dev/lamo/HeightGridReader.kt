@@ -1,10 +1,15 @@
 package dev.lamo
 
+import com.mojang.blaze3d.systems.RenderSystem
+import com.mojang.blaze3d.vertex.PoseStack
 import dev.lamo.mixin.EntityRendererAccessor
+import dev.lamo.mixin.GameRendererAccessor
 import kotlin.math.min
 import net.minecraft.client.Camera
 import net.minecraft.client.Minecraft
 import net.minecraft.client.gui.render.state.ScreenArea
+import net.minecraft.client.model.geom.ModelPart
+import net.minecraft.client.renderer.item.ItemStackRenderState
 import net.minecraft.core.BlockPos
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.Pose
@@ -29,6 +34,10 @@ import org.joml.Matrix4fc
 internal object HeightGridReader {
     private const val REACH = 12.0
 
+    /** The hands' clip planes, in blocks. */
+    private const val NEAR_PLANE = 0.05
+    private const val FAR_PLANE = 1000.0
+
     /** What the frame being drawn was drawn with. [frame] is the [frameStarted] count it belongs to. */
     private class DrawnView(val frame: Long, val camera: Vec3, val yaw: Float, val partialTick: Float, val inverse: Matrix4d)
 
@@ -38,6 +47,8 @@ internal object HeightGridReader {
     private var renderDistanceEnd = Float.MAX_VALUE
     private val screenOcclusion = ScreenOcclusion()
     private var masksWanted = false
+
+    private var handProjection: Matrix4d? = null
 
     private val timer = ReadTimer("Height grid")
 
@@ -61,19 +72,17 @@ internal object HeightGridReader {
         )
     }
 
-    private var handProjection: Matrix4d? = null
-
     @JvmStatic
     fun beginHands(tick: Float) {
         if (!masksWanted) return
         val mc = Minecraft.getInstance()
         val window = mc.window
-        val fov = (mc.gameRenderer as dev.lamo.mixin.GameRendererAccessor).`lamo$handFov`(mc.gameRenderer.mainCamera, tick, false)
+        val fov = (mc.gameRenderer as GameRendererAccessor).`lamo$handFov`(mc.gameRenderer.mainCamera, tick, false)
         // GameRenderer uses its HUD projection for hands, not the world FOV. Model-view is still active here.
         handProjection =
             Matrix4d()
-                .perspective(Math.toRadians(fov.toDouble()), window.width.toDouble() / window.height, 0.05, 1000.0)
-                .mul(Matrix4d(com.mojang.blaze3d.systems.RenderSystem.getModelViewStack()))
+                .perspective(Math.toRadians(fov.toDouble()), window.width.toDouble() / window.height, NEAR_PLANE, FAR_PLANE)
+                .mul(Matrix4d(RenderSystem.getModelViewStack()))
     }
 
     @JvmStatic
@@ -82,7 +91,7 @@ internal object HeightGridReader {
     }
 
     @JvmStatic
-    fun handItemDrawn(item: net.minecraft.client.renderer.item.ItemStackRenderState, pose: com.mojang.blaze3d.vertex.PoseStack) {
+    fun handItemDrawn(item: ItemStackRenderState, pose: PoseStack) {
         val projection = handProjection ?: return
         if (item.isEmpty) return
         val box = item.modelBoundingBox
@@ -90,7 +99,7 @@ internal object HeightGridReader {
     }
 
     @JvmStatic
-    fun handPartDrawn(part: net.minecraft.client.model.geom.ModelPart, pose: com.mojang.blaze3d.vertex.PoseStack) {
+    fun handPartDrawn(part: ModelPart, pose: PoseStack) {
         val projection = handProjection ?: return
         if (!part.visible) return
         // Polygon vertices include skin/sleeve deformation, unlike Cube.min/max. visit includes each child's pose.
@@ -177,9 +186,11 @@ internal object HeightGridReader {
         val camera: Entity,
     )
 
+    private fun maskable() = masksWanted && !screenOcclusion.fullScreen
+
     /** The frame drawn since the last [frameStarted], or null when there is none, the game world is not on screen, or no read is wanted. */
     internal fun drawnFrame(mc: Minecraft): DrawnFrame? {
-        if (mc.screen != null || mc.overlay != null || !masksWanted || screenOcclusion.fullScreen) return null
+        if (mc.screen != null || mc.overlay != null || !maskable()) return null
         val drawn = drawn?.takeIf { it.frame == frames } ?: return null
         val player = mc.player ?: return null
         val level = mc.level ?: return null
@@ -221,21 +232,21 @@ internal object HeightGridReader {
             .getEntities(null, near) {
                 !(mc.options.cameraType.isFirstPerson && it === camera) && it.shouldRender(eye.x, eye.y, eye.z)
             }
-            .map {
-                val renderer = mc.entityRenderDispatcher.getRenderer(it) as EntityRendererAccessor
-                var bounds = renderer.`lamo$cullingBounds`(it).minmax(it.boundingBox)
+            .map { entity ->
+                val renderer = mc.entityRenderDispatcher.getRenderer(entity) as EntityRendererAccessor
+                var bounds = renderer.`lamo$cullingBounds`(entity).minmax(entity.boundingBox)
                 var extent = 0.0
                 for (pose in Pose.values()) {
-                    val dimensions = it.getDimensions(pose)
-                    bounds = bounds.minmax(dimensions.makeBoundingBox(it.position()))
+                    val dimensions = entity.getDimensions(pose)
+                    bounds = bounds.minmax(dimensions.makeBoundingBox(entity.position()))
                     extent = maxOf(extent, dimensions.width().toDouble(), dimensions.height().toDouble())
                 }
-                if (it.pose != Pose.STANDING && it.pose != Pose.CROUCHING) {
-                    val position = it.position()
+                if (entity.pose != Pose.STANDING && entity.pose != Pose.CROUCHING) {
+                    val position = entity.position()
                     val rotated = EntityOcclusion.rotatedPose(Vector3(position.x, position.y, position.z), extent)
                     bounds = bounds.minmax(AABB(rotated.minX, rotated.minY, rotated.minZ, rotated.maxX, rotated.maxY, rotated.maxZ))
                 }
-                val drawnAt = it.getPosition(partialTick).subtract(it.position())
+                val drawnAt = entity.getPosition(partialTick).subtract(entity.position())
                 val box = bounds.move(drawnAt)
                 EntityOcclusion.bounds(Box(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ))
             }

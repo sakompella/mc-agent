@@ -40,7 +40,7 @@ class FramePixelsTest {
             val width = random.nextInt(1, 120)
             val height = random.nextInt(1, 90)
             val rgb = IntArray(width * height) { random.nextInt() }
-            val copy = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).also { it.setRGB(0, 0, width, height, rgb, 0, width) }
+            val copy = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB).apply { setRGB(0, 0, width, height, rgb, 0, width) }
             val shared = FramePixels.image(rgb.copyOf(), width, height)
             assertEquals(BufferedImage.TYPE_INT_RGB, shared.type)
             assertArrayEquals((copy.raster.dataBuffer as DataBufferInt).data, (shared.raster.dataBuffer as DataBufferInt).data)

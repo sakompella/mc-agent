@@ -8,9 +8,9 @@ internal class SourceAllowlist private constructor(private val nets: List<Net>) 
     private class Net(val address: ByteArray, val prefix: Int) {
         fun contains(other: ByteArray): Boolean {
             if (other.size != address.size) return false
-            return (0 until prefix step 8).all { bit ->
-                val mask = 0xFF shl maxOf(0, 8 - (prefix - bit)) and 0xFF
-                address[bit / 8].toInt() and mask == other[bit / 8].toInt() and mask
+            return (0 until prefix step Byte.SIZE_BITS).all { bit ->
+                val mask = 0xFF shl maxOf(0, Byte.SIZE_BITS - (prefix - bit)) and 0xFF
+                address[bit / Byte.SIZE_BITS].toInt() and mask == other[bit / Byte.SIZE_BITS].toInt() and mask
             }
         }
     }
@@ -34,10 +34,11 @@ internal class SourceAllowlist private constructor(private val nets: List<Net>) 
                 try {
                     InetAddress.getByName(parts[0]).address
                 } catch (e: UnknownHostException) {
-                    throw IllegalArgumentException("Bad allow entry: $entry")
+                    throw IllegalArgumentException("Bad allow entry: $entry", e)
                 }
-            val prefix = if (parts.size == 2) parts[1].toIntOrNull() ?: throw IllegalArgumentException("Bad allow entry: $entry") else address.size * 8
-            require(prefix in 0..address.size * 8) { "Bad prefix: $entry" }
+            val prefix =
+                if (parts.size == 2) parts[1].toIntOrNull() ?: throw IllegalArgumentException("Bad allow entry: $entry") else address.size * Byte.SIZE_BITS
+            require(prefix in 0..address.size * Byte.SIZE_BITS) { "Bad prefix: $entry" }
             return Net(address, prefix)
         }
     }

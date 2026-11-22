@@ -47,7 +47,11 @@ data class Aim(val yawDeg: Double, val pitchDeg: Double) : Look {
     }
 
     /** The turn from a rotation of [yaw] and [pitch] to this direction: yaw the shorter way round, pitch to this one clamped to -90..90. */
-    fun from(yaw: Float, pitch: Float): Turn = Turn((yawDeg - yaw + 180.0).mod(360.0) - 180.0, pitchDeg.coerceIn(-90.0, 90.0) - pitch)
+    fun from(yaw: Float, pitch: Float): Turn =
+        Turn(
+            (yawDeg - yaw + HALF_TURN_DEGREES).mod(FULL_TURN_DEGREES) - HALF_TURN_DEGREES,
+            pitchDeg.coerceIn(-QUARTER_TURN_DEGREES, QUARTER_TURN_DEGREES) - pitch,
+        )
 }
 
 /** The player as a look turns it: its rotation in degrees, and vanilla's `Entity.turn`, which takes mouse input. */

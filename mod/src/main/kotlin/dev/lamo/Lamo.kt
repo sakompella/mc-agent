@@ -83,15 +83,6 @@ object Lamo : ClientModInitializer {
     internal val around = ReadLease<AroundReport>("Around")
     internal val screenCues = ReadLease<ScreenCuesReport>("Screen cues")
 
-    /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
-    internal fun readsWanted(now: Long) =
-        heightGrids.wanted(now) ||
-            crosshairs.wanted(now) ||
-            entitiesInView.wanted(now) ||
-            visibleSurfaces.wanted(now) ||
-            around.wanted(now) ||
-            screenCues.wanted(now)
-
     @Volatile internal var captureSubmitMs = 0.0
 
     @JvmField @Volatile var displayMs = 0.0
@@ -108,24 +99,38 @@ object Lamo : ClientModInitializer {
 
     @Volatile private var running: Running? = null
 
+    private val demand
+        get() = running?.demand
+
+    private const val FRESH_FRAME_WAIT_NANOS = 100_000_000L
+
+    /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
+    internal fun readsWanted(now: Long) =
+        heightGrids.wanted(now) ||
+            crosshairs.wanted(now) ||
+            entitiesInView.wanted(now) ||
+            visibleSurfaces.wanted(now) ||
+            around.wanted(now) ||
+            screenCues.wanted(now)
+
     /**
-     * [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with and [screen] what that screen showed, null when it could not be read.
-     * [camera] is where its camera pointed, null with no world, and [inBlock] where the player's feet were within their block at the latest client tick, null
-     * without a player; [position] is where they were from the world spawn, kept in every frame and sent only to a request that asks for it (`position=1`).
-     * [convertMs] is the time to turn the read pixels into [image].
+     * What a frame was captured with besides its pixels. [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with and [screen] what
+     * that screen showed, null when it could not be read. [camera] is where its camera pointed, null with no world, and [inBlock] where the player's feet were
+     * within their block at the latest client tick, null without a player; [position] is where they were from the world spawn, kept in every frame and sent
+     * only to a request that asks for it (`position=1`).
      */
-    internal class Frame(
+    internal class FrameMeta(
         val id: Long,
         val capturedAt: Long,
-        val readbackMs: Double,
-        val convertMs: Double,
-        val image: BufferedImage,
         val screenId: Long,
         val screen: ScreenReport?,
         val camera: CameraAngles?,
         val inBlock: InBlock?,
-        val position: Position? = null,
+        val position: Position?,
     )
+
+    /** [convertMs] is the time to turn the read pixels into [image]. */
+    internal class Frame(val meta: FrameMeta, val readbackMs: Double, val convertMs: Double, val image: BufferedImage)
 
     private fun daemon(runnable: Runnable, name: String) = Thread(runnable, name).apply { isDaemon = true }
 
@@ -146,7 +151,7 @@ object Lamo : ClientModInitializer {
             server.start()
             running = Running(config, server, http, config.renderOnDemand?.takeUnless { VULKAN }?.let(::RenderDemand))
             LOG.info("Listening on {}:{}", config.bind, config.port)
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // the bridge failing to start must not stop the game
             LOG.error("Bridge disabled: {}", e.toString())
         }
     }
@@ -179,16 +184,14 @@ object Lamo : ClientModInitializer {
         if (running != null) LOOP.record(System.nanoTime())
     }
 
-    private val demand
-        get() = running?.demand
-
     /** The loop rate `render_on_demand` sets, or null when every cycle draws at the options' frame cap. */
     @JvmStatic fun loopFps(): Int? = demand?.settings?.loopFps
 
     /** Decides, after the cycle's ticks and before its clear, whether this cycle draws. */
     @JvmStatic
     fun decideDraw(): Boolean {
-        drawThisCycle = demand?.let { it.decide(System.nanoTime(), screens.observe(Minecraft.getInstance().screen)) != null } ?: true
+        val onDemand = demand
+        drawThisCycle = onDemand == null || onDemand.decide(System.nanoTime(), screens.observe(Minecraft.getInstance().screen)) != null
         return drawThisCycle
     }
 
@@ -200,18 +203,16 @@ object Lamo : ClientModInitializer {
         val onDemand = demand ?: return 0.0
         val tickAt = lastTickAt ?: return 0.0
         val before = newest
-        if (before != null && before.capturedAt >= tickAt) return 0.0
+        if (before != null && before.meta.capturedAt >= tickAt) return 0.0
         onDemand.want()
         val start = System.nanoTime()
         while (newest === before && System.nanoTime() - start < FRESH_FRAME_WAIT_NANOS) Thread.sleep(1)
         val waited = System.nanoTime() - start
         onDemand.waited(waited)
-        return waited / 1e6
+        return waited / NANOS_PER_MS
     }
 
-    private const val FRESH_FRAME_WAIT_NANOS = 100_000_000L
-
-    internal fun demandStats(): Map<String, Any> = demand?.snapshot() ?: emptyMap()
+    internal fun demandStats(): Map<String, Any> = demand?.snapshot().orEmpty()
 
     internal fun resetDemandStats() {
         demand?.reset()
@@ -221,14 +222,21 @@ object Lamo : ClientModInitializer {
     fun capture() {
         val config = running?.config ?: return
         val mc = Minecraft.getInstance()
-        if (!VULKAN) {
-            try {
-                GlFrameCapture.poll()
-            } catch (e: Exception) {
-                busy.set(false)
-                LOG.warn("PBO readback failed", e)
-            }
+        if (!VULKAN) pollReadback()
+        refreshHealth(mc)
+        if (drawThisCycle) frameDrawn(mc, config)
+    }
+
+    private fun pollReadback() {
+        try {
+            GlFrameCapture.poll()
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failed readback is logged and the next frame tries again
+            busy.set(false)
+            LOG.warn("PBO readback failed", e)
         }
+    }
+
+    private fun refreshHealth(mc: Minecraft) {
         try {
             val limits = mc.framerateLimitTracker
             health =
@@ -245,74 +253,72 @@ object Lamo : ClientModInitializer {
                     "fps_limit" to limits.framerateLimit,
                     "display_ms" to displayMs,
                 ) + lookSettings(mc.options.fov().get(), mc.options.gamma().get()) + listOfNotNull(modSha256?.let { "mod_sha256" to it })
-        } catch (e: Exception) {
+        } catch (ignored: Exception) {
             // Renderer startup may not be complete.
         }
-        if (!drawThisCycle) return
+    }
+
+    /** A frame was drawn this cycle: it counts, and is captured when one is due and none is in flight. */
+    private fun frameDrawn(mc: Minecraft, config: BridgeConfig) {
         val now = System.nanoTime()
         STATS.record(now)
         SubtitleCapture.frameDrawn(mc, now)
         val onDemand = demand
-        if (onDemand == null && now - lastCapture < config.captureIntervalMs * 1_000_000L) return
+        if (onDemand == null && now - lastCapture < config.captureIntervalMs * NANOS_PER_MS.toLong()) return
         if (!busy.compareAndSet(false, true)) {
             onDemand?.want()
             return
         }
         lastCapture = now
+        captureFrame(mc, now)
+    }
+
+    private fun captureFrame(mc: Minecraft, now: Long) {
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
         INPUT.framed(ControlSession.FrameStamp(id, capturedAt))
         val screenId = screens.observe(mc.screen)
         val screen = readScreen(mc, screenId)
-        val camera = if (mc.level == null) null else mc.gameRenderer.mainCamera.let { CameraAngles.of(it.xRot(), it.yRot()) }
+        val camera = mc.level?.let { mc.gameRenderer.mainCamera.let { view -> CameraAngles.of(view.xRot(), view.yRot()) } }
         val inBlock = mc.player?.let { InBlock.of(Feet(it.x, it.y, it.z)) }
         val position = mc.player?.let { player -> mc.level?.respawnData?.pos()?.let { Position.of(Feet(player.x, player.y, player.z), it.x, it.z) } }
         publishReads(id)
+        val meta = FrameMeta(id, capturedAt, screenId, screen, camera, inBlock, position)
         try {
             if (!VULKAN) {
-                GlFrameCapture.submit(id, capturedAt, screenId, screen, camera, inBlock, position)
+                GlFrameCapture.submit(meta)
             } else {
                 Screenshot.takeScreenshot(mc.mainRenderTarget) { image ->
-                    val readback = (System.nanoTime() - now) / 1e6
+                    val readback = (System.nanoTime() - now) / NANOS_PER_MS
                     try {
-                        convert.execute { convert(image, id, capturedAt, readback, screenId, screen, camera, inBlock, position) }
-                    } catch (e: RejectedExecutionException) {
+                        convert.execute { convert(image, meta, readback) }
+                    } catch (ignored: RejectedExecutionException) {
                         image.close()
                         busy.set(false)
                     }
                 }
             }
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failed capture is logged and the next frame tries again
             busy.set(false)
             LOG.warn("Capture failed", e)
         } finally {
             val duration = System.nanoTime() - now
-            captureSubmitMs = duration / 1e6
+            captureSubmitMs = duration / NANOS_PER_MS
             captureNanos.addAndGet(duration)
             captureMaxNanos.accumulateAndGet(duration, Math::max)
             captureCalls.incrementAndGet()
         }
     }
 
-    private fun convert(
-        image: NativeImage,
-        id: Long,
-        at: Long,
-        readback: Double,
-        screenId: Long,
-        screen: ScreenReport?,
-        camera: CameraAngles?,
-        inBlock: InBlock?,
-        position: Position?,
-    ) {
+    private fun convert(image: NativeImage, meta: FrameMeta, readback: Double) {
         try {
-            image.use {
+            image.use { native ->
                 val start = System.nanoTime()
-                // getPixels returns a fresh ARGB array, so the image may own it.
-                val copy = FramePixels.image(it.pixels, it.width, it.height)
-                newest = Frame(id, at, readback, (System.nanoTime() - start) / 1e6, copy, screenId, screen, camera, inBlock, position)
+                // getPixels returns a fresh ARGB array, so the image may own native.
+                val copy = FramePixels.image(native.pixels, native.width, native.height)
+                newest = Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, copy)
             }
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failed conversion is logged and the next frame tries again
             LOG.warn("Frame conversion failed", e)
         } finally {
             busy.set(false)
@@ -333,24 +339,25 @@ object Lamo : ClientModInitializer {
             Action.USE -> o.keyUse
             Action.INVENTORY -> o.keyInventory
             Action.DROP -> o.keyDrop
-            Action.HOTBAR_1 -> o.keyHotbarSlots[0]
-            Action.HOTBAR_2 -> o.keyHotbarSlots[1]
-            Action.HOTBAR_3 -> o.keyHotbarSlots[2]
-            Action.HOTBAR_4 -> o.keyHotbarSlots[3]
-            Action.HOTBAR_5 -> o.keyHotbarSlots[4]
-            Action.HOTBAR_6 -> o.keyHotbarSlots[5]
-            Action.HOTBAR_7 -> o.keyHotbarSlots[6]
-            Action.HOTBAR_8 -> o.keyHotbarSlots[7]
-            Action.HOTBAR_9 -> o.keyHotbarSlots[8]
+            Action.HOTBAR_1,
+            Action.HOTBAR_2,
+            Action.HOTBAR_3,
+            Action.HOTBAR_4,
+            Action.HOTBAR_5,
+            Action.HOTBAR_6,
+            Action.HOTBAR_7,
+            Action.HOTBAR_8,
+            Action.HOTBAR_9 -> o.keyHotbarSlots[action.ordinal - Action.HOTBAR_1.ordinal]
             Action.CLOSE_SCREEN,
             Action.RESPAWN -> null
         }
     }
 
     private fun down(action: Action, value: Boolean) {
-        (keyFor(action) as KeyMappingAccessor?)?.lamoSetDown(value)
+        keyFor(action)?.let { (it as KeyMappingAccessor).lamoSetDown(value) }
     }
 
+    @Suppress("ElseCaseInsteadOfExhaustiveWhen") // the twenty key actions share one branch
     private fun press(action: Action) {
         val mc = Minecraft.getInstance()
         when (action) {
@@ -365,7 +372,7 @@ object Lamo : ClientModInitializer {
             else -> {
                 if (mc.screen != null || mc.player == null) return
                 down(action, true)
-                val accessor = keyFor(action) as KeyMappingAccessor
+                val accessor = checkNotNull(keyFor(action)) as KeyMappingAccessor
                 accessor.lamoSetClicks(accessor.lamoClicks() + 1)
             }
         }
@@ -377,47 +384,54 @@ object Lamo : ClientModInitializer {
         val now = System.currentTimeMillis()
         lastTickAt?.let { pace = mapOf("fps" to drawnFps(), "tickIntervalMs" to (now - it).toInt()) }
         lastTickAt = now
-        GameEventCapture.tick(Minecraft.getInstance())
-        Reconnector.tick(Minecraft.getInstance(), now)
+        val mc = Minecraft.getInstance()
+        GameEventCapture.tick(mc)
+        Reconnector.tick(mc, now)
         // Notice screens that open and close between frames, so a click on the older one is refused.
-        screens.observe(Minecraft.getInstance().screen)
+        screens.observe(mc.screen)
         for (action in taps) if (action !in holds.held) down(action, false)
         taps.clear()
         INPUT.tick(
             now,
-            releaseKeys = {
-                for (action in holds.held + taps) down(action, false)
-                holds.releaseAll()
-                taps.clear()
-            },
-            apply = { request ->
-                holds.noteInput(now)
-                demand?.inputApplied()
-                if (request.releaseAll) {
-                    for (action in holds.held) down(action, false)
-                    holds.releaseAll()
-                }
-                for (action in request.release) {
-                    holds.release(action)
-                    taps.remove(action)
-                    down(action, false)
-                }
-                for (action in request.hold) if (holds.hold(action, now, request.holdMs)) press(action)
-                for (action in request.tap) {
-                    press(action)
-                    taps.add(action)
-                }
-                val turn = request.look?.let { Turn.applied(it, Minecraft.getInstance().player?.let(::PlayerTurn)) }
-                request.click?.let(::click)?.let(ControlSession.Application::Refused) ?: ControlSession.Application.Applied(turn)
-            },
-            heldKeys = {
-                for (action in holds.expire(now)) down(action, false)
-                (holds.held + taps).map { it.wire }.sorted()
-            },
-            feet = Minecraft.getInstance().player?.let { Feet(it.x, it.y, it.z) },
+            releaseKeys = { releaseHeldAndTapped() },
+            apply = { request -> applyInput(request, now) },
+            heldKeys = { heldNames(now) },
+            feet = mc.player?.let { Feet(it.x, it.y, it.z) },
         )
-        val noScreen = Minecraft.getInstance().screen == null
+        val noScreen = mc.screen == null
         for (action in holds.held) down(action, noScreen)
+    }
+
+    private fun releaseHeldAndTapped() {
+        for (action in holds.held + taps) down(action, false)
+        holds.releaseAll()
+        taps.clear()
+    }
+
+    private fun heldNames(now: Long): List<String> {
+        for (action in holds.expire(now)) down(action, false)
+        return (holds.held + taps).map { it.wire }.sorted()
+    }
+
+    private fun applyInput(request: InputRequest, now: Long): ControlSession.Application {
+        holds.noteInput(now)
+        demand?.inputApplied()
+        if (request.releaseAll) {
+            for (action in holds.held) down(action, false)
+            holds.releaseAll()
+        }
+        for (action in request.release) {
+            holds.release(action)
+            taps.remove(action)
+            down(action, false)
+        }
+        for (action in request.hold) if (holds.hold(action, now, request.holdMs)) press(action)
+        for (action in request.tap) {
+            press(action)
+            taps.add(action)
+        }
+        val turn = request.look?.let { Turn.applied(it, Minecraft.getInstance().player?.let(::PlayerTurn)) }
+        return request.click?.let(::click)?.let(ControlSession.Application::Refused) ?: ControlSession.Application.Applied(turn)
     }
 
     private fun drawnFps() = demand?.drawnPerSecond ?: Minecraft.getInstance().fps
@@ -454,7 +468,7 @@ object Lamo : ClientModInitializer {
         val event = MouseButtonEvent(press.x, press.y, MouseButtonInfo(press.button, press.modifiers))
         try {
             screen.mouseClicked(event, false)
-        } catch (e: RuntimeException) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) { // a screen click handler may throw anything; the click is refused as stale
             LOG.warn("Click failed", e)
             return ControlSession.Refusal.STALE_SCREEN
         }
@@ -462,7 +476,7 @@ object Lamo : ClientModInitializer {
         try {
             // A press that opened or closed a screen has no release on the screen it left, and the new one never saw the press.
             if (mc.screen === screen) screen.mouseReleased(event)
-        } catch (e: RuntimeException) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) { // a failing release is logged; the press already landed
             LOG.warn("Click release failed", e)
         }
         return null
@@ -471,7 +485,7 @@ object Lamo : ClientModInitializer {
     private fun readScreen(mc: Minecraft, screenId: Long): ScreenReport? =
         try {
             ScreenReader.read(mc, screenId).also { screenReadFailed = false }
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failing screen read is logged once and reads as no screen
             if (!screenReadFailed) LOG.warn("Screen read failed", e)
             screenReadFailed = true
             null
@@ -498,7 +512,7 @@ object Lamo : ClientModInitializer {
             val report = compute() ?: return
             lease.add(FrameRead(id, now, report))
             lease.failureLogged = false
-        } catch (e: Exception) {
+        } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failing read is logged once per lease and does not stop the others
             if (!lease.failureLogged) LOG.warn("{} failed", lease.name, e)
             lease.failureLogged = true
         }
@@ -509,9 +523,9 @@ object Lamo : ClientModInitializer {
         HiddenFrameLimiter.close()
         HiddenMode.endRenderActivity()
         if (!VULKAN) GlFrameCapture.close()
-        running?.let {
-            it.server.stop(0)
-            it.http.shutdownNow()
+        running?.let { live ->
+            live.server.stop(0)
+            live.http.shutdownNow()
         }
         running = null
         convert.shutdownNow()

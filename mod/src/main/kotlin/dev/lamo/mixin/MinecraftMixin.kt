@@ -2,6 +2,7 @@ package dev.lamo.mixin
 
 import dev.lamo.HiddenMode
 import dev.lamo.Lamo
+import dev.lamo.NANOS_PER_MS
 import net.minecraft.client.Minecraft
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -42,7 +43,7 @@ class MinecraftMixin {
             ],
     )
     private fun `lamo$displayTime`(render: Boolean, ci: CallbackInfo) {
-        Lamo.displayMs = (System.nanoTime() - `lamo$displayStart`) / 1e6
+        Lamo.displayMs = (System.nanoTime() - `lamo$displayStart`) / NANOS_PER_MS
     }
 
     @Inject(require = 1, method = ["tick"], at = [At("HEAD")])

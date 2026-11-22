@@ -3,9 +3,11 @@ package dev.lamo
 import com.google.gson.Strictness
 import com.google.gson.stream.JsonReader
 import com.google.gson.stream.JsonToken
+import java.io.IOException
 import java.io.StringReader
 
 internal object ControlWire {
+    private const val MAX_FIELD_LENGTH = 256
     private val commandFields = setOf("session", "generation", "sequence", "commandId", "deadlineMs", "input")
 
     fun input(body: String): ControlCommand {
@@ -46,7 +48,7 @@ internal object ControlWire {
                 out[name] = text.toLong().toString()
             } else {
                 require(reader.peek() == JsonToken.STRING) { "$name must be a string" }
-                out[name] = reader.nextString().also { require(it.isNotEmpty() && it.length <= 256) { "$name is empty or too long" } }
+                out[name] = reader.nextString().also { require(it.isNotEmpty() && it.length <= MAX_FIELD_LENGTH) { "$name is empty or too long" } }
             }
         }
         reader.endObject()
@@ -54,19 +56,21 @@ internal object ControlWire {
     }
 
     private fun <T> read(body: String, parse: (JsonReader) -> T): T {
-        try {
-            JsonReader(StringReader(body)).use { reader ->
-                reader.strictness = Strictness.STRICT
-                val result = parse(reader)
-                require(reader.peek() == JsonToken.END_DOCUMENT) { "trailing content after JSON object" }
-                return result
+        val failure: Exception =
+            try {
+                return JsonReader(StringReader(body)).use { reader ->
+                    reader.strictness = Strictness.STRICT
+                    val result = parse(reader)
+                    require(reader.peek() == JsonToken.END_DOCUMENT) { "trailing content after JSON object" }
+                    result
+                }
+            } catch (e: IOException) {
+                e
+            } catch (e: IllegalStateException) {
+                e
+            } catch (e: NumberFormatException) {
+                e
             }
-        } catch (e: java.io.IOException) {
-            throw IllegalArgumentException("invalid JSON: ${e.message}", e)
-        } catch (e: IllegalStateException) {
-            throw IllegalArgumentException("invalid JSON: ${e.message}", e)
-        } catch (e: NumberFormatException) {
-            throw IllegalArgumentException("invalid JSON: ${e.message}", e)
-        }
+        throw IllegalArgumentException("invalid JSON: ${failure.message}", failure)
     }
 }

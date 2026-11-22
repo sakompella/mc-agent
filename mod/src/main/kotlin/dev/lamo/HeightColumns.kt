@@ -170,6 +170,18 @@ object HeightColumns {
         return evidence.mapValues { it.value.heights(eye) }
     }
 
+    private fun stepOf(direction: Double) = if (direction > 0) 1 else -1
+
+    /**
+     * How far along the ray it takes to cross one whole cell along an axis it moves in by [direction] per unit of length; never for an axis it does not move
+     * in.
+     */
+    private fun lengthPerCell(direction: Double) = if (direction == 0.0) Double.POSITIVE_INFINITY else 1 / abs(direction)
+
+    /** How far along the ray it first leaves cell [cell] along an axis: its origin there is [origin] and one cell takes [perCell]. */
+    private fun firstEdge(direction: Double, origin: Double, cell: Int, perCell: Double) =
+        if (direction == 0.0) Double.POSITIVE_INFINITY else (if (direction > 0) cell + 1 - origin else origin - cell) * perCell
+
     /** Every column the ray's empty part crosses for a positive length, seen from above, with the lowest and highest y of the ray in it. */
     private inline fun crossColumns(ray: RaySample, visit: (BlockColumn, Double, Double) -> Unit) {
         val reach = (if (ray.end == RayEnd.Clear) ray.length else ray.length - END_MARGIN).coerceAtLeast(0.0)
@@ -177,12 +189,12 @@ object HeightColumns {
         val (dx, dy, dz) = ray.direction
         var x = floor(ox).toInt()
         var z = floor(oz).toInt()
-        val stepX = if (dx > 0) 1 else -1
-        val stepZ = if (dz > 0) 1 else -1
-        val deltaX = if (dx == 0.0) Double.POSITIVE_INFINITY else 1 / abs(dx)
-        val deltaZ = if (dz == 0.0) Double.POSITIVE_INFINITY else 1 / abs(dz)
-        var nextX = if (dx == 0.0) Double.POSITIVE_INFINITY else (if (dx > 0) x + 1 - ox else ox - x) * deltaX
-        var nextZ = if (dz == 0.0) Double.POSITIVE_INFINITY else (if (dz > 0) z + 1 - oz else oz - z) * deltaZ
+        val stepX = stepOf(dx)
+        val stepZ = stepOf(dz)
+        val deltaX = lengthPerCell(dx)
+        val deltaZ = lengthPerCell(dz)
+        var nextX = firstEdge(dx, ox, x, deltaX)
+        var nextZ = firstEdge(dz, oz, z, deltaZ)
         var entered = 0.0
         while (true) {
             val leaves = min(min(nextX, nextZ), reach)

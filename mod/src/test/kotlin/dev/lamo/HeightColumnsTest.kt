@@ -12,6 +12,7 @@ import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.sin
+import kotlin.math.sqrt
 import kotlin.math.tan
 import org.joml.Matrix4d
 import org.joml.Quaterniond
@@ -166,6 +167,13 @@ class HeightColumnsTest {
             ScreenMask(width, height, hud + if (hands) listOf(ScreenRect(width * 0.78, height * 0.55, width.toDouble(), height.toDouble())) else emptyList())
         }
 
+    /** Where in the feet block the eye is, to the thousandth. */
+    private val poses =
+        composite<Pair<Double, Double>> { tc: TestCase ->
+            val thousandths = integers().min(0).max(999).map { it / 1000.0 }
+            tc.draw(thousandths) to tc.draw(thousandths)
+        }
+
     @HegelTest(testCases = 75)
     fun maskedComplexScenesNeverInventAVisibleGroundHeight(tc: TestCase) {
         val scene = tc.draw(complexScenes, "scene")
@@ -259,13 +267,6 @@ class HeightColumnsTest {
             assertEquals(ScreenRays.POINTS.map(pixel::covers), ScreenRays.POINTS.map(gui::covers))
         }
     }
-
-    /** Where in the feet block the eye is, to the thousandth. */
-    private val poses =
-        composite<Pair<Double, Double>> { tc: TestCase ->
-            val thousandths = integers().min(0).max(999).map { it / 1000.0 }
-            tc.draw(thousandths) to tc.draw(thousandths)
-        }
 
     @HegelTest(testCases = 150)
     fun theGridNeverContradictsTheGround(tc: TestCase) {
@@ -596,7 +597,7 @@ class HeightColumnsTest {
         assertEquals(listOf(0, 1, 1, 2, -1, -1, 0), listOf(0.25, 0.26, 0.75, 0.76, -0.25, -0.74, -0.24).map { HalfBlocks.nearest(it).halves })
     }
 
-    private fun length(v: Vector3) = kotlin.math.sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
+    private fun length(v: Vector3) = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
 
     /** Whether the segment from [a] to [b], seen from above, meets the closed square of [column] (Liang and Barsky). */
     private fun touches(a: Vector3, b: Vector3, column: BlockColumn): Boolean =

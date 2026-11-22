@@ -3,6 +3,7 @@ package dev.lamo
 import dev.hegel.Generators.integers
 import dev.hegel.HegelTest
 import dev.hegel.TestCase
+import kotlin.math.abs
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNull
@@ -52,10 +53,10 @@ class VisibleSurfacesTest {
         val middle = VisibleSurfaces.DOWN / 2
         val right = report(names(cell(VisibleSurfaces.ACROSS - 1, middle) to "stone")).single()
         assertTrue(right.yaw > 30, "yaw ${right.yaw}")
-        assertTrue(kotlin.math.abs(right.pitch) <= 3, "pitch ${right.pitch}")
+        assertTrue(abs(right.pitch) <= 3, "pitch ${right.pitch}")
         val below = report(names(cell(centre, VisibleSurfaces.DOWN - 1) to "stone")).single()
         assertTrue(below.pitch > 20, "pitch ${below.pitch}")
-        assertTrue(kotlin.math.abs(below.yaw) <= 3, "yaw ${below.yaw}")
+        assertTrue(abs(below.yaw) <= 3, "yaw ${below.yaw}")
         val left = report(names(cell(0, middle) to "stone")).single()
         assertTrue(left.yaw < -30, "yaw ${left.yaw}")
     }
@@ -91,10 +92,7 @@ class VisibleSurfacesTest {
 
     private fun named(world: VoxelWorld, ores: Set<Int>, length: Double = 50.0): List<SurfacePatch> =
         VisibleSurfaces.read(rig.view, world, emptyList(), NO_MASK, length) { sample ->
-                when (val stop = sample.stop) {
-                    is Stop.Block -> if (stop.z in ores) "iron_ore" else "stone"
-                    else -> null
-                }
+                (sample.stop as? Stop.Block)?.let { if (it.z in ores) "iron_ore" else "stone" }
             }
             .surfaces
 
@@ -141,7 +139,7 @@ class VisibleSurfacesTest {
         assertEquals(20.0, VisibleSurfaces.length(rig.view, 1080, 20.0))
         // 90 degrees of vertical FOV on 360 rows: one block spans 8 pixels at 22.5 blocks.
         assertEquals(22.5, VisibleSurfaces.length(rig.view, 360, 500.0), 1e-6)
-        assertEquals(VisibleSurfaces.MAX_LENGTH, VisibleSurfaces.length(rig.view, 100000, 500.0))
+        assertEquals(VisibleSurfaces.MAX_LENGTH, VisibleSurfaces.length(rig.view, 100_000, 500.0))
     }
 
     @Test

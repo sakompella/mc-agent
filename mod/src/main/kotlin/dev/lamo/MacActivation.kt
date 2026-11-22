@@ -15,6 +15,7 @@ internal object MacActivation {
     /** NSApplicationActivationPolicyAccessory. */
     const val POLICY_ACCESSORY = 1L
     private const val USER_INITIATED_ALLOWING_IDLE_SYSTEM_SLEEP = 0x00EFFFFFL
+    private const val BOOL_MASK = 0xFFL
     private const val LATENCY_CRITICAL = 0xFF00000000L
 
     /** QOS_CLASS_USER_INTERACTIVE. */
@@ -127,5 +128,5 @@ internal object MacActivation {
     }
 
     /** ObjC BOOL is one byte; the upper bits of the return register are undefined. */
-    private fun bool(raw: Long): Boolean = raw and 0xFF != 0L
+    private fun bool(raw: Long): Boolean = raw and BOOL_MASK != 0L
 }

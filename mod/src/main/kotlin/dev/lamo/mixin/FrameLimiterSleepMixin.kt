@@ -6,6 +6,7 @@ package dev.lamo.mixin
 import com.mojang.blaze3d.systems.RenderSystem
 import dev.lamo.HiddenFrameLimiter
 import dev.lamo.HiddenMode
+import dev.lamo.NANOS_PER_SECOND
 import org.lwjgl.glfw.GLFW
 import org.spongepowered.asm.mixin.Mixin
 import org.spongepowered.asm.mixin.injection.At
@@ -18,6 +19,6 @@ private fun `lamo$preciseSleep`(timeoutSeconds: Double) {
         GLFW.glfwWaitEventsTimeout(timeoutSeconds)
         return
     }
-    HiddenFrameLimiter.sleep((timeoutSeconds * 1_000_000_000L).toLong())
+    HiddenFrameLimiter.sleep((timeoutSeconds * NANOS_PER_SECOND).toLong())
     GLFW.glfwPollEvents()
 }

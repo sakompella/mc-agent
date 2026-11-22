@@ -44,16 +44,16 @@ internal class BridgeConfig(
                 if (Files.exists(path)) {
                     json.fromJson(Files.readString(path), Stored::class.java)
                 } else {
-                    Stored().also {
+                    Stored().also { created ->
                         Files.createDirectories(path.parent)
-                        Files.writeString(path, json.toJson(it))
+                        Files.writeString(path, json.toJson(created))
                     }
                 }
             requireNotNull(stored) { "Invalid bridge config" }
             val tokenFile = stored.tokenFile
             val token = if (!tokenFile.isNullOrBlank() && stored.token.isNullOrBlank()) Files.readString(Path.of(tokenFile)).trim() else stored.token.orEmpty()
             val bind = stored.bind
-            require(bind != null && stored.port in 1..65535 && stored.captureIntervalMs in 10..60000) { "Invalid bridge config" }
+            require(bind != null && stored.port in 1..65_535 && stored.captureIntervalMs in 10..60_000) { "Invalid bridge config" }
             val bindAddress = InetAddress.getByName(bind)
             require(bindAddress.isLoopbackAddress || token.isNotBlank()) { "Non-loopback bind requires token" }
             val demand = stored.renderOnDemand?.let { RenderOnDemand(it.loopFps, it.baselineFps) }

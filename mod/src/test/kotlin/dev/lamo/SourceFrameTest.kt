@@ -39,15 +39,18 @@ class SourceFrameTest {
                 image.setRGB(width - 1, height - 1, 0x123456)
                 Lamo.newest =
                     Lamo.Frame(
-                        42,
-                        System.currentTimeMillis(),
+                        Lamo.FrameMeta(
+                            42,
+                            System.currentTimeMillis(),
+                            9,
+                            ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
+                            camera,
+                            inBlock,
+                            null,
+                        ),
                         0.0,
                         0.0,
                         image,
-                        9,
-                        ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
-                        camera,
-                        inBlock,
                     )
                 val source = get("&size=source")
                 assertEquals(200, source.statusCode())

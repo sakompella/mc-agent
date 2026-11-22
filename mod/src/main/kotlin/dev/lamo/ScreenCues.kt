@@ -91,13 +91,13 @@ object Cues {
     const val MAX_CRACK = 9
     const val MAX_TEXT = 120
 
+    private val UNPRINTABLE = Regex("""[\p{Cc}\p{Z}\u00a7]+""")
+
     /** [drawn] of [whole] pixels as the nearest eighth. */
-    fun eighths(drawn: Int, whole: Int): Int = ((drawn.coerceIn(0, whole) * EIGHTHS + whole / 2) / whole)
+    fun eighths(drawn: Int, whole: Int): Int = (drawn.coerceIn(0, whole) * EIGHTHS + whole / 2) / whole
 
     /** [raw] as one line of at most [MAX_TEXT] characters, as chat text is cut ([ChatBuffer.clip]), or null when nothing readable is left. */
     fun text(raw: String): String? = ChatBuffer.clip(raw.replace(UNPRINTABLE, " ").trim(), MAX_TEXT).takeIf { it.isNotEmpty() }
-
-    private val UNPRINTABLE = Regex("[\\p{Cc}\\p{Z}\\u00a7]+")
 }
 
 /**

@@ -420,7 +420,7 @@ class InputRequestTest {
         val body = tc.draw(text(), "body")
         try {
             ControlWire.input(body)
-        } catch (e: IllegalArgumentException) {
+        } catch (expected: IllegalArgumentException) {
             return
         }
     }
