@@ -27,7 +27,7 @@ export const MAX_ENTRIES = 80;
 /** How much of the players' conversations, in characters, one refine request carries in all; each player gets an equal share, cut in the middle. */
 const CONVERSATION_CHARS = 600_000;
 
-/** How much of a player's workspace (its own notes and programs) and of a team's shared folder a request carries, in characters. */
+/** How much of a player's workspace (its own notes and programs) and of a team's chat and shared folder a request carries, in characters. */
 const WORKSPACE_CHARS = 40_000;
 
 const FILE_CHARS = 6_000;
@@ -135,6 +135,9 @@ const PlayerRunFile = Schema.Struct({
 /** The parts of a team's `team.json` the refine step reads. */
 const TeamFile = Schema.Struct({ score: Schema.optionalKey(Schema.Json), players: Schema.optionalKey(Schema.Array(Schema.Struct({ run_id: Schema.String }))) });
 
+/** A line of a team run's chat log, `chat.jsonl`: the game chat the players and the director wrote. */
+const ChatLine = Schema.Struct({ time: Schema.String, from: Schema.String, text: Schema.String });
+
 const PapercutReport = Schema.Struct({ report: Schema.Struct({ summary: Schema.String, expected: Schema.String, happened: Schema.String }) });
 
 /** What one player's run left that the refine step reads: what its agent saw and did, and the evaluator's outcome as a label. */
@@ -153,11 +156,11 @@ export type PlayerRecords = {
 	readonly libraryCommit: string | null;
 };
 
-/** A run as the refine step reads it: its players, and for a team run the team score and the shared folder, players' own folders (`/team/home/NAME`) included. */
+/** A run as the refine step reads it: its players, and for a team run the team score, the game chat and the shared folder, players' own folders (`/team/home/NAME`) included. */
 export type RunRecords = {
 	readonly run: string;
 	readonly players: readonly PlayerRecords[];
-	readonly team: { readonly score: Schema.Json; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }> } | null;
+	readonly team: { readonly score: Schema.Json; readonly chat: string; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }> } | null;
 };
 
 const readAs = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string): S["Type"] => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(readFileSync(file, "utf8"));
@@ -237,18 +240,27 @@ export const readPlayer = (runDir: string): PlayerRecords => {
 	};
 };
 
-/** A run's records from its directory under `logs/runs`: a team run's (`team.json`) has every player's and the shared folder. */
+/** A run's records from its directory under `logs/runs`: a team run's (`team.json`) has every player's, the chat log and the shared folder. */
 export const readRun = (runDir: string): RunRecords => {
 	const teamFile = join(runDir, "team.json");
 
 	if (!existsSync(teamFile)) return { run: basename(runDir), players: [readPlayer(runDir)], team: null };
 	const team = readAs(TeamFile, teamFile);
 	const ids = (team.players ?? []).map((player) => player.run_id);
+	const chatFile = join(runDir, "chat.jsonl");
+
+	const chat = existsSync(chatFile)
+		? readFileSync(chatFile, "utf8")
+				.split("\n")
+				.flatMap((line) => (line.trim() === "" ? [] : [Schema.decodeUnknownSync(Schema.fromJsonString(ChatLine))(line)]))
+				.map((line) => `${line.time} ${line.from}: ${line.text}`)
+				.join("\n")
+		: "";
 
 	return {
 		run: basename(runDir),
 		players: ids.flatMap((id) => (existsSync(join(dirname(runDir), id, "run.json")) ? [readPlayer(join(dirname(runDir), id))] : [])),
-		team: { score: team.score ?? null, shared: textFiles(join(runDir, "shared"), TEAM_CHARS) },
+		team: { score: team.score ?? null, chat: chat.slice(-TEAM_CHARS / 2), shared: textFiles(join(runDir, "shared"), TEAM_CHARS / 2) },
 	};
 };
 
@@ -509,7 +521,13 @@ export const requestText = (library: readonly Entry[], runs: readonly RunRecords
 	const runText = (run: RunRecords): string =>
 		[
 			`# Run ${run.run}${run.team === null ? "" : ` (a team run of ${run.players.length} players)`}`,
-			...(run.team === null ? [] : [`## Team score\n${JSON.stringify(run.team.score)}`, `## Shared folder (/team, with each player's /team/home/NAME)\n${files(run.team.shared)}`]),
+			...(run.team === null
+				? []
+				: [
+						`## Team score\n${JSON.stringify(run.team.score)}`,
+						`## Game chat (chat.jsonl)\n${run.team.chat || "(none)"}`,
+						`## Shared folder (/team, with each player's /team/home/NAME)\n${files(run.team.shared)}`,
+					]),
 			...run.players.map((player) =>
 				[
 					`## Player run ${player.run}`,

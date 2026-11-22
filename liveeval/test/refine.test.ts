@@ -235,7 +235,7 @@ test("library files read back to the description, evidence and body they were wr
 	expect(parseEntry("skills/a.ts", skillFile(entry))).toEqual({ path: "skills/a.ts", ...entry });
 });
 
-test("a team run's records are every player's and the shared folder", () => {
+test("a team run's records are every player's, the chat log and the shared folder", () => {
 	const t = scratch();
 
 	try {
@@ -243,11 +243,13 @@ test("a team run's records are every player's and the shared folder", () => {
 
 		place(team, {
 			"team.json": JSON.stringify({ score: { done: false }, players: [{ run_id: t.run }, { run_id: "gone" }] }),
+			"chat.jsonl": `${JSON.stringify({ time: "2026-11-22T01:00:00Z", from: "Ivy", text: "I take the trees" })}\n`,
 			"shared/plans/split.md": "Ivy: trees",
 		});
 		const read = readRun(team);
 
 		expect(read.players.map((player) => player.run)).toEqual([t.run]);
+		expect(read.team?.chat).toBe("2026-11-22T01:00:00Z Ivy: I take the trees");
 		expect(read.team?.shared).toEqual([{ path: "plans/split.md", text: "Ivy: trees" }]);
 	} finally {
 		rmSync(t.root, { recursive: true, force: true });
