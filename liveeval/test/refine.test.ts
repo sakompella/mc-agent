@@ -282,9 +282,24 @@ test("the fairness lint refuses server access, seeds, the debug screen, bench wo
 	expect(fairnessFindings("a skill", "await core.say('/tp @s 0 64 0');")).toEqual(["names a server command"]);
 });
 
-test("a skill that uses the SDK type-checks, and one with a type error does not", () => {
+test("a skill that uses the SDK type-checks, and one with a type error does not, against this checkout's SDK and against a run's recorded SDK and library bundle", () => {
 	expect(skillTypeErrors(SKILL)).toBe("");
 	expect(skillTypeErrors(`${SKILL}const wrong: number = "a";\n`)).toContain("TS2322");
+
+	const records = mkdtempSync(join(tmpdir(), "refine-sdk-"));
+
+	try {
+		const sdk = join(import.meta.dir, "..", "..", "mcsdk");
+
+		Bun.spawnSync(["cp", "-r", join(sdk, "src"), join(records, "src")]);
+		Bun.spawnSync(["ln", "-s", join(sdk, "node_modules"), join(records, "bundle")]);
+		const recorded = { entry: join(records, "src", "index.ts"), libraries: join(records, "bundle") };
+
+		expect(skillTypeErrors(SKILL, recorded)).toBe("");
+		expect(skillTypeErrors(SKILL.replace("takeControl", "takeKontrol"), recorded)).toContain("takeKontrol");
+	} finally {
+		rmSync(records, { recursive: true, force: true });
+	}
 });
 
 test("library files read back to the header and body they were written from", () => {

@@ -197,9 +197,11 @@ const textFiles = (root: string, budget: number, skip: (path: string, content: s
 
 const CODE_TEMPLATE = join(CHECKOUT, "sandbox", "code-template");
 
-/** The TypeScript programs below `root`, whole, as saved programs of `run`, each named `prefix/PATH`. */
-const programsIn = (root: string, prefix: string, run: string): Saved[] =>
-	filesBelow(root).flatMap((path) => (path.endsWith(".ts") && statSync(join(root, path)).size <= 100_000 ? [{ from: `${prefix}/${path}`, run, text: readFileSync(join(root, path), "utf8") }] : []));
+/** The TypeScript programs below `root`, whole, as saved programs of `run`, written against `sdk`, each named `prefix/PATH`. */
+const programsIn = (root: string, prefix: string, run: string, sdk: SkillSdk | null): Saved[] =>
+	filesBelow(root).flatMap((path) =>
+		path.endsWith(".ts") && statSync(join(root, path)).size <= 100_000 ? [{ from: `${prefix}/${path}`, run, text: readFileSync(join(root, path), "utf8"), sdk }] : [],
+	);
 
 const DOCS_GIVEN = new Set(["README.md", "HARNESS.md"]);
 
@@ -247,7 +249,7 @@ export const readPlayer = (runDir: string): PlayerRecords => {
 				: [],
 		written,
 		libraryCommit: record.description?.agent?.knowledge?.libraryCommit ?? null,
-		saved: workspace === null ? [] : programsIn(join(workspace, "skills"), "/work/skills", run),
+		saved: workspace === null || records === null ? [] : programsIn(join(workspace, "skills"), "/work/skills", run, runSdk(records)),
 	};
 };
 
@@ -275,7 +277,7 @@ export const readRun = (runDir: string): RunRecords => {
 			score: team.score ?? null,
 			chat: chat.slice(-TEAM_CHARS / 2),
 			shared: textFiles(join(runDir, "shared"), TEAM_CHARS / 2),
-			saved: [...programsIn(join(runDir, "shared", "tools"), "/team/tools", basename(runDir)), ...programsIn(join(runDir, "shared", "home"), "/team/home", basename(runDir))],
+			saved: [...programsIn(join(runDir, "shared", "tools"), "/team/tools", basename(runDir), null), ...programsIn(join(runDir, "shared", "home"), "/team/home", basename(runDir), null)],
 		},
 	};
 };
@@ -438,16 +440,31 @@ export const FAIRNESS_LINT: ReadonlyArray<{ readonly pattern: RegExp; readonly w
 export const fairnessFindings = (prose: string, code = ""): string[] =>
 	FAIRNESS_LINT.flatMap(({ pattern, why, prose: proseOnly }) => (pattern.test(prose) || (proseOnly !== true && pattern.test(code)) ? [why] : []));
 
-/** The SDK the skills import, and the compiler and Bun types they are checked with, from this checkout (`sandbox/README.md`). */
-const SDK_ENTRY = join(CHECKOUT, "mcsdk", "src", "index.ts");
+/** The SDK a skill is checked against: its entry file, and the directory its own imports resolve in (a run's library bundle), or null for an SDK with its own `node_modules`. */
+export type SkillSdk = { readonly entry: string; readonly libraries: string | null };
+
+/** The SDK of this checkout, which the next runs get (`sandbox/README.md`). */
+const CHECKOUT_SDK: SkillSdk = { entry: join(CHECKOUT, "mcsdk", "src", "index.ts"), libraries: null };
+
+/** The SDK a run used, from its records (`records/sdk` and `records/sdk-libraries`); null when the records lack it. */
+const runSdk = (records: string): SkillSdk | null =>
+	existsSync(join(records, "sdk", "src", "index.ts"))
+		? { entry: join(records, "sdk", "src", "index.ts"), libraries: existsSync(join(records, "sdk-libraries")) ? join(records, "sdk-libraries") : null }
+		: null;
 
 const TSRS = join(CHECKOUT, "sandbox", "node_modules", ".bin", "tsrs");
 
 const TYPE_ROOTS = join(CHECKOUT, "sandbox", "node_modules", "@types");
 
-/** The type errors of a skill checked against the SDK as `/work/code/tsconfig.json` checks a run's programs; empty when it checks. */
-export const skillTypeErrors = (source: string): string => {
+/** The compiler's `paths`: where `mcsdk` resolves, and for a run's recorded SDK, where every other import does. */
+type ImportPaths = { mcsdk: string[]; "*"?: string[] };
+
+/** The type errors of a skill checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a run's programs; empty when it checks. */
+export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-skill-"));
+	const paths: ImportPaths = { mcsdk: [sdk.entry] };
+
+	if (sdk.libraries !== null) paths["*"] = [join(sdk.libraries, "*")];
 
 	try {
 		writeFileSync(join(dir, "skill.ts"), source);
@@ -466,7 +483,7 @@ export const skillTypeErrors = (source: string): string => {
 					skipLibCheck: true,
 					typeRoots: [TYPE_ROOTS],
 					types: ["bun"],
-					paths: { mcsdk: [SDK_ENTRY] },
+					paths,
 				},
 				files: ["skill.ts"],
 			}),
@@ -482,7 +499,7 @@ export const skillTypeErrors = (source: string): string => {
 export type Verdict = { readonly edit: Edit; readonly refused: string | null };
 
 /** How edits are judged: who proposes them (the refine step, a harvest of a run's agent's programs, or a person adding a seed), how many may land, and how a skill is type-checked. */
-export type JudgeOptions = { readonly source?: Source; readonly max?: number; readonly typeErrors?: (source: string) => string };
+export type JudgeOptions = { readonly source?: Source; readonly max?: number; readonly typeErrors?: (source: string, path: string) => string };
 
 const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
 
@@ -495,7 +512,7 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 	const present = new Map(library.map((entry) => [entry.path, entry]));
 	const source = options.source ?? "refine";
 	const max = options.max ?? MAX_EDITS;
-	const typeErrors = options.typeErrors ?? skillTypeErrors;
+	const typeErrors = options.typeErrors ?? ((source: string) => skillTypeErrors(source));
 	const seen = new Set<string>();
 
 	return edits.map((edit, index): Verdict => {
@@ -539,7 +556,7 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 		if (findings.length > 0) return refuse(`fairness lint: ${findings.join("; ")}`);
 
 		if (!learning) {
-			const errors = typeErrors(content);
+			const errors = typeErrors(content, edit.path);
 
 			if (errors !== "") return refuse(`does not type-check against the SDK: ${errors}`);
 		}
@@ -588,7 +605,7 @@ export const applyEdits = (repo: string, verdicts: readonly Verdict[], source: S
 };
 
 /** A program a run's agent saved for its future runs: where it was in the run, the player run it came from, and its text. */
-export type Saved = { readonly from: string; readonly run: string; readonly text: string };
+export type Saved = { readonly from: string; readonly run: string; readonly text: string; readonly sdk: SkillSdk | null };
 
 /** A program's own header: its leading comment lines, without the comment marks; empty when it has none. */
 const leadingComment = (text: string): string[] => {
@@ -756,11 +773,12 @@ const withLock = <A, E, R>(repo: string, effect: Effect.Effect<A, E, R>) => {
 export type Refined = { readonly commit: string | null; readonly runs: readonly string[]; readonly harvested: readonly Verdict[]; readonly verdicts: readonly Verdict[] };
 
 /**
- * Refines the library `repo` from the runs in `runDirs` (directories under `logs/runs`): harvests the programs the runs' agents saved for their future runs, then asks the model
+ * Refines the library `repo` from the runs in `runDirs` (directories under `logs/runs`): harvests the programs the runs' agents saved for their future runs (each type-checked
+ * against the SDK its run used, from the run's records), then asks the model
  * with the library as the harvest left it, judges its edits, applies those accepted, and commits both with the index and a refine log line, unless `dryRun`. The commit message
  * names the runs. A run whose records are missing fails the refine before any request.
  */
-export const refine = (repo: string, runDirs: readonly string[], options: { readonly dryRun?: boolean; readonly typeErrors?: (source: string) => string } = {}) =>
+export const refine = (repo: string, runDirs: readonly string[], options: { readonly dryRun?: boolean; readonly typeErrors?: (source: string, path: string) => string } = {}) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {
@@ -771,7 +789,9 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
 			const before = readLibrary(repo);
 			const saved = runs.flatMap((run) => [...run.players.flatMap((player) => player.saved), ...(run.team?.saved ?? [])]);
 			const toHarvest = harvestEdits(saved, before);
-			const harvested = judge(toHarvest, before, ids, { source: "agent", max: toHarvest.length, typeErrors: options.typeErrors });
+			const sdkOf = new Map(toHarvest.map((edit, index) => [edit.path, saved[index]?.sdk ?? undefined]));
+			const againstRunSdk = (source: string, path: string): string => skillTypeErrors(source, sdkOf.get(path) ?? undefined);
+			const harvested = judge(toHarvest, before, ids, { source: "agent", max: toHarvest.length, typeErrors: options.typeErrors ?? againstRunSdk });
 			const parent = yield* git(repo, ["rev-parse", "HEAD"]);
 			const library = options.dryRun === true ? before : applyEdits(repo, harvested, "agent");
 			const answer = yield* model.ask(SYSTEM, requestText(library, runs, readFileSync(join(CHECKOUT, "mcsdk", "README.md"), "utf8")));
@@ -800,7 +820,7 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
  * Adds or replaces a hand-written file (a seed a person wrote) in the library `repo` and commits it: the same checks as the refine step's edits but evidence, the file marked
  * `source: hand-written`, which the index shows and the refine step never changes. `edit.op` is `add` for a new file and `update` for one the library has.
  */
-export const addHandWritten = (repo: string, edit: Edit, typeErrors: (source: string) => string = skillTypeErrors) =>
+export const addHandWritten = (repo: string, edit: Edit, typeErrors: (source: string, path: string) => string = (source) => skillTypeErrors(source)) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {
