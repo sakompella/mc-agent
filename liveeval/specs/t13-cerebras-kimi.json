@@ -34,6 +34,11 @@
         "decision": {
           "route": "typesafeai",
           "model": "perplexity/pplx-decider-v1.2-20261016"
+        },
+        "summary": {
+          "route": "anthropic",
+          "model": "claude-sonnet-5-5",
+          "effort": "low"
         }
       },
       "spendUsd": 20
@@ -42,7 +47,8 @@
     "compaction": {
       "background_start_tokens": 24000,
       "keep_recent_tokens": 6000,
-      "reserve_tokens": 226144
+      "reserve_tokens": 226144,
+      "summary_alias": "summary"
     },
     "max_pause_minutes": 45
   }
