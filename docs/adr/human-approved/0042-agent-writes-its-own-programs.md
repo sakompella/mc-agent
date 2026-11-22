@@ -15,6 +15,7 @@
 - Amended by Aditya, 2026-10-29 (approved by Aditya, 2026-10-29; text first, ADR-0047): the base environment, and porcelain with the `mcsdk.bot` tier.
 - See ADR-0047 (ai-approved): the agent plays from text first, frames still available (Aditya, 2026-10-29).
 - Amended by an agent on Aditya's prompt review of 2026-11-15: the objective and the time limit move from the system prompt to the first message, which outlives compaction; timestamps say `UTC` and `elapsed`; the nudge says `Keep working.`; a death message starts with the game's death line; the post-run turn also asks how the run felt; the prompt points at subagents. Amended on Aditya's prompt of 2026-11-15: the main conversation gets a `task` tool for subagents, after opencode's.
+- Amended by an agent on Aditya's instruction of 2026-11-22: notes are never refused for rate. Notes that wait go in at the next boundary as one event, each line with its time and program; a size bound (4000 characters of notes in any 60 s) drops the oldest waiting notes in place of the count limit.
 
 ## Context
 

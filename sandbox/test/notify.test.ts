@@ -22,7 +22,7 @@ test("a note goes into the events under its execution and program, answers its s
 	}
 });
 
-test("the run takes 10 notes a minute from all its executions together; the next is Busy and goes nowhere", async () => {
+test("notes are never refused for rate: every one from every execution goes into the events", async () => {
 	const run = await simRun();
 
 	try {
@@ -30,11 +30,10 @@ test("the run takes 10 notes a minute from all its executions together; the next
 		const second = connect(run.layout.socket);
 		const head = (await first.core.events.read({ cursor: null })).unwrap().cursor;
 
-		for (let i = 0; i < 10; i++) expect((await (i % 2 === 0 ? first : second).core.notify(`note ${i}`)).isOk()).toBe(true);
-		expect(await second.core.notify("one too many")).toMatchObject({ status: "error", error: { kind: "Busy" } });
+		for (let i = 0; i < 30; i++) expect((await (i % 2 === 0 ? first : second).core.notify(`note ${i}`)).isOk()).toBe(true);
 		const { events } = (await first.core.events.read({ cursor: head })).unwrap();
 
-		expect(events.flatMap((event) => (event.kind === "note" ? [event.text] : []))).toEqual(Array.from({ length: 10 }, (_, i) => `note ${i}`));
+		expect(events.flatMap((event) => (event.kind === "note" ? [event.text] : []))).toEqual(Array.from({ length: 30 }, (_, i) => `note ${i}`));
 	} finally {
 		await run.stop();
 	}

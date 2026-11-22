@@ -39,8 +39,8 @@ export const MAX_MOVE_MS = 30_000;
 
 export const LOG_LIMITS = { logRecords: 10_000, logBytes: 50_000_000 } as const;
 
-/** A run takes at most `notes` notes in any `windowMs`, each of 1 to `chars` characters. */
-export const NOTE_LIMITS = { notes: 10, windowMs: 60_000, chars: 1000 } as const;
+/** A note has 1 to `chars` characters, and the notes put into the main conversation in any `windowMs` hold at most `windowChars` characters. */
+export const NOTE_LIMITS = { chars: 1000, windowMs: 60_000, windowChars: 4000 } as const;
 
 const MoveArgs = {
 	forward: Axis,
