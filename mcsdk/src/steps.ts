@@ -61,7 +61,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 };
 
 /** What an internal step knows of its ending before the bot adds the hits: the `after` of every step family, which the bot cuts to each family's own shape. */
-export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[]; gathered?: Pick<GatherAfter, "got" | "gained" | "tried" | "skipped"> };
+export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[]; gathered?: Pick<GatherAfter, "got" | "gained" | "tried" | "skipped" | "leaves"> };
 
 /** A step's result before the bot gives its errors a code: the `Applied` of its first input, with `ended` that of its last. */
 export type InnerStep = Applied & { readonly after: Promise<Outcome<StepFacts>> };

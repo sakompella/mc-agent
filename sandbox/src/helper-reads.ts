@@ -4,10 +4,20 @@ import { type Ahead, DEFAULT_AHEAD } from "./bridge/height-grid.ts";
 export const HELPER_READS = ["entities", "crosshair", "heightGrid", "visibleSurfaces", "itemNames", "screenCues", "subtitles", "coordinates", "around"] as const satisfies readonly HelperRead[];
 
 /**
- * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29). `visibleSurfaces` (#240) and `itemNames` (#241) `screenCues` (#243) and `subtitles` (#242) wait for their
+ * What a run has on when its spec leaves `reads` out: every approved helper read (ADR-0042, the user, 2026-10-29; `visibleSurfaces` too, the user, 2026-11-22, #240). `itemNames` (#241), `screenCues` (#243) and `subtitles` (#242) wait for their
  * own ADR-0030 review, so a spec names them to turn them on. A spec says `reads: []` for none.
  */
-export const DEFAULT_READS: readonly HelperRead[] = ["entities", "crosshair", "heightGrid"];
+export const DEFAULT_READS: readonly HelperRead[] = ["entities", "crosshair", "heightGrid", "visibleSurfaces"];
+
+/** What a run may see beyond its screen: `screen` is what a player's screen shows, `around` adds the `around` read (ADR-0052). `around` is the default (the user, 2026-11-22). */
+export type SightSetting = "screen" | "around";
+
+export const SIGHTS = ["screen", "around"] as const satisfies readonly SightSetting[];
+
+export const DEFAULT_SIGHT: SightSetting = "around";
+
+/** `reads` with what `sight` adds to them: the `around` read for `around`, once. */
+export const sightReads = (reads: readonly HelperRead[], sight: SightSetting): readonly HelperRead[] => (sight === "around" && !reads.includes("around") ? [...reads, "around"] : reads);
 
 /**
  * How far the run's height grid reaches: the cells ahead in each row (5 to 10, from the same rays, which stop at 12 blocks) and whether each row starts with the

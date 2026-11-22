@@ -409,8 +409,8 @@ export type Skipped = { reason: SkipReason; blocks?: number };
 /** `gather`'s options: `count` blocks (1 by default), `maxMs` (60 000 by default), `guards`, `until` (checked on each frame, with `changed` since the call), and `signal`. */
 export type GatherOptions = StepControl & { count?: number; maxMs?: number; until?: Until };
 
-/** What `gather`'s `after` resolves to: a `StepAfter` (`changed` since the call), with `got`, the blocks it mined and picked up, `gained`, what the inventory gained in all, `tried`, the blocks it went for, and `skipped`, those it gave up on. */
-export type GatherAfter = StepAfter & { got: number; gained: readonly Stack[]; tried: number; skipped: readonly Skipped[] };
+/** What `gather`'s `after` resolves to: a `StepAfter` (`changed` since the call), with `got`, the blocks it mined and picked up, `gained`, what the inventory gained in all, `tried`, the blocks it went for, and `skipped`, those it gave up on, and `leaves`, how many blocks of leaves it broke on the line to a block. */
+export type GatherAfter = StepAfter & { got: number; gained: readonly Stack[]; tried: number; skipped: readonly Skipped[]; leaves: number };
 
 /** What the `after` of `equip`, `moveItem`, `quickMove` and `craft` resolves to: an `After` with what ended the step. They move and hold nothing. */
 export type ClickAfter = After & Ending;
@@ -488,9 +488,9 @@ export type Bot = {
 	eat(name: string, options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
 	/**
 	 * Collects up to `count` (1 by default) blocks of the game id `id` (`oak_log`) from what the frames show, until `maxMs` (60 000 by default), a guard, `until` or `signal` ends it. For each block it finds the nearest
-	 * one in view (`visibleSurfaces`, or the crosshair's), turns to it, walks toward it until the crosshair is on it within reach, equips the best tool it holds for it, mines it and walks onto the drop to pick it up.
-	 * A block it cannot reach (the walk is blocked even with a jump, or its distance stops shrinking) is skipped and the next one tried; with none in view it turns once round. It never digs, bridges or finds a path.
-	 * `after` says how many blocks it got (by inventory gain), what the inventory gained, how many blocks it tried and which it skipped and why, and `endedBy`: `done` at `count`, `no-target` with none left to reach.
+	 * one in sight (`around` in any direction, else in view by `visibleSurfaces`, or the crosshair's), turns to it, walks toward it until the crosshair is on it within reach, equips the best tool it holds for it, mines it and walks onto the drop to pick it up.
+	 * A block it cannot reach (the walk is blocked even with a jump, or its distance stops shrinking) is skipped and the next one tried; with none in view it turns once round. Leaves that stand on the line to the block (any `*_leaves`, and no other block) are broken first, each with the crosshair on it. It never digs through anything else, bridges or finds a path.
+	 * `after` says how many blocks it got (by inventory gain), what the inventory gained, how many blocks it tried and which it skipped and why, how many leaves it broke, and `endedBy`: `done` at `count`, `no-target` with none left to reach.
 	 */
 	gather(id: string, options?: GatherOptions): Promise<BotOutcome<StepResult<GatherAfter>>>;
 	/**

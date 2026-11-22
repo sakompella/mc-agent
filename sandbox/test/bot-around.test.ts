@@ -61,7 +61,7 @@ describe("sight around against the game simulator", () => {
 		expect(after.endedBy).toBe("done");
 		expect(after.got).toBe(2);
 		expect(after.skipped).toEqual([]);
-		expect([...run.world.swungAt]).toEqual(["oak_log"]);
+		expect([...run.world.swungAt].filter((name) => name !== "nothing")).toEqual(["oak_log"]);
 		expect(run.world.grove).toEqual([]);
 	}, 40_000);
 
@@ -106,6 +106,40 @@ describe("sight around against the game simulator", () => {
 		await Bun.sleep(1700);
 		expect(mob.hits).toBeGreaterThan(0);
 	}, 30_000);
+
+	test("gather breaks the leaves that stand on the line to its log, with the crosshair on each as it breaks, and the stick they drop is not a log", async () => {
+		await fresh([{ name: "oak_leaves", x: START.x, z: START.z + 2, height: 2, floor: 1 }, log(0, 5), { name: "oak_leaves", x: START.x + 3, z: START.z + 3, height: 2, floor: 1 }]);
+		const after = await afterOf(await sdk.bot.gather("oak_log", { count: 1 }));
+
+		expect(after.endedBy).toBe("done");
+		expect(after.got).toBe(1);
+		expect(after.leaves).toBe(1);
+		expect(after.gained).toEqual([{ name: "oak_log", count: 1 }]);
+		expect([...run.world.swungAt].filter((name) => name !== "nothing").toSorted()).toEqual(["oak_leaves", "oak_log"]);
+		expect(run.world.grove?.map(({ name }) => name)).toEqual(["oak_leaves"]);
+		expect(run.world.grove?.[0]?.x).toBe(START.x + 3);
+		expect(run.world.grove?.[0]?.broken).toBeUndefined();
+	}, 40_000);
+
+	test("gather breaks no block that is not leaves: a stone on the line to the log is left, and the log is given up", async () => {
+		await fresh([{ name: "stone", x: START.x, z: START.z + 2, height: 2 }, log(0, 5)]);
+		const after = await afterOf(await sdk.bot.gather("oak_log", { count: 1 }));
+
+		expect(after.got).toBe(0);
+		expect(after.leaves).toBe(0);
+		expect(after.endedBy).toBe("no-target");
+		expect(run.world.swungAt.has("stone")).toBe(false);
+		expect(run.world.grove?.some(({ name }) => name === "stone")).toBe(true);
+	}, 40_000);
+
+	test("gather for leaves themselves does not clear leaves first: they are its block", async () => {
+		await fresh([{ name: "oak_leaves", x: START.x, z: START.z + 4, height: 1 }]);
+		const after = await afterOf(await sdk.bot.gather("oak_leaves", { count: 1 }));
+
+		expect(after.endedBy).toBe("done");
+		expect(after.leaves).toBe(0);
+		expect(after.tried).toBe(1);
+	}, 40_000);
 
 	test("gather with nothing of its block in sight in any direction ends no-target without turning round", async () => {
 		await fresh([{ name: "stone", x: START.x, z: START.z + 5, height: 1 }]);

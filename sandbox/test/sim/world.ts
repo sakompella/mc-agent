@@ -101,7 +101,10 @@ const degrees = (radians: number): number => (radians * 180) / Math.PI;
 const wrap = (angle: number): number => ((((angle + 180) % 360) + 360) % 360) - 180;
 
 /** A column of `height` blocks of `name` standing on the ground with its centre at (`x`, `z`): east and south in the same blocks as the feet. Breaking one takes out the block the crosshair is on (its height level, in `broken`), and the rest stay where they are. A `barrier` stops the feet like a block but is neither seen nor met by the crosshair, as water or a drop does. */
-export type GroveBlock = { name: string; x: number; z: number; height: number; barrier?: true; broken?: number[] };
+export type GroveBlock = { name: string; x: number; z: number; height: number; barrier?: true; broken?: number[]; floor?: number };
+
+/** The levels a column has, from its `floor` (0 for one that stands on the ground; 1 for leaves at head height with the ground free below) up to its `height`. */
+const levelsOf = (block: GroveBlock): number[] => Array.from({ length: block.height - (block.floor ?? 0) }, (_, level) => (block.floor ?? 0) + level);
 
 /** A mob standing at (`x`, `z`) on the ground, 1.8 blocks tall. An attack lands on it only while the crosshair is on it within 3 blocks, once in `MOB_HIT_MS`; `hits` counts them. */
 export type Mob = { kind: string; x: number; z: number; hits: number };
@@ -117,6 +120,11 @@ const MOB_HIT_MS = 500;
 type RayHit = { block: GroveBlock; along: number; reach: number; level: number };
 
 const CHOP_MS = 1600;
+
+/** How long a block of leaves takes to break, and what it drops: leaves go quickly and drop a stick. */
+const LEAVES_MS = 300;
+
+const breakMs = (name: string): number => (name.endsWith("_leaves") ? LEAVES_MS : CHOP_MS);
 
 const DYING_MS = 600;
 
@@ -297,7 +305,14 @@ export class World {
 			const face = Math.max(0, along - 0.5);
 			const height = EYE - face * rise;
 
-			if (along < 0.3 || Math.abs(across) > 0.5 || height < 0 || height >= block.height || block.broken?.includes(Math.floor(height)) === true || (nearest !== null && nearest.along <= along))
+			if (
+				along < 0.3 ||
+				Math.abs(across) > 0.5 ||
+				height < (block.floor ?? 0) ||
+				height >= block.height ||
+				block.broken?.includes(Math.floor(height)) === true ||
+				(nearest !== null && nearest.along <= along)
+			)
 				continue;
 			nearest = { block, along, reach: Math.hypot(face, EYE - height), level: Math.floor(height) };
 		}
@@ -344,7 +359,7 @@ export class World {
 		const placed: { x: number; z: number; block: AroundBlock }[] = [];
 
 		for (const column of (this.grove ?? []).filter((each) => each.barrier !== true).toSorted((a, b) => away(a.x, a.z) - away(b.x, b.z))) {
-			const standing = Array.from({ length: column.height }, (_, level) => level).filter((level) => column.broken?.includes(level) !== true);
+			const standing = levelsOf(column).filter((level) => column.broken?.includes(level) !== true);
 			const same = placed.filter((each) => each.block.name === column.name);
 
 			if (standing.length === 0 || same.length >= 3 || same.some((each) => Math.hypot(each.x - column.x, each.z - column.z) < 3)) continue;
@@ -378,7 +393,7 @@ export class World {
 			const cells = Math.max(1, Math.min(576, Math.round(240 / (face + 1))));
 			const centre = frame.width / 2 + (turnYaw / HALF_FOV) * (frame.width / 2);
 			const half = Math.max(2, Math.round(cells / 2));
-			const standing = Array.from({ length: block.height }, (_, level) => level).filter((level) => block.broken?.includes(level) !== true);
+			const standing = levelsOf(block).filter((level) => block.broken?.includes(level) !== true);
 			const middle = standing.length === 0 ? 0 : standing.reduce((sum, level) => sum + level, 0) / standing.length + 0.5;
 			const reach = Math.hypot(face, EYE - middle);
 
@@ -602,14 +617,14 @@ export class World {
 		if (this.chopped === null) return;
 		this.chopMs += dtMs;
 
-		if (this.chopMs < CHOP_MS) return;
+		if (this.chopMs < breakMs(this.chopped.name)) return;
 		this.chopMs = 0;
 		const column = this.chopped;
 
 		column.broken = [...(column.broken ?? []), this.level];
-		this.drops.push({ name: column.name, x: column.x, z: column.z });
+		this.drops.push({ name: column.name.endsWith("_leaves") ? "stick" : column.name, x: column.x, z: column.z });
 
-		if (column.broken.length === column.height) this.grove = (this.grove ?? []).filter((block) => block !== column);
+		if (column.broken.length === levelsOf(column).length) this.grove = (this.grove ?? []).filter((block) => block !== column);
 		this.chopped = null;
 	}
 
