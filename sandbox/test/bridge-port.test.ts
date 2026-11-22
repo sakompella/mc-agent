@@ -11,6 +11,7 @@ import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
 import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
+import { SimModEvents } from "./sim/sim-mod-events.ts";
 import { SimSubtitles } from "./sim/sim-subtitles.ts";
 import { parseModScreen } from "../src/bridge/mod-screen.ts";
 import type { JsonValue } from "@earendil-works/chord";
@@ -99,6 +100,8 @@ class FakeBridge extends ModBridge {
 	readonly chat = new SimChat({ salt: "fake", capacity: 5 });
 	/** The game client's caption changes, which the fake serves at `/subtitles` as the mod does. */
 	readonly captions = new SimSubtitles("fake", 5);
+	/** The game client's hurt, whisper and connection events, which the fake serves at `/game-events` as the mod does. */
+	readonly modEvents = new SimModEvents("fake", 5);
 	/** What the chat endpoint answers instead of its usual answer: a status, or `drop` to take the request and never answer. */
 	chatMode: "ok" | 409 | 500 | "garbage" | "drop-send" = "ok";
 
@@ -128,6 +131,12 @@ class FakeBridge extends ModBridge {
 		}
 
 		if (path === "/chat") return this.handleChat(request);
+
+		if (path === "/game-events") {
+			const read = this.modEvents.read(Number(new URL(request.url).searchParams.get("after") ?? 0));
+
+			return Response.json({ boot: read.boot, oldest: read.oldest, newest: read.newest, events: read.events.map(({ seq, event }) => ({ seq, ...event })) });
+		}
 
 		if (path === "/subtitles") {
 			const read = this.captions.read(Number(new URL(request.url).searchParams.get("after") ?? 0));
@@ -930,6 +939,40 @@ describe("subtitles over the current bridge", () => {
 		const port = portOf(bridge, 150, { subtitles: true });
 		bridge.captions.draw(Array.from({ length: 9 }, (_, i) => ({ text: `row ${i}`, cue: null })));
 		expect((await port.readSubtitles(0)).isErr()).toBe(true);
+		bridge.stop();
+	});
+});
+
+describe("game events over the current bridge", () => {
+	test("a read gives the events after the cursor with their fields, and says where the buffer starts", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+
+		bridge.modEvents.happen({ kind: "hurt", cause: "melee", amount: 3, attacker: { kind: "zombie", blocks: 2, side: "ahead" } });
+		bridge.modEvents.happen({ kind: "hurt", cause: "fall", amount: 4 });
+		bridge.modEvents.happen({ kind: "whisper", from: "Alex", to: "lamo_a", text: "hi", own: false });
+		bridge.modEvents.happen({ kind: "disconnected", reason: "Timed out", rejoining: true });
+		bridge.modEvents.happen({ kind: "reconnected", attempts: 2 });
+		const read = (await port.readGameEvents(1)).unwrap("read");
+
+		expect(read).toMatchObject({ boot: bridge.modEvents.boot, oldest: 1, newest: 5 });
+		expect(read.events.map(({ seq, event }) => [seq, event.kind])).toEqual([
+			[2, "hurt"],
+			[3, "whisper"],
+			[4, "disconnected"],
+			[5, "reconnected"],
+		]);
+		expect(read.events[0]?.event).toEqual({ kind: "hurt", cause: "fall", amount: 4 });
+		bridge.stop();
+	});
+
+	test("an event with an unknown cause or an extra key is an error", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+
+		// @ts-expect-error a cause the mod does not have
+		bridge.modEvents.happen({ kind: "hurt", cause: "boredom", amount: 1 });
+		expect((await port.readGameEvents(0)).isErr()).toBe(true);
 		bridge.stop();
 	});
 });

@@ -28,6 +28,7 @@ import { parseCrosshair } from "./crosshair.ts";
 import { type FrameSize, parseEntities } from "./entities.ts";
 import { parseScreenCues } from "./screen-cues.ts";
 import { parseSubtitleRead, type SubtitleRead } from "./subtitles.ts";
+import { parseGameEventRead, type GameEventRead } from "./game-events.ts";
 import { parseSurfaces } from "./surfaces.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
@@ -604,6 +605,12 @@ export class BridgePort implements GamePort {
 		const body = await this.getJson(`/subtitles?after=${after}`);
 
 		return body.isErr() ? Result.err(body.error) : parseSubtitleRead(body.value).mapError((error) => new PortError({ message: error.message }));
+	}
+
+	async readGameEvents(after: number): PortResult<GameEventRead> {
+		const body = await this.getJson(`/game-events?after=${after}`);
+
+		return body.isErr() ? Result.err(body.error) : parseGameEventRead(body.value).mapError((error) => new PortError({ message: error.message }));
 	}
 
 	async sendChat(id: ChatSendId, text: string): PortResult<void> {

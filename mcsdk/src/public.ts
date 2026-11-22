@@ -85,6 +85,35 @@ export type ControlStatus = { held: boolean };
 
 export type ScreenKind = "game" | "inventory" | "container" | "crafting" | "chat" | "death" | "disconnect" | "menu" | "other";
 
+/**
+ * Why a bot call failed, as a closed set: `bad_argument` (the call's arguments), `read_off` (a read the run has off), `no_control`, `preempted`, `stale` (the control or the screen the call used was replaced),
+ * `not_clickable`, `busy`, `timeout` (the client did not apply the input in time), `unsupported`, `client_gone`, `unknown_outcome` (the input may or may not have been applied), `cancellation`,
+ * `missing_item`, `wrong_screen`, `not_found` (nothing to act on) and `out_of_reach`.
+ */
+export const FAILURE_CODES = [
+	"bad_argument",
+	"read_off",
+	"no_control",
+	"preempted",
+	"stale",
+	"not_clickable",
+	"busy",
+	"timeout",
+	"unsupported",
+	"client_gone",
+	"unknown_outcome",
+	"cancellation",
+	"missing_item",
+	"wrong_screen",
+	"not_found",
+	"out_of_reach",
+] as const;
+
+export type FailureCode = (typeof FAILURE_CODES)[number];
+
+/** What a bot error says beside its `kind`: a `code` from the closed set, and a `hint` that says what to call next. */
+export type Failure = { code: FailureCode; hint: string };
+
 export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
 
 /** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
@@ -292,13 +321,16 @@ export type Changed = { [K in keyof Hud]: Change<Hud[K]> | null } & {
 };
 
 /**
- * What a bot action's `after` resolves to: the id of the frame that shows the input, what that frame shows a player, what changed since the frame before the input,
- * and for a move or a held button its `settled`: `moved`, null when the client did not report it, and a move's `blocked`, null where it does not apply. `state.chat` is empty: chat is in the events.
+ * What a bot action's `after` resolves to: the id of the frame that shows the input, what that frame shows a player, and what changed since the frame before the input.
+ * `state.chat` is empty: chat is in the events.
  */
-export type After = { frame: string; state: FairState; changed: Changed; moved: Displacement | null; blocked: boolean | null };
+export type After = { frame: string; state: FairState; changed: Changed };
+
+/** The `after` of a move or a held button: an `After`, with `moved`, how far the feet went, when the client reported it. */
+export type HeldAfter = After & { moved?: Displacement };
 
 /** A bot action's result: the core result, and `after`, which resolves once a frame shows the input (after a hold, once its `settled` did). It never rejects. */
-export type BotResult<T> = T & { readonly after: Promise<Outcome<After>> };
+export type BotResult<T, A extends After = After> = T & { readonly after: Promise<BotOutcome<A>> };
 
 /** What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen. */
 export type Guard = "damage" | "air" | "screen" | "death";
@@ -312,14 +344,26 @@ export type Guards = { readonly [G in Guard]?: boolean };
  */
 export type StepEnd = Guard | "until" | "limit" | "blocked" | "done" | "no-result";
 
-/**
- * What a bot step's `after` resolves to: an action's `After`, with what ended the step, `changed` being since the frame before its first input. A step that sends no move or hold has `moved` and `blocked` null.
- * `dropped` is for `mine`: the dropped items the frames of its pickup wait showed, at most at once, each by its name, null where the run has no `itemNames` read; `[]` when none was seen and for every other step.
- */
-export type StepAfter = After & { endedBy: StepEnd; dropped: readonly (string | null)[] };
+/** A hit the player took during a step: why, how much health it took, and what hit the player when a frame showed it (`attacker`, as in the `hurt` event). */
+export type Hurt = Omit<Extract<EventBody, { kind: "hurt" }>, "kind">;
+
+/** How a step ended, with `hurt`, the hits it was ended by, when `endedBy` is `damage`: `[]` when the client had not yet reported one a moment after the step ended. */
+export type Ending = { endedBy: Exclude<StepEnd, "damage"> } | { endedBy: "damage"; hurt: readonly Hurt[] };
+
+/** A dropped item a pickup wait showed; `name` is there when the run has the `itemNames` read. */
+export type Dropped = { name?: string };
+
+/** What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input. */
+export type StepAfter = HeldAfter & Ending;
+
+/** What `mine`'s `after` resolves to: a `StepAfter`, with `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
+export type MineAfter = StepAfter & { dropped: readonly Dropped[] };
+
+/** What the `after` of `equip`, `moveItem`, `quickMove` and `craft` resolves to: an `After` with what ended the step. They move and hold nothing. */
+export type ClickAfter = After & Ending;
 
 /** A bot step's result: the `Applied` of its first input, with `ended` that of its last, resolved once its keys are up, and `after`, which never rejects. */
-export type StepResult = Applied & { readonly after: Promise<Outcome<StepAfter>> };
+export type StepResult<A extends After = StepAfter> = Applied & { readonly after: Promise<BotOutcome<A>> };
 
 /** A condition a held step checks on each frame: what the frame shows a player, and what changed since the frame before the step. */
 export type Until = (seen: { state: FairState; changed: Changed }) => boolean | Promise<boolean>;
@@ -349,9 +393,13 @@ export type CraftGrid = readonly (readonly (string | null)[])[];
 export type BotRefusal =
 	| { kind: "NoItem"; phase: "validation"; item: string; message: string }
 	| { kind: "WrongScreen"; phase: "validation"; screen: ScreenKind | null; message: string }
-	| { kind: "NoTarget"; phase: "validation"; message: string };
+	| { kind: "NoTarget"; phase: "validation"; reason: "read-off" | "nothing" | "out-of-reach"; message: string };
 
-export type BotError = PlumbingError | BotRefusal;
+/** What a bot step fails with before the bot says more of it: `BotError` is this with a `code` and a `hint`. */
+export type BotProblem = PlumbingError | BotRefusal;
+
+/** Every bot error carries a `code` from a closed set, and a `hint` for the next call. */
+export type BotError = BotProblem & Failure;
 
 export type BotOutcome<T> = Result<T, BotError>;
 
@@ -361,33 +409,38 @@ export type BotOutcome<T> = Result<T, BotError>;
  */
 export type Bot = {
 	/** The newest frame's id and what it shows a player, with every helper read the run has on. */
-	observe(): Promise<Outcome<{ frame: string; state: FairState }>>;
-	move(args: MoveArgs): Promise<Outcome<BotResult<Held>>>;
-	look(args: LookArgs): Promise<Outcome<BotResult<Applied>>>;
-	aim(args: AimArgs): Promise<Outcome<BotResult<Applied>>>;
-	interact<I extends InteractInput>(input: I): Promise<Outcome<BotResult<I extends { hold: Button } ? Held : Applied>>>;
-	readonly gui: { click(args: ClickArgs): Promise<Outcome<BotResult<Applied>>> };
+	observe(): Promise<BotOutcome<{ frame: string; state: FairState }>>;
+	move(args: MoveArgs): Promise<BotOutcome<BotResult<Held, HeldAfter>>>;
+	look(args: LookArgs): Promise<BotOutcome<BotResult<Applied>>>;
+	aim(args: AimArgs): Promise<BotOutcome<BotResult<Applied>>>;
+	interact<I extends InteractInput>(input: I): Promise<BotOutcome<I extends { hold: Button } ? BotResult<Held, HeldAfter> : BotResult<Applied>>>;
+	readonly gui: { click(args: ClickArgs): Promise<BotOutcome<BotResult<Applied>>> };
 	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. */
 	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing, or the target leaves reach (its distance changing within reach does not end it), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.dropped` names the dropped items seen. */
-	mine(options?: MineOptions): Promise<BotOutcome<StepResult>>;
+	mine(options?: MineOptions): Promise<BotOutcome<StepResult<MineAfter>>>;
 	/** Holds the move keys (`forward` and `strafe` are 0 unless given) until the feet stop moving, `until` holds, a guard fires or `maxMs` pass, for example `walk({ forward: 1, maxMs: 2000 })`. */
 	walk(args: WalkKeys & StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Selects the hotbar slot holding `name`; from the inventory, opens it, moves the stack into an empty hotbar slot (or the selected one, swapping) with clicks, closes it and selects it. From the game screen. */
-	equip(name: string, options?: { guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	equip(name: string, options?: { guards?: Guards }): Promise<BotOutcome<StepResult<ClickAfter>>>;
 	/** Equips `name` unless it is selected, and holds use until hunger rises or the selected stack shrinks. `maxMs` is 3000 by default. */
 	eat(name: string, options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
+	/**
+	 * Whispers `text` to the player `name` with the game's own command, `/msg NAME TEXT`, which any player may use. The whisper is sent when the client takes it; whether `name` is on the server is for the server to say, as a chat message back.
+	 * `text` is blank-free and, with the command, at most 256 characters. A whisper to you arrives as a `whisper` event.
+	 */
+	msg(name: string, text: string): Promise<BotOutcome<Applied>>;
 	/** The slots holding `name`: of the open menu, or with none open of the player's own inventory. */
-	findSlots(name: string): Promise<Outcome<Slot[]>>;
+	findSlots(name: string): Promise<BotOutcome<Slot[]>>;
 	/** Moves `count` (all by default) of the stack in `from` to `to` on the open menu with clicks: a whole stack is picked up and placed (swapping with another item, any rest going back), part of one is split off with right clicks. */
-	moveItem(args: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	moveItem(args: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult<ClickAfter>>>;
 	/** Shift-clicks `slot` on the open menu: its stack moves across, as the game moves it. */
-	quickMove(slot: SlotPlace, options?: { guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	quickMove(slot: SlotPlace, options?: { guards?: Guards }): Promise<BotOutcome<StepResult<ClickAfter>>>;
 	/**
 	 * Lays `grid` into the crafting grid, `count` (1 by default) of each name per cell, takes the result with a shift-click and reports the change. A pattern of up to 2x2
 	 * uses the inventory's grid, opened and closed for it from the game screen; a 3x3 one needs an open crafting table. No recipe is known: a grid that makes nothing ends `no-result`.
 	 */
-	craft(args: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult>>;
+	craft(args: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<BotOutcome<StepResult<ClickAfter>>>;
 };
 
 export type AiJson = string | number | boolean | null | readonly AiJson[] | { readonly [key: string]: AiJson };
@@ -413,8 +466,38 @@ export type DecisionArgs<C extends Record<string, string> = Record<string, strin
 
 export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
 
+
+/** Why the player was hurt, in the words the game's own damage type gives, grouped: a closed set (the mod's `HurtCause`). */
+export const HURT_CAUSES = [
+	"melee",
+	"projectile",
+	"explosion",
+	"fall",
+	"fire",
+	"lava",
+	"drowning",
+	"starvation",
+	"suffocation",
+	"thorns",
+	"magic",
+	"lightning",
+	"freezing",
+	"void",
+	"falling_block",
+	"other",
+] as const;
+
+export type HurtCause = (typeof HURT_CAUSES)[number];
+
+/** What hurt the player, as far as the frames showed it: its game id, `blocks` its distance in whole blocks when it was within 12, and `side` the third of the screen it was in. */
+export type HurtAttacker = { kind: string; blocks?: number; side: "left" | "ahead" | "right" };
+
 export type EventBody =
 	| { kind: "chat"; sender: string | null; own: boolean; text: string }
+	| { kind: "whisper"; from: string; to: string; text: string; own: boolean }
+	| { kind: "hurt"; cause: HurtCause; amount: number; attacker?: HurtAttacker }
+	| { kind: "disconnected"; reason: string; rejoining: boolean }
+	| { kind: "reconnected"; attempts: number }
 	| { kind: "chat.gap"; lost: number | null }
 	| { kind: "subtitles.changed"; rows: SubtitleRow[] }
 	| { kind: "subtitles.gap"; lost: number | null }

@@ -4,11 +4,11 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import type { BotOutcome, Guard, Mcsdk, Slot, SlotPlace, StepAfter, StepResult } from "../../mcsdk/src/public.ts";
+import { FAILURE_CODES, type After, type BotOutcome, type Guard, type Mcsdk, type Slot, type SlotPlace, type StepResult } from "../../mcsdk/src/public.ts";
 import { World } from "./sim/world.ts";
 import { MCSDK_DIR, type SimRun, simRun } from "./support.ts";
 
-const afterOf = async (stepped: BotOutcome<StepResult>): Promise<StepAfter> => (await stepped.unwrap("the step").after).unwrap("its after");
+const afterOf = async <A extends After>(stepped: BotOutcome<StepResult<A>>): Promise<A> => (await stepped.unwrap("the step").after).unwrap("its after");
 
 const stack = (name: string, count: number) => ({ name, count });
 
@@ -136,12 +136,13 @@ describe("bot steps against the game simulator", () => {
 		await fresh();
 		const walked = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 600 }));
 
-		expect([walked.endedBy, walked.blocked]).toEqual(["limit", false]);
+		expect(walked.endedBy).toBe("limit");
 		expect(walked.moved?.dz).toBeGreaterThan(1);
 		await fresh();
 		const still = await afterOf(await sdk.bot.walk({ maxMs: 300 }));
 
-		expect([still.endedBy, still.blocked]).toEqual(["limit", null]);
+		expect(still.endedBy).toBe("limit");
+		expect(Object.keys(still)).not.toContain("blocked");
 	}, 20_000);
 
 	test("a wrong call of a step is refused, sends nothing, and says how the call is written", async () => {
@@ -195,17 +196,17 @@ describe("bot steps against the game simulator", () => {
 		expect(run.sim.applied.length).toBe(applied);
 	}, 20_000);
 
-	test("every field of an after, its changed and its state is there, null or empty where nothing is", async () => {
+	test("an after has the fields of its family and no others: a walk's `moved` and `endedBy`, a look's neither; its changed has every key", async () => {
 		await fresh();
 		const after = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 300 }));
 
-		expect(Object.keys(after).toSorted()).toEqual(["blocked", "changed", "dropped", "endedBy", "frame", "moved", "state"]);
+		expect(Object.keys(after).toSorted()).toEqual(["changed", "endedBy", "frame", "moved", "state"]);
 		expect(Object.keys(after.changed).toSorted()).toEqual(["air", "armor", "carried", "crosshair", "durability", "health", "hotbar", "hunger", "inventory", "screen", "selected", "slots", "xpLevel"]);
 		expect(Object.values(after.changed).filter((value) => value === undefined)).toEqual([]);
 		expect(after.changed).toMatchObject({ hotbar: [], inventory: [], slots: [], durability: [], health: null, screen: null });
 		const looked = (await (await sdk.bot.look({ yaw: 1, pitch: 0 })).unwrap("look").after).unwrap("its after");
 
-		expect([looked.moved, looked.blocked]).toEqual([null, null]);
+		expect(Object.keys(looked).toSorted()).toEqual(["changed", "frame", "state"]);
 	}, 20_000);
 
 	test("each step call leaves one bot trace line: its endedBy once its after settled, or its refusal", async () => {
@@ -253,16 +254,16 @@ describe("bot steps against the game simulator", () => {
 		});
 		const blocked = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000 }));
 
-		expect([blocked.endedBy, blocked.blocked]).toEqual(["blocked", true]);
+		expect(blocked.endedBy).toBe("blocked");
 		await fresh();
 		const startZ = (await sdk.core.observe()).unwrap().inBlock?.z;
 		const until = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 5000, until: ({ state }) => state.inBlock !== null && state.inBlock.z !== startZ }));
 
-		expect([until.endedBy, until.blocked]).toEqual(["until", false]);
+		expect(until.endedBy).toBe("until");
 		await fresh();
 		const limit = await afterOf(await sdk.bot.walk({ forward: 1, strafe: 0, maxMs: 600 }));
 
-		expect([limit.endedBy, limit.blocked]).toEqual(["limit", false]);
+		expect(limit.endedBy).toBe("limit");
 		expect(limit.moved?.dz).toBeGreaterThan(1);
 	}, 20_000);
 
@@ -301,6 +302,64 @@ describe("bot steps against the game simulator", () => {
 		);
 		await fresh();
 	}, 90_000);
+
+	test("a step that damage ends names the hits the client reported, and a step that something else ends names none", async () => {
+		await fresh();
+		const hit = { cause: "melee", amount: 3, attacker: { kind: "zombie", blocks: 2, side: "left" } } as const;
+		const stepped = sdk.bot.walk({ forward: 1, maxMs: 3000 });
+
+		await Bun.sleep(300);
+		run.world.health -= 3;
+		run.sim.modEvents.happen({ kind: "hurt", ...hit });
+		const hurt = await afterOf(await stepped);
+
+		expect(hurt).toMatchObject({ endedBy: "damage", hurt: [hit] });
+		await fresh();
+		const limit = await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 300 }));
+
+		expect(Object.keys(limit)).not.toContain("hurt");
+	}, 20_000);
+
+	test("a damage that no hit explains ends the step with no hits", async () => {
+		await fresh();
+		const stepped = sdk.bot.hold("use", { maxMs: 3000 });
+
+		await Bun.sleep(300);
+		run.world.health -= 1;
+		const after = await afterOf(await stepped);
+
+		expect(after).toMatchObject({ endedBy: "damage", hurt: [] });
+	}, 20_000);
+
+	test("every error of a bot call has a code of the closed set and a hint, whether the call was refused, failed or its after did", async () => {
+		await fresh();
+
+		const refused = [
+			[await sdk.bot.mine(), "not_found"],
+			[await sdk.bot.mine({ pickupMs: -1 }), "bad_argument"],
+			[await sdk.bot.equip("apple"), "missing_item"],
+			[await sdk.bot.craft({ grid: [["stick"]] }), "missing_item"],
+		] as const;
+
+		for (const [outcome, code] of refused) {
+			expect(outcome.isErr()).toBe(true);
+			expect(outcome.isErr() && outcome.error.code).toBe(code);
+			expect(outcome.isErr() && outcome.error.hint.length > 0).toBe(true);
+			expect(outcome.isErr() && FAILURE_CODES.includes(outcome.error.code)).toBe(true);
+		}
+	}, 20_000);
+
+	test("msg sends the vanilla whisper command as chat, and a name or text that cannot be one is refused before anything is sent", async () => {
+		await fresh();
+		const sent = run.sim.chat.sent.length;
+
+		expect((await sdk.bot.msg("Alex", "meet me at the tree")).isOk()).toBe(true);
+		expect(run.sim.chat.sent.slice(sent).map((chat) => chat.text)).toEqual(["/msg Alex meet me at the tree"]);
+		const refused = [await sdk.bot.msg("Al ex", "hi"), await sdk.bot.msg("Alex", "   "), await sdk.bot.msg("Alex", "x".repeat(300))];
+
+		expect(refused.map((outcome) => outcome.isErr() && outcome.error.code)).toEqual(["bad_argument", "bad_argument", "bad_argument"]);
+		expect(run.sim.chat.sent.length).toBe(sent + 1);
+	}, 20_000);
 
 	test("equip selects a hotbar slot holding the item, or moves it there from the inventory with clicks and closes it; a missing item is NoItem", async () => {
 		await fresh((world) => {

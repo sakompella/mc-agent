@@ -25,7 +25,7 @@ import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
-import type { GameEvent } from "../../mcsdk/src/public.ts";
+import type { GameEvent, HurtCause } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { ACT_DESCRIPTION, ACT_TIMEOUT_MS, ActArgs, openActs } from "./act.ts";
 import { BASH_WAIT_MS, type EndedBash, endedText, openBashCommands } from "./bash.ts";
@@ -85,11 +85,46 @@ export type MainLoopEvent =
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }>; delivery: NoteDelivery }
 	| { kind: "heartbeat"; beat: HeartbeatFired }
+	| { kind: "whisper"; event: Extract<GameEvent, { kind: "whisper" }> }
+	| { kind: "hurt"; event: Extract<GameEvent, { kind: "hurt" }> }
+	| { kind: "disconnected"; event: Extract<GameEvent, { kind: "disconnected" }> }
+	| { kind: "reconnected"; event: Extract<GameEvent, { kind: "reconnected" }> }
 	| { kind: "bash-ended"; record: EndedBash; left: readonly number[] }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
 	| { kind: "context"; tokens: number; nudge: number }
 	| { kind: "task-ended"; task: string; description: string; turn: number; end: TaskEnd };
+
+/** Hits of one cause with no attacker in view are told at most this often. */
+const SAME_HURT_MS = 3000;
+
+/** What the player was shown of a hit, in words: what hit, and a hit by what was in view with how far and on which side. */
+const HURT_WORDS: Readonly<Record<HurtCause, string>> = {
+	melee: "melee, not in view",
+	projectile: "projectile, not in view",
+	explosion: "explosion",
+	fall: "fall damage",
+	fire: "fire",
+	lava: "lava",
+	drowning: "drowning",
+	starvation: "starvation",
+	suffocation: "suffocation",
+	thorns: "thorns",
+	magic: "magic",
+	lightning: "lightning",
+	freezing: "freezing",
+	void: "the void",
+	falling_block: "a falling block",
+	other: "damage",
+};
+
+/** A hit as the conversation is told it: `Hurt 3: zombie, 2 blocks left`, `Hurt 4: fall damage`. The attacker is there only when a frame showed it. */
+export const hurtText = ({ cause, amount, attacker }: Extract<GameEvent, { kind: "hurt" }>): string => {
+	const what =
+		attacker === undefined ? HURT_WORDS[cause] : `${attacker.kind}${attacker.blocks === undefined ? "" : `, ${attacker.blocks} ${attacker.blocks === 1 ? "block" : "blocks"}`} ${attacker.side}`;
+
+	return `Hurt ${amount}: ${what}.`;
+};
 
 /** A death as the conversation is told it: the game's death line (`deathLines`), what became of the respawn press, and the frame kept of the death screen, if one was (none in a run with frames off). */
 const deathText = ({ frame, respawn }: Death, line: string): string => {
@@ -120,6 +155,14 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 			return at(event.event.time, notesText(event.delivery));
 		case "heartbeat":
 			return at(event.beat.time, heartbeatText(event.beat));
+		case "whisper":
+			return at(event.event.time, `Whisper from ${event.event.from}: ${event.event.text}`);
+		case "hurt":
+			return at(event.event.time, hurtText(event.event));
+		case "disconnected":
+			return at(event.event.time, `Disconnected from the server: ${event.event.reason}. ${event.event.rejoining ? "The game client is trying to rejoin." : "The game client will not rejoin."}`);
+		case "reconnected":
+			return at(event.event.time, `Back on the server after ${event.event.attempts} ${event.event.attempts === 1 ? "try" : "tries"}. The player is where the server put it.`);
 		case "bash-ended":
 			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record, event.left)}`);
 		case "env-restarted":
@@ -168,7 +211,7 @@ type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
 const requestIdOf = (event: MainLoopEvent): string =>
-	event.kind === "chat" || event.kind === "note"
+	event.kind === "chat" || event.kind === "note" || event.kind === "whisper" || event.kind === "hurt" || event.kind === "disconnected" || event.kind === "reconnected"
 		? `${event.kind}-${event.event.seq}`
 		: event.kind === "heartbeat"
 			? `heartbeat-${event.beat.id}-${event.beat.count}`
@@ -1283,7 +1326,21 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const head = await runtime.events.read(null, 0);
 	const deathLines = openDeathLines(options.player);
 
-	/** Chat from others and the programs' notes reach the conversation as they arrive; the player's own chat does not. */
+	/** When the conversation was last told of a hit of each cause that had no attacker in view: fire and lava hurt every half second, and one line each time would drown the rest. */
+	const toldHurt = new Map<HurtCause, number>();
+
+	const worthTelling = (event: Extract<GameEvent, { kind: "hurt" }>): boolean => {
+		if (event.attacker !== undefined) return true;
+		const at = Date.parse(event.time);
+		const last = toldHurt.get(event.cause);
+
+		if (last !== undefined && at - last < SAME_HURT_MS) return false;
+		toldHurt.set(event.cause, at);
+
+		return true;
+	};
+
+	/** Chat from others, the programs' notes and whispers reach the conversation as they arrive, and so do hits and the loss of the connection; the player's own chat does not. */
 	const readChat = async (): Promise<void> => {
 		let cursor = head.cursor;
 
@@ -1302,6 +1359,14 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				if (event.kind === "chat" && !event.own && event.sender === null) void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "chat", event }) : undefined));
 
 				if (event.kind === "note") void deliverNote(event);
+
+				if (event.kind === "whisper" && !event.own) void deliver({ kind: "whisper", event });
+
+				if (event.kind === "hurt" && worthTelling(event)) void deliver({ kind: "hurt", event });
+
+				if (event.kind === "disconnected") void deliver({ kind: "disconnected", event });
+
+				if (event.kind === "reconnected") void deliver({ kind: "reconnected", event });
 			}
 		}
 	};

@@ -314,6 +314,41 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await t.stop();
 	}, 60_000);
 
+	test("a hit, a whisper and a lost and regained connection arrive as plain lines; a whisper the player sent does not, and fire is told once within a few seconds", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await open(t, model);
+		const { modEvents } = t.sim;
+
+		const told = async (count: number): Promise<void> => until(() => model.heard.length === count);
+
+		modEvents.happen({ kind: "hurt", cause: "melee", amount: 3, attacker: { kind: "zombie", blocks: 2, side: "left" } });
+		await told(1);
+		modEvents.happen({ kind: "hurt", cause: "fall", amount: 4 });
+		await told(2);
+		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
+		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
+		await told(3);
+		modEvents.happen({ kind: "whisper", from: "lamo", to: "Alex", text: "on my way", own: true });
+		modEvents.happen({ kind: "whisper", from: "Alex", to: "lamo", text: "meet at the tree", own: false });
+		await told(4);
+		modEvents.happen({ kind: "disconnected", reason: "Timed out", rejoining: true });
+		await told(5);
+		modEvents.happen({ kind: "reconnected", attempts: 2 });
+		await told(6);
+		await loop.stop();
+
+		expect(model.heard).toEqual([
+			"Hurt 3: zombie, 2 blocks left.",
+			"Hurt 4: fall damage.",
+			"Hurt 1: fire.",
+			"Whisper from Alex: meet at the tree",
+			"Disconnected from the server: Timed out. The game client is trying to rejoin.",
+			"Back on the server after 2 tries. The player is where the server put it.",
+		]);
+		await t.stop();
+	}, 60_000);
+
 	test("a program's note arrives labelled with the program that sent it", async () => {
 		const t = await simRuntime({ about: ABOUT });
 		const model = scriptedModel(() => []);

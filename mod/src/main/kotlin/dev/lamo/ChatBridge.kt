@@ -87,7 +87,7 @@ object ChatBridge {
                 return@execute
             }
             try {
-                connection.sendChat(text)
+                if (WhisperCommand.matches(text)) connection.sendCommand(text.substring(1)) else connection.sendChat(text)
                 done.complete(Unit)
             } catch (e: RuntimeException) {
                 done.completeExceptionally(e)

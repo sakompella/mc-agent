@@ -1,7 +1,25 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
 import { fairState } from "./state.ts";
-import type { BotOutcome, Button, Core, Displacement, Guard, Guards, Held, MoveKeys, Observation, Outcome, PlumbingError, Settled, StepAfter, StepEnd, StepOptions, StepResult } from "./public.ts";
+import type {
+	Applied,
+	BotProblem,
+	Button,
+	Core,
+	Displacement,
+	Dropped,
+	Guard,
+	Guards,
+	Held,
+	HeldAfter,
+	MoveKeys,
+	Observation,
+	Outcome,
+	PlumbingError,
+	Settled,
+	StepEnd,
+	StepOptions,
+} from "./public.ts";
 
 /** What the bot's steps are built from: `core`, and the bot's observation with every helper read the run has on. */
 export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>> };
@@ -41,6 +59,15 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 	return on("air") && air(now) < air(last) ? "air" : null;
 };
 
+/** What an internal step knows of its ending before the bot adds the hits: the `after` of every step family, which the bot cuts to each family's own shape. */
+export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[] };
+
+/** A step's result before the bot gives its errors a code: the `Applied` of its first input, with `ended` that of its last. */
+export type InnerStep = Applied & { readonly after: Promise<Outcome<StepFacts>> };
+
+/** What an internal step resolves to: a step that is running, or why it was refused. */
+export type Stepped = Result<InnerStep, BotProblem>;
+
 export const badArgument = (field: string, message: string): Extract<PlumbingError, { kind: "BadArgument" }> => ({ kind: "BadArgument", phase: "validation", field, message });
 
 /** The displacements added up, to a tenth of a block; undefined when none was reported. */
@@ -52,15 +79,13 @@ const summed = (moves: readonly (Displacement | undefined)[]): Displacement | un
 };
 
 /** What `after` holds once `now` is observed: the frame, what it shows, and what changed since `before`. */
-export const stepAfter = (before: Observation, now: Observation, endedBy: StepEnd, settled: Settled = {}, dropped: readonly (string | null)[] = []): StepAfter => ({
-	frame: now.frame,
-	state: fairState(now),
-	changed: changesBetween(seenOf(before), seenOf(now)),
-	moved: settled.moved ?? null,
-	blocked: settled.blocked ?? null,
-	endedBy,
-	dropped,
-});
+export const stepAfter = (before: Observation, now: Observation, endedBy: StepEnd, settled: Settled = {}, dropped: readonly Dropped[] = []): StepFacts => {
+	const facts: StepFacts = { frame: now.frame, state: fairState(now), changed: changesBetween(seenOf(before), seenOf(now)), endedBy, dropped };
+
+	if (settled.moved !== undefined) facts.moved = settled.moved;
+
+	return facts;
+};
 
 /** What ended a held step, once something did, and the plumbing error that stopped it after its first input, if one did. */
 type Ending = { by: StepEnd | null; failure: PlumbingError | null };
@@ -74,7 +99,7 @@ export type Drive = { button: Button; walks?: never; pickupMs?: number } | { key
  * that runs its course shortly before its keys are due up and starts the next one at that deadline, so the chain lasts as long as its durations add up to.
  * It resolves once the keys are up, and its `after` once the player is at rest.
  */
-export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards }: StepOptions): Promise<BotOutcome<StepResult>> => {
+export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards }: StepOptions): Promise<Stepped> => {
 	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
 	const start = performance.now();
 	let unsentMs = maxMs;
@@ -162,7 +187,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	const endedBy = ending.by ?? "limit";
 	const failed = ending.failure;
 
-	const after = async (): Promise<Outcome<StepAfter>> => {
+	const after = async (): Promise<Outcome<StepFacts>> => {
 		if (failed !== null) return Result.err(failed);
 		const settled = await Promise.all(held.map((each) => each.settled));
 		const unsettled = settled.find((each) => each.isErr());
@@ -185,14 +210,14 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	return Result.ok({ command: first.command, appliedAt: first.appliedAt, ended: latest.ended, after: after() });
 };
 
-/** The names of the dropped items a frame shows, null for one the run's reads do not name. */
-const droppedIn = (seen: Observation): (string | null)[] => (seen.entities ?? []).filter((entity) => entity.kind === "item").map((entity) => entity.item);
+/** The dropped items a frame shows, each with its name when the run's reads name it. */
+const droppedIn = (seen: Observation): Dropped[] => (seen.entities ?? []).filter((entity) => entity.kind === "item").map((entity) => (entity.item === null ? {} : { name: entity.item }));
 
 /**
  * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed
  * at most at once. `pickupMs` 0 looks at `now` alone.
  */
-const pickedUp = async (kit: StepKit, before: Observation, now: Observation, pickupMs: number): Promise<Outcome<{ seen: Observation; dropped: (string | null)[] }>> => {
+const pickedUp = async (kit: StepKit, before: Observation, now: Observation, pickupMs: number): Promise<Outcome<{ seen: Observation; dropped: Dropped[] }>> => {
 	const until = performance.now() + pickupMs;
 	let seen = now;
 	let dropped = droppedIn(now);

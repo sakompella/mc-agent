@@ -2,6 +2,7 @@ import { closeSync, constants, openSync, writeSync } from "node:fs";
 import { Type } from "typebox";
 import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
 import type { GamePort } from "./bridge/port.ts";
+import { gameEventIntake, type GameEventCursor } from "./bridge/game-events.ts";
 import { subtitleIntake, type SubtitleCursor } from "./bridge/subtitles.ts";
 import type { EventBody, EventsBatch, GameEvent, Hotbar, SubtitleRow } from "../../mcsdk/src/public.ts";
 
@@ -51,6 +52,7 @@ export class EventStream {
 	private held: GameEvent[] = [];
 	private chat: ChatCursor | null = null;
 	private captions: SubtitleCursor | null = null;
+	private modEvents: GameEventCursor | null = null;
 	private rows: readonly SubtitleRow[] | null = null;
 	private screen: string | undefined;
 	private screenKind: string | undefined;
@@ -121,6 +123,21 @@ export class EventStream {
 		this.captions = { boot: second.value.boot, seq: second.value.newest };
 	}
 
+	/** Takes in the mod's hurt, whisper and connection events. */
+	private async pollModEvents(): Promise<void> {
+		const first = await this.port.readGameEvents(this.modEvents?.seq ?? 0);
+
+		if (this.stopped || first.isErr()) return;
+		// A new boot may have lower sequence numbers than the request's old cursor.
+		const rebooted = this.modEvents !== null && this.modEvents.boot !== first.value.boot;
+		const second = rebooted ? await this.port.readGameEvents(0) : first;
+
+		if (this.stopped || second.isErr()) return;
+
+		for (const row of gameEventIntake(this.modEvents, second.value)) this.append(row.event);
+		this.modEvents = { boot: second.value.boot, seq: second.value.newest };
+	}
+
 	private async poll(): Promise<void> {
 		const chat = await this.port.readChat(this.chat?.seq ?? 0);
 
@@ -142,6 +159,7 @@ export class EventStream {
 		}
 
 		await this.pollSubtitles();
+		await this.pollModEvents();
 
 		const snapshot = await this.port.readScreen();
 

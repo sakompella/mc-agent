@@ -1,27 +1,37 @@
 import { Result } from "better-result";
-import { craftCall, eatCall, equipCall, findSlotsCall, holdCall, mineCall, moveItemCall, quickMoveCall, walkCall } from "./calls.ts";
+import { craftCall, eatCall, equipCall, findSlotsCall, holdCall, mineCall, moveItemCall, msgCall, quickMoveCall, walkCall } from "./calls.ts";
 import { changesBetween, type Seen } from "./changes.ts";
+import { coded, codedResult } from "./failures.ts";
 import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
 import { fairState } from "./state.ts";
-import { heldStep, PICKUP_MS, seenOf, type StepKit } from "./steps.ts";
+import { heldStep, PICKUP_MS, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
 import type {
 	After,
 	Applied,
 	Bot,
 	BotError,
 	BotOutcome,
+	BotRefusal,
 	BotResult,
+	ClickAfter,
 	ClickArgs,
 	Core,
 	Crosshair,
+	Ending,
+	GameEvent,
 	Held,
+	HeldAfter,
 	HelperRead,
+	Hurt,
 	InteractInput,
 	Log,
+	MineAfter,
 	MoveKeys,
 	Observation,
 	Outcome,
 	Settled,
+	StepAfter,
+	StepEnd,
 	StepOptions,
 	StepResult,
 	WalkKeys,
@@ -36,6 +46,31 @@ const MINE_MS = 10_000;
 
 const EAT_MS = 3000;
 
+/** How long a step that ended `damage` waits for the client to report the hit, which reaches the events up to a poll (about a quarter second) after the health showed it. */
+const HURT_WAIT_MS = 800;
+
+/** The hit a `hurt` event reports, without the event's own `kind`, `seq` and `time`. */
+const hurtOf = ({ cause, amount, attacker }: Extract<GameEvent, { kind: "hurt" }>): Hurt => {
+	const hurt: Hurt = { cause, amount };
+
+	if (attacker !== undefined) hurt.attacker = attacker;
+
+	return hurt;
+};
+
+/** The steps' `after`s, each cut to what its family of steps reports: the held steps' `moved`, `mine`'s `dropped`, and nothing more for the click steps. */
+const heldReport = ({ frame, state, changed, moved }: StepFacts, ending: Ending): StepAfter => {
+	const after: StepAfter = { frame, state, changed, ...ending };
+
+	if (moved !== undefined) after.moved = moved;
+
+	return after;
+};
+
+const mineReport = (facts: StepFacts, ending: Ending): MineAfter => ({ ...heldReport(facts, ending), dropped: facts.dropped });
+
+const clickReport = ({ frame, state, changed }: StepFacts, ending: Ending): ClickAfter => ({ frame, state, changed, ...ending });
+
 /** A `Busy` error's `reason` as a trace field. */
 const reasonOf = (error: BotError): { reason?: string } => (error.kind === "Busy" && error.reason !== undefined ? { reason: error.reason } : {});
 
@@ -44,6 +79,14 @@ const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
 /** Whether the crosshair `from` one frame `to` another has left the block it was on: it names another block or nothing, or the block is out of reach. Its distance in whole blocks changing within reach does not say so. */
 const leftTheBlock = (from: Crosshair, to: Crosshair): boolean =>
 	from.kind !== to.kind || (from.kind === "target" && to.kind === "target" && (from.name !== to.name || (from.inReach === true && to.inReach === false)));
+
+/** Why `mine` has no target: the crosshair is off, shows no block, or its block is out of reach. */
+const noTarget = (target: Crosshair | null | undefined): BotRefusal =>
+	target == null
+		? { kind: "NoTarget", phase: "validation", reason: "read-off", message: "the run has the crosshair read off" }
+		: target.kind === "target"
+			? { kind: "NoTarget", phase: "validation", reason: "out-of-reach", message: "the block under the crosshair is out of reach" }
+			: { kind: "NoTarget", phase: "validation", reason: "nothing", message: "nothing is under the crosshair" };
 
 /** The keys of a held move with `forward` and `strafe` 0 unless given. */
 const keysOf = ({ forward = 0, strafe = 0, gait, jump }: WalkKeys): MoveKeys => {
@@ -72,32 +115,56 @@ export const botMember = (core: Core, log: Log): Bot => {
 		}
 	};
 
-	const afterOf = async (before: Seen, settled: Promise<Outcome<Settled>>): Promise<Outcome<After>> => {
+	const afterOf = async (before: Seen, settled: Promise<Outcome<Settled>>): Promise<BotOutcome<HeldAfter>> => {
 		const measured = await settled;
 
-		if (measured.isErr()) return Result.err(measured.error);
+		if (measured.isErr()) return Result.err(coded(measured.error));
 
-		return (await observe()).map((now) => ({
-			frame: now.frame,
-			state: fairState(now),
-			changed: changesBetween(before, withoutPixels(now)),
-			moved: measured.value.moved ?? null,
-			blocked: measured.value.blocked ?? null,
-		}));
+		return codedResult(await observe()).map((now) => {
+			const after: HeldAfter = { frame: now.frame, state: fairState(now), changed: changesBetween(before, withoutPixels(now)) };
+
+			if (measured.value.moved !== undefined) after.moved = measured.value.moved;
+
+			return after;
+		});
 	};
 
-	const act = async <T extends Applied | Held>(send: () => Promise<Outcome<T>>): Promise<Outcome<BotResult<T>>> => {
+	const act = async <T extends Applied | Held>(send: () => Promise<Outcome<T>>): Promise<BotOutcome<BotResult<T, HeldAfter>>> => {
 		const before = await observe();
 
-		if (before.isErr()) return Result.err(before.error);
+		if (before.isErr()) return Result.err(coded(before.error));
 
-		return (await send()).map((acted) => ({ ...acted, after: afterOf(withoutPixels(before.value), "settled" in acted ? acted.settled : NOT_HELD) }));
+		return codedResult(await send()).map((acted) => ({ ...acted, after: afterOf(withoutPixels(before.value), "settled" in acted ? acted.settled : NOT_HELD) }));
 	};
+
+	/** The events' cursor before a step, which its hits are looked for after; null when the events could not say. */
+	const eventsHead = async (): Promise<number | null> => (await core.events.read({ cursor: null })).map((head) => head.cursor).unwrapOr(null);
+
+	/** The hits the events show after `cursor`, waiting up to `HURT_WAIT_MS` for the first. */
+	const hurtSince = async (cursor: number | null): Promise<Hurt[]> => {
+		const hurt: Hurt[] = [];
+		const until = performance.now() + HURT_WAIT_MS;
+		let at = cursor;
+
+		while (at !== null && hurt.length === 0 && performance.now() < until) {
+			const batch = await core.events.read({ cursor: at, waitMs: Math.max(1, Math.min(250, Math.ceil(until - performance.now()))) });
+
+			if (batch.isErr()) break;
+			at = batch.value.cursor;
+
+			for (const event of batch.value.events) if (event.kind === "hurt") hurt.push(hurtOf(event));
+		}
+
+		return hurt;
+	};
+
+	/** How a step that ended `endedBy` is reported: with the hits that ended it, for `damage`. */
+	const endingOf = async (endedBy: StepEnd, cursor: number | null): Promise<Ending> => (endedBy === "damage" ? { endedBy, hurt: await hurtSince(cursor) } : { endedBy });
 
 	const kit: StepKit = { core, observe };
 
 	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing or the target leaves reach, and waits for the drop. */
-	const mine = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+	const mine = async (...given: unknown[]): Promise<Stepped> => {
 		const called = mineCall(given);
 
 		if (called.isErr()) return Result.err(called.error);
@@ -110,14 +177,13 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 		if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "mine works from the game screen"));
 
-		if (target == null || target.kind !== "target" || target.inReach === false)
-			return Result.err({ kind: "NoTarget", phase: "validation", message: target == null ? "the run has the crosshair read off, or it gave nothing" : "nothing within reach is under the crosshair" });
+		if (target == null || target.kind !== "target" || target.inReach === false) return Result.err(noTarget(target));
 
 		return heldStep(kit, before, { button: "attack", pickupMs }, { maxMs, guards, until: ({ changed }) => changed.crosshair !== null && leftTheBlock(changed.crosshair.from, changed.crosshair.to) });
 	};
 
 	/** Equips `name` unless it is selected, then holds use until hunger rises or the selected stack of `name` shrinks. */
-	const eat = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+	const eat = async (...given: unknown[]): Promise<Stepped> => {
 		const called = eatCall(given);
 
 		if (called.isErr()) return Result.err(called.error);
@@ -156,14 +222,14 @@ export const botMember = (core: Core, log: Log): Bot => {
 	};
 
 	/** Observes, then holds `drive` from that frame. */
-	const held = async (drive: Parameters<typeof heldStep>[2], options: StepOptions): Promise<BotOutcome<StepResult>> => {
+	const held = async (drive: Parameters<typeof heldStep>[2], options: StepOptions): Promise<Stepped> => {
 		const before = await observe();
 
 		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, drive, options);
 	};
 
 	/** `walk`, which takes the move keys and the step's options as one object. */
-	const walk = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+	const walk = async (...given: unknown[]): Promise<Stepped> => {
 		const called = walkCall(given);
 
 		if (called.isErr()) return Result.err(called.error);
@@ -174,7 +240,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 	};
 
 	/** `hold`: a button or move keys, then the step's options. */
-	const hold = async (...given: unknown[]): Promise<BotOutcome<StepResult>> => {
+	const hold = async (...given: unknown[]): Promise<Stepped> => {
 		const called = holdCall(given);
 
 		if (called.isErr()) return Result.err(called.error);
@@ -184,67 +250,85 @@ export const botMember = (core: Core, log: Log): Bot => {
 	};
 
 	/**
-	 * Writes the trace line of one step call: `bot.NAME` with `endedBy`, or the refusal's or plumbing error's `kind` as `refused`, or `failed` for an error after the first input, with a `Busy`'s `reason`.
-	 * A refusal is written before the call resolves, an ended step once its `after` did, so awaiting `after` leaves its line in the trace. A line the log refuses is dropped.
+	 * Runs `step` and reports it as its family's `report` says, with its errors coded. It writes the trace line of one step call: `bot.NAME` with `endedBy`, or the refusal's or plumbing error's `kind` as `refused`, or `failed` for an error after
+	 * the first input, with a `Busy`'s `reason`. A refusal is written before the call resolves, an ended step once its `after` did, so awaiting `after` leaves its line in the trace. A line the log refuses is dropped.
 	 */
-	const traced =
-		<A extends unknown[], T extends { after: Promise<Outcome<{ endedBy: string }>> }>(name: string, step: (...args: A) => Promise<BotOutcome<T>>) =>
-		async (...args: A): Promise<BotOutcome<T>> => {
+	const stepper =
+		<P extends unknown[], A extends After>(name: string, report: (facts: StepFacts, ending: Ending) => A, step: (...args: P) => Promise<Stepped>) =>
+		async (...args: P): Promise<BotOutcome<StepResult<A>>> => {
+			const cursor = await eventsHead();
 			const stepped = await step(...args);
 
 			if (stepped.isErr()) {
-				await log.info(`bot.${name}`, { refused: stepped.error.kind, ...reasonOf(stepped.error) });
+				const error = coded(stepped.error);
 
-				return stepped;
+				await log.info(`bot.${name}`, { refused: error.kind, ...reasonOf(error) });
+
+				return Result.err(error);
 			}
 
-			const after = stepped.value.after.then(async (ended) => {
-				await log.info(`bot.${name}`, ended.isOk() ? { endedBy: ended.value.endedBy } : { failed: ended.error.kind, ...reasonOf(ended.error) });
+			const after = stepped.value.after.then(async (ended): Promise<BotOutcome<A>> => {
+				if (ended.isErr()) {
+					const error = coded(ended.error);
 
-				return ended;
+					await log.info(`bot.${name}`, { failed: error.kind, ...reasonOf(error) });
+
+					return Result.err(error);
+				}
+
+				const ending = await endingOf(ended.value.endedBy, cursor);
+
+				await log.info(`bot.${name}`, { endedBy: ending.endedBy });
+
+				return Result.ok(report(ended.value, ending));
 			});
 
 			return Result.ok({ ...stepped.value, after });
 		};
 
 	return Object.freeze({
-		observe: async () => (await observe()).map((now) => ({ frame: now.frame, state: fairState(now) })),
+		observe: async () => codedResult(await observe()).map((now) => ({ frame: now.frame, state: fairState(now) })),
 		move: (args) => act(() => core.move(args)),
 		look: (args) => act(() => core.look(args)),
 		aim: (args) => act(() => core.aim(args)),
 		// SAFETY: `core.interact` answers a held button with `Held` and a click or a key with `Applied`, the type `interact` gives each input.
 		interact: (input: InteractInput) => act(() => core.interact(input)) as never,
 		gui: Object.freeze({ click: (args: ClickArgs) => act(() => core.gui.click(args)) }),
-		hold: traced("hold", hold),
-		mine: traced("mine", mine),
-		walk: traced("walk", walk),
-		equip: traced("equip", async (...given: unknown[]) => {
+		hold: stepper("hold", heldReport, hold),
+		mine: stepper("mine", mineReport, mine),
+		walk: stepper("walk", heldReport, walk),
+		equip: stepper("equip", clickReport, async (...given: unknown[]) => {
 			const called = equipCall(given);
 
 			return called.isErr() ? Result.err(called.error) : equip(kit, called.value.name, called.value.options.guards);
 		}),
-		eat: traced("eat", eat),
+		eat: stepper("eat", heldReport, eat),
 		findSlots: async (...given: unknown[]) => {
 			const called = findSlotsCall(given);
 
-			if (called.isErr()) return Result.err(called.error);
-			const found = await findSlots(kit, called.value);
+			if (called.isErr()) return Result.err(coded(called.error));
+			const found = codedResult(await findSlots(kit, called.value));
 
 			await log.info("bot.findSlots", found.isOk() ? { found: found.value.length } : { refused: found.error.kind });
 
 			return found;
 		},
-		moveItem: traced("moveItem", async (...given: unknown[]) => {
+		msg: async (...given: unknown[]) => {
+			const called = msgCall(given);
+
+			return called.isErr() ? Result.err(coded(called.error)) : codedResult(await core.say(`/msg ${called.value.name} ${called.value.text}`));
+		},
+		moveItem: stepper("moveItem", clickReport, async (...given: unknown[]) => {
 			const called = moveItemCall(given);
 
 			return called.isErr() ? Result.err(called.error) : moveItem(kit, called.value);
 		}),
-		quickMove: traced("quickMove", async (...given: unknown[]) => {
+		quickMove: stepper("quickMove", clickReport, async (...given: unknown[]) => {
 			const called = quickMoveCall(given);
 
 			return called.isErr() ? Result.err(called.error) : quickMove(kit, called.value.slot, called.value.options.guards);
 		}),
-		craft: traced("craft", async (...given: unknown[]) => {
+		craft: stepper("craft", clickReport, async (...given: unknown[]) => {
 			const called = craftCall(given);
 
 			return called.isErr() ? Result.err(called.error) : craft(kit, called.value);
