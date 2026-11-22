@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 # Many clients on one server: one command adds, removes or lists a player's hidden client on a Mac (RUNBOOK.md, "Many clients").
-# Usage: tools/clients.sh add NAME --server SET --host SET     a player NAME on SET's server, its client on the Mac that set HOST uses
+# Usage: tools/clients.sh add NAME --server SET --host SET [--player P]   a player NAME (or P) on SET's server, its client on the Mac that set HOST uses
 #        tools/clients.sh new-set NAME --host SET [--max-players N]   a new set: a server on hp (own world, ports, RCON password) and its player's client on that Mac
 #        tools/clients.sh remove NAME                          stop the client and tunnel and delete the player's files (a new-set's server and world too)
 #        tools/clients.sh rename SET NAME                      the player of set SET (made by `add`) plays as NAME from now on: its client restarts under the new name
 #        tools/clients.sh list                                 the players made by `add`
 #        tools/clients.sh game-forward SERVER_SET HOST_SET     make SERVER_SET's game port reachable on HOST_SET's Mac (`add` checks and says when it is not)
 #        tools/clients.sh sync HOST_SET                        copy this checkout's tools/mc.sh and tools/src to HOST_SET's Mac checkout
-# NAME is the player name and, for `add`, the name of its set too, until `rename` gives the player another (3 to 16 letters, digits or _). The server set is where the world is; the host set is any
+# NAME is the set's name and, for `add`, its player's too unless --player gives another; `rename` changes the player's later (3 to 16 letters, digits or _). The server set is where the world is; the host set is any
 # set whose client runs on the Mac (it supplies the ssh command, checkout, launcher and tunnel target). Needs bun (or `nix develop -c`).
 set -euo pipefail
 
@@ -53,23 +53,27 @@ wait_for() {  # seconds, description, command...
 health() { curl -s -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$(get "$(set_file "$1")" MC_CLIENT_TOKEN_FILE)")") "http://127.0.0.1:$(get "$(set_file "$1")" MC_CLIENT_PORT)/health" | grep -q '"ok":true'; }
 
 cmd_add() {
-  local name=${1:-} server='' host=''
+  local name=${1:-} server='' host='' player=''
   [[ $name =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "add NAME --server SET --host SET: NAME is 3 to 16 letters, digits or _"
   shift
   while (($#)); do
     case $1 in
       --server) server=${2:?--server needs a set}; shift 2 ;;
       --host) host=${2:?--host needs a set}; shift 2 ;;
+      --player) player=${2:?--player needs a name}; shift 2 ;;
       *) die "unknown option $1" ;;
     esac
   done
   [[ -n $server && -n $host ]] || die "add needs --server SET and --host SET"
+  player=${player:-$name}
+  [[ $player =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "--player is 3 to 16 letters, digits or _"
+  ! grep -lx "MC_PLAYER=$player" "$SETS"/*.env > /dev/null || die "another set plays as $player"
   [[ $server != "$name" ]] || die "$name cannot be a player of its own server; see new-set"
   require_set "$server"
   [[ ! -e $SETS/$name.env ]] || die "set $name exists; remove it first"
   require_set "$host"
   exec 9> "$ROOT/run/clients.lock"; flock 9  # one at a time: the port choice and the first-run setup of the game files do not share
-  provision "$name" "$server" "$host"
+  provision "$name" "$server" "$host" "$player"
 }
 
 cmd_rename() {
@@ -139,8 +143,8 @@ cmd_new_set() {
 }
 
 # Make player $1 of server set $2 with its client where set $3's is (RUNBOOK, "Many clients"). A player of its own server ($1 = $2, from new-set) has its settings file already.
-provision() {
-  local name=$1 server=$2 host=$3
+provision() {  # set, server set, host set, player name (the set's name unless given)
+  local name=$1 server=$2 host=$3 player=${4:-$1}
   local hostfile ssh dir sync_dir
   hostfile=$(set_file "$host")
   ssh=$(get "$hostfile" MC_CLIENT_SSH)
@@ -173,7 +177,7 @@ provision() {
         server_keys=$(grep -vE '^MC_BLUEMAP_PORT=' <<< "$server_keys")
       fi
       echo "$server_keys"
-      echo "MC_PLAYER=$name"
+      echo "MC_PLAYER=$player"
       echo "MC_CLIENT_PORT=$port"
       echo "MC_CLIENT_TOKEN_FILE=$token_file"
       for key in MC_CLIENT_PLATFORM MC_CLIENT_SSH MC_CLIENT_DIR MC_CLIENT_SYNC_DIR MC_TUNNEL_TARGET MC_CONTROL_LEASE_MS; do
@@ -185,20 +189,20 @@ provision() {
   {
     echo "MC_SERVER_HOST=127.0.0.1"
     echo "MC_SERVER_PORT=$game_port"
-    echo "MC_PLAYER=$name"
+    echo "MC_PLAYER=$player"
     echo "MC_CLIENT_PORT=$port"
     echo "MC_CLIENT_TOKEN_FILE=$mac_token"
     echo "MC_CLIENT_LAUNCHER=$launcher"
   } | on_host "$ssh" "umask 077; cat > $sync_dir/run/sets/$name.env"
 
-  [[ $server == "$name" ]] || rcon "$server" "whitelist add $name" > /dev/null
+  [[ $server == "$name" ]] || rcon "$server" "whitelist add $player" > /dev/null
   on_host "$ssh" "nc -z 127.0.0.1 $game_port" > /dev/null 2>&1 || cmd_game_forward "$server" "$host"
   systemd-run --user -q --unit "lamo-tunnel-$name" --collect -p Restart=on-failure -p RestartSec=15 "${WRAPPER[@]}" "$ROOT/tools/mc.sh" --set "$name" tunnel
   "$ROOT/tools/mc.sh" --set "$name" start-client
   wait_for 180 "the bridge of $name" health "$name"
-  joined() { rcon "$server" list | grep -qw -- "$name"; }
-  wait_for 90 "$name to join $server" joined
-  echo "added $name: player of $server on set $host's Mac, bridge 127.0.0.1:$port, token $token_file (server $server_host:$game_port)"
+  joined() { rcon "$server" list | grep -qw -- "$player"; }
+  wait_for 90 "$player to join $server" joined
+  echo "added $name: $player, player of $server on set $host's Mac, bridge 127.0.0.1:$port, token $token_file (server $server_host:$game_port)"
 }
 
 cmd_remove() {
