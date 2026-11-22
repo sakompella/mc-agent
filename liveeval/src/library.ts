@@ -44,7 +44,7 @@ export const refineAfterRun = (spec: LoadedSpec, runDir: string, root: string) =
 	return refine(library.repo, [runDir]).pipe(
 		Effect.flatMap((refined) =>
 			Console.error(
-				`refine of ${library.repo} from ${runDir}: ${refined.commit ?? "no commit"}; ${refined.verdicts.map(({ edit, refused }) => `${edit.op} ${edit.path}${refused === null ? "" : ` refused: ${refused}`}`).join("; ") || "no edits"}`,
+				`refine of ${library.repo} from ${runDir}: ${refined.commit ?? "no commit"}; ${[...refined.harvested, ...refined.verdicts].map(({ edit, refused }) => `${edit.op} ${edit.path}${refused === null ? "" : ` refused: ${refused}`}`).join("; ") || "no edits"}`,
 			),
 		),
 		Effect.provide(refineModelLayer(join(root, ".env"))),

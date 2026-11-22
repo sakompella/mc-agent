@@ -147,7 +147,7 @@ test("a refine commits the accepted edits with the index and a log line, names t
 	}
 });
 
-test("an update keeps the file's earlier evidence, a remove deletes it, and a dry run leaves the library as it was", async () => {
+test("an update keeps the file's earlier evidence, a retire keeps the file marked with why and lists it after the current ones, and a dry run leaves the library as it was", async () => {
 	const t = scratch();
 
 	try {
@@ -156,27 +156,72 @@ test("an update keeps the file's earlier evidence, a remove deletes it, and a dr
 		const model = scripted([
 			{ edits: [learning(t.run)] },
 			{ edits: [{ ...learning(t.run, "learnings/night-caves.md", "update"), evidence: [{ run: t.run, what: "died again" }] }] },
-			{ edits: [{ op: "remove", path: "learnings/night-caves.md", evidence: [{ run: t.run, what: "it was wrong" }], reason: "wrong" }] },
-			{ edits: [learning(t.run, "learnings/dry.md")] },
+			{
+				edits: [
+					{ op: "retire", path: "learnings/night-caves.md", retired: "superseded by learnings/shelter.md", evidence: [{ run: t.run, what: "sheltering worked" }], reason: "overtaken" },
+					learning(t.run, "learnings/shelter.md"),
+				],
+			},
+			{ edits: [{ op: "retire", path: "learnings/night-caves.md", retired: "again", evidence: [{ run: t.run, what: "x" }], reason: "x" }, learning(t.run, "learnings/dry.md")] },
 		]);
 
 		const once = (dryRun = false) => Effect.runPromise(refine(t.repo, [t.runDir], { dryRun, typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const caves = () => parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8"));
 
 		await once();
 		await once();
-		expect(parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8")).evidence.map((each) => each.what)).toEqual([
-			"died to a zombie in a dark cave at night",
-			"died again",
-		]);
+		expect(caves().evidence.map((each) => each.what)).toEqual(["died to a zombie in a dark cave at night", "died again"]);
 		await once();
-		expect(existsSync(join(t.repo, "learnings", "night-caves.md"))).toBe(false);
+		expect(caves().retired).toBe(`superseded by learnings/shelter.md (${t.run})`);
+		expect(caves().body).toContain("Dark caves at night");
+		const index = readFileSync(join(t.repo, "README.md"), "utf8");
+
+		expect(index.indexOf("`learnings/shelter.md`")).toBeLessThan(index.indexOf("## Retired"));
+		expect(index.indexOf("`learnings/night-caves.md`")).toBeGreaterThan(index.indexOf("## Retired"));
 		const head = git(t.repo, "rev-parse", "HEAD");
 		const dry = await once(true);
 
 		expect(dry.commit).toBeNull();
-		expect(dry.verdicts.map((verdict) => verdict.refused)).toEqual([null]);
+		expect(dry.verdicts.map((verdict) => verdict.refused)).toEqual(["the file is already retired", null]);
 		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
 		expect(existsSync(join(t.repo, "learnings", "dry.md"))).toBe(false);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
+test("programs an agent saved in /work/skills, and a team's in /team/tools and /team/home, go into the library with their run, and one without a header does not", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "skills"), { "Chop Trees.ts": `// Chops the tree in front until no log is left.\n${SKILL}`, "bare.ts": SKILL });
+		const team = join(t.root, "logs", "runs", "team-run");
+
+		place(team, {
+			"team.json": JSON.stringify({ players: [{ run_id: t.run }] }),
+			"shared/tools/scan.ts": `/** Scans for ore. */\n${SKILL}`,
+			"shared/home/Ivy/notes.md": "not a program",
+		});
+		const model = scripted([{ edits: [] }, { edits: [] }]);
+		const refined = await Effect.runPromise(refine(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+
+		expect(refined.harvested.map((verdict) => [verdict.edit.path, verdict.refused === null])).toEqual([
+			["skills/chop-trees.ts", true],
+			["skills/bare.ts", false],
+			["skills/scan.ts", true],
+		]);
+		const chop = parseEntry("skills/chop-trees.ts", readFileSync(join(t.repo, "skills", "chop-trees.ts"), "utf8"));
+
+		expect(chop.source).toBe("agent");
+		expect(chop.description).toBe("Chops the tree in front until no log is left.");
+		expect(chop.evidence).toEqual([{ run: t.run, what: "saved as /work/skills/Chop Trees.ts for future runs" }]);
+		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain(`(saved by the agent of ${t.run})`);
+		expect(model.asked[0]).toContain("--- skills/chop-trees.ts");
+
+		const again = await Effect.runPromise(refine(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+
+		expect(again.harvested[0]?.edit).toMatchObject({ op: "update", path: "skills/chop-trees.ts" });
 	} finally {
 		rmSync(t.root, { recursive: true, force: true });
 	}
@@ -248,8 +293,8 @@ test("library files read back to the header and body they were written from", ()
 		{ run: "r2", what: "w2" },
 	];
 
-	const note = { path: "learnings/a.md", description: "d", source: "refine", run: null, prints: null, evidence, body: "body\n" } as const;
-	const skill = { path: "skills/a.ts", description: "d", source: "hand-written", run: "bun run /library/skills/a.ts N", prints: "a line per step", evidence: [], body: SKILL } as const;
+	const note = { path: "learnings/a.md", description: "d", source: "refine", run: null, prints: null, retired: "superseded by learnings/b.md (r3)", evidence, body: "body\n" } as const;
+	const skill = { path: "skills/a.ts", description: "d", source: "hand-written", run: "bun run /library/skills/a.ts N", prints: "a line per step", retired: null, evidence: [], body: SKILL } as const;
 
 	expect(parseEntry(note.path, entryFile(note))).toEqual(note);
 	expect(parseEntry(skill.path, entryFile(skill))).toEqual(skill);
@@ -282,7 +327,7 @@ test("a hand-written file is added without evidence, marked in the index, and th
 
 		expect(exit._tag).toBe("Failure");
 
-		const model = scripted([{ edits: [{ ...seed, op: "remove", evidence: [{ run: t.run, what: "x" }] }] }]);
+		const model = scripted([{ edits: [{ ...seed, op: "retire", retired: "wrong: x", evidence: [{ run: t.run, what: "x" }] }] }]);
 		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
 
 		expect(refined.verdicts[0]?.refused).toBe("the file is hand-written; only a person changes it");

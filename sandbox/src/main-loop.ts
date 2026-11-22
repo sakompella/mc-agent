@@ -336,7 +336,11 @@ export type RunFolders = { wiki?: boolean; library?: boolean };
 const sandboxParagraphs = (player: string | null, folders: RunFolders): string[] => [
 	`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
 	`Your workspace is /work, and what you write there stays for the whole run. Your programs go in /work/code and run with \`bun run\`. \`tsc\` checks their types. /work/code starts with example programs. /work/docs starts with the SDK's README.md, which lists them at its top.${folders.wiki === true ? ` ${WIKI_POINTER}` : ""}`,
-	...(folders.library === true ? ["/library is a read-only folder of notes and programs kept from earlier runs; /library/README.md lists them."] : []),
+	...(folders.library === true
+		? [
+				"/library is a read-only folder of notes and programs kept from earlier runs; /library/README.md lists them. /work/skills carries over to your future runs: save programs worth reusing there, each with a header saying what it does, how to call it and what it returns.",
+			]
+		: []),
 	'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
 	"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
 	"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",

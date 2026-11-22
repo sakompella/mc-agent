@@ -423,7 +423,7 @@ const libraryRefine = Command.make(
 	},
 	(flags) =>
 		refine(resolve(flags.repo), flags.runs, { dryRun: flags.dryRun }).pipe(
-			Effect.flatMap((refined) => Console.log(jsonText({ commit: refined.commit, runs: refined.runs, verdicts: refined.verdicts }))),
+			Effect.flatMap((refined) => Console.log(jsonText({ commit: refined.commit, runs: refined.runs, harvested: refined.harvested, verdicts: refined.verdicts }))),
 			Effect.provide(refineModelLayer(join(ROOT, ".env"), flags.model, flags.effort)),
 		),
 ).pipe(Command.withDescription("Refines a library from finished runs: a model proposes small edits with evidence, a script checks each, and the accepted ones become one commit (ADR-0050)."));

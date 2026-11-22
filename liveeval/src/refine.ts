@@ -5,10 +5,11 @@ import { Context, Duration, Effect, Layer, Redacted, Schedule, Schema } from "ef
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
 
 /**
- * The library's refine step (ADR-0050): after a run, a model reads what the run's players saw, did and wrote, the score as a label, and the library as it is, and proposes at most
- * `MAX_EDITS` small edits (add, update or remove one learning or skill, each with evidence). A script checks each edit: its path and size, that its evidence names a run it was
- * given, the fairness lint, and for a skill that it type-checks against the SDK. The accepted edits, the regenerated index and a line of the refine log become one commit of the
- * library's repository, whose message names the runs; rollback is `git revert`.
+ * The library's refine step (ADR-0050): after a run, the programs its agents saved for their future runs (`/work/skills`, and a team's `/team/tools` and `/team/home`) are
+ * harvested, and a model reads what the run's players saw, did and wrote, the score as a label, and the library as it is, and proposes at most `MAX_EDITS` small edits (add or
+ * update one learning or skill, or retire one that is wrong or overtaken, each with evidence). The library only grows: a retired file stays, marked with why. A script checks
+ * each edit: its path and size, that its evidence names a run it was given, the fairness lint, and for a skill that it type-checks against the SDK. The accepted edits, the
+ * regenerated index and a line of the refine log become one commit of the library's repository, whose message names the runs; rollback is `git revert`.
  */
 
 const CHECKOUT = resolve(import.meta.dir, "..", "..");
@@ -20,9 +21,6 @@ export const MAX_EDITS = 8;
 export const LEARNING_LIMITS = { lines: 40, chars: 3000 } as const;
 
 export const SKILL_LIMITS = { lines: 200, chars: 10_000 } as const;
-
-/** The most files the library may hold; an add past it is refused. */
-export const MAX_ENTRIES = 80;
 
 /** How much of the players' conversations, in characters, one refine request carries in all; each player gets an equal share, cut in the middle. */
 const CONVERSATION_CHARS = 600_000;
@@ -54,7 +52,9 @@ const Evidence = Schema.Struct({ run: Schema.String, what: Schema.String });
 export type Evidence = typeof Evidence.Type;
 
 const Edit = Schema.Struct({
-	op: Schema.Literals(["add", "update", "remove"]),
+	op: Schema.Literals(["add", "update", "retire"]),
+	/** For `retire`: why, as `superseded by PATH` or `wrong: REASON`. */
+	retired: Schema.optionalKey(Schema.String),
 	path: Schema.String,
 	description: Schema.optionalKey(Schema.String),
 	run: Schema.optionalKey(Schema.String),
@@ -156,13 +156,15 @@ export type PlayerRecords = {
 	readonly written: ReadonlyArray<{ readonly path: string; readonly text: string }>;
 	/** The library commit the run started with, if it had one. */
 	readonly libraryCommit: string | null;
+	/** The programs its agent saved in `/work/skills` for its future runs. */
+	readonly saved: readonly Saved[];
 };
 
 /** A run as the refine step reads it: its players, and for a team run the team score, the game chat and the shared folder, players' own folders (`/team/home/NAME`) included. */
 export type RunRecords = {
 	readonly run: string;
 	readonly players: readonly PlayerRecords[];
-	readonly team: { readonly score: Schema.Json; readonly chat: string; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }> } | null;
+	readonly team: { readonly score: Schema.Json; readonly chat: string; readonly shared: ReadonlyArray<{ readonly path: string; readonly text: string }>; readonly saved: readonly Saved[] } | null;
 };
 
 const readAs = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string): S["Type"] => Schema.decodeUnknownSync(Schema.fromJsonString(schema))(readFileSync(file, "utf8"));
@@ -195,6 +197,10 @@ const textFiles = (root: string, budget: number, skip: (path: string, content: s
 
 const CODE_TEMPLATE = join(CHECKOUT, "sandbox", "code-template");
 
+/** The TypeScript programs below `root`, whole, as saved programs of `run`, each named `prefix/PATH`. */
+const programsIn = (root: string, prefix: string, run: string): Saved[] =>
+	filesBelow(root).flatMap((path) => (path.endsWith(".ts") && statSync(join(root, path)).size <= 100_000 ? [{ from: `${prefix}/${path}`, run, text: readFileSync(join(root, path), "utf8") }] : []));
+
 const DOCS_GIVEN = new Set(["README.md", "HARNESS.md"]);
 
 /** One player's records from its run directory under `logs/runs`, and its agent's run directory, which `run.json` names. */
@@ -213,12 +219,14 @@ export const readPlayer = (runDir: string): PlayerRecords => {
 			: [
 					...textFiles(join(workspace, "docs"), WORKSPACE_CHARS / 2, (path) => DOCS_GIVEN.has(path)).map((file) => ({ ...file, path: `/work/docs/${file.path}` })),
 					...textFiles(join(workspace, "code"), WORKSPACE_CHARS / 2, given).map((file) => ({ ...file, path: `/work/code/${file.path}` })),
+					...textFiles(join(workspace, "skills"), WORKSPACE_CHARS / 2).map((file) => ({ ...file, path: `/work/skills/${file.path}` })),
 				];
 
 	const bench = record.verifier?.bench;
+	const run = record.trial?.run_id ?? basename(runDir);
 
 	return {
-		run: record.trial?.run_id ?? basename(runDir),
+		run,
 		objective: record.task?.objective ?? "",
 		task: record.task?.id ?? "",
 		template: record.spec?.play?.template ?? null,
@@ -239,6 +247,7 @@ export const readPlayer = (runDir: string): PlayerRecords => {
 				: [],
 		written,
 		libraryCommit: record.description?.agent?.knowledge?.libraryCommit ?? null,
+		saved: workspace === null ? [] : programsIn(join(workspace, "skills"), "/work/skills", run),
 	};
 };
 
@@ -262,7 +271,12 @@ export const readRun = (runDir: string): RunRecords => {
 	return {
 		run: basename(runDir),
 		players: ids.flatMap((id) => (existsSync(join(dirname(runDir), id, "run.json")) ? [readPlayer(join(dirname(runDir), id))] : [])),
-		team: { score: team.score ?? null, chat: chat.slice(-TEAM_CHARS / 2), shared: textFiles(join(runDir, "shared"), TEAM_CHARS / 2) },
+		team: {
+			score: team.score ?? null,
+			chat: chat.slice(-TEAM_CHARS / 2),
+			shared: textFiles(join(runDir, "shared"), TEAM_CHARS / 2),
+			saved: [...programsIn(join(runDir, "shared", "tools"), "/team/tools", basename(runDir)), ...programsIn(join(runDir, "shared", "home"), "/team/home", basename(runDir))],
+		},
 	};
 };
 
@@ -275,12 +289,12 @@ export const cutMiddle = (content: string, chars: number): string => {
 	return `${content.slice(0, head)}\n[... ${content.length - chars} characters of the conversation cut ...]\n${content.slice(content.length - tail)}`;
 };
 
-/** Who wrote a library file: the refine step, from runs, or a person (a seed, which refine never changes). */
-export type Source = "refine" | "hand-written";
+/** Who wrote a library file: the refine step, from runs; a run's agent, which saved it for its future runs; or a person (a seed, which refine never changes). */
+export type Source = "refine" | "agent" | "hand-written";
 
 /**
- * A file of the library: its path in the repository, its header (a one-line description, who wrote it, for a skill how to run it and what it prints, and the evidence: runs
- * and what happened there), and its body. Both kinds carry the same header: a learning as front matter, a skill as comment lines, so `cat` shows it first.
+ * A file of the library: its path in the repository, its header (a one-line description, for a skill how to run it and what it prints, who wrote it, why it was retired
+ * if it was, and the evidence: runs and what happened there), and its body. Both kinds carry the same header: a learning as front matter, a skill as comment lines, so `cat` shows it first.
  */
 export type Entry = {
 	readonly path: string;
@@ -288,9 +302,13 @@ export type Entry = {
 	readonly source: Source;
 	readonly run: string | null;
 	readonly prints: string | null;
+	/** Why the file no longer holds, with the run that showed it (`superseded by PATH (RUN)`, `wrong: REASON (RUN)`); null while it is current. A retired file is kept. */
+	readonly retired: string | null;
 	readonly evidence: readonly Evidence[];
 	readonly body: string;
 };
+
+const SOURCES: readonly Source[] = ["refine", "agent", "hand-written"];
 
 const EVIDENCE_LINE = /^- (\S+): (.*)$/;
 
@@ -303,6 +321,7 @@ const headerLines = (entry: Omit<Entry, "path" | "body">): string[] => [
 	...(entry.run === null ? [] : [`run: ${oneLine(entry.run)}`]),
 	...(entry.prints === null ? [] : [`prints: ${oneLine(entry.prints)}`]),
 	`source: ${entry.source}`,
+	...(entry.retired === null ? [] : [`retired: ${oneLine(entry.retired)}`]),
 	"evidence:",
 	...entry.evidence.map((each) => `- ${each.run}: ${oneLine(each.what)}`),
 ];
@@ -335,15 +354,16 @@ export const parseEntry = (path: string, content: string): Entry => {
 			? null
 			: { header: (front[1] ?? "").split("\n"), body: front[2] ?? "" };
 
-	if (parts === null) return { path, description: "", source: "refine", run: null, prints: null, evidence: [], body: content };
+	if (parts === null) return { path, description: "", source: "refine", run: null, prints: null, retired: null, evidence: [], body: content };
 	const value = (key: string): string | null => parts.header.find((line) => line.startsWith(`${key}: `))?.slice(key.length + 2) ?? null;
 
 	return {
 		path,
 		description: value("description") ?? "",
-		source: value("source") === "hand-written" ? "hand-written" : "refine",
+		source: SOURCES.find((each) => each === value("source")) ?? "refine",
 		run: value("run"),
 		prints: value("prints"),
+		retired: value("retired"),
 		evidence: parts.header.flatMap((line) => {
 			const match = EVIDENCE_LINE.exec(line);
 
@@ -359,31 +379,42 @@ export const readLibrary = (repo: string): Entry[] =>
 		LEARNING_PATH.test(path) || SKILL_PATH.test(path) ? [parseEntry(path, readFileSync(join(repo, path), "utf8"))] : [],
 	);
 
-/** The library's index, `README.md`, which a run's agent reads first: each file, what it is for, for a skill how to run it and what it prints, and who wrote it (runs, or a person). */
+const WRITERS: Record<Source, string> = { refine: "from", agent: "saved by the agent of", "hand-written": "hand-written" };
+
+/**
+ * The library's index, `README.md`, which a run's agent reads first: each current file, what it is for, for a skill how to run it and what it prints, and who wrote it (the
+ * refine step from runs, a run's agent, or a person); then the retired files, kept with why they no longer hold.
+ */
 export const indexOf = (entries: readonly Entry[]): string => {
-	const from = (entry: Entry): string => (entry.source === "hand-written" ? "hand-written" : `from ${[...new Set(entry.evidence.map((each) => each.run))].join(", ") || "no run"}`);
-	const learning = (entry: Entry): string => `- \`${entry.path}\`: ${entry.description || "(no description)"} (${from(entry)})`;
+	const from = (entry: Entry): string =>
+		entry.source === "hand-written" ? WRITERS["hand-written"] : `${WRITERS[entry.source]} ${[...new Set(entry.evidence.map((each) => each.run))].join(", ") || "no run"}`;
 
-	const skill = (entry: Entry): string =>
-		`- \`${entry.path}\`: ${entry.description || "(no description)"} (${from(entry)})\n  - run: \`${entry.run ?? `bun run /library/${entry.path}`}\`\n  - prints: ${entry.prints ?? "(not stated)"}`;
+	const line = (entry: Entry): string =>
+		[
+			`- \`${entry.path}\`: ${entry.description || "(no description)"} (${from(entry)})`,
+			...(entry.path.endsWith(".ts") ? [`  - run: \`${entry.run ?? `bun run /library/${entry.path}`}\``, `  - prints: ${entry.prints ?? "(not stated)"}`] : []),
+			...(entry.retired === null ? [] : [`  - retired: ${entry.retired}`]),
+		].join("\n");
 
-	const learnings = entries.filter((entry) => entry.path.startsWith("learnings/"));
-	const skills = entries.filter((entry) => entry.path.startsWith("skills/"));
+	const section = (title: string, list: readonly Entry[]): string[] => [`## ${title}`, "", ...(list.length === 0 ? ["(none yet)"] : list.map(line)), ""];
+	const current = entries.filter((entry) => entry.retired === null);
+	const retired = entries.filter((entry) => entry.retired !== null);
 
 	return [
 		"# Library",
 		"",
-		"Notes and programs kept from earlier runs. After each run a separate review read what happened in it and kept what looked useful for any world; each file names the runs it came from, or says it was written by hand.",
+		"Notes and programs kept from earlier runs: written by a review after each run from what happened in it, saved by a run's agent for its future runs, or written by hand; each file says which, and names the runs it came from.",
 		"Read a note with `cat /library/learnings/NAME.md`. Each program starts with a header saying what it does, how to run it and what it prints; run it as its header says, or copy it into `/work/code` to change it.",
 		"",
-		"## Learnings",
-		"",
-		...(learnings.length === 0 ? ["(none yet)"] : learnings.map(learning)),
-		"",
-		"## Skills",
-		"",
-		...(skills.length === 0 ? ["(none yet)"] : skills.map(skill)),
-		"",
+		...section(
+			"Learnings",
+			current.filter((entry) => entry.path.startsWith("learnings/")),
+		),
+		...section(
+			"Skills",
+			current.filter((entry) => entry.path.startsWith("skills/")),
+		),
+		...(retired.length === 0 ? [] : section("Retired (kept, with why they no longer hold)", retired)),
 	].join("\n");
 };
 
@@ -450,43 +481,49 @@ export const skillTypeErrors = (source: string): string => {
 
 export type Verdict = { readonly edit: Edit; readonly refused: string | null };
 
-/** How edits are judged: who proposes them (the refine step, or a person adding a seed), and how a skill is type-checked. */
-export type JudgeOptions = { readonly source?: Source; readonly typeErrors?: (source: string) => string };
+/** How edits are judged: who proposes them (the refine step, a harvest of a run's agent's programs, or a person adding a seed), how many may land, and how a skill is type-checked. */
+export type JudgeOptions = { readonly source?: Source; readonly max?: number; readonly typeErrors?: (source: string) => string };
 
 const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
 
 /**
- * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or remove an existing one, at most one edit
- * per path and `MAX_EDITS` in all, the refine step never touches a hand-written file, a one-line description and for a skill a one-line `run` and `prints`, evidence naming at least
- * one of `runs` (a person's seed needs none), the size limits, the fairness lint, the library's size, and a skill type-checks.
+ * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or retire an existing one, at most one edit
+ * per path and `max` (`MAX_EDITS`) in all, only a person changes a hand-written file, a retire says why in one line and names a file still current, a one-line description and
+ * for a skill a one-line `run` and `prints`, evidence naming at least one of `runs` (a person's seed needs none), the size limits, the fairness lint, and a skill type-checks.
  */
 export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
 	const present = new Map(library.map((entry) => [entry.path, entry]));
 	const source = options.source ?? "refine";
+	const max = options.max ?? MAX_EDITS;
 	const typeErrors = options.typeErrors ?? skillTypeErrors;
 	const seen = new Set<string>();
-	let count = library.length;
 
 	return edits.map((edit, index): Verdict => {
 		const refuse = (why: string): Verdict => ({ edit, refused: why });
 		const learning = LEARNING_PATH.test(edit.path);
+		const existing = present.get(edit.path);
 
-		if (index >= MAX_EDITS) return refuse(`more than ${MAX_EDITS} edits`);
+		if (index >= max) return refuse(`more than ${max} edits`);
 
 		if (!learning && !SKILL_PATH.test(edit.path)) return refuse("the path is not learnings/NAME.md or skills/NAME.ts (lower case, digits and dashes)");
 
 		if (seen.has(edit.path)) return refuse("another edit of this run names the same path");
 		seen.add(edit.path);
 
-		if (edit.op === "add" && present.has(edit.path)) return refuse("adds a file the library has; update it instead");
+		if (edit.op === "add" && existing !== undefined) return refuse("adds a file the library has; update it instead");
 
-		if (edit.op !== "add" && !present.has(edit.path)) return refuse(`${edit.op === "update" ? "updates" : "removes"} a file the library does not have`);
+		if (edit.op !== "add" && existing === undefined) return refuse(`${edit.op === "update" ? "updates" : "retires"} a file the library does not have`);
 
-		if (source === "refine" && present.get(edit.path)?.source === "hand-written") return refuse("the file is hand-written; only a person changes it");
+		if (source !== "hand-written" && existing?.source === "hand-written") return refuse("the file is hand-written; only a person changes it");
 
-		if (source === "refine" && !edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return refuse(`no evidence from the runs read (${[...runs].join(", ")})`);
+		if (source !== "hand-written" && !edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return refuse(`no evidence from the runs read (${[...runs].join(", ")})`);
 
-		if (edit.op === "remove") return { edit, refused: null };
+		if (edit.op === "retire") {
+			if (existing?.retired !== null) return refuse("the file is already retired");
+
+			return oneLineOf(edit.retired, 300) ? { edit, refused: null } : refuse("a retire says why in one line: superseded by PATH, or wrong: REASON");
+		}
+
 		const content = edit.content ?? "";
 
 		if (!oneLineOf(edit.description, 200)) return refuse("the description is not one line of at most 200 characters");
@@ -501,49 +538,46 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (findings.length > 0) return refuse(`fairness lint: ${findings.join("; ")}`);
 
-		if (edit.op === "add" && count >= MAX_ENTRIES) return refuse(`the library has ${MAX_ENTRIES} files`);
-
 		if (!learning) {
 			const errors = typeErrors(content);
 
 			if (errors !== "") return refuse(`does not type-check against the SDK: ${errors}`);
 		}
 
-		if (edit.op === "add") count++;
-
 		return { edit, refused: null };
 	});
 };
 
-/** Applies the accepted edits to the working tree of `repo`, written by `source`: an update keeps the file's earlier evidence before the new. Answers the library as it is after them. */
+/**
+ * Applies the accepted edits to the working tree of `repo`, written by `source`: an update keeps the file's earlier evidence before the new; a retire keeps the file and marks it
+ * with why and the runs that showed it. Nothing is deleted. Answers the library as it is after them.
+ */
 export const applyEdits = (repo: string, verdicts: readonly Verdict[], source: Source = "refine"): Entry[] => {
 	const before = new Map(readLibrary(repo).map((entry) => [entry.path, entry]));
 
 	for (const { edit, refused } of verdicts) {
 		if (refused !== null) continue;
+		const earlier = before.get(edit.path);
+		const evidence = [...(earlier?.evidence ?? []), ...edit.evidence].slice(-8);
+		const skill = edit.path.endsWith(".ts");
 		const file = join(repo, edit.path);
 
-		if (edit.op === "remove") {
-			rmSync(file);
-			continue;
-		}
-
-		const earlier = edit.op === "update" ? (before.get(edit.path)?.evidence ?? []) : [];
-		const skill = edit.path.endsWith(".ts");
+		const entry: Entry =
+			edit.op === "retire" && earlier !== undefined
+				? { ...earlier, retired: `${edit.retired ?? ""} (${[...new Set(edit.evidence.map((each) => each.run))].join(", ")})`, evidence }
+				: {
+						path: edit.path,
+						description: edit.description ?? "",
+						source,
+						run: skill ? (edit.run ?? null) : null,
+						prints: skill ? (edit.prints ?? null) : null,
+						retired: null,
+						evidence,
+						body: edit.content ?? "",
+					};
 
 		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(
-			file,
-			entryFile({
-				path: edit.path,
-				description: edit.description ?? "",
-				source,
-				run: skill ? (edit.run ?? null) : null,
-				prints: skill ? (edit.prints ?? null) : null,
-				evidence: [...earlier, ...edit.evidence].slice(-8),
-				body: edit.content ?? "",
-			}),
-		);
+		writeFileSync(file, entryFile(entry));
 	}
 
 	const after = readLibrary(repo);
@@ -553,22 +587,75 @@ export const applyEdits = (repo: string, verdicts: readonly Verdict[], source: S
 	return after;
 };
 
+/** A program a run's agent saved for its future runs: where it was in the run, the player run it came from, and its text. */
+export type Saved = { readonly from: string; readonly run: string; readonly text: string };
+
+/** A program's own header: its leading comment lines, without the comment marks; empty when it has none. */
+const leadingComment = (text: string): string[] => {
+	const lines: string[] = [];
+
+	for (const line of text.split("\n")) {
+		const comment = /^\s*(\/\/+|\/\*+|\*+\/?|\*)\s?(.*)$/.exec(line);
+
+		if (comment === null) break;
+		lines.push((comment[2] ?? "").replace(/\*\/\s*$/, "").trim());
+	}
+
+	return lines.filter((line) => line !== "");
+};
+
+/**
+ * The edits that put the programs the agents saved into the library, as the agents wrote them: named by the file, an update of the agent's own earlier one of that name, else a new
+ * name; the description is the first line of the program's own header, which it must have. A program without a header is refused by its empty description.
+ */
+export const harvestEdits = (saved: readonly Saved[], library: readonly Entry[]): Edit[] => {
+	const taken = new Map(library.map((entry) => [entry.path, entry.source]));
+
+	return saved.map((program): Edit => {
+		const stem =
+			basename(program.from, ".ts")
+				.toLowerCase()
+				.replace(/[^a-z0-9-]+/g, "-")
+				.replace(/^-+|-+$/g, "") || "program";
+
+		const free = (n: number): string => (n === 1 ? `skills/${stem}.ts` : `skills/${stem}-${n}.ts`);
+		let n = 1;
+
+		while (taken.has(free(n)) && taken.get(free(n)) !== "agent") n++;
+		const path = free(n);
+		const header = leadingComment(program.text);
+
+		taken.set(path, "agent");
+
+		return {
+			op: library.some((entry) => entry.path === path) ? "update" : "add",
+			path,
+			description: header[0] ?? "",
+			run: `bun run /library/${path}`,
+			prints: "what its own header says",
+			content: program.text,
+			evidence: [{ run: program.run, what: `saved as ${program.from} for future runs` }],
+			reason: "an agent saved it for its future runs",
+		};
+	});
+};
+
 const SYSTEM = `You keep a library of notes and programs for AI agents that play Minecraft by writing TypeScript against an SDK, mcsdk, inside a sandbox. Each run's agent finds the library read-only at /library: learnings/NAME.md (short notes) and skills/NAME.ts (programs it can run with \`bun run /library/skills/NAME.ts\`), listed in /library/README.md. The agent sees the game only as a player does: the screen, read as text, and what its programs observe.
 
-You get the records of runs that just ended: each player's conversation (its tool calls, their results, the events it got, and at the end its own account of the run), the problems it filed (papercuts), the notes and programs it wrote, the evaluator's score (a label for you; agents never see it), and for a team run the players' messages and shared folder. Propose at most ${MAX_EDITS} small edits to the library that would help the next run's agent, in whatever world it plays.
+You get the records of runs that just ended: each player's conversation (its tool calls, their results, the events it got, and at the end its own account of the run), the problems it filed (papercuts), the notes and programs it wrote, the evaluator's score (a label for you; agents never see it), and for a team run the game chat and the shared folder. Programs the agents saved for their future runs are already in the library, marked "source: agent". Propose at most ${MAX_EDITS} small edits to the library that would help the next run's agent, in whatever world it plays.
 
 Rules:
-- Each edit adds, updates or removes one file. Prefer few, high-value edits; propose none if the runs show nothing new. Update an existing file rather than add a near-duplicate; remove a file the runs show is wrong or harmful.
+- Each edit adds or updates one file, or retires one. The library only grows: nothing is deleted. Retire a file the runs show is wrong or overtaken, with "retired": "superseded by PATH" or "wrong: REASON"; it stays, marked, after the current files. Prefer few, high-value edits; propose none if the runs show nothing new. Update an existing file rather than add a near-duplicate.
 - A learning is a short note, at most 30 lines: what to do or avoid, when, and why, with the SDK calls involved. No story, no praise.
 - Every edit carries evidence: the run id and what happened there (a death and its cause, a call that failed and the fix that worked, a milestone reached and how). Trust what the transcript shows (tool results, deaths, score) over what the agent says about itself: agents often blame the game or the SDK wrongly.
 - Only general lessons: runs may be played on worlds that later runs replay, so never describe a particular world: no coordinates, directions to places, landmarks, or where resources were found.
 - Nothing a fair player could not know: no coordinates from the server, no server commands (/give, /tp and the like), no RCON, world seeds or debug-screen data.
 - A skill is a complete program in the style of the SDK README's examples (\`import { mcsdk } from "mcsdk";\`, take control, handle the Result errors, print what happened), taken from a program a run's agent wrote that worked, or a small fix of one; it must type-check against the SDK. Start it with a comment saying what it does and its command-line arguments.
 - Do not write a file's header yourself: give its description, evidence and, for a skill, "run" (the command line, as \`bun run /library/skills/NAME.ts ARGS\`) and "prints" (what it prints or reports, one line) in the fields; "content" is the body (the note's text, or the program).
-- Files marked "source: hand-written" were written by a person: do not edit or remove them.
+- Files marked "source: hand-written" were written by a person: do not update or retire them.
 
 Answer with one JSON object and nothing else:
-{"edits":[{"op":"add|update|remove","path":"learnings/NAME.md or skills/NAME.ts (lower case, digits, dashes)","description":"one line: what the file is for","run":"skills only: how to run it","prints":"skills only: what it prints","content":"the whole body, for add and update","evidence":[{"run":"RUN_ID","what":"what happened there"}],"reason":"why this helps the next run"}]}`;
+{"edits":[{"op":"add|update|retire","path":"learnings/NAME.md or skills/NAME.ts (lower case, digits, dashes)","description":"one line: what the file is for","run":"skills only: how to run it","prints":"skills only: what it prints","content":"the whole body, for add and update","retired":"retire only: superseded by PATH, or wrong: REASON","evidence":[{"run":"RUN_ID","what":"what happened there"}],"reason":"why this helps the next run"}]}`;
 
 /** The request's evidence: the SDK's README, the library as it is, then each run's records, the conversations cut to share `CONVERSATION_CHARS`. */
 export const requestText = (library: readonly Entry[], runs: readonly RunRecords[], sdkReadme: string): string => {
@@ -665,40 +752,47 @@ const withLock = <A, E, R>(repo: string, effect: Effect.Effect<A, E, R>) => {
 	);
 };
 
-/** What a refine did: its commit (null for a dry run), the runs it read, and the verdict on each edit the model proposed. */
-export type Refined = { readonly commit: string | null; readonly runs: readonly string[]; readonly verdicts: readonly Verdict[] };
+/** What a refine did: its commit (null for a dry run), the runs it read, the verdict on each program the agents saved (`harvested`) and on each edit the model proposed. */
+export type Refined = { readonly commit: string | null; readonly runs: readonly string[]; readonly harvested: readonly Verdict[]; readonly verdicts: readonly Verdict[] };
 
 /**
- * Refines the library `repo` from the runs in `runDirs` (directories under `logs/runs`): asks the model, judges its edits, applies those accepted, and commits them with the index and a
- * refine log line, unless `dryRun`. The commit message names the runs. A run whose records are missing fails the refine before any request.
+ * Refines the library `repo` from the runs in `runDirs` (directories under `logs/runs`): harvests the programs the runs' agents saved for their future runs, then asks the model
+ * with the library as the harvest left it, judges its edits, applies those accepted, and commits both with the index and a refine log line, unless `dryRun`. The commit message
+ * names the runs. A run whose records are missing fails the refine before any request.
  */
 export const refine = (repo: string, runDirs: readonly string[], options: { readonly dryRun?: boolean; readonly typeErrors?: (source: string) => string } = {}) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {
 			const model = yield* RefineModel;
-			const runs = yield* Effect.try({ try: () => runDirs.map((dir) => readRun(resolve(dir))), catch: (error) => failed(`cannot read the runs: ${String(error)}`) });
+			const dirs = runDirs.map((dir) => resolve(dir));
+			const runs = yield* Effect.try({ try: () => dirs.map(readRun), catch: (error) => failed(`cannot read the runs: ${String(error)}`) });
 			const ids = new Set(runs.flatMap((run) => [run.run, ...run.players.map((player) => player.run)]));
-			const library = readLibrary(repo);
+			const before = readLibrary(repo);
+			const saved = runs.flatMap((run) => [...run.players.flatMap((player) => player.saved), ...(run.team?.saved ?? [])]);
+			const toHarvest = harvestEdits(saved, before);
+			const harvested = judge(toHarvest, before, ids, { source: "agent", max: toHarvest.length, typeErrors: options.typeErrors });
 			const parent = yield* git(repo, ["rev-parse", "HEAD"]);
+			const library = options.dryRun === true ? before : applyEdits(repo, harvested, "agent");
 			const answer = yield* model.ask(SYSTEM, requestText(library, runs, readFileSync(join(CHECKOUT, "mcsdk", "README.md"), "utf8")));
 			const verdicts = judge(yield* proposalOf(answer), library, ids, { typeErrors: options.typeErrors });
-			const accepted = verdicts.filter((verdict) => verdict.refused === null);
-			const refused = verdicts.flatMap((verdict) => (verdict.refused === null ? [] : [{ path: verdict.edit.path, why: verdict.refused }]));
 			const names = runs.map((run) => run.run);
 
-			if (options.dryRun === true) return { commit: null, runs: names, verdicts } satisfies Refined;
+			if (options.dryRun === true) return { commit: null, runs: names, harvested, verdicts } satisfies Refined;
 			applyEdits(repo, verdicts);
+			const landed = [...harvested, ...verdicts].filter((verdict) => verdict.refused === null);
+			const refused = [...harvested, ...verdicts].flatMap((verdict) => (verdict.refused === null ? [] : [{ path: verdict.edit.path, why: verdict.refused }]));
+
 			mkdirSync(join(repo, dirname(LOG)), { recursive: true });
 			writeFileSync(
 				join(repo, LOG),
-				`${JSON.stringify({ at: new Date().toISOString(), runs: names, model: model.name, parent, edits: accepted.map(({ edit }) => ({ op: edit.op, path: edit.path, reason: edit.reason, evidence: edit.evidence })), refused })}\n`,
+				`${JSON.stringify({ at: new Date().toISOString(), runs: names, model: model.name, parent, edits: landed.map(({ edit }) => ({ op: edit.op, path: edit.path, reason: edit.reason, evidence: edit.evidence })), refused })}\n`,
 				{ flag: "a" },
 			);
 			yield* git(repo, ["add", "-A", "--", "README.md", "learnings", "skills", LOG]);
-			yield* git(repo, ["commit", "-q", "-m", `refine: ${names.join(", ")} (${accepted.length} accepted, ${refused.length} refused)`]);
+			yield* git(repo, ["commit", "-q", "-m", `refine: ${names.join(", ")} (${landed.length} accepted, ${refused.length} refused)`]);
 
-			return { commit: yield* git(repo, ["rev-parse", "HEAD"]), runs: names, verdicts } satisfies Refined;
+			return { commit: yield* git(repo, ["rev-parse", "HEAD"]), runs: names, harvested, verdicts } satisfies Refined;
 		}),
 	);
 
