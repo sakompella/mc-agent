@@ -80,12 +80,14 @@ test("an item page gives its stats as key: value lines", () => {
 	expect(page("items/oak_planks.md")).toContain("fuel: 15 s");
 });
 
-test("the README says where each kind of page is, and lists no ids", () => {
+test("the README says where each kind of page is, then gives one line per id", () => {
 	const readme = page("README.md");
 
 	expect(readme).toContain("items/ID.md:");
 	expect(readme).toContain("mechanics/NAME.md: tools-and-mining, ore-generation");
-	expect(readme).not.toContain("iron_pickaxe");
+	expect(readme).toContain("\niron_pickaxe: craft\n");
+	expect(readme).toContain("\niron_ore: pickaxe, tier stone or better\n");
+	expect(readme).toContain("\ncow: passive, health 10 (5 hearts)\n");
 });
 
 test("a block page says the tool tier, the seconds to break with each tool and the drops by tool", () => {
