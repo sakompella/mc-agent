@@ -24,6 +24,7 @@ import type { Entities, FrameSize } from "../../src/bridge/entities.ts";
 import type { HeightGrid } from "../../src/bridge/height-grid.ts";
 import type { Cues } from "../../src/bridge/screen-cues.ts";
 import type { Surfaces } from "../../src/bridge/surfaces.ts";
+import type { Around } from "../../../mcsdk/src/public.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
 import type { GameEventRead } from "../../src/bridge/game-events.ts";
 import { encodeFrame } from "./render.ts";
@@ -57,6 +58,8 @@ export type SimOptions = {
 	entities?: Entities;
 	/** Serve these visible surfaces with every frame in the game world, as the mod does on a run that switches it on; `world` serves the world's grove as the camera sees it. */
 	visibleSurfaces?: Surfaces | "world";
+	/** Serve this around read with every frame in the game world, as the mod does on a run that switches it on; `world` serves the world's grove and mobs as seen from the feet in every direction. */
+	around?: Around | "world";
 	/** Serve these drawn action cues with every frame in the game world, as the mod does on a run that switches it on. */
 	screenCues?: Cues;
 	/** The run has `subtitles` on: `readSubtitles` answers the game's `subtitles` changes instead of null. */
@@ -253,6 +256,7 @@ export class GameSim implements GamePort {
 					? this.options.world.visibleSurfaces(this.options.frameSize ?? SIM_FRAME_SIZE)
 					: (this.options.visibleSurfaces ?? null)
 				: null,
+			around: inGame ? (this.options.around === "world" ? this.options.world.around() : (this.options.around ?? null)) : null,
 			screenCues: inGame ? (this.options.screenCues ?? null) : null,
 		};
 

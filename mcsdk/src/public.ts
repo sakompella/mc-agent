@@ -32,8 +32,9 @@ export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
  * A helper read of the mod. A run's spec chooses them; `heightGrid`, `crosshair` and `entities` are on unless it turns them off, `visibleSurfaces`,
  * `itemNames`, `screenCues` and `subtitles` only when it names them. `itemNames` adds the item name to the dropped items of `entities`; observe returns no names without it.
  * `coordinates` is on only when the spec's `agent.coordinates` is: it gives `Observation.coordinates`.
+ * `around` is on only when the spec's `agent.sight` is `"around"`: it gives `Observation.around`, what is in sight in every direction (ADR-0052, relaxed sight).
  */
-export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles" | "coordinates";
+export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles" | "coordinates" | "around";
 
 /** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
 export type BusyReason = "expired" | "unsupported";
@@ -158,6 +159,30 @@ export type SeenEntity = { kind: string; box: { left: number; top: number; right
  */
 export type VisibleSurface = { name: string; box: { left: number; top: number; right: number; bottom: number }; cells: number; turn: Turn; blocks?: number };
 
+/** Which way something is from the camera, in eight sectors of 45 degrees, the turn to it (`Turn.yaw`, positive right) being within 22.5 degrees of: 0 `ahead`, 45 `ahead-right`, 90 `right`, 135 `behind-right`, 180 `behind`, and left the same. */
+export type Heading = "ahead" | "ahead-right" | "right" | "behind-right" | "behind" | "behind-left" | "left" | "ahead-left";
+
+/**
+ * Where something in sight is from the eye: `blocks` is its distance in blocks to a tenth, `turn` the camera turn (as `VisibleSurface.turn`: positive yaw right, positive pitch down) that puts the
+ * crosshair on the place seen, `heading` which way that is from the camera, `vertical` `up` or `down` when the pitch of the turn is over 30 degrees, and `at` where it is from the run's world spawn
+ * (a block's own coordinates, an entity's feet to a tenth), only in a run with the `coordinates` read.
+ */
+export type AroundSpot = { blocks: number; turn: Turn; heading: Heading; vertical?: "up" | "down"; at?: Coordinates };
+
+/** A block or fluid in sight, by its game id (`iron_ore`). */
+export type AroundBlock = AroundSpot & { name: string };
+
+/** An entity in sight: its type's game id (`zombie`), another player's profile name, a dropped item's item id. */
+export type AroundEntity = AroundSpot & { kind: string; name?: string; item?: string };
+
+/**
+ * What a player could see within 48 blocks with no field of view: the blocks and entities in every direction that have a line of sight from the eyes, through the shapes the game draws and
+ * lit enough to make out. Nearest first; at most 3 places of one block id (at least 3 blocks apart) and 64 ids, at most 4 of one entity kind and 16 kinds. Only in a run whose spec has
+ * `agent.sight: "around"` (ADR-0052, which relaxes ADR-0030's rule for such runs). It says where things are, so the agent can turn to them. It never lets an input act on them: an attack, a break or a use
+ * lands only on what the crosshair meets.
+ */
+export type Around = { blocks: readonly AroundBlock[]; entities: readonly AroundEntity[] };
+
 /** A full-screen effect the frame draws over the world: the fire, the water, powder snow's frost, the block a camera is inside, or a portal. */
 export type ScreenOverlay = "fire" | "water" | "powderSnow" | "inWall" | "portal";
 
@@ -222,6 +247,9 @@ export type Coordinates = { x: number; y: number; z: number };
 /** A visible surface by where its box sits across and down the frame, how much of the screen it covers, and its distance when it is within twelve blocks. */
 export type SurfaceInView = { name: string; side: "left" | "ahead" | "right"; level: "high" | "middle" | "low"; size: "small" | "medium" | "large"; blocks?: number };
 
+/** The nearest of a useful kind in sight in every direction, as the state text names it: a block id or an entity kind, its distance in whole blocks and which way it is. */
+export type AroundNear = { name: string; blocks: number; heading: Heading; vertical?: "up" | "down" };
+
 /** What the crosshair meets within the player's reach ([Crosshair]'s `inReach`); `nothing` beyond. */
 export type InReach = { kind: "nothing" } | { kind: "target"; name: string; blocks: number };
 
@@ -244,6 +272,7 @@ export type FairState = {
 	crosshair?: InReach;
 	entities?: readonly EntityInView[];
 	surfaces?: readonly SurfaceInView[];
+	around?: readonly AroundNear[];
 	subtitles?: readonly SubtitleRow[];
 	ground?: string;
 	cues?: ScreenCues;
@@ -290,6 +319,7 @@ export type Observation = {
 	crosshair?: Crosshair;
 	entities?: readonly SeenEntity[];
 	visibleSurfaces?: readonly VisibleSurface[];
+	around?: Around;
 	screenCues?: ScreenCues;
 	/** The caption rows the game drew at the newest poll of the client, at most a quarter second before the call; `[]` when it drew none. Only in a run whose spec names `subtitles`. */
 	subtitles?: readonly SubtitleRow[];

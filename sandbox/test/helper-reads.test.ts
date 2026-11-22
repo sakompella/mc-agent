@@ -32,6 +32,7 @@ test("agent helper options enable grid names with the grid, 5 ahead without the 
 		screenCues: false,
 		subtitles: false,
 		coordinates: false,
+		around: false,
 	});
 	expect(helperReadOptions(["heightGrid"], { ahead: 10, ownColumn: true })).toMatchObject({ gridAhead: 10, gridFrom: 0 });
 	expect(helperReadOptions([]).heightGrid).toBe(false);

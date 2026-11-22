@@ -20,6 +20,7 @@ internal object BridgeHttp {
     private val gson = Gson()
     private val frameQuery = Regex(FRAME_PARAM)
     private val entitiesQuery = Regex("$FRAME_PARAM(&items=1)?")
+    private val aroundQuery = Regex("$FRAME_PARAM(&position=1)?")
     private val chatQuery = Regex("after=(0|[1-9][0-9]{0,17})")
     private val encoders = Semaphore(2)
     private val frameOptions = setOf("format", "width", "height", "size", "quality", "level", "position")
@@ -193,6 +194,13 @@ internal object BridgeHttp {
                 expect(method, "GET")
                 val report = frameRead(x, Lamo.visibleSurfaces) ?: return json(x, 503, mapOf("error" to "No visible surfaces for that frame"))
                 json(x, 200, report.wire())
+            }
+            "/around" -> {
+                expect(method, "GET")
+                val query = aroundQuery.matchEntire(x.requestURI.rawQuery ?: "")
+                requireNotNull(query) { "Expected frame=<X-Frame-Id of a frame>, then optionally &position=1" }
+                val report = frameRead(x, Lamo.around, query.groupValues[1].toLong()) ?: return json(x, 503, mapOf("error" to "No around read for that frame"))
+                json(x, 200, report.wire(position = query.groupValues[2].isNotEmpty()))
             }
             "/screen-cues" -> {
                 expect(method, "GET")

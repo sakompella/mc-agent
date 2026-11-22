@@ -33,6 +33,7 @@ const HelperRead = Type.Union([
 	Type.Literal("screenCues"),
 	Type.Literal("subtitles"),
 	Type.Literal("coordinates"),
+	Type.Literal("around"),
 ]);
 
 /** The longest move a program may ask for, in milliseconds. */

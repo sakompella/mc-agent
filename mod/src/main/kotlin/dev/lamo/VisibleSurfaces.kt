@@ -154,8 +154,8 @@ object VisibleSurfaces {
     private fun square(v: Double) = v * v
 
     /** The game's yaw and pitch of a unit [direction]: yaw 0 faces south (+z) and grows turning right, pitch grows looking down. */
-    private fun angles(direction: Vector3): Pair<Double, Double> =
+    internal fun angles(direction: Vector3): Pair<Double, Double> =
         Math.toDegrees(atan2(-direction.x, direction.z)) to Math.toDegrees(asin((-direction.y).coerceIn(-1.0, 1.0)))
 
-    private fun wrap(degrees: Double): Double = ((degrees + 540.0) % 360.0) - 180.0
+    internal fun wrap(degrees: Double): Double = ((degrees + 540.0) % 360.0) - 180.0
 }

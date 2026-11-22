@@ -5,7 +5,7 @@ import { MINE_MS, mineStep } from "./mining.ts";
 import { fairState } from "./state.ts";
 import { aborted, guardBetween, heldStep, type InnerStep, seenOf, type StepFacts, type StepKit, stepAfter, type Stepped } from "./steps.ts";
 import { bestTool, leastTool, toolPlan } from "./tools.ts";
-import type { Applied, BotProblem, BotRefusal, GatherOptions, Observation, PlumbingError, SlotChange, Skipped, StepEnd, VisibleSurface } from "./public.ts";
+import type { Applied, BotProblem, BotRefusal, GatherOptions, Observation, PlumbingError, SlotChange, Skipped, StepEnd, Turn } from "./public.ts";
 
 /** `gather`'s `maxMs` when the caller gives none. */
 const GATHER_MS = 60_000;
@@ -76,8 +76,11 @@ const gainOf = (changes: readonly SlotChange[]): { name: string; count: number }
 
 const total = (gained: readonly { count: number }[]): number => gained.reduce((sum, { count }) => sum + count, 0);
 
-/** The bearing of a visible surface in degrees from south, from the frame's camera and the turn that puts it under the crosshair. */
-const bearing = (seen: Observation, surface: VisibleSurface): number | undefined => (seen.camera === undefined ? undefined : seen.camera.yaw + surface.turn.yaw);
+/** A block of the wanted id the frame shows or, with the `around` read, that is in sight in any direction: the camera turn that puts it under the crosshair, its distance in blocks if known and how much of the frame it covers (none for one beside the frame). */
+type Sighted = { turn: Turn; blocks?: number; cells: number };
+
+/** The bearing of a block in degrees from south, from the frame's camera and the turn that puts it under the crosshair. */
+const bearing = (seen: Observation, sighted: Sighted): number | undefined => (seen.camera === undefined ? undefined : seen.camera.yaw + sighted.turn.yaw);
 
 const apart = (a: number, b: number): number => Math.abs(((((a - b + 180) % 360) + 360) % 360) - 180);
 
@@ -106,8 +109,13 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 
 	if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "gather works from the game screen"));
 
-	if (before.crosshair === undefined && before.visibleSurfaces === undefined)
-		return Result.err({ kind: "NoTarget", phase: "validation", reason: "read-off", message: "the run has the crosshair and visibleSurfaces reads off, so gather has nothing to find a block by" });
+	if (before.crosshair === undefined && before.visibleSurfaces === undefined && before.around === undefined)
+		return Result.err({
+			kind: "NoTarget",
+			phase: "validation",
+			reason: "read-off",
+			message: "the run has the crosshair, visibleSurfaces and around reads off, so gather has nothing to find a block by",
+		});
 	const plan = toolPlan(id);
 
 	if (plan?.required === true && bestTool(plan, heldNames(before)) === undefined)
@@ -216,10 +224,10 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		if (facing !== undefined) run.bearings.push(facing);
 	};
 
-	/** The surfaces of `id` in view that are not one skipped, nearest first, those with no distance last. */
-	const candidates = (seen: Observation): VisibleSurface[] =>
-		(seen.visibleSurfaces ?? [])
-			.filter((surface) => surface.name === id && !run.bearings.some((skipped) => apart(skipped, bearing(seen, surface) ?? skipped + 180) < SKIP_DEGREES))
+	/** The blocks of `id` in sight that are not one skipped, nearest first, those with no distance last: those in every direction when the run has the `around` read, else those in view. */
+	const candidates = (seen: Observation): Sighted[] =>
+		(seen.around === undefined ? (seen.visibleSurfaces ?? []) : seen.around.blocks.map(({ name, turn, blocks }) => ({ name, turn, blocks, cells: 0 })))
+			.filter((sighted) => sighted.name === id && !run.bearings.some((skipped) => apart(skipped, bearing(seen, sighted) ?? skipped + 180) < SKIP_DEGREES))
 			.toSorted((a, b) => (a.blocks ?? Number.POSITIVE_INFINITY) - (b.blocks ?? Number.POSITIVE_INFINITY) || b.cells - a.cells);
 
 	/** Whether the crosshair is on a block of `id`, out of reach, that is not one skipped: the camera faces its bearing. */
@@ -388,7 +396,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 			break;
 		}
 
-		if (!inReach(now, id) && candidates(now).length === 0 && !ahead(now) && (await scan()) === null) {
+		if (!inReach(now, id) && candidates(now).length === 0 && !ahead(now) && (now.around !== undefined || (await scan()) === null)) {
 			end("no-target");
 			break;
 		}

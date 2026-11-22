@@ -29,6 +29,7 @@ import { type FrameSize, parseEntities } from "./entities.ts";
 import { parseScreenCues } from "./screen-cues.ts";
 import { parseSubtitleRead, type SubtitleRead } from "./subtitles.ts";
 import { parseGameEventRead, type GameEventRead } from "./game-events.ts";
+import { parseAround } from "./around.ts";
 import { parseSurfaces } from "./surfaces.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
@@ -87,6 +88,8 @@ export type BridgePortOptions = {
 	itemNames?: boolean;
 	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
 	visibleSurfaces?: boolean;
+	/** The same for what is in sight in every direction (`around`, `/around`; relaxed sight, ADR-0052). With `coordinates` the request also asks for where each thing is (`&position=1`). */
+	around?: boolean;
 	/** Ask the mod for the player's feet from the world spawn with every frame (`&position=1`, the `coordinates` read). Off by default: then the frame request does not say, and the mod sends no position. */
 	coordinates?: boolean;
 	/** The same for the drawn action cues (`screenCues`, `/screen-cues`). */
@@ -108,11 +111,18 @@ export type PngLevel = (typeof PNG_LEVELS)[number];
 export type ReadRefusal = { path: string; query: string; status: number };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
-const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "screenCues"] as const;
+const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "around", "screenCues"] as const;
 
 type ReadName = (typeof READ_NAMES)[number];
 
-const READ_PATH: Record<ReadName, string> = { heightGrid: "/height-grid", crosshair: "/crosshair", entities: "/entities", visibleSurfaces: "/visible-surfaces", screenCues: "/screen-cues" };
+const READ_PATH: Record<ReadName, string> = {
+	heightGrid: "/height-grid",
+	crosshair: "/crosshair",
+	entities: "/entities",
+	visibleSurfaces: "/visible-surfaces",
+	around: "/around",
+	screenCues: "/screen-cues",
+};
 
 /** How long `newestFrame` waits for a frame encoder when the client answers `429 Encoder busy` (another program is reading a frame, or the viewer or recorder is), and how long it waits between asks: the observe's own wait. */
 const ENCODER_WAIT_MS = 500;
@@ -212,6 +222,7 @@ export class BridgePort implements GamePort {
 			crosshair: switched(options.crosshair),
 			entities: switched(options.entities),
 			visibleSurfaces: switched(options.visibleSurfaces),
+			around: switched(options.around),
 			screenCues: switched(options.screenCues),
 		};
 	}
@@ -274,6 +285,8 @@ export class BridgePort implements GamePort {
 	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
 	private extraQuery(name: ReadName): string {
 		if (name === "entities") return this.options.itemNames === true ? "&items=1" : "";
+
+		if (name === "around") return this.options.coordinates === true ? "&position=1" : "";
 
 		if (name !== "heightGrid") return "";
 		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
@@ -398,11 +411,12 @@ export class BridgePort implements GamePort {
 		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
 		const surfacesRead = frameSize === null ? Promise.resolve(null) : this.read("visibleSurfaces", seq, (raw) => parseSurfaces(raw, frameSize));
 
-		const [heightGrid, crosshair, entities, visibleSurfaces, screenCues] = await Promise.all([
+		const [heightGrid, crosshair, entities, visibleSurfaces, around, screenCues] = await Promise.all([
 			this.read("heightGrid", seq, this.parseGrid),
 			this.read("crosshair", seq, parseCrosshair),
 			entitiesRead,
 			surfacesRead,
+			this.read("around", seq, parseAround),
 			this.read("screenCues", seq, parseScreenCues),
 		]);
 
@@ -421,6 +435,7 @@ export class BridgePort implements GamePort {
 			crosshair,
 			entities,
 			visibleSurfaces,
+			around,
 			screenCues,
 		});
 	}

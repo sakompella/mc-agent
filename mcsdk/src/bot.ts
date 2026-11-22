@@ -38,7 +38,7 @@ import type {
 	WalkKeys,
 } from "./public.ts";
 
-const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces"];
+const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces", "around"];
 
 const withoutPixels: (observation: Observation) => Seen = seenOf;
 

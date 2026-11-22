@@ -1,6 +1,7 @@
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
-import type { Camera, Coordinates, InBlock, VisibleSurface } from "../../../mcsdk/src/public.ts";
+import { headingOf, verticalOf } from "../../../mcsdk/src/around.ts";
+import type { Around, AroundBlock, AroundEntity, AroundSpot, Camera, Coordinates, InBlock, VisibleSurface } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -102,6 +103,16 @@ const wrap = (angle: number): number => ((((angle + 180) % 360) + 360) % 360) - 
 /** A column of `height` blocks of `name` standing on the ground with its centre at (`x`, `z`): east and south in the same blocks as the feet. Breaking one takes out the block the crosshair is on (its height level, in `broken`), and the rest stay where they are. A `barrier` stops the feet like a block but is neither seen nor met by the crosshair, as water or a drop does. */
 export type GroveBlock = { name: string; x: number; z: number; height: number; barrier?: true; broken?: number[] };
 
+/** A mob standing at (`x`, `z`) on the ground, 1.8 blocks tall. An attack lands on it only while the crosshair is on it within 3 blocks, once in `MOB_HIT_MS`; `hits` counts them. */
+export type Mob = { kind: string; x: number; z: number; hits: number };
+
+/** The most blocks away an attack reaches a mob, the height of a mob, and how long an attack held on one takes to land. */
+const MOB_REACH = 3;
+
+const MOB_HEIGHT = 1.8;
+
+const MOB_HIT_MS = 500;
+
 /** What the camera's ray meets in the grove: the column, how far along the ray (to its near face), and the height the ray reaches it at. */
 type RayHit = { block: GroveBlock; along: number; reach: number; level: number };
 
@@ -146,6 +157,13 @@ export class World {
 	grove: GroveBlock[] | null = null;
 	/** The items lying on the ground, which the player picks up by walking within a block of them. */
 	readonly drops: { name: string; x: number; z: number }[] = [];
+
+	/** Mobs on the ground of the grove: the crosshair meets them, and an attack held on one hits it. */
+	mobs: Mob[] = [];
+	private mobMs = 0;
+
+	/** What the crosshair was on at each tick the attack key was held in the grove: a block's or mob's name, or `nothing`. */
+	readonly swungAt = new Set<string>();
 	private chopped: GroveBlock | null = null;
 	private level = 0;
 	distance = TREE_DISTANCES[0] ?? 12;
@@ -287,6 +305,57 @@ export class World {
 		return nearest;
 	}
 
+	/** What the camera's ray meets among the mobs: the nearest one within the height of a mob, and how far along the ray it is. */
+	private mobRay(): { mob: Mob; along: number } | null {
+		const yaw = (this.yaw * Math.PI) / 180;
+		const rise = Math.tan((this.pitch * Math.PI) / 180);
+		let nearest: { mob: Mob; along: number } | null = null;
+
+		for (const mob of this.mobs) {
+			const dx = mob.x - this.feet.x;
+			const dz = mob.z - this.feet.z;
+			const along = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+			const across = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+			const height = EYE - Math.max(0, along - 0.4) * rise;
+
+			if (along < 0.3 || Math.abs(across) > 0.4 || height < 0 || height > MOB_HEIGHT || (nearest !== null && nearest.along <= along)) continue;
+			nearest = { mob, along };
+		}
+
+		return nearest;
+	}
+
+	/** What is in sight in every direction as the mod's around read gives it: the grove's columns and the mobs, nearest first, three places of one id at least 3 blocks apart, each with the turn that puts the crosshair on it. */
+	around(): Around {
+		const spot = (x: number, z: number, middle: number) => {
+			const dx = x - this.feet.x;
+			const dz = z - this.feet.z;
+			const flat = Math.hypot(dx, dz);
+			const turn = { yaw: Math.round(wrap(degrees(Math.atan2(-dx, dz)) - this.yaw)), pitch: Math.round(degrees(Math.atan2(EYE - middle, flat)) - this.pitch) };
+			const spotted: AroundSpot = { blocks: Math.round(Math.hypot(flat, EYE - middle) * 10) / 10, turn, heading: headingOf(turn) };
+			const vertical = verticalOf(turn);
+
+			if (vertical !== undefined) spotted.vertical = vertical;
+
+			return spotted;
+		};
+
+		const away = (x: number, z: number) => Math.hypot(x - this.feet.x, z - this.feet.z);
+		const placed: { x: number; z: number; block: AroundBlock }[] = [];
+
+		for (const column of (this.grove ?? []).filter((each) => each.barrier !== true).toSorted((a, b) => away(a.x, a.z) - away(b.x, b.z))) {
+			const standing = Array.from({ length: column.height }, (_, level) => level).filter((level) => column.broken?.includes(level) !== true);
+			const same = placed.filter((each) => each.block.name === column.name);
+
+			if (standing.length === 0 || same.length >= 3 || same.some((each) => Math.hypot(each.x - column.x, each.z - column.z) < 3)) continue;
+			placed.push({ x: column.x, z: column.z, block: { name: column.name, ...spot(column.x, column.z, standing.reduce((sum, level) => sum + level, 0) / standing.length + 0.5) } });
+		}
+
+		const entities: AroundEntity[] = this.mobs.map((mob) => ({ kind: mob.kind, ...spot(mob.x, mob.z, MOB_HEIGHT / 2) })).toSorted((a, b) => a.blocks - b.blocks);
+
+		return { blocks: placed.map(({ block }) => block).toSorted((a, b) => a.blocks - b.blocks), entities };
+	}
+
 	/** The columns in view as the mod's surfaces read gives them: those within the field of view and not behind a nearer column, with the turn that centres each one. */
 	visibleSurfaces(frame: { width: number; height: number }): VisibleSurface[] {
 		const yaw = (this.yaw * Math.PI) / 180;
@@ -335,6 +404,15 @@ export class World {
 	crosshair(): Crosshair {
 		if (this.grove !== null) {
 			const hit = this.ray();
+			const mob = this.mobRay();
+
+			if (mob !== null && (hit === null || mob.along < hit.along)) {
+				const target: Crosshair = { kind: "target", name: mob.mob.kind, inReach: mob.along <= MOB_REACH };
+
+				if (mob.along <= 12) target.blocks = Math.round(mob.along);
+
+				return target;
+			}
 
 			if (hit === null) return { kind: "nothing" };
 			const target: Crosshair = { kind: "target", name: hit.block.name, inReach: hit.reach <= REACH };
@@ -455,7 +533,14 @@ export class World {
 		if (!this.boxedIn) this.moveFeet(this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside);
 
 		if (this.grove !== null) {
+			if (held.has("attack")) {
+				const target = this.crosshair();
+
+				this.swungAt.add(target.kind === "target" ? target.name : "nothing");
+			}
+
 			this.digGrove(dtMs, held.has("attack"));
+			this.attackMobs(dtMs, held.has("attack"));
 			this.pickUp();
 			this.eat(dtMs, held.has("use"));
 
@@ -477,6 +562,24 @@ export class World {
 			}
 		} else this.chopMs = 0;
 		this.eat(dtMs, held.has("use"));
+	}
+
+	/** Hits the mob the crosshair is on, within `MOB_REACH`, once each `MOB_HIT_MS` of attack held; an attack on anything else lands on no mob. */
+	private attackMobs(dtMs: number, attacking: boolean): void {
+		const hit = this.mobRay();
+		const block = this.ray();
+
+		if (!attacking || hit === null || hit.along > MOB_REACH || (block !== null && block.along < hit.along)) {
+			this.mobMs = 0;
+
+			return;
+		}
+
+		this.mobMs += dtMs;
+
+		if (this.mobMs < MOB_HIT_MS) return;
+		this.mobMs = 0;
+		hit.mob.hits += 1;
 	}
 
 	/** Moves the feet to (`x`, `z`) unless a column of the grove is in the way along that axis, which stops them there. */

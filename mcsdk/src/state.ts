@@ -1,3 +1,4 @@
+import { nearAround } from "./around.ts";
 import { present } from "./present.ts";
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
@@ -113,6 +114,7 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		crosshair: inReach(observation.crosshair),
 		entities: observation.entities?.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces?.map((surface) => surfaceInView(surface, observation)),
+		around: observation.around === undefined ? undefined : nearAround(observation.around),
 		subtitles: observation.subtitles?.map(({ text, cue }) => present({ text, cue })),
 		ground: observation.heightGrid === undefined ? undefined : groundText(observation.heightGrid),
 		cues: observation.screenCues,
@@ -120,6 +122,11 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		weather: observation.weather,
 		chat: chat.slice(-SHOWN.chat).map(({ sender, text }) => present({ sender, text })),
 	});
+
+const COMPASS = ["south", "south-west", "west", "north-west", "north", "north-east", "east", "south-east"] as const;
+
+/** The direction a yaw faces, in eight sectors of 45 degrees centred on south (0), west (90), north (180), east (-90) and between. A yaw on the edge of two sectors belongs to the one on its higher-yaw side: 22.5 is south-west, -22.5 south, 157.5 north, -157.5 north-east. */
+export const compass = (yaw: number): (typeof COMPASS)[number] => COMPASS[((Math.floor((yaw + 22.5) / 45) % 8) + 8) % 8] ?? "south";
 
 /** A distance as the state text says it: whole blocks up to 3, then the nearest even number, so a mob that moves a little does not change the text. */
 const roughBlocks = (blocks: number): number => (blocks <= 3 ? blocks : 2 * Math.round(blocks / 2));
@@ -187,12 +194,12 @@ const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle
 
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start) and crosshair; the hotbar; the inventory; the nearest entities in view with their distances; the ground ahead; the surfaces in view; the
+ * the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start) and crosshair; the hotbar; the inventory; the nearest entities in view with their distances; the ground ahead; the surfaces in view; what is useful in sight all around (with `agent.sight: "around"`); the
  * action cues; the captions; the chat.
  * A field the client does not report is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, subtitles, ground, cues, sky, weather, chat } = state;
+	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, around, subtitles, ground, cues, sky, weather, chat } = state;
 
 	const status = [
 		screen === undefined ? null : `screen ${screen.kind}${screen.title === undefined ? "" : ` "${screen.title}"`}`,
@@ -202,7 +209,7 @@ export const stateText = (state: FairState): string => {
 	];
 
 	const view = [
-		camera === undefined ? null : `camera yaw ${camera.yaw.toFixed(1)} pitch ${camera.pitch.toFixed(1)}`,
+		camera === undefined ? null : `camera yaw ${camera.yaw.toFixed(1)} (${compass(camera.yaw)}) pitch ${camera.pitch.toFixed(1)}`,
 		coordinates === undefined ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
 		inBlock === undefined ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
 		crosshair === undefined ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
@@ -231,6 +238,11 @@ export const stateText = (state: FairState): string => {
 					].join(", ") || "none named"
 				}`;
 
+	const surrounding =
+		around === undefined
+			? null
+			: `around: ${around.map(({ name, blocks, heading, vertical }) => `${name} ${blocks} ${heading}${vertical === undefined ? "" : ` ${vertical}`}`).join(", ") || "nothing useful in sight"}`;
+
 	const captions =
 		subtitles === undefined
 			? null
@@ -249,6 +261,7 @@ export const stateText = (state: FairState): string => {
 		seen,
 		ground === undefined ? null : `ground ${ground}`,
 		shown,
+		surrounding,
 		cues === undefined ? null : cuesText(cues),
 		captions,
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,

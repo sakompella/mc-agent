@@ -555,6 +555,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			screenCues: options.reads?.includes("screenCues") ?? false,
 			itemNames: options.reads?.includes("itemNames") ?? false,
 			coordinates: options.reads?.includes("coordinates") ?? false,
+			around: options.reads?.includes("around") ?? false,
 			gridAhead: (options.gridReach ?? DEFAULT_GRID_REACH).ahead,
 			gridOwnColumn: (options.gridReach ?? DEFAULT_GRID_REACH).ownColumn,
 			pngLevel: null,
