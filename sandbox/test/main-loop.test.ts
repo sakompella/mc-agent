@@ -1109,8 +1109,8 @@ test("the system prompts of the main conversation and of a task child name /work
 
 	expect(systemPrompt("lamo")).not.toContain("/work/wiki");
 	expect(subagentPrompt("lamo")).not.toContain("/work/wiki");
-	expect(systemPrompt("lamo", undefined, true)).toContain(sentence);
-	expect(systemPrompt("lamo", undefined, true).replace(sentence, "")).toBe(systemPrompt("lamo"));
-	expect(subagentPrompt("lamo", true)).toContain(sentence);
-	expect(subagentPrompt("lamo", true).replace(sentence, "")).toBe(subagentPrompt("lamo"));
+	expect(systemPrompt("lamo", undefined, { wiki: true })).toContain(sentence);
+	expect(systemPrompt("lamo", undefined, { wiki: true }).replace(sentence, "")).toBe(systemPrompt("lamo"));
+	expect(subagentPrompt("lamo", { wiki: true })).toContain(sentence);
+	expect(subagentPrompt("lamo", { wiki: true }).replace(sentence, "")).toBe(subagentPrompt("lamo"));
 });

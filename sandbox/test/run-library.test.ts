@@ -3,6 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KNOWLEDGE_DIR } from "../src/knowledge.ts";
+import { subagentPrompt, systemPrompt } from "../src/main-loop.ts";
 import { exportRunLibrary } from "../src/run-library.ts";
 import { simRuntime } from "./support.ts";
 
@@ -89,4 +90,11 @@ test("a run with a library records its commit and says what /library is in HARNE
 	} finally {
 		rmSync(repo, { recursive: true, force: true });
 	}
+});
+
+test("the prompts name /library in one sentence only for a run that has a library", () => {
+	expect(systemPrompt("p", undefined, { library: true })).toContain("/library/README.md lists them.");
+	expect(subagentPrompt("p", { library: true })).toContain("/library/README.md lists them.");
+	expect(systemPrompt("p")).not.toContain("/library");
+	expect(subagentPrompt("p")).not.toContain("/library");
 });
