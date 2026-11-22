@@ -291,3 +291,60 @@ export type Summaries = typeof Summaries.Type;
 export const SetNames = Schema.Array(Schema.String);
 
 export const RunSummaries = Schema.Array(RunSummary);
+
+/** A face's direction, in the game's names: down -y, up +y, north -z, south +z, west -x, east +x. */
+export const DIRECTIONS = ["down", "up", "north", "south", "west", "east"] as const;
+
+export const Direction = Schema.Literals(DIRECTIONS);
+
+export type Direction = typeof Direction.Type;
+
+/**
+ * A face of a block, as the game's block models draw it, turned as its blockstate says: the corners in blocks from the block's corner (x, y, z four times), their place on the
+ * texture from 0 to 1 (u, v four times), the texture (an index into the scene's textures), the side whose neighbour hides it, how much light it gets, and whether the block's tint colours it.
+ */
+export const Quad = Schema.Struct({
+	corners: Schema.Array(Schema.Number),
+	uv: Schema.Array(Schema.Number),
+	texture: Schema.Int,
+	cull: Schema.NullOr(Direction),
+	light: Schema.Number,
+	tint: Schema.Boolean,
+});
+
+export type Quad = typeof Quad.Type;
+
+/** How a block state is drawn: its faces, the colour of its tinted faces (grass, leaves, water) as 0xRRGGBB, and whether it is see-through like water and glass. */
+export const BlockModel = Schema.Struct({ state: Schema.String, quads: Schema.Array(Quad), tint: Schema.Int, translucent: Schema.Boolean });
+
+export type BlockModel = typeof BlockModel.Type;
+
+/** A player of the scene, its own run, and its path and deaths on the run's clock. */
+export const ScenePlayer = Schema.Struct({ name: Schema.String, run: Schema.String, track: Track });
+
+export type ScenePlayer = typeof ScenePlayer.Type;
+
+/** A block a player broke or placed, from the server telemetry; a placed block has its model. */
+export const BlockChange = Schema.Struct({ at: Ms, player: Schema.String, x: Schema.Int, y: Schema.Int, z: Schema.Int, placed: Schema.NullOr(Schema.Int) });
+
+export type BlockChange = typeof BlockChange.Type;
+
+/**
+ * The world round a run's players, for the 3D view: privileged, never shown to the agent. `blocks` is base64 of little-endian 16-bit integers, five a block: x and z less `origin`,
+ * y, the block's model, and the sides its neighbours leave open (a bit each, in `DIRECTIONS` order). `textures` are the PNGs from the game's client jar, base64. `source` says which
+ * world folders the terrain came from; `missing` counts the chunks near the players none of them had.
+ */
+export const Scene = Schema.Struct({
+	run: Schema.String,
+	players: Schema.Array(ScenePlayer),
+	changes: Schema.Array(BlockChange),
+	source: Schema.Array(Schema.String),
+	chunks: Schema.Int,
+	missing: Schema.Int,
+	origin: Schema.Tuple([Schema.Int, Schema.Int]),
+	models: Schema.Array(BlockModel),
+	textures: Schema.Array(Schema.Struct({ name: Schema.String, png: Schema.String })),
+	blocks: Schema.String,
+});
+
+export type Scene = typeof Scene.Type;

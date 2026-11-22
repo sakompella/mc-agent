@@ -59,6 +59,15 @@
   .evalfacts { display:flex; flex-wrap:wrap; gap:6px 14px; align-items:center; align-content:flex-start }
   .clienttoggle { font-size:12px; padding:2px 9px; color:var(--eval); border:1px dashed var(--evalline); background:transparent }
   .clienttoggle.on { background:#2a1f35; border-color:var(--eval) }
+  .frame.world { width:100cqw; height:100cqh; aspect-ratio:auto; border:1px dashed var(--eval) }
+  run-world { position:absolute; inset:0; display:block }
+  run-world > canvas, .worldlabels { position:absolute; inset:0 }
+  .worldlabel { font:600 11px/1.3 var(--mono); color:var(--fg); background:#0b0b0dcc; border-left:3px solid; border-radius:3px; padding:1px 5px; pointer-events:none }
+  .worldlegend { position:absolute; left:8px; top:8px; right:8px; display:flex; flex-wrap:wrap; gap:5px; align-items:center; pointer-events:none }
+  .worldlegend > * { pointer-events:auto } .worldlegend .tag { background:#0b0b0dcc }
+  .worldlegend button { font-size:12px; padding:2px 8px; background:#0b0b0dcc }
+  .worldlegend button.on { color:var(--fg); border-color:var(--acc) }
+  .worldsource { font-size:11px; color:var(--soft); background:#0b0b0dcc; border-radius:5px; padding:1px 6px }
   .pathbox { display:flex; align-items:flex-end; gap:8px }
   canvas.path { width:200px; height:84px; cursor:crosshair; background:#141019; border-radius:4px; touch-action:manipulation }
   .pathkey { font:10.5px var(--mono); color:var(--dim); max-width:150px; text-align:right } .pathkey .start { color:var(--ok) } .pathkey .death { color:var(--bad) } .pathkey .ms { color:var(--eval) }
@@ -200,6 +209,7 @@
     .stage { padding:6px 0 0; gap:6px }
     .framebox { flex:none; container-type:normal; display:block }
     .frame { width:100%; border-radius:0; border-left:none; border-right:none }
+  .frame.world { height:60dvh }
     .nowstep { display:flex; gap:6px; align-items:baseline; padding:0 10px; min-width:0 }
     .nowstep .line { min-width:0; font:12px var(--mono); color:var(--soft); white-space:nowrap; overflow:hidden; text-overflow:ellipsis }
     .evalrow { margin:0 10px; grid-template-columns:minmax(0,1fr) auto; padding:4px 8px; font-size:11.5px; gap:8px }

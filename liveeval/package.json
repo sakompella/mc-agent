@@ -29,7 +29,8 @@
     "./scoring": "./src/scoring.ts",
     "./tasks": "./src/tasks.ts",
     "./telemetry": "./src/telemetry.ts",
-    "./world-backup": "./src/world-backup.ts"
+    "./world-backup": "./src/world-backup.ts",
+    "./worlds": "./src/worlds.ts"
   },
   "scripts": {
     "check": "tsrs --noEmit -p .",

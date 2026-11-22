@@ -23,8 +23,8 @@ const numberAt = (event: ServerEvent, key: string): number => {
 	return Predicate.isNumber(value) ? value : Number.NaN;
 };
 
-export const readTrack = (text: string, player: string, clockOffsetS: number): Track => {
-	const events = serverEvents(text);
+/** A player's track from the server telemetry's events. */
+export const readTrack = (events: ReadonlyArray<ServerEvent>, player: string, clockOffsetS: number): Track => {
 	const start = events.find((event) => event.type === "run_start");
 
 	if (start === undefined) throw new Error("server.jsonl has no run_start");
@@ -62,7 +62,7 @@ export const trackOf = (evalDir: string, result: ResultRow): Track | undefined =
 	const kept = tracks.get(key);
 
 	if (kept !== undefined) return kept;
-	const track = readTrack(readText(path) ?? "", player, offset);
+	const track = readTrack(serverEvents(readText(path) ?? ""), player, offset);
 
 	if (tracks.size >= TRACKS_KEPT) tracks.delete(tracks.keys().next().value ?? "");
 	tracks.set(key, track);

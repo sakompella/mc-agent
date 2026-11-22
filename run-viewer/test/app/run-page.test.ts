@@ -298,3 +298,13 @@ test("a run's summaries and papercuts are asked for once it has loaded, so a slo
 		}),
 	);
 });
+
+test("the 3D world stays in the frame while the playhead moves, and a look picked from the steps shows that look instead", () => {
+	const world = update(opened(replay, Option.none()), Message.ToggledWorld()).model;
+	const scrubbed = update(world, Message.ClickedTime({ at: second(5) })).model;
+
+	expect(watchOf(scrubbed).frame._tag).toBe("World");
+	expect(watchOf(update(scrubbed, Message.ClickedLook({ at: second(5), image: "abc" })).model).frame._tag).toBe("Agent");
+	expect(watchOf(update(scrubbed, Message.ToggledWorld()).model).frame._tag).toBe("Agent");
+	expect(watchOf(update(scrubbed, Message.ToggledClientScreen()).model).frame._tag).toBe("Client");
+});

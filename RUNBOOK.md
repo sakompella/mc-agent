@@ -188,7 +188,7 @@ An outer-loop agent can read these URLs, replacing the port for the set:
 - The same under `maps/task/` for the task world.
 
 Terrain updates follow saved chunks and can lag the game. These are not run-history endpoints.
-The run viewer's heatmap reads a set's low-res tiles from this directory to draw the map under it (`run-viewer/README.md`, "Heatmap").
+The run viewer's heatmap reads a set's low-res tiles from this directory to draw the map under it (`run-viewer/README.md`, "Heatmap"), and its 3D world takes the game's block models and textures from the client jar BlueMap keeps in the set's `server/bluemap/` (`run-viewer/README.md`, "3D world").
 The page, its coordinates, JSON and tiles are privileged server data under ADR-0030.
 They are for Aditya and outer-loop agents only. Never pass them into the playing agent's prompts,
 workspace, SDK, broker or sandbox. The sandbox has no network and no BlueMap mounts.

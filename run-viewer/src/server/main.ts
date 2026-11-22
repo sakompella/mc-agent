@@ -4,6 +4,7 @@ import { BunHttpServer, BunRuntime, BunServices } from "@effect/platform-bun";
 import { Console, Effect, Layer, Option, Redacted, Schema } from "effect";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient, HttpServer } from "effect/http";
+import { serverDir, templatesDir } from "@lamo/liveeval/worlds";
 import { parseSettings, Sets, withEnvironment } from "@lamo/tools/site";
 import { app, mapsOf } from "./app.ts";
 import { mapDirOf } from "./bluemap.ts";
@@ -28,7 +29,7 @@ class BundleFailed extends Schema.TaggedError<BundleFailed>()("BundleFailed", { 
 
 /** The pages' scripts by URL path, bundled from src/ once per process. Nothing built is written to the repo. */
 const bundle = Effect.tryPromise({
-	try: () => Bun.build({ entrypoints: SCRIPT_ENTRIES.map((entry) => join(HERE, entry)), target: "browser" }),
+	try: () => Bun.build({ entrypoints: SCRIPT_ENTRIES.map((entry) => join(HERE, entry)), target: "browser", splitting: true }),
 	catch: (error) => new BundleFailed({ logs: String(error) }),
 }).pipe(
 	Effect.filterOrFail(
@@ -74,8 +75,16 @@ const viewer = Command.make(
 			const scripts = yield* bundle;
 			const sets = yield* Sets;
 			const named = yield* Effect.forEach(yield* sets.names, (name) => sets.named(name).pipe(Effect.option));
-			const maps = mapsOf(named.flatMap(Option.toArray), (set) => mapDirOf(set, REPO));
-			const site = { evalsRoot: flags.evalsRoot, runsRoot: flags.runsRoot, pages: VIEWER, scripts, decisions: decisionLog(flags.decisions), maps };
+			const local = named.flatMap(Option.toArray);
+			const maps = mapsOf(local, (set) => mapDirOf(set, REPO));
+
+			const worlds = mapsOf(local, (set) => {
+				const server = serverDir(REPO, set.serverDir);
+
+				return set.serverSsh === undefined ? { server, templates: templatesDir(server, process.env["MC_BENCH_TEMPLATES"]) } : undefined;
+			});
+
+			const site = { evalsRoot: flags.evalsRoot, runsRoot: flags.runsRoot, pages: VIEWER, scripts, decisions: decisionLog(flags.decisions), maps, worlds };
 			const asked = flags.noSummaries ? Option.none() : yield* endpoint(flags.envFile);
 
 			const summaries = Option.match(asked, {

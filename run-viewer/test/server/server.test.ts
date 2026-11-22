@@ -139,3 +139,10 @@ test("a decision from another origin is refused, and one from the page becomes t
 	const [decided] = await papercuts();
 	expect(decided?.decision).toMatchObject({ decision: "not-a-bug" });
 });
+
+test("a run without a run record has no 3D world, and the answer says why", async () => {
+	const answer = await fetch(`${base}/api/runs/${RUN}/scene`);
+
+	expect(answer.status).toBe(404);
+	expect(await answer.text()).toBe(`run ${RUN} has no run record`);
+});
