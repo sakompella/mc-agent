@@ -27,6 +27,7 @@ import {
 	sharedDirAt,
 	type StateDir,
 	stateDirAt,
+	RUN_LIBRARY_MOUNT,
 	TEAM_MOUNT,
 	type Workspace,
 	workspaceUnder,
@@ -105,6 +106,15 @@ describe("the team's shared folder", () => {
 			rmSync(root, { recursive: true, force: true });
 		}
 	});
+});
+
+test("the run's library snapshot is mounted read-only at /library only when the spec has one", () => {
+	const mounts = (args: string[]): string[] => args.flatMap((arg, i) => (args[i - 1] === "--mount" ? [arg] : []));
+	const without = mounts(podmanArgs(CANON, CANON_CONFIG, CANON_NAME));
+	const withLibrary = mounts(podmanArgs({ ...CANON, runLibrary: path("/h/run/records/library") }, CANON_CONFIG, CANON_NAME));
+
+	expect(without.some((mount) => mount.includes(`target=${RUN_LIBRARY_MOUNT}`))).toBe(false);
+	expect(withLibrary.filter((mount) => !without.includes(mount))).toEqual([`type=bind,source=/h/run/records/library,target=${RUN_LIBRARY_MOUNT},ro`]);
 });
 
 describe("podman's configuration", () => {

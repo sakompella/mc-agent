@@ -75,6 +75,17 @@ export const CompactionSettings = Schema.Struct({
 export type CompactionSettings = typeof CompactionSettings.Type;
 
 /**
+ * The library a run starts with (ADR-0050): the git repository `repo` (relative to the spec) at `ref` (a branch, tag or commit, default `HEAD`), mounted read-only at `/library` in each of its containers.
+ * `liveeval run` pins `ref` to its commit before the run starts, so every player and every retry of the run gets the same snapshot. With `refine`, the refine step reads the scored run's
+ * records afterwards and commits its accepted edits to the repository, so the next run starts with them (`liveeval/src/refine.ts`).
+ */
+export const LibrarySettings = Schema.Struct({
+	repo: Schema.NonEmptyString,
+	ref: withDefault(Schema.NonEmptyString, "HEAD"),
+	refine: withDefault(Schema.Boolean, false),
+});
+
+/**
  * How far the height grid reaches (`GridReach`, sandbox/src/helper-reads.ts): `ahead`, the cells ahead in each row, 5 to 10, and `own_column`, whether each row starts
  * with the rank of the player's own column. Each left out is the default's; a spec without the `heightGrid` read is refused one.
  */
@@ -93,7 +104,7 @@ export const gridReachOf = (settings: typeof HeightGridSettings.Type | undefined
 export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as const;
 
 /**
- * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, the height grid's reach, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge,
+ * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, the height grid's reach, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge, the library (`LibrarySettings`),
  * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off), and `act`, whether the main loop has the `act` tool (off unless the spec turns it on).
  * `coordinates` (off unless the spec turns it on) gives the agent the player's feet from the world spawn the run starts at, in the SDK's observations and the state lines (ADR-0030 otherwise keeps the position out); it adds the `coordinates` read to `reads`, which can also name it.
@@ -110,6 +121,7 @@ export const AgentSpec = Schema.Struct({
 	bash_wait_ms: withDefault(Tokens, BASH_WAIT_MS),
 	seed_knowledge: Schema.optionalKey(Schema.NonEmptyString),
 	wiki: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.NonEmptyString])),
+	library: Schema.optionalKey(LibrarySettings),
 	compaction: Schema.optionalKey(CompactionSettings),
 	spend_cap_usd: Schema.optionalKey(Seconds),
 	state_dump: withDefault(Schema.Boolean, true),
@@ -196,7 +208,7 @@ const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: s
 
 /**
  * `spec`, the spec of `file`, as the run plays it: its spend cap, which a free play spec must name, its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
- * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge an absolute path. Paths in the spec are relative to `file`. Two
+ * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge and library repository absolute paths. Paths in the spec are relative to `file`. Two
  * AI configs at once are refused.
  */
 export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> =>
@@ -235,6 +247,8 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (wiki === true) resolved.wiki = DEFAULT_WIKI_DIRECTORY;
 		else if (wiki !== false && wiki !== undefined) resolved.wiki = resolve(dirname(file), wiki);
+
+		if (agent.library !== undefined) resolved.library = { ...agent.library, repo: resolve(dirname(file), agent.library.repo) };
 
 		if (spec.team !== undefined && spec.play.kind !== "bench" && spec.play.kind !== "free")
 			return yield* Result.fail(new SpecInvalid({ file, reason: "a team plays a bench task or free play on a template: one world for every player" }));

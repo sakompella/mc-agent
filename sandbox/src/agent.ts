@@ -48,24 +48,30 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapU
  */
 export type Continued = { why: string; playedMs: number; workspace: string; transcript: string };
 
-/** One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run, and with the team's shared folder when the run has a team. */
+/**
+ * One conversation's environment: a kept sandbox container on the run's workspace, SDK and selected broker socket, labelled with the run, with the team's shared folder when the run has a team
+ * and with the run's library snapshot when it has one (`library`).
+ */
 export const containerEnv =
-	(runsRoot: string, image: ImageRef, capability: "main" | "fork", team?: Team) =>
+	(runsRoot: string, image: ImageRef, capability: "main" | "fork", team?: Team, library = false) =>
 	async (layout: RunLayout): Promise<ContainerExecutionEnv> =>
 		ContainerExecutionEnv.start(
 			workspaceUnder(runsRoot, layout.workspace)
 				.andThen((workspace) =>
 					hostPath(layout.sdk).andThen((sdk) =>
 						hostPath(layout.libraries).andThen((libraries) =>
-							brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({
-								workspace,
-								sdk,
-								libraries,
-								brokerSocket,
-								image,
-								shared: team?.shared,
-								run: runLabel(layout.dir),
-							})),
+							hostPath(layout.runLibrary).andThen((runLibrary) =>
+								brokerSocketAt(capability === "main" ? layout.socket : layout.forkSocket).map((brokerSocket) => ({
+									workspace,
+									sdk,
+									libraries,
+									brokerSocket,
+									image,
+									shared: team?.shared,
+									runLibrary: library ? runLibrary : undefined,
+									run: runLabel(layout.dir),
+								})),
+							),
 						),
 					),
 				)
@@ -144,7 +150,7 @@ export const runAgent = async (
 		const alias = llmAlias(options.model, "main loop's model");
 		const writer = options.compaction?.summary_alias;
 		const writerAlias = writer === undefined ? undefined : llmAlias(writer, "compaction summaries'");
-		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main", options.team);
+		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main", options.team, options.library !== undefined);
 		const storage = await openNodeSqliteStorage(layout.session);
 
 		opened.push({ name: "session store", run: () => storage.close(BACKGROUND_CONTEXT) });
@@ -156,11 +162,11 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
-			instructions: systemPrompt(options.set.player, options.team, options.wikiDirectory !== undefined),
-			subagentInstructions: subagentPrompt(options.set.player, options.wikiDirectory !== undefined),
+			instructions: systemPrompt(options.set.player, options.team, { wiki: options.wikiDirectory !== undefined, library: options.library !== undefined }),
+			subagentInstructions: subagentPrompt(options.set.player, { wiki: options.wikiDirectory !== undefined, library: options.library !== undefined }),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
-			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork", options.team))(layout),
+			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork", options.team, options.library !== undefined))(layout),
 			activity: idle,
 			playedMs,
 			segmentPlayedMs: () => limit.playedMs(),
