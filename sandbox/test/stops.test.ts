@@ -65,6 +65,20 @@ describe("the stops of a run", () => {
 		expect(stops.stoppedMs()).toBe(0);
 	});
 
+	test("a pending one-shot heartbeat keeps the run from a stop until it fires or is cancelled", () => {
+		const { stops, at, pass, turn } = stopsAt();
+
+		stops.heartbeats(2);
+		turn();
+		pass(1_000);
+		stops.heartbeats(1);
+		pass(1_000);
+		stops.heartbeats(0);
+
+		expect(at).toEqual([2_000]);
+		expect(stops.stoppedMs()).toBe(0);
+	});
+
 	test("a pause is no stop: a turn that ends while the run is paused is nudged at the resume, and the pause is not stopped time", () => {
 		const { stops, at, pass, turn } = stopsAt();
 

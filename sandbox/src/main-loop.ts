@@ -36,6 +36,8 @@ import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openStops } from "./stops.ts";
 import { type NoteDelivery, notesText, openNotes } from "./notes.ts";
+import type { HeartbeatFired } from "./heartbeats.ts";
+import { delayText } from "../../mcsdk/src/heartbeat.ts";
 import { carriedTranscript } from "./carry.ts";
 import { takeProviderTiming } from "./provider-timing.ts";
 import { openCallGate } from "./call-gate.ts";
@@ -73,7 +75,7 @@ export const MAX_RESULT_CHARS = 20_000;
 const CARRY_EVERY_MS = 30_000;
 
 /**
- * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, the notes of programs that waited together (`event` the newest), the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, the notes of programs that waited together (`event` the newest), a heartbeat that fired, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
  * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
@@ -82,6 +84,7 @@ export type MainLoopEvent =
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }>; delivery: NoteDelivery }
+	| { kind: "heartbeat"; beat: HeartbeatFired }
 	| { kind: "bash-ended"; record: EndedBash; left: readonly number[] }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
@@ -94,6 +97,9 @@ const deathText = ({ frame, respawn }: Death, line: string): string => {
 
 	return frame === null ? `${line}. ${pressed}` : `${line}. ${pressed} The death screen is frame ${frame}.`;
 };
+
+/** `Heartbeat h1: NOTE`, `Heartbeat h2 (every 5m): NOTE`, or `Heartbeat h1.` with no note. */
+const heartbeatText = ({ id, everyMs, note }: HeartbeatFired): string => `Heartbeat ${id}${everyMs === null ? "" : ` (every ${delayText(everyMs)})`}${note === null ? "." : `: ${note}`}`;
 
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
 
@@ -112,6 +118,8 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "note":
 			return at(event.event.time, notesText(event.delivery));
+		case "heartbeat":
+			return at(event.beat.time, heartbeatText(event.beat));
 		case "bash-ended":
 			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record, event.left)}`);
 		case "env-restarted":
@@ -162,19 +170,21 @@ type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 const requestIdOf = (event: MainLoopEvent): string =>
 	event.kind === "chat" || event.kind === "note"
 		? `${event.kind}-${event.event.seq}`
-		: event.kind === "bash-ended"
-			? `bash-${event.record.id}`
-			: event.kind === "env-restarted"
-				? `env-restarted-${event.restart}`
-				: event.kind === "death"
-					? `death-${event.death.seq}`
-					: event.kind === "nudge"
-						? `nudge-${event.nudge}`
-						: event.kind === "context"
-							? `context-${event.nudge}`
-							: event.kind === "task-ended"
-								? `${event.task}-ended-${event.turn}`
-								: event.kind;
+		: event.kind === "heartbeat"
+			? `heartbeat-${event.beat.id}-${event.beat.count}`
+			: event.kind === "bash-ended"
+				? `bash-${event.record.id}`
+				: event.kind === "env-restarted"
+					? `env-restarted-${event.restart}`
+					: event.kind === "death"
+						? `death-${event.death.seq}`
+						: event.kind === "nudge"
+							? `nudge-${event.nudge}`
+							: event.kind === "context"
+								? `context-${event.nudge}`
+								: event.kind === "task-ended"
+									? `${event.task}-ended-${event.turn}`
+									: event.kind;
 
 /** `text` cut at `MAX_RESULT_CHARS`, the cut saying how much went and, for a bash command, the `log` that has its whole output. */
 const clip = (text: string, log?: string): string =>
@@ -593,7 +603,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		const content = eventText(event, options.playedMs);
 
 		return enqueue(async () => {
-			const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" ? await withState(content, root.id) : content;
+			const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" || event.kind === "heartbeat" ? await withState(content, root.id) : content;
 
 			await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 		});
@@ -682,6 +692,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	opened.push({ name: "pause watch", run: unlistenPause });
 	runtime.executions.listen(stops.executions);
 	opened.push({ name: "execution watch", run: () => runtime.executions.listen(null) });
+	runtime.heartbeats.listen({ fired: (beat) => void deliver({ kind: "heartbeat", beat }), pending: stops.heartbeats });
+	opened.push({ name: "heartbeat watch", run: () => runtime.heartbeats.listen(null) });
 
 	const bash = openBashCommands({
 		records: runtime.layout.bash,
@@ -1306,6 +1318,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		postRun: async (limits, signal) => {
 			stops.stop();
 			runtime.executions.listen(null);
+			runtime.heartbeats.listen(null);
 			reading = false;
 			runtime.deaths.listen(null);
 			runtime.forks.listen(null);
@@ -1350,6 +1363,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			unlistenPause();
 			stops.stop();
 			runtime.executions.listen(null);
+			runtime.heartbeats.listen(null);
 			reading = false;
 			runtime.forks.listen(null);
 			runtime.deaths.listen(null);

@@ -16,7 +16,7 @@ The whole output of command N is in `/work/.bash/N.log`. You can read it while t
 
 A command ends when its own shell ends. A program it started with `&` or `nohup` keeps running after that, and the answer (or the `bash N ended` message) says how many such programs are left and gives their PIDs. `kill PID` stops one. While one runs, the command's `timeout` no longer applies to it, and you are not at a stop (see Stops). All of them end when the run ends, or when the sandbox is restarted.
 
-Bash answers, `bash N ended` messages, death messages and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message has none: no `State:` means the state has not changed. The lines name the nearest entities in view with their game id, distance in blocks (rounded, so small moves do not change it) and side, such as `zombie 4 left, cow 8 ahead`, and in a run that has coordinates on, where you are from the start.
+Bash answers, `bash N ended` messages, death messages, heartbeats and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message has none: no `State:` means the state has not changed. The lines name the nearest entities in view with their game id, distance in blocks (rounded, so small moves do not change it) and side, such as `zombie 4 left, cow 8 ahead`, and in a run that has coordinates on, where you are from the start.
 
 ## Subagents
 
@@ -38,6 +38,7 @@ These are the messages:
 - `Chat from NAME:`: chat from another player.
 - `Server message:`: a line from the server.
 - `Note from PROGRAM:`: a note that one of your programs sent with `mcsdk.core.notify`. Its time is when the program sent it. Notes that came while you worked go in as one message, `Notes from programs:`, with a line `HH:MM:SS PROGRAM: text` (UTC) per note; its time is the newest note's. Past 4000 characters of notes in 60 s, the oldest waiting notes are dropped, and the message says how many.
+- `Heartbeat ID:`: a heartbeat you set fired (see "Heartbeats").
 - `bash N ended:`: the end of a bash command that answered `running`.
 - `<task id="task-N" ...>`: the answer of a subagent started with `background: true`.
 - `The run is still going:` (see "Stops").
@@ -45,9 +46,22 @@ These are the messages:
 - A death (see "Deaths").
 - The end of the run.
 
+## Heartbeats
+
+The `heartbeat` command wakes you later with a message:
+
+- `heartbeat in 3m [NOTE]`: one message after 3 minutes.
+- `heartbeat every 5m [NOTE]`: a message every 5 minutes, until you cancel it or the run ends.
+- `heartbeat list`: the pending heartbeats, with id, kind, the time to the next one and note.
+- `heartbeat cancel ID`: cancels heartbeat ID.
+
+A delay is a whole number with `s`, `m` or `h`, from 5s to 24h. It counts play time, so a rate-limit pause delays it. At most 8 heartbeats are pending at once. The message is `Heartbeat h1: NOTE`, `Heartbeat h2 (every 5m): NOTE`, or `Heartbeat h1.` with no note. Its time is when it fired.
+
+A pending `in` heartbeat counts as something of yours running (see Stops), so you can end your turn and wait for it without a nudge. An `every` heartbeat does not. Code sets a heartbeat with `mcsdk.core.heartbeat`. For a wake-up at once from code, when something happens, use `mcsdk.core.notify`. Subagents cannot set heartbeats. Heartbeats live outside the sandbox: a restart of the sandbox environment keeps them, and the end of the run ends them.
+
 ## Stops
 
-A stop is when your turn has ended, nothing of yours is running, and no message is waiting. Nothing of yours is running when no bash command runs, no subagent works and no program is connected to the SDK's broker. A program started with `&`, nohup or `async: true` counts as running. At a stop, the message `The run is still going: T left. Keep working.` arrives at once. `T` is the play time left. It comes at each stop, at most 3 times in a row. After the third, no more come until you make a tool call.
+A stop is when your turn has ended, nothing of yours is running, and no message is waiting. Nothing of yours is running when no bash command runs, no subagent works, no program is connected to the SDK's broker and no `heartbeat in` is pending. A program started with `&`, nohup or `async: true` counts as running. At a stop, the message `The run is still going: T left. Keep working.` arrives at once. `T` is the play time left. It comes at each stop, at most 3 times in a row. After the third, no more come until you make a tool call.
 
 ## Deaths
 

@@ -1,17 +1,18 @@
 import type { Activity } from "./idle.ts";
 
 /**
- * The stops of a run: the times its main conversation's turn has ended and nothing of the agent's runs, no bash command and no program connected to the broker.
- * Turns and bash commands are marked with `begin`, each mark passed on to `activity`; `executions` says how many programs are connected, and `paused` whether the run
- * is paused for a rate limit, which is no stop either. Each time the run comes to a stop after its first turn, `nudge` is asked to send nudge number `n` and answers
+ * The stops of a run: the times its main conversation's turn has ended and nothing of the agent's runs, no bash command, no program connected to the broker and no one-shot heartbeat pending.
+ * Turns and bash commands are marked with `begin`, each mark passed on to `activity`; `executions` says how many programs are connected, `heartbeats` how many one-shot
+ * heartbeats are pending (the agent waits on purpose for each), and `paused` whether the run is paused for a rate limit, which is no stop either. Each time the run comes to a stop after its first turn, `nudge` is asked to send nudge number `n` and answers
  * whether it did. There is no cap and no pacing: each stop is nudged at once, as often as it comes, until the run's time is up (the run's spend cap is the only other bound).
  * `stoppedMs` is the time stopped so far, in all. After `stop` no nudge is asked for and no more time is counted.
  */
-export type Stops = Activity & { executions(live: number): void; paused(paused: boolean): void; sent(): number; stoppedMs(): number; stop(): void };
+export type Stops = Activity & { executions(live: number): void; heartbeats(pending: number): void; paused(paused: boolean): void; sent(): number; stoppedMs(): number; stop(): void };
 
 export const openStops = (nudge: (n: number) => boolean, activity?: Activity, now: () => number = () => performance.now()): Stops => {
 	let running = 0;
 	let executions = 0;
+	let heartbeats = 0;
 	let paused = false;
 	let started = false;
 	let ended = false;
@@ -20,7 +21,7 @@ export const openStops = (nudge: (n: number) => boolean, activity?: Activity, no
 	let sent = 0;
 
 	const settle = (): void => {
-		const stopped = started && !ended && running === 0 && executions === 0 && !paused;
+		const stopped = started && !ended && running === 0 && executions === 0 && heartbeats === 0 && !paused;
 
 		if (stoppedSince !== null && !stopped) {
 			earlier += now() - stoppedSince;
@@ -50,6 +51,10 @@ export const openStops = (nudge: (n: number) => boolean, activity?: Activity, no
 		},
 		executions: (live) => {
 			executions = live;
+			settle();
+		},
+		heartbeats: (pending) => {
+			heartbeats = pending;
 			settle();
 		},
 		paused: (on) => {
