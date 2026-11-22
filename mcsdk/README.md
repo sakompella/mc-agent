@@ -133,7 +133,6 @@ The broker keeps the run's events in one journal. Each event has a sequence numb
 | `control.granted` | `execution`, which now holds control; also when a pause ends and the holder gets it back |
 | `control.lost` | `execution`; `reason`: `preempted`, `ended` (the holder let go or ended, or the run is over) or `paused` (a model rate limit is waited out) |
 | `note` | `execution`, `program` (its path, or null) and `text` of a `notify` |
-| `message` | `from`, `to` (your own name, or `all`) and `text` of a teammate's `message`; only in a run with a team |
 | `gap` | `from` and `to`, an inclusive range of events no longer kept |
 
 The journal keeps the newest 1024 events. A read from before them gets a `gap` first: its `seq` is the last dropped sequence and its `time` the oldest kept event's. Every event, also those no longer kept, is a line of `/work/events.jsonl`, appended as the journal grows, up to 16 MiB; `tail -f` and `grep` work on it.
@@ -186,7 +185,7 @@ The menu steps click slots by `{ group, index }` as `observe` reports them, on t
 
 ## Control
 
-Only the execution holding control may send game actions; the others' are `NoControl`. It is the one that took control last with `core.takeControl()`; nothing holds it until a program takes it. Losing control, to another taker, by `core.releaseControl()` or by the holder ending, ends the holder's input in flight and releases its keys. `say`, `notify`, `message`, observations, events, model calls and logs need no control.
+Only the execution holding control may send game actions; the others' are `NoControl`. It is the one that took control last with `core.takeControl()`; nothing holds it until a program takes it. Losing control, to another taker, by `core.releaseControl()` or by the holder ending, ends the holder's input in flight and releases its keys. `say`, `notify`, observations, events, model calls and logs need no control.
 
 A program that held control and lost it to another program's `takeControl()` is preempted. Its next game action is refused as `Preempted`, with `by` (the program or execution that took control), `at` (when, an ISO time) and a `message`, until it takes control again or lets go with `releaseControl()`. By default the SDK then throws an `Error` with that message, so the program ends with a nonzero exit code and the message in its output; a background program whose actions were all refused no longer runs on unnoticed. With `takeControl({ onPreempted: "return" })` the call resolves with the `Err` instead, for a program that handles it. `NoControl` stays for a program that never held control or let go itself.
 
@@ -241,7 +240,6 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 ### Chat and notes
 
 - `say(text)` sends one chat message as the player: 1 to 256 characters, not blank, no control characters or section sign. Chat has no command or tool of its own: code calls `say`.
-- `message(to, text)` sends `text` (1 to 1000 characters, not blank) to the teammate named `to`, or to every other player on the team with `"all"`, in a run that has a team (the harness doc says if yours does). The teammate's main conversation gets `Message from YOU: text`, and their events a `message`. It resolves with `{ sent: true, to }`. `to` must be on the team's roster and not yourself; a run with no team, or another name, is `BadArgument` at `to`. You can send 10 messages in any 60 seconds, counted apart from notes; one more is `Busy`. A fork's programs cannot message (`NoControl`).
 - `notify(text)` puts `text` (1 to 1000 characters, not blank) into the main conversation as the message `Note from PROGRAM: text`, PROGRAM being the program's path, with the time it was sent in front like every message. It resolves with `{ seq }`, the note's place in the events, where it is a `note`. The run takes at most 10 notes in any 60 seconds, from all its programs together; one more is `Busy` and goes nowhere. A fork's programs cannot notify (`NoControl`).
 
 ### `send(request)`
@@ -271,10 +269,6 @@ Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `Un
 ## The `papercut` command
 
 `papercut SUMMARY --expected TEXT --happened TEXT [--reproduce TEXT]`, on the sandbox's `PATH`, files a report for the user about something in the SDK or the harness that got in the way: a confusing interface, a missing affordance, a suspected bug. The summary is 1 to 500 characters, `--expected` and `--happened` 1 to 4000, `--reproduce` at most 8000. `papercut -h` prints its usage. It prints `recorded`, exits 2 on bad usage and 1 when the report is refused. The broker stamps the report with the run and the execution and keeps it outside the workspace; reports cannot be read back. It is not part of `mcsdk`.
-
-## The `message` command
-
-`message NAME|all TEXT...`, on the sandbox's `PATH`, sends TEXT to the teammate NAME or to every other player on the team: the same request as `core.message`. It prints `sent to NAME` and exits 1 when the message is refused (printing why) and 2 on bad usage. `message --roster` prints the team, one player name per line, with `(you)` after your own name. `message -h` prints its usage. It is not part of `mcsdk`.
 
 ## Outside the sandbox
 

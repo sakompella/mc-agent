@@ -374,7 +374,7 @@ tools/clients.sh add lamo_e3 --server lamo_e --host lamo_e
 flock -o ~/lamo/tmp/live-lamo_e.lock nix develop -c bun run liveeval run liveeval/specs/swarm-t13.json
 ```
 
-The team's directory is `logs/runs/RUN_ID/` (`team.json` with the team score, `roster.json`, `mail.jsonl` with every message, `shared/`, the folder mounted at `/team`, and `server.jsonl`); each player's run is `logs/runs/RUN_ID-PLAYER/` and `logs/programming-runs/RUN_ID-PLAYER/`, so the run viewer lists each player as a run.
+The team's directory is `logs/runs/RUN_ID/` (`team.json` with the team score, `roster.json`, `chat.jsonl` with the team's chat, `shared/`, the folder mounted at `/team`, and `server.jsonl`); each player's run is `logs/runs/RUN_ID-PLAYER/` and `logs/programming-runs/RUN_ID-PLAYER/`, so the run viewer lists each player as a run.
 
 ### OpenClaw director
 

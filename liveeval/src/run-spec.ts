@@ -139,7 +139,7 @@ const TemplateName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0
 
 /**
  * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
- * roster also names `director`, someone outside the game who reads and writes the team's mailbox (a person, or a program such as an OpenClaw director), whom the players may message.
+ * roster also names `director`, someone outside the game who speaks in the game's chat and reads the team's chat log (a person, or a program such as an OpenClaw director).
  * With `save_world_as`, the world as the run leaves it is saved as that template at its end, however it ends, for the next run to play on (ADR-0048).
  * With `home`, each player's own folder `/team/home/NAME` starts as the team home of that name left it and is kept there at the run's end, however it ends, so a
  * player's notes last from run to run under its name (`logs/team-homes/HOME/NAME`).

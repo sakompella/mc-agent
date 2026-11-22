@@ -71,7 +71,7 @@ export const MAX_RESULT_CHARS = 20_000;
 const CARRY_EVERY_MS = 30_000;
 
 /**
- * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, a program's note, a message from a teammate, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
+ * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, a program's note, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
  * nudge number `nudge` at a stop of the run (`openStops`), with `leftMs` of the run's time left, or, in a run whose compaction is `shelley`, compaction nudge number `nudge` at `tokens` of context.
  */
 export type MainLoopEvent =
@@ -80,7 +80,6 @@ export type MainLoopEvent =
 	| { kind: "nudge"; nudge: number; leftMs: number }
 	| { kind: "chat"; event: Extract<GameEvent, { kind: "chat" }> }
 	| { kind: "note"; event: Extract<GameEvent, { kind: "note" }> }
-	| { kind: "message"; event: Extract<GameEvent, { kind: "message" }> }
 	| { kind: "bash-ended"; record: EndedBash; left: readonly number[] }
 	| { kind: "env-restarted"; restart: number }
 	| { kind: "death"; death: Death; line: string }
@@ -111,8 +110,6 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 			return at(event.event.time, event.event.sender === null ? `Server message: ${event.event.text}` : `Chat from ${event.event.sender}: ${event.event.text}`);
 		case "note":
 			return at(event.event.time, `Note from ${event.event.program ?? event.event.execution}: ${event.event.text}`);
-		case "message":
-			return at(event.event.time, event.event.to === "all" ? `Message from ${event.event.from} to all: ${event.event.text}` : `Message from ${event.event.from}: ${event.event.text}`);
 		case "bash-ended":
 			return at(event.record.end.at, `bash ${event.record.id} ended: ran ${ranS(event.record)} s, ${endedText(event.record, event.left)}`);
 		case "env-restarted":
@@ -161,7 +158,7 @@ type PostRunEnd = "turn-ended" | "time" | "tokens" | "stopped";
 
 /** One id per event, so an event submitted twice goes into the conversation once. */
 const requestIdOf = (event: MainLoopEvent): string =>
-	event.kind === "chat" || event.kind === "note" || event.kind === "message"
+	event.kind === "chat" || event.kind === "note"
 		? `${event.kind}-${event.event.seq}`
 		: event.kind === "bash-ended"
 			? `bash-${event.record.id}`
@@ -291,7 +288,7 @@ export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">)
 	const silence =
 		team === undefined
 			? "No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act."
-			: `No one outside your team answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. You are one of ${team.roster.length} players on one team; your teammates are named in /work/docs/HARNESS.md, and a teammate reads what you send with the \`message\` command.`;
+			: `No one outside your team answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. You are one of ${team.roster.filter((member) => member.outside !== true).length} players on one team; your teammates are named in /work/docs/HARNESS.md, and they read what you say in the game's chat.`;
 
 	return [
 		first,
@@ -1252,7 +1249,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const head = await runtime.events.read(null, 0);
 	const deathLines = openDeathLines(options.player);
 
-	/** Chat from others, the programs' notes and teammates' messages reach the conversation as they arrive; the player's own chat does not. */
+	/** Chat from others and the programs' notes reach the conversation as they arrive; the player's own chat does not. */
 	const readChat = async (): Promise<void> => {
 		let cursor = head.cursor;
 
@@ -1271,8 +1268,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				if (event.kind === "chat" && !event.own && event.sender === null) void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "chat", event }) : undefined));
 
 				if (event.kind === "note") void deliver({ kind: "note", event });
-
-				if (event.kind === "message") void deliver({ kind: "message", event });
 			}
 		}
 	};
