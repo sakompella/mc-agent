@@ -55,6 +55,7 @@ The current API exposes what the player's screen shows, within the fair-play cap
 - `GET /subtitles?after=N`: the changes in the caption rows the client drew in this boot after sequence number `N`, oldest first, as JSON. Read-only; a read removes nothing. A request also turns the client's subtitle option on for the next two seconds. See "Subtitles" below.
 - `GET /chat?after=N`: the chat messages the client received in this boot after sequence number `N` (0 or missing: all held), oldest first, as JSON. Read-only; a read removes nothing. See "Chat" below.
 - `POST /chat`: sends one chat message as the player, with no chat screen. See "Chat" below.
+- `GET /game-events?after=N`: what the client noticed that is not chat or a caption: the hits the player took, whispers, and the loss and return of the connection. See "Game events" below.
 - `POST /input`: one input inside a control-session envelope (see "Control session"). The mod validates the whole request before queueing it. 202 on admission, 409 when the session check refuses it, 400 for invalid JSON, names or types or a body over 8192 bytes, 415 unless the `Content-Type` is `application/json` (every POST). 202 means queued, not applied: the input applies at the next client tick, and `GET /control/status` says how its command ended.
 - `GET /stats`: drawn-frame interval, loop-cycle interval, draw reason, capture, and limiter sleep statistics since reset (see "Capture and timing"). `POST /stats/reset` clears them.
 
@@ -150,7 +151,7 @@ Every message the client receives that the chat would show, player chat and syst
 - `after` that is not a non-negative integer: 400. A cursor from another boot means nothing, so a reader that sees a new `boot` reads again from 0.
 - A message that reaches the client as a "disguised" chat message has no sender profile and is reported as a system message.
 
-`POST /chat` with `{"id": "...", "text": "..."}` sends the text as a chat message through the client connection, on the client thread. `id` is 1 to 64 of letters, digits and `_ . : -`. `text` is at most 256 characters, the game's own chat limit (the agent cuts its own text to the same 256), not blank, and holds no character a player cannot type (`§`, control characters, DEL), because the server disconnects a client that sends one. A text that starts with `/` is plain chat, not a command. An `id` already sent in this boot sends nothing and answers `{"ok":true,"id":...,"duplicate":true}` like the first answer, with `duplicate` true; the newest 512 ids are remembered. A send that failed is not remembered. 409: not in a world. 504: the client thread did not take the message within 2 s; it is then cancelled, so a retry of the same id sends once. 400: invalid body.
+`POST /chat` with `{"id": "...", "text": "..."}` sends the text as a chat message through the client connection, on the client thread. `id` is 1 to 64 of letters, digits and `_ . : -`. `text` is at most 256 characters, the game's own chat limit (the agent cuts its own text to the same 256), not blank, and holds no character a player cannot type (`§`, control characters, DEL), because the server disconnects a client that sends one. A text that starts with `/` is plain chat, not a command, except the whisper command: `/msg NAME TEXT` (also `/tell`, `/w`; `NAME` 1 to 16 letters, digits or underscores, then some text) goes out as that command, which any player may use (`WhisperCommand`). No other command is ever sent. An `id` already sent in this boot sends nothing and answers `{"ok":true,"id":...,"duplicate":true}` like the first answer, with `duplicate` true; the newest 512 ids are remembered. A send that failed is not remembered. 409: not in a world. 504: the client thread did not take the message within 2 s; it is then cancelled, so a retry of the same id sends once. 400: invalid body.
 
 Not across a client restart: a new boot has a new id and numbers, and the earlier events are gone. The reader detects this by the boot id.
 
@@ -314,6 +315,19 @@ Never sent: coordinates, block positions, health, cooldown numbers when no indic
 - Limits. A client whose sound engine did not start (no audio device) plays no sound and has no captions to draw. The template's master volume of 0 does not stop them: the engine tells the overlay of a sound before it skips one of zero volume.
 
 Never sent: where a sound is, what made it, how far it is, sounds with no caption, a caption the frame did not draw.
+
+## Game events
+
+`GET /game-events?after=N` answers as `/chat` does (`boot`, `oldest`, `newest`, `events` with `seq` and `kind`; the newest 128 are kept, a read removes nothing), with events of four kinds. `GameEvents` builds each and nothing else can be said.
+
+- `hurt`: `cause`, `amount` and, only when a frame showed it, `attacker`. `ClientPacketListenerMixin` takes the `damage_event` packet the server sends for a hit on any entity it shows the client; only a hit on the local player is kept. `amount` is the health the hit took (the fall of `ceil(health)` from the packet's tick to the next client tick), in half hearts; a hit that took none is not reported. `cause` is `HurtCause.of(damage type id)`, a closed list of words: `melee`, `projectile`, `explosion`, `fall`, `fire`, `lava`, `drowning`, `starvation`, `suffocation`, `thorns`, `magic`, `lightning`, `freezing`, `void`, `falling_block`, and `other` for a type the table does not know. The damage type's own id, the source position and the direction never go out. `attacker` is `{ kind, blocks?, side }`: the entity the packet names as the cause (its direct source when none), only if the entities-in-view read held it in a frame of the last second; `kind` is its game id, `blocks` its distance in whole blocks within 12, `side` the third of the screen its box was in. It is not read from the world at all: an attacker the frames did not show is absent. This is what the player sees: the red tilt, the damage sound's caption and the attacker if it is in view (ADR-0030).
+- `whisper`: `from`, `to`, `text` (cut as chat is) and `own`. `ChatListenerMixin` passes the chat type of a player message (`msg_command_incoming`, `msg_command_outgoing`) and the target's name. Both go here and not into `/chat`.
+- `disconnected`: `reason`, the text the game shows (up to 160 characters), and `rejoining`. `ClientCommonPacketListenerMixin` sees the connection end while the player was in the world, from the server or the network.
+- `reconnected`: `attempts`, once the world and player are back.
+
+`Reconnector` rejoins the same server when the client is hidden (`lamo.hidden`) and the server is not a local one: waits of 5, 10, 20, 40 and then 60 s before the 1st to the 8th attempt, with vanilla's connect screen; after the eighth failed one it stops and says so in the log. Each attempt is `ConnectScreen.startConnecting` to the server the client was on. The bridge, its control session and its HTTP server are not restarted: only the world connection is.
+
+Never sent: the damage type id, where a hit came from beyond what was drawn, any entity the frame did not show, the server's address.
 
 ## Frames drawn on demand
 
