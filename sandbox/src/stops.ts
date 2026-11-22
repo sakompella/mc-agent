@@ -5,6 +5,7 @@ import type { Activity } from "./idle.ts";
  * Turns and bash commands are marked with `begin`, each mark passed on to `activity`; `executions` says how many programs are connected, `heartbeats` how many one-shot
  * heartbeats are pending (the agent waits on purpose for each), and `paused` whether the run is paused for a rate limit, which is no stop either. Each time the run comes to a stop after its first turn, `nudge` is asked to send nudge number `n` and answers
  * whether it did. There is no cap and no pacing: each stop is nudged at once, as often as it comes, until the run's time is up (the run's spend cap is the only other bound).
+ * The nudge's text, with the facts the harness knows of the run, is the main loop's (`eventText`, `run-facts.ts`).
  * `stoppedMs` is the time stopped so far, in all. After `stop` no nudge is asked for and no more time is counted.
  */
 export type Stops = Activity & { executions(live: number): void; heartbeats(pending: number): void; paused(paused: boolean): void; sent(): number; stoppedMs(): number; stop(): void };

@@ -99,4 +99,15 @@ test("the prompts name /library only for a run that has a library", () => {
 	expect(subagentPrompt("p", { library: true })).toContain("/library/README.md lists them.");
 	expect(systemPrompt("p")).not.toContain("/library");
 	expect(subagentPrompt("p")).not.toContain("/library");
+	expect(systemPrompt("p")).not.toContain("/work/skills");
+	expect(subagentPrompt("p")).not.toContain("/work/skills");
+});
+
+test("the prompts tell a run to get as far as it can when the objective is out of reach, and say what carries over to later runs only with a library", () => {
+	const reach = "If the objective is out of reach, get as far toward it as you can";
+
+	for (const prompt of [systemPrompt("p"), subagentPrompt("p")]) expect(prompt).toContain(`${reach}.`);
+
+	for (const prompt of [systemPrompt("p", undefined, { library: true }), subagentPrompt("p", { library: true })])
+		expect(prompt).toContain(`${reach}; what you learn and the programs you write in /work/skills can carry over to later runs.`);
 });

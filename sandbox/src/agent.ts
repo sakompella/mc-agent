@@ -15,6 +15,7 @@ import { TOOL_NAMES } from "./tool-names.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 import { runSteps, type Step, type StepFailure } from "./steps.ts";
 import { openIdleClock } from "./idle.ts";
+import type { Milestone } from "./run-facts.ts";
 import type { Team } from "./team.ts";
 import type { Json } from "./trace.ts";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
@@ -27,6 +28,8 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapU
 	/** What all the run's model calls may cost in all, in US dollars at list prices; when it is reached the run ends as `spend-capped`. */
 	spendCapUsd: number;
 	objective: string;
+	/** The objective's milestones, which nudges report on (`Milestone`); none for a free play objective. */
+	milestones?: readonly Milestone[];
 	model: string;
 	seconds: number;
 	set: Manifest["set"];
@@ -173,6 +176,7 @@ export const runAgent = async (
 			leftMs: () => options.seconds * 1000 - limit.playedMs(),
 			compaction: options.compaction,
 			player: options.set.player,
+			milestones: options.milestones,
 			objective: options.objective,
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },

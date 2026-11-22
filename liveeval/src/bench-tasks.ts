@@ -1,5 +1,6 @@
 import { Effect, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
+import type { Milestone } from "../../sandbox/src/run-facts.ts";
 import { answer, advancement, goalAndBonus, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
@@ -76,6 +77,8 @@ export interface BenchTask {
 	/** Bump when the task's data changes what a run plays or how it is scored. */
 	readonly revision: number;
 	readonly play: Play;
+	/** The steps toward the objective, in order, that a nudge at a stop reports on to the agent (`sandbox/src/run-facts.ts`): what the player saw in chat or held; not the scoring. */
+	readonly milestones?: ReadonlyArray<Milestone>;
 }
 
 const RULES: Rules = { difficulty: "peaceful", time: 6000, daylight_cycle: false, mobs: true, kit: [], one_life: false };
@@ -304,6 +307,14 @@ const IRON_MILESTONES = [
 	{ name: "isnt_it_iron_pick", advancement: "minecraft:story/iron_tools" },
 ];
 
+/** The advancements on the way to the sword, as the game's own chat and advancement screen name them, then the sword. */
+const IRON_SWORD_MILESTONES: ReadonlyArray<Milestone> = [
+	{ title: "Stone Age", needs: "mine stone with a pickaxe" },
+	{ title: "Getting an Upgrade", needs: "make a stone pickaxe" },
+	{ title: "Acquire Hardware", needs: "smelt an iron ingot in a furnace" },
+	{ title: "an iron sword", needs: "craft it from 2 iron ingots and a stick at a crafting table", item: "iron_sword" },
+];
+
 const ironSword = fixed(
 	"Make an iron sword. After that, each iron ingot in your inventory when the run ends counts too.",
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
@@ -333,7 +344,7 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		revision: 2,
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
-	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword },
+	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
 ];
 
 export const taskNamed = (name: string): BenchTask | undefined => TASKS.find((task) => task.name === name);

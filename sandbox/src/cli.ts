@@ -264,6 +264,7 @@ const runAgentCommand = async (): Promise<number> => {
 			clock: systemClock,
 			aiConfig: agent.ai_config,
 			objective: spec.play.objective,
+			milestones: spec.play.milestones,
 			model: agent.model,
 			seconds: spec.seconds ?? AGENT_SECONDS,
 			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: agent.max_pause_minutes * 60_000 },

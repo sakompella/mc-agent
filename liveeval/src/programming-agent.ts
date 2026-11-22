@@ -12,6 +12,7 @@ import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
 import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { taskNamed } from "./bench-tasks.ts";
 import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
 import { RunFailed } from "./world-backup.ts";
 
@@ -224,7 +225,15 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				if (sourceFrameSize === null) return yield* new RunFailed({ reason: "client did not report its source frame size" });
 				const agentSpec = `${dir}/${AGENT_SPEC}`;
 
-				yield* fs.writeFileString(agentSpec, `${JSON.stringify(encodeSpec({ ...options.spec, seconds, play: { kind: "free", objective } }), null, 2)}\n`).pipe(Effect.orDie);
+				const { play } = options.spec;
+				const milestones = play.kind === "bench" ? taskNamed(play.task)?.milestones : undefined;
+
+				yield* fs
+					.writeFileString(
+						agentSpec,
+						`${JSON.stringify(encodeSpec({ ...options.spec, seconds, play: milestones === undefined ? { kind: "free", objective } : { kind: "free", objective, milestones } }), null, 2)}\n`,
+					)
+					.pipe(Effect.orDie);
 				yield* fs.makeDirectory(runsRoot, { recursive: true }).pipe(Effect.orDie);
 
 				const flags = [
