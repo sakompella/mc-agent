@@ -539,6 +539,12 @@ export type WireObservation = Observation & { pixels?: { width: number; height: 
 /** A papercut report: what got in the way in the SDK or the harness (at most 500 characters), what was expected and what happened (at most 4000 each), and how to see it again (at most 8000). */
 export type Papercut = { summary: string; expected: string; happened: string; reproduce?: string };
 
+/** A heartbeat to set: one wake-up of the main conversation after `ms` of play (5 000 to 86 400 000), or with `every` one each `ms` until it is cancelled or the run ends, with `note` (1 to 1000 characters, not blank) in its message. */
+export type HeartbeatArgs = { ms: number; every?: boolean; note?: string };
+
+/** A pending heartbeat: its id, whether it repeats, its delay or period, the play time left until it fires next, and its note. */
+export type PendingHeartbeat = { id: string; every: boolean; ms: number; leftMs: number; note: string | null };
+
 /** What an execution says of itself in `hello`: the span it hangs under, and the path and source of the program it runs. */
 export type Hello = { parent?: string; program?: { path: string; source: string | null } };
 
