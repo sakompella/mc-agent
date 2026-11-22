@@ -1,21 +1,5 @@
 import type { HelperRead, StateDump } from "../../mcsdk/src/public.ts";
-import {
-	appendFileSync,
-	chmodSync,
-	copyFileSync,
-	cpSync,
-	existsSync,
-	lstatSync,
-	mkdirSync,
-	readdirSync,
-	readFileSync,
-	readlinkSync,
-	renameSync,
-	rmSync,
-	statSync,
-	symlinkSync,
-	writeFileSync,
-} from "node:fs";
+import { appendFileSync, chmodSync, cpSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, readlinkSync, renameSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { createConnection } from "node:net";
 import { join, relative, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
@@ -74,6 +58,10 @@ const HARNESS_COMPACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNES
 const HARNESS_ACT_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-act.md");
 
 /** The harness doc's section on the team's messages and shared folder, for a run that has a team. */
+/** The line a run with the wiki adds to `/work/docs/README.md`, before its first section, which an agent reads first. */
+const WIKI_README_LINE =
+	"`/work/wiki` is a reference to the game, made from its data files: items, blocks, mobs and rules by game id. Grep it; `/work/wiki/README.md` lists its pages. It says nothing about this world.";
+
 const HARNESS_WIKI_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-wiki.md");
 
 const HARNESS_TEAM_DOC = resolve(import.meta.dir, "..", "agent-docs", "HARNESS-team.md");
@@ -308,13 +296,16 @@ const fillWorkspace = (
 	act: boolean,
 	team: Team | undefined,
 ): void => {
-	copyFileSync(join(SDK_SOURCE, "README.md"), join(workspace, KNOWLEDGE_DIR, "README.md"));
+	const hasWiki = existsSync(join(workspace, WIKI_DIR));
+	const readme = readFileSync(join(SDK_SOURCE, "README.md"), "utf8");
+
+	writeFileSync(join(workspace, KNOWLEDGE_DIR, "README.md"), hasWiki ? readme.replace("\n## ", `\n${WIKI_README_LINE}\n\n## `) : readme);
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
-	const wikiDoc = existsSync(join(workspace, WIKI_DIR)) ? `\n${readFileSync(HARNESS_WIKI_DOC, "utf8")}` : "";
+	const wikiDoc = hasWiki ? `\n${readFileSync(HARNESS_WIKI_DOC, "utf8")}` : "";
 
 	const teamDoc =
 		team === undefined
