@@ -396,7 +396,8 @@ tools/director/openclaw.sh cron enable JOB_ID                                   
 - Make the check-in job once: `openclaw.sh cron add --name director-check-in --every 8m --session main --agent main --no-deliver --timeout-seconds 1200 --message 'Scheduled check-in: follow the Check-in program in AGENTS.md. If no run is going and none just ended, reply NO_REPLY.'`.
 - Another chat channel (Telegram, say): put its OpenClaw `channels` block in `~/lamo/openclaw-director/channels.json` and its token in `channels.env`, restart the unit, and give the check-in job `--announce --channel NAME --to TARGET` in place of `--no-deliver` (OpenClaw's channel docs).
 - A run the director started is the unit `lamo-director-STAMP` (`journalctl --user -u ...`); `swarm__stop_team_run` stops it as Ctrl-C does. Its team directory is `logs/runs/*-director-STAMP/`, as for any team run.
-- OpenClaw's own log is `~/lamo/openclaw-director/state/logs/`.
+- `~/lamo/openclaw-director/` only grows: don't delete its sessions, memory, specs or screens. OpenClaw's session maintenance is set to report only (`session.maintenance.mode: warn`), so it archives nothing either.
+- OpenClaw's own log is `~/lamo/openclaw-director/state/logs/`. OpenClaw deletes its dated log files after a day; the conversation itself is in the sessions.
 
 ### Mac client with a Lima sandbox
 
