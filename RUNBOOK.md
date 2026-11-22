@@ -378,21 +378,22 @@ The team's directory is `logs/runs/RUN_ID/` (`team.json` with the team score, `r
 
 ### OpenClaw director
 
-The director (ADR-0049) is one OpenClaw Gateway on hp that starts and watches team runs on lamo_e's server and talks to people through a chat channel. Its config and standing orders are in `tools/director/`; its state (OpenClaw's sessions and memory, the MCP server's `swarm/director.json`, current run and check-in cursor, the specs it wrote) is in `~/lamo/openclaw-director/`, outside git. Run it from a detached checkout with the git-ignored links and loaded sandbox images (see "Score the agent live"); it plays `liveeval/specs/director-lamo_e.json` (players lamo_e4 to lamo_e6, online first: `tools/clients.sh list`).
+The director (ADR-0049) is one OpenClaw Gateway on hp that starts and watches team runs on lamo_e's server. You talk to it in OpenClaw's terminal UI on hp. Its config and standing orders are in `tools/director/`; its state (OpenClaw's sessions and memory, the MCP server's `swarm/director.json`, current run and check-in cursor, the specs it wrote) is in `~/lamo/openclaw-director/`, outside git. Run it from a detached checkout with the git-ignored links and loaded sandbox images (see "Score the agent live"), which is `~/lamo/mc-agent-tampering-wt/run/director` on hp; it plays `liveeval/specs/director-lamo_e.json` (the players of sets lamo_e4 to lamo_e6, online first: `tools/clients.sh list`).
 
 ```sh
 systemd-run --user --unit=lamo-openclaw-director --collect -p MemoryMax=4G --working-directory="$PWD" \
   --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" tools/director/openclaw.sh gateway run
-tools/director/openclaw.sh agent --agent main --message 'Get iron: the team should smelt 3 iron ingots'   # talk to it from the terminal
-tools/director/openclaw.sh tui                                                                          # or interactively
-tools/director/openclaw.sh cron list --all                                                              # the check-in job
-tools/director/openclaw.sh cron enable JOB_ID                                                           # check in every 8 minutes
+tools/director/openclaw.sh tui                                                       # chat with the director (Ctrl-C twice leaves)
+tools/director/openclaw.sh agent --agent main --message 'Get 3 iron ingots, 12 minutes'   # one message from the shell; prints the answer
+tools/director/openclaw.sh cron list --all                                           # the check-in job
+tools/director/openclaw.sh cron enable JOB_ID                                        # check in every 8 minutes
 ```
 
-- `openclaw.sh` takes the Cerebras and Anthropic pairs from the checkout's `.env`, and no other key. `DIRECTOR_MODEL=anthropic/claude-sonnet-5-5` makes Sonnet the primary when Cerebras queues; Sonnet is always the fallback. One call can name a model: `agent --model sonnet`. Kimi's context is capped at 32K tokens and its answers at 12K: Cerebras admits a request by its input plus its most output against the org's 50K uncached tokens a minute, which Kimi players share.
-- The first `gateway run` writes `~/lamo/openclaw-director/swarm/director.json`: the checkout runs are played from, the base spec, `world` (the template that keeps the swarm's world; each run saves to it), `max_seconds`, the live lock (`~/lamo/tmp/live-lamo_e.lock`, which each run holds) and where screens are copied for posting. Edit it there.
-- Make the check-in job once: `openclaw.sh cron add --name director-check-in --every 8m --session main --agent main --no-deliver --message 'Scheduled check-in: follow the Check-in program in AGENTS.md. If no run is going and none just ended, reply NO_REPLY.'`; with Discord, replace `--no-deliver` with `--announce --channel discord --to channel:CHANNEL_ID`.
-- Discord: make a bot in the Discord developer portal with the Message Content intent and the Send Messages, Read Message History and Attach Files permissions, invite it to the server, and write `~/lamo/openclaw-director/discord.env` with `DISCORD_BOT_TOKEN`, `DISCORD_GUILD_ID` and `DISCORD_CHANNEL_ID`, then restart the unit. The director answers every message in that channel and nothing else.
+- The TUI and `agent --agent main` both talk to the director's main session, where its scheduled check-ins report too, so the TUI shows them as they come.
+- `openclaw.sh` takes the Cerebras and Anthropic pairs from the checkout's `.env`, and no other key. `DIRECTOR_MODEL=anthropic/claude-sonnet-5-5` makes Sonnet the primary when Cerebras queues; Sonnet is always the fallback. One call can name a model: `agent --model sonnet`, or `/model sonnet` in the TUI. Kimi's context is capped at 32K tokens and its answers at 12K: Cerebras admits a request by its input plus its most output against the org's 50K uncached tokens a minute, which Kimi players share.
+- The first `gateway run` writes `~/lamo/openclaw-director/swarm/director.json`: the checkout runs are played from, the base spec, `world` (the template that keeps the swarm's world; each run saves to it), `max_seconds`, the live lock (`~/lamo/tmp/live-lamo_e.lock`, which each run holds) and where screens are copied. Edit it there.
+- Make the check-in job once: `openclaw.sh cron add --name director-check-in --every 8m --session main --agent main --no-deliver --message 'Scheduled check-in: follow the Check-in program in AGENTS.md. If no run is going and none just ended, reply NO_REPLY.'`.
+- Another chat channel (Telegram, say): put its OpenClaw `channels` block in `~/lamo/openclaw-director/channels.json` and its token in `channels.env`, restart the unit, and give the check-in job `--announce --channel NAME --to TARGET` in place of `--no-deliver` (OpenClaw's channel docs).
 - A run the director started is the unit `lamo-director-STAMP` (`journalctl --user -u ...`); `swarm__stop_team_run` stops it as Ctrl-C does. Its team directory is `logs/runs/*-director-STAMP/`, as for any team run.
 - OpenClaw's own log is `~/lamo/openclaw-director/state/logs/`.
 

@@ -6,7 +6,7 @@
 
 ## Context
 
-Team runs (ADR-0048) put several of our agents on one world with a mailbox and a shared folder, but someone has to choose the objective, start the run, watch it and tell people how it goes. RuneBench's swarms run best with one model that sits outside the players and fixes the code that drives them. The hackathon (Cerebras, Moonshot Kimi K3.1 Pro, OpenClaw) asks for OpenClaw at the centre of the entry. OpenClaw is a chat gateway with an agent runtime, chat channels (Discord among them), a scheduler, persistent sessions and memory files, and MCP tools. Aditya, 2026-11-21: one OpenClaw process on the host directs the swarm; the players stay our own agents; people talk to the swarm through OpenClaw's chat channels.
+Team runs (ADR-0048) put several of our agents on one world with a mailbox and a shared folder, but someone has to choose the objective, start the run, watch it and tell people how it goes. RuneBench's swarms run best with one model that sits outside the players and fixes the code that drives them. The hackathon (Cerebras, Moonshot Kimi K3.1 Pro, OpenClaw) asks for OpenClaw at the centre of the entry. OpenClaw is a chat gateway with an agent runtime, a terminal UI and chat channels, a scheduler, persistent sessions and memory files, and MCP tools. Aditya, 2026-11-21: one OpenClaw process on the host directs the swarm; the players stay our own agents; people talk to the swarm through OpenClaw. Aditya is the only person who talks to it, so the channel is OpenClaw's own terminal UI and CLI.
 
 ## Decision
 
@@ -17,7 +17,7 @@ The swarm's director is one OpenClaw Gateway on the host, not in a player's sand
 - **The world lasts.** The director's runs play the template it keeps (`team.save_world_as`, ADR-0048) once it exists, so later objectives build on earlier ones. Inventories are not carried.
 - **Memory is OpenClaw's.** Its sessions and its workspace's memory files live in a state directory under `~/lamo`, outside git; its standing orders (`tools/director/workspace/AGENTS.md`) are in git.
 - **It checks in on a schedule** (an OpenClaw cron job): what changed since the last check-in, answers to players, reassignments by message, fixes to shared programs in `/team/tools`, and a post to the chat when something happened.
-- **People reach it through a chat channel.** The channel is config: Discord when a bot token is there, OpenClaw's CLI and TUI otherwise.
+- **People talk to it in OpenClaw's terminal UI** (`openclaw tui`) or with one message from the shell (`openclaw agent --message`), both in its main session, where the scheduled check-ins also report. Another chat channel (Telegram, for a phone) is config added beside it, not a change to the director.
 - **Model:** Kimi K3.1 Pro on Cerebras, with Claude Sonnet as the fallback and a switch (`DIRECTOR_MODEL`) to make Sonnet the primary when Cerebras is congested.
 - **Fairness and secrets.** The director reads more than a fair player (positions, screens, inventories), as the evaluator does; what it tells a player is a message the player may act on, so a run with a director is not comparable with a run without one. No key and no RCON password reaches the model: the MCP server holds them, and OpenClaw gets only its model routes. OpenClaw's shell, browser and web tools are denied.
 
@@ -25,4 +25,4 @@ The swarm's director is one OpenClaw Gateway on the host, not in a player's sand
 
 - A director run is a demonstration and a way to play with people, not a benchmark.
 - OpenClaw needs Node 24 and about 1.5 GB; the MCP server starts once per OpenClaw session, so it keeps nothing in memory.
-- A Discord bot token, guild and channel are set up by hand once.
+- The chat lives on hp: talking to the director from elsewhere means a shell on hp, or a channel added later.
