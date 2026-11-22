@@ -243,15 +243,15 @@ class ScreenReportTest {
     @HegelTest
     fun theSkyNamesThePartOfTheDayEveryTickFallsIn(tc: TestCase) {
         val day = tc.draw(integers().min(-1_000_000).max(1_000_000), "day").toLong()
-        val tick = tc.draw(integers().min(0).max(23999), "tick").toLong()
+        val tick = tc.draw(integers().min(0).max(23_999), "tick").toLong()
         val expected =
             when {
-                tick < 12000 -> SkyTime.DAY
-                tick < 13800 -> SkyTime.DUSK
-                tick < 22200 -> SkyTime.NIGHT
+                tick < 12_000 -> SkyTime.DAY
+                tick < 13_800 -> SkyTime.DUSK
+                tick < 22_200 -> SkyTime.NIGHT
                 else -> SkyTime.DAWN
             }
-        assertEquals(expected, SkyTime.of(day * 24000 + tick))
+        assertEquals(expected, SkyTime.of(day * 24_000 + tick))
     }
 
     @Test

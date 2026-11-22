@@ -37,8 +37,8 @@ object LimiterStats {
         val out =
             linkedMapOf<String, Any>(
                 "limiter_sleep_calls" to count,
-                "limiter_requested_mean_ms" to if (count == 0L) 0.0 else requestedTotal / 1e6 / count,
-                "limiter_actual_mean_ms" to if (count == 0L) 0.0 else actualTotal / 1e6 / count,
+                "limiter_requested_mean_ms" to if (count == 0L) 0.0 else requestedTotal / NANOS_PER_MS / count,
+                "limiter_actual_mean_ms" to if (count == 0L) 0.0 else actualTotal / NANOS_PER_MS / count,
             )
         for (percentile in listOf("p50", "p95", "max")) {
             out["limiter_requested_${percentile}_ms"] = requestedStats.getValue("frame_time_${percentile}_ms")

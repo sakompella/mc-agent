@@ -21,7 +21,7 @@ internal class RenderDemand(val settings: RenderOnDemand) {
         BASELINE,
     }
 
-    private val baselineNanos = 1_000_000_000L / settings.baselineFps
+    private val baselineNanos = NANOS_PER_SECOND / settings.baselineFps
     private var lastDrawnAt: Long? = null
     private var lastDrawnScreen: Long? = null
     private var inputPending = false
@@ -52,7 +52,7 @@ internal class RenderDemand(val settings: RenderOnDemand) {
     /** Render thread, once per loop cycle after its ticks, with the open screen's number: why this cycle draws, or null when it skips drawing. */
     fun decide(now: Long, screenId: Long): Reason? {
         val start = secondStart ?: now.also { secondStart = it }
-        if (now - start >= 1_000_000_000L) {
+        if (now - start >= NANOS_PER_SECOND) {
             drawnPerSecond = drawsThisSecond
             drawsThisSecond = 0
             secondStart = now
@@ -90,7 +90,7 @@ internal class RenderDemand(val settings: RenderOnDemand) {
             mapOf(
                 "draws_skipped" to skipped.get(),
                 "fresh_frame_waits" to waitCount,
-                "fresh_frame_wait_mean_ms" to if (waitCount == 0L) 0.0 else waitNanos.get() / 1e6 / waitCount,
+                "fresh_frame_wait_mean_ms" to if (waitCount == 0L) 0.0 else waitNanos.get() / NANOS_PER_MS / waitCount,
             )
     }
 

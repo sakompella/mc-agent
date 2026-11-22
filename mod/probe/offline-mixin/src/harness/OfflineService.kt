@@ -24,7 +24,7 @@ import org.spongepowered.asm.service.MixinServiceAbstract
 object OfflineWorld {
     var jars: List<ZipFile> = emptyList()
     val resources = HashMap<String, ByteArray>()
-    lateinit var transformer: IMixinTransformer
+    var transformer: IMixinTransformer? = null
 
     fun bytes(internalName: String): ByteArray? {
         val path = internalName.replace('.', '/') + ".class"

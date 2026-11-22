@@ -108,11 +108,12 @@ class HurtAttacker(val kind: String, val blocks: Int?, val side: String) {
 
     companion object {
         val SIDES = setOf("left", "ahead", "right")
+        private const val THIRD = 1.0 / 3
 
         /** The side of a box that spans [left] to [right] of the frame's width, in thirds. */
         fun sideOf(left: Double, right: Double): String {
             val centre = (left + right) / 2
-            return if (centre < 1.0 / 3) "left" else if (centre > 2.0 / 3) "right" else "ahead"
+            return if (centre < THIRD) "left" else if (centre > 2 * THIRD) "right" else "ahead"
         }
     }
 }
@@ -203,14 +204,14 @@ class HurtTracker {
             return null
         }
         val fall = if (before == null) 0 else before - health
-        if (waiting.isEmpty()) return null
-        if (fall > 0) {
-            val first = waiting.first().hit
-            waiting.clear()
-            return first to fall
+        return when {
+            waiting.isEmpty() -> null
+            fall > 0 -> (waiting.first().hit to fall).also { waiting.clear() }
+            else -> {
+                waiting.removeAll { --it.ticksLeft <= 0 }
+                null
+            }
         }
-        waiting.removeAll { --it.ticksLeft <= 0 }
-        return null
     }
 
     companion object {

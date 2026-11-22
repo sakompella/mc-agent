@@ -1,5 +1,7 @@
 package dev.lamo
 
+import java.util.Locale
+
 /**
  * Logs the mean, 95th percentile and worst time of a kind of read every [EVERY] reads, so the cost of a read is visible in the client log. Render thread only.
  */
@@ -19,9 +21,9 @@ internal class ReadTimer(private val name: String) {
                 "{}: {} computations, mean {} ms, p95 {} ms, max {} ms",
                 name,
                 timed,
-                "%.2f".format(sorted.average() / 1e6),
-                "%.2f".format(sorted[EVERY * 95 / 100 - 1] / 1e6),
-                "%.2f".format(sorted.last() / 1e6),
+                "%.2f".format(Locale.ROOT, sorted.average() / NANOS_PER_MS),
+                "%.2f".format(Locale.ROOT, sorted[EVERY * P95_PERCENT / 100 - 1] / NANOS_PER_MS),
+                "%.2f".format(Locale.ROOT, sorted.last() / NANOS_PER_MS),
             )
             timed = 0
         }
@@ -30,5 +32,6 @@ internal class ReadTimer(private val name: String) {
 
     private companion object {
         const val EVERY = 200
+        const val P95_PERCENT = 95
     }
 }

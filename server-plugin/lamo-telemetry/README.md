@@ -8,6 +8,7 @@ Paper 1.21.11, Kotlin 2.4.21 on JVM 21 (ADR-0025), Gradle 9.2.1 (wrapper). JSON 
 
 ```sh
 ./gradlew --no-daemon test jar      # build/libs/lamo-telemetry.jar, same sha256 on every build; tests run on JDK 25 (Hegel)
+./gradlew --no-daemon detektMain detektTest   # lint with ../../detekt.yml; `check` runs it too, and the compiler treats warnings as errors
 tools/mc.sh sync-server             # from the repo root: build, copy to the server host, verify the sha256, install
 tools/mc.sh down && tools/mc.sh up  # Paper loads plugins at start
 ```

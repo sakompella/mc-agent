@@ -5,7 +5,10 @@ import org.junit.jupiter.api.BeforeEach
 import org.junit.jupiter.api.Test
 
 class LimiterStatsTest {
-    @BeforeEach fun reset() = LimiterStats.reset()
+    @BeforeEach
+    fun reset() {
+        LimiterStats.reset()
+    }
 
     @Test
     fun measuresRequestedAndActualSeparately() {

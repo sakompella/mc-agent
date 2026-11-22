@@ -1,0 +1,133 @@
+# detekt (dev.detekt 2.0.0-alpha.6) for the Kotlin in mod/ and server-plugin/lamo-telemetry/.
+# Every rule is on (allRules = true in both build.gradle files); this file only changes thresholds and turns a rule off or off for some paths,
+# each with the reason beside it. Formatting belongs to ktfmt (see AGENTS.md), so no formatting rules run.
+# To silence one finding, use a single-line @Suppress("Rule") with a reason on the same line; see AGENTS.md.
+
+config:
+  validation: true
+  warningsAsErrors: true
+
+comments:
+  UndocumentedPublicClass:
+    active: false # AGENTS.md: no comments that restate the code. Names carry the meaning; KDoc is for what a name cannot say.
+  UndocumentedPublicFunction:
+    active: false # same reason
+  UndocumentedPublicProperty:
+    active: false # same reason
+  DocumentationOverPrivateFunction:
+    active: false # a private function's comment is where its why belongs; the rule asks for the opposite
+  DocumentationOverPrivateProperty:
+    active: false # same reason
+
+complexity:
+  StringLiteralDuplication:
+    active: false # the repeats are wire field names and HTTP verbs, each in its own message; a constant per name would only add a lookup
+  NamedArguments:
+    active: false # a constructor or Pair call with three positional values is as clear as with names; the rule asks for names on hundreds of them
+  LongParameterList:
+    ignoreDefaultParameters: true
+    allowedFunctionParameters: 7
+    allowedConstructorParameters: 8
+    excludes: ['**/mixin/**'] # a handler takes the target method's parameters plus a CallbackInfo
+  NestedScopeFunctions:
+    allowedDepth: 2 # wire builders read as .also { out -> a?.let { out["a"] = it } }
+  ReplaceSafeCallChainWithRun:
+    active: false # a?.b?.c is the plainest form of a chain through optional values; the run { } it asks for hides the null checks
+  LabeledExpression:
+    active: false # return@time and return@execute are how Kotlin leaves a lambda early; the alternative is nesting the rest of the body
+  TooManyFunctions:
+    excludes: ['**/test/**']
+    ignorePrivate: true # private helpers split a function; the count is for how much a class offers
+    ignoreOverridden: true
+    allowedFunctionsPerClass: 20 # an object that serves Mixin hooks, or a Bukkit listener, has one function per hook or event
+    allowedFunctionsPerObject: 20
+  LongMethod:
+    excludes: ['**/test/**'] # a test body is a script
+  CyclomaticComplexMethod:
+    ignoreSimpleWhenEntries: true # a when that maps names to one-line calls is a table, not branching
+    excludes: ['**/test/**'] # a property test's body is a script
+  CognitiveComplexMethod:
+    excludes: ['**/test/**'] # same
+  NestedBlockDepth:
+    excludes: ['**/test/**'] # same
+
+empty-blocks:
+  EmptyFunctionBlock:
+    ignoreOverridden: true # IMixinConfigPlugin and similar interfaces need every method, most with nothing to do
+
+naming:
+  BooleanPropertyNaming:
+    active: false # most Boolean properties are wire fields (own, measure, fullScreen) named in the protocol, not by an is/has prefix
+  FunctionNaming:
+    excludes: ['**/mixin/**', '**/test/**'] # handler names carry a mixin prefix with a $, and tests use backticked sentences
+  VariableNaming:
+    excludes: ['**/mixin/**'] # @Shadow and @Unique fields take the target class's names
+  FunctionNameMaxLength:
+    excludes: ['**/test/**', '**/mixin/**'] # test names are sentences; a handler's name is the mixin prefix and the hook it serves
+  FunctionNameMinLength:
+    minimumFunctionNameLength: 2
+
+potential-bugs:
+  UnnamedParameterUse:
+    active: false # same reason as NamedArguments: it asks for names on every positional call of a function with several parameters of one type
+  NullableToStringCall:
+    active: false # every hit is a require or error message where printing "null" is the information
+  CastNullableToNonNullableType:
+    excludes: ['**/test/**'] # a failed cast in a test is the failure the test is for
+  MissingUseCall:
+    ignoreClass:
+      - 'java.io.ByteArrayInputStream'
+      - 'java.io.ByteArrayOutputStream'
+      - 'java.io.DataInputStream' # both Data streams wrap a byte array
+      - 'java.io.DataOutputStream'
+      - 'net.minecraft.client.Minecraft' # the game's singleton is AutoCloseable; the game closes it
+      - 'java.util.concurrent.ThreadPoolExecutor' # the bridge's executor is shut down in Lamo.stop, not scoped to a block
+      - 'dev.lamo.MacFrameTimer' # lives as long as the render thread
+      - 'dev.lamo.Recorder' # closed in the plugin's onDisable
+
+performance:
+  CouldBeSequence:
+    active: false # every list here is a few dozen elements at most; a Sequence would only add its own overhead
+
+style:
+  MaxLineLength:
+    maxLineLength: 160 # same as .editorconfig, which ktfmt reads
+    excludes: ['**/test/**'] # a test's expected JSON is one literal; ktfmt cannot wrap a string
+  MagicNumber:
+    ignoreNumbers: ['-1', '0', '1', '2', '0.5', '10', '100'] # 0.5 is the middle of a block; 10 and 100 round to a tenth or a hundredth, or take a percent
+    ignoreRanges: true # a bound like 1..65_535 in a require is documented by its message
+    ignoreNamedArgument: true
+    ignoreEnums: true
+    ignorePropertyDeclaration: true
+    ignoreCompanionObjectPropertyDeclaration: true
+    excludes: ['**/test/**']
+  ReturnCount:
+    max: 3
+    excludeGuardClauses: true
+  UnusedParameter:
+    excludes: ['**/mixin/**'] # an injector's handler must declare every parameter the target method and Mixin pass, used or not
+  UnusedPrivateFunction:
+    excludes: ['**/mixin/**'] # Mixin calls a private handler; nothing in Kotlin does
+  AbstractClassCanBeConcreteClass:
+    excludes: ['**/mixin/**'] # Mixin classes are abstract so they need not implement the target's methods
+  VarCouldBeVal:
+    excludes: ['**/mixin/**'] # @Shadow and @Unique fields are assigned by Mixin
+  ForbiddenMethodCall:
+    excludes: ['**/probe/**'] # the probe is a command-line program; its output is its stdout
+  StringShouldBeRawString:
+    excludes: ['**/test/**'] # a test's strings often carry the escapes that are under test
+  WildcardImport:
+    excludes: ['**/test/**'] # a test imports Assertions.* and the enum entries it switches on
+  UseDataClass:
+    active: false # a class that only holds values is not always a value type: these have identity or mutable fields, and equals and copy would be new behaviour
+  DataClassContainsFunctions:
+    active: false # a small value type keeps its own geometry and wire form (Box.moved, ScreenRect.contains, Vector3.plus) beside its fields
+  BracesOnIfStatements:
+    singleLine: necessary # ktfmt wraps a long if/else expression onto two lines without braces; braces are for a branch that holds statements
+    multiLine: consistent
+  BracesOnWhenStatements:
+    active: false # a when branch is a bare expression, or a block when it needs statements; the rule wants all branches alike
+  ClassOrdering:
+    excludes: ['**/test/**'] # a test class keeps the property one test uses beside that test
+  UnnecessaryParentheses:
+    allowForUnclearPrecedence: true # parentheses that tell && from || (or and/or/shl in one expression) are for the reader

@@ -1,5 +1,6 @@
 package dev.lamo
 
+import com.google.gson.annotations.SerializedName
 import dev.hegel.Generators.doubles
 import dev.hegel.Generators.integers
 import dev.hegel.Generators.lists
@@ -130,7 +131,7 @@ class ControlSessionTest {
     @Test
     fun everyRefusalIsNamedOnTheWireAsItsSerializedName() {
         for (refusal in ControlSession.Refusal.entries) {
-            val serialized = ControlSession.Refusal::class.java.getField(refusal.name).getAnnotation(com.google.gson.annotations.SerializedName::class.java)
+            val serialized = ControlSession.Refusal::class.java.getField(refusal.name).getAnnotation(SerializedName::class.java)
             assertEquals(serialized.value, refusal.wire)
         }
     }
@@ -204,13 +205,15 @@ class ControlSessionTest {
                     }
                 }
                 2 ->
-                    live?.let {
-                        val answer = machine.stop(it.session, now)
-                        if (now < it.lease.expiresAtMs) {
+                    live?.let { granted ->
+                        val answer = machine.stop(granted.session, now)
+                        if (now < granted.lease.expiresAtMs) {
                             generation++
                             assertEquals(generation, (answer as ControlSession.Answer.Stopped).generation)
-                            live = it.copy(generation = generation)
-                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                            live = granted.copy(generation = generation)
+                        } else {
+                            assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                        }
                     }
                 3 ->
                     assertEquals(
@@ -226,21 +229,25 @@ class ControlSessionTest {
                     receipts.clear()
                 }
                 6 ->
-                    live?.let {
-                        val answer = machine.renew(it.session, it.lease.id, now, 100)
-                        if (now < it.lease.expiresAtMs) {
+                    live?.let { granted ->
+                        val answer = machine.renew(granted.session, granted.lease.id, now, 100)
+                        if (now < granted.lease.expiresAtMs) {
                             val renewed = answer as ControlSession.Answer.Renewed
                             assertEquals(now + 100, renewed.lease.expiresAtMs)
-                            live = it.copy(lease = renewed.lease)
-                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                            live = granted.copy(lease = renewed.lease)
+                        } else {
+                            assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                        }
                     }
                 7 ->
-                    live?.let {
-                        val answer = machine.release(it.session, now)
-                        if (now < it.lease.expiresAtMs) {
+                    live?.let { granted ->
+                        val answer = machine.release(granted.session, now)
+                        if (now < granted.lease.expiresAtMs) {
                             assertTrue(answer is ControlSession.Answer.Released)
                             live = null
-                        } else assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                        } else {
+                            assertEquals(LEASE_EXPIRED, (answer as ControlSession.Answer.Rejected).reason)
+                        }
                     }
                 8 -> now += 150
             }
@@ -280,12 +287,12 @@ class ControlSessionTest {
         val machine = ControlSession()
         val grant = machine.acquire(0, length)
         val keys = mutableSetOf<String>()
-        machine.admit(command(grant, deadline = 10000), 0)
+        machine.admit(command(grant, deadline = 10_000), 0)
         machine.tick(
             0,
             { keys.clear() },
-            {
-                keys += it.hold.map { action -> action.wire }
+            { input ->
+                keys += input.hold.map { action -> action.wire }
                 Applied()
             },
             { keys.toList() },

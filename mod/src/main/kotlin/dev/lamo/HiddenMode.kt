@@ -51,7 +51,7 @@ object HiddenMode {
                 MacActivation.beginRenderActivity()
             }
             System.err.println("[lamo] hidden mode: pre-init safety set")
-        } catch (t: Throwable) {
+        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) { // pre-init cannot continue after any failure: halt with its code
             halt(EXIT_SETUP_FAILED, "pre-init safety failed: $t")
         }
     }
@@ -65,7 +65,7 @@ object HiddenMode {
             for (hint in listOf(GLFW.GLFW_VISIBLE, GLFW.GLFW_FOCUSED, GLFW.GLFW_FOCUS_ON_SHOW, GLFW.GLFW_AUTO_ICONIFY, GLFW.GLFW_COCOA_RETINA_FRAMEBUFFER)) {
                 GLFW.glfwWindowHint(hint, GLFW.GLFW_FALSE)
             }
-        } catch (t: Throwable) {
+        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) { // same: any failure halts with its code
             halt(EXIT_SETUP_FAILED, "window hints failed: $t")
         }
     }
@@ -90,7 +90,7 @@ object HiddenMode {
             }
             System.err.println("[lamo] hidden mode invariants passed: $report")
             writeHandshake(report)
-        } catch (t: Throwable) {
+        } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) { // same: any failed invariant halts with its code
             halt(EXIT_INVARIANT_FAILED, "window invariants failed: $t")
         }
     }
@@ -118,6 +118,7 @@ object HiddenMode {
     }
 
     /** halt, not exit: shutdown hooks could touch GLFW or the window. */
+    @Suppress("ExitOutsideMain") // halting is this function's job: pre-init cannot throw its way out of the game
     internal fun halt(status: Int, message: String): Nothing {
         System.err.println("[lamo] FATAL hidden mode: $message")
         System.err.flush()

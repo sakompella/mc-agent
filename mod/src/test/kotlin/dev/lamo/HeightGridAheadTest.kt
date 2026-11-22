@@ -77,7 +77,7 @@ class HeightGridAheadTest {
     fun aPitSixBlocksOutIsFlatGroundToTheFiveAheadGridAndAnythingButToTheTenAheadOne() {
         val report = report(columns(pit(from = 6, to = 8, depth = 3, halfWidth = 3), standing, 0.0, 5.0, 90.0))
         for (row in listOf(0, 1, 3, 4)) {
-            assertEquals(List(HeightGrid.DEFAULT_AHEAD) { "0" }, (grid(report, 5)[row] as List<*>), "row $row at ahead 5")
+            assertEquals(List(HeightGrid.DEFAULT_AHEAD) { "0" }, grid(report, 5)[row] as List<*>, "row $row at ahead 5")
             for (ahead in 6..8) {
                 val cell = report.rows[row][ahead]
                 assertTrue(cell != "0" && cell.endsWith("?"), "$ahead ahead in row $row reads $cell")

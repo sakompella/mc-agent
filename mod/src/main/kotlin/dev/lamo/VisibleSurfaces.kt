@@ -57,15 +57,15 @@ object VisibleSurfaces {
     /** The least light (the larger of block light and sky light less the sky's darkening, 0 to 15) at which a face that gives no light is readable. */
     const val MIN_LIGHT = 4
 
-    /** Whether a face lit by [light] is bright enough to tell what it is: it gives light itself ([emits]), the player has night vision, or [MIN_LIGHT]. */
-    fun lit(light: Int, emits: Boolean, nightVision: Boolean) = emits || nightVision || light >= MIN_LIGHT
-
     /** Cell centres, row by row from the top left, in normalized device coordinates. */
     val POINTS: List<Pair<Double, Double>> =
         (0 until DOWN).flatMap { row ->
             val y = 1 - (2 * row + 1.0) / DOWN
             (0 until ACROSS).map { col -> (2 * col + 1.0) / ACROSS - 1 to y }
         }
+
+    /** Whether a face lit by [light] is bright enough to tell what it is: it gives light itself ([emits]), the player has night vision, or [MIN_LIGHT]. */
+    fun lit(light: Int, emits: Boolean, nightVision: Boolean) = emits || nightVision || light >= MIN_LIGHT
 
     /**
      * How far a ray goes: as far as the frame draws ([range]), but no farther than where one block spans [MIN_BLOCK_PIXELS] of a frame [height] pixels high
@@ -99,8 +99,8 @@ object VisibleSurfaces {
         val patchOf = IntArray(CELLS) { -1 }
         val patches = ArrayList<List<Int>>()
         for (start in 0 until CELLS) {
-            val name = names[start] ?: continue
-            if (patchOf[start] >= 0 || !Sight.isName(name)) continue
+            val name = names[start]
+            if (name == null || patchOf[start] >= 0 || !Sight.isName(name)) continue
             val cells = ArrayList<Int>()
             val queue = ArrayDeque(listOf(start))
             patchOf[start] = patches.size
@@ -124,7 +124,7 @@ object VisibleSurfaces {
                 val (x, y) = POINTS[middle]
                 val (yaw, pitch) = angles(view.direction(x, y))
                 SurfacePatch(
-                    names[middle]!!,
+                    checkNotNull(names[middle]),
                     ScreenBox(
                         cells.minOf { it % ACROSS }.toDouble() / ACROSS,
                         cells.minOf { it / ACROSS }.toDouble() / DOWN,
@@ -157,5 +157,5 @@ object VisibleSurfaces {
     internal fun angles(direction: Vector3): Pair<Double, Double> =
         Math.toDegrees(atan2(-direction.x, direction.z)) to Math.toDegrees(asin((-direction.y).coerceIn(-1.0, 1.0)))
 
-    internal fun wrap(degrees: Double): Double = ((degrees + 540.0) % 360.0) - 180.0
+    internal fun wrap(degrees: Double): Double = ((degrees + HALF_TURN_DEGREES + FULL_TURN_DEGREES) % FULL_TURN_DEGREES) - HALF_TURN_DEGREES
 }

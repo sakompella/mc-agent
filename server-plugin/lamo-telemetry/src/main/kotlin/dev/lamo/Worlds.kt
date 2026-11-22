@@ -31,7 +31,8 @@ internal value class WorldName(val value: String) {
     companion object {
         private val VALID = Regex("bench_[a-z0-9_]{1,40}")
 
-        private fun isBase(value: String): Boolean = VALID.matches(value) && Dimension.entries.none { it.suffix.isNotEmpty() && value.endsWith(it.suffix) }
+        private fun isBase(value: String): Boolean =
+            VALID.matches(value) && Dimension.entries.filter { it.suffix.isNotEmpty() }.none { value.endsWith(it.suffix) }
 
         fun parse(value: String): WorldName? = if (isBase(value)) WorldName(value) else null
     }
@@ -63,7 +64,10 @@ internal interface Worlds {
 }
 
 internal class BukkitWorlds(private val server: Server) : Worlds {
-    private fun folder(world: String): Path = server.worldContainer.toPath().toAbsolutePath().normalize().resolve(world)
+    private fun folder(world: String): Path {
+        val container = server.worldContainer.toPath().toAbsolutePath().normalize()
+        return container.resolve(world)
+    }
 
     private fun trio(name: WorldName): List<String> = Dimension.entries.map(name::of)
 
@@ -73,6 +77,7 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
     }
 
     private fun open(world: String, dimension: Dimension, seed: Long?): World {
+        @Suppress("DEPRECATION") // Paper deprecates keepSpawnLoaded, with no replacement named; the server still honours it
         val creator = WorldCreator(world).environment(dimension.environment).keepSpawnLoaded(TriState.FALSE)
         seed?.let(creator::seed)
         return checkNotNull(server.createWorld(creator)) { "world $world did not load" }
@@ -99,7 +104,7 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
             try {
                 deleteTree(folder(world))
             } catch (e: IOException) {
-                throw IllegalStateException("could not delete ${folder(world)}: $e")
+                error("could not delete ${folder(world)}: $e")
             }
         }
         val created = openTrio(name, seed)

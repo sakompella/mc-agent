@@ -54,7 +54,7 @@ class SightTest {
         Candidate(kind, Box(centre.x - 0.3, centre.y - 0.9, centre.z - 0.3, centre.x + 0.3, centre.y + 0.9, centre.z + 0.3), drawn)
 
     private fun listed(rig: Rig, world: VoxelWorld, candidates: List<Candidate>, mask: ScreenMask = NO_MASK, range: Double = 1000.0) =
-        Sight.entities(rig.view, world, mask, candidates, range, 10000, 10000).entities
+        Sight.entities(rig.view, world, mask, candidates, range, 10_000, 10_000).entities
 
     private fun range(min: Double, max: Double) = doubles().min(min).max(max)
 
@@ -96,7 +96,7 @@ class SightTest {
             Behind(wallZ, Rig.looking(eye, centre + Vector3(jitter[0] * reach, jitter[1] * reach, 0.0)), centre)
         }
 
-    private val REACH = 4.5
+    private val playerReach = 4.5
 
     private fun wallAt(layer: Int, block: BlockView) = VoxelWorld { _, _, z -> if (z == layer) block else BlockView.EMPTY }
 
@@ -106,7 +106,7 @@ class SightTest {
     fun theCrosshairGivesWholeBlocksExactlyUpToTwelve(tc: TestCase) {
         val length = tc.draw(range(0.0, 80.0), "length")
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), length, RayEnd.NotGround, Stop.Block(0, 0, 1))
-        val report = Sight.crosshair(sample, nameOf = { "stone" }, reachOf = { REACH })!!
+        val report = Sight.crosshair(sample, nameOf = { "stone" }, reachOf = { playerReach })!!
         val rounded = Math.round(length).toInt()
         assertEquals("stone", report.name)
         if (rounded <= 12) assertEquals(maxOf(1, rounded), report.blocks) else assertNull(report.blocks)
@@ -118,7 +118,7 @@ class SightTest {
         val eye = Vector3(0.5, 0.5, 0.5)
         val world = wallAt(wallBlock, FULL_BLOCK)
         val sample = RayCaster.cast(world, emptyList(), eye, Vector3(0.0, 0.0, 1.0), 100.0)
-        val report = Sight.crosshair(sample, nameOf = { "stone" }, reachOf = { REACH })!!
+        val report = Sight.crosshair(sample, nameOf = { "stone" }, reachOf = { playerReach })!!
         val rounded = Math.round(wallBlock - 0.5).toInt()
         assertEquals(if (rounded <= 12) rounded else null, report.blocks)
     }
@@ -136,7 +136,7 @@ class SightTest {
                 is Stop.Entity -> "zombie"
             }
         }
-        fun report(world: VoxelWorld, entities: List<Box>) = Sight.crosshair(RayCaster.cast(world, entities, eye, ahead, 100.0), names) { REACH }!!.wire()
+        fun report(world: VoxelWorld, entities: List<Box>) = Sight.crosshair(RayCaster.cast(world, entities, eye, ahead, 100.0), names) { playerReach }!!.wire()
 
         assertEquals(mapOf("name" to "stone", "blocks" to 5, "in_reach" to true), report(wallAt(5, FULL_BLOCK), emptyList()))
         assertEquals(mapOf("name" to null), report(OPEN, emptyList()))
@@ -158,15 +158,16 @@ class SightTest {
         val stop = if (hitsEntity) Stop.Entity(0) else Stop.Block(0, 0, 1)
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), length, RayEnd.NotGround, stop)
         val report = Sight.crosshair(sample, nameOf = { "stone" }, reachOf = { if (it is Stop.Entity) entityRange else blockRange })!!
-        assertEquals(length <= (if (hitsEntity) entityRange else blockRange), report.inReach)
+        val allowed = if (hitsEntity) entityRange else blockRange
+        assertEquals(length <= allowed, report.inReach)
     }
 
     @Test
     fun aNameThatIsNotAPlainDisplayNameGivesNoRead() {
         val sample = RaySample(Vector3(0.0, 0.0, 0.0), Vector3(0.0, 0.0, 1.0), 3.0, RayEnd.NotGround, Stop.Block(0, 0, 3))
-        assertNull(Sight.crosshair(sample, nameOf = { "Piedra 2" }, reachOf = { REACH }))
-        assertNull(Sight.crosshair(sample, nameOf = { "Pierre à feu" }, reachOf = { REACH }))
-        assertNull(Sight.crosshair(sample, nameOf = { null }, reachOf = { REACH }))
+        assertNull(Sight.crosshair(sample, nameOf = { "Piedra 2" }, reachOf = { playerReach }))
+        assertNull(Sight.crosshair(sample, nameOf = { "Pierre à feu" }, reachOf = { playerReach }))
+        assertNull(Sight.crosshair(sample, nameOf = { null }, reachOf = { playerReach }))
     }
 
     // Hidden entities are left out
@@ -386,7 +387,7 @@ class SightTest {
         val drawn = tc.draw(range(20.0, 200.0), "drawn range")
         val inside = tc.draw(range(1.0, drawn - 0.001), "inside")
         val outside = tc.draw(range(drawn + 0.001, drawn + 50.0), "outside")
-        fun at(depth: Double) = Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("cow", rig.at(depth, 0.0, 0.0))), drawn, 100000, 100000).entities
+        fun at(depth: Double) = Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("cow", rig.at(depth, 0.0, 0.0))), drawn, 100_000, 100_000).entities
         assertEquals(1, at(inside).size)
         assertTrue(at(outside).isEmpty())
     }
@@ -395,7 +396,7 @@ class SightTest {
     fun anEntityCarriesItsDistanceInWholeBlocksUpToTwelveAndNoneBeyond() {
         val rig = Rig(Vector3(0.0, 0.0, 0.0), 0.0, 0.0)
         fun blocksAt(depth: Double) =
-            Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("cow", rig.at(depth, 0.0, 0.0))), 100.0, 10000, 10000).entities.single().blocks
+            Sight.entities(rig.view, OPEN, NO_MASK, listOf(mob("cow", rig.at(depth, 0.0, 0.0))), 100.0, 10_000, 10_000).entities.single().blocks
         assertEquals(listOf(1, 5, 12, null), listOf(1.2, 5.2, 12.4, 13.0).map(::blocksAt))
         val box = ScreenBox(0.0, 0.0, 0.5, 0.5)
         assertEquals(4, SightedEntity("cow", box, null, 4).wire()["blocks"])
@@ -409,7 +410,7 @@ class SightTest {
         val candidate = mob("cow", rig.at(tc.draw(range(2.0, 95.0)), 0.0, 0.0))
         val width = tc.draw(integers().min(16).max(2000))
         val height = tc.draw(integers().min(16).max(1200))
-        val reference = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, 10000, 10000).entities.single().box
+        val reference = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, 10_000, 10_000).entities.single().box
         val got = Sight.entities(rig.view, OPEN, NO_MASK, listOf(candidate), 100.0, width, height).entities
         val largeEnough = minOf((reference.right - reference.left) * width, (reference.bottom - reference.top) * height) >= 8
         assertEquals(largeEnough, got.isNotEmpty())
@@ -449,7 +450,7 @@ class SightTest {
     fun aPlayerWithinSixtyFourBlocksCarriesItsNameAndOneBeyondDoesNot() {
         val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
         fun nameAt(depth: Double) =
-            Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", depth, "lamo_e5")), 200.0, 10000, 10000).entities.single().name
+            Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", depth, "lamo_e5")), 200.0, 10_000, 10_000).entities.single().name
         assertEquals(listOf("lamo_e5", null), listOf(60.0, 70.0).map(::nameAt))
     }
 

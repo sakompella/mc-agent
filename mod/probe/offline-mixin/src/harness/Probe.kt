@@ -8,10 +8,12 @@ import kotlin.system.exitProcess
 import org.objectweb.asm.ClassReader
 import org.objectweb.asm.Opcodes
 import org.objectweb.asm.Type
+import org.objectweb.asm.tree.AbstractInsnNode
 import org.objectweb.asm.tree.AnnotationNode
 import org.objectweb.asm.tree.ClassNode
 import org.objectweb.asm.tree.FieldInsnNode
 import org.objectweb.asm.tree.MethodInsnNode
+import org.objectweb.asm.tree.MethodNode
 import org.objectweb.asm.tree.TypeInsnNode
 import org.spongepowered.asm.launch.MixinBootstrap
 import org.spongepowered.asm.mixin.MixinEnvironment
@@ -26,7 +28,7 @@ private fun targetsOf(mixin: AnnotationNode): Set<String> =
     mixin.values
         .chunked(2)
         .filter { (key, _) -> key == "value" || key == "targets" }
-        .flatMap { (_, list) -> (list as List<*>).map { if (it is Type) it.internalName else (it as String).replace('.', '/') } }
+        .flatMap { (_, list) -> (checkNotNull(list) as List<*>).map { if (it is Type) it.internalName else (checkNotNull(it) as String).replace('.', '/') } }
         .toSet()
 
 /** Every class in the jar's mixin package: its simple name, and the classes it targets (null if it is not a mixin). */
@@ -87,6 +89,37 @@ private fun cancelsNotAtHead(node: ClassNode): List<String> =
         }
         .map { it.name }
 
+/** What one instruction points at: the class [owner], and for a method or field its [name] and [desc]. */
+private class Reference(val owner: String, val name: String?, val desc: String?)
+
+private fun referenceOf(insn: AbstractInsnNode): Reference? =
+    when (insn) {
+        is MethodInsnNode -> Reference(insn.owner, insn.name, insn.desc)
+        is FieldInsnNode -> Reference(insn.owner, insn.name, insn.desc)
+        is TypeInsnNode -> Reference(insn.desc, null, null)
+        else -> null
+    }
+
+/** What the handler code Mixin added points at: classes of the mixin package, which do not exist at run time, and members of the target that are not there. */
+private class HandlerRefs(val mixinRefs: Set<String>, val unresolved: Set<String>)
+
+private fun isDeclared(node: ClassNode, insn: AbstractInsnNode, name: String, desc: String?) =
+    if (insn is MethodInsnNode) node.methods.any { it.name == name && it.desc == desc } else node.fields.any { it.name == name && it.desc == desc }
+
+private fun handlerRefs(node: ClassNode, added: List<MethodNode>, target: String): HandlerRefs {
+    val mixinRefs = linkedSetOf<String>()
+    val unresolved = linkedSetOf<String>()
+    for (method in added) {
+        for (insn in method.instructions) {
+            val ref = referenceOf(insn) ?: continue
+            if (ref.owner.startsWith(MIXIN_DIR)) mixinRefs += "${method.name} -> ${ref.owner}" + ref.name?.let { ".$it" }.orEmpty()
+            val name = ref.name
+            if (name != null && ref.owner == target && !isDeclared(node, insn, name, ref.desc)) unresolved += "${method.name} -> ${ref.owner}.$name"
+        }
+    }
+    return HandlerRefs(mixinRefs, unresolved)
+}
+
 /** Prints what Mixin did to one target. Returns whether it counts as a failure. */
 private fun applyTo(env: MixinEnvironment, target: String): Boolean {
     val before = OfflineWorld.bytes(target)
@@ -95,37 +128,19 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
         return true
     }
     return try {
-        val after = OfflineWorld.transformer.transformClass(env, target.replace('/', '.'), before)
+        val after = checkNotNull(OfflineWorld.transformer).transformClass(env, target.replace('/', '.'), before)
         val node = ClassNode().also { ClassReader(after).accept(it, 0) }
         val added = node.methods.filter { isLamoMember(it.name) }
-        val mixinRefs = linkedSetOf<String>()
-        val unresolved = linkedSetOf<String>()
-        for (method in added) {
-            for (insn in method.instructions) {
-                val (owner, name, desc) =
-                    when (insn) {
-                        is MethodInsnNode -> Triple(insn.owner, insn.name, insn.desc)
-                        is FieldInsnNode -> Triple(insn.owner, insn.name, insn.desc)
-                        is TypeInsnNode -> Triple(insn.desc, null, null)
-                        else -> continue
-                    }
-                if (owner.startsWith(MIXIN_DIR)) mixinRefs += "${method.name} -> $owner" + (name?.let { ".$it" } ?: "")
-                if (owner != target || name == null) continue
-                val found =
-                    if (insn is MethodInsnNode) node.methods.any { it.name == name && it.desc == desc }
-                    else node.fields.any { it.name == name && it.desc == desc }
-                if (!found) unresolved += "${method.name} -> $owner.$name"
-            }
-        }
+        val refs = handlerRefs(node, added, target)
         val notAtHead = cancelsNotAtHead(node)
         val unchanged = before.contentEquals(after)
         println(
             "TARGET $target: ${if (unchanged) "FAILED UNCHANGED" else "TRANSFORMED"}" +
                 " interfaces=${node.interfaces.filter { it.startsWith("dev/lamo") }}" +
-                " addedMethods=${added.map { it.name }} headCancelCalls=${callsHeadCancel(node)} headCancelsNotAtHead=$notAtHead\n    refsToMixinPackageInHandlerCode=$mixinRefs\n    selfRefsMissingInTarget=$unresolved"
+                " addedMethods=${added.map { it.name }} headCancelCalls=${callsHeadCancel(node)} headCancelsNotAtHead=$notAtHead\n    refsToMixinPackageInHandlerCode=${refs.mixinRefs}\n    selfRefsMissingInTarget=${refs.unresolved}"
         )
-        unchanged || mixinRefs.isNotEmpty() || unresolved.isNotEmpty() || notAtHead.isNotEmpty()
-    } catch (t: Throwable) {
+        unchanged || refs.mixinRefs.isNotEmpty() || refs.unresolved.isNotEmpty() || notAtHead.isNotEmpty()
+    } catch (@Suppress("TooGenericExceptionCaught") t: Throwable) { // the probe reports whatever a target throws and goes on to the next
         println("TARGET $target: FAILED ${t.javaClass.name}: ${t.message?.lines()?.firstOrNull().orEmpty()}")
         generateSequence(t.cause) { it.cause }.forEach { println("    caused by ${it.javaClass.name}: ${it.message?.lines()?.firstOrNull().orEmpty()}") }
         true
@@ -137,7 +152,13 @@ private fun applyTo(env: MixinEnvironment, target: String): Boolean {
  * and reports what Mixin did.
  */
 fun main(args: Array<String>) {
-    OfflineWorld.jars = listOf(ZipFile(args[0]), ZipFile(args[1]))
+    val failures = ZipFile(args[0]).use { lamo -> ZipFile(args[1]).use { minecraft -> probe(args, listOf(lamo, minecraft)) } }
+    exitProcess(if (failures == 0) 0 else 1)
+}
+
+/** Applies the mixins with class bytes read from [jars] and answers the number of failures. */
+private fun probe(args: Array<String>, jars: List<ZipFile>): Int {
+    OfflineWorld.jars = jars
     val inPackage = mixinPackage(args[0])
     val notMixins = inPackage.filterValues { it == null }.keys
     val unlisted = inPackage.keys - notMixins - listedMixins(args[0])
@@ -149,5 +170,5 @@ fun main(args: Array<String>) {
     val failures = targets.count { applyTo(env, it) } + notMixins.size + unlisted.size + missing.size + if (targets.isEmpty()) 1 else 0
     println("mixins=${targetsByMixin.keys}")
     println("targets=${targets.size} failures=$failures")
-    exitProcess(if (failures == 0) 0 else 1)
+    return failures
 }

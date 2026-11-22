@@ -1,4 +1,4 @@
-plugins { id 'fabric-loom' version '1.14.10'; id 'org.jetbrains.kotlin.jvm' version '2.4.21'; id 'maven-publish' }
+plugins { id 'fabric-loom' version '1.14.10'; id 'org.jetbrains.kotlin.jvm' version '2.4.21'; id 'dev.detekt' version '2.0.0-alpha.6'; id 'maven-publish' }
 version = '0.1.0'
 group = 'dev.lamo'
 base { archivesName = 'lamo' }
@@ -16,7 +16,12 @@ dependencies {
 }
 loom { runs { client { runDir = System.getProperty('user.home') + '/lamo-run'; vmArg '-Djava.awt.headless=true'; if (project.hasProperty('nativeDir')) vmArg '-Dorg.lwjgl.librarypath=' + project.property('nativeDir'); if (project.hasProperty('testServer')) { programArgs '--quickPlayMultiplayer', 'localhost:25575', '--width', '1280', '--height', '720' } } } }
 java { toolchain { languageVersion = JavaLanguageVersion.of(21) }; withSourcesJar() }
-kotlin { jvmToolchain(21) }
+kotlin { jvmToolchain(21); compilerOptions { allWarningsAsErrors = true } }
+
+// Strict lint: every detekt rule, minus the ones ../detekt.yml turns off with a reason. Formatting is ktfmt's.
+detekt { config.setFrom(file('../detekt.yml')); buildUponDefaultConfig = true; allRules = true; parallel = false }
+// `check` runs the per-source-set tasks, which resolve types; the plain `detekt` task does not.
+check.dependsOn 'detektMain', 'detektTest', 'detektProbe'
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
 test { useJUnitPlatform(); jvmArgs '--enable-native-access=ALL-UNNAMED'; javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) } }
 

@@ -1,5 +1,6 @@
 package dev.lamo
 
+import com.google.gson.JsonObject
 import com.google.gson.JsonParser
 import com.sun.net.httpserver.HttpServer
 import java.net.InetAddress
@@ -22,7 +23,7 @@ class ControlBridgeTest {
         server.start()
         try {
             val client = HttpClient.newHttpClient()
-            fun post(path: String, body: String): Pair<Int, com.google.gson.JsonObject> {
+            fun post(path: String, body: String): Pair<Int, JsonObject> {
                 val request =
                     HttpRequest.newBuilder(URI("http://localhost:${server.address.port}$path"))
                         .header("Content-Type", "application/json")
@@ -39,7 +40,7 @@ class ControlBridgeTest {
             val overflow = post("/input", envelope("""{"hold_ms":99999999999999999999}"""))
             assertEquals(400, overflow.first)
             assertTrue(overflow.second["error"].asString.startsWith("invalid JSON: Expected a long"))
-            fun get(path: String): com.google.gson.JsonObject {
+            fun get(path: String): JsonObject {
                 val request =
                     HttpRequest.newBuilder(URI("http://localhost:${server.address.port}$path")).header("Authorization", "Bearer test-token").GET().build()
                 val response = client.send(request, HttpResponse.BodyHandlers.ofString())
@@ -76,7 +77,7 @@ class ControlBridgeTest {
             assertEquals("bad-request", post("/control/renew", """{"session":"$session","leaseId":"$leaseId"}""").second["reason"].asString)
             assertEquals("foreign-session", post("/control/release", """{"session":"foreign"}""").second["reason"].asString)
             fun hold(sessionId: String, id: String) =
-                """{"session":"$sessionId","generation":$generation,"sequence":1,"commandId":"$id","deadlineMs":${System.currentTimeMillis() + 10000},"input":{"hold":["forward"],"hold_ms":250}}"""
+                """{"session":"$sessionId","generation":$generation,"sequence":1,"commandId":"$id","deadlineMs":${System.currentTimeMillis() + 10_000},"input":{"hold":["forward"],"hold_ms":250}}"""
             val admitted = post("/input", hold(session, "first"))
             assertEquals(202, admitted.first)
             assertEquals("admitted", admitted.second["result"].asString)

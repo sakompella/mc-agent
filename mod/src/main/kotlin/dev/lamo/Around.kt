@@ -60,7 +60,9 @@ class AroundReport(val blocks: List<AroundBlock>, val entities: List<AroundEntit
 }
 
 /** A block the scan found near the eye: its game id and place, and its squared distance from the eye. */
-class BlockCandidate(val name: String, val x: Int, val y: Int, val z: Int, val distanceSquared: Double)
+class BlockCandidate(val name: String, val x: Int, val y: Int, val z: Int, val distanceSquared: Double) {
+    fun isAt(otherX: Int, otherY: Int, otherZ: Int) = x == otherX && y == otherY && z == otherZ
+}
 
 /** The around read's rules, with no Minecraft type so that they can be tested alone. */
 object Around {
@@ -89,18 +91,19 @@ object Around {
     fun places(candidates: List<BlockCandidate>, sees: (BlockCandidate) -> Vector3?): List<Pair<BlockCandidate, Vector3>> {
         val named = ArrayList<Pair<BlockCandidate, Vector3>>()
         for (candidate in candidates.sortedBy { it.distanceSquared }) {
-            if (named.size == PER_ID) break
-            if (named.any { (other, _) -> square(other.x - candidate.x) + square(other.y - candidate.y) + square(other.z - candidate.z) < SPACING * SPACING })
-                continue
-            val point = sees(candidate) ?: continue
-            named.add(candidate to point)
+            val crowded = named.any { (other, _) ->
+                square(other.x - candidate.x) + square(other.y - candidate.y) + square(other.z - candidate.z) < SPACING * SPACING
+            }
+            if (named.size < PER_ID && !crowded) sees(candidate)?.let { point -> named.add(candidate to point) }
         }
         return named
     }
 
     /** The ids named, those with the nearest place first, at most [MAX_IDS]; then all their places, nearest first. */
-    fun <T> nearestIds(byId: Map<String, List<T>>, distance: (T) -> Double): List<T> =
-        byId.values.filter { it.isNotEmpty() }.sortedBy { places -> places.minOf(distance) }.take(MAX_IDS).flatten().sortedBy(distance)
+    fun <T> nearestIds(byId: Map<String, List<T>>, distance: (T) -> Double): List<T> {
+        val nearestFirst = byId.values.filter { it.isNotEmpty() }.sortedBy { places -> places.minOf(distance) }
+        return nearestFirst.take(MAX_IDS).flatten().sortedBy(distance)
+    }
 
     /**
      * The camera turn, in whole degrees, from facing [forward] to facing [direction]: positive yaw is right and positive pitch is down, as for the visible
@@ -109,8 +112,10 @@ object Around {
     fun turn(forward: Vector3, direction: Vector3): Pair<Int, Int> {
         val (yawForward, pitchForward) = VisibleSurfaces.angles(forward)
         val (yaw, pitch) = VisibleSurfaces.angles(direction)
-        return VisibleSurfaces.wrap(yaw - yawForward).let { Math.round(it).toInt().coerceIn(-180, 180) } to
-            Math.round(pitch - pitchForward).toInt().coerceIn(-90, 90)
+        val halfTurn = HALF_TURN_DEGREES.toInt()
+        val quarterTurn = QUARTER_TURN_DEGREES.toInt()
+        return Math.round(VisibleSurfaces.wrap(yaw - yawForward)).toInt().coerceIn(-halfTurn, halfTurn) to
+            Math.round(pitch - pitchForward).toInt().coerceIn(-quarterTurn, quarterTurn)
     }
 
     /** The spot of [point] seen from [eye] with the camera facing [forward]; [at] is where it is from the spawn. */

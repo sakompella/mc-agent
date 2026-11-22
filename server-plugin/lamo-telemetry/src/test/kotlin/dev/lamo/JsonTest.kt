@@ -1,5 +1,6 @@
 package dev.lamo
 
+import com.google.gson.JsonParser
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -9,7 +10,7 @@ class JsonTest {
     fun chatUnicodeSeparatorsRoundTripInOneJsonRecord() {
         val message = "one\u2028two\u2029three\u0085four"
         val line = Json.line(Event(1, 2, "lamo", "chat", mapOf("message" to message)))
-        assertEquals(message, com.google.gson.JsonParser.parseString(line).asJsonObject["message"].asString)
+        assertEquals(message, JsonParser.parseString(line).asJsonObject["message"].asString)
         assertEquals(1, line.split('\n').size)
     }
 

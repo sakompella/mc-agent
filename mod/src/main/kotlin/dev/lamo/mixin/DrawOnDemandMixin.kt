@@ -25,7 +25,8 @@ class DrawOnDemandMixin {
                 At(
                     value = "INVOKE",
                     target =
-                        "Lcom/mojang/blaze3d/systems/CommandEncoder;clearColorAndDepthTextures(Lcom/mojang/blaze3d/textures/GpuTexture;ILcom/mojang/blaze3d/textures/GpuTexture;D)V",
+                        "Lcom/mojang/blaze3d/systems/CommandEncoder;clearColorAndDepthTextures" +
+                            "(Lcom/mojang/blaze3d/textures/GpuTexture;ILcom/mojang/blaze3d/textures/GpuTexture;D)V",
                 )
             ],
     )

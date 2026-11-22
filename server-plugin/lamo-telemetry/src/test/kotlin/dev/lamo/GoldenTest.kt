@@ -2,7 +2,6 @@ package dev.lamo
 
 import io.papermc.paper.chat.ChatRenderer
 import io.papermc.paper.event.player.AsyncChatEvent
-import java.math.BigDecimal
 import java.math.BigInteger
 import java.nio.charset.StandardCharsets.UTF_8
 import java.nio.file.Files
@@ -69,9 +68,9 @@ class GoldenTest {
     }
 
     private fun awkwardEvents(): List<Event> {
-        val oddKeys = linkedMapOf<Any?, Any?>(1 to "one", 'c' to 2L, Material.STONE to null, true to listOf<Any>(), 2.5 to mapOf<String, Any>())
+        val oddKeys = linkedMapOf<Any?, Any?>(1 to "one", 'c' to 2L, Material.STONE to null, true to emptyList<Any>(), 2.5 to emptyMap<String, Any>())
         val custom = Iterable { listOf(7, 8).iterator() }
-        val mixed = listOf(null, 1, 2.5, "s", true, listOf(listOf<Any>()), mapOf("k" to mapOf("deep" to listOf(1, 2))))
+        val mixed = listOf(null, 1, 2.5, "s", true, listOf(emptyList<Any>()), mapOf("k" to mapOf("deep" to listOf(1, 2))))
         return listOf(
             Event(
                 1,
@@ -93,7 +92,7 @@ class GoldenTest {
                     "negative_zero" to -0.0,
                     "tiny" to 1e-9,
                     "whole" to 64.0,
-                    "negative" to -12345.678912,
+                    "negative" to -12_345.678912,
                     "just_under_limit" to 999_999_999_999.99999,
                     "limit" to 1e12,
                     "huge" to 1.23456789e30,
@@ -114,7 +113,7 @@ class GoldenTest {
                     "long_min" to Long.MIN_VALUE,
                     "short" to (-7).toShort(),
                     "byte" to 8.toByte(),
-                    "decimal" to BigDecimal("1.50"),
+                    "decimal" to "1.50".toBigDecimal(),
                     "big" to BigInteger("123456789012345678901234567890"),
                 ),
             ),
@@ -147,12 +146,12 @@ class GoldenTest {
                 mapOf(
                     "map" to mapOf("x" to 1, "y" to 2.0, "z" to null),
                     "list" to mixed,
-                    "empty_map" to mapOf<String, Any>(),
-                    "empty_list" to listOf<Any>(),
+                    "empty_map" to emptyMap<String, Any>(),
+                    "empty_list" to emptyList<Any>(),
                     "odd_keys" to oddKeys,
                     "set" to linkedSetOf("b", "a", "c"),
                     "iterable" to custom,
-                    "singleton" to listOf(mapOf("n" to listOf<Any>())),
+                    "singleton" to listOf(mapOf("n" to emptyList<Any>())),
                 ),
             ),
             Event(
@@ -265,6 +264,7 @@ class GoldenTest {
                 val cancelled = EntityDamageEvent(shouting, DamageCause.FALL, source, 2.25)
                 cancelled.isCancelled = true
                 telemetry.onDamage(cancelled)
+                @Suppress("DEPRECATION") // Paper deprecates this constructor; the server still fires the event it builds
                 telemetry.onDamage(
                     EntityDamageByEntityEvent(Fakes.fake<Entity>(mapOf("getType" to EntityType.ZOMBIE)), alpha, DamageCause.ENTITY_ATTACK, source, 3.5)
                 )
@@ -292,6 +292,7 @@ class GoldenTest {
                 telemetry.onChat(chat(bravo, "an untracked player in a run"))
                 telemetry.onCommand(PlayerCommandPreprocessEvent(alpha, "/say \"hi\"\t\\", emptySet()))
                 telemetry.onBlockBreak(BlockBreakEvent(Fakes.block(intArrayOf(-5, 0, 99)) { Material.DIAMOND_ORE }, alpha))
+                @Suppress("DEPRECATION") // Paper deprecates this constructor; the server still fires the event it builds
                 telemetry.onBlockPlace(BlockPlaceEvent(stone, replaced, stone, Fakes.absent(), alpha, true))
                 telemetry.sample()
                 recorder.stopRun()
@@ -362,11 +363,12 @@ class GoldenTest {
                     "run stop extra",
                     "run start golden-4 bad!name",
                     "run start golden-3 lamo_b Team_C",
-                    "run status",
                 )
                 .forEach {
                     transcript.append(type(it))
                 }
+            awaitWriter { recorder.runEvents == 1L }
+            transcript.append(type("run status"))
             listOf(
                     "world create bench_t1 -42",
                     "world create world 1",

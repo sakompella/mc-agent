@@ -114,7 +114,7 @@ class TrioTest {
     fun spawnRespawnsSpreadOverThePlacesToStand(tc: TestCase) {
         val ground = ground(tc, minStanding = 2)
         val random = Random(tc.draw(longs()))
-        val spots = List(64) { spreadSpawn(ground.x, ground.z, ground.radius, random, ground::standAt)?.let { it.blockX to it.blockZ } }.toSet()
+        val spots = List(64) { spreadSpawn(ground.x, ground.z, ground.radius, random, ground::standAt)?.let { spot -> spot.blockX to spot.blockZ } }.toSet()
         assertTrue(spots.size > 1 && ground.standing.containsAll(spots))
     }
 

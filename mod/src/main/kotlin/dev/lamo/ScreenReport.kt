@@ -111,6 +111,10 @@ data class SlotPlace(val group: SlotGroup, val index: Int) {
     }
 
     companion object {
+        private const val HOTBAR_SIZE = 9
+        private const val ARMOR_START = 36
+        private const val OFFHAND_SLOT = 40
+
         /** A slot of the player's own inventory, by its index there: the hotbar first, then the rest of the inventory, the armor and the off hand. */
         fun ofPlayerInventory(containerSlot: Int): SlotPlace =
             when {
@@ -119,10 +123,6 @@ data class SlotPlace(val group: SlotGroup, val index: Int) {
                 containerSlot == OFFHAND_SLOT -> SlotPlace(SlotGroup.OFFHAND, 0)
                 else -> SlotPlace(SlotGroup.ARMOR, containerSlot - ARMOR_START)
             }
-
-        private const val HOTBAR_SIZE = 9
-        private const val ARMOR_START = 36
-        private const val OFFHAND_SLOT = 40
     }
 }
 
@@ -138,7 +138,8 @@ class Stack(val name: String, val count: Int) {
 /** A visible active slot. [index] is its menu position, [place] its group and index there; empty slots have count 0 and no [name]. */
 class SlotItem(val index: Int, val place: SlotPlace, val name: String?, val count: Int) {
     init {
-        require(count >= 0 && ((name == null) == (count == 0))) { "an empty slot has count 0 and no name" }
+        val empty = count == 0
+        require(count >= 0 && empty == (name == null)) { "an empty slot has count 0 and no name" }
     }
 
     fun wire(): Map<String, Any> =
@@ -178,12 +179,17 @@ enum class SkyTime(val wire: String) {
     DAWN("dawn");
 
     companion object {
+        private const val DAY_LENGTH = 24_000L
+        private const val DUSK_START = 12_000L
+        private const val NIGHT_START = 13_800L
+        private const val DAWN_START = 22_200L
+
         /** Day from sunrise's end to sunset (0 to 12000), dusk while the sun sets (to 13800), night (to 22200), dawn while it rises (to 24000). */
         fun of(dayTime: Long): SkyTime =
-            when (Math.floorMod(dayTime, 24000L)) {
-                in 0L until 12000L -> DAY
-                in 12000L until 13800L -> DUSK
-                in 13800L until 22200L -> NIGHT
+            when (Math.floorMod(dayTime, DAY_LENGTH)) {
+                in 0L until DUSK_START -> DAY
+                in DUSK_START until NIGHT_START -> DUSK
+                in NIGHT_START until DAWN_START -> NIGHT
                 else -> DAWN
             }
     }
@@ -196,11 +202,14 @@ enum class Weather(val wire: String) {
     THUNDER("thunder");
 
     companion object {
+        private const val RAINING = 0.2f
+        private const val THUNDERING = 0.5f
+
         /** From the level's rain and thunder levels, 0 to 1, which darken the sky as they rise. */
         fun of(rain: Float, thunder: Float): Weather =
             when {
-                rain > 0.2f && thunder > 0.5f -> THUNDER
-                rain > 0.2f -> RAIN
+                rain > RAINING && thunder > THUNDERING -> THUNDER
+                rain > RAINING -> RAIN
                 else -> CLEAR
             }
     }
@@ -232,7 +241,7 @@ class ScreenReport(
         require(kind != ScreenKind.WORLD || title == null) { "no screen is open in the world" }
         require(hud == null || (kind.showsHud && !hud.isEmpty())) { "no HUD to report for $kind" }
         require(hotbar == null || kind.showsHud) { "no hotbar is drawn on $kind" }
-        require((slots != null) == kind.showsSlots) { "slots are reported exactly for slot screens, not $kind" }
+        require(kind.showsSlots == (slots != null)) { "slots are reported exactly for slot screens, not $kind" }
         require(carried == null || kind.showsSlots) { "nothing is carried outside a slot screen, as on $kind" }
         require(effects == null || kind.showsEffects) { "no effects are drawn on $kind" }
         require((sky == null && weather == null) || kind.showsHud) { "no sky is drawn on $kind" }

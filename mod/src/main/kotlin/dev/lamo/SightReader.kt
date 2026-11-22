@@ -53,14 +53,14 @@ internal object SightReader {
         val nightVision = frame.player.hasEffect(MobEffects.NIGHT_VISION)
         val darken = frame.level.skyDarken
         val candidates =
-            entitiesNear(frame).map {
+            entitiesNear(frame).map { entity ->
                 Candidate(
-                    kind(it),
-                    box(it, frame.partialTick),
-                    drawnToPlayer(mc, frame, it),
-                    item = { litItemName(frame.level, it, nightVision, darken) },
-                    name = { (it as? Player)?.gameProfile?.name() },
-                    tag = it.id,
+                    kind(entity),
+                    box(entity, frame.partialTick),
+                    drawnToPlayer(mc, frame, entity),
+                    item = { litItemName(frame.level, entity, nightVision, darken) },
+                    name = { (entity as? Player)?.gameProfile?.name() },
+                    tag = entity.id,
                 )
             }
         Sight.entities(

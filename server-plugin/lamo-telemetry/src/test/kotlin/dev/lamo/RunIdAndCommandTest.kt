@@ -53,7 +53,7 @@ class RunIdAndCommandTest {
 
     @Test
     fun rejectsEverythingElse() {
-        val others = listOf(arrayOf(), arrayOf("run"), arrayOf("run", "start"), arrayOf("run", "start", "../x"), arrayOf("run", "stop", "x"), arrayOf("go"))
+        val others = listOf(emptyArray(), arrayOf("run"), arrayOf("run", "start"), arrayOf("run", "start", "../x"), arrayOf("run", "stop", "x"), arrayOf("go"))
         for (args in others) {
             assertInstanceOf(LamoCommand.Parsed.Invalid::class.java, LamoCommand.parse(args), args.joinToString(" "))
         }

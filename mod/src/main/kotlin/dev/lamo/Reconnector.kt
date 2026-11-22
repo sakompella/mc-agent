@@ -40,7 +40,7 @@ internal object Reconnector {
         if (phase != Phase.Idle) return
         val rejoin = HiddenMode.enabled() && server != null && !mc.isLocalServer
         GameEventCapture.buffer.add(GameEvents.disconnected(reason, rejoin))
-        if (rejoin) phase = Phase.Waiting(server!!, 1, now + ReconnectPlan.delayS(1)!! * 1000)
+        if (rejoin) phase = Phase.Waiting(server, 1, now + checkNotNull(ReconnectPlan.delayS(1)) * MS_PER_SECOND)
     }
 
     fun tick(mc: Minecraft, now: Long) {
@@ -61,7 +61,7 @@ internal object Reconnector {
                     if (delay == null) {
                         Lamo.LOG.warn("Gave up rejoining after {} attempts", current.attempt)
                         phase = Phase.Idle
-                    } else phase = Phase.Waiting(current.server, next, now + delay * 1000)
+                    } else phase = Phase.Waiting(current.server, next, now + delay * MS_PER_SECOND)
                 }
             }
         }

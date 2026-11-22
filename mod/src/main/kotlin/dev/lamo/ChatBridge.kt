@@ -1,6 +1,8 @@
 package dev.lamo
 
 import com.google.gson.GsonBuilder
+import java.net.HttpURLConnection.HTTP_CONFLICT
+import java.net.HttpURLConnection.HTTP_GATEWAY_TIMEOUT
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.ExecutionException
@@ -26,6 +28,10 @@ object ChatBridge {
     /** The chat types of vanilla's `/msg`: what the recipient gets, and what the sender gets back. */
     private const val WHISPER_IN = "msg_command_incoming"
     private const val WHISPER_OUT = "msg_command_outgoing"
+
+    private const val PENDING = 0
+    private const val RUNNING = 1
+    private const val CANCELLED = 2
 
     private class PlayerMessage(val sender: UUID, val name: String, val text: String, val chatType: String, val target: String?)
 
@@ -56,7 +62,7 @@ object ChatBridge {
         }
         val own = player.sender == Minecraft.getInstance().player?.uuid
         if (player.chatType == WHISPER_IN || player.chatType == WHISPER_OUT) {
-            val to = player.target ?: Minecraft.getInstance().player?.gameProfile?.name() ?: ""
+            val to = player.target ?: Minecraft.getInstance().player?.gameProfile?.name().orEmpty()
             GameEventCapture.buffer.add(GameEvents.whisper(player.name, to, player.text, own))
         } else buffer.add(player.name, own, player.text)
     }
@@ -66,10 +72,6 @@ object ChatBridge {
         val events = read.events.map { mapOf("seq" to it.seq, "sender" to it.sender, "own" to it.own, "text" to it.text) }
         return wire.toJson(mapOf("boot" to read.boot, "oldest" to read.oldest, "newest" to read.newest, "events" to events))
     }
-
-    private const val PENDING = 0
-    private const val RUNNING = 1
-    private const val CANCELLED = 2
 
     /**
      * Sends [text] as the player's chat message on the client thread, with no chat screen. A send the client thread has not started when the wait ends is
@@ -83,20 +85,20 @@ object ChatBridge {
             if (!state.compareAndSet(PENDING, RUNNING)) return@execute
             val connection = minecraft.player?.connection
             if (connection == null) {
-                done.completeExceptionally(ChatUnavailable(409, "Not in a world"))
+                done.completeExceptionally(ChatUnavailable(HTTP_CONFLICT, "Not in a world"))
                 return@execute
             }
             try {
                 if (WhisperCommand.matches(text)) connection.sendCommand(text.substring(1)) else connection.sendChat(text)
                 done.complete(Unit)
-            } catch (e: RuntimeException) {
+            } catch (@Suppress("TooGenericExceptionCaught") e: RuntimeException) { // handed to the waiting HTTP thread, which rethrows it
                 done.completeExceptionally(e)
             }
         }
         try {
             done.get(SEND_WAIT_MS, TimeUnit.MILLISECONDS)
-        } catch (e: TimeoutException) {
-            if (state.compareAndSet(PENDING, CANCELLED)) throw ChatUnavailable(504, "The client did not take the message in time")
+        } catch (expected: TimeoutException) {
+            if (state.compareAndSet(PENDING, CANCELLED)) throw ChatUnavailable(HTTP_GATEWAY_TIMEOUT, "The client did not take the message in time")
             finish(done)
         } catch (e: ExecutionException) {
             throw e.cause ?: e

@@ -19,6 +19,13 @@ import java.util.zip.DeflaterOutputStream
  */
 internal object PngEncoder {
     const val LEVEL = 1
+    private const val RGB_BYTES = 3
+    private const val RED_SHIFT = 16
+    private const val GREEN_SHIFT = 8
+    private const val DEFLATE_BUFFER_BYTES = 1 shl 16
+
+    /** IHDR after width and height: bit depth 8, colour type 2 (RGB), deflate, adaptive filtering, no interlace. */
+    private val ihdrTail = byteArrayOf(8, 2, 0, 0, 0)
 
     private val signature = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 13, 10, 26, 10)
 
@@ -31,23 +38,23 @@ internal object PngEncoder {
         val pixels = (image.raster.dataBuffer as DataBufferInt).data
         require(pixels.size == width * height) { "PngEncoder takes whole images, not subimages" }
 
-        val rowBytes = 1 + 3 * width
+        val rowBytes = 1 + RGB_BYTES * width
         val raw = ByteArray(rowBytes * height)
         for (y in 0 until height) {
             var o = y * rowBytes + 1 // the row's first byte is filter type 0, None
             for (x in 0 until width) {
                 val p = pixels[y * width + x]
-                raw[o] = (p ushr 16).toByte()
-                raw[o + 1] = (p ushr 8).toByte()
+                raw[o] = (p ushr RED_SHIFT).toByte()
+                raw[o + 1] = (p ushr GREEN_SHIFT).toByte()
                 raw[o + 2] = p.toByte()
-                o += 3
+                o += RGB_BYTES
             }
         }
 
         val idat = ByteArrayOutputStream(raw.size / 3)
         val deflater = Deflater(level)
         try {
-            DeflaterOutputStream(idat, deflater, 1 shl 16).use { it.write(raw) }
+            DeflaterOutputStream(idat, deflater, DEFLATE_BUFFER_BYTES).use { it.write(raw) }
         } finally {
             deflater.end()
         }
@@ -56,7 +63,7 @@ internal object PngEncoder {
         DataOutputStream(header).apply {
             writeInt(width)
             writeInt(height)
-            write(byteArrayOf(8, 2, 0, 0, 0)) // bit depth 8, colour type 2 (RGB), deflate, adaptive filtering, no interlace
+            write(ihdrTail)
         }
 
         val png = ByteArrayOutputStream(idat.size() + 64)

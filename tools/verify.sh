@@ -75,6 +75,7 @@ while IFS= read -r -d '' file; do
     esac
     case "$file" in
         mod/*|server-plugin/*) gradle+=("${file%%/*}") ;;
+        detekt.yml) gradle+=(mod server-plugin) ;;
     esac
 done < <(changed)
 while IFS= read -r -d '' file; do
@@ -128,16 +129,23 @@ for package in "${packages[@]}"; do
         step "test $package" timeout 900 bun run --cwd "$package" test
     fi
 done
-gradle_build() {
-    local jdk25
+gradle_run() {
+    local dir=$1 cache=$2 jdk25
+    shift 2
     jdk25=$(nix build --no-link --print-out-paths nixpkgs#jdk25)
-    in_dir "$1" timeout 1800 nix shell nixpkgs#jdk21 --command ./gradlew --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$2" \
-        -Porg.gradle.java.installations.paths="$jdk25" build
+    in_dir "$dir" timeout 1800 nix shell nixpkgs#jdk21 --command ./gradlew --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$cache" \
+        -Porg.gradle.java.installations.paths="$jdk25" "$@"
 }
 for project in "${gradle[@]}"; do
     case "$project" in
-        mod) step "build mod" gradle_build mod lamo-gradle ;;
-        server-plugin) step "build server-plugin" gradle_build server-plugin/lamo-telemetry lamo-plugin-gradle ;;
+        mod) step "detekt mod" gradle_run mod lamo-gradle detektMain detektTest detektProbe ;;
+        server-plugin) step "detekt server-plugin" gradle_run server-plugin/lamo-telemetry lamo-plugin-gradle detektMain detektTest ;;
+    esac
+done
+for project in "${gradle[@]}"; do
+    case "$project" in
+        mod) step "build mod" gradle_run mod lamo-gradle build ;;
+        server-plugin) step "build server-plugin" gradle_run server-plugin/lamo-telemetry lamo-plugin-gradle build ;;
     esac
 done
 exit "$failed"

@@ -69,14 +69,14 @@ class FrameStats {
     @Synchronized
     fun snapshot(): Map<String, Any> {
         val sorted = intervals.copyOf(stored).apply { sort() }
-        val wallSeconds = totalNanos / NANOS_PER_SECOND
+        val wallSeconds = totalNanos / NANOS_PER_SECOND.toDouble()
         return linkedMapOf(
             "frames" to count,
             "wall_seconds" to wallSeconds,
             "mean_fps" to if (totalNanos > 0) count / wallSeconds else 0.0,
             "frame_time_p50_ms" to percentileMs(sorted, 0.50),
-            "frame_time_p95_ms" to percentileMs(sorted, 0.95),
-            "frame_time_p99_ms" to percentileMs(sorted, 0.99),
+            "frame_time_p95_ms" to percentileMs(sorted, P95),
+            "frame_time_p99_ms" to percentileMs(sorted, P99),
             "frame_time_max_ms" to maxNanos / NANOS_PER_MS,
             "one_percent_low_fps" to onePercentLowFps(sorted),
             "dropped_samples" to count - stored,
@@ -86,9 +86,9 @@ class FrameStats {
     companion object {
         const val MAX_SAMPLES = 1_000_000
         private const val INITIAL_CAPACITY = 1024
+        private const val P95 = 0.95
+        private const val P99 = 0.99
         private const val RESERVOIR_SEED = 0x5EEDL
-        private const val NANOS_PER_MS = 1_000_000.0
-        private const val NANOS_PER_SECOND = 1_000_000_000.0
 
         private fun percentileMs(sorted: LongArray, p: Double): Double {
             if (sorted.isEmpty()) return 0.0
@@ -100,7 +100,7 @@ class FrameStats {
             if (sorted.isEmpty()) return 0.0
             val k = ceil(sorted.size * 0.01).toInt()
             val sum = sorted.takeLast(k).sum()
-            return if (sum > 0) 1000.0 / ((sum / NANOS_PER_MS) / k) else 0.0
+            return if (sum > 0) MS_PER_SECOND / (sum / NANOS_PER_MS / k) else 0.0
         }
     }
 }
