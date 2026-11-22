@@ -93,7 +93,7 @@ const command = Command.make(
 	{
 		since: Flag.String("since").pipe(Flag.optional, Flag.withDescription("only runs that started at or after this ISO time")),
 		set: Flag.String("set").pipe(Flag.optional, Flag.withDescription("only runs of this set, or of its server's set")),
-		dryRun: Flag.Boolean("dry-run").pipe(Flag.withDescription("say what would be cut, write nothing")),
+		dryRun: Flag.Boolean("dry-run").pipe(Flag.withDefault(false), Flag.withDescription("say what would be cut, write nothing")),
 		runDirs: Argument.String("run-dir").pipe(Argument.variadic(), Argument.withDescription("run directories; default every one under logs/runs with a run.json")),
 	},
 	(flags) =>
