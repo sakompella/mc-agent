@@ -1,7 +1,23 @@
 import { Result } from "better-result";
-import type { DamageEvent, Observation, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, Hotbar, HotbarCount, HotbarSlotEvent, Outcome } from "./public.ts";
+import type {
+	SubscribedEvent,
+	SubscribedKind,
+	Subscription,
+	DamageEvent,
+	Observation,
+	WaitFor,
+	EventsArgs,
+	EventsBatch,
+	Events,
+	GameEvent,
+	Hotbar,
+	HotbarCount,
+	HotbarSlotEvent,
+	Outcome,
+} from "./public.ts";
 
-type EventCall = (request: { kind: "events.read" } & EventsArgs) => Promise<Outcome<unknown>>;
+/** A call to the broker: with `idle`, the call does not keep the process running while it waits. */
+type EventCall = (request: { kind: "events.read" } & EventsArgs, idle?: boolean) => Promise<Outcome<unknown>>;
 
 /** The health the HUD last showed, null before it showed one, and the drop the last event showed from the health before it, if any. */
 type HealthSeen = { health: number | null; damage: DamageEvent | null };
@@ -39,17 +55,22 @@ export const hotbarCounts = (from: Hotbar, to: Hotbar): HotbarCount[] => {
 	});
 };
 
+/** How many signals made by `events.signal` listen at once: making one more ends the oldest, which then never aborts. A signal nothing refers to cannot be told from one that only `AbortSignal.any` refers to, which the runtime collects, so signals listen until they abort. */
+const LIVE_SIGNALS = 32;
+
 export const createEvents = (call: EventCall): Events => {
 	// SAFETY: hello checked the broker protocol; events.read answers with EventsBatch.
-	const read: Events["read"] = async (args) => (await call({ kind: "events.read", ...args })).map((result) => result as EventsBatch);
+	const readFor = async (args: EventsArgs, idle: boolean): Promise<Outcome<EventsBatch>> => (await call({ kind: "events.read", ...args }, idle)).map((result) => result as EventsBatch);
 
-	const on: Events["on"] = (kinds, handler) => {
+	const read: Events["read"] = (args) => readFor(args, false);
+
+	const subscribe = <K extends SubscribedKind>(kinds: readonly K[], handler: (event: Extract<SubscribedEvent, { kind: K }>) => void | Promise<void>, idle: boolean): Subscription => {
 		const wanted = new Set<string>(kinds);
 		const stopped = Promise.withResolvers<null>();
 		let running = true;
 
 		const follow = async (): Promise<Outcome<void>> => {
-			const head = await read({ cursor: null });
+			const head = await readFor({ cursor: null }, idle);
 
 			if (head.isErr()) return Result.err(head.error);
 			let cursor = 0;
@@ -57,7 +78,7 @@ export const createEvents = (call: EventCall): Events => {
 			let hotbar: Hotbar | null = null;
 
 			while (running) {
-				const batch = await Promise.race([read({ cursor, waitMs: 5000 }), stopped.promise]);
+				const batch = await Promise.race([readFor({ cursor, waitMs: 5000 }, idle), stopped.promise]);
 
 				if (batch === null) break;
 
@@ -92,9 +113,40 @@ export const createEvents = (call: EventCall): Events => {
 		});
 	};
 
+	const on: Events["on"] = (kinds, handler) => subscribe(kinds, handler, false);
+
+	const listening = new Set<() => void>();
+
+	const signal: Events["signal"] = (kinds, predicate) => {
+		const controller = new AbortController();
+
+		const subscription = subscribe(
+			kinds,
+			(event) => {
+				if (predicate === undefined || predicate(event)) controller.abort(event);
+			},
+			true,
+		);
+
+		const stop = (): void => {
+			listening.delete(stop);
+			subscription.stop();
+		};
+
+		listening.add(stop);
+		controller.signal.addEventListener("abort", stop, { once: true });
+		subscription.ended.catch((error: Error) => controller.abort(error));
+		const oldest = listening.size > LIVE_SIGNALS ? listening.values().next().value : undefined;
+
+		oldest?.();
+
+		return controller.signal;
+	};
+
 	return Object.freeze({
 		read,
 		on,
+		signal,
 		async *stream({ cursor = 0 } = {}) {
 			for (;;) {
 				const result = await read({ cursor, waitMs: 5000 });

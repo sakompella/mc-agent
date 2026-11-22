@@ -1,24 +1,25 @@
 import { Result } from "better-result";
-import { craftCall, eatCall, equipCall, findSlotsCall, holdCall, mineCall, moveItemCall, msgCall, quickMoveCall, walkCall } from "./calls.ts";
+import { craftCall, eatCall, equipCall, findSlotsCall, gatherCall, holdCall, mineCall, moveItemCall, msgCall, quickMoveCall, walkCall } from "./calls.ts";
+import { gatherStep } from "./gather.ts";
 import { changesBetween, type Seen } from "./changes.ts";
 import { coded, codedResult } from "./failures.ts";
-import { craft, equip, findSlots, moveItem, quickMove, wrongScreen } from "./menus.ts";
+import { craft, equip, findSlots, moveItem, quickMove } from "./menus.ts";
+import { mineStep } from "./mining.ts";
 import { fairState } from "./state.ts";
-import { heldStep, PICKUP_MS, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
+import { heldStep, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
 import type {
 	After,
 	Applied,
 	Bot,
 	BotError,
 	BotOutcome,
-	BotRefusal,
 	BotResult,
 	ClickAfter,
 	ClickArgs,
 	Core,
-	Crosshair,
 	Ending,
 	GameEvent,
+	GatherAfter,
 	Held,
 	HeldAfter,
 	HelperRead,
@@ -37,13 +38,11 @@ import type {
 	WalkKeys,
 } from "./public.ts";
 
-const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames"];
+const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces"];
 
 const withoutPixels: (observation: Observation) => Seen = seenOf;
 
-/** `mine`'s and `eat`'s `maxMs` when the caller gives none. */
-const MINE_MS = 10_000;
-
+/** `eat`'s `maxMs` when the caller gives none. */
 const EAT_MS = 3000;
 
 /** How long a step that ended `damage` waits for the client to report the hit, which reaches the events up to a poll (about a quarter second) after the health showed it. */
@@ -69,24 +68,20 @@ const heldReport = ({ frame, state, changed, moved }: StepFacts, ending: Ending)
 
 const mineReport = (facts: StepFacts, ending: Ending): MineAfter => ({ ...heldReport(facts, ending), dropped: facts.dropped });
 
+const gatherReport = (facts: StepFacts, ending: Ending): GatherAfter => ({
+	...heldReport(facts, ending),
+	got: facts.gathered?.got ?? 0,
+	gained: facts.gathered?.gained ?? [],
+	tried: facts.gathered?.tried ?? 0,
+	skipped: facts.gathered?.skipped ?? [],
+});
+
 const clickReport = ({ frame, state, changed }: StepFacts, ending: Ending): ClickAfter => ({ frame, state, changed, ...ending });
 
 /** A `Busy` error's `reason` as a trace field. */
 const reasonOf = (error: BotError): { reason?: string } => (error.kind === "Busy" && error.reason !== undefined ? { reason: error.reason } : {});
 
 const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
-
-/** Whether the crosshair `from` one frame `to` another has left the block it was on: it names another block or nothing, or the block is out of reach. Its distance in whole blocks changing within reach does not say so. */
-const leftTheBlock = (from: Crosshair, to: Crosshair): boolean =>
-	from.kind !== to.kind || (from.kind === "target" && to.kind === "target" && (from.name !== to.name || (from.inReach === true && to.inReach === false)));
-
-/** Why `mine` has no target: the crosshair is off, shows no block, or its block is out of reach. */
-const noTarget = (target: Crosshair | undefined): BotRefusal =>
-	target === undefined
-		? { kind: "NoTarget", phase: "validation", reason: "read-off", message: "the run has the crosshair read off" }
-		: target.kind === "target"
-			? { kind: "NoTarget", phase: "validation", reason: "out-of-reach", message: "the block under the crosshair is out of reach" }
-			: { kind: "NoTarget", phase: "validation", reason: "nothing", message: "nothing is under the crosshair" };
 
 /** The keys of a held move with `forward` and `strafe` 0 unless given. */
 const keysOf = ({ forward = 0, strafe = 0, gait, jump }: WalkKeys): MoveKeys => {
@@ -163,28 +158,10 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 	const kit: StepKit = { core, observe };
 
-	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing or the target leaves reach, and waits for the drop. */
 	const mine = async (...given: unknown[]): Promise<Stepped> => {
 		const called = mineCall(given);
 
-		if (called.isErr()) return Result.err(called.error);
-		const { maxMs = MINE_MS, pickupMs = PICKUP_MS, guards } = called.value;
-		const observed = await observe();
-
-		if (observed.isErr()) return Result.err(observed.error);
-		const before = observed.value;
-		const target = before.crosshair;
-
-		if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "mine works from the game screen"));
-
-		if (target === undefined || target.kind !== "target" || target.inReach === false) return Result.err(noTarget(target));
-
-		return heldStep(
-			kit,
-			before,
-			{ button: "attack", pickupMs },
-			{ maxMs, guards, until: ({ changed }) => changed.crosshair !== undefined && leftTheBlock(changed.crosshair.from, changed.crosshair.to) },
-		);
+		return called.isErr() ? Result.err(called.error) : mineStep(kit, called.value);
 	};
 
 	/** Equips `name` unless it is selected, then holds use until hunger rises or the selected stack of `name` shrinks. */
@@ -193,14 +170,14 @@ export const botMember = (core: Core, log: Log): Bot => {
 
 		if (called.isErr()) return Result.err(called.error);
 		const { name, options } = called.value;
-		const { maxMs = EAT_MS, guards } = options;
+		const { maxMs = EAT_MS, guards, signal } = options;
 		const observed = await observe();
 
 		if (observed.isErr()) return Result.err(observed.error);
 		const hotbar = observed.value.hotbar;
 
 		if (hotbar?.slots[hotbar.selected]?.name !== name) {
-			const equipped = await equip(kit, name, guards);
+			const equipped = await equip(kit, name, { guards, signal });
 
 			if (equipped.isErr()) return equipped;
 			const after = await equipped.value.after;
@@ -220,6 +197,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 			{
 				maxMs,
 				guards,
+				signal,
 				until: ({ changed }) =>
 					(changed.hunger !== undefined && changed.hunger.to > changed.hunger.from) || changed.hotbar.some((count) => count.slot === slot && count.item === name && count.to < count.from),
 			},
@@ -238,10 +216,10 @@ export const botMember = (core: Core, log: Log): Bot => {
 		const called = walkCall(given);
 
 		if (called.isErr()) return Result.err(called.error);
-		const { until, maxMs, guards, ...rest } = called.value;
+		const { until, maxMs, guards, signal, ...rest } = called.value;
 		const keys = keysOf(rest);
 
-		return held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards });
+		return held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards, signal });
 	};
 
 	/** `hold`: a button or move keys, then the step's options. */
@@ -305,9 +283,14 @@ export const botMember = (core: Core, log: Log): Bot => {
 		equip: stepper("equip", clickReport, async (...given: unknown[]) => {
 			const called = equipCall(given);
 
-			return called.isErr() ? Result.err(called.error) : equip(kit, called.value.name, called.value.options.guards);
+			return called.isErr() ? Result.err(called.error) : equip(kit, called.value.name, called.value.options);
 		}),
 		eat: stepper("eat", heldReport, eat),
+		gather: stepper("gather", gatherReport, async (...given: unknown[]) => {
+			const called = gatherCall(given);
+
+			return called.isErr() ? Result.err(called.error) : gatherStep(kit, called.value.id, called.value.options);
+		}),
 		findSlots: async (...given: unknown[]) => {
 			const called = findSlotsCall(given);
 
@@ -331,7 +314,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 		quickMove: stepper("quickMove", clickReport, async (...given: unknown[]) => {
 			const called = quickMoveCall(given);
 
-			return called.isErr() ? Result.err(called.error) : quickMove(kit, called.value.slot, called.value.options.guards);
+			return called.isErr() ? Result.err(called.error) : quickMove(kit, called.value.slot, called.value.options);
 		}),
 		craft: stepper("craft", clickReport, async (...given: unknown[]) => {
 			const called = craftCall(given);

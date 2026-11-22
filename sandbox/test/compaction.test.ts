@@ -107,6 +107,8 @@ test("the Kimi spec starts on the Cerebras route, takes images, and compacts wel
 	const ai = configuredAiOptions(Value.Parse(AiConfig, kimiSpec.agent.ai_config), "/unused", () => fetch, {
 		CEREBRAS_BASE_URL: "http://localhost",
 		CEREBRAS_API_KEY: "fake",
+		ANTHROPIC_BASE_URL: "http://localhost",
+		ANTHROPIC_API_KEY: "fake",
 		TYPESAFEAI_BASE_URL: "http://localhost",
 		TYPESAFEAI_API_KEY: "fake",
 	});
