@@ -18,7 +18,7 @@ Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known
 
 ## Install
 
-Build the jar with `client/linux/run.sh build-mod` on Linux; `./gradlew build` also runs the tests, which need a Java 25 toolchain (`gradle_build` in `tools/verify.sh` has the command). The dev game directory is `~/lamo-run`, not the mounted source folder. `bun tools/src/setup-instances.ts` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+Build the jar with `client/linux/run.sh build-mod` on Linux; `./gradlew build` also runs the tests, which need a Java 25 toolchain (`gradle_run` in `tools/verify.sh` has the command). The dev game directory is `~/lamo-run`, not the mounted source folder. `bun tools/src/setup-instances.ts` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
 
 ## Config
 
@@ -376,7 +376,7 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 ## Verification
 
-The Gradle build checks input parsing, statistics and mixin targets. `bun ../tools/src/replay-protocol.ts --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
+The Gradle build checks input parsing, statistics and mixin targets, compiles with warnings as errors, and runs detekt (`../detekt.yml`; AGENTS.md, "Checks"). `bun ../tools/src/replay-protocol.ts --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
 Measurements and renderer results are in `../docs/results/2026-10-07-hidden-renderer-timing.md` and `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
 

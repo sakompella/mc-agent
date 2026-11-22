@@ -1,5 +1,6 @@
 plugins {
     id 'org.jetbrains.kotlin.jvm' version '2.4.21'
+    id 'dev.detekt' version '2.0.0-alpha.6'
 }
 
 repositories {
@@ -17,7 +18,21 @@ dependencies {
 }
 
 // The jar does not bundle kotlin-stdlib. plugin.yml lists it under `libraries` and Paper loads it from Maven Central.
-kotlin { jvmToolchain(21) }
+kotlin {
+    jvmToolchain(21)
+    compilerOptions { allWarningsAsErrors = true }
+}
+
+// Strict lint: every detekt rule, minus the ones ../../detekt.yml turns off with a reason. Formatting is ktfmt's.
+detekt {
+    config.setFrom(file('../../detekt.yml'))
+    buildUponDefaultConfig = true
+    allRules = true
+    parallel = false
+}
+
+// `check` runs the per-source-set tasks, which resolve types; the plain `detekt` task does not.
+check.dependsOn 'detektMain', 'detektTest'
 
 processResources {
     inputs.property 'version', project.version
