@@ -58,4 +58,49 @@ class GameEventsTest {
         assertEquals(listOf(5L, 10L, 20L, 40L, 60L, 60L, 60L, 60L), (1..ReconnectPlan.MAX_ATTEMPTS).map { ReconnectPlan.delayS(it) })
         assertNull(ReconnectPlan.delayS(ReconnectPlan.MAX_ATTEMPTS + 1))
     }
+
+    private val melee = AnnouncedHit(HurtCause.MELEE, null)
+
+    @Test
+    fun aHitIsReportedWithTheFallInHealthThatFollowsIt() {
+        val tracker = HurtTracker()
+        assertNull(tracker.tick(20))
+        tracker.announced(melee)
+        assertNull(tracker.tick(20))
+        assertNull(tracker.tick(20))
+        val reported = tracker.tick(17)
+        assertEquals(melee, reported?.first)
+        assertEquals(3, reported?.second)
+        assertNull(tracker.tick(17))
+    }
+
+    @Test
+    fun aHitThatTookNoHealthIsDroppedAfterTheWait() {
+        val tracker = HurtTracker()
+        tracker.tick(20)
+        tracker.announced(melee)
+        repeat(HurtTracker.WAIT_TICKS) { assertNull(tracker.tick(20)) }
+        assertNull(tracker.tick(18))
+    }
+
+    @Test
+    fun hitsThatWaitTogetherShareTheFallAndTheOldestIsReported() {
+        val tracker = HurtTracker()
+        val fall = AnnouncedHit(HurtCause.FALL, null)
+        tracker.tick(20)
+        tracker.announced(fall)
+        tracker.announced(melee)
+        assertEquals(fall to 5, tracker.tick(15))
+        assertNull(tracker.tick(15))
+    }
+
+    @Test
+    fun healthThatRisesOrAHealthWithNoPlayerReportsNothing() {
+        val tracker = HurtTracker()
+        tracker.tick(10)
+        tracker.announced(melee)
+        assertNull(tracker.tick(12))
+        assertNull(tracker.tick(null))
+        assertNull(tracker.tick(5))
+    }
 }

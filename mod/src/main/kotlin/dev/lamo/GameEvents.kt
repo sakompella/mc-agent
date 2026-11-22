@@ -176,6 +176,48 @@ class GameEventBuffer(val boot: String, private val capacity: Int = DEFAULT_CAPA
     }
 }
 
+/** A hit the server announced: its cause and what showed it, before the health that it took is known. */
+class AnnouncedHit(val cause: HurtCause, val attacker: HurtAttacker?)
+
+/**
+ * Pairs the hits the server announces (`damage_event`) with the fall in health that follows. The server sends the health a moment after the hit, in the same
+ * tick or one of the next, so a hit waits up to [WAIT_TICKS] client ticks for the health to fall; one that took no health in that time is dropped. Hits that
+ * wait together share the fall of the tick it shows in, and the oldest is reported with it. Client thread only.
+ */
+class HurtTracker {
+    private class Waiting(val hit: AnnouncedHit, var ticksLeft: Int)
+
+    private val waiting = ArrayList<Waiting>()
+    private var last: Int? = null
+
+    fun announced(hit: AnnouncedHit) {
+        waiting.add(Waiting(hit, WAIT_TICKS))
+    }
+
+    /** One client tick at which the player's health is [health] (null with no player): the hit that took health now, with the amount, if there is one. */
+    fun tick(health: Int?): Pair<AnnouncedHit, Int>? {
+        val before = last
+        last = health
+        if (health == null) {
+            waiting.clear()
+            return null
+        }
+        val fall = if (before == null) 0 else before - health
+        if (waiting.isEmpty()) return null
+        if (fall > 0) {
+            val first = waiting.first().hit
+            waiting.clear()
+            return first to fall
+        }
+        waiting.removeAll { --it.ticksLeft <= 0 }
+        return null
+    }
+
+    companion object {
+        const val WAIT_TICKS = 10
+    }
+}
+
 /**
  * What the client noticed that is not chat or a caption, for `GET /game-events`: the hits the player took, whispers, and the loss and return of the connection.
  * Every event is built by [GameEvents], so nothing else can be said.
@@ -183,10 +225,7 @@ class GameEventBuffer(val boot: String, private val capacity: Int = DEFAULT_CAPA
 internal object GameEventCapture {
     val buffer = GameEventBuffer(ChatBridge.boot)
 
-    /** A hit not yet reported: its amount is the fall in health once the client has taken the packets of the same tick. */
-    private class PendingHit(val cause: HurtCause, val attacker: HurtAttacker?, val healthBefore: Int)
-
-    private var pending: PendingHit? = null
+    private val tracker = HurtTracker()
 
     /** How recent the entities read must be for an attacker to count as in view. */
     private const val IN_VIEW_NS = 1_000_000_000L
@@ -196,21 +235,16 @@ internal object GameEventCapture {
         val player = mc.player ?: return
         val level = mc.level ?: return
         if (packet.entityId() != player.id) return
-        flush(mc)
         val type = packet.sourceType().unwrapKey().map { it.identifier().path }.orElse("")
         val source = packet.getSource(level)
         val attacker = (source.entity ?: source.directEntity)?.let { inView(it) }
-        pending = PendingHit(HurtCause.of(type), attacker, Mth.ceil(player.health))
+        tracker.announced(AnnouncedHit(HurtCause.of(type), attacker))
     }
 
-    /** Client thread, each tick: reports the hit the last tick took, if its health fell. */
-    fun tick(mc: Minecraft) = flush(mc)
-
-    private fun flush(mc: Minecraft) {
-        val hit = pending ?: return
-        pending = null
-        val amount = hit.healthBefore - Mth.ceil(mc.player?.health ?: return)
-        if (amount > 0) buffer.add(GameEvents.hurt(hit.cause, amount, hit.attacker))
+    /** Client thread, each tick: reports the hit whose health has fallen by now. */
+    fun tick(mc: Minecraft) {
+        val (hit, amount) = tracker.tick(mc.player?.let { Mth.ceil(it.health) }) ?: return
+        buffer.add(GameEvents.hurt(hit.cause, amount, hit.attacker))
     }
 
     /**
