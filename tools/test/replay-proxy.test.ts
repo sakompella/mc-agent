@@ -5,8 +5,8 @@ import { join } from "node:path";
 import { crc32, deflateSync } from "node:zlib";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
-import { connectionFile, cutReplay, finishPart } from "../src/replay-cut.ts";
-import { Recorder } from "../src/replay-proxy.ts";
+import { connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
+import { logUsage, Recorder, RotatingReplay } from "../src/replay-proxy.ts";
 import { Zip } from "../src/zip.ts";
 
 const string = (text: string): Buffer => Buffer.concat([varInt(Buffer.byteLength(text)), Buffer.from(text)]);
@@ -34,7 +34,7 @@ const records = async (path: string): Promise<ReadonlyArray<ReplayRecord>> => {
 
 /** A finished replay of `rows` (time, packet) for player lamo, connected at DATE (or `date`). */
 const replay = async (path: string, rows: ReadonlyArray<readonly [number, Buffer]>, date = DATE): Promise<Connection> => {
-	const connection = { date, player: "lamo", serverName: "localhost:25565" };
+	const connection = { date, player: "lamo", serverName: "localhost:25565", start: date, part: 0 };
 	const writer = new McprWriter(path, connection);
 	const phases = new ClientboundPhases();
 
@@ -97,7 +97,7 @@ test("a session is recorded from Login Success, without Set Compression, and the
 	const recorder = new Recorder(1000, (player) => {
 		begun.push(player);
 
-		return { record: (_time, bytes) => recorded.push(Buffer.from(bytes)) };
+		return { record: (_time, bytes) => void recorded.push(Buffer.from(bytes)), respawn: () => undefined };
 	});
 
 	let now = 1000;
@@ -127,7 +127,7 @@ test("a session is recorded from Login Success, without Set Compression, and the
 });
 
 test("a status ping is forwarded and not recorded", () => {
-	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable() }));
+	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable(), respawn: () => expect.unreachable() }));
 
 	recorder.serverbound(wire(packet(0x00, varInt(PROTOCOL), string("localhost"), Buffer.from([0x63, 0xdd]), varInt(1)), -1), 0);
 	recorder.clientbound(wire(packet(0x00, string("{}")), -1), 0);
@@ -157,7 +157,7 @@ const cutOf = async (window: { readonly start: number; readonly end: number }) =
 
 	await replay(join(dir, "lamo-1.mcpr"), CONNECTION_ROWS);
 
-	const written = await cutReplay(join(dir, "lamo-1.mcpr"), window, join(dir, "run.mcpr"));
+	const written = await cutReplay([join(dir, "lamo-1.mcpr")], window, join(dir, "run.mcpr"));
 
 	const meta = JSON.parse(
 		Zip.read(await readFile(join(dir, "run.mcpr")))
@@ -200,23 +200,107 @@ test("without a Respawn in the window, the cut starts at the window's start", as
 	]);
 });
 
-test("a player's connection file is the latest that began by the window's end, open or finished; a .part left behind is finished", async () => {
+test("an open .part reads up to its last flush, and one left behind is finished", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "spool-"));
-
-	await replay(join(dir, "lamo-a.mcpr"), CONNECTION_ROWS, DATE - 60_000);
-	await replay(join(dir, "lamo-later.mcpr"), CONNECTION_ROWS, DATE + 60_000);
-	await writeFile(join(dir, "lamo-old.mcpr"), "not ours");
-
-	const open = new McprWriter(join(dir, "lamo-b.mcpr"), { date: DATE, player: "lamo", serverName: "localhost:25565" });
+	const open = new McprWriter(join(dir, "lamo-b.mcpr"), { date: DATE, player: "lamo", serverName: "localhost:25565", start: DATE, part: 0 });
 
 	for (const [time, bytes] of CONNECTION_ROWS) open.record(time, bytes);
 
 	await Bun.sleep(1200);
 
-	expect((await connectionFile(dir, "lamo", { start: DATE + 1000, end: DATE + 5000 }))?.path).toBe(join(dir, "lamo-b.mcpr.part"));
-	expect(await connectionFile(dir, "lamo_b", { start: DATE, end: DATE + 5000 })).toBeUndefined();
+	expect((await records(join(dir, "lamo-b.mcpr.part"))).length).toBe(CONNECTION_ROWS.length);
 	expect(await finishPart(join(dir, "lamo-b.mcpr.part"))).toEqual({ records: CONNECTION_ROWS.length, duration: 9000 });
 	expect((await records(join(dir, "lamo-b.mcpr"))).length).toBe(CONNECTION_ROWS.length);
 
 	await open.abandon();
+});
+
+test("a long connection goes on in a new part at the next Respawn, and a run's cut reads across the parts", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "parts-"));
+	let replay: RotatingReplay | undefined;
+
+	const recorder = new Recorder(DATE, (player) => {
+		replay = new RotatingReplay(dir, { date: DATE, player, serverName: "localhost:25565", start: DATE, part: 0 }, { ageMs: 5000, rawBytes: 2 ** 30 }, recorder.header, recorder.phases);
+
+		return replay;
+	});
+
+	const toServer = (at: number, body: Buffer) => recorder.serverbound(wire(body, -1), DATE + at);
+	const toClient = (at: number, body: Buffer) => recorder.clientbound(wire(body, -1), DATE + at);
+
+	toServer(0, packet(0x00, varInt(PROTOCOL), string("localhost"), Buffer.from([0x63, 0xdd]), varInt(2)));
+	toServer(0, packet(0x00, string("lamo"), UUID));
+	toClient(10, packet(0x02, UUID, string("lamo"), varInt(0)));
+	toServer(10, packet(0x03));
+	toClient(20, packet(0x07, Buffer.alloc(40, 3)));
+	toClient(20, packet(0x03));
+	toServer(20, packet(0x03));
+	toClient(30, packet(0x30, Buffer.from([0, 0, 0, 42]), Buffer.alloc(30)));
+	toClient(40, packet(0x44, Buffer.from([0x01]), Buffer.alloc(20, 1)));
+	toClient(100, packet(0x0c));
+	toClient(1000, packet(0x2c, Buffer.alloc(50, 4)));
+	toClient(2000, packet(0x50, Buffer.alloc(20, 5)));
+	toClient(2500, packet(0x2c, Buffer.alloc(50, 6)));
+	toClient(3000, packet(0x44, Buffer.from([0x01]), Buffer.alloc(20, 2)));
+	toClient(6000, packet(0x50, Buffer.alloc(20, 7)));
+	toClient(6500, packet(0x2c, Buffer.alloc(50, 8)));
+	toClient(8000, packet(0x50, Buffer.alloc(20, 9)));
+	await replay?.finish();
+
+	const parts = replay?.paths ?? [];
+	const ids = (rows: ReadonlyArray<ReplayRecord>) => rows.map(({ time, packet: bytes }) => [time, readVarInt(bytes, 0)?.[0]]);
+
+	expect(parts.length).toBe(2);
+	expect((await openReplay(parts[1] ?? "")).connection).toMatchObject({ date: DATE + 6000, start: DATE, part: 1 });
+	expect(ids(await records(parts[1] ?? ""))).toEqual([
+		[0, 0x02],
+		[0, 0x07],
+		[0, 0x03],
+		[0, 0x30],
+		[0, 0x44],
+		[0, 0x44],
+		[0, 0x50],
+		[500, 0x2c],
+		[2000, 0x50],
+	]);
+
+	const window = { start: DATE + 1500, end: DATE + 7000 };
+	const sources = await connectionFiles(dir, "lamo", window);
+
+	expect(sources).toEqual(parts);
+	expect(await cutReplay(sources, window, join(dir, "run.mcpr"))).toEqual({ records: 10, duration: 5000 });
+	expect(ids(await records(join(dir, "run.mcpr")))).toEqual([
+		[0, 0x02],
+		[0, 0x07],
+		[0, 0x03],
+		[0, 0x30],
+		[0, 0x44],
+		[500, 0x50],
+		[1000, 0x2c],
+		[1500, 0x44],
+		[4500, 0x50],
+		[5000, 0x2c],
+	]);
+	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual(parts.slice(1));
+	expect(await connectionFiles(dir, "lamo_b", window)).toEqual([]);
+});
+
+test("the spool's use is logged as a line per call: the day, the bytes and the count of replay files", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "usage-"));
+
+	await writeFile(join(dir, "lamo-1.mcpr"), Buffer.alloc(100));
+	await writeFile(join(dir, "lamo-2.mcpr.part"), Buffer.alloc(50));
+	await logUsage(dir, new Date(2026, 10, 22, 9));
+	await writeFile(join(dir, "lamo-3.mcpr"), Buffer.alloc(10));
+	await logUsage(dir, new Date(2026, 10, 23, 0, 5));
+
+	const lines = (await readFile(join(dir, "usage.jsonl"), "utf8"))
+		.trim()
+		.split("\n")
+		.map((line) => JSON.parse(line));
+
+	expect(lines.map(({ date, bytes, files }) => ({ date, bytes, files }))).toEqual([
+		{ date: "2026-11-22", bytes: 150, files: 2 },
+		{ date: "2026-11-23", bytes: 160, files: 3 },
+	]);
 });

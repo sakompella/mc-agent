@@ -21,6 +21,10 @@ export interface Connection {
 	readonly date: number;
 	readonly player: string;
 	readonly serverName: string;
+	/** When the connection began; the same in every part of it. */
+	readonly start: number;
+	/** Which part of the connection the file is, from 0: a long connection is written as parts, each beginning at a Respawn (`tools/src/replay-proxy.ts`). */
+	readonly part: number;
 }
 
 /** The `metaData.json` of a ReplayMod replay (ReplayStudio's `ReplayMetaData`). Format 14 has the login phase in the recording. */

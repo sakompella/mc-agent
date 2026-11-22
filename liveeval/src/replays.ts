@@ -1,14 +1,14 @@
 import { mkdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { connectionFile, cutReplay, type Window } from "@lamo/tools/replay-cut";
+import { connectionFiles, cutReplay, type Window } from "@lamo/tools/replay-cut";
 import { type GameSet, replaySpool } from "@lamo/tools/site";
 import { Console, Effect } from "effect";
 
-/** `recordings.replay` of a run record: the player's replay of the run, beside the record, and the connection file it was cut from. */
+/** `recordings.replay` of a run record: the player's replay of the run, beside the record, and the connection files (parts) it was cut from. */
 export interface RunReplay {
 	readonly file: string;
 	readonly bytes: number;
-	readonly source: string;
+	readonly sources: ReadonlyArray<string>;
 }
 
 /**
@@ -20,15 +20,15 @@ export const runReplay = (root: string, server: GameSet, player: string, window:
 	server.replayPort === undefined
 		? Effect.succeed(undefined)
 		: Effect.tryPromise(async () => {
-				const found = await connectionFile(replaySpool(root, server), player, window);
+				const sources = await connectionFiles(replaySpool(root, server), player, window);
 
-				if (found === undefined) return undefined;
+				if (sources.length === 0) return undefined;
 
 				const file = join("replays", `${player}.mcpr`);
 
 				await mkdir(join(runDir, "replays"), { recursive: true });
 
-				const written = await cutReplay(found.path, window, join(runDir, file));
+				const written = await cutReplay(sources, window, join(runDir, file));
 
-				return written === undefined ? undefined : { file, bytes: (await stat(join(runDir, file))).size, source: found.path };
+				return written === undefined ? undefined : { file, bytes: (await stat(join(runDir, file))).size, sources };
 			}).pipe(Effect.catch((error) => Effect.as(Console.error(`replay of ${player} not cut: ${error.message}`), undefined)));

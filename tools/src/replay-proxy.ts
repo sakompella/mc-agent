@@ -1,13 +1,13 @@
 import { existsSync } from "node:fs";
-import { mkdir, readdir } from "node:fs/promises";
+import { appendFile, mkdir, readdir, stat } from "node:fs/promises";
 import { createConnection, createServer, type Server, type Socket } from "node:net";
 import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
-import { stamp } from "./local-time.ts";
+import { isoLocal, stamp } from "./local-time.ts";
 import { angle, Clientbound, ClientboundPhases, f32, f64, Frames, framePacket, MC_VERSION, packet, PacketReader, PROTOCOL, Serverbound, varInt } from "./mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay } from "./mcpr.ts";
-import { finishPart } from "./replay-cut.ts";
+import { ConnectionHeader, finishPart } from "./replay-cut.ts";
 import { replaySpool, type ServerAddress, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool } from "./tool.ts";
 
@@ -35,6 +35,8 @@ interface Self {
 
 export interface Recording {
 	readonly record: (time: number, packet: Buffer) => void;
+	/** Called before a Respawn at `time` is recorded: where a long connection may start its next part. */
+	readonly respawn: (time: number) => void;
 }
 
 /**
@@ -43,6 +45,7 @@ export interface Recording {
  */
 export class Recorder {
 	readonly phases = new ClientboundPhases();
+	readonly header = new ConnectionHeader();
 	private readonly toClient = new Frames();
 	private readonly toServer = new Frames();
 	private threshold = -1;
@@ -91,7 +94,8 @@ export class Recorder {
 	}
 
 	private fromServer(bytes: Buffer, time: number): void {
-		const { phase, id } = this.phases.read(bytes);
+		const phased = this.phases.read(bytes);
+		const { phase, id } = phased;
 
 		if (phase === "login" && id === Clientbound.loginCompression) {
 			const reader = new PacketReader(bytes);
@@ -100,6 +104,10 @@ export class Recorder {
 
 			return;
 		}
+
+		this.header.add(phased, bytes);
+
+		if (phase === "play" && id === Clientbound.respawn) this.recording?.respawn(time);
 
 		if (phase === "play" && id === Clientbound.login) {
 			this.self = { entityId: this.phases.entityId, uuid: this.phases.uuid, x: 0, y: 0, z: 0, yaw: 0, pitch: 0, onGround: false, placed: false, spawned: false, pending: [] };
@@ -259,24 +267,81 @@ const replayPath = (out: string, player: string, startedAt: Date): string => {
 	return path;
 };
 
+/** When a connection's replay starts its next part: a part this old (ms) or holding this many bytes of records ends at the next Respawn. */
+export interface Rotation {
+	readonly ageMs: number;
+	readonly rawBytes: number;
+}
+
+/**
+ * One connection's replay, written as parts. Once a part is older than `rotation.ageMs` or holds `rotation.rawBytes` of records, the next Respawn ends it and
+ * starts the next part, which opens with the connection's header and player list changes (`ConnectionHeader`) at its time 0. A Respawn resets the client's
+ * world, so each part stands alone and `cutReplay` reads a window across parts. Parts change only at a Respawn: a connection with none stays in one part, up to the zip's 4 GiB.
+ */
+export class RotatingReplay implements Recording {
+	readonly paths: Array<string> = [];
+	private readonly finished: Array<Promise<void>> = [];
+	private writer: McprWriter;
+	private offset = 0;
+	private size = 0;
+	private last = 0;
+
+	constructor(
+		private readonly out: string,
+		private connection: Connection,
+		private readonly rotation: Rotation,
+		private readonly header: ConnectionHeader,
+		private readonly phases: ClientboundPhases,
+	) {
+		this.writer = this.open();
+	}
+
+	record(time: number, packet: Buffer): void {
+		this.last = time - this.offset;
+		this.size += 8 + packet.length;
+		this.writer.record(this.last, packet);
+	}
+
+	respawn(time: number): void {
+		if (time - this.offset < this.rotation.ageMs && this.size < this.rotation.rawBytes) return;
+
+		this.finished.push(this.writer.finish(metaData(this.connection, this.phases, this.last)));
+		this.connection = { ...this.connection, date: this.connection.start + time, part: this.connection.part + 1 };
+		this.offset = time;
+		this.size = 0;
+		this.writer = this.open();
+
+		for (const packet of this.header.packets) this.record(time, packet);
+	}
+
+	async finish(): Promise<void> {
+		await Promise.all([...this.finished, this.writer.finish(metaData(this.connection, this.phases, this.last))]);
+	}
+
+	private open(): McprWriter {
+		const writer = new McprWriter(replayPath(this.out, this.connection.player, new Date(this.connection.date)), this.connection);
+		this.paths.push(writer.path);
+
+		return writer;
+	}
+}
+
 interface Session {
 	readonly client: Socket;
 	readonly upstream: Socket;
 	readonly done: Promise<void>;
 }
 
-/** Forwards one client to `backend` and records it to `out`; `done` settles when the replay is written. */
-const session = (client: Socket, backend: ServerAddress, out: string): Session => {
-	const startedAt = new Date();
+/** Forwards one client to `backend` and records it to `out`; `done` settles when its replay is written. */
+const session = (client: Socket, backend: ServerAddress, out: string, rotation: Rotation): Session => {
+	const start = Date.now();
 	const peer = `${client.remoteAddress}:${client.remotePort}`;
-	let opened: { readonly writer: McprWriter; readonly connection: Connection } | undefined;
+	let replay: RotatingReplay | undefined;
 
-	const recorder = new Recorder(startedAt.getTime(), (player) => {
-		const connection = { date: startedAt.getTime(), player, serverName: recorder.serverName };
-		const writer = new McprWriter(replayPath(out, player, startedAt), connection);
-		opened = { writer, connection };
+	const recorder = new Recorder(start, (player) => {
+		replay = new RotatingReplay(out, { date: start, player, serverName: recorder.serverName, start, part: 0 }, rotation, recorder.header, recorder.phases);
 
-		return writer;
+		return replay;
 	});
 
 	const upstream = createConnection({ host: backend.host, port: backend.port, noDelay: true });
@@ -299,15 +364,15 @@ const session = (client: Socket, backend: ServerAddress, out: string): Session =
 
 			if (recorder.stopped !== undefined && recorder.serverName !== "") console.log(`${peer} ${recorder.player ?? "-"}: recording stopped: ${recorder.stopped}`);
 
-			if (opened === undefined) return settle();
+			if (replay === undefined) return settle();
 
-			const { writer, connection } = opened;
+			const { paths } = replay;
 
-			void writer
-				.finish(metaData(connection, recorder.phases, recorder.lastTime))
+			void replay
+				.finish()
 				.then(
-					() => console.log(`${connection.player}: wrote ${writer.path} (${recorder.records} packets)`),
-					(error: Error) => console.log(`${connection.player}: could not write ${writer.path}: ${error.message}`),
+					() => console.log(`${recorder.player}: wrote ${paths.join(", ")} (${recorder.records} packets)`),
+					(error: Error) => console.log(`${recorder.player}: could not write ${paths.join(", ")}: ${error.message}`),
 				)
 				.finally(settle);
 		};
@@ -324,6 +389,22 @@ const session = (client: Socket, backend: ServerAddress, out: string): Session =
 	return { client, upstream, done };
 };
 
+export const USAGE = "usage.jsonl";
+
+/** Appends a line to `out/usage.jsonl`: the local date, the time and the bytes and number of the replay files in `out`, open ones included. Nothing is ever deleted from a spool. */
+export const logUsage = async (out: string, now: Date): Promise<{ readonly date: string; readonly at: string; readonly bytes: number; readonly files: number }> => {
+	const names = (await readdir(out)).filter((name) => name.endsWith(".mcpr") || name.endsWith(".mcpr.part"));
+	const sizes = await Promise.all(names.map(async (name) => (await stat(join(out, name))).size));
+	const line = { date: isoLocal(now).slice(0, 10), at: now.toISOString(), bytes: sizes.reduce((sum, size) => sum + size, 0), files: names.length };
+
+	await appendFile(join(out, USAGE), `${JSON.stringify(line)}\n`);
+
+	return line;
+};
+
+/** How often the proxy checks whether the day changed, to log the spool's use once a day. */
+const USAGE_CHECK_MS = 10 * 60 * 1000;
+
 /** Finishes the `.part` files a killed proxy left in `out`; one that does not read is removed. */
 const finishLeftovers = (out: string) =>
 	Effect.promise(async () => {
@@ -339,22 +420,36 @@ const finishLeftovers = (out: string) =>
 		}
 	});
 
-const listening = (listen: ServerAddress, backend: ServerAddress, out: string) =>
+const listening = (listen: ServerAddress, backend: ServerAddress, out: string, rotation: Rotation) =>
 	Effect.acquireRelease(
-		Effect.callback<{ readonly server: Server; readonly sessions: Set<Session> }, Error>((resume) => {
+		Effect.callback<{ readonly server: Server; readonly sessions: Set<Session>; readonly usage: ReturnType<typeof setInterval> }, Error>((resume) => {
 			const sessions = new Set<Session>();
+			let day = isoLocal(new Date()).slice(0, 10);
+
+			const usage = setInterval(() => {
+				const now = new Date();
+
+				if (isoLocal(now).slice(0, 10) === day) return;
+
+				day = isoLocal(now).slice(0, 10);
+				void logUsage(out, now).catch((error: Error) => console.log(`${out}/${USAGE}: ${error.message}`));
+			}, USAGE_CHECK_MS);
 
 			const server = createServer((client) => {
-				const each = session(client, backend, out);
+				const each = session(client, backend, out, rotation);
 				sessions.add(each);
 				void each.done.then(() => sessions.delete(each));
 			});
 
-			server.once("error", (error) => resume(Effect.fail(error)));
-			server.listen(listen.port, listen.host, () => resume(Effect.succeed({ server, sessions })));
+			server.once("error", (error) => {
+				clearInterval(usage);
+				resume(Effect.fail(error));
+			});
+			server.listen(listen.port, listen.host, () => resume(Effect.succeed({ server, sessions, usage })));
 		}),
-		({ server, sessions }) =>
+		({ server, sessions, usage }) =>
 			Effect.promise(async () => {
+				clearInterval(usage);
 				server.close();
 
 				for (const each of sessions) each.client.destroy();
@@ -369,6 +464,8 @@ const serve = Command.make(
 		listen: Flag.String("listen").pipe(Flag.optional, Flag.withDescription("HOST:PORT the clients connect to; default the set's server address when it has MC_REPLAY_PORT, else 127.0.0.1:25600")),
 		backend: Flag.String("backend").pipe(Flag.optional, Flag.withDescription("HOST:PORT of the Paper server; default the set's host at MC_REPLAY_PORT, else at its server port")),
 		out: Flag.String("out").pipe(Flag.optional, Flag.withDescription("the directory for the .mcpr files; default the set's replay spool, MC_SERVER_DIR/replays")),
+		rotateHours: Flag.Finite("rotate-hours").pipe(Flag.withDefault(6), Flag.withDescription("a connection's part this old ends at the next Respawn")),
+		rotateGib: Flag.Finite("rotate-gib").pipe(Flag.withDefault(2), Flag.withDescription("a part holding this many GiB of records (uncompressed) ends at the next Respawn")),
 	},
 	(flags) =>
 		Effect.gen(function* () {
@@ -385,7 +482,8 @@ const serve = Command.make(
 
 			yield* Effect.promise(() => mkdir(out, { recursive: true }));
 			yield* finishLeftovers(out);
-			yield* listening(listen, backend, out).pipe(Effect.mapError((error) => fail("replay-proxy", error.message)));
+			yield* Effect.promise(() => logUsage(out, new Date()));
+			yield* listening(listen, backend, out, { ageMs: flags.rotateHours * 3_600_000, rawBytes: flags.rotateGib * 2 ** 30 }).pipe(Effect.mapError((error) => fail("replay-proxy", error.message)));
 			yield* Console.log(`replay-proxy: ${listen.host}:${listen.port} -> ${backend.host}:${backend.port}, replays in ${out}`);
 			yield* Effect.never;
 		}).pipe(Effect.scoped, Effect.provide(Sets.layer(CHECKOUT, process.env))),
