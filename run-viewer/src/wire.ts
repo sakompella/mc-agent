@@ -348,3 +348,6 @@ export const Scene = Schema.Struct({
 });
 
 export type Scene = typeof Scene.Type;
+
+/** The recording player's GUI from the run's replay (`@lamo/tools/gui-state`): privileged, never shown to the agent. */
+export { GuiTimeline } from "@lamo/tools/gui-state";

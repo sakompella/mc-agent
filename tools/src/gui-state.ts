@@ -54,7 +54,7 @@ export const GuiEvent = Schema.Union([
 export type GuiEvent = typeof GuiEvent.Type;
 
 /** A replay's GUI events in time order; `clicks` says whether it has the player's own packets, `unread` counts the GUI packets that did not read and are left out. */
-export const GuiTimeline = Schema.Struct({ replay: Schema.String, start: Ms, clicks: Schema.Boolean, unread: Schema.Int, events: Schema.Array(GuiEvent) });
+export const GuiTimeline = Schema.Struct({ start: Ms, clicks: Schema.Boolean, unread: Schema.Int, events: Schema.Array(GuiEvent) });
 
 export type GuiTimeline = typeof GuiTimeline.Type;
 
@@ -105,6 +105,8 @@ export interface Screen {
 	readonly menu: string;
 	readonly title: string;
 	readonly slots: ReadonlyArray<Slot>;
+	/** When each slot last changed, slot by slot; -Infinity for one that never did. */
+	readonly changedAt: ReadonlyArray<number>;
 	readonly openedAt: number;
 	readonly lastAt: number;
 }
@@ -116,6 +118,7 @@ export interface Screen {
  */
 export interface GuiState {
 	readonly inventory: ReadonlyArray<Slot>;
+	readonly inventoryChangedAt: ReadonlyArray<number>;
 	readonly screen: Screen | null;
 	readonly inventoryOpen: boolean;
 	readonly cursor: Slot;
@@ -138,19 +141,27 @@ const inventoryIndex = (slot: number): number | undefined => {
 /** Folds the events at or before `at` into the GUI then. */
 export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => {
 	const inventory: Array<Slot> = Array.from({ length: INVENTORY_SLOTS }, () => null);
-	let screen: { window: number; menu: string; title: string; slots: Array<Slot>; openedAt: number; lastAt: number } | null = null;
+	const inventoryChangedAt: Array<number> = Array.from({ length: INVENTORY_SLOTS }, () => -Infinity);
+	let screen: { window: number; menu: string; title: string; slots: Array<Slot>; changedAt: Array<number>; openedAt: number; lastAt: number } | null = null;
 	let inventoryOpen = false;
 	let cursor: Slot = null;
 	let selected: number | null = null;
 	let last = 0;
 
+	const set = (slots: Array<Slot>, changedAt: Array<number>, index: number, item: Slot, at: number): void => {
+		const was = slots[index] ?? null;
+
+		if (was?.item !== item?.item || was?.count !== item?.count) changedAt[index] = at;
+		slots[index] = item;
+	};
+
 	/** Puts `item` in `slot` of `window`: the open screen's own slots, its player part mirrored into the inventory, or the inventory itself. */
-	const put = (window: number, slot: number, item: Slot): void => {
+	const put = (window: number, slot: number, item: Slot, at: number): void => {
 		if (window === 0) {
-			if (slot >= 0 && slot < INVENTORY_SLOTS) inventory[slot] = item;
+			if (slot >= 0 && slot < INVENTORY_SLOTS) set(inventory, inventoryChangedAt, slot, item, at);
 		} else if (screen !== null && window === screen.window) {
-			if (slot >= 0 && slot < screen.slots.length) screen.slots[slot] = item;
-			else if (slot >= screen.slots.length && slot < screen.slots.length + 36) inventory[9 + slot - screen.slots.length] = item;
+			if (slot >= 0 && slot < screen.slots.length) set(screen.slots, screen.changedAt, slot, item, at);
+			else if (slot >= screen.slots.length && slot < screen.slots.length + 36) set(inventory, inventoryChangedAt, 9 + slot - screen.slots.length, item, at);
 		}
 	};
 
@@ -166,20 +177,34 @@ export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => 
 		if (screen !== null && "window" in event && event.window === screen.window) screen.lastAt = event.at;
 
 		switch (event.kind) {
-			case "open_screen":
-				screen = { window: event.window, menu: event.menu, title: event.title, slots: Array.from({ length: SIZES.get(event.menu) ?? 0 }, () => null), openedAt: event.at, lastAt: event.at };
+			case "open_screen": {
+				const size = SIZES.get(event.menu) ?? 0;
+
+				screen = {
+					window: event.window,
+					menu: event.menu,
+					title: event.title,
+					slots: Array.from({ length: size }, () => null),
+					changedAt: Array.from({ length: size }, () => -Infinity),
+					openedAt: event.at,
+					lastAt: event.at,
+				};
 				inventoryOpen = false;
 				break;
-			case "container_set_content":
-				if (screen !== null && event.window === screen.window && event.slots.length >= 36 && SIZES.get(screen.menu) === undefined)
-					screen.slots = Array.from({ length: event.slots.length - 36 }, () => null);
+			}
 
-				for (const [slot, item] of event.slots.entries()) put(event.window, slot, item);
+			case "container_set_content":
+				if (screen !== null && event.window === screen.window && event.slots.length >= 36 && SIZES.get(screen.menu) === undefined) {
+					screen.slots = Array.from({ length: event.slots.length - 36 }, () => null);
+					screen.changedAt = screen.slots.map(() => -Infinity);
+				}
+
+				for (const [slot, item] of event.slots.entries()) put(event.window, slot, item, event.at);
 
 				if (event.carried !== undefined) cursor = event.carried;
 				break;
 			case "container_set_slot":
-				put(event.window, event.slot, event.item);
+				put(event.window, event.slot, event.item, event.at);
 				break;
 			case "set_cursor_item":
 				cursor = event.item;
@@ -191,7 +216,7 @@ export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => 
 			case "set_player_inventory": {
 				const index = inventoryIndex(event.slot);
 
-				if (index !== undefined) inventory[index] = event.item;
+				if (index !== undefined) set(inventory, inventoryChangedAt, index, event.item, event.at);
 				break;
 			}
 
@@ -202,7 +227,7 @@ export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => 
 			case "player_container_click":
 				if (event.window === 0 && screen === null) inventoryOpen = true;
 
-				for (const changed of event.changed) put(event.window, changed.slot, changed.item);
+				for (const changed of event.changed) put(event.window, changed.slot, changed.item, event.at);
 
 				cursor = event.cursor;
 				break;
@@ -214,7 +239,7 @@ export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => 
 		}
 	}
 
-	const shown: Screen | null = screen === null ? null : { ...screen, slots: [...screen.slots] };
+	const shown: Screen | null = screen === null ? null : { ...screen, slots: [...screen.slots], changedAt: [...screen.changedAt] };
 
-	return { inventory, screen: shown, inventoryOpen, cursor, selected, recent: events.slice(Math.max(0, last - RECENT), last) };
+	return { inventory, inventoryChangedAt, screen: shown, inventoryOpen, cursor, selected, recent: events.slice(Math.max(0, last - RECENT), last) };
 };

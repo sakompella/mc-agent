@@ -4,7 +4,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { Option, Predicate } from "effect";
 import { Story } from "foldkit/test";
 import { endOf, timelineOf, windowAt } from "../../src/app/page/run/playback.ts";
-import { enter, init, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, spanOf, update, type Watch } from "../../src/app/page/run/main.ts";
+import { enter, GuiPanel, init, LoadGui, LoadPapercuts, LoadRun, LoadSummaries, Message, type Model, Shown, spanOf, update, type Watch } from "../../src/app/page/run/main.ts";
 import type { Run } from "../../src/wire.ts";
 
 const START = 1_800_000_000_000;
@@ -307,4 +307,22 @@ test("the 3D world stays in the frame while the playhead moves, and a look picke
 	expect(watchOf(update(scrubbed, Message.ClickedLook({ at: second(5), image: "abc" })).model).frame._tag).toBe("Agent");
 	expect(watchOf(update(scrubbed, Message.ToggledWorld()).model).frame._tag).toBe("Agent");
 	expect(watchOf(update(scrubbed, Message.ToggledClientScreen()).model).frame._tag).toBe("Client");
+});
+
+test("the GUI panel asks for the run's replay when turned on, and an answer that comes after it was turned off is dropped", () => {
+	const timeline = { start: START, clicks: false, unread: 0, events: [{ kind: "set_carried_item" as const, at: second(1), slot: 2 }] };
+
+	Story.story(
+		update,
+		Story.given(opened(replay, Option.none())),
+		Story.message(Message.ToggledGui()),
+		Story.Command.expectExact(LoadGui({ id: replay.id })),
+		Story.Command.resolve(LoadGui, Message.LoadedGui({ id: replay.id, timeline })),
+		Story.model((model) => expect(watchOf(model).gui).toEqual(GuiPanel.Shown({ timeline }))),
+	);
+
+	const asked = update(opened(replay, Option.none()), Message.ToggledGui()).model;
+	const off = update(asked, Message.ToggledGui()).model;
+
+	expect(watchOf(update(off, Message.LoadedGui({ id: replay.id, timeline })).model).gui).toEqual(GuiPanel.Off());
 });

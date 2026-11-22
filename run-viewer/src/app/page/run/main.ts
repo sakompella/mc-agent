@@ -4,7 +4,7 @@ import { defineMessageUnion } from "foldkit/message";
 import { defineTaggedUnion } from "foldkit/schema";
 import { modifyFields } from "foldkit/struct";
 import { dragPlaces, type Frames } from "../../../view/coalesce.ts";
-import { Papercuts, Run, RunSummaries, Summaries } from "../../../wire.ts";
+import { GuiTimeline, Papercuts, Run, RunSummaries, Summaries } from "../../../wire.ts";
 import { centredAt, endOf, isLive, keptInView, played, scrolled, timelineOf, windowAt } from "./playback.ts";
 
 // MODEL
@@ -33,6 +33,11 @@ export const FrameSource = defineTaggedUnion({ Agent: { picked: Schema.Option(Sc
 
 export type FrameSource = typeof FrameSource.Type;
 
+/** The panel of the player's GUI under the frame, from the run's replay: off, being fetched, shown, or refused with the server's reason. */
+export const GuiPanel = defineTaggedUnion({ Off: {}, Loading: {}, Shown: { timeline: GuiTimeline }, Refused: { error: Schema.String } });
+
+export type GuiPanel = typeof GuiPanel.Type;
+
 /** An open run and how it is being watched. The playhead, the start of the timeline's window and `now` are milliseconds since the epoch; `scrolledAway` holds the window where it was scrolled to, whatever the playhead does, until the next seek, play or zoom; `open` holds the keys of the unfolded steps. */
 export const Watch = Schema.Struct({
 	run: Run,
@@ -44,6 +49,7 @@ export const Watch = Schema.Struct({
 	following: Schema.Boolean,
 	open: Schema.Array(Schema.String),
 	frame: FrameSource,
+	gui: GuiPanel,
 	summaries: Schema.Option(Summaries),
 	papercuts: Papercuts,
 });
@@ -95,6 +101,9 @@ export const Message = defineMessageUnion({
 	ChoseTab: { tab: Tab },
 	ToggledClientScreen: {},
 	ToggledWorld: {},
+	ToggledGui: {},
+	LoadedGui: { id: Schema.String, timeline: GuiTimeline },
+	FailedGui: { id: Schema.String, error: Schema.String },
 	CompletedKeepInView: {},
 });
 
@@ -161,6 +170,16 @@ export const LoadPapercuts = Command.define("LoadPapercuts", {
 		decoded(Papercuts, `/api/papercuts?run=${encodeURIComponent(id)}`).pipe(
 			Effect.map((papercuts) => Message.LoadedPapercuts({ id, papercuts })),
 			Effect.catch((error) => Effect.succeed(Message.FailedRecords({ id, error: error.reason }))),
+		),
+});
+
+export const LoadGui = Command.define("LoadGui", {
+	args: { id: Schema.String },
+	messages: [Message.LoadedGui, Message.FailedGui],
+	execute: ({ id }) =>
+		decoded(GuiTimeline, `${runUrl(id)}/gui`).pipe(
+			Effect.map((timeline) => Message.LoadedGui({ id, timeline })),
+			Effect.catch((error) => Effect.succeed(Message.FailedGui({ id, error: error.reason }))),
 		),
 });
 
@@ -341,6 +360,7 @@ const opened = (model: Model, run: Run, etag: Option.Option<string>, t: Option.O
 			following: isLive(run) && Option.isNone(t),
 			open: [],
 			frame: FrameSource.Agent({ picked: Option.none() }),
+			gui: GuiPanel.Off(),
 			summaries: Option.none(),
 			papercuts: [],
 		}),
@@ -412,6 +432,9 @@ const nearestSample = (watch: Watch, x: number, z: number): Option.Option<number
 	);
 };
 
+/** The GUI's answer for the run open, unless the panel was turned off before it came. */
+const gotGui = (model: Model, watch: Watch, id: string, gui: GuiPanel): Model => (watch.run.id === id && Predicate.isTagged(watch.gui, "Loading") ? withWatch(model, { ...watch, gui }) : model);
+
 export const update = (model: Model, message: Message): Return =>
 	Message.match<Return>(message, {
 		ClickedWho: () =>
@@ -460,6 +483,14 @@ export const update = (model: Model, message: Message): Return =>
 			watched(model, (watch) => ({ model: withWatch(model, { ...watch, frame: Predicate.isTagged(watch.frame, "Client") ? FrameSource.Agent({ picked: Option.none() }) : FrameSource.Client() }) })),
 		ToggledWorld: () =>
 			watched(model, (watch) => ({ model: withWatch(model, { ...watch, frame: Predicate.isTagged(watch.frame, "World") ? FrameSource.Agent({ picked: Option.none() }) : FrameSource.World() }) })),
+		ToggledGui: () =>
+			watched(model, (watch) =>
+				Predicate.isTagged(watch.gui, "Off")
+					? { model: withWatch(model, { ...watch, gui: GuiPanel.Loading() }), commands: [LoadGui({ id: watch.run.id })] }
+					: { model: withWatch(model, { ...watch, gui: GuiPanel.Off() }) },
+			),
+		LoadedGui: ({ id, timeline }) => watched(model, (watch) => ({ model: gotGui(model, watch, id, GuiPanel.Shown({ timeline })) })),
+		FailedGui: ({ id, error }) => watched(model, (watch) => ({ model: gotGui(model, watch, id, GuiPanel.Refused({ error })) })),
 		CompletedKeepInView: () => ({ model }),
 	});
 

@@ -9,7 +9,7 @@ import { openReplay } from "./mcpr.ts";
 import { runTool } from "./tool.ts";
 import { Zip } from "./zip.ts";
 
-/** The player's own GUI packets, stored in a run's replay beside the recording: one JSON object a line, `{time, packet, data}` (`docs/LIVE_TESTS.md`, "Replays"). */
+/** The player's own GUI packets, stored in a run's replay beside the recording: one JSON object a line, `{time, packet, data}` (`run-viewer/README.md`, "GUI"). */
 export const CLICKS = "clicks.jsonl";
 
 /** Clientbound play packets of 1.21.11 (minecraft-data's `protocol.json`) that change the player's GUI. */
@@ -359,7 +359,7 @@ export const guiTimeline = async (path: string): Promise<GuiTimeline> => {
 		}
 	});
 
-	return { replay: path, start: connection.date, clicks: clicks !== undefined, unread, events: [...events, ...player].toSorted((a, b) => a.at - b.at) };
+	return { start: connection.date, clicks: clicks !== undefined, unread, events: [...events, ...player].toSorted((a, b) => a.at - b.at) };
 };
 
 if (import.meta.main) {
