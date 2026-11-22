@@ -4,8 +4,9 @@ import { HttpServerRequest, HttpServerResponse } from "effect/http";
 import type { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { type GameSet, Sets } from "@lamo/tools/site";
 import type { Json } from "@lamo/core/json";
-import { Decision, Heatmap, Papercuts, Run, RunSummaries, Scene, SetNames, Summaries } from "../wire.ts";
+import { Decision, GuiTimeline, Heatmap, Papercuts, Run, RunSummaries, Scene, SetNames, Summaries } from "../wire.ts";
 import { mapFile } from "./bluemap.ts";
+import { guiOf, GuiUnavailable } from "./gui.ts";
 import { BOUNDARY, LiveFeed } from "./live.ts";
 import { type DecisionLog, DecisionInvalid, items, parseDecision, readReports } from "./papercuts.ts";
 import { RunRecords, type RunNotFound } from "./run-records.ts";
@@ -191,6 +192,21 @@ const GET: ReadonlyArray<Route> = [
 
 				return send(200, Bun.gzipSync(JSON.stringify(encoded)), "application/json", { "Content-Encoding": "gzip", ...NO_CACHE });
 			}).pipe(some),
+	],
+	[
+		/^\/api\/runs\/([^/]+)\/gui$/,
+		(match, _, site) =>
+			Effect.gen(function* () {
+				const gui = yield* Effect.tryPromise(() => guiOf(site.evalsRoot, match[1] ?? ""));
+
+				if (gui instanceof GuiUnavailable) return text(404, gui.reason);
+				const encoded = yield* Schema.encodeEffect(GuiTimeline)(gui).pipe(Effect.orDie);
+
+				return send(200, Bun.gzipSync(JSON.stringify(encoded)), "application/json", { "Content-Encoding": "gzip", ...NO_CACHE });
+			}).pipe(
+				Effect.catchTag("UnknownError", (error) => Effect.succeed(text(500, `the replay did not read: ${String(error.cause)}`))),
+				some,
+			),
 	],
 	[
 		/^\/api\/runs\/([^/]+)\/summaries$/,

@@ -1,4 +1,4 @@
-import { Match, Option, Schema } from "effect";
+import { Match, Option, Predicate, Schema } from "effect";
 import { AsyncData, CustomElement } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
@@ -10,6 +10,7 @@ import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
 import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
 import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, spanOf, type Tab, type Watch, ZOOMS, Zoom } from "./main.ts";
+import { guiView } from "./gui.ts";
 import { pathView, stayedAt } from "./path.ts";
 import { endOf, reachedAt, timelineOf, windowAt } from "./playback.ts";
 import { clockText, firstLine, frameUrl, stepsView, timeView } from "./steps.ts";
@@ -307,6 +308,14 @@ const evaluatorView = (h: H, watch: Watch): ReadonlyArray<Html> => {
 							],
 							["3D world"],
 						),
+						h.button(
+							[
+								h.Class(Predicate.isTagged(watch.gui, "Off") ? "clienttoggle" : "clienttoggle on"),
+								h.Title("Show the player's GUI under the frame: the open screen, the inventory, the cursor and the hotbar slot, from the run's replay; the agent never saw it"),
+								h.OnClick(Message.ToggledGui()),
+							],
+							["GUI"],
+						),
 						...facts.map((fact) => h.keyed("span")(fact, [], [fact])),
 					],
 				),
@@ -584,7 +593,10 @@ const watchView = (h: H, model: Model, watch: Watch, inputs: ViewInputs): Html =
 				statsView(h, run, reached),
 				h.span([h.Class(isLiveRun(run) ? "badge live" : "badge replay")], [isLiveRun(run) ? "LIVE" : "REPLAY"]),
 			]),
-			h.section([h.Class("stage")], [...segmentsView(h, run), h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch), ...latencyView(h, run)]),
+			h.section(
+				[h.Class("stage")],
+				[...segmentsView(h, run), h.div([h.Class("framebox")], [frameView(h, watch)]), nowStepView(h, run, reached), ...evaluatorView(h, watch), ...guiView(h, watch), ...latencyView(h, run)],
+			),
 			timelineView(h, model, watch),
 			sideView(h, model, watch, reached),
 			inputs.lives(),

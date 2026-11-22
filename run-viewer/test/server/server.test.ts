@@ -3,9 +3,13 @@ import { cp, mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
-import { Papercuts } from "../../src/wire.ts";
+import { GuiTimeline, Papercuts } from "../../src/wire.ts";
 
 const FIXTURES = new URL("../../../sandbox/test/fixtures/", import.meta.url).pathname;
+
+const REPLAY = new URL("../../../tools/test/fixtures/crafting.mcpr", import.meta.url).pathname;
+
+const WITH_REPLAY = "20261122-003408-lamo_b-replay";
 
 const MAIN = new URL("../../src/server/main.ts", import.meta.url).pathname;
 
@@ -26,6 +30,9 @@ beforeAll(async () => {
 	await mkdir(join(runs, REPL_ERA, "records"), { recursive: true });
 	await cp(join(FIXTURES, "repl-era-records/manifests", `${REPL_ERA}.json`), join(runs, REPL_ERA, "records/manifest.json"));
 	await mkdir(join(work, "runs", RUN), { recursive: true });
+	await mkdir(join(work, "runs", WITH_REPLAY, "replays"), { recursive: true });
+	await cp(REPLAY, join(work, "runs", WITH_REPLAY, "replays", "lamo_b.mcpr"));
+	await writeFile(join(work, "runs", WITH_REPLAY, "run.json"), JSON.stringify({ recordings: { replay: { file: "replays/lamo_b.mcpr", bytes: 2412, sources: [] } } }));
 	await writeFile(
 		join(work, "runs", RUN, "result.json"),
 		JSON.stringify({
@@ -143,6 +150,15 @@ test("a decision from another origin is refused, and one from the page becomes t
 test("a run without a run record has no 3D world, and the answer says why", async () => {
 	const answer = await fetch(`${base}/api/runs/${RUN}/scene`);
 
+	expect(answer.status).toBe(404);
+	expect(await answer.text()).toBe(`run ${RUN} has no run record`);
+});
+
+test("a run's replay answers with its GUI events, and a run without one says why", async () => {
+	const timeline = Schema.decodeUnknownSync(GuiTimeline)(await (await fetch(`${base}/api/runs/${WITH_REPLAY}/gui`)).json());
+	const answer = await fetch(`${base}/api/runs/${RUN}/gui`);
+
+	expect(timeline.events.find((event) => event.kind === "open_screen")).toMatchObject({ menu: "minecraft:crafting" });
 	expect(answer.status).toBe(404);
 	expect(await answer.text()).toBe(`run ${RUN} has no run record`);
 });
