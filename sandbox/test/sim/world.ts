@@ -1,6 +1,6 @@
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
-import type { Camera, Coordinates, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Camera, Coordinates, InBlock, VisibleSurface } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -83,6 +83,28 @@ const OWNER_DRIFT_PER_MS = 0.003;
 
 const NEAR_BLOCKS = 1.5;
 
+/** The eye's height above the feet, the reach for blocks, and how far a drop is picked up from: the game's. */
+const EYE = 1.62;
+
+const REACH = 4.5;
+
+const PICKUP_BLOCKS = 1.3;
+
+/** Half the width of a block and of the player together: the feet cannot come nearer than this to a block's centre along an axis. */
+const SOLID = 0.8;
+
+const HALF_FOV = 35;
+
+const degrees = (radians: number): number => (radians * 180) / Math.PI;
+
+const wrap = (angle: number): number => ((((angle + 180) % 360) + 360) % 360) - 180;
+
+/** A column of `height` blocks of `name` standing on the ground with its centre at (`x`, `z`): east and south in the same blocks as the feet. Breaking one takes out the block the crosshair is on (its height level, in `broken`), and the rest stay where they are. A `barrier` stops the feet like a block but is neither seen nor met by the crosshair, as water or a drop does. */
+export type GroveBlock = { name: string; x: number; z: number; height: number; barrier?: true; broken?: number[] };
+
+/** What the camera's ray meets in the grove: the column, how far along the ray (to its near face), and the height the ray reaches it at. */
+type RayHit = { block: GroveBlock; along: number; reach: number; level: number };
+
 const CHOP_MS = 1600;
 
 const DYING_MS = 600;
@@ -120,6 +142,12 @@ export class World {
 	/** The distance in whole blocks the crosshair reports for the log: a real one flickers with the feet's place. */
 	crosshairBlocks = 1;
 	target: Rendered["target"] = "tree";
+	/** Columns of blocks the player walks among, in place of the one tree: the crosshair, the visible surfaces, walking and mining follow them. */
+	grove: GroveBlock[] | null = null;
+	/** The items lying on the ground, which the player picks up by walking within a block of them. */
+	readonly drops: { name: string; x: number; z: number }[] = [];
+	private chopped: GroveBlock | null = null;
+	private level = 0;
 	distance = TREE_DISTANCES[0] ?? 12;
 	private treeNo = 0;
 	private chopMs = 0;
@@ -237,8 +265,85 @@ export class World {
 		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
 	}
 
-	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before. */
+	/** What the camera's ray meets in the grove: the nearest column it passes through at the height the pitch gives it. */
+	private ray(): RayHit | null {
+		const yaw = (this.yaw * Math.PI) / 180;
+		const rise = Math.tan((this.pitch * Math.PI) / 180);
+		let nearest: RayHit | null = null;
+
+		for (const block of (this.grove ?? []).filter((each) => each.barrier !== true)) {
+			const dx = block.x - this.feet.x;
+			const dz = block.z - this.feet.z;
+			const along = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
+			const across = dx * Math.cos(yaw) + dz * Math.sin(yaw);
+			const face = Math.max(0, along - 0.5);
+			const height = EYE - face * rise;
+
+			if (along < 0.3 || Math.abs(across) > 0.5 || height < 0 || height >= block.height || block.broken?.includes(Math.floor(height)) === true || (nearest !== null && nearest.along <= along))
+				continue;
+			nearest = { block, along, reach: Math.hypot(face, EYE - height), level: Math.floor(height) };
+		}
+
+		return nearest;
+	}
+
+	/** The columns in view as the mod's surfaces read gives them: those within the field of view and not behind a nearer column, with the turn that centres each one. */
+	visibleSurfaces(frame: { width: number; height: number }): VisibleSurface[] {
+		const yaw = (this.yaw * Math.PI) / 180;
+
+		const placed = (this.grove ?? [])
+			.filter((each) => each.barrier !== true)
+			.map((block) => {
+				const dx = block.x - this.feet.x;
+				const dz = block.z - this.feet.z;
+
+				return { block, along: -dx * Math.sin(yaw) + dz * Math.cos(yaw), across: dx * Math.cos(yaw) + dz * Math.sin(yaw), bearing: degrees(Math.atan2(-dx, dz)) };
+			});
+
+		return placed.flatMap(({ block, along, across, bearing }) => {
+			const turnYaw = wrap(bearing - this.yaw);
+			const hidden = placed.some((other) => other.along < along && other.along > 0.3 && Math.abs(other.across - (across * other.along) / along) < 0.55);
+
+			if (along < 0.6 || Math.abs(turnYaw) > HALF_FOV || along > 40 || hidden) return [];
+			const face = Math.max(0.2, along - 0.5);
+			const cells = Math.max(1, Math.min(576, Math.round(240 / (face + 1))));
+			const centre = frame.width / 2 + (turnYaw / HALF_FOV) * (frame.width / 2);
+			const half = Math.max(2, Math.round(cells / 2));
+			const standing = Array.from({ length: block.height }, (_, level) => level).filter((level) => block.broken?.includes(level) !== true);
+			const middle = standing.length === 0 ? 0 : standing.reduce((sum, level) => sum + level, 0) / standing.length + 0.5;
+			const reach = Math.hypot(face, EYE - middle);
+
+			const surface: VisibleSurface = {
+				name: block.name,
+				box: {
+					left: Math.max(0, Math.round(centre) - half),
+					top: Math.round(frame.height / 2) - half,
+					right: Math.min(frame.width, Math.round(centre) + half),
+					bottom: Math.round(frame.height / 2) + half,
+				},
+				cells,
+				turn: { yaw: Math.round(turnYaw), pitch: Math.round(degrees(Math.atan((EYE - middle) / face)) - this.pitch) },
+			};
+
+			if (reach <= 12) surface.blocks = Math.round(reach);
+
+			return [surface];
+		});
+	}
+
+	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before; in a grove, the column the camera's ray passes through. */
 	crosshair(): Crosshair {
+		if (this.grove !== null) {
+			const hit = this.ray();
+
+			if (hit === null) return { kind: "nothing" };
+			const target: Crosshair = { kind: "target", name: hit.block.name, inReach: hit.reach <= REACH };
+
+			if (hit.reach <= 12) target.blocks = Math.round(hit.reach);
+
+			return target;
+		}
+
 		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "oak_log", blocks: this.crosshairBlocks, inReach: true } : { kind: "nothing" };
 	}
 
@@ -347,7 +452,15 @@ export class World {
 		this.travelled += Math.abs(walked);
 		const yaw = (this.yaw * Math.PI) / 180;
 
-		if (!this.boxedIn) this.feet = { x: this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, y: this.feet.y, z: this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside };
+		if (!this.boxedIn) this.moveFeet(this.feet.x - Math.sin(yaw) * walked - Math.cos(yaw) * aside, this.feet.z + Math.cos(yaw) * walked - Math.sin(yaw) * aside);
+
+		if (this.grove !== null) {
+			this.digGrove(dtMs, held.has("attack"));
+			this.pickUp();
+			this.eat(dtMs, held.has("use"));
+
+			return;
+		}
 
 		if (this.target === "owner") this.distance = Math.max(0.5, this.distance + OWNER_DRIFT_PER_MS * dtMs - walked);
 		else if (this.target === "tree") this.distance = Math.max(0, this.distance - walked);
@@ -364,6 +477,46 @@ export class World {
 			}
 		} else this.chopMs = 0;
 		this.eat(dtMs, held.has("use"));
+	}
+
+	/** Moves the feet to (`x`, `z`) unless a column of the grove is in the way along that axis, which stops them there. */
+	private moveFeet(x: number, z: number): void {
+		const blocked = (px: number, pz: number): boolean => (this.grove ?? []).some((block) => Math.abs(px - block.x) < SOLID && Math.abs(pz - block.z) < SOLID);
+		const nx = blocked(x, this.feet.z) ? this.feet.x : x;
+		const nz = blocked(nx, z) ? this.feet.z : z;
+
+		this.feet = { x: nx, y: this.feet.y, z: nz };
+	}
+
+	/** Breaks the block the crosshair is on, within reach, after `CHOP_MS` of attack held on the same column: it loses its top block, which drops at its foot. */
+	private digGrove(dtMs: number, attacking: boolean): void {
+		const hit = this.ray();
+
+		if (!attacking || hit === null || hit.reach > REACH || hit.block !== this.chopped || hit.level !== this.level) this.chopMs = 0;
+		this.chopped = attacking && hit !== null && hit.reach <= REACH ? hit.block : null;
+		this.level = hit?.level ?? 0;
+
+		if (this.chopped === null) return;
+		this.chopMs += dtMs;
+
+		if (this.chopMs < CHOP_MS) return;
+		this.chopMs = 0;
+		const column = this.chopped;
+
+		column.broken = [...(column.broken ?? []), this.level];
+		this.drops.push({ name: column.name, x: column.x, z: column.z });
+
+		if (column.broken.length === column.height) this.grove = (this.grove ?? []).filter((block) => block !== column);
+		this.chopped = null;
+	}
+
+	/** Gives the player each drop within a block of the feet. */
+	private pickUp(): void {
+		for (const drop of this.drops.toReversed()) {
+			if (Math.hypot(drop.x - this.feet.x, drop.z - this.feet.z) > PICKUP_BLOCKS) continue;
+			this.give({ name: drop.name, count: 1 });
+			this.drops.splice(this.drops.indexOf(drop), 1);
+		}
 	}
 
 	/** Eats the selected food while use is held and the player is hungry: after `EAT_MS` one leaves the stack and hunger comes back. */

@@ -8,6 +8,7 @@ import type {
 	Core,
 	Displacement,
 	Dropped,
+	GatherAfter,
 	Guard,
 	Guards,
 	Held,
@@ -60,13 +61,16 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 };
 
 /** What an internal step knows of its ending before the bot adds the hits: the `after` of every step family, which the bot cuts to each family's own shape. */
-export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[] };
+export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[]; gathered?: Pick<GatherAfter, "got" | "gained" | "tried" | "skipped"> };
 
 /** A step's result before the bot gives its errors a code: the `Applied` of its first input, with `ended` that of its last. */
 export type InnerStep = Applied & { readonly after: Promise<Outcome<StepFacts>> };
 
 /** What an internal step resolves to: a step that is running, or why it was refused. */
 export type Stepped = Result<InnerStep, BotProblem>;
+
+/** Why a step called with an aborted `signal` sends nothing. */
+export const aborted = (): BotProblem => ({ kind: "Aborted", phase: "validation", message: "the signal was already aborted, so nothing was sent" });
 
 export const badArgument = (field: string, message: string): Extract<PlumbingError, { kind: "BadArgument" }> => ({ kind: "BadArgument", phase: "validation", field, message });
 
@@ -99,8 +103,10 @@ export type Drive = { button: Button; walks?: never; pickupMs?: number } | { key
  * that runs its course shortly before its keys are due up and starts the next one at that deadline, so the chain lasts as long as its durations add up to.
  * It resolves once the keys are up, and its `after` once the player is at rest.
  */
-export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards }: StepOptions): Promise<Stepped> => {
+export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards, signal }: StepOptions): Promise<Stepped> => {
 	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
+
+	if (signal?.aborted === true) return Result.err(aborted());
 	const start = performance.now();
 	let unsentMs = maxMs;
 
@@ -140,18 +146,28 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	});
 
 	const end = async (by: StepEnd): Promise<void> => {
+		if (ending.by !== null) return;
 		ending.by = by;
 		await kit.core.stop();
 	};
+
+	const woken = Promise.withResolvers<void>();
+
+	const cancel = (): void => {
+		woken.resolve();
+		void end("cancelled");
+	};
+
+	signal?.addEventListener("abort", cancel, { once: true });
 
 	const watched = (async (): Promise<void> => {
 		let last = seenOf(before);
 		let still = { at: start, inBlock: before.inBlock, frames: new Set([before.frame]) };
 
 		while (driving) {
-			await sleep(POLL_MS);
+			await Promise.race([sleep(POLL_MS), woken.promise]);
 
-			if (!driving) return;
+			if (!driving || ending.by !== null) return;
 			const observed = await kit.observe();
 
 			if (observed.isErr()) {
@@ -180,7 +196,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		}
 	})();
 
-	const [driven] = await Promise.all([drove, watched]);
+	const [driven] = await Promise.all([drove, watched]).finally(() => signal?.removeEventListener("abort", cancel));
 
 	if (driven.isErr()) return Result.err(driven.error);
 	const { first, held, latest } = driven.value;
@@ -202,9 +218,9 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		const now = await kit.observe();
 
 		if (now.isErr() || drive.pickupMs === undefined || endedBy !== "until") return now.map((seen) => stepAfter(before, seen, endedBy, measured));
-		const picked = await pickedUp(kit, before, now.value, drive.pickupMs);
+		const picked = await pickedUp(kit, before, now.value, drive.pickupMs, signal);
 
-		return picked.map(({ seen, dropped }) => stepAfter(before, seen, endedBy, measured, dropped));
+		return picked.map(({ seen, dropped, cancelled }) => stepAfter(before, seen, cancelled ? "cancelled" : endedBy, measured, dropped));
 	};
 
 	return Result.ok({ command: first.command, appliedAt: first.appliedAt, ended: latest.ended, after: after() });
@@ -217,12 +233,18 @@ const droppedIn = (seen: Observation): Dropped[] => (seen.entities ?? []).filter
  * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed
  * at most at once. `pickupMs` 0 looks at `now` alone.
  */
-const pickedUp = async (kit: StepKit, before: Observation, now: Observation, pickupMs: number): Promise<Outcome<{ seen: Observation; dropped: Dropped[] }>> => {
+const pickedUp = async (
+	kit: StepKit,
+	before: Observation,
+	now: Observation,
+	pickupMs: number,
+	signal?: AbortSignal,
+): Promise<Outcome<{ seen: Observation; dropped: Dropped[]; cancelled: boolean }>> => {
 	const until = performance.now() + pickupMs;
 	let seen = now;
 	let dropped = droppedIn(now);
 
-	while (changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 && performance.now() < until) {
+	while (changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 && performance.now() < until && signal?.aborted !== true) {
 		await sleep(POLL_MS);
 		const next = await kit.observe();
 
@@ -233,5 +255,5 @@ const pickedUp = async (kit: StepKit, before: Observation, now: Observation, pic
 		if (items.length > dropped.length) dropped = items;
 	}
 
-	return Result.ok({ seen, dropped });
+	return Result.ok({ seen, dropped, cancelled: signal?.aborted === true && changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 });
 };

@@ -32,6 +32,8 @@ export const failureOf = (error: BotProblem): Failure => {
 			return { code: "cancellation", hint: "your control ended: call core.takeControl() to go on" };
 		case "NoItem":
 			return { code: "missing_item", hint: `no stack of ${error.item} is where the step needs it: check observe().inventory and the hotbar` };
+		case "Aborted":
+			return { code: "aborted", hint: "the signal you passed was already aborted, so nothing was sent: make a new signal, or call without one" };
 		case "WrongScreen":
 			return { code: "wrong_screen", hint: "open or close screens as the message says (a key press does it), then call again" };
 		case "NoTarget":

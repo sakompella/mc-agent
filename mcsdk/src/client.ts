@@ -38,30 +38,37 @@ type Answer = { id: string; ok: true; result: unknown } | { id: string | null; o
 
 /**
  * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
- * It opens on the first exchange and holds the process open only while an exchange waits.
+ * It opens on the first exchange and holds the process open only while an exchange waits, unless that exchange is `idle`: one that waits for an event nobody needs.
  * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`. A broker that refuses `hello` speaks another protocol, and every exchange throws.
  */
 const brokerConnection = (socketPath: string, hello: () => Hello) => {
 	const waiting = new Map<string, (answer: Answer) => void>();
+	const holding = new Set<string>();
 	let sent = 0;
 	let opened: Promise<Socket> | null = null;
 
 	const hangUp = (): void => {
 		for (const [id, settle] of waiting) settle({ id, ok: false, error: { code: "client-gone", message: "the broker connection closed" } });
 		waiting.clear();
+		holding.clear();
 	};
 
-	const exchange = (socket: Socket, request: BrokerRequest): Promise<Answer> => {
+	const exchange = (socket: Socket, request: BrokerRequest, idle = false): Promise<Answer> => {
 		const id = `r${++sent}`;
 
 		if (socket.destroyed) return Promise.resolve({ id, ok: false, error: { code: "client-gone", message: "the broker connection closed" } });
-		socket.ref();
+
+		if (!idle) {
+			holding.add(id);
+			socket.ref();
+		}
 
 		return new Promise<Answer>((settle) => {
 			waiting.set(id, (answer) => {
 				waiting.delete(id);
+				holding.delete(id);
 
-				if (waiting.size === 0) socket.unref();
+				if (holding.size === 0) socket.unref();
 				settle(answer);
 			});
 			socket.write(`${JSON.stringify({ ...request, id, sentAt: Date.now() })}\n`);
@@ -98,7 +105,7 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 			});
 		});
 
-	return { exchange: async (request: BrokerRequest): Promise<Answer> => exchange(await (opened ??= open()), request) };
+	return { exchange: async (request: BrokerRequest, idle = false): Promise<Answer> => exchange(await (opened ??= open()), request, idle) };
 };
 
 /** The SDK as one execution over the broker at `socketPath`, which says `hello()` in its `hello` when its connection opens at the first call. */
@@ -107,8 +114,8 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 
 	let onPreempted: NonNullable<TakeControlOptions["onPreempted"]> = "throw";
 
-	const call = async (request: BrokerRequest, reads: readonly HelperRead[] = []): Promise<Outcome<unknown>> => {
-		const answer = await exchange(request);
+	const call = async (request: BrokerRequest, reads: readonly HelperRead[] = [], idle = false): Promise<Outcome<unknown>> => {
+		const answer = await exchange(request, idle);
 
 		if (answer.ok) return Result.ok(answer.result);
 		const error = refusalError(answer.error, "plumbing", reads);
@@ -134,7 +141,7 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 	// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
 	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => (await call({ kind })).map((result) => result as ControlStatus);
 
-	const events = createEvents(call);
+	const events = createEvents((request, idle) => call(request, [], idle));
 
 	const core: Core = {
 		send: async (request) => {

@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import { present } from "./present.ts";
-import { badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
-import type { Applied, BotProblem, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepEnd } from "./public.ts";
+import { aborted, badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
+import type { Applied, BotProblem, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepControl, StepEnd } from "./public.ts";
 
 /** One click of a menu run. */
 type Click = { target: SlotPlace; button: "left" | "right"; shift?: boolean };
@@ -133,7 +133,8 @@ const menuOf = (before: Observation): Result<Observation, BotProblem> => {
 
 const slotAt = (seen: Observation, place: SlotPlace): Slot | undefined => seen.slots.find((slot) => same(slot, place));
 
-export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from: SlotPlace; to: SlotPlace; count?: number; guards?: Guards }): Promise<Stepped> => {
+export const moveItem = async (kit: StepKit, { from, to, count, guards, signal }: { from: SlotPlace; to: SlotPlace; count?: number } & StepControl): Promise<Stepped> => {
+	if (signal?.aborted === true) return Result.err(aborted());
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -161,7 +162,8 @@ export const moveItem = async (kit: StepKit, { from, to, count, guards }: { from
 	return Result.ok(await runThrough(run.value, [() => clicks(rest), () => look(), async () => (last().carried === undefined ? Result.ok(null) : clicks([left(from)]))]));
 };
 
-export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards): Promise<Stepped> => {
+export const quickMove = async (kit: StepKit, slot: SlotPlace, { guards, signal }: StepControl = {}): Promise<Stepped> => {
+	if (signal?.aborted === true) return Result.err(aborted());
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -175,7 +177,8 @@ export const quickMove = async (kit: StepKit, slot: SlotPlace, guards?: Guards):
 	return run.map((started) => started.end("done"));
 };
 
-export const equip = async (kit: StepKit, name: string, guards?: Guards): Promise<Stepped> => {
+export const equip = async (kit: StepKit, name: string, { guards, signal }: StepControl = {}): Promise<Stepped> => {
+	if (signal?.aborted === true) return Result.err(aborted());
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);
@@ -220,7 +223,8 @@ const cellsOf = (grid: CraftGrid, size: number): Result<{ index: number; name: s
 	return cells.length === 0 ? Result.err(badArgument("grid", "the pattern names no item")) : Result.ok(cells);
 };
 
-export const craft = async (kit: StepKit, { grid, count = 1, guards }: { grid: CraftGrid; count?: number; guards?: Guards }): Promise<Stepped> => {
+export const craft = async (kit: StepKit, { grid, count = 1, guards, signal }: { grid: CraftGrid; count?: number } & StepControl): Promise<Stepped> => {
+	if (signal?.aborted === true) return Result.err(aborted());
 	const observed = await kit.observe();
 
 	if (observed.isErr()) return Result.err(observed.error);

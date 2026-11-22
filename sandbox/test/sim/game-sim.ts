@@ -55,8 +55,8 @@ export type SimOptions = {
 	crosshair?: Crosshair | "world";
 	/** Serve these entities in view with every frame in the game world, as the mod does on a run that switches it on. */
 	entities?: Entities;
-	/** Serve these visible surfaces with every frame in the game world, as the mod does on a run that switches it on. */
-	visibleSurfaces?: Surfaces;
+	/** Serve these visible surfaces with every frame in the game world, as the mod does on a run that switches it on; `world` serves the world's grove as the camera sees it. */
+	visibleSurfaces?: Surfaces | "world";
 	/** Serve these drawn action cues with every frame in the game world, as the mod does on a run that switches it on. */
 	screenCues?: Cues;
 	/** The run has `subtitles` on: `readSubtitles` answers the game's `subtitles` changes instead of null. */
@@ -248,7 +248,11 @@ export class GameSim implements GamePort {
 			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
 			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
-			visibleSurfaces: inGame ? (this.options.visibleSurfaces ?? null) : null,
+			visibleSurfaces: inGame
+				? this.options.visibleSurfaces === "world"
+					? this.options.world.visibleSurfaces(this.options.frameSize ?? SIM_FRAME_SIZE)
+					: (this.options.visibleSurfaces ?? null)
+				: null,
 			screenCues: inGame ? (this.options.screenCues ?? null) : null,
 		};
 
