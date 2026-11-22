@@ -488,11 +488,14 @@ The library (ADR-0050) is a git repository outside the project, `~/lamo/library`
 nix develop -c bun run liveeval library init ~/lamo/library                                   # once
 nix develop -c bun run liveeval library refine --library ~/lamo/library --dry-run logs/runs/RUN_ID   # print the proposed edits and verdicts
 nix develop -c bun run liveeval library refine --library ~/lamo/library logs/runs/RUN_ID ...  # commit them; a team run's directory brings every player
+nix develop -c bun run liveeval library add --library ~/lamo/library --description 'Prints the state' \
+  --run 'bun run /library/skills/status.ts' --prints 'the state as JSON' skills/status.ts FILE.ts      # a hand-written seed, marked as such
 git -C ~/lamo/library log --stat                                                               # what each refine changed, and from which runs
 git -C ~/lamo/library revert COMMIT                                                            # roll a refine back
 ```
 
 - The refine model is `claude-opus-5-5` at high effort on the `anthropic` pair of the checkout's `.env` (`--model`, `--effort`). One refine is one request of about 15,000 tokens plus the runs' conversations (up to 600,000 characters in all, cut in the middle).
+- Each file starts with a header: its description, for a skill how to run it and what it prints, `source` (`refine` or `hand-written`) and its evidence; `README.md` is generated from the headers. The refine step never edits a hand-written file; a library with hand-written files is its own condition.
 - `agent.library.refine: true` refines after each scored run (a team run's once, from the team's directory); a refine that fails is printed and the run's record stands. Two refines of one library wait for each other.
 - Build a library for a comparison from runs on other worlds than the ones it is tested on, and say which runs built it; `git -C ~/lamo/library log` lists them.
 

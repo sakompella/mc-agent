@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { Effect, Layer, Result } from "effect";
 import { pinLibrary } from "../src/library.ts";
-import { type Edit, fairnessFindings, initLibrary, judge, MAX_EDITS, parseEntry, readRun, refine, RefineModel, skillFile, learningFile, skillTypeErrors } from "../src/refine.ts";
+import { addHandWritten, type Edit, entryFile, fairnessFindings, initLibrary, judge, MAX_EDITS, parseEntry, readRun, refine, RefineModel, skillTypeErrors } from "../src/refine.ts";
 import { specOf } from "../src/run-spec.ts";
 
 const git = (repo: string, ...args: string[]): string =>
@@ -94,7 +94,17 @@ test("a refine commits the accepted edits with the index and a log line, names t
 			{
 				edits: [
 					learning(t.run),
-					{ op: "add", path: "skills/print-state.ts", description: "Prints the state", content: SKILL, evidence: [{ run: t.run, what: "ran it often" }], reason: "orientation" },
+					{
+						op: "add",
+						path: "skills/print-state.ts",
+						description: "Prints the state",
+						run: "bun run /library/skills/print-state.ts",
+						prints: "the state as JSON",
+						content: SKILL,
+						evidence: [{ run: t.run, what: "ran it often" }],
+						reason: "orientation",
+					},
+					{ op: "add", path: "skills/no-header.ts", description: "Prints the state", content: SKILL, evidence: [{ run: t.run, what: "ran it" }], reason: "x" },
 					{ ...learning(t.run, "learnings/spawn.md"), content: "The spawn is at 120, 64, -30." },
 					{ ...learning(t.run, "learnings/other.md"), evidence: [{ run: "some-other-run", what: "x" }] },
 					{ ...learning(t.run, "notes/x.md") },
@@ -106,10 +116,10 @@ test("a refine commits the accepted edits with the index and a log line, names t
 		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
 		const refused = refined.verdicts.filter((verdict) => verdict.refused !== null).map((verdict) => verdict.edit.path);
 
-		expect(refused).toEqual(["learnings/spawn.md", "learnings/other.md", "notes/x.md", "learnings/missing.md"]);
+		expect(refused).toEqual(["skills/no-header.ts", "learnings/spawn.md", "learnings/other.md", "notes/x.md", "learnings/missing.md"]);
 		expect(refined.commit).toBe(git(t.repo, "rev-parse", "HEAD"));
 		expect(git(t.repo, "rev-parse", "HEAD~1")).toBe(first);
-		expect(git(t.repo, "log", "-1", "--format=%s")).toBe(`refine: ${t.run} (2 accepted, 4 refused)`);
+		expect(git(t.repo, "log", "-1", "--format=%s")).toBe(`refine: ${t.run} (2 accepted, 5 refused)`);
 		expect(git(t.repo, "status", "--porcelain")).toBe("");
 
 		const note = parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8"));
@@ -117,6 +127,7 @@ test("a refine commits the accepted edits with the index and a log line, names t
 		expect(note.description).toBe("Stay out of dark caves at night without armor");
 		expect(note.evidence).toEqual([{ run: t.run, what: "died to a zombie in a dark cave at night" }]);
 		expect(readFileSync(join(t.repo, "skills", "print-state.ts"), "utf8").endsWith(SKILL)).toBe(true);
+		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain("  - run: `bun run /library/skills/print-state.ts`\n  - prints: the state as JSON");
 		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain(`\`learnings/night-caves.md\`: Stay out of dark caves at night without armor (from ${t.run})`);
 		expect(existsSync(join(t.repo, "learnings", "spawn.md"))).toBe(false);
 
@@ -190,17 +201,27 @@ test("a model answer without edits fails the refine and leaves the library as it
 test("the judge refuses edits past the limit, oversized files and skills that do not type-check", () => {
 	const runs = new Set(["r"]);
 	const many = Array.from({ length: MAX_EDITS + 2 }, (_, index) => learning("r", `learnings/n${index}.md`));
-	const verdicts = judge(many, [], runs, NO_TYPE_ERRORS);
+	const verdicts = judge(many, [], runs, { typeErrors: NO_TYPE_ERRORS });
 
 	expect(verdicts.filter((verdict) => verdict.refused === null)).toHaveLength(MAX_EDITS);
 	expect(verdicts.slice(MAX_EDITS).every((verdict) => verdict.refused?.startsWith("more than") === true)).toBe(true);
 
-	const [long] = judge([{ ...learning("r"), content: "line\n".repeat(60) }], [], runs, NO_TYPE_ERRORS);
+	const [long] = judge([{ ...learning("r"), content: "line\n".repeat(60) }], [], runs, { typeErrors: NO_TYPE_ERRORS });
 
 	expect(long?.refused).toContain("over 40 lines");
 
-	const skill: Edit = { op: "add", path: "skills/bad.ts", description: "bad", content: "const x: number = 'a';", evidence: [{ run: "r", what: "x" }], reason: "x" };
-	const [bad] = judge([skill], [], runs, () => "skill.ts(1,7): error TS2322");
+	const skill: Edit = {
+		op: "add",
+		path: "skills/bad.ts",
+		description: "bad",
+		run: "bun run /library/skills/bad.ts",
+		prints: "nothing",
+		content: "const x: number = 'a';",
+		evidence: [{ run: "r", what: "x" }],
+		reason: "x",
+	};
+
+	const [bad] = judge([skill], [], runs, { typeErrors: () => "skill.ts(1,7): error TS2322" });
 
 	expect(bad?.refused).toContain("does not type-check");
 });
@@ -221,18 +242,54 @@ test("a skill that uses the SDK type-checks, and one with a type error does not"
 	expect(skillTypeErrors(`${SKILL}const wrong: number = "a";\n`)).toContain("TS2322");
 });
 
-test("library files read back to the description, evidence and body they were written from", () => {
-	const entry = {
-		description: "d",
-		evidence: [
-			{ run: "r1", what: "w1" },
-			{ run: "r2", what: "w2" },
-		],
-		body: "body\n",
-	};
+test("library files read back to the header and body they were written from", () => {
+	const evidence = [
+		{ run: "r1", what: "w1" },
+		{ run: "r2", what: "w2" },
+	];
 
-	expect(parseEntry("learnings/a.md", learningFile(entry))).toEqual({ path: "learnings/a.md", ...entry });
-	expect(parseEntry("skills/a.ts", skillFile(entry))).toEqual({ path: "skills/a.ts", ...entry });
+	const note = { path: "learnings/a.md", description: "d", source: "refine", run: null, prints: null, evidence, body: "body\n" } as const;
+	const skill = { path: "skills/a.ts", description: "d", source: "hand-written", run: "bun run /library/skills/a.ts N", prints: "a line per step", evidence: [], body: SKILL } as const;
+
+	expect(parseEntry(note.path, entryFile(note))).toEqual(note);
+	expect(parseEntry(skill.path, entryFile(skill))).toEqual(skill);
+	expect(entryFile(skill).startsWith("// description: d\n// run: bun run /library/skills/a.ts N\n// prints: a line per step\n// source: hand-written\n")).toBe(true);
+});
+
+test("a hand-written file is added without evidence, marked in the index, and the refine step may not change it", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+
+		const seed: Edit = {
+			op: "add",
+			path: "skills/status.ts",
+			description: "Prints the state",
+			run: "bun run /library/skills/status.ts",
+			prints: "the state as JSON",
+			content: SKILL,
+			evidence: [],
+			reason: "seed",
+		};
+
+		await Effect.runPromise(addHandWritten(t.repo, seed, NO_TYPE_ERRORS));
+		expect(git(t.repo, "log", "-1", "--format=%s")).toBe("add (hand-written): skills/status.ts");
+		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain("`skills/status.ts`: Prints the state (hand-written)");
+
+		const { run: _run, ...noRun } = seed;
+		const exit = await Effect.runPromiseExit(addHandWritten(t.repo, { ...noRun, path: "skills/bad.ts" }, NO_TYPE_ERRORS));
+
+		expect(exit._tag).toBe("Failure");
+
+		const model = scripted([{ edits: [{ ...seed, op: "remove", evidence: [{ run: t.run, what: "x" }] }] }]);
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+
+		expect(refined.verdicts[0]?.refused).toBe("the file is hand-written; only a person changes it");
+		expect(existsSync(join(t.repo, "skills", "status.ts"))).toBe(true);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
 });
 
 test("a team run's records are every player's, the chat log and the shared folder", () => {

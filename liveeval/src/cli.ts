@@ -1,10 +1,11 @@
+import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Bridge } from "@lamo/tools/bridge";
 import { Rcon, rconTarget } from "@lamo/tools/rcon";
 import { Remote } from "@lamo/tools/remote";
 import { type GameSet, Sets } from "@lamo/tools/site";
-import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Result, Schema } from "effect";
+import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Result, Schema, type Types } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
 import { arenaLock } from "./arena-lock.ts";
@@ -19,7 +20,7 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
-import { initLibrary, refine } from "./refine.ts";
+import { addHandWritten, type Edit, initLibrary, readLibrary, refine } from "./refine.ts";
 import { pinLibrary, REFINE_MODEL, refineAfterRun, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
@@ -427,9 +428,36 @@ const libraryRefine = Command.make(
 		),
 ).pipe(Command.withDescription("Refines a library from finished runs: a model proposes small edits with evidence, a script checks each, and the accepted ones become one commit (ADR-0050)."));
 
+const libraryAdd = Command.make(
+	"add",
+	{
+		repo: Flag.String("library").pipe(Flag.withDescription("the library's git repository")),
+		path: Argument.String("path").pipe(Argument.withDescription("the file in the library: learnings/NAME.md or skills/NAME.ts")),
+		file: Argument.String("file").pipe(Argument.withDescription("a file holding its body: the note, or the program")),
+		description: Flag.String("description").pipe(Flag.withDescription("one line: what it is for")),
+		run: Flag.String("run").pipe(Flag.optional, Flag.withDescription("a skill's command line, as `bun run /library/skills/NAME.ts ARGS`")),
+		prints: Flag.String("prints").pipe(Flag.optional, Flag.withDescription("one line: what a skill prints")),
+	},
+	(flags) =>
+		Effect.gen(function* () {
+			const repo = resolve(flags.repo);
+			const content = yield* Effect.sync(() => readFileSync(resolve(flags.file), "utf8"));
+			const op = readLibrary(repo).some((entry) => entry.path === flags.path) ? "update" : "add";
+
+			const edit: Types.Mutable<Edit> = { op, path: flags.path, description: flags.description, content, evidence: [], reason: "hand-written" };
+
+			if (Option.isSome(flags.run)) edit.run = flags.run.value;
+
+			if (Option.isSome(flags.prints)) edit.prints = flags.prints.value;
+			const commit = yield* addHandWritten(repo, edit);
+
+			yield* Console.log(`${op} (hand-written) ${flags.path}: ${commit}`);
+		}),
+).pipe(Command.withDescription("Adds a hand-written learning or skill to a library, checked as the refine step's edits are but needing no evidence, and marked hand-written (ADR-0050)."));
+
 const library = Command.make("library", {}, () => usage("name a library command: see library --help")).pipe(
 	Command.withDescription('The library of notes and programs a run may start with at /library (ADR-0050, RUNBOOK.md, "Library").'),
-	Command.withSubcommands([libraryInit, libraryRefine]),
+	Command.withSubcommands([libraryInit, libraryRefine, libraryAdd]),
 );
 
 const liveeval = Command.make("liveeval", {}, () => usage("name a command: see --help")).pipe(

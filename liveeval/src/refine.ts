@@ -57,6 +57,8 @@ const Edit = Schema.Struct({
 	op: Schema.Literals(["add", "update", "remove"]),
 	path: Schema.String,
 	description: Schema.optionalKey(Schema.String),
+	run: Schema.optionalKey(Schema.String),
+	prints: Schema.optionalKey(Schema.String),
 	content: Schema.optionalKey(Schema.String),
 	evidence: Schema.Array(Evidence),
 	reason: Schema.String,
@@ -273,53 +275,81 @@ export const cutMiddle = (content: string, chars: number): string => {
 	return `${content.slice(0, head)}\n[... ${content.length - chars} characters of the conversation cut ...]\n${content.slice(content.length - tail)}`;
 };
 
-/** A file of the library: its path in the repository, its one-line description and evidence, and its body. */
-export type Entry = { readonly path: string; readonly description: string; readonly evidence: readonly Evidence[]; readonly body: string };
+/** Who wrote a library file: the refine step, from runs, or a person (a seed, which refine never changes). */
+export type Source = "refine" | "hand-written";
+
+/**
+ * A file of the library: its path in the repository, its header (a one-line description, who wrote it, for a skill how to run it and what it prints, and the evidence: runs
+ * and what happened there), and its body. Both kinds carry the same header: a learning as front matter, a skill as comment lines, so `cat` shows it first.
+ */
+export type Entry = {
+	readonly path: string;
+	readonly description: string;
+	readonly source: Source;
+	readonly run: string | null;
+	readonly prints: string | null;
+	readonly evidence: readonly Evidence[];
+	readonly body: string;
+};
 
 const EVIDENCE_LINE = /^- (\S+): (.*)$/;
 
-/** A learning's file: a front matter with its description and evidence, then its body. */
-export const learningFile = (entry: Omit<Entry, "path">): string =>
-	`---\ndescription: ${entry.description}\nevidence:\n${entry.evidence.map((each) => `- ${each.run}: ${each.what.replaceAll("\n", " ")}`).join("\n")}\n---\n\n${entry.body.trim()}\n`;
+const SKILL_HEADER_END = "// (end of header)";
 
-/** A skill's file: a comment header with its description and evidence, then the program. */
-export const skillFile = (entry: Omit<Entry, "path">): string =>
-	`// ${entry.description}\n// Evidence:\n${entry.evidence.map((each) => `// - ${each.run}: ${each.what.replaceAll("\n", " ")}`).join("\n")}\n// (end of header)\n${entry.body.trim()}\n`;
+const oneLine = (text: string): string => text.replaceAll("\n", " ").trim();
 
-/** A library file read back into its parts; a file without the header is all body, with no description. */
+const headerLines = (entry: Omit<Entry, "path" | "body">): string[] => [
+	`description: ${oneLine(entry.description)}`,
+	...(entry.run === null ? [] : [`run: ${oneLine(entry.run)}`]),
+	...(entry.prints === null ? [] : [`prints: ${oneLine(entry.prints)}`]),
+	`source: ${entry.source}`,
+	"evidence:",
+	...entry.evidence.map((each) => `- ${each.run}: ${oneLine(each.what)}`),
+];
+
+/** A library file's text: for a learning, front matter and the note; for a skill, the header as `//` lines, then the program. */
+export const entryFile = (entry: Entry): string =>
+	entry.path.endsWith(".md")
+		? `---\n${headerLines(entry).join("\n")}\n---\n\n${entry.body.trim()}\n`
+		: `${headerLines(entry)
+				.map((line) => `// ${line}`)
+				.join("\n")}\n${SKILL_HEADER_END}\n${entry.body.trim()}\n`;
+
+/** A library file read back into its parts; a file without the header is all body, with no description, and counts as the refine step's. */
 export const parseEntry = (path: string, content: string): Entry => {
-	if (path.endsWith(".md")) {
-		const front = /^---\n([\s\S]*?)\n---\n\n?([\s\S]*)$/.exec(content);
+	const skill = path.endsWith(".ts");
+	const end = content.indexOf(`\n${SKILL_HEADER_END}\n`);
+	const front = skill ? null : /^---\n([\s\S]*?)\n---\n\n?([\s\S]*)$/.exec(content);
 
-		if (front === null) return { path, description: "", evidence: [], body: content };
-		const lines = (front[1] ?? "").split("\n");
+	const parts = skill
+		? end === -1
+			? null
+			: {
+					header: content
+						.slice(0, end)
+						.split("\n")
+						.map((line) => line.replace(/^\/\/ ?/, "")),
+					body: content.slice(end + SKILL_HEADER_END.length + 2),
+				}
+		: front === null
+			? null
+			: { header: (front[1] ?? "").split("\n"), body: front[2] ?? "" };
 
-		return {
-			path,
-			description: (lines.find((line) => line.startsWith("description: ")) ?? "").slice("description: ".length),
-			evidence: lines.flatMap((line) => {
-				const match = EVIDENCE_LINE.exec(line);
-
-				return match === null ? [] : [{ run: match[1] ?? "", what: match[2] ?? "" }];
-			}),
-			body: front[2] ?? "",
-		};
-	}
-
-	const end = content.indexOf("// (end of header)\n");
-
-	if (!content.startsWith("// ") || end === -1) return { path, description: "", evidence: [], body: content };
-	const header = content.slice(0, end).split("\n");
+	if (parts === null) return { path, description: "", source: "refine", run: null, prints: null, evidence: [], body: content };
+	const value = (key: string): string | null => parts.header.find((line) => line.startsWith(`${key}: `))?.slice(key.length + 2) ?? null;
 
 	return {
 		path,
-		description: (header[0] ?? "").slice(3),
-		evidence: header.flatMap((line) => {
-			const match = EVIDENCE_LINE.exec(line.replace(/^\/\/ /, ""));
+		description: value("description") ?? "",
+		source: value("source") === "hand-written" ? "hand-written" : "refine",
+		run: value("run"),
+		prints: value("prints"),
+		evidence: parts.header.flatMap((line) => {
+			const match = EVIDENCE_LINE.exec(line);
 
 			return match === null ? [] : [{ run: match[1] ?? "", what: match[2] ?? "" }];
 		}),
-		body: content.slice(end + "// (end of header)\n".length),
+		body: parts.body,
 	};
 };
 
@@ -329,25 +359,30 @@ export const readLibrary = (repo: string): Entry[] =>
 		LEARNING_PATH.test(path) || SKILL_PATH.test(path) ? [parseEntry(path, readFileSync(join(repo, path), "utf8"))] : [],
 	);
 
-/** The library's index, `README.md`, from its entries: what each is for and the runs it came from. */
+/** The library's index, `README.md`, which a run's agent reads first: each file, what it is for, for a skill how to run it and what it prints, and who wrote it (runs, or a person). */
 export const indexOf = (entries: readonly Entry[]): string => {
-	const line = (entry: Entry): string => `- \`${entry.path}\`: ${entry.description || "(no description)"} (from ${[...new Set(entry.evidence.map((each) => each.run))].join(", ") || "no run"})`;
+	const from = (entry: Entry): string => (entry.source === "hand-written" ? "hand-written" : `from ${[...new Set(entry.evidence.map((each) => each.run))].join(", ") || "no run"}`);
+	const learning = (entry: Entry): string => `- \`${entry.path}\`: ${entry.description || "(no description)"} (${from(entry)})`;
+
+	const skill = (entry: Entry): string =>
+		`- \`${entry.path}\`: ${entry.description || "(no description)"} (${from(entry)})\n  - run: \`${entry.run ?? `bun run /library/${entry.path}`}\`\n  - prints: ${entry.prints ?? "(not stated)"}`;
+
 	const learnings = entries.filter((entry) => entry.path.startsWith("learnings/"));
 	const skills = entries.filter((entry) => entry.path.startsWith("skills/"));
 
 	return [
 		"# Library",
 		"",
-		"Notes and programs kept from earlier runs. After each run a separate review read what happened in it and kept what looked useful for any world; each file names the runs it came from.",
-		"Read a note with `cat /library/learnings/NAME.md`; run a program with `bun run /library/skills/NAME.ts`, or copy it into `/work/code` to change it.",
+		"Notes and programs kept from earlier runs. After each run a separate review read what happened in it and kept what looked useful for any world; each file names the runs it came from, or says it was written by hand.",
+		"Read a note with `cat /library/learnings/NAME.md`. Each program starts with a header saying what it does, how to run it and what it prints; run it as its header says, or copy it into `/work/code` to change it.",
 		"",
 		"## Learnings",
 		"",
-		...(learnings.length === 0 ? ["(none yet)"] : learnings.map(line)),
+		...(learnings.length === 0 ? ["(none yet)"] : learnings.map(learning)),
 		"",
 		"## Skills",
 		"",
-		...(skills.length === 0 ? ["(none yet)"] : skills.map(line)),
+		...(skills.length === 0 ? ["(none yet)"] : skills.map(skill)),
 		"",
 	].join("\n");
 };
@@ -415,12 +450,20 @@ export const skillTypeErrors = (source: string): string => {
 
 export type Verdict = { readonly edit: Edit; readonly refused: string | null };
 
+/** How edits are judged: who proposes them (the refine step, or a person adding a seed), and how a skill is type-checked. */
+export type JudgeOptions = { readonly source?: Source; readonly typeErrors?: (source: string) => string };
+
+const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
+
 /**
  * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or remove an existing one, at most one edit
- * per path and `MAX_EDITS` in all, a one-line description, evidence naming at least one of `runs`, the size limits, the fairness lint, the library's size, and a skill type-checks.
+ * per path and `MAX_EDITS` in all, the refine step never touches a hand-written file, a one-line description and for a skill a one-line `run` and `prints`, evidence naming at least
+ * one of `runs` (a person's seed needs none), the size limits, the fairness lint, the library's size, and a skill type-checks.
  */
-export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, typeErrors: (source: string) => string = skillTypeErrors): Verdict[] => {
-	const present = new Set(library.map((entry) => entry.path));
+export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
+	const present = new Map(library.map((entry) => [entry.path, entry]));
+	const source = options.source ?? "refine";
+	const typeErrors = options.typeErrors ?? skillTypeErrors;
 	const seen = new Set<string>();
 	let count = library.length;
 
@@ -439,18 +482,21 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (edit.op !== "add" && !present.has(edit.path)) return refuse(`${edit.op === "update" ? "updates" : "removes"} a file the library does not have`);
 
-		if (!edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return refuse(`no evidence from the runs read (${[...runs].join(", ")})`);
+		if (source === "refine" && present.get(edit.path)?.source === "hand-written") return refuse("the file is hand-written; only a person changes it");
+
+		if (source === "refine" && !edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return refuse(`no evidence from the runs read (${[...runs].join(", ")})`);
 
 		if (edit.op === "remove") return { edit, refused: null };
-		const description = edit.description ?? "";
 		const content = edit.content ?? "";
 
-		if (description.trim() === "" || description.includes("\n") || description.length > 200) return refuse("the description is not one line of at most 200 characters");
+		if (!oneLineOf(edit.description, 200)) return refuse("the description is not one line of at most 200 characters");
+
+		if (!learning && (!oneLineOf(edit.run, 200) || !oneLineOf(edit.prints, 300))) return refuse("a skill needs one line saying how to run it (run) and one saying what it prints (prints)");
 		const limits = learning ? LEARNING_LIMITS : SKILL_LIMITS;
 
 		if (content.trim() === "" || content.split("\n").length > limits.lines || content.length > limits.chars)
 			return refuse(`the content is empty or over ${limits.lines} lines or ${limits.chars} characters`);
-		const told = `${description}\n${edit.evidence.map((each) => each.what).join("\n")}`;
+		const told = [edit.description, edit.run, edit.prints, ...edit.evidence.map((each) => each.what)].join("\n");
 		const findings = learning ? fairnessFindings(`${told}\n${content}`) : fairnessFindings(told, content);
 
 		if (findings.length > 0) return refuse(`fairness lint: ${findings.join("; ")}`);
@@ -469,8 +515,8 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 	});
 };
 
-/** Applies the accepted edits to the working tree of `repo`: an update keeps the file's earlier evidence before the new. Answers the library as it is after them. */
-export const applyEdits = (repo: string, verdicts: readonly Verdict[]): Entry[] => {
+/** Applies the accepted edits to the working tree of `repo`, written by `source`: an update keeps the file's earlier evidence before the new. Answers the library as it is after them. */
+export const applyEdits = (repo: string, verdicts: readonly Verdict[], source: Source = "refine"): Entry[] => {
 	const before = new Map(readLibrary(repo).map((entry) => [entry.path, entry]));
 
 	for (const { edit, refused } of verdicts) {
@@ -483,10 +529,21 @@ export const applyEdits = (repo: string, verdicts: readonly Verdict[]): Entry[] 
 		}
 
 		const earlier = edit.op === "update" ? (before.get(edit.path)?.evidence ?? []) : [];
-		const entry = { description: edit.description ?? "", evidence: [...earlier, ...edit.evidence].slice(-8), body: edit.content ?? "" };
+		const skill = edit.path.endsWith(".ts");
 
 		mkdirSync(dirname(file), { recursive: true });
-		writeFileSync(file, edit.path.endsWith(".md") ? learningFile(entry) : skillFile(entry));
+		writeFileSync(
+			file,
+			entryFile({
+				path: edit.path,
+				description: edit.description ?? "",
+				source,
+				run: skill ? (edit.run ?? null) : null,
+				prints: skill ? (edit.prints ?? null) : null,
+				evidence: [...earlier, ...edit.evidence].slice(-8),
+				body: edit.content ?? "",
+			}),
+		);
 	}
 
 	const after = readLibrary(repo);
@@ -507,10 +564,11 @@ Rules:
 - Only general lessons: runs may be played on worlds that later runs replay, so never describe a particular world: no coordinates, directions to places, landmarks, or where resources were found.
 - Nothing a fair player could not know: no coordinates from the server, no server commands (/give, /tp and the like), no RCON, world seeds or debug-screen data.
 - A skill is a complete program in the style of the SDK README's examples (\`import { mcsdk } from "mcsdk";\`, take control, handle the Result errors, print what happened), taken from a program a run's agent wrote that worked, or a small fix of one; it must type-check against the SDK. Start it with a comment saying what it does and its command-line arguments.
-- Do not write a file's description or evidence header yourself: give them in the fields; "content" is the body (the note's text, or the program).
+- Do not write a file's header yourself: give its description, evidence and, for a skill, "run" (the command line, as \`bun run /library/skills/NAME.ts ARGS\`) and "prints" (what it prints or reports, one line) in the fields; "content" is the body (the note's text, or the program).
+- Files marked "source: hand-written" were written by a person: do not edit or remove them.
 
 Answer with one JSON object and nothing else:
-{"edits":[{"op":"add|update|remove","path":"learnings/NAME.md or skills/NAME.ts (lower case, digits, dashes)","description":"one line: what the file is for","content":"the whole body, for add and update","evidence":[{"run":"RUN_ID","what":"what happened there"}],"reason":"why this helps the next run"}]}`;
+{"edits":[{"op":"add|update|remove","path":"learnings/NAME.md or skills/NAME.ts (lower case, digits, dashes)","description":"one line: what the file is for","run":"skills only: how to run it","prints":"skills only: what it prints","content":"the whole body, for add and update","evidence":[{"run":"RUN_ID","what":"what happened there"}],"reason":"why this helps the next run"}]}`;
 
 /** The request's evidence: the SDK's README, the library as it is, then each run's records, the conversations cut to share `CONVERSATION_CHARS`. */
 export const requestText = (library: readonly Entry[], runs: readonly RunRecords[], sdkReadme: string): string => {
@@ -543,7 +601,7 @@ export const requestText = (library: readonly Entry[], runs: readonly RunRecords
 
 	return [
 		`# The SDK's README (what agents read at /work/docs/README.md)\n${sdkReadme}`,
-		`# The library now\n${library.length === 0 ? "(empty)" : library.map((entry) => `--- ${entry.path}\n${entry.path.endsWith(".md") ? learningFile(entry) : skillFile(entry)}`).join("\n")}`,
+		`# The library now\n${library.length === 0 ? "(empty)" : library.map((entry) => `--- ${entry.path}\n${entryFile(entry)}`).join("\n")}`,
 		...runs.map(runText),
 	].join("\n\n");
 };
@@ -624,7 +682,7 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
 			const library = readLibrary(repo);
 			const parent = yield* git(repo, ["rev-parse", "HEAD"]);
 			const answer = yield* model.ask(SYSTEM, requestText(library, runs, readFileSync(join(CHECKOUT, "mcsdk", "README.md"), "utf8")));
-			const verdicts = judge(yield* proposalOf(answer), library, ids, options.typeErrors);
+			const verdicts = judge(yield* proposalOf(answer), library, ids, { typeErrors: options.typeErrors });
 			const accepted = verdicts.filter((verdict) => verdict.refused === null);
 			const refused = verdicts.flatMap((verdict) => (verdict.refused === null ? [] : [{ path: verdict.edit.path, why: verdict.refused }]));
 			const names = runs.map((run) => run.run);
@@ -641,5 +699,24 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
 			yield* git(repo, ["commit", "-q", "-m", `refine: ${names.join(", ")} (${accepted.length} accepted, ${refused.length} refused)`]);
 
 			return { commit: yield* git(repo, ["rev-parse", "HEAD"]), runs: names, verdicts } satisfies Refined;
+		}),
+	);
+
+/**
+ * Adds or replaces a hand-written file (a seed a person wrote) in the library `repo` and commits it: the same checks as the refine step's edits but evidence, the file marked
+ * `source: hand-written`, which the index shows and the refine step never changes. `edit.op` is `add` for a new file and `update` for one the library has.
+ */
+export const addHandWritten = (repo: string, edit: Edit, typeErrors: (source: string) => string = skillTypeErrors) =>
+	withLock(
+		repo,
+		Effect.gen(function* () {
+			const [verdict] = judge([edit], readLibrary(repo), new Set(), { source: "hand-written", typeErrors });
+
+			if (verdict === undefined || verdict.refused !== null) return yield* Effect.fail(failed(`${edit.path} refused: ${verdict?.refused ?? "no verdict"}`));
+			applyEdits(repo, [verdict], "hand-written");
+			yield* git(repo, ["add", "-A", "--", "README.md", "learnings", "skills"]);
+			yield* git(repo, ["commit", "-q", "-m", `${edit.op} (hand-written): ${edit.path}`]);
+
+			return yield* git(repo, ["rev-parse", "HEAD"]);
 		}),
 	);
