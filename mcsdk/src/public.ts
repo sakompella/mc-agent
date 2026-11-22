@@ -466,7 +466,6 @@ export type DecisionArgs<C extends Record<string, string> = Record<string, strin
 
 export type Decision<C extends Record<string, string> = Record<string, string>> = { choice: keyof C & string; probabilities: { [K in keyof C]: number } };
 
-
 /** Why the player was hurt, in the words the game's own damage type gives, grouped: a closed set (the mod's `HurtCause`). */
 export const HURT_CAUSES = [
 	"melee",
