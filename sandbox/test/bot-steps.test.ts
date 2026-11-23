@@ -267,7 +267,7 @@ describe("bot steps against the game simulator", () => {
 	}, 20_000);
 
 	test("property: a guard that fires mid-hold ends it and after names it; with the guards off the hold runs to maxMs", async () => {
-		const fires: Record<Exclude<Guard, "water" | "drop">, (world: World) => void> = {
+		const fires: Record<Exclude<Guard, "water" | "lava" | "drop">, (world: World) => void> = {
 			damage: (world) => {
 				world.health -= 3;
 			},

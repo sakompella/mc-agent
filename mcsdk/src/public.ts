@@ -134,8 +134,20 @@ export type Hotbar = { slots: readonly (HotbarStack | null)[]; selected: number 
 /** One visible slot of the open menu: its group, its index in the group, and its stack, which is absent when the slot is empty. */
 export type Slot = { group: SlotGroup; index: number; item?: Stack };
 
-/** The visible ground-height grid, with optional block and fluid names. */
-export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[] };
+/**
+ * One block column near the feet: `ground` is the height of what the feet would stand on there, from the feet, in the height grid's text (`0`, `+1`, `-3.5`; `<=-8?` when
+ * the column holds no ground that deep), and `fluid` the first fluid in the column (`water` or `lava`), absent when it has none.
+ */
+export type NearCell = { ground: string; fluid?: string };
+
+/**
+ * The ground under the feet (`here`) and, in each of the four ways the move keys walk (the camera's yaw, behind it, to its left and to its right), the columns 1, 2 and 3 blocks
+ * along it, nearest first, whatever the camera's pitch.
+ */
+export type Near = { here: NearCell; forward: readonly NearCell[]; back: readonly NearCell[]; left: readonly NearCell[]; right: readonly NearCell[] };
+
+/** The visible ground-height grid, with optional block and fluid names, and the ground near the feet. */
+export type HeightGrid = { from?: 0; turn: string; rows: readonly (readonly (string | null)[])[]; names?: readonly (readonly (string | null)[])[]; near?: Near };
 
 /**
  * What the crosshair meets, with whole-block distance only up to twelve blocks, and whether it is within the player's reach (the game's block or entity
@@ -373,10 +385,11 @@ export type HeldAfter = After & { moved?: Displacement };
 export type BotResult<T, A extends After = After> = T & { readonly after: Promise<BotOutcome<A>> };
 
 /**
- * What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen; and, for a step that walks forward,
- * `water` (water in the height grid's centre row at the feet or up to two blocks ahead) and `drop` (ground more than 3 blocks below the feet there), for a step that holds the forward key.
+ * What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen; and, for a step that holds move keys,
+ * on the near ground of the height grid, along each way a key walks: `lava` (up to three blocks ahead), `water` (up to two, unless the feet are in water already) and `drop`
+ * (ground more than 3 blocks below the feet, up to three ahead).
  */
-export type Guard = "damage" | "air" | "screen" | "death" | "water" | "drop";
+export type Guard = "damage" | "air" | "screen" | "death" | "water" | "lava" | "drop";
 
 /** The guards a bot step keeps: each is on unless set to false. */
 export type Guards = { readonly [G in Guard]?: boolean };

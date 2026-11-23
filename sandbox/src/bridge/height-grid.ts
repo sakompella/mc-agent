@@ -41,9 +41,19 @@ export const DEFAULT_AHEAD: Ahead = 5;
 /** The most cells ahead a grid has. */
 const MAX_AHEAD: Ahead = 10;
 
+/** The ground of a near cell: a height as above, or `<=-8?` for a column with no ground that deep (`mod/README.md`, "Near ground"). */
+const GROUND = `(${LEVEL}|<=-[1-9][0-9]{0,2}\\?)`;
+
+const NearCell = Type.Object({ ground: Type.String({ pattern: `^${GROUND}$` }), fluid: Type.Optional(Type.Union([Type.Literal("water"), Type.Literal("lava")])) }, { additionalProperties: false });
+
+/** The ranks of a way in the near ground: 1, 2 and 3 blocks along it. */
+const NearWay = Type.Array(NearCell, { minItems: 3, maxItems: 3 });
+
+const NearGround = Type.Object({ here: NearCell, forward: NearWay, back: NearWay, left: NearWay, right: NearWay }, { additionalProperties: false });
+
 const Row = Type.Array(Cell, { minItems: DEFAULT_AHEAD, maxItems: MAX_AHEAD + 1 });
 
-const Grid = { from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(Row, { minItems: 5, maxItems: 5 }) };
+const Grid = { from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(Row, { minItems: 5, maxItems: 5 }), near: NearGround };
 
 /** The body of `GET /height-grid`. Exactly these keys. */
 const HeightGridSchema = Type.Object(Grid, { additionalProperties: false });
@@ -56,7 +66,7 @@ const NamedRow = Type.Array(Type.Union([Cell, Type.Null()]), { minItems: DEFAULT
 
 /** The body of `GET /height-grid?frame=N&names=1`. Exactly these keys; a null height is allowed only where the cell has a name. */
 const NamedHeightGridSchema = Type.Object(
-	{ from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }) },
+	{ from: Type.Optional(Type.Literal(0)), turn: Turn, rows: Type.Array(NamedRow, { minItems: 5, maxItems: 5 }), names: Type.Array(NameRow, { minItems: 5, maxItems: 5 }), near: NearGround },
 	{ additionalProperties: false },
 );
 

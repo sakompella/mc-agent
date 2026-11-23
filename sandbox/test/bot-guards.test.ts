@@ -1,95 +1,117 @@
 import { describe, expect, test } from "bun:test";
 import { hazardAhead } from "../../mcsdk/src/hazards.ts";
-import type { After, BotOutcome, HeightGrid, Mcsdk, StepResult } from "../../mcsdk/src/public.ts";
+import type { After, BotOutcome, HeightGrid, Mcsdk, Near, NearCell, StepResult } from "../../mcsdk/src/public.ts";
 import { World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
 
 const afterOf = async <A extends After>(stepped: BotOutcome<StepResult<A>>): Promise<A> => (await stepped.unwrap("the step").after).unwrap("its after");
 
-/** A grid of five ground cells ahead in every row, with `cells` put over them as `[row, rank, height, name]`. */
-const gridWith = (cells: readonly [number, number, string | null, string?][], from?: 0): HeightGrid => {
-	const ranks = from === 0 ? 6 : 5;
-	const rows = Array.from({ length: 5 }, () => Array.from({ length: ranks }, (): string | null => "0"));
-	const names = Array.from({ length: 5 }, () => Array.from({ length: ranks }, (): string | null => "grass_block"));
+type Way = "forward" | "back" | "left" | "right";
 
-	for (const [row, rank, height, name] of cells) {
-		(rows[row] ?? [])[rank] = height;
-		(names[row] ?? [])[rank] = name ?? "grass_block";
+const LEVEL: NearCell = { ground: "0" };
+
+/** The near ground of flat dry ground, with `cells` put over it as `[way, rank, cell]`; rank 0 is the block under the feet and ignores the way. */
+const nearWith = (cells: readonly [Way, 0 | 1 | 2 | 3, NearCell][]): Near => {
+	const ways: Record<Way, NearCell[]> = { forward: [LEVEL, LEVEL, LEVEL], back: [LEVEL, LEVEL, LEVEL], left: [LEVEL, LEVEL, LEVEL], right: [LEVEL, LEVEL, LEVEL] };
+	let here = LEVEL;
+
+	for (const [way, rank, cell] of cells) {
+		if (rank === 0) here = cell;
+		else ways[way][rank - 1] = cell;
 	}
 
-	return from === 0 ? { from, turn: "grid lined up with your view", rows, names } : { turn: "grid lined up with your view", rows, names };
+	return { here, ...ways };
 };
+
+const gridOf = (near: Near): HeightGrid => ({ turn: "grid lined up with your view", rows: Array.from({ length: 5 }, () => ["?", "?", "?", "?", "?"]), near });
 
 const FORWARD = { forward: 1, strafe: 0 } as const;
 
-describe("what the water and drop guards see in the height grid", () => {
-	test("water in a cell of the centre row up to two blocks ahead is water; a farther cell, and flat ground, is nothing", () => {
-		expect(hazardAhead(gridWith([[2, 0, null, "water"]]), FORWARD)).toBe("water");
-		expect(hazardAhead(gridWith([[2, 1, null, "water"]]), FORWARD)).toBe("water");
-		expect(hazardAhead(gridWith([[2, 2, null, "water"]]), FORWARD)).toBeNull();
-		expect(hazardAhead(gridWith([]), FORWARD)).toBeNull();
+const WATER: NearCell = { ground: "-3", fluid: "water" };
+
+const LAVA: NearCell = { ground: "-1", fluid: "lava" };
+
+describe("what the lava, water and drop guards see in the near ground", () => {
+	test("lava up to three blocks ahead, and water up to two, are hazards; farther cells, flat ground and no read are not", () => {
+		expect(hazardAhead(nearWith([["forward", 1, LAVA]]), FORWARD)).toBe("lava");
+		expect(hazardAhead(nearWith([["forward", 3, LAVA]]), FORWARD)).toBe("lava");
+		expect(hazardAhead(nearWith([["forward", 1, WATER]]), FORWARD)).toBe("water");
+		expect(hazardAhead(nearWith([["forward", 2, WATER]]), FORWARD)).toBe("water");
+		expect(hazardAhead(nearWith([["forward", 3, WATER]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([]), FORWARD)).toBeNull();
 		expect(hazardAhead(undefined, FORWARD)).toBeNull();
 	});
 
-	test("ground proved more than 3 blocks below the feet, up to three blocks ahead, is a drop, by an exact height or an upper bound, and ground 3 below, or bounds that prove nothing, is not", () => {
-		expect(hazardAhead(gridWith([[2, 0, "-4"]]), FORWARD)).toBe("drop");
-		expect(hazardAhead(gridWith([[2, 1, "<=-4?"]]), FORWARD)).toBe("drop");
-		expect(hazardAhead(gridWith([[2, 1, "-6..-4.5?"]]), FORWARD)).toBe("drop");
-		expect(hazardAhead(gridWith([[2, 2, "<=-5?"]]), FORWARD)).toBe("drop");
-		expect(hazardAhead(gridWith([[2, 3, "<=-5?"]]), FORWARD)).toBeNull();
-		expect(hazardAhead(gridWith([[2, 0, "-3"]]), FORWARD)).toBeNull();
-		expect(hazardAhead(gridWith([[2, 0, "<=-3?"]]), FORWARD)).toBeNull();
-		expect(
-			hazardAhead(
-				gridWith([
-					[2, 0, ">=-9?"],
-					[2, 1, "?"],
-				]),
-				FORWARD,
-			),
-		).toBeNull();
+	test("ground more than 3 blocks below the feet, up to three blocks ahead, is a drop, exact or as an upper bound, and ground 3 below, or a column beside the feet, is not", () => {
+		expect(hazardAhead(nearWith([["forward", 1, { ground: "-4" }]]), FORWARD)).toBe("drop");
+		expect(hazardAhead(nearWith([["forward", 3, { ground: "-7" }]]), FORWARD)).toBe("drop");
+		expect(hazardAhead(nearWith([["forward", 2, { ground: "<=-8?" }]]), FORWARD)).toBe("drop");
+		expect(hazardAhead(nearWith([["forward", 2, { ground: "-3.5" }]]), FORWARD)).toBe("drop");
+		expect(hazardAhead(nearWith([["forward", 2, { ground: "-3" }]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([["forward", 2, { ground: "+2" }]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([["forward", 0, { ground: "-6" }]]), FORWARD)).toBeNull();
 	});
 
-	test("the nearest hazard comes first, and a grid with the own column counts its first cell as the block under the feet", () => {
+	test("the block under the feet counts for lava and water, and the nearest hazard comes first", () => {
+		expect(hazardAhead(nearWith([["forward", 0, LAVA]]), FORWARD)).toBe("lava");
 		expect(
 			hazardAhead(
-				gridWith([
-					[2, 0, "-6"],
-					[2, 1, null, "water"],
+				nearWith([
+					["forward", 1, { ground: "-6" }],
+					["forward", 2, WATER],
 				]),
 				FORWARD,
 			),
 		).toBe("drop");
 		expect(
 			hazardAhead(
-				gridWith([
-					[2, 0, null, "water"],
-					[2, 1, "-6"],
+				nearWith([
+					["forward", 1, WATER],
+					["forward", 2, { ground: "-6" }],
 				]),
 				FORWARD,
 			),
 		).toBe("water");
-		expect(hazardAhead(gridWith([[2, 0, null, "water"]], 0), FORWARD)).toBe("water");
-		expect(hazardAhead(gridWith([[2, 2, null, "water"]], 0), FORWARD)).toBe("water");
-		expect(hazardAhead(gridWith([[2, 3, null, "water"]], 0), FORWARD)).toBeNull();
+		expect(
+			hazardAhead(
+				nearWith([
+					["forward", 2, LAVA],
+					["left", 1, WATER],
+				]),
+				{ forward: 1, strafe: -1 },
+			),
+		).toBe("water");
 	});
 
-	test("only a walk forward looks: a step back or sideways does not, and a forward strafe also looks at the row on its side", () => {
-		const left = gridWith([[1, 0, null, "water"]]);
-		const right = gridWith([[3, 1, "-5"]]);
+	test("feet already in water: water ahead is no hazard, lava and a drop still are", () => {
+		const wading: [Way, 0, NearCell] = ["forward", 0, WATER];
 
-		expect(hazardAhead(left, { forward: 1, strafe: -1 })).toBe("water");
-		expect(hazardAhead(left, { forward: 1, strafe: 1 })).toBeNull();
-		expect(hazardAhead(left, FORWARD)).toBeNull();
-		expect(hazardAhead(right, { forward: 1, strafe: 1 })).toBe("drop");
-		expect(hazardAhead(left, { forward: -1, strafe: 0 })).toBeNull();
-		expect(hazardAhead(left, { forward: 0, strafe: -1 })).toBeNull();
+		expect(hazardAhead(nearWith([wading, ["forward", 1, WATER]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([wading, ["forward", 2, LAVA]]), FORWARD)).toBe("lava");
+		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9", fluid: "water" }]]), FORWARD)).toBe("drop");
+	});
+
+	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
+		const near = nearWith([
+			["back", 1, WATER],
+			["left", 2, LAVA],
+			["right", 1, { ground: "-5" }],
+		]);
+
+		expect(hazardAhead(near, FORWARD)).toBeNull();
+		expect(hazardAhead(near, { forward: -1, strafe: 0 })).toBe("water");
+		expect(hazardAhead(near, { forward: 0, strafe: -1 })).toBe("lava");
+		expect(hazardAhead(near, { forward: 0, strafe: 1 })).toBe("drop");
+		expect(hazardAhead(near, { forward: 1, strafe: 1 })).toBe("drop");
+		expect(hazardAhead(near, { forward: -1, strafe: -1 })).toBe("water");
+		expect(hazardAhead(near, { forward: 0, strafe: 0 })).toBeNull();
+		expect(hazardAhead(near, {})).toBeNull();
 	});
 });
 
-describe("walking toward water and drops against the game simulator", () => {
-	const walk = async (grid: HeightGrid, call: (sdk: Mcsdk) => ReturnType<Mcsdk["bot"]["walk"]>): Promise<{ after: After & { endedBy: string }; keys: readonly string[] }> => {
-		const run: SimRun = await simRun(new World([], { autoRespawnMs: null }), { reads: ["heightGrid"], heightGrid: grid });
+describe("walking toward lava, water and drops against the game simulator", () => {
+	const walk = async (near: Near, call: (sdk: Mcsdk) => ReturnType<Mcsdk["bot"]["walk"]>): Promise<{ after: After & { endedBy: string }; keys: readonly string[] }> => {
+		const run: SimRun = await simRun(new World([], { autoRespawnMs: null }), { reads: ["heightGrid"], heightGrid: gridOf(near) });
 
 		try {
 			const sdk = await run.control();
@@ -103,33 +125,41 @@ describe("walking toward water and drops against the game simulator", () => {
 		}
 	};
 
-	test("a walk forward ends `water` at once when the grid shows water ahead, `drop` for a drop, and with that guard off it runs to its limit", async () => {
-		const water = gridWith([[2, 1, null, "water"]]);
-		const drop = gridWith([[2, 0, "-5"]]);
+	test("a walk forward ends `lava`, `water` or `drop` at once when the near ground shows it ahead, and with that guard off it runs to its limit", async () => {
+		const water = nearWith([["forward", 2, WATER]]);
+		const lava = nearWith([["forward", 3, LAVA]]);
+		const drop = nearWith([["forward", 1, { ground: "-5" }]]);
 
 		const stopped = await walk(water, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));
+		const burning = await walk(lava, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));
 		const dropped = await walk(drop, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));
 		const wading = await walk(water, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400, guards: { water: false } }));
+		const wandering = await walk(lava, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400, guards: { lava: false } }));
 		const stepping = await walk(drop, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400, guards: { drop: false } }));
 
 		expect(stopped.after.endedBy).toBe("water");
 		expect(stopped.keys).toEqual([]);
+		expect(burning.after.endedBy).toBe("lava");
 		expect(dropped.after.endedBy).toBe("drop");
 		expect(wading.after.endedBy).toBe("limit");
+		expect(wandering.after.endedBy).toBe("limit");
 		expect(stepping.after.endedBy).toBe("limit");
-	}, 30_000);
+	}, 60_000);
 
-	test("a hold of the forward key is guarded as a walk, and a walk back, or a hold of attack, is not", async () => {
-		const water = gridWith([[2, 0, null, "water"]]);
+	test("a hold of the forward key is guarded as a walk, a walk back looks behind, and a hold of attack looks nowhere", async () => {
+		const ahead = nearWith([["forward", 1, WATER]]);
+		const behind = nearWith([["back", 1, WATER]]);
 
-		const held = await walk(water, (sdk) => sdk.bot.hold({ forward: 1 }, { maxMs: 2000 }));
-		const back = await walk(water, (sdk) => sdk.bot.walk({ forward: -1, maxMs: 400 }));
-		const attack = await walk(water, (sdk) => sdk.bot.hold("attack", { maxMs: 400 }));
+		const held = await walk(ahead, (sdk) => sdk.bot.hold({ forward: 1 }, { maxMs: 2000 }));
+		const back = await walk(ahead, (sdk) => sdk.bot.walk({ forward: -1, maxMs: 400 }));
+		const backwards = await walk(behind, (sdk) => sdk.bot.walk({ forward: -1, maxMs: 2000 }));
+		const attack = await walk(ahead, (sdk) => sdk.bot.hold("attack", { maxMs: 400 }));
 
 		expect(held.after.endedBy).toBe("water");
 		expect(back.after.endedBy).toBe("limit");
+		expect(backwards.after.endedBy).toBe("water");
 		expect(attack.after.endedBy).toBe("limit");
-	}, 30_000);
+	}, 60_000);
 });
 
 describe("surface against the game simulator", () => {

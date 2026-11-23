@@ -46,11 +46,11 @@ export const seenOf = ({ png: _png, ...seen }: Observation): Seen => seen;
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
 /** Every guard, which a step's `endedBy` names when one fires. */
-export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "water", "drop"];
+export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "water", "lava", "drop"];
 
 /**
  * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
- * that walks with the move `keys`, water or a drop the height grid of `now` shows on the way (`hazardAhead`).
+ * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`).
  */
 export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
@@ -66,7 +66,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: 
 		if (on("air") && air(now) < air(last)) return "air";
 	}
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid, keys);
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys);
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };
