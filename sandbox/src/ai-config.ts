@@ -6,6 +6,7 @@ import { Value } from "typebox/value";
 import defaults from "../ai-defaults.json";
 import { noteProviderTiming, TimedChunk } from "./provider-timing.ts";
 import { claudeProvider } from "./models/claude.ts";
+import { REQUEST_LABELS } from "./models/request-labels.ts";
 import { deciderProvider } from "./models/decider.ts";
 import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
@@ -128,7 +129,7 @@ const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
 /**
  * The Cerebras models, as the endpoint's provider table (`cerebras` in `~/.prime/agent/models.json`) describes them on 2026-11-15. Qwen 3.8 27B has a 65,536-token window that
  * its input and answer share; pi-ai holds each request's answer to the window less the input's estimate and 4,096 tokens. The compat flags
- * and the `X-Client-Agent` header are that table's: session affinity headers, and no `store` field or `developer` role. `cost` is the model's list price in USD per
+ * and the request labels are that table's: session affinity headers, and no `store` field or `developer` role. `cost` is the model's list price in USD per
  * million tokens, with no cache rates; a route the machine declares zero-priced (`CEREBRAS_PRICE_ZERO=1`) costs 0 whatever it says here.
  *
  * Kimi K3.1 Pro takes its image input and its `low`, `medium`, `high` and `max` reasoning levels from Cerebras' documentation (inference-docs.cerebras.ai,
@@ -152,7 +153,7 @@ const CEREBRAS_MODELS = new Map<
 			maxTokens: 32_768,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: null },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
-			headers: { "X-Client-Agent": "prime-agent" },
+			headers: { ...REQUEST_LABELS },
 			cost: { input: 0.99, output: 1.49, cacheRead: 0, cacheWrite: 0 },
 		},
 	],
@@ -165,7 +166,7 @@ const CEREBRAS_MODELS = new Map<
 			maxTokens: 12_288,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: null, max: "max" },
 			compat: { sendSessionAffinityHeaders: true, supportsStore: false, supportsDeveloperRole: false },
-			headers: { "X-Client-Agent": "prime-agent" },
+			headers: { ...REQUEST_LABELS },
 			cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
 			dedicated: true,
 		},
@@ -236,6 +237,7 @@ export const configuredAiOptions = (
 	env: NodeJS.ProcessEnv = process.env,
 	mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS,
 	spend: RunSpend = createRunSpend(Infinity),
+	run?: string,
 ): Omit<AiOptions, "images"> => {
 	const endpoint = (route: Route) => {
 		const required = (name: string): string => {
@@ -262,6 +264,8 @@ export const configuredAiOptions = (
 
 	const counted = (provider: Provider, paid: boolean): Provider => (paid ? meteredBy(provider, spend) : provider);
 
+	/** The run's id as `X-Session-ID` on every request of every model, the main loop's, its task children's, its summaries' and the SDK's `ai.*` calls alike, so that a gateway keeps one run's requests on one backend and its prompt cache. */
+	const session = Object.fromEntries(run === undefined ? [] : [["X-Session-ID", run]]);
 	const models = createModels();
 	const mainLoop = fetchAs(MAIN_LOOP_SERVICE, { attemptMs: mainLoopAttemptMs });
 	const aliases: Record<string, ModelAlias> = {};
@@ -271,7 +275,7 @@ export const configuredAiOptions = (
 
 		if (alias.route === "anthropic") {
 			price("anthropic", alias.model);
-			const provider = claudeProvider(endpoint("anthropic"), alias.model, (model) => price("anthropic", model));
+			const provider = claudeProvider(endpoint("anthropic"), alias.model, (model) => price("anthropic", model), session);
 			models.setProvider(counted(sendingBy(provider, mainLoop), paid));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
@@ -293,6 +297,7 @@ export const configuredAiOptions = (
 				cost: price("openai", alias.model),
 				contextWindow: limits.maxInput,
 				maxTokens: limits.maxTokens,
+				headers: session,
 			};
 
 			const previous = models.getModels("openai");
@@ -321,6 +326,7 @@ export const configuredAiOptions = (
 			const target: Model<"openai-completions"> = {
 				...modelFacts,
 				id: given("ENDPOINT_ID") ?? alias.model,
+				headers: { ...modelFacts.headers, ...session },
 				provider: providerId,
 				api: "openai-completions",
 				baseUrl,
