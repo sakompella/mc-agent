@@ -61,6 +61,7 @@ describe("sight around against the game simulator", () => {
 		expect(after.endedBy).toBe("done");
 		expect(after.got).toBe(2);
 		expect(after.skipped).toEqual([]);
+		// Attack stays held until a frame shows the crosshair changed, so a tick can land on the air after the log broke: that swing hits nothing, and the check is that no block but the log was swung at.
 		expect([...run.world.swungAt].filter((name) => name !== "nothing")).toEqual(["oak_log"]);
 		expect(run.world.grove).toEqual([]);
 	}, 40_000);
