@@ -672,6 +672,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came, each stamped with its time as it comes. */
 	const facts = openFacts(options.player, options.milestones ?? []);
 
+	/** Whether the end of the run has begun: a nudge that waited for the state read then goes in no more, as it would start a turn after the end of the run. */
+	let ending = false;
+
 	/** When the player's state was last read, for the reads a hit brings. */
 	let lastRead = Number.NEGATIVE_INFINITY;
 
@@ -691,6 +694,8 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		return enqueue(async () => {
 			const wantsState = event.kind === "nudge" || event.kind === "death" || ((event.kind === "bash-ended" || event.kind === "heartbeat") && options.stateDump === true);
 			const dump = wantsState ? await readState() : null;
+
+			if (ending && event.kind === "nudge") return;
 
 			if (event.kind === "death") facts.died(event.death.at, event.line, dump?.state);
 
@@ -1444,6 +1449,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		nudges: stops.sent,
 		stoppedMs: stops.stoppedMs,
 		postRun: async (limits, signal) => {
+			ending = true;
 			stops.stop();
 			runtime.executions.listen(null);
 			runtime.heartbeats.listen(null);
@@ -1486,6 +1492,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			}
 		},
 		stop: once(() => {
+			ending = true;
 			open = false;
 			closing.abort();
 			unlistenPause();
