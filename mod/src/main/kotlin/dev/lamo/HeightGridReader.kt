@@ -222,7 +222,9 @@ internal object HeightGridReader {
         val rays = ScreenRays.visibleDirections(directions, frame.mask).map { RayCaster.cast(world, entities, eye, it, length) }
         val feet = BlockPos.containing(frame.player.getPosition(frame.partialTick))
         val names = ColumnNames.topNames(rays) { SightReader.surfaceName(frame.level, it) }
-        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), names, BlockColumn(feet.x, feet.z), frame.yaw.toDouble())
+        val at = frame.player.getPosition(frame.partialTick)
+        val near = NearGroundRules.read(LevelGround(frame.level, CollisionContext.of(frame.player)), Vector3(at.x, at.y, at.z), frame.yaw.toDouble())
+        return HeightGrid.report(HeightColumns.accumulate(rays, feet.y, eye.y), names, BlockColumn(feet.x, feet.z), frame.yaw.toDouble(), near)
     }
 
     /** Renderer culling bounds plus every pose's physics dimensions, inflated by 0.5 blocks for animation and equipment. */

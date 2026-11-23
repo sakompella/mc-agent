@@ -227,7 +227,8 @@ internal object BridgeHttp {
         expect(method, "GET")
         val query = HeightGridQuery.parse(x.requestURI.rawQuery)
         val grid = frameRead(x, Lamo.heightGrids, query.frame)
-        if (grid == null) fail(x, HTTP_UNAVAILABLE, "No height grid for that frame") else json(x, HTTP_OK, grid.wire(query.names, query.ahead, query.from))
+        if (grid == null) fail(x, HTTP_UNAVAILABLE, "No height grid for that frame")
+        else json(x, HTTP_OK, grid.wire(query.names, query.ahead, query.from, query.near))
     }
 
     private fun getCrosshair(x: HttpExchange, method: String) {
