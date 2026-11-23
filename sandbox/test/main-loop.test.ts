@@ -13,6 +13,7 @@ import { connect } from "../../mcsdk/src/client.ts";
 import type { HeartbeatListener } from "../src/heartbeats.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted, subagentPrompt, systemPrompt } from "../src/main-loop.ts";
 import { WIKI_POINTER } from "../src/knowledge.ts";
+import type { Milestone } from "../src/run-facts.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
@@ -112,6 +113,11 @@ const open = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, disabled: 
 
 const NUDGE = "The run is still going:";
 
+const STOP_NOTE = "Text you write about stopping is read only after the run, not during it: say it once, then get back to work.";
+
+/** A nudge in a run with an hour left, a player who holds nothing and no milestones. */
+const PLAIN_NUDGE = `${NUDGE} 1 hour left. Nothing of yours is running.\nHolding now: nothing.\n${STOP_NOTE}`;
+
 /** Heartbeats a test fires by hand, through `hear()`, the main loop's listener (null once it stopped listening). */
 const handHeartbeats = () => {
 	let hear: HeartbeatListener | null = null;
@@ -129,12 +135,13 @@ const START = { kind: "run-started", objective: "Make a crafting table.", second
 const RUN_STARTED = runStarted(START.objective, START.seconds);
 
 /** A main loop with an hour of its run left. */
-const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>): Promise<MainLoop> =>
+const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, run: { player?: string; milestones?: readonly Milestone[] } = {}): Promise<MainLoop> =>
 	openMainLoop({
 		playedMs: () => 0,
 		segmentPlayedMs: () => 0,
 		leftMs: () => 3_600_000,
-		player: null,
+		player: run.player ?? null,
+		milestones: run.milestones,
 		objective: "Make a crafting table.",
 		runtime: t.runtime,
 		storage: new MemoryStorage(),
@@ -460,7 +467,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await Bun.sleep(500);
 		await loop.stop();
 
-		expect(model.heard.slice(0, 11)).toEqual([RUN_STARTED, ...Array.from({ length: 10 }, () => `${NUDGE} 1 hour left. Keep working.`)]);
+		expect(model.heard.slice(0, 11)).toEqual([RUN_STARTED, ...Array.from({ length: 10 }, () => PLAIN_NUDGE)]);
 		expect(loop.nudges()).toBeGreaterThanOrEqual(10);
 		await t.stop();
 	}, 60_000);
@@ -512,7 +519,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(heardWhilePending).toBe(1);
 		expect(heardWithRecurring).toBe(2);
-		expect(model.heard.slice(0, 4)).toEqual([RUN_STARTED, "Heartbeat h2 (every 5m).", "Heartbeat h1: check the furnace", `${NUDGE} 1 hour left. Keep working.`]);
+		expect(model.heard.slice(0, 4)).toEqual([RUN_STARTED, "Heartbeat h2 (every 5m).", "Heartbeat h1: check the furnace", PLAIN_NUDGE]);
 		expect(heartbeats.hear()).toBeNull();
 		await t.stop();
 	}, 60_000);
@@ -607,6 +614,41 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(model.heard.some((heard) => heard.startsWith(NUDGE) && stated.test(heard))).toBe(true);
 		expect(model.heard.find((heard) => heard.startsWith("The player died."))).not.toContain("unchanged");
+		await t.stop();
+	}, 60_000);
+
+	test("a nudge tells the facts the player could see: what it holds, the milestones its chat showed and the next one missing, and after a death its line and what it lost", async () => {
+		const world = new World([], { autoRespawnMs: null });
+		const t = await simRuntime({ about: ABOUT }, world);
+		const model = scriptedModel(() => []);
+
+		const loop = await openTimed(t, model, {
+			player: "lamo",
+			milestones: [
+				{ title: "Stone Age", needs: "mine stone with a pickaxe" },
+				{ title: "Acquire Hardware", needs: "smelt an iron ingot" },
+			],
+		});
+
+		world.give({ name: "oak_log", count: 12 });
+		t.sim.chat.arrive(null, "lamo has made the advancement [Stone Age]");
+		await loop.deliver(START);
+		await until(() => model.heard.some((heard) => heard.includes("Holding now: 12 oak_log.") && heard.includes("Milestones reached: Stone Age.")), 10_000);
+
+		const nudge = model.heard.findLast((heard) => heard.startsWith(NUDGE) && heard.includes("Milestones reached: Stone Age."));
+
+		expect(nudge).toBe(`${NUDGE} 1 hour left. Nothing of yours is running.\nHolding now: 12 oak_log.\nMilestones reached: Stone Age.\nNext: Acquire Hardware (smelt an iron ingot).\n${STOP_NOTE}`);
+
+		await Bun.sleep(2500);
+		t.sim.chat.arrive(null, "lamo drowned");
+		world.items.clear();
+		world.screen = "death";
+		await until(() => model.heard.some((heard) => heard.startsWith(NUDGE) && heard.includes("Last death at")), 10_000);
+		await loop.stop();
+
+		const after = model.heard.findLast((heard) => heard.startsWith(NUDGE) && heard.includes("Last death at"));
+
+		expect(after).toMatch(/\nLast death at \d\d:\d\d:\d\d UTC, 0:00:00 elapsed: lamo drowned\. It lost 12 oak_log\.\nHolding now: nothing\.\nMilestones reached: Stone Age\./);
 		await t.stop();
 	}, 60_000);
 

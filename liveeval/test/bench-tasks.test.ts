@@ -129,3 +129,11 @@ test("every draw is one Python's draw could make: the same colours, counts, phra
 		{ testCases: 60 },
 	);
 });
+
+test("T13's milestones are the advancements on the way to the sword in order, then the sword, and the other tasks have none", async () => {
+	const { milestones } = task("T13");
+
+	expect(milestones?.map(({ title }) => title)).toEqual(["Stone Age", "Getting an Upgrade", "Acquire Hardware", "an iron sword"]);
+	expect(milestones?.at(-1)?.item).toBe("iron_sword");
+	expect(TASKS.filter((each) => each.milestones !== undefined).map((each) => each.name)).toEqual(["T13"]);
+});

@@ -26,6 +26,9 @@ const Seed = Schema.Int;
 /** How long after each respawn the player takes no damage, in seconds, at most the server plugin's `MAX_PROTECT_S`; a spec that leaves it out gives the player none. */
 const RespawnProtection = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 60 })));
 
+/** A step toward the objective that a nudge at a stop reports (`Milestone`, `sandbox/src/run-facts.ts`). */
+const Milestone = Schema.Struct({ title: Schema.NonEmptyString, needs: Schema.NonEmptyString, item: Schema.optionalKey(Schema.NonEmptyString) });
+
 const EARLY_GAME: ReadonlyArray<EarlyGameTask> = ["table", "pickaxe"] satisfies ReadonlyArray<keyof typeof EARLY_GAME_TASKS>;
 
 /** What the run plays: an early-game or reach scene, a bench task on its template, or free play of an objective on a template. */
@@ -42,6 +45,7 @@ export const Play = Schema.Union([
 	Schema.Struct({
 		kind: Schema.Literal("free"),
 		objective: Schema.NonEmptyString,
+		milestones: Schema.optionalKey(Schema.Array(Milestone)),
 		template: Schema.optionalKey(Schema.NonEmptyString),
 		advancement: Schema.optionalKey(Schema.NonEmptyString),
 		rules: Schema.optionalKey(Rules),

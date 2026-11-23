@@ -25,7 +25,7 @@ import { Result, TaggedError } from "better-result";
 import { writeFileSync } from "node:fs";
 import { Value } from "typebox/value";
 import { type Static, type TObject, type TSchema, type TString, Type } from "typebox";
-import type { GameEvent, HurtCause } from "../../mcsdk/src/public.ts";
+import type { GameEvent, HurtCause, StateDump } from "../../mcsdk/src/public.ts";
 import type { ExecutionEnv } from "@earendil-works/pi-durable/env";
 import { ACT_DESCRIPTION, ACT_TIMEOUT_MS, ActArgs, openActs } from "./act.ts";
 import { BASH_WAIT_MS, type EndedBash, endedQuietlyWithOne, endedText, openBashCommands } from "./bash.ts";
@@ -35,6 +35,7 @@ import type { ForkTask } from "./fork.ts";
 import type { Team } from "./team.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
+import { openFacts, type Milestone } from "./run-facts.ts";
 import { openStops } from "./stops.ts";
 import { type NoteDelivery, notesText, openNotes } from "./notes.ts";
 import type { HeartbeatFired } from "./heartbeats.ts";
@@ -100,6 +101,9 @@ export type MainLoopEvent =
 /** Hits of one cause with no attacker in view are told at most this often. */
 const SAME_HURT_MS = 3000;
 
+/** How long after a read of the player's state a hit brings another: the last read before a death shows what the player held. */
+const HURT_READ_MS = 1000;
+
 /** What the player was shown of a hit, in words: what hit, and a hit by what was in view with how far and on which side. */
 const HURT_WORDS: Readonly<Record<HurtCause, string>> = {
 	melee: "melee, not in view",
@@ -141,7 +145,7 @@ const heartbeatText = ({ id, everyMs, note }: HeartbeatFired): string => `Heartb
 const ranS = ({ startedAt, end }: EndedBash): string => ((Date.parse(end.at) - Date.parse(startedAt)) / 1000).toFixed(1);
 
 /** An event's text, with the time it happened in front, given `playedMs` played by then; an event that carries no time of its own happened as it is put in. */
-const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): string => {
+const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number, facts: readonly string[] = []): string => {
 	const nowMs = Date.now();
 	const at = (time: string, text: string): string => timed(time, playedMs(Math.max(0, nowMs - Date.parse(time))), text);
 	const now = new Date(nowMs).toISOString();
@@ -174,7 +178,7 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 		case "death":
 			return at(event.death.at, deathText(event.death, event.line));
 		case "nudge":
-			return at(now, `The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Keep working.`);
+			return at(now, [`The run is still going: ${duration(Math.ceil(event.leftMs / 1000))} left. Nothing of yours is running.`, ...facts, NUDGE_CLOSE].join("\n"));
 		case "context":
 			return at(now, nudgeText(event.tokens));
 		case "task-ended":
@@ -185,11 +189,17 @@ const eventText = (event: MainLoopEvent, playedMs: (agoMs: number) => number): s
 const twoDigits = (n: number): string => String(n).padStart(2, "0");
 
 /** A message with the time it happened in front, in UTC and in play time elapsed: `[17:36:08 UTC, 1:48:30 elapsed] lamo_b drowned. ...`. */
-const timed = (at: string, playedMs: number, text: string): string => {
+const timed = (at: string, playedMs: number, text: string): string => `[${stamp(at, playedMs)}] ${text}`;
+
+/** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
+const stamp = (at: string, playedMs: number): string => {
 	const played = Math.floor(playedMs / 1000);
 
-	return `[${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed] ${text}`;
+	return `${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed`;
 };
+
+/** What a nudge ends with: the agent's text about stopping is read only after the run. */
+const NUDGE_CLOSE = "Text you write about stopping is read only after the run, not during it: say it once, then get back to work.";
 
 /** The bounds of the post-run turn: how long it may take, and how many output tokens its replies may use in all. */
 export type PostRunLimits = { ms: number; outputTokens: number };
@@ -331,7 +341,7 @@ export type RunFolders = { wiki?: boolean; library?: boolean };
 
 /**
  * The paragraphs of the system prompt, the main conversation's and a fresh task child's alike: the player, the sandbox, the workspace, the wiki and the library when the run has them
- * (facts, not advice: ADR-0050, ADR-0051), the SDK, the messages and `papercut`.
+ * (facts, not advice: ADR-0050, ADR-0051), what to do with an objective out of reach (Aditya, 2026-11-22; with a library it also says that what the agent learns and writes in /work/skills carries over), the SDK, the messages and `papercut`.
  */
 const sandboxParagraphs = (player: string | null, folders: RunFolders): string[] => [
 	`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
@@ -341,6 +351,7 @@ const sandboxParagraphs = (player: string | null, folders: RunFolders): string[]
 				"/library is a read-only folder of notes and programs kept from earlier runs; /library/README.md lists them. /work/skills and /work/notes are kept for your later runs: save programs worth reusing in /work/skills, each with a header saying what it does, how to call it and what it returns, and lessons in /work/notes.",
 			]
 		: []),
+	`If the objective is out of reach, get as far toward it as you can${folders.library === true ? "; what you learn and the programs you write in /work/skills can carry over to later runs" : ""}.`,
 	'To act in the game, use `import { mcsdk } from "mcsdk"`. Its source and doc comments are at /node_modules/mcsdk.',
 	"Messages arrive while you work. Each starts with the UTC time it happened and the play time elapsed. /work/docs/HARNESS.md says how turns, bash commands and messages work.",
 	"If something in the SDK or the harness gets in your way, report it with `papercut` (`papercut -h` shows how).",
@@ -415,6 +426,8 @@ export type MainLoopOptions = {
 	compaction?: CompactionSettings;
 	/** The player's name, which starts the game's death line in chat (`openDeathLines`); null when the set names none. */
 	player: string | null;
+	/** The objective's milestones, in order, which a nudge says the reached ones of and the next missing one; none for a free play objective. */
+	milestones?: readonly Milestone[];
 	/**
 	 * The run's objective, which the first message states. A game summary (every compaction prompt but `stock`) writes it word for word; with `stock`, each request
 	 * after a compaction is sent it again before the summary (`pinObjective`).
@@ -657,13 +670,46 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	};
 
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came, each stamped with its time as it comes. */
+	const facts = openFacts(options.player, options.milestones ?? []);
+
+	/** Whether the end of the run has begun: a nudge that waited for the state read then goes in no more, as it would start a turn after the end of the run. */
+	let ending = false;
+
+	/** When the player's state was last read, for the reads a hit brings. */
+	let lastRead = Number.NEGATIVE_INFINITY;
+
+	/** The state the newest frame shows, `null` when the client does not answer, which `facts` hears: it tells what a death took from the inventory last read before it. */
+	const readState = async (): Promise<StateDump | null> => {
+		lastRead = Date.now();
+		const dump = await runtime.state();
+
+		if (dump !== null) facts.read(Date.now(), dump.state);
+
+		return dump;
+	};
+
 	const submit = (event: MainLoopEvent): Promise<boolean> => {
-		const content = eventText(event, options.playedMs);
+		const early = event.kind === "nudge" ? null : eventText(event, options.playedMs);
 
 		return enqueue(async () => {
-			const stated = event.kind === "bash-ended" || event.kind === "death" || event.kind === "nudge" || event.kind === "heartbeat" ? await withState(content, root.id) : content;
+			const wantsState = event.kind === "nudge" || event.kind === "death" || ((event.kind === "bash-ended" || event.kind === "heartbeat") && options.stateDump === true);
+			const dump = wantsState ? await readState() : null;
 
-			await root.submit({ type: "input", content: stated, whenBusy: "steer", requestId: requestIdOf(event) }, context);
+			if (ending && event.kind === "nudge") return;
+
+			if (event.kind === "death") facts.died(event.death.at, event.line, dump?.state);
+
+			const content =
+				early ??
+				eventText(
+					event,
+					options.playedMs,
+					facts.lines(dump?.state, (at) => stamp(at, options.playedMs(Math.max(0, Date.now() - Date.parse(at))))),
+				);
+
+			const text = wantsState && options.stateDump === true ? stated(content, dump?.text ?? null, root.id) : content;
+
+			await root.submit({ type: "input", content: text, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 		});
 	};
 
@@ -696,7 +742,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const statesSent = new Map<ConversationId, string>();
 
 	/** `text` and, with the state dump on, the state the newest frame shows, when the client answers, and nothing of it when `conversation` was sent the same last. */
-	const withState = async (text: string, conversation: ConversationId): Promise<string> => stated(text, options.stateDump === true ? ((await runtime.state())?.text ?? null) : null, conversation);
+	const withState = async (text: string, conversation: ConversationId): Promise<string> => stated(text, options.stateDump === true ? ((await readState())?.text ?? null) : null, conversation);
 
 	/** `text` and the state `dump`; `text` alone with no dump, or when `conversation` was sent the same dump last. */
 	const stated = (text: string, dump: string | null, conversation: ConversationId): string => {
@@ -1372,6 +1418,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 				if (event.kind === "death") deathLines.death(event);
 
+				if (event.kind === "server") facts.advancement(event.text);
+
+				if (event.kind === "hurt" && Date.now() - lastRead >= HURT_READ_MS) void readState();
+
 				if (event.kind === "chat" && !event.own) void deliver({ kind: "chat", event });
 
 				if (event.kind === "server") void deathLines.chat(event).then((chat) => (chat ? deliver({ kind: "server", event }) : undefined));
@@ -1399,6 +1449,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		nudges: stops.sent,
 		stoppedMs: stops.stoppedMs,
 		postRun: async (limits, signal) => {
+			ending = true;
 			stops.stop();
 			runtime.executions.listen(null);
 			runtime.heartbeats.listen(null);
@@ -1441,6 +1492,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 			}
 		},
 		stop: once(() => {
+			ending = true;
 			open = false;
 			closing.abort();
 			unlistenPause();

@@ -315,3 +315,13 @@ test("a spec's agent.wiki (off by default) is the default wiki directory for tru
 	expect(digestOf({ wiki: false })).toBe(digestOf({}));
 	expect(digestOf({ wiki: true })).not.toBe(digestOf({}));
 });
+
+test("a free play spec carries milestones for nudges, and a bench play does not", () => {
+	const milestones = [
+		{ title: "Stone Age", needs: "mine stone with a pickaxe" },
+		{ title: "an iron sword", needs: "craft it", item: "iron_sword" },
+	];
+
+	expect(decode({ play: { kind: "free", objective: "Make an iron sword.", milestones } }).play).toEqual({ kind: "free", objective: "Make an iron sword.", milestones });
+	expect(() => decode({ play: { kind: "free", objective: "Make an iron sword.", milestones: [{ title: "Stone Age" }] } })).toThrow();
+});
