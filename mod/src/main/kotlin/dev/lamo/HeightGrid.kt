@@ -21,6 +21,10 @@ class HeightGridReport(
     val fluid: List<List<Boolean>>,
     /** First forward rank held internally. The wire adds it only for an own-column request. */
     val from: Int = HeightGrid.DEFAULT_FROM,
+    /**
+     * The ground under the feet and 1 to 3 blocks along each way the move keys walk, read from the world whatever the camera's pitch. Sent only with `near=1`.
+     */
+    val near: NearGround? = null,
 ) {
     init {
         val lateral = HeightGrid.LATERAL.count()
@@ -39,7 +43,7 @@ class HeightGridReport(
      * Ranks [from] through [ahead] of each row. Without [withNames], and at [HeightGrid.DEFAULT_AHEAD], this is exactly the answer from before names and
      * `ahead` existed: five rows of five, every cell a height text.
      */
-    fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD, from: Int = HeightGrid.DEFAULT_FROM): Map<String, Any> {
+    fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD, from: Int = HeightGrid.DEFAULT_FROM, withNear: Boolean = false): Map<String, Any> {
         require(from in HeightGrid.FROM && from >= this.from) { "from $from is not held by this grid" }
         val start = from - this.from
         val end = ahead - this.from + 1
@@ -54,29 +58,33 @@ class HeightGridReport(
                     "names" to names.map { it.subList(start, end) },
                 )
         if (from == 0) body["from"] = 0
+        if (withNear) body["near"] = requireNotNull(near) { "this grid holds no near ground" }.wire()
         return body
     }
 }
 
-/** What a `GET /height-grid` request may ask for beyond the frame: `frame=N`, then `&names=1`, then `&ahead=K`, then `&from=0|1`, in that order. */
-data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, val from: Int = HeightGrid.DEFAULT_FROM) {
+/**
+ * What a `GET /height-grid` request may ask for beyond the frame: `frame=N`, then `&names=1`, then `&ahead=K`, then `&from=0|1`, then `&near=1`, in that order.
+ */
+data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, val from: Int = HeightGrid.DEFAULT_FROM, val near: Boolean = false) {
     companion object {
-        private val shape = Regex("$FRAME_PARAM(&names=1)?(?:&ahead=(5|6|7|8|9|10))?(?:&from=(0|1))?")
+        private val shape = Regex("$FRAME_PARAM(&names=1)?(?:&ahead=(5|6|7|8|9|10))?(?:&from=(0|1))?(&near=1)?")
 
         /** 400 (an [IllegalArgumentException]) for any other query. */
         fun parse(query: String?): HeightGridQuery {
             val match =
                 requireNotNull(shape.matchEntire(query.orEmpty())) {
                     "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, " +
-                        "then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1"
+                        "then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1, then &near=1"
                 }
             val (frame, names, ahead) = match.destructured
-            val from = match.groupValues.last()
+            val (from, near) = match.groupValues.takeLast(2)
             return HeightGridQuery(
                 frame.toLong(),
                 names.isNotEmpty(),
                 ahead.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_AHEAD,
                 from.ifEmpty { null }?.toInt() ?: HeightGrid.DEFAULT_FROM,
+                near.isNotEmpty(),
             )
         }
     }
@@ -126,7 +134,13 @@ object HeightGrid {
         return LATERAL.map { r -> (from..MAX_AHEAD).map { d -> BlockColumn(feet.x + d * forward.x + r * right.x, feet.z + d * forward.z + r * right.z) } }
     }
 
-    fun report(columns: Map<BlockColumn, ColumnHeights>, tops: Map<BlockColumn, ColumnNames.Top>, feet: BlockColumn, yawDeg: Double): HeightGridReport {
+    fun report(
+        columns: Map<BlockColumn, ColumnHeights>,
+        tops: Map<BlockColumn, ColumnNames.Top>,
+        feet: BlockColumn,
+        yawDeg: Double,
+        near: NearGround? = null,
+    ): HeightGridReport {
         val cells = cellColumns(feet, yawDeg, from = 0)
         return HeightGridReport(
             turnText(turnDeg(yawDeg)),
@@ -134,6 +148,7 @@ object HeightGrid {
             cells.map { row -> row.map { tops[it]?.name } },
             cells.map { row -> row.map { tops[it]?.fluid == true } },
             from = 0,
+            near = near,
         )
     }
 

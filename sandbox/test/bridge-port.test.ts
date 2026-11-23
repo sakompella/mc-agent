@@ -31,6 +31,13 @@ const MOD_GRID = {
 		["0", "-6", "-6", "?", "?"],
 		["0", "0", "0", "0", "?"],
 	],
+	near: {
+		here: { ground: "0" },
+		forward: [{ ground: "0" }, { ground: "-7", fluid: "water" }, { ground: "<=-8?" }],
+		back: [{ ground: "0" }, { ground: "0" }, { ground: "0" }],
+		left: [{ ground: "0" }, { ground: "0" }, { ground: "0" }],
+		right: [{ ground: "0" }, { ground: "0" }, { ground: "+1" }],
+	},
 };
 
 /** One of the mod's reads of a frame, as it answers over HTTP: the body, or the status it answers instead. */
@@ -410,22 +417,22 @@ describe("BridgePort over the current bridge", () => {
 	});
 
 	test("a grid reaching K blocks ahead is asked with ahead=K after names=1, 5 is asked as before, and the grid's text says how many cells the body has", async () => {
-		const wide = (width: number) => ({ turn: MOD_GRID.turn, rows: MOD_GRID.rows.map((row) => Array.from({ length: width }, (_, i) => row[i % row.length] ?? "?")) });
+		const wide = (width: number) => ({ turn: MOD_GRID.turn, near: MOD_GRID.near, rows: MOD_GRID.rows.map((row) => Array.from({ length: width }, (_, i) => row[i % row.length] ?? "?")) });
 		const wideNamed = (width: number) => ({ ...wide(width), names: MOD_GRID.rows.map(() => Array.from({ length: width }, () => "grass_block")) });
 
 		const bridge = new FakeBridge();
 		bridge.height.body = wide(8);
 		const port = portOf(bridge, 150, { heightGrid: true, gridAhead: 8 });
 		expect((await port.newestFrame()).unwrap("ahead 8")?.heightGrid).toEqual(wide(8));
-		expect(bridge.height.queries.at(-1)).toBe("?frame=7&ahead=8");
+		expect(bridge.height.queries.at(-1)).toBe("?frame=7&ahead=8&near=1");
 		bridge.height.body = wideNamed(8);
 		expect((await portOf(bridge, 150, { heightGrid: true, gridNames: true, gridAhead: 8 }).newestFrame()).unwrap("names, ahead 8")?.heightGrid).toEqual(wideNamed(8));
-		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&ahead=8");
+		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&ahead=8&near=1");
 		bridge.height.body = MOD_GRID;
 
 		for (const reads of [{ heightGrid: true }, { heightGrid: true, gridAhead: 5 as const }]) {
 			expect((await portOf(bridge, 150, reads).newestFrame()).unwrap("no ahead")?.heightGrid).toEqual(MOD_GRID);
-			expect(bridge.height.queries.at(-1)).toBe("?frame=7");
+			expect(bridge.height.queries.at(-1)).toBe("?frame=7&near=1");
 		}
 
 		const asked = portOf(bridge, 150, { heightGrid: true, gridAhead: 8 });
@@ -444,13 +451,13 @@ describe("BridgePort over the current bridge", () => {
 			for (const ahead of [5, 10] as const)
 				for (const names of [false, true]) {
 					const rows = MOD_GRID.rows.map((row) => ["?", ...Array.from({ length: ahead }, (_, j) => row[j % row.length] ?? "?")]);
-					const own: HeightGrid = { turn: MOD_GRID.turn, rows, from: 0 };
+					const own: HeightGrid = { turn: MOD_GRID.turn, rows, from: 0, near: MOD_GRID.near };
 
 					if (names) own.names = rows.map((row) => row.map(() => "stone"));
 					bridge.height.body = own;
 					const port = portOf(bridge, 150, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
 					expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
-					expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0`);
+					expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0&near=1`);
 					bridge.height.frame = "6";
 					expect((await port.newestFrame()).unwrap("wrong frame")?.heightGrid).toBeNull();
 					bridge.height.frame = null;
@@ -460,7 +467,7 @@ describe("BridgePort over the current bridge", () => {
 
 			for (const gridFrom of [undefined, 1] as const) {
 				expect((await portOf(bridge, 150, { heightGrid: true, gridFrom }).newestFrame()).unwrap("default frame")?.heightGrid).toEqual(MOD_GRID);
-				expect(bridge.height.queries.at(-1)).toBe("?frame=7");
+				expect(bridge.height.queries.at(-1)).toBe("?frame=7&near=1");
 			}
 
 			bridge.height.refuses = "from";
@@ -470,7 +477,7 @@ describe("BridgePort over the current bridge", () => {
 			const count = bridge.height.queries.length;
 			await port.newestFrame();
 			expect(bridge.height.queries).toHaveLength(count);
-			expect(refusals).toEqual([{ path: "/height-grid", query: "?frame=7&from=0", status: 400 }]);
+			expect(refusals).toEqual([{ path: "/height-grid", query: "?frame=7&from=0&near=1", status: 400 }]);
 		} finally {
 			bridge.stop();
 		}
@@ -485,8 +492,8 @@ describe("BridgePort over the current bridge", () => {
 		await port.warmReads();
 		expect((await port.newestFrame()).unwrap("refused")?.heightGrid).toBeNull();
 		expect((await port.newestFrame()).unwrap("refused again")?.heightGrid).toBeNull();
-		expect(refusals).toEqual([{ path: "/height-grid", query: "?frame=0&ahead=8", status: 400 }]);
-		expect(bridge.height.queries).toEqual(["?frame=0&ahead=8"]);
+		expect(refusals).toEqual([{ path: "/height-grid", query: "?frame=0&ahead=8&near=1", status: 400 }]);
+		expect(bridge.height.queries).toEqual(["?frame=0&ahead=8&near=1"]);
 		bridge.stop();
 	});
 
@@ -507,12 +514,12 @@ describe("BridgePort over the current bridge", () => {
 		const bridge = new FakeBridge();
 		bridge.height.body = MOD_GRID;
 		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names off")?.heightGrid).toEqual(MOD_GRID);
-		expect(bridge.height.queries).toEqual(["?frame=7"]);
+		expect(bridge.height.queries).toEqual(["?frame=7&near=1"]);
 		bridge.height.body = named;
 		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names sent unasked")?.heightGrid).toBeNull();
 		const port = portOf(bridge, 150, { heightGrid: true, gridNames: true });
 		expect((await port.newestFrame()).unwrap("names on")?.heightGrid).toEqual(named);
-		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1");
+		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&near=1");
 		bridge.height.body = MOD_GRID;
 		expect((await port.newestFrame()).unwrap("names missing")?.heightGrid).toBeNull();
 		bridge.stop();

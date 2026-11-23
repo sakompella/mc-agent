@@ -40,6 +40,7 @@ test("agent helper options enable grid names with the grid, 5 ahead without the 
 
 test("agent grid selection requests names from the bridge", async () => {
 	const queries: URL[] = [];
+	const way = Array.from({ length: 3 }, () => ({ ground: "0" }));
 	const png = PNG.sync.write(new PNG({ width: 8, height: 8 }));
 
 	const bridge = Bun.serve({
@@ -56,7 +57,12 @@ test("agent grid selection requests names from the bridge", async () => {
 
 			if (url.pathname === "/height-grid")
 				return Response.json(
-					{ turn: "grid lined up with your view", rows: Array.from({ length: 5 }, () => Array(5).fill("0")), names: Array.from({ length: 5 }, () => Array(5).fill("stone")) },
+					{
+						turn: "grid lined up with your view",
+						rows: Array.from({ length: 5 }, () => Array(5).fill("0")),
+						names: Array.from({ length: 5 }, () => Array(5).fill("stone")),
+						near: { here: { ground: "0" }, forward: way, back: way, left: way, right: way },
+					},
 					{ headers: { "X-Frame-Id": "1" } },
 				);
 

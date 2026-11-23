@@ -282,7 +282,7 @@ export class BridgePort implements GamePort {
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
 
-	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked. */
+	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked, and always for the near ground. */
 	private extraQuery(name: ReadName): string {
 		if (name === "entities") return this.options.itemNames === true ? "&items=1" : "";
 
@@ -291,7 +291,7 @@ export class BridgePort implements GamePort {
 		if (name !== "heightGrid") return "";
 		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
 
-		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}${this.options.gridFrom === 0 ? "&from=0" : ""}`;
+		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}${this.options.gridFrom === 0 ? "&from=0" : ""}&near=1`;
 	}
 
 	private get(path: string): Promise<Result<Response, PortError>> {

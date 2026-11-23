@@ -3,7 +3,7 @@
 - Status: accepted
 - Date: 2026-10-11
 - Approved by: the user, 2026-10-11
-- Amended by an agent on Aditya's instruction of 2026-11-22 (passed on by the coordinator; he may want to confirm): the SDK's bot steps that hold the forward key end by default when the height grid shows water two blocks ahead or less, or ground proved more than 3 blocks below three blocks ahead or less (`endedBy` `water` or `drop`), and each is turned off with `guards: { water: false }` or `guards: { drop: false }`. It is a stop that the step reports and the agent can switch off, not a veto of the game's input, and no prompt or harness text names a scene. `bot.surface` swims up out of water. The rest of the ADR stands.
+- Amended by an agent on Aditya's instruction of 2026-11-22 (passed on by the coordinator, confirmed by Aditya 2026-11-22): the SDK's bot steps that hold move keys end by default when the near ground of the height grid (ADR-0030) shows water within three blocks ahead (unless the feet are in water already), or ground more than 3 blocks below within three blocks ahead, along a way a held key walks (`endedBy` `water` or `drop`), and each is turned off with `guards: { water: false }` or `guards: { drop: false }`. The same holds for lava within three blocks ahead (`endedBy` `lava`, `guards: { lava: false }`); Aditya has been asked to confirm the lava guard (2026-11-22) and it is not confirmed yet. It is a stop that the step reports and the agent can switch off, not a veto of the game's input, and no prompt or harness text names a scene. `bot.surface` swims up out of water. The rest of the ADR stands.
 
 ## Context
 
