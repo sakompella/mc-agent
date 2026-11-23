@@ -386,8 +386,8 @@ export type BotResult<T, A extends After = After> = T & { readonly after: Promis
 
 /**
  * What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen; and, for a step that holds move keys,
- * on the near ground of the height grid, along each way a key walks: `lava` (up to three blocks ahead), `water` (up to two, unless the feet are in water already) and `drop`
- * (ground more than 3 blocks below the feet, up to three ahead).
+ * on the near ground of the height grid, along each way a key walks, up to three blocks ahead: `lava`, `water` (unless the feet are in water already) and `drop`
+ * (ground more than 3 blocks below the feet, in a column with no fluid).
  */
 export type Guard = "damage" | "air" | "screen" | "death" | "water" | "lava" | "drop";
 

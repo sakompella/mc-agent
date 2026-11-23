@@ -32,12 +32,12 @@ const WATER: NearCell = { ground: "-3", fluid: "water" };
 const LAVA: NearCell = { ground: "-1", fluid: "lava" };
 
 describe("what the lava, water and drop guards see in the near ground", () => {
-	test("lava up to three blocks ahead, and water up to two, are hazards; farther cells, flat ground and no read are not", () => {
+	test("lava or water in a cell up to three blocks ahead is a hazard; flat ground and no read are not", () => {
 		expect(hazardAhead(nearWith([["forward", 1, LAVA]]), FORWARD)).toBe("lava");
 		expect(hazardAhead(nearWith([["forward", 3, LAVA]]), FORWARD)).toBe("lava");
 		expect(hazardAhead(nearWith([["forward", 1, WATER]]), FORWARD)).toBe("water");
 		expect(hazardAhead(nearWith([["forward", 2, WATER]]), FORWARD)).toBe("water");
-		expect(hazardAhead(nearWith([["forward", 3, WATER]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([["forward", 3, WATER]]), FORWARD)).toBe("water");
 		expect(hazardAhead(nearWith([]), FORWARD)).toBeNull();
 		expect(hazardAhead(undefined, FORWARD)).toBeNull();
 	});
@@ -83,12 +83,26 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 		).toBe("water");
 	});
 
+	test("a column with a fluid in it is that fluid's hazard, not a drop, however deep its floor is", () => {
+		expect(hazardAhead(nearWith([["forward", 2, { ground: "-9", fluid: "water" }]]), FORWARD)).toBe("water");
+		expect(hazardAhead(nearWith([["forward", 1, { ground: "-9", fluid: "lava" }]]), FORWARD)).toBe("lava");
+		expect(
+			hazardAhead(
+				nearWith([
+					["forward", 0, WATER],
+					["forward", 2, { ground: "-9", fluid: "water" }],
+				]),
+				FORWARD,
+			),
+		).toBeNull();
+	});
+
 	test("feet already in water: water ahead is no hazard, lava and a drop still are", () => {
 		const wading: [Way, 0, NearCell] = ["forward", 0, WATER];
 
 		expect(hazardAhead(nearWith([wading, ["forward", 1, WATER]]), FORWARD)).toBeNull();
 		expect(hazardAhead(nearWith([wading, ["forward", 2, LAVA]]), FORWARD)).toBe("lava");
-		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9", fluid: "water" }]]), FORWARD)).toBe("drop");
+		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
 	});
 
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {

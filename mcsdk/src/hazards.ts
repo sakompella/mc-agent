@@ -1,8 +1,8 @@
 import { highest } from "./state.ts";
 import type { Axis, Near, NearCell } from "./public.ts";
 
-/** How many blocks ahead of the feet each guard looks, counting the block under the feet as 0: lava three, water two, a drop three. */
-const AHEAD = { lava: 3, water: 2, drop: 3 } as const;
+/** How many blocks ahead of the feet the guards look: the near ground has three. A step stops about a block after the read that ends it. */
+const AHEAD = 3;
 
 /** A drop is a fall of more than this many blocks, from the feet to the ground. */
 const FALL = 3;
@@ -10,12 +10,13 @@ const FALL = 3;
 /** What the near ground shows on the way a walk goes. */
 export type Hazard = "lava" | "water" | "drop";
 
+/** A column with a fluid in it is that fluid's hazard, never a drop: a fall into water does not hurt, and the pool's floor is not what the step stops for. */
 const cellHazard = (cell: NearCell | undefined, ahead: number, wading: boolean): Hazard | null => {
 	if (cell === undefined) return null;
 
-	if (cell.fluid === "lava" && ahead <= AHEAD.lava) return "lava";
+	if (cell.fluid === "lava") return "lava";
 
-	if (cell.fluid === "water" && ahead <= AHEAD.water && !wading) return "water";
+	if (cell.fluid === "water") return wading ? null : "water";
 	const top = ahead === 0 ? null : highest(cell.ground);
 
 	return top !== null && top < -FALL ? "drop" : null;
@@ -36,7 +37,7 @@ export const hazardAhead = (near: Near | undefined, { forward = 0, strafe = 0 }:
 
 	if (underfoot !== null) return underfoot;
 
-	for (let ahead = 1; ahead <= AHEAD.drop; ahead++) {
+	for (let ahead = 1; ahead <= AHEAD; ahead++) {
 		for (const way of ways) {
 			const hazard = cellHazard(way[ahead - 1], ahead, wading);
 
