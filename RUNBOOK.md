@@ -27,6 +27,8 @@ Pre-commit runs `tools/verify.sh --staged`, the merge gate's checks without its 
 
 Run `(cd tools && bun test test/git-hooks.test.ts)` inside `nix develop` to test the hooks against scratch Git repositories.
 
+On a Linux host with a systemd user manager, run the merge gate, test suites and builds that agents start through `tools/bounded.sh COMMAND...`, for example `tools/bounded.sh nix develop -c tools/verify.sh`. It puts the command in its own systemd scope limited to 8 GB of memory, no swap and 4096 tasks, so a runaway command, such as a launcher script that runs its own file, ends at the task limit with `fork: Resource temporarily unavailable` and does not grow to 9,000 processes and 8 GB. `BOUNDED_MEMORY_MAX` and `BOUNDED_TASKS_MAX` change the limits.
+
 ## Commands
 
 ```sh
@@ -493,7 +495,7 @@ Run liveeval from the guest checkout with a spec whose `set` is `lamo_m`. From h
 Use bounded guest commands from the guest checkout, for example:
 
 ```sh
-TMPDIR="$HOME/lamo/tmp/test-tmp" systemd-run --user --scope -q -p MemoryMax=8G -p MemorySwapMax=0 -p CPUWeight=10 nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c bun test --cwd sandbox --timeout 60000
+TMPDIR="$HOME/lamo/tmp/test-tmp" tools/bounded.sh nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c bun test --cwd sandbox --timeout 60000
 systemd-run --user --wait --pipe --unit=lamo-trial-m -p MemoryMax=6G -p MemorySwapMax=0 -p CPUWeight=100 --working-directory="$PWD" --setenv=PATH="$PATH" --setenv=MC_BENCH_TEMPLATES="$HOME/lamo/bench-templates" nice -n 10 /nix/var/nix/profiles/default/bin/nix develop -c bun run liveeval run SPEC.json
 ```
 
@@ -628,7 +630,7 @@ nix build .#sandbox-probe-image --out-link "$LAMO/tmp/sandbox-probe"
 bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-runtime"
 bun sandbox/src/cli.ts load "$LAMO/tmp/sandbox-probe"
 bun run --cwd sandbox check
-XDG_RUNTIME_DIR=/run/user/$(id -u) systemd-run --user --scope --quiet -p MemoryMax=8G -p MemorySwapMax=0 -- env XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" bun test --cwd sandbox --timeout 60000
+tools/bounded.sh bun test --cwd sandbox --timeout 60000
 ```
 
 Resource bounds and their failure results are documented in [Sandbox resource limits](sandbox/README.md). A run refuses to start when its checkout's store holds an image built from other inputs than the checkout's (`image.nix`, `flake.lock` and the files `sandbox/image.json` lists): rebuild and load both images after pulling a change to them, in every checkout that runs.
