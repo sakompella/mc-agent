@@ -57,7 +57,7 @@ const inReach = (crosshair: Observation["crosshair"]): InReach | undefined => {
 };
 
 /** The highest a cell's ground can be, in blocks from the feet, or null when the rays prove no upper bound. */
-const highest = (cell: string): number | null => {
+export const highest = (cell: string): number | null => {
 	const bound = /^(?:<=)?([+-]?\d+(?:\.5)?)\??$|\.\.([+-]?\d+(?:\.5)?)\?$/.exec(cell);
 	const text = bound?.[1] ?? bound?.[2];
 

@@ -1,10 +1,11 @@
 import { Result } from "better-result";
-import { craftCall, eatCall, equipCall, findSlotsCall, gatherCall, holdCall, mineCall, moveItemCall, msgCall, quickMoveCall, walkCall } from "./calls.ts";
+import { craftCall, eatCall, equipCall, findSlotsCall, gatherCall, holdCall, mineCall, moveItemCall, msgCall, quickMoveCall, surfaceCall, walkCall } from "./calls.ts";
 import { gatherStep } from "./gather.ts";
 import { changesBetween, type Seen } from "./changes.ts";
 import { coded, codedResult } from "./failures.ts";
 import { craft, equip, findSlots, moveItem, quickMove } from "./menus.ts";
 import { mineStep } from "./mining.ts";
+import { surfaceStep } from "./surface.ts";
 import { fairState } from "./state.ts";
 import { heldStep, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
 import type {
@@ -281,6 +282,11 @@ export const botMember = (core: Core, log: Log): Bot => {
 		hold: stepper("hold", heldReport, hold),
 		mine: stepper("mine", mineReport, mine),
 		walk: stepper("walk", heldReport, walk),
+		surface: stepper("surface", heldReport, async (...given: unknown[]) => {
+			const called = surfaceCall(given);
+
+			return called.isErr() ? Result.err(called.error) : surfaceStep(kit, called.value);
+		}),
 		equip: stepper("equip", clickReport, async (...given: unknown[]) => {
 			const called = equipCall(given);
 

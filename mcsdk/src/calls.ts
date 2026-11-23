@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { badArgument } from "./steps.ts";
-import type { Button, CraftGrid, GatherOptions, MineOptions, PlumbingError, SlotPlace, StepControl, StepOptions, WalkKeys } from "./public.ts";
+import type { Button, CraftGrid, GatherOptions, MineOptions, PlumbingError, SlotPlace, StepControl, StepOptions, SurfaceOptions, WalkKeys } from "./public.ts";
 
 type BadArgument = Extract<PlumbingError, { kind: "BadArgument" }>;
 
@@ -27,6 +27,12 @@ const HOLD: CallSignature = {
 const MINE: CallSignature = {
 	usage: "bot.mine({ maxMs?: number, pickupMs?: number, guards?, signal? }), for example bot.mine({ maxMs: 5000 }) or bot.mine()",
 	fields: ["maxMs", "pickupMs", "guards", "signal"],
+	required: [],
+};
+
+const SURFACE: CallSignature = {
+	usage: "bot.surface({ maxMs?: number, guards?, signal? }), for example bot.surface({ maxMs: 8000 }) or bot.surface()",
+	fields: ["maxMs", "guards", "signal"],
 	required: [],
 };
 
@@ -147,6 +153,15 @@ export const mineCall = (given: Given): Result<MineOptions, BadArgument> =>
 		return options.pickupMs === undefined || (Number.isSafeInteger(options.pickupMs) && options.pickupMs >= 0)
 			? Result.ok(options)
 			: Result.err(wrongCall(MINE, "pickupMs", "pickupMs is a whole number of milliseconds, 0 to not wait for the pickup"));
+	});
+
+/** `surface`'s optional argument. */
+export const surfaceCall = (given: Given): Result<SurfaceOptions, BadArgument> =>
+	refusing(countProblem(SURFACE, given, 1, true), optionsProblem(SURFACE, given[0])).map(() => {
+		// SAFETY: `optionsProblem` found an object, or none, with no field `surface` does not take.
+		const options: SurfaceOptions = given[0] === undefined ? {} : (given[0] as SurfaceOptions);
+
+		return options;
 	});
 
 /** `eat`'s and `equip`'s arguments: an item's name, and options. */

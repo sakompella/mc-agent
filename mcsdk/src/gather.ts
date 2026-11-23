@@ -3,7 +3,7 @@ import { changesBetween } from "./changes.ts";
 import { equip, wrongScreen } from "./menus.ts";
 import { MINE_MS, mineStep } from "./mining.ts";
 import { fairState } from "./state.ts";
-import { aborted, guardBetween, heldStep, type InnerStep, seenOf, type StepFacts, type StepKit, stepAfter, type Stepped } from "./steps.ts";
+import { aborted, GUARDS, guardBetween, heldStep, type InnerStep, seenOf, type StepFacts, type StepKit, stepAfter, type Stepped } from "./steps.ts";
 import { bestTool, leastTool, toolPlan } from "./tools.ts";
 import type { Applied, BotProblem, BotRefusal, GatherOptions, Observation, PlumbingError, SlotChange, Skipped, StepEnd, Turn } from "./public.ts";
 
@@ -208,7 +208,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		if (after.isErr()) return fail(after.error);
 		const by = after.value.endedBy;
 
-		if (by === "damage" || by === "air" || by === "screen" || by === "death" || by === "cancelled") end(by);
+		if (by === "cancelled" || GUARDS.some((guard) => guard === by)) end(by);
 
 		return run.by === null ? Result.ok(after.value) : null;
 	};
