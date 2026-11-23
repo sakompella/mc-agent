@@ -507,8 +507,8 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			expect(performance.now() - started).toBeLessThan(10_000);
 			expect(model.results).toEqual([
 				{ text: "exit code 0. Output (tail of /work/.bash/1.log):\nquick\n", isError: false },
-				{ text: "running, id 2. Output so far is in /work/.bash/2.log; Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
-				{ text: "running, id 3. Output so far is in /work/.bash/3.log; Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
+				{ text: "running, id 2. Output so far is in /work/.bash/2.log. Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
+				{ text: "running, id 3. Output so far is in /work/.bash/3.log. Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
 			]);
 			await until(() => ended(model, 2).length === 1);
 			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran 2\.\d s, exit code 0\. Output \(tail of \/work\/\.bash\/2\.log\):\nslow\n$/)]);
