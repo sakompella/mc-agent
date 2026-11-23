@@ -22,6 +22,8 @@ GCROOT=$LAMO/gcroots/lamo-client  # tools/ (cage, wlr-randr, xdotool, curl, bun,
 FABRIC=fabric:1.21.11:0.19.5
 INSTANCE=sodium-min
 MOD_JAR=$ROOT/mod/build/libs/lamo-0.1.0.jar
+# The client's heap and JIT (docs/STACK.md, "Client"). The same flags are in tools/src/make-launch-cmd.ts; change both together.
+CLIENT_JVM=(-Xms64M -Xmx640M -XX:+UseParallelGC -XX:ParallelGCThreads=2 -XX:TieredStopAtLevel=1 -XX:TrimNativeHeapInterval=5000)
 
 die() { echo "$*" >&2; exit 2; }
 
@@ -180,7 +182,7 @@ case "${1:-}" in
     echo "$$" > "$PIDFILE"
     exec "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
-      --jvm-arg=-Xms500M,-Xmx2560M -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
+      --jvm-arg="$(IFS=,; echo "${CLIENT_JVM[*]}")" -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
       > "$SET_DIR/cage.log" 2>&1 < /dev/null
     ;;
   stop)

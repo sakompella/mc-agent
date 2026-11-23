@@ -8,7 +8,7 @@ import { Effect, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { argumentFile, guardPlan, hiddenCommand } from "../src/hidden-client.ts";
 import { prepareHuman } from "../src/human-client.ts";
-import { buildLaunch, FabricManifest, launchCommand, rulesAllow, VanillaManifest } from "../src/make-launch-cmd.ts";
+import { buildLaunch, CLIENT_JVM, FabricManifest, launchCommand, rulesAllow, VanillaManifest } from "../src/make-launch-cmd.ts";
 import { Sets } from "../src/site.ts";
 import { FABRIC_MANIFEST, fixtureLauncher, VANILLA_MANIFEST } from "../src/testing/fixture-launcher.ts";
 
@@ -38,7 +38,7 @@ test("the last rule that matches decides, a rule that names another OS or featur
 test("the command takes the version JSONs' arguments for this OS and fills in the launcher's values", () => {
 	const command = launchCommand(INPUTS);
 
-	expect(command.slice(0, 4)).toEqual(["/jdk/bin/java", "-Xms500M", "-Xmx2560M", "-Xlog:gc*:file=/logs/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"]);
+	expect(command.slice(0, 8)).toEqual(["/jdk/bin/java", ...CLIENT_JVM, "-Xlog:gc*:file=/logs/gc.log:time,uptime,level,tags:filecount=3,filesize=10m"]);
 	expect(command).toContain("-XstartOnFirstThread");
 	expect(command).not.toContain("-XX:HeapDumpPath=x");
 	expect(command).not.toContain("--demo");
@@ -62,7 +62,7 @@ test("without overrides the command quick-plays into the selected set's server a
 
 	expect([after(command, "--quickPlayMultiplayer"), after(command, "--username")]).toEqual(["10.0.0.1:25565", "lamo"]);
 	expect(command[0]).toBe(join(homedir(), "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home/bin/java"));
-	expect(command[3]).toContain(`file=${root}/run/logs/client-gc.log:`);
+	expect(command[CLIENT_JVM.length + 1]).toContain(`file=${root}/run/logs/client-gc.log:`);
 	expect(after(await withServices(root, { LAMO_SET: "lamo_b" }, buildLaunch(root, "/work")), "--quickPlayMultiplayer")).toBe("127.0.0.1:25566");
 });
 

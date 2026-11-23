@@ -22,7 +22,7 @@ The lamo mod is written in Kotlin and needs Fabric Language Kotlin. Sodium bundl
 
 ## Launch
 
-Both launchers use `-Xms500M -Xmx2560M`. These are Java heap bounds, not a process RSS floor or cap. Native libraries, graphics buffers and thread stacks use memory outside the heap. Render and simulation distance stay 6. The multiplayer server controls simulation.
+Both launchers use the same JVM flags (`CLIENT_JVM`, docs/STACK.md): a heap of at most 640 MiB, the parallel collector with two threads, the C1 compiler only, and native-heap trimming every 5 s. The heap bounds are not a process RSS floor or cap. Native libraries, graphics buffers and thread stacks use memory outside the heap. Render and simulation distance stay 6. The multiplayer server controls simulation.
 
 `tools/mc.sh up` starts the client. To see the java command, run `bun tools/src/make-launch-cmd.ts sodium-min`, or fill `<WORK_DIR>` and `<SERVER>` in `launch_cmd.txt`. Run a hidden client only through `tools/src/hidden-client.ts`, which wraps it in the guard. Named launchd client loops run at niceness 10; the default Mac client keeps its original priority. Shutdown signals the guard and its own game process group, never a name-matched process.
 Auto-join comes from `--quickPlayMultiplayer`, set to `MC_SERVER_HOST:MC_SERVER_PORT` in `run/site.env` (the server host, see `../RUNBOOK.md`; default `127.0.0.1:25565`). Add your own JVM flags. Username is the one line in `player_name.txt` (`lamo`), offline.

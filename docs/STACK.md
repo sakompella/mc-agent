@@ -37,7 +37,7 @@ A hidden Fabric 1.21.11 client with Sodium, Lithium and the `lamo` mod. The inst
 | Frames | drawn on demand on a 120/s loop, at least 5/s; VSync off (30 FPS cap with on-demand drawing off, and on VulkanMod) | `render_on_demand` in `config/lamo.json` (`mod/README.md`), `client/options.template.txt` |
 | Render and simulation distance | 6 | `client/options.template.txt` |
 | Window | 854x480 | `client/options.template.txt` |
-| Java heap | `-Xms500M -Xmx2560M` | `tools/src/make-launch-cmd.ts` |
+| Java flags | `-Xms64M -Xmx640M -XX:+UseParallelGC -XX:ParallelGCThreads=2 -XX:TieredStopAtLevel=1 -XX:TrimNativeHeapInterval=5000` | `CLIENT_JVM` in `tools/src/make-launch-cmd.ts` and `client/linux/run.sh` |
 | Captured frames | the window's size (`size=source`) | `sandbox/src/bridge/bridge-port.ts` |
 
 ## Bridge

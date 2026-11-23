@@ -384,6 +384,15 @@ Measurements and renderer results are in `../docs/results/2026-10-07-hidden-rend
 
 Off by default. Only the JVM property `-Dlamo.experimental.fastTicks=true` turns it on, for example through `JAVA_TOOL_OPTIONS` in a launch override; the config cannot. `false` or no property leaves it off, and any other value stops the game at load. When on, `LamoMixinPlugin` applies `FastTicksMixin`, which drops vanilla's 50 ms floor in `Minecraft.getTickTargetMillis`: the client then ticks at the server's `/tick rate`. Above 20 a second the player's own ticks (movement, mining, attacks, item use) speed up with the world instead of staying at 20. At 20 and below the client ticks as without it. While the server's ticks are frozen it ticks every 50 ms as vanilla does, except that the ticks of a `/tick step` run at the set rate rather than at 20 a second. The bridge's times (`hold_ms`, the 3 s watchdog, leases) stay in real milliseconds, so a hold covers more ticks at a faster rate.
 
+## Experimental lean client
+
+Off by default. Only the JVM property `-Dlamo.experimental.lean=true` turns it on, as for fast ticks; `false` or no property leaves it off, and any other value stops the game at load. When on, `LamoMixinPlugin` applies two mixins:
+
+- `LeanLevelRendererMixin` ends `LevelRenderer.renderLevel` at its head. No chunk section is meshed (Sodium never schedules a build), and no sky, terrain, entity, block entity, particle or weather pass runs. The camera, the game's own crosshair pick, ticking, input, screens, the HUD and the hand are untouched, so a frame shows the HUD, the hand or the open screen over black. Before it ends the method it notes what the reads take from a drawn world: the view and projection, and the crack overlays the game would draw (from `LevelRenderer.destructionProgress`, within the 32 blocks the game draws them).
+- `LeanSoundEngineMixin` never opens the sound device, as on a host without one: no sound plays, no sound buffer loads, and the subtitle overlay draws nothing, so `/subtitles` stays empty.
+
+The reads keep working: `/height-grid`, `/crosshair`, `/entities` and `/screen-cues` are built from the level, the noted view and fog, and the GUI and hand masks as before; `/visible-surfaces` names a block whose chunk is loaded instead of one whose section Sodium has compiled and draws. `/screen` does not depend on drawing.
+
 ## Hidden window
 
 Hidden mode is switched on only by the JVM property `-Dlamo.hidden=true`; the config cannot turn it on or off, so a bad config or a failed HTTP server never makes the window visible. Run with `-XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true -Dlamo.hidden=true`, and optionally `-Dlamo.handshake=PATH`. In hidden mode:

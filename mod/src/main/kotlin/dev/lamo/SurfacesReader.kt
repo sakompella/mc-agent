@@ -2,6 +2,7 @@ package dev.lamo
 
 import net.minecraft.client.Minecraft
 import net.minecraft.core.BlockPos
+import net.minecraft.core.SectionPos
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.phys.shapes.CollisionContext
 
@@ -35,7 +36,10 @@ internal object SurfacesReader {
                 is Stop.Fluid -> BlockPos(stop.x, stop.y, stop.z)
                 is Stop.Entity -> return null
             }
-        if (!mc.levelRenderer.isSectionCompiledAndVisible(pos)) return null
+        val shown =
+            if (Lean.on) frame.level.chunkSource.hasChunk(SectionPos.blockToSectionCoord(pos.x), SectionPos.blockToSectionCoord(pos.z))
+            else mc.levelRenderer.isSectionCompiledAndVisible(pos)
+        if (!shown) return null
         val state = frame.level.getBlockState(pos)
         val emits = state.lightEmission > 0 || (stop is Stop.Fluid && stop.kind == FluidKind.LAVA)
         val end = sample.end
