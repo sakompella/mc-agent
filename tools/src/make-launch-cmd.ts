@@ -16,6 +16,9 @@ const OS = "osx";
 
 const ARCH = "arm64";
 
+/** The client's heap and JIT (docs/STACK.md, "Client"). The same flags are in client/linux/run.sh; change both together. */
+export const CLIENT_JVM = ["-Xms64M", "-Xmx640M", "-XX:+UseParallelGC", "-XX:ParallelGCThreads=2", "-XX:TieredStopAtLevel=1", "-XX:TrimNativeHeapInterval=5000"];
+
 const Rule = Schema.Struct({
 	action: Schema.Literals(["allow", "disallow"]),
 	os: Schema.optional(Schema.Struct({ name: Schema.optional(Schema.String), arch: Schema.optional(Schema.String) })),
@@ -126,7 +129,7 @@ export const launchCommand = (inputs: LaunchInputs): ReadonlyArray<string> => {
 
 	const jvm = [...flatten(vanilla.arguments.jvm, features), ...flatten(fabric.arguments.jvm, features), `-Dlog4j.configurationFile=${logConfig}`];
 	const game = [...flatten(vanilla.arguments.game, features), ...flatten(fabric.arguments.game, features)];
-	const extraJvm = ["-Xms500M", "-Xmx2560M", `-Xlog:gc*:file=${inputs.gcLog}:time,uptime,level,tags:filecount=3,filesize=10m`];
+	const extraJvm = [...CLIENT_JVM, `-Xlog:gc*:file=${inputs.gcLog}:time,uptime,level,tags:filecount=3,filesize=10m`];
 
 	return [inputs.java, ...extraJvm, ...jvm, fabric.mainClass, ...game].map((arg) => filled.reduce((text, [key, value]) => text.replaceAll(`\${${key}}`, value), arg));
 };

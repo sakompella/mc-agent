@@ -40,7 +40,10 @@
     "EntityRendererAccessor",
     "DeathScreenMixin",
     "ClientPacketListenerMixin",
-    "ClientCommonPacketListenerMixin"
+    "ClientCommonPacketListenerMixin",
+    "LevelRendererAccessor",
+    "LeanLevelRendererMixin",
+    "LeanSoundEngineMixin"
   ],
   "injectors": {
     "defaultRequire": 1

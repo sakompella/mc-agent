@@ -28,11 +28,11 @@ class LamoMixinPluginTest {
     }
 
     @Test
-    fun fastTicksIsOffUnlessExactlyTrue() {
-        assertTrue(LamoMixinPlugin.parseFastTicks("true"))
-        assertFalse(LamoMixinPlugin.parseFastTicks("false"))
-        assertFalse(LamoMixinPlugin.parseFastTicks(null))
-        assertThrows(IllegalArgumentException::class.java) { LamoMixinPlugin.parseFastTicks("TRUE") }
+    fun switchesAreOffUnlessExactlyTrue() {
+        assertTrue(LamoMixinPlugin.parseSwitch("p", "true"))
+        assertFalse(LamoMixinPlugin.parseSwitch("p", "false"))
+        assertFalse(LamoMixinPlugin.parseSwitch("p", null))
+        assertThrows(IllegalArgumentException::class.java) { LamoMixinPlugin.parseSwitch("p", "TRUE") }
     }
 
     private companion object {

@@ -511,7 +511,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 ## Long runs
 
 - Server `player-idle-timeout=0`: no idle kick. The client has no AFK limiter: the bridge forces the frame limit to NONE (`throttle_reason` in `/health`).
-- Client heap is `-Xms500M -Xmx2560M` (`EXTRA_JVM` in `tools/src/make-launch-cmd.ts`). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
+- Client JVM flags are `CLIENT_JVM` in `tools/src/make-launch-cmd.ts` and `client/linux/run.sh` (a 640 MiB heap, docs/STACK.md). RSS of the whole client tree is sampled to `run/logs/client-rss.log`; check it for growth.
 - Paper rotates its own logs in the server directory (`logs/`).
 
 ## Library
