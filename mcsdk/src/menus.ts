@@ -234,7 +234,13 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards, signal }: {
 
 	if (kind !== "game" && kind !== "inventory" && kind !== "crafting") return Result.err(wrongScreen(before, "craft works from the game screen, the inventory or a crafting table"));
 
-	if (grid.length > size || grid.some((row) => row.length > size)) return Result.err(wrongScreen(before, "a pattern wider or taller than 2 needs an open crafting table"));
+	if (grid.length > size || grid.some((row) => row.length > size))
+		return Result.err(
+			wrongScreen(
+				before,
+				`a pattern wider or taller than 2 needs an open crafting table, and the ${kind} screen is open: face a crafting table in reach and core.interact({ click: "use" }) to open it, or place one first, then call craft again`,
+			),
+		);
 	const cells = cellsOf(grid, size);
 
 	if (cells.isErr()) return cells;

@@ -44,12 +44,14 @@ const MAX_LINE_CHARS = 64 * 1024;
 const NO_CONTROL_MESSAGE =
 	"this process does not hold control. Each process (each `bun run`) takes control itself with core.takeControl(), and its control ends when the process ends, or when another process takes it";
 
-const noControlRefusal = (preempted: { by: Execution; at: Date } | null): Refusal => {
+const noControlRefusal = (preempted: { by: Execution; at: Date } | null, bashOf: (span: string | null) => number | null): Refusal => {
 	if (preempted === null) return { code: "no-control", message: NO_CONTROL_MESSAGE };
 	const by = preempted.by.program ?? preempted.by.id;
 	const at = preempted.at.toISOString();
+	const bash = bashOf(preempted.by.claimedParent);
+	const from = bash === null ? "" : `bash ${bash}, `;
 
-	return { code: "preempted", message: `control was taken by ${by} (execution ${preempted.by.id}) at ${at}; this program has no control`, by, at };
+	return { code: "preempted", message: `control was taken by ${by} (${from}execution ${preempted.by.id}) at ${at}; this program has no control`, by, at };
 };
 
 const readOffMessage = (off: HelperRead, on: readonly HelperRead[]): string =>
@@ -136,7 +138,7 @@ export class BrokerNotStarted extends TaggedError("BrokerNotStarted")<{ message:
 
 /** `stop` ends the executions, gives up the game's control session and closes the sockets, each step whatever became of the others; it answers the steps that failed, and a second call answers the same. */
 export type Broker = {
-	bashCalls: { start: (span: string) => void; end: (span: string) => InFlightCall | null };
+	bashCalls: { start: (span: string, id: number) => void; end: (span: string) => InFlightCall | null };
 	recordForkParent: (parent: string, fork: string) => void;
 	stop: () => Promise<StepFailure[]>;
 };
@@ -263,6 +265,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const executions = new Map<string, Execution>();
 	const forkParents = new Map<string, string>();
 	const bashCalls = new Map<string, InFlightCall | null>();
+	/** The id of the bash command each span belongs to, so a refusal can name the command that started a program. Kept for the whole run: one small entry per command. */
+	const bashIds = new Map<string, number>();
 	const connections = new WeakMap<Socket, Connection>();
 
 	const control = new Ownership<Execution>(game);
@@ -545,7 +549,12 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			case "stop":
 			case "interact":
 			case "gui.click": {
-				if (!control.holds(execution)) return refused(id, noControlRefusal(control.preemptedBy(execution)), request.kind);
+				if (!control.holds(execution))
+					return refused(
+						id,
+						noControlRefusal(control.preemptedBy(execution), (span) => (span === null ? null : (bashIds.get(span) ?? null))),
+						request.kind,
+					);
 				const outcome = await act(request, execution);
 
 				const answered: Answered<SandboxResults> = {
@@ -844,8 +853,9 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 
 	return Result.ok({
 		bashCalls: {
-			start: (span) => {
+			start: (span, id) => {
 				bashCalls.set(span, null);
+				bashIds.set(span, id);
 			},
 			end: (span) => {
 				let last = bashCalls.get(span) ?? null;

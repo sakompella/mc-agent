@@ -14,11 +14,19 @@ The sandbox has bun, bash, the usual shell tools (grep, sed, awk, diff, file) an
 
 A bash call waits up to the run's bash wait (the section `bash wait` at the end of this file) for its command. If the command ends by then, the call answers with its exit code and the tail of its output. If the command is still running, the call answers `running, id N`, and the command keeps running. When it ends, the message `bash N ended: ran T s, ...` arrives with its exit code and the tail of its output. `T` is how long it ran. With `async: true`, the call answers `running, id N` at once.
 
-The whole output of command N is in `/work/.bash/N.log`. You can read it while the command runs. Start a program that runs beside others, such as a watcher that notifies you, with `async: true`, or with `&` or `nohup` inside a command. Stop it with `kill`.
+The whole output of command N is in `/work/.bash/N.log`. You can read it while the command runs.
+
+After you start a command that takes longer than the wait, end your turn. Its `bash N ended` message arrives when it ends and starts your next turn, so you do not need `sleep N; tail` to find out; a call that sleeps only keeps your turn open, and a `sleep` past the wait answers `running, id M` and ends later in a message of its own. To look at the game or a log again after a while, end your turn with `heartbeat in 30s` set, or have the program send `mcsdk.core.notify`. There is nothing to wait on from inside a command: bash's `wait` waits only for the command's own children.
+
+A command that ends with exit code 1 and wrote nothing, such as a `grep` or `pgrep` that found nothing, answers `no output (exit 1)`; that is an answer, not an error. A command whose `timeout` passes is killed, and the answer says so: `/work/.bash/N.log` holds everything it wrote. In a pipeline that ends in `tail`, `head` or `grep`, the programs after the first are given a moment to write before the kill, so their output is there too. Start a program that runs beside others, such as a watcher that notifies you, with `async: true`, or with `&` or `nohup` inside a command. Stop it with `kill`.
 
 A command ends when its own shell ends. A program it started with `&` or `nohup` keeps running after that, and the answer (or the `bash N ended` message) says how many such programs are left and gives their PIDs. `kill PID` stops one. While one runs, the command's `timeout` no longer applies to it, and you are not at a stop (see Stops). All of them end when the run ends, or when the sandbox is restarted.
 
 Bash answers, `bash N ended` messages, death messages, heartbeats and `The run is still going:` messages end with `State:` and a few lines about what the screen shows at that time. These lines are what `mcsdk.core.state()` returns. When they would be the same as the last `State:` lines you were sent, the message has none: no `State:` means the state has not changed. The lines name the nearest entities in view with their game id, distance in blocks (rounded, so small moves do not change it) and side, such as `zombie 4 left, cow 8 ahead`, and in a run that has coordinates on, where you are from the start.
+
+## Control
+
+One program holds control of the player at a time. A program takes it with `core.takeControl()`, and its control ends when it ends or when another program takes it. A newer `takeControl()` ends the older holder, also when you start the newer program from another bash call while the older one still runs: the older one's next game call ends it with an error that names the taker and the bash call that started it, such as `control was taken by /work/code/go.ts (bash 71, execution x-0f3a) at ...`. Wait for a running program or `kill` it before you start another that takes control. A program that only reads (`core.observe`, `core.state`) needs no control and does not end the holder.
 
 ## Subagents
 

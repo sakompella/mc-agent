@@ -235,14 +235,14 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const isolated = await simRun();
 		const parent = "bash-pending-test";
 
-		isolated.broker.bashCalls.start(parent);
+		isolated.broker.bashCalls.start(parent, 1);
 		const connection = await rawExecution(isolated.layout.socket, { parent });
 		const other = await rawExecution(isolated.layout.socket, { parent });
 
 		expect(await connection.send({ id: "done", kind: "ping" })).toMatchObject({ ok: true });
 		expect(await connection.send({ id: "first", kind: "events.read", cursor: null, waitMs: 500 })).toMatchObject({ ok: true });
 		expect(isolated.broker.bashCalls.end(parent)).toBeNull();
-		isolated.broker.bashCalls.start(parent);
+		isolated.broker.bashCalls.start(parent, 1);
 		const cursor = await connection.send({ id: "head", kind: "events.read", cursor: null });
 		// SAFETY: the real broker answers events.read with its current cursor.
 		const head = (cursor.result as { cursor: number }).cursor;
@@ -253,7 +253,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		await Bun.sleep(20);
 		expect(isolated.broker.bashCalls.end(parent)).toMatchObject({ request: "newest", execution: other.execution });
-		isolated.broker.bashCalls.start(parent);
+		isolated.broker.bashCalls.start(parent, 1);
 		other.socket.end();
 		await other.closed;
 		expect(isolated.broker.bashCalls.end(parent)).toMatchObject({ request: "newest", execution: other.execution });
@@ -635,6 +635,21 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(take?.attrs.previous).toEqual(expect.stringMatching(/^x-/));
 		expect(take?.attrs.previous).not.toBe(take?.execution);
+	});
+
+	test("a Preempted message names the bash command that started the program that took control, and the thrown error says what to do", async () => {
+		const older = await run.control();
+
+		run.broker.bashCalls.start("span-of-bash-7", 7);
+		const newer = connect(run.layout.socket, () => ({ parent: "span-of-bash-7" }));
+
+		await newer.core.takeControl();
+		const refused = older.core.look({ yaw: 10, pitch: 0 });
+
+		expect(refused).rejects.toThrow(
+			/control was taken by x-[0-9a-f]+ \(bash 7, execution x-[0-9a-f]+\) at \d{4}-.*; this program has no control\. A program that calls takeControl\(\) ends the one that holds control/,
+		);
+		expect(refused).rejects.not.toThrow(/onPreempted/);
 	});
 
 	test("a release lets go of the holder's keys at once and leaves no one in control; a release by another execution changes nothing", async () => {

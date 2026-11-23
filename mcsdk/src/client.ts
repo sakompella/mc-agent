@@ -120,7 +120,10 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		if (answer.ok) return Result.ok(answer.result);
 		const error = refusalError(answer.error, "plumbing", reads);
 
-		if (error.kind === "Preempted" && onPreempted === "throw") throw new Error(`${error.message}. takeControl({ onPreempted: "return" }) hands this to the program as an Err instead of ending it`);
+		if (error.kind === "Preempted" && onPreempted === "throw")
+			throw new Error(
+				`${error.message}. A program that calls takeControl() ends the one that holds control, so this program was ended by the newer one. Wait for the newer program or kill its bash command before starting another, and leave takeControl() out of programs that only read (observe, state)`,
+			);
 
 		return Result.err(error);
 	};
