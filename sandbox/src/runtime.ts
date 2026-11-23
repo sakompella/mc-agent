@@ -637,7 +637,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		if (config === null) throw new Error("invalid AI config");
 
 		if (config === undefined) return null;
-		const configured = configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env, undefined, spend);
+		const configured = configuredAiOptions(config, layout.records, rateLimits.fetchAs, options.env, undefined, spend, options.run);
 
 		return options.frames === false ? { ...configured, models: imageFree(configured.models) } : configured;
 	});
