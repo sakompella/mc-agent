@@ -229,7 +229,7 @@ Only the report's selection changes. Rank 0 uses the same already-cast rays, fra
 - `ground` is where the feet would stand in that column, from the feet: the first block with a collision shape, searched from the block above the feet's block down to 8 blocks below it, as the height grid's text (`0`, `+1`, `-3.5`, to the nearest half block). `+2` is a wall: a block at the height of the head. With no ground in that range it is `<=-8?`, an upper bound.
 - `fluid` is present when the column holds a fluid anywhere in that range above the ground: `water` or `lava`, as for the crosshair (flowing fluid included). A pool at the bottom of a pit names the fluid at the pit's cell.
 - Never sent: coordinates, block names but a fluid's, block states, and labels such as danger or drop. The grid's rows and names do not change: a `?` there still says the screen shows nothing.
-- Cost. 4 ways of 3 columns and the feet's column, each at most 10 block reads, on the render thread inside the "Height grid" timer. The math is in `NearGround.kt` (no Minecraft type; `GroundWorld`), the glue in `NearGroundReader.kt`.
+- Cost. 4 ways of 3 columns and the feet's column, each at most 10 block reads, on the render thread inside the "Height grid" timer. The math is in `NearGround.kt` (no Minecraft type; `GroundWorld`), the glue in `LevelGround.kt`.
 
 ### Names
 

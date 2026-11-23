@@ -45,7 +45,6 @@ class HeightGridReport(
      */
     fun wire(withNames: Boolean, ahead: Int = HeightGrid.DEFAULT_AHEAD, from: Int = HeightGrid.DEFAULT_FROM, withNear: Boolean = false): Map<String, Any> {
         require(from in HeightGrid.FROM && from >= this.from) { "from $from is not held by this grid" }
-        require(!withNear || near != null) { "this grid holds no near ground" }
         val start = from - this.from
         val end = ahead - this.from + 1
         require(ahead in HeightGrid.ASKABLE && end <= rows[0].size) { "ahead $ahead is not held by this grid" }
@@ -59,7 +58,7 @@ class HeightGridReport(
                     "names" to names.map { it.subList(start, end) },
                 )
         if (from == 0) body["from"] = 0
-        if (withNear) body["near"] = near!!.wire()
+        if (withNear) body["near"] = requireNotNull(near) { "this grid holds no near ground" }.wire()
         return body
     }
 }
@@ -78,7 +77,8 @@ data class HeightGridQuery(val frame: Long, val names: Boolean, val ahead: Int, 
                     "Expected frame=<X-Frame-Id of a frame>, then optionally &names=1, " +
                         "then &ahead=${HeightGrid.ASKABLE.first}..${HeightGrid.ASKABLE.last}, then &from=0|1, then &near=1"
                 }
-            val (frame, names, ahead, from, near) = match.destructured
+            val (frame, names, ahead) = match.destructured
+            val (from, near) = match.groupValues.takeLast(2)
             return HeightGridQuery(
                 frame.toLong(),
                 names.isNotEmpty(),

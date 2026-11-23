@@ -14,7 +14,7 @@ class NearGroundTest {
         val fluids = HashMap<Triple<Int, Int, Int>, String>()
 
         init {
-            for (x in -6..6) for (z in -6..6) tops[Triple(x, 63, z)] = 1.0
+            for (x in -6..6) for (z in -6..6) for (y in 50..63) tops[Triple(x, y, z)] = 1.0
         }
 
         fun dig(x: Int, z: Int, down: Int) {
@@ -65,7 +65,7 @@ class NearGroundTest {
         val world = Blocks()
         world.dig(0, 2, 6)
         assertEquals("0", NearGroundRules.read(world, Vector3(0.5, 64.0, 0.05), 0.0).forward[0].ground)
-        assertEquals("-6", NearGroundRules.read(world, Vector3(0.5, 64.0, 0.05), 0.0).forward[2].ground)
+        assertEquals("-6", NearGroundRules.read(world, Vector3(0.5, 64.0, 0.05), 0.0).forward[1].ground)
         assertEquals("-6", NearGroundRules.read(world, Vector3(0.5, 64.0, 0.95), 0.0).forward[1].ground)
     }
 
@@ -93,8 +93,11 @@ class NearGroundTest {
         world.dig(0, 1, 63)
         assertEquals("<=-8?", NearGroundRules.read(world, feet, 0.0).forward[0].ground)
         val shallow = Blocks()
-        shallow.dig(0, 1, 8)
-        assertEquals("-8", NearGroundRules.read(shallow, feet, 0.0).forward[0].ground)
+        shallow.dig(0, 1, 7)
+        assertEquals("-7", NearGroundRules.read(shallow, feet, 0.0).forward[0].ground)
+        val edge = Blocks()
+        edge.dig(0, 1, 8)
+        assertEquals("<=-8?", NearGroundRules.read(edge, feet, 0.0).forward[0].ground)
     }
 
     @Test

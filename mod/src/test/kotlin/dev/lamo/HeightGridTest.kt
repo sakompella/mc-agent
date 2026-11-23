@@ -223,7 +223,7 @@ class HeightGridTest {
 
     @Test
     fun theReportHasNoOtherFieldThanTheAllowList() {
-        assertEquals(setOf("turn", "rows", "names", "fluid", "from"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
+        assertEquals(setOf("turn", "rows", "names", "fluid", "from", "near"), HeightGridReport::class.java.declaredFields.map { it.name }.toSet())
     }
 
     @Test
