@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
+import { hazardAhead } from "./hazards.ts";
 import { fairState } from "./state.ts";
 import type {
 	Applied,
@@ -44,8 +45,14 @@ export const seenOf = ({ png: _png, ...seen }: Observation): Seen => seen;
 
 const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms));
 
-/** The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full). */
-export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard | null => {
+/** Every guard, which a step's `endedBy` names when one fires. */
+export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "water", "drop"];
+
+/**
+ * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
+ * that walks with the move `keys`, water or a drop the height grid of `now` shows on the way (`hazardAhead`).
+ */
+export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
 	const air = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
 
@@ -53,11 +60,15 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}): Guard 
 
 	if (on("screen") && now.screen?.id !== last.screen?.id) return "screen";
 
-	if (last.hud === undefined || now.hud === undefined) return null;
+	if (last.hud !== undefined && now.hud !== undefined) {
+		if (on("damage") && now.hud.health < last.hud.health) return "damage";
 
-	if (on("damage") && now.hud.health < last.hud.health) return "damage";
+		if (on("air") && air(now) < air(last)) return "air";
+	}
 
-	return on("air") && air(now) < air(last) ? "air" : null;
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid, keys);
+
+	return hazard !== null && on(hazard) ? hazard : null;
 };
 
 /** What an internal step knows of its ending before the bot adds the hits: the `after` of every step family, which the bot cuts to each family's own shape. */
@@ -75,7 +86,7 @@ export const aborted = (): BotProblem => ({ kind: "Aborted", phase: "validation"
 export const badArgument = (field: string, message: string): Extract<PlumbingError, { kind: "BadArgument" }> => ({ kind: "BadArgument", phase: "validation", field, message });
 
 /** The displacements added up, to a tenth of a block; undefined when none was reported. */
-const summed = (moves: readonly (Displacement | undefined)[]): Displacement | undefined => {
+export const summed = (moves: readonly (Displacement | undefined)[]): Displacement | undefined => {
 	const known = moves.filter((move) => move !== undefined);
 	const tenths = (axis: keyof Displacement): number => Math.round(known.reduce((sum, move) => sum + move[axis], 0) * 10) / 10;
 
@@ -177,7 +188,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 			}
 
 			const now = seenOf(observed.value);
-			const fired = guardBetween(last, now, guards);
+			const fired = guardBetween(last, now, guards, "keys" in drive ? drive.keys : undefined);
 
 			if (fired !== null) return end(fired);
 			const inBlock = now.inBlock;

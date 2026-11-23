@@ -372,8 +372,11 @@ export type HeldAfter = After & { moved?: Displacement };
 /** A bot action's result: the core result, and `after`, which resolves once a frame shows the input (after a hold, once its `settled` did). It never rejects. */
 export type BotResult<T, A extends After = After> = T & { readonly after: Promise<BotOutcome<A>> };
 
-/** What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen. */
-export type Guard = "damage" | "air" | "screen" | "death";
+/**
+ * What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen; and, for a step that walks forward,
+ * `water` (water in the height grid's centre row at the feet or up to two blocks ahead) and `drop` (ground more than 3 blocks below the feet there), for a step that holds the forward key.
+ */
+export type Guard = "damage" | "air" | "screen" | "death" | "water" | "drop";
 
 /** The guards a bot step keeps: each is on unless set to false. */
 export type Guards = { readonly [G in Guard]?: boolean };
@@ -440,6 +443,9 @@ export type WalkKeys = Partial<MoveKeys>;
 /** `mine`'s options: `maxMs` (10 000 unless given), `pickupMs`, how long to wait for the drop to reach the inventory once the crosshair left the block (1500 unless given, 0 not at all), and `guards`. */
 export type MineOptions = StepControl & { maxMs?: number; pickupMs?: number };
 
+/** `surface`'s options: `maxMs` (15 000 by default), `guards` (the `air` guard is off unless `guards` turns it on) and `signal`. */
+export type SurfaceOptions = StepControl & { maxMs?: number };
+
 /** A slot of the open menu, or with no menu open of the player's own inventory, by its group and index there. */
 export type SlotPlace = { group: SlotGroup; index: number };
 
@@ -480,6 +486,8 @@ export type Bot = {
 	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing, or the target leaves reach (its distance changing within reach does not end it), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.dropped` names the dropped items seen. */
 	mine(options?: MineOptions): Promise<BotOutcome<StepResult<MineAfter>>>;
+	/** Swims up out of water: looks straight up and holds jump until the head is out of the water (no air shown, or the air rising), and forward too once 2 s of jump alone have not brought it out. `endedBy` is `until` once out, else `limit` at `maxMs` (15 000 by default); the `air` guard is off unless `guards` turns it on. */
+	surface(options?: SurfaceOptions): Promise<BotOutcome<StepResult>>;
 	/** Holds the move keys (`forward` and `strafe` are 0 unless given) until the feet stop moving, `until` holds, a guard fires or `maxMs` pass, for example `walk({ forward: 1, maxMs: 2000 })`. */
 	walk(args: WalkKeys & StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Selects the hotbar slot holding `name`; from the inventory, opens it, moves the stack into an empty hotbar slot (or the selected one, swapping) with clicks, closes it and selects it. From the game screen. */

@@ -141,7 +141,7 @@ export const simRun = async (
 		reads,
 		heartbeats,
 		...more
-	}: Pick<SimOptions, "aims" | "crosshair" | "subtitles" | "visibleSurfaces" | "around"> & { reads?: readonly HelperRead[]; heartbeats?: BrokerOptions["heartbeats"] } = {},
+	}: Pick<SimOptions, "aims" | "crosshair" | "subtitles" | "visibleSurfaces" | "around" | "heightGrid"> & { reads?: readonly HelperRead[]; heartbeats?: BrokerOptions["heartbeats"] } = {},
 ): Promise<SimRun> => {
 	const run = tempRun("broker-test-");
 	const sim = new GameSim({ clock: systemClock, world, ...more });
