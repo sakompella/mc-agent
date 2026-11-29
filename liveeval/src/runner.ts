@@ -5,7 +5,7 @@ import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
 import { type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
-import { availabilityOf, serverEventsIn, startedOffWorld, statusOf } from "./availability.ts";
+import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
@@ -802,7 +802,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
 				const agentOutcome = report?.agentOutcome ?? null;
 				const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, true);
-				const offWorld = startedOffWorld(yield* serverEventsIn(runDir), player, stage.world);
+				const offWorld = startedOffWorld(yield* serverTelemetryIn(runDir), player, stage.world);
 				const status = statusOf({ optionsChanged, offWorld, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied });
 				const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
 

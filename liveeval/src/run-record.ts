@@ -138,7 +138,6 @@ const Validity = Schema.Struct({
 	availability: Schema.optionalKey(
 		Schema.Struct({
 			window_s: Seconds,
-			paused_s: Seconds,
 			out_s: Schema.Struct({ rate_limit: Seconds, control: Seconds, client_gone: Seconds }),
 			available_share: Schema.Number,
 		}),

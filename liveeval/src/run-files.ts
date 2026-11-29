@@ -67,6 +67,9 @@ export const UNKNOWN_SERVER: Description["server"] = { paper: null, telemetry_pl
 
 export const UNKNOWN_CLIENT: Description["client"] = { machine: null, minecraft: null, mod: null, mod_sha256: null, renderer: null, frame: null, fov: null, gamma: null };
 
+/** How a manifest that does not parse fails the run, then its path and where it breaks the schema. */
+export const MANIFEST_UNREADABLE = "manifest unreadable";
+
 /**
  * The agent's manifest at `path`, read with the sandbox's own parser; null before the agent wrote one. A manifest this revision does not read
  * fails the run as unreadable, never as a run without an outcome (#258).
@@ -78,10 +81,10 @@ export const readAgentManifest = (path: string): Effect.Effect<RecordedManifest 
 		if (!(yield* fs.exists(path))) return null;
 		const parsed = parseRecordedManifest(yield* fs.readFileString(path));
 
-		if (parsed.isErr()) return yield* new RunFailed({ reason: `manifest unreadable: ${path}: ${parsed.error.message}` });
+		if (parsed.isErr()) return yield* new RunFailed({ reason: `${MANIFEST_UNREADABLE}: ${path}: ${parsed.error.message}` });
 
 		return parsed.value;
-	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RunFailed({ reason: `manifest unreadable: ${path}: ${error.message}` }))));
+	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RunFailed({ reason: `${MANIFEST_UNREADABLE}: ${path}: ${error.message}` }))));
 
 const modelsOf = (manifest: RecordedManifest): globalThis.Record<string, string> =>
 	Object.fromEntries(

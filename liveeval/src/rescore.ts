@@ -1,15 +1,18 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { type Availability, availabilityOf, serverEventsIn, startedOffWorld, statusOf } from "./availability.ts";
-import { agentReport } from "./programming-agent.ts";
+import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import { agentReport, RECORDS_FAILURES } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
 import { RECORD, type Scored, type Validity, type Verifier, VERIFIER, writeRescored } from "./run-files.ts";
 import { readRecord, RecordUnreadable } from "./run-records.ts";
 import { WORLD } from "./worlds.ts";
 
-/** The failures `report` gives after play ended because of the agent's records, not its play: such a run played to its end and lost only its score (#258). */
-const AFTER_PLAY = /^(agent exit \S+ without an outcome in |agent exit \S+ with no manifest at |manifest unreadable: )/;
+/** Records from before `RECORDS_FAILURES` named that failure so: the #258 runs. */
+const HISTORICAL_RECORDS_FAILURE = /^agent exit \S+ without an outcome in /;
+
+/** A failure after play ended because of the agent's records, not its play: such a run played to its end and lost only its score (#258). */
+const failedAfterPlay = (message: string): boolean => RECORDS_FAILURES.some((start) => message.startsWith(start)) || HISTORICAL_RECORDS_FAILURE.test(message);
 
 /** A run as the record judges it: scored with a status and a score, or failed with why. */
 export interface Judged {
@@ -88,7 +91,8 @@ const JUDGED: ReadonlyArray<keyof Judged> = ["outcome", "status", "failure", "do
 /**
  * The run in `runDir` judged again with the current code, from its record and the agent's records, and the record the current code would write for it. The score
  * is the record's, or `verifier.json`'s for a run that failed after play ended: it came from polling the game, which no file of the run holds. What the evaluator
- * measured live and no record holds (the client's options, a run alone's frozen time and waits) is kept from the record. A failure before play ended stays as it was.
+ * measured live (the client's options, a run alone's frozen time, waits and unresumed wait) is kept from a scored record. A failed record holds none of it: its
+ * frozen time and waits come from the agent's records, and its client options, which nothing recorded, count as unchanged. A failure before play ended stays as it was.
  */
 export const rescoreRun = (runDir: string) =>
 	Effect.gen(function* () {
@@ -113,7 +117,7 @@ export const rescoreRun = (runDir: string) =>
 		if (record.agent.name === "human") return kept();
 		const verifier: Verifier | undefined = record.outcome === "scored" ? record.verifier : yield* readVerifier(runDir);
 
-		if (record.outcome === "failed" && verifier === undefined && !AFTER_PLAY.test(record.failure.message)) return kept();
+		if (record.outcome === "failed" && verifier === undefined && !failedAfterPlay(record.failure.message)) return kept();
 		const stoppedByEvaluator = verifier?.end === "stopped" || verifier?.end === "killed" || (record.outcome === "scored" && record.validity.agent_outcome === null);
 		const reported = yield* Effect.result(agentReport(agentDirOf(runDir, record), { exitCode: null, stopped: stoppedByEvaluator, killed: verifier?.end === "killed" }, null));
 
@@ -137,7 +141,8 @@ export const rescoreRun = (runDir: string) =>
 		const unresumed = team || live === undefined ? report.pauses.unresumed : live.unresumed_wait;
 		const optionsChanged = live?.client_options_changed ?? [];
 
-		const offWorld = startedOffWorld(yield* serverEventsIn(serverDirOf(runDir, record)), record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
+		const telemetry = yield* serverTelemetryIn(serverDirOf(runDir, record)).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDirOf(runDir, record), reason: error.message })));
+		const offWorld = startedOffWorld(telemetry, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
 
 		const status = statusOf({
 			optionsChanged,
@@ -156,7 +161,7 @@ export const rescoreRun = (runDir: string) =>
 				? {
 						...judgedNow,
 						client_options_changed: optionsChanged,
-						paused_s: availability.paused_s,
+						paused_s: team ? 0 : frozenS(report.pauses.outages),
 						unresumed_wait: unresumed,
 						rate_limit_waits: report.pauses.waits.count,
 						rate_limit_wait_s: round(report.pauses.waits.waitS, 1),

@@ -6,13 +6,13 @@ import { relative } from "node:path";
 import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
-import type { Json, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
+import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { agentPauses } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
-import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, MANIFEST_UNREADABLE, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
 import { taskNamed } from "./bench-tasks.ts";
 import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
 import { RunFailed } from "./world-backup.ts";
@@ -132,6 +132,16 @@ const outcomeOf = (manifest: RecordedManifest | null): { readonly [key: string]:
 	return Predicate.isObject(outcome) && !Array.isArray(outcome) ? outcome : null;
 };
 
+const NO_MANIFEST = "no agent manifest";
+
+const NO_OUTCOME = "no outcome in the agent's manifest";
+
+/**
+ * How each message `agentReport` fails with when the agent's records, not its play, leave no score starts: such a run played to its end, and `verifier.json`
+ * keeps its score (#258). An outcome that is not an end is the agent's own failure, not one of these.
+ */
+export const RECORDS_FAILURES: ReadonlyArray<string> = [MANIFEST_UNREADABLE, NO_MANIFEST, NO_OUTCOME];
+
 /**
  * What an agent's run directory says of its run, for the run record's usage and validity, with `clientFrames` as the evaluator recorded them. `ended` is how the
  * agent's process ended: its exit code, whether the evaluator stopped it (SIGTERM or a planned kill) and whether it was a planned kill. Fails when the agent left no
@@ -143,10 +153,10 @@ export const agentReport = (records: string, ended: { readonly exitCode: number 
 		const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
 		const manifest = yield* readAgentManifest(manifestFile);
 
-		if (manifest === null) return yield* new RunFailed({ reason: `agent exit ${String(ended.exitCode)} with no manifest at ${manifestFile}` });
+		if (manifest === null) return yield* new RunFailed({ reason: `${NO_MANIFEST} after agent exit ${String(ended.exitCode)}: ${manifestFile}` });
 		const outcome = outcomeOf(manifest);
 
-		if (outcome === null && !ended.stopped) return yield* new RunFailed({ reason: `agent exit ${String(ended.exitCode)} without an outcome in ${manifestFile}` });
+		if (outcome === null && !ended.stopped) return yield* new RunFailed({ reason: `${NO_OUTCOME} after agent exit ${String(ended.exitCode)}: ${manifestFile}` });
 
 		if (outcome !== null && !("ended" in outcome) && !(ended.killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
 		const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
@@ -257,8 +267,11 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 
 				const written = yield* fs.readFile(manifest).pipe(Effect.orDie);
 				const read = { path: relative(dir, manifest), sha256: createHash("sha256").update(written).digest("hex") };
+				const parsed = parseRecordedManifest(new TextDecoder().decode(written));
 
-				return { settings: agentSettings(yield* readAgentManifest(manifest), []), manifest: read };
+				if (parsed.isErr()) return yield* new RunFailed({ reason: `the agent's first manifest is unreadable: ${manifest}: ${parsed.error.message}` });
+
+				return { settings: agentSettings(parsed.value, []), manifest: read };
 			});
 
 		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>

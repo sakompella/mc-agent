@@ -3,9 +3,9 @@ import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 import { parsePauseLine, type PauseLine, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { STATUS as OPTIONS_CHANGED } from "./client-options.ts";
-import { type Waits, waitingAfter, waitsAfter } from "./pause.ts";
+import type { Waits } from "./pause.ts";
 import { RecordUnreadable } from "./run-records.ts";
-import { type ServerEvent, serverEvents } from "./telemetry.ts";
+import { serverEvents } from "./telemetry.ts";
 
 /** A stretch of wall-clock time, in epoch milliseconds. */
 export type Span = readonly [start: number, end: number];
@@ -119,77 +119,97 @@ export const outagesOf = (manifest: RecordedManifest, trace: ReadonlyArray<Trace
 	};
 };
 
-/** What an agent's records say of when it could not act: its outages, and the rate-limit waits its pause lines count before its post-run turn and whether the last of them never resumed (`pause.ts`). */
+/**
+ * What an agent's records say of when it could not act: its outages, the rate-limit waits before its post-run turn (the refusals waited out and the seconds
+ * waited), and whether a rate-limit pause or a control outage was still open when play ended, which `pause.ts` judges the same way while the run plays.
+ */
 export interface AgentPauses {
 	readonly outages: Outages;
 	readonly waits: Waits;
 	readonly unresumed: boolean;
 }
 
-/** `AgentPauses` from the agent's manifest, trace and pause events file (none when it has none). A line of that file that is not a pause line fails, naming the file. */
+/**
+ * `AgentPauses` from the agent's manifest, trace and pause events file (none when it has none). A line of that file that is not a pause line this revision knows
+ * is left out, as the evaluator following the file live leaves it out (`pause.ts`).
+ */
 export const agentPauses = (manifest: RecordedManifest, trace: ReadonlyArray<TraceLine>, pauseFile: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const lines = (yield* fs.exists(pauseFile)) ? contentLines(yield* fs.readFileString(pauseFile)) : [];
 
-		const pauses = yield* Effect.forEach(lines, (line, index) => {
+		const pauses = lines.flatMap((line) => {
 			const parsed = parsePauseLine(line);
 
-			return parsed.isOk() ? Effect.succeed(parsed.value) : Effect.fail(new RecordUnreadable({ path: pauseFile, reason: `line ${index + 1}: ${parsed.error.message}` }));
+			return parsed.isOk() ? [parsed.value] : [];
 		});
 
 		const outages = outagesOf(manifest, trace, pauses);
+		const end = outages.window[1];
+		const waitedMs = pauses.flatMap((pause) => (pause.kind === "rate-limit-wait" && at(pause.t) < end ? [pause.wait_ms] : []));
 
-		const played = lines.filter((_, index) => {
-			const pause = pauses[index];
-
-			return pause !== undefined && at(pause.t) < outages.window[1];
-		});
-
-		return { outages, waits: waitsAfter({ count: 0, waitS: 0 }, played), unresumed: waitingAfter(false, played) } satisfies AgentPauses;
+		return {
+			outages,
+			waits: { count: waitedMs.length, waitS: waitedMs.reduce((total, ms) => total + ms, 0) / 1000 },
+			unresumed: [...outages.rateLimit, ...outages.control].some(([start, stop]) => start < end && stop >= end),
+		} satisfies AgentPauses;
 	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path: pauseFile, reason: error.message }))));
 
 /**
- * The run record's `validity.availability`: the window of play in seconds; `paused_s`, the part of it the game was frozen, which is the rate-limit pauses and
- * control outages of a run alone (`pause.ts`) and nothing in a team run, whose game plays on; `out_s`, each kind of outage outside the frozen time; and
+ * The run record's `validity.availability`: the window of play in seconds; `out_s`, each kind of outage outside the time the game was frozen, which is the
+ * rate-limit pauses and control outages of a run alone (`pause.ts`; the record's `validity.paused_s`) and nothing in a team run, whose game plays on; and
  * `available_share`, the share of the unfrozen window with no outage.
  */
 export interface Availability {
 	readonly window_s: number;
-	readonly paused_s: number;
 	readonly out_s: { readonly rate_limit: number; readonly control: number; readonly client_gone: number };
 	readonly available_share: number;
 }
 
+/** The part of the window a run alone has the game frozen: its rate-limit pauses and control outages. */
+const frozenSpans = (outages: Outages): ReadonlyArray<Span> => clipped([...outages.rateLimit, ...outages.control], outages.window);
+
+/** The seconds a run alone had the game frozen, as its records say; for a run whose evaluator did not measure it (`rescore`). */
+export const frozenS = (outages: Outages): number => round(seconds(frozenSpans(outages)), 1);
+
 export const availabilityOf = (outages: Outages, frozen: boolean): Availability => {
 	const window = [outages.window];
-	const paused = frozen ? clipped([...outages.rateLimit, ...outages.control], outages.window) : [];
+	const paused = frozen ? frozenSpans(outages) : [];
 	const outside = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> => without(clipped(spans, outages.window), paused);
 	const played = seconds(without(window, paused));
 	const available = seconds(without(without(window, paused), [...outside(outages.rateLimit), ...outside(outages.control), ...outside(outages.clientGone)]));
 
 	return {
 		window_s: round(seconds(window), 1),
-		paused_s: round(seconds(paused), 1),
 		out_s: { rate_limit: round(seconds(outside(outages.rateLimit)), 1), control: round(seconds(outside(outages.control)), 1), client_gone: round(seconds(outside(outages.clientGone)), 1) },
 		available_share: played === 0 ? 0 : round(available / played, 3),
 	};
 };
 
-/** Whether the server's telemetry first saw `player` outside `world`, the task's world; false for a task that names none and when no tick of the player was recorded (#255). */
-export const startedOffWorld = (events: ReadonlyArray<ServerEvent>, player: string, world: string | undefined): boolean => {
-	const first = events.find((event) => event.type === "tick" && event.player === player)?.["world"];
+/**
+ * Whether the server's telemetry, the text of a run's `server.jsonl`, first saw `player` outside `world`, the task's world; false for a task that names none and
+ * when no tick of the player was recorded (#255). It reads only as far as that first tick.
+ */
+export const startedOffWorld = (telemetry: string, player: string, world: string | undefined): boolean => {
+	if (world === undefined) return false;
 
-	return world !== undefined && Predicate.isString(first) && first !== world;
+	for (const line of contentLines(telemetry)) {
+		const [event] = serverEvents(line);
+
+		if (event?.type === "tick" && event.player === player) return Predicate.isString(event["world"]) && event["world"] !== world;
+	}
+
+	return false;
 };
 
-/** The events of the `server.jsonl` in `dir`; none when the run recorded none. */
-export const serverEventsIn = (dir: string) =>
+/** The text of the `server.jsonl` in `dir`; empty when the run recorded none. */
+export const serverTelemetryIn = (dir: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
+		const path = `${dir}/server.jsonl`;
 
-		return serverEvents(yield* fs.readFileString(`${dir}/server.jsonl`));
-	}).pipe(Effect.orElseSucceed((): ReadonlyArray<ServerEvent> => []));
+		return (yield* fs.exists(path)) ? yield* fs.readFileString(path) : "";
+	});
 
 /** What a run's validity is judged on. `availability` and `inputsApplied` are an agent's; a human's run has neither. `offWorld`: the player started outside the task's world (#255). */
 export interface Signals {

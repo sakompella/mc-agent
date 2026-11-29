@@ -7,7 +7,7 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { availabilityOf, serverEventsIn, startedOffWorld, statusOf } from "./availability.ts";
+import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
 import type { Client, Contestant, Needs } from "./contestant.ts";
 import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
@@ -417,7 +417,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
 				const team = teamFields(byPlayer);
 				const rows: Array<Schema.JsonObject> = [];
-				const events = yield* serverEventsIn(teamDir);
+				const telemetry = yield* serverTelemetryIn(teamDir);
 
 				for (const [index, member] of members.entries()) {
 					const runDir = runDirOf(member);
@@ -467,14 +467,15 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const validity: Types.Mutable<Validity> = {
 						status: statusOf({
 							optionsChanged: [],
-							offWorld: startedOffWorld(events, member.set.player, stage.world),
+							offWorld: startedOffWorld(telemetry, member.set.player, stage.world),
 							rateLimitedCalls,
 							agentOutcome,
 							unresumed,
 							availability,
 							inputsApplied: report?.usage.inputs_applied,
 						}),
-						paused_s: availability?.paused_s ?? 0,
+						// The team's game is never frozen.
+						paused_s: 0,
 						unresumed_wait: unresumed,
 						rate_limited_calls: rateLimitedCalls,
 						agent_outcome: agentOutcome,

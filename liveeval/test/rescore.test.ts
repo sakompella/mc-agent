@@ -60,5 +60,5 @@ test("a team player that spent its run in a rate-limit cooldown, scored ok when 
 
 	expect(row.team).toBe(true);
 	expect([row.before.status, row.after.status]).toEqual(["ok", "unavailable"]);
-	expect(row.availability).toMatchObject({ paused_s: 0, out_s: { rate_limit: 870 }, available_share: 0.033 });
+	expect(row.availability).toMatchObject({ out_s: { rate_limit: 870 }, available_share: 0.033 });
 });

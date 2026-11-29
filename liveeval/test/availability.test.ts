@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import type { PauseLine, TraceLine } from "../../sandbox/src/records.ts";
-import { availabilityOf, outagesOf, startedOffWorld, statusOf } from "../src/availability.ts";
+import { availabilityOf, frozenS, outagesOf, startedOffWorld, statusOf } from "../src/availability.ts";
 import { agentManifest } from "./fixtures.ts";
 
 const START = Date.parse("2026-11-21T12:00:00.000Z");
@@ -29,7 +29,7 @@ test("a team player stuck in a rate-limit cooldown for its whole window is unava
 	const outages = outagesOf(manifest(900), [line("game-action", "move", 5, "ok")], [wait(10), wait(42), wait(106)]);
 	const team = availabilityOf(outages, false);
 
-	expect(team).toEqual({ window_s: 900, paused_s: 0, out_s: { rate_limit: 890, control: 0, client_gone: 0 }, available_share: 0.011 });
+	expect(team).toEqual({ window_s: 900, out_s: { rate_limit: 890, control: 0, client_gone: 0 }, available_share: 0.011 });
 	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: team, inputsApplied: 1 })).toBe("unavailable");
 });
 
@@ -48,7 +48,8 @@ test("a run alone is frozen during its pauses: their time is paused, not lost, a
 		[START + 300_000, START + 330_000],
 		[START + 800_000, START + 900_000],
 	]);
-	expect(availabilityOf(outages, true)).toEqual({ window_s: 900, paused_s: 190, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 });
+	expect(frozenS(outages)).toBe(190);
+	expect(availabilityOf(outages, true)).toEqual({ window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 });
 	expect(availabilityOf(outages, false).available_share).toBe(0.789);
 });
 
@@ -70,7 +71,7 @@ test("a client outage runs from the first ClientGone failure to the last before 
 });
 
 test("validity is judged in one order: changed client options, then the world the player started in, then rate limits, then availability, then whether the agent played at all", () => {
-	const available = { window_s: 900, paused_s: 0, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 };
+	const available = { window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 };
 	const signals = { optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: available, inputsApplied: 40 };
 
 	expect(statusOf(signals)).toBe("ok");
@@ -83,8 +84,8 @@ test("validity is judged in one order: changed client options, then the world th
 });
 
 test("a bench player whose first tick is outside the task world started off it; one never seen, or a task without a world, is not judged (#255)", () => {
-	const tick = (player: string, world: string) => ({ tick: 1, ms: START, player, type: "tick", world });
-	const events = [{ tick: 0, ms: START, player: null, type: "run_start" }, tick("lamo_c", "world"), tick("lamo_c", "bench_task"), tick("lamo", "bench_task")];
+	const tick = (player: string, world: string) => JSON.stringify({ tick: 1, ms: START, player, type: "tick", world });
+	const events = [JSON.stringify({ tick: 0, ms: START, player: null, type: "run_start" }), tick("lamo_c", "world"), tick("lamo_c", "bench_task"), tick("lamo", "bench_task")].join("\n");
 
 	expect(startedOffWorld(events, "lamo_c", "bench_task")).toBe(true);
 	expect(startedOffWorld(events, "lamo", "bench_task")).toBe(false);

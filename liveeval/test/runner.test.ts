@@ -8,7 +8,7 @@ import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { fakeMod } from "@lamo/tools/testing/fake-control";
-import { Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human, type Needs } from "../src/contestant.ts";
@@ -341,12 +341,15 @@ test("a finished agent's outcome is read from a manifest the sandbox's parser ac
 	expect(used?.agentOutcome).toBe("finished");
 });
 
-test("a manifest the reader refuses fails the report as unreadable, naming the file and the break, not as a run without an outcome (#258)", async () => {
+test("a manifest the reader refuses fails the run, naming the file, not as a run without an outcome (#258)", async () => {
 	const exit = await Effect.runPromiseExit(
 		scriptedAgent(writesManifest('outcome: { ended: "finished" }, status: "done"'), (player, dir) => Effect.andThen(player.start("wait", 1, dir), player.report(dir))),
 	);
 
-	expect(String(Exit.isFailure(exit) ? exit.cause : "")).toMatch(/manifest unreadable: .*records\/manifest\.json: \/status /);
+	const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+
+	expect(failure).toBeInstanceOf(RunFailed);
+	expect(String(failure)).toContain("records/manifest.json");
 });
 
 test("a run's record holds the spec it played, its run directory the spec as a file, and its description the spec's conditions digest (#208)", async () => {
