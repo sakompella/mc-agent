@@ -97,6 +97,8 @@ class FakeBridge extends ModBridge {
 		["/screen-cues", this.cues],
 	]);
 	frameStatus = 200;
+	/** Every `/frame` body sends its first bytes, then nothing more, as a client too loaded to finish it. */
+	frameStalls = false;
 	/** The `X-Screen-Id` of every frame; null for an older mod that sends none. */
 	screenId: number | null = null;
 	/** Headers every frame adds, such as its camera's. */
@@ -160,7 +162,7 @@ class FakeBridge extends ModBridge {
 	}
 
 	private frameResponse(): Response {
-		if (this.frameStatus !== 200) return new Response("", { status: this.frameStatus });
+		if (this.frameStatus !== 200) return new Response(this.frameStalls ? stalling(FRAME) : "", { status: this.frameStatus });
 		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12), ...this.frameHeaders });
 
 		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
@@ -170,7 +172,7 @@ class FakeBridge extends ModBridge {
 			headers.set("X-Frame-Height", String(this.frameSize.height));
 		}
 
-		return new Response(FRAME, { headers });
+		return new Response(this.frameStalls ? stalling(FRAME) : FRAME, { headers });
 	}
 
 	private async handleChat(request: Request): Promise<Response> {
@@ -194,6 +196,9 @@ class FakeBridge extends ModBridge {
 		return Response.json({ ok: true, id: body.id, duplicate: sent });
 	}
 }
+
+/** A body that sends the first half of `bytes` and then nothing, never ending. */
+const stalling = (bytes: Uint8Array): ReadableStream<Uint8Array> => new ReadableStream({ start: (controller) => controller.enqueue(bytes.slice(0, bytes.length / 2)) });
 
 type Reads = {
 	heightGrid?: boolean;
@@ -256,6 +261,20 @@ describe("BridgePort over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("numbered frame")).toMatchObject({ screenId: 4 });
 		bridge.frameStatus = 503;
 		expect((await port.newestFrame()).unwrap("503")).toBeNull();
+		bridge.stop();
+	});
+
+	test("a frame whose body stalls past the timeout is an error of the port, whatever its status", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+		(await port.capabilities()).unwrap("capabilities");
+		bridge.frameStalls = true;
+
+		for (const status of [200, 429, 503]) {
+			bridge.frameStatus = status;
+			expect((await port.newestFrame()).isErr()).toBe(true);
+		}
+
 		bridge.stop();
 	});
 

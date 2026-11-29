@@ -39,6 +39,13 @@ import { CONTROL_LEASE_MS, LeaseKeeper, type RenewalEvent } from "./lease.ts";
 import { threadLease } from "./lease-thread.ts";
 import { parseModScreen } from "./mod-screen.ts";
 
+/** A bridge answer read whole. */
+type Answer = { status: number; ok: boolean; headers: Headers; body: Uint8Array };
+
+/** The body of `answer` as JSON. */
+// SAFETY: a body that parses is JSON data; each caller checks its shape.
+const jsonOf = (answer: Answer): Result<JsonValue, unknown> => Result.try(() => JSON.parse(new TextDecoder().decode(answer.body)) as JsonValue);
+
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
 const REF_MEMORY = 512;
 
@@ -236,7 +243,6 @@ export class BridgePort implements GamePort {
 			const response = await this.get("/control/status");
 
 			if (response.isErr()) return Result.err(response.error);
-			await response.value.arrayBuffer();
 
 			if (response.value.status === 404) return Result.err(new PortError({ message: "the bridge mod has no control routes (/control/status answered 404); update the mod" }));
 
@@ -294,11 +300,20 @@ export class BridgePort implements GamePort {
 		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}${this.options.gridFrom === 0 ? "&from=0" : ""}&near=1`;
 	}
 
-	private get(path: string): Promise<Result<Response, PortError>> {
+	/** The whole answer to `init` at `path`. The timeout covers the body as well as the headers, so an answer it cuts off is an error like one that never came. */
+	private fetched(path: string, init: RequestInit, timeoutMs: number): Promise<Result<Answer, PortError>> {
 		return Result.tryPromise({
-			try: () => this.send(`${this.options.baseUrl}${path}`, { headers: this.auth, signal: AbortSignal.timeout(this.timeoutMs) }),
-			catch: (error) => new PortError({ message: `GET ${path}: ${String(error)}` }),
+			try: async () => {
+				const response = await this.send(`${this.options.baseUrl}${path}`, { ...init, signal: AbortSignal.timeout(timeoutMs) });
+
+				return { status: response.status, ok: response.ok, headers: response.headers, body: new Uint8Array(await response.arrayBuffer()) };
+			},
+			catch: (error) => new PortError({ message: `${init.method ?? "GET"} ${path}: ${String(error)}` }),
 		});
+	}
+
+	private get(path: string): Promise<Result<Answer, PortError>> {
+		return this.fetched(path, { headers: this.auth }, this.timeoutMs);
 	}
 
 	/** `GET /health` says the mod is up. `ui` covers key taps and clicks; a click is sent only for a frame that came with a screen number. */
@@ -311,7 +326,6 @@ export class BridgePort implements GamePort {
 		if (health.isErr()) return Result.err(health.error);
 
 		if (!health.value.ok) return Result.err(new PortError({ message: `GET /health answered ${health.value.status}` }));
-		await health.value.arrayBuffer();
 		await this.probeScreen();
 		const capabilities: MotorCapability[] = ["move", "look", "interact", "ui"];
 
@@ -323,7 +337,6 @@ export class BridgePort implements GamePort {
 		const answer = await this.get("/screen");
 
 		if (answer.isErr()) return;
-		await answer.value.arrayBuffer();
 
 		if (answer.value.status === 404) this.screenEndpoint = "absent";
 		else if (answer.value.ok) this.screenEndpoint = "present";
@@ -372,7 +385,6 @@ export class BridgePort implements GamePort {
 		let answer = await this.get(`/frame?format=png&${query}${level}`);
 
 		while (answer.isOk() && answer.value.status === 429 && this.options.clock.now() < until) {
-			await answer.value.arrayBuffer();
 			await this.options.clock.sleep(ENCODER_RETRY_MS);
 			answer = await this.get(`/frame?format=png&${query}${level}`);
 		}
@@ -383,17 +395,9 @@ export class BridgePort implements GamePort {
 
 		const response = answer.value;
 
-		if (response.status === 429) {
-			await response.arrayBuffer();
+		if (response.status === 429) return Result.err(new PortError({ message: "GET /frame answered 429 Encoder busy", encoderBusy: true }));
 
-			return Result.err(new PortError({ message: "GET /frame answered 429 Encoder busy", encoderBusy: true }));
-		}
-
-		if (response.status === 503) {
-			await response.arrayBuffer();
-
-			return Result.ok(null);
-		}
+		if (response.status === 503) return Result.ok(null);
 
 		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
 
@@ -403,7 +407,7 @@ export class BridgePort implements GamePort {
 
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 
-		const png = new Uint8Array(await response.arrayBuffer());
+		const png = response.body;
 		const screenId = screenIdOf(response.headers.get("X-Screen-Id"));
 		this.noteScreen(seq, screenId);
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
@@ -464,8 +468,6 @@ export class BridgePort implements GamePort {
 		if (answer.isErr()) return null;
 
 		if (!answer.value.ok) {
-			await answer.value.arrayBuffer();
-
 			if (answer.value.status === 404) this.endpoints[name] = "absent";
 
 			if (answer.value.status === 400) {
@@ -476,14 +478,8 @@ export class BridgePort implements GamePort {
 			return null;
 		}
 
-		if (answer.value.headers.get("X-Frame-Id") !== String(seq)) {
-			await answer.value.arrayBuffer();
-
-			return null;
-		}
-
-		// SAFETY: a response body that parses is JSON data; `parse` checks its shape.
-		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+		if (answer.value.headers.get("X-Frame-Id") !== String(seq)) return null;
+		const body = jsonOf(answer.value);
 
 		return body.isOk() ? parse(body.value).unwrapOr(null) : null;
 	}
@@ -502,21 +498,15 @@ export class BridgePort implements GamePort {
 		if (answer.isErr()) return Result.err(answer.error);
 
 		if (answer.value.status === 404) {
-			await answer.value.arrayBuffer();
 			this.screenEndpoint = "absent";
 
 			return Result.ok(null);
 		}
 
-		if (!answer.value.ok) {
-			await answer.value.arrayBuffer();
-
-			return Result.err(new PortError({ message: `GET /screen answered ${answer.value.status}` }));
-		}
+		if (!answer.value.ok) return Result.err(new PortError({ message: `GET /screen answered ${answer.value.status}` }));
 
 		this.screenEndpoint = "present";
-		// SAFETY: a response body that parses is JSON data; parseModScreen checks its shape.
-		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+		const body = jsonOf(answer.value);
 
 		if (body.isErr()) return Result.err(new PortError({ message: "GET /screen did not answer JSON" }));
 		const screen = parseModScreen(body.value);
@@ -597,14 +587,9 @@ export class BridgePort implements GamePort {
 
 		if (answer.isErr()) return Result.err(answer.error);
 
-		if (!answer.value.ok) {
-			await answer.value.arrayBuffer();
+		if (!answer.value.ok) return Result.err(new PortError({ message: `GET ${path.split("?")[0]} answered ${answer.value.status}` }));
 
-			return Result.err(new PortError({ message: `GET ${path.split("?")[0]} answered ${answer.value.status}` }));
-		}
-
-		// SAFETY: a response body that parses is JSON data; the caller checks its shape.
-		const body = await Result.tryPromise(() => answer.value.json() as Promise<JsonValue>);
+		const body = jsonOf(answer.value);
 
 		return body.isErr() ? Result.err(new PortError({ message: `GET ${path.split("?")[0]} did not answer JSON` })) : Result.ok(body.value);
 	}
@@ -629,19 +614,15 @@ export class BridgePort implements GamePort {
 	}
 
 	async sendChat(id: ChatSendId, text: string): PortResult<void> {
-		const answer = await Result.tryPromise(() =>
-			this.send(`${this.options.baseUrl}/chat`, {
-				method: "POST",
-				headers: { ...this.auth, "Content-Type": "application/json" },
-				body: JSON.stringify({ id, text }),
-				signal: AbortSignal.timeout(this.options.sendChatTimeoutMs ?? 3000),
-			}),
+		const answer = await this.fetched(
+			"/chat",
+			{ method: "POST", headers: { ...this.auth, "Content-Type": "application/json" }, body: JSON.stringify({ id, text }) },
+			this.options.sendChatTimeoutMs ?? 3000,
 		);
 
-		if (answer.isErr()) return Result.err(new PortError({ message: `POST /chat: ${String(answer.error.cause ?? answer.error.message)}` }));
+		if (answer.isErr()) return Result.err(answer.error);
 		const { value: response } = answer;
-		// SAFETY: a response body that parses is JSON data; parseChatSent checks its shape.
-		const body = await Result.tryPromise(() => response.json() as Promise<JsonValue>);
+		const body = jsonOf(response);
 
 		if (!response.ok) return Result.err(new PortError({ message: `POST /chat answered ${response.status}${body.isOk() ? ` ${JSON.stringify(body.value)}` : ""}` }));
 
