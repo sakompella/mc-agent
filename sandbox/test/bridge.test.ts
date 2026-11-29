@@ -333,6 +333,35 @@ describe("the input controller", () => {
 		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
 	});
 
+	test("an action that waits on a clock resync is refused if a stop of its fence lands meanwhile, and nothing of it reaches the bridge", async () => {
+		const b = new Bench();
+		await b.boot();
+		await b.clock.advance(31_000);
+		const action = b.action(hold(), 1000);
+		const sent = b.sim.applied.length;
+		const first = b.replace(action);
+		await b.clock.until(b.input.stop(fenceOf(2), "safety"));
+		expect(await b.clock.until(first)).toMatchObject({ kind: "terminal", outcome: { kind: "rejected", reason: "stale-fence" } });
+		await b.clock.advance(300);
+		expect(b.sim.applied.length).toBe(sent);
+	});
+
+	test("a hold whose first submit is lost sends no retry once a stop of its fence has moved the generation", async () => {
+		const b = new Bench();
+		await b.boot();
+		b.sim.faults.dropSubmits = 1;
+		b.sim.faults.extraTransportMs = 100;
+		const action = b.action(hold(), 1000);
+		const sent = b.sim.applied.length;
+		const first = b.replace(action);
+		await b.clock.settle();
+		b.sim.faults.extraTransportMs = 0;
+		await b.clock.until(b.input.stop(fenceOf(2), "safety"));
+		expect(await b.clock.until(first)).toMatchObject({ kind: "terminal", outcome: { kind: "cancelled", reason: "safety" } });
+		await b.clock.advance(300);
+		expect(b.sim.applied.length).toBe(sent);
+	});
+
 	test("a stop that lands before the bridge answers the first command still settles replace, with the action's terminal state", async () => {
 		const b = new Bench();
 		await b.boot();
