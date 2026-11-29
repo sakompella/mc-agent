@@ -527,11 +527,12 @@ nix develop -c bun run liveeval library refine --library ~/lamo/library --dry-ru
 nix develop -c bun run liveeval library refine --library ~/lamo/library logs/runs/RUN_ID ...  # commit them; a team run's directory brings every player
 nix develop -c bun run liveeval library add --library ~/lamo/library --description 'Prints the state' \
   --run 'bun run /library/skills/status.ts' --prints 'the state as JSON' skills/status.ts FILE.ts      # a hand-written seed, marked as such
-nix develop -c bun run liveeval library check --library ~/lamo/library                        # type-check every current skill against this checkout's SDK (after an SDK change)
+nix develop -c bun run liveeval library check --library ~/lamo/library                        # type-check every current skill and run it in the game simulator (after an SDK change)
 git -C ~/lamo/library log --stat                                                               # what each refine changed, and from which runs
 git -C ~/lamo/library revert COMMIT                                                            # roll a refine back
 ```
 
+- A refine or `add` runs each skill edit in the game simulator in this checkout's sandbox container (ADR-0050, `sandbox/src/skill-check.ts`), so the checkout's sandbox image must be loaded (`sandbox/README.md`, "Images"); it adds up to 150 s per skill edit. `nix develop -c bun sandbox/src/skill-check.ts FILE.ts` runs the check on one file and prints its verdict as JSON.
 - The refine model is `claude-opus-5-5` at high effort on the `anthropic` pair of the checkout's `.env` (`--model`, `--effort`). One refine is one request of about 15,000 tokens plus the runs' conversations (up to 600,000 characters in all, cut in the middle).
 - Each file starts with a header: its description, for a skill how to run it and what it prints, `source` (`refine` or `hand-written`), `retired` once it no longer holds, and its evidence; `README.md` is generated from the headers, current files first. The library only grows: the refine step adds, updates and retires (marks) files and never deletes one, and never edits a hand-written file; a library with hand-written files is its own condition.
 - After every scored run, library or not, `liveeval` keeps what its agents left in `/work/skills` and `/work/notes` (and a team's `/team/tools`, `/team/notes` and `/team/home/NAME`) in the spec's library, else `~/lamo/library`, verbatim under `candidates/RUN/`, with a refine-log line giving each program's type errors against its run's SDK; no model is asked. Runs never get `candidates/`. A candidate reaches `/library` only when a refine brings it into `learnings/` or `skills/`, or a person adds it with `library add`. A refine keeps the run's candidates first.
