@@ -5,7 +5,8 @@ import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
 import { type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
-import { changedByRun, expected, optionsFiles, STATUS as OPTIONS_CHANGED } from "./client-options.ts";
+import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
 import { milestones, seeMilestones, VERIFIER } from "./early-game.ts";
@@ -28,11 +29,13 @@ import {
 	UNKNOWN_CLIENT,
 	UNKNOWN_SERVER,
 	utc,
+	type Validity,
 	type Verifier,
 	writeDescription,
 	writeRecord,
 	writeResult,
 	writeSpec,
+	writeVerifier,
 } from "./run-files.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
 import type { Scoring } from "./scoring.ts";
@@ -176,6 +179,8 @@ export interface Stage {
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
 	readonly segment?: Segment;
+	/** The world the player plays in, as the server's telemetry names it; none where the run's validity does not check it (the arena's). */
+	readonly world?: string;
 }
 
 /** Ends after which a run is over and keeps no checkpoint: the objective met, the time played out. */
@@ -321,6 +326,7 @@ export const benchStage = (
 			plan: planOf(options.kill),
 			bots: draw.bots,
 			frozenMark: site.places.benchWorld,
+			world: WORLD,
 			setUp: (runDir) =>
 				Effect.gen(function* () {
 					yield* takeDownTaskWorld(site.places, true);
@@ -767,14 +773,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS, waits, windowEnd } = yield* attempt;
 				const replay = yield* runReplay(site.root, site.set, player, { start: yield* Ref.get(windowStart), end: windowEnd }, runDir);
 
-				const report = yield* contestant.report(runDir);
 				const fields = watched.scoring.fields;
-				const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null, resources: resourceUse };
-
-				if (replay !== undefined) recordings.replay = replay;
-				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
-				const agentOutcome = report?.agentOutcome ?? null;
-				const status = optionsChanged.length > 0 ? OPTIONS_CHANGED : rateLimitedCalls > 0 || agentOutcome === "rate-limited" || unresumed ? "rate-limited" : "ok";
 
 				const verifier: Types.Mutable<Verifier> = {
 					rewards: { done: fields.done ? 1.0 : 0.0, ...fields.rewards },
@@ -795,25 +794,39 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				if (fields.reach !== undefined) verifier.reach = fields.reach;
 
 				if (fields.bench !== undefined) verifier.bench = fields.bench;
+				yield* writeVerifier(runDir, verifier);
+				const report = yield* contestant.report(runDir);
+				const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null, resources: resourceUse };
+
+				if (replay !== undefined) recordings.replay = replay;
+				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
+				const agentOutcome = report?.agentOutcome ?? null;
+				const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, true);
+				const offWorld = startedOffWorld(yield* serverTelemetryIn(runDir), player, stage.world);
+				const status = statusOf({ optionsChanged, offWorld, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied });
 				const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
 
 				if (stage.plan.steps.length > 0) extra.interventions = watched.interventions.sent;
 
 				if (report?.code !== undefined) extra.code = report.code;
 
+				const validity: Types.Mutable<Validity> = {
+					status,
+					client_options_changed: optionsChanged,
+					paused_s: round(pausedS, 1),
+					unresumed_wait: unresumed,
+					rate_limited_calls: rateLimitedCalls,
+					rate_limit_waits: waits.count,
+					rate_limit_wait_s: round(waits.waitS, 1),
+					agent_outcome: agentOutcome,
+				};
+
+				if (availability !== undefined) validity.availability = availability;
+
 				const scored = yield* record({
 					outcome: "scored",
 					verifier,
-					validity: {
-						status,
-						client_options_changed: optionsChanged,
-						paused_s: round(pausedS, 1),
-						unresumed_wait: unresumed,
-						rate_limited_calls: rateLimitedCalls,
-						rate_limit_waits: waits.count,
-						rate_limit_wait_s: round(waits.waitS, 1),
-						agent_outcome: agentOutcome,
-					},
+					validity,
 					usage: report?.usage ?? null,
 					recordings,
 					extra,

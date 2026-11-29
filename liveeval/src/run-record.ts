@@ -89,7 +89,7 @@ const ReachScore = Schema.Struct({
 
 const Region = Schema.Array(Schema.Int);
 
-const Verifier = Schema.Struct({
+export const Verifier = Schema.Struct({
 	rewards: Schema.Record(Schema.String, Schema.Number),
 	end: Schema.String,
 	done: Schema.Boolean,
@@ -134,6 +134,14 @@ const Validity = Schema.Struct({
 	rate_limit_waits: Schema.optionalKey(Count),
 	rate_limit_wait_s: Schema.optionalKey(Seconds),
 	agent_outcome: Schema.NullOr(Schema.String),
+	/** `Availability` in `availability.ts`; an agent's run since it was recorded. */
+	availability: Schema.optionalKey(
+		Schema.Struct({
+			window_s: Seconds,
+			out_s: Schema.Struct({ rate_limit: Seconds, control: Seconds, client_gone: Seconds }),
+			available_share: Schema.Number,
+		}),
+	),
 });
 
 const Tokens = Schema.Struct({

@@ -1,8 +1,8 @@
 import { expect, test } from "bun:test";
-import { Effect, Schema } from "effect";
+import { Schema } from "effect";
 import { agentVersion, canonical, comparison, Described, digest, parseJson, pythonJson, RunRecord, taskVersion, type Description, type RecordJson } from "../src/run-record.ts";
-import { agentSettings, decodeManifest } from "../src/run-files.ts";
-import { runRecord } from "./fixtures.ts";
+import { agentSettings } from "../src/run-files.ts";
+import { agentManifest, runRecord } from "./fixtures.ts";
 
 test("numbers, strings and key order match texts Python wrote", () => {
 	expect(pythonJson([300, 1e-5, 0.0001, 1e16, 9999999999999998, 0.1, -0, 1.5e300, 5e-324, 123456789.125, NaN, Infinity, -Infinity])).toBe(
@@ -77,31 +77,14 @@ test("agent settings from before the knowledge seed was recorded still compare",
 });
 
 test("the image window the manifest names is a condition: windowed runs do not compare with runs from before it, and a manifest without one makes it unknown", () => {
-	const manifest = {
-		versions: { imageId: `sha256:${"f".repeat(64)}` },
-		models: { main: { route: "anthropic", model: "claude-haiku-5-5" } },
-		mainModel: "main",
-		tools: { available: ["bash"], disabled: [] },
-		limits: { timeCapS: 300 },
-		pause: { maxS: 60 },
-		switches: { crosshair: false },
-		knowledge: { seedSha256: null },
-	};
+	const { imageWindow: _, ...withoutWindow } = agentManifest;
 
 	const compared = (imageWindow?: { min: number; max: number }) =>
-		comparison({ ...description, agent: agentSettings(Effect.runSync(decodeManifest(JSON.stringify(imageWindow === undefined ? manifest : { ...manifest, imageWindow }))), []) });
+		comparison({ ...description, agent: agentSettings(imageWindow === undefined ? withoutWindow : { ...withoutWindow, imageWindow }, []) });
 
 	expect(compared({ min: 8, max: 16 })).toMatch(/^[0-9a-f]{12}$/);
 	expect(compared({ min: 8, max: 16 })).not.toBe(compared({ min: 4, max: 16 }));
 	expect(compared()).toBeNull();
-});
-
-test("a manifest whose model runs at effort max is read, and the effort is in its settings", () => {
-	const manifest = { models: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "max" } }, outcome: { ended: "finished" } };
-	const read = Effect.runSync(decodeManifest(JSON.stringify(manifest)));
-
-	expect(read.outcome).toEqual({ ended: "finished" });
-	expect(JSON.stringify(agentSettings(read, []))).toContain("moonshotai-kimi-k3.1-pro-trial@max");
 });
 
 test("counts from the REPL era are not part of the record", () => {

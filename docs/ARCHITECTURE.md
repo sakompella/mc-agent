@@ -31,7 +31,7 @@ An agent plays Minecraft from what a player sees on screen, read first as text, 
 5. The bridge in the client mod serves frames and applies input on the game thread; the hidden client is `lamo`, a player on the Paper server.
 6. While the agent plays, `liveeval` polls the server for milestones, records the client's screen and freezes the game while the run is paused, for a model rate limit or a lost control session.
 7. At done or the time cap `liveeval` tells the agent the run is over (SIGUSR1); the agent gets one post-run turn to file papercuts and leave programs and notes for its later runs, and stops. `liveeval` scores, restores the arena and writes `run.json`.
-8. The run viewer replays the run from its records; `liveeval history`, `bench report` and `export-harbor` read `run.json`.
+8. The run viewer replays the run from its records; `liveeval history`, `bench report` and `export-harbor` read `run.json`, and `liveeval rescore` judges it again with the current code.
 
 The agent gets only what a player's screen shows (ADR-0030): no coordinates, F3 data beyond the camera's pitch and yaw and the in-block position, server state or evaluator data.
 

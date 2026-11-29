@@ -103,6 +103,18 @@ test("a run whose client options changed is an errored trial of its own kind nam
 		expect([info.exception_type, info.exception_message]).toEqual(["ClientOptionsChanged", "client options changed from the template or from before the run: guiScale, key_key.use"]);
 	}));
 
+test("each invalid status is an errored trial of its own Harbor exception type", () =>
+	withFixture(async (fixture) => {
+		const statuses = { "rate-limited": "ApiRateLimitError", "off-world": "OffTaskWorld", unavailable: "AgentUnavailable", "no-play": "AgentUnavailable" };
+
+		for (const status of Object.keys(statuses)) {
+			rewrite(fixture, { runId: "agent", task: "table", doneS: 120, capS: 600, status });
+			await exportRuns(fixture, false, join(fixture.root, "jobs", status));
+		}
+
+		expect(Object.fromEntries(Object.keys(statuses).map((status) => [status, json(join(fixture.root, "jobs", status, "agent", "result.json")).exception_info.exception_type]))).toEqual(statuses);
+	}));
+
 test("a run named twice, as overlapping globs do, is one trial and leaves the job as naming it once", () =>
 	withFixture(async (fixture) => {
 		await exportRuns(fixture);

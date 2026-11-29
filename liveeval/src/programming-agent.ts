@@ -6,12 +6,13 @@ import { relative } from "node:path";
 import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
-import type { TraceLine } from "../../sandbox/src/records.ts";
+import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
+import { agentPauses } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
-import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, MANIFEST_UNREADABLE, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
 import { taskNamed } from "./bench-tasks.ts";
 import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
 import { RunFailed } from "./world-backup.ts";
@@ -124,14 +125,65 @@ const jsonLines = (path: string) =>
 		return (yield* fs.exists(path)) ? (yield* fs.readFileString(path)).split("\n").filter((line) => line.trim() !== "").length : 0;
 	}).pipe(Effect.orElseSucceed(() => 0));
 
-const readManifest = (path: string) =>
+/** The manifest's `outcome`, which the runtime writes as an object once the run ended; null before. */
+const outcomeOf = (manifest: RecordedManifest | null): { readonly [key: string]: Json } | null => {
+	const outcome = manifest?.outcome ?? null;
+
+	return Predicate.isObject(outcome) && !Array.isArray(outcome) ? outcome : null;
+};
+
+const NO_MANIFEST = "no agent manifest";
+
+const NO_OUTCOME = "no outcome in the agent's manifest";
+
+/**
+ * How each message `agentReport` fails with when the agent's records, not its play, leave no score starts: such a run played to its end, and `verifier.json`
+ * keeps its score (#258). An outcome that is not an end is the agent's own failure, not one of these.
+ */
+export const RECORDS_FAILURES: ReadonlyArray<string> = [MANIFEST_UNREADABLE, NO_MANIFEST, NO_OUTCOME];
+
+/**
+ * What an agent's run directory says of its run, for the run record's usage and validity, with `clientFrames` as the evaluator recorded them. `ended` is how the
+ * agent's process ended: its exit code, whether the evaluator stopped it (SIGTERM or a planned kill) and whether it was a planned kill. Fails when the agent left no
+ * score: no manifest, a manifest that does not parse, no outcome though it ended by itself, or an outcome that is not an end (`agent failed`), but after a kill.
+ */
+export const agentReport = (records: string, ended: { readonly exitCode: number | null; readonly stopped: boolean; readonly killed: boolean }, clientFrames: AgentReport["clientFrames"]) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
+		const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
+		const manifest = yield* readAgentManifest(manifestFile);
 
-		const empty: Manifest = {};
+		if (manifest === null) return yield* new RunFailed({ reason: `${NO_MANIFEST} after agent exit ${String(ended.exitCode)}: ${manifestFile}` });
+		const outcome = outcomeOf(manifest);
 
-		return (yield* fs.exists(path)) ? Option.getOrElse(yield* Effect.option(Effect.flatMap(fs.readFileString(path), decodeManifest)), () => empty) : empty;
-	}).pipe(Effect.orElseSucceed((): Manifest => ({})));
+		if (outcome === null && !ended.stopped) return yield* new RunFailed({ reason: `${NO_OUTCOME} after agent exit ${String(ended.exitCode)}: ${manifestFile}` });
+
+		if (outcome !== null && !("ended" in outcome) && !(ended.killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
+		const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+		const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+		const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
+		const { usage, rateLimitedCalls } = traceUse(trace);
+		const pauses = yield* agentPauses(manifest, trace, `${records}/${AGENT_FILES.rate_limits}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+
+		const idle =
+			outcome !== null && "idleS" in outcome
+				? {
+						idle_s: numberOr(outcome["idleS"], 0),
+						last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null,
+						quiet_s: numberOr(outcome["quietS"], 0),
+						nudges: numberOr(outcome["nudges"], 0),
+					}
+				: {};
+
+		return {
+			usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },
+			agentOutcome: outcome === null ? null : textOr(outcome["ended"], "interrupted"),
+			rateLimitedCalls,
+			pauses,
+			clientFrames,
+			code,
+		} satisfies AgentReport;
+	});
 
 export interface ProgrammingAgentOptions {
 	readonly root: string;
@@ -215,9 +267,11 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 
 				const written = yield* fs.readFile(manifest).pipe(Effect.orDie);
 				const read = { path: relative(dir, manifest), sha256: createHash("sha256").update(written).digest("hex") };
-				const parsed = yield* decodeManifest(new TextDecoder().decode(written)).pipe(Effect.orElseSucceed((): Manifest => ({})));
+				const parsed = parseRecordedManifest(new TextDecoder().decode(written));
 
-				return { settings: agentSettings(parsed, []), manifest: read };
+				if (parsed.isErr()) return yield* new RunFailed({ reason: `the agent's first manifest is unreadable: ${manifest}: ${parsed.error.message}` });
+
+				return { settings: agentSettings(parsed.value, []), manifest: read };
 			});
 
 		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>
@@ -332,38 +386,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				yield* Effect.raceFirst(exitsWithin(running, POST_RUN_WAIT), Effect.as(cut, false));
 			});
 
-		const report = (dir: string) =>
-			Effect.gen(function* () {
-				const records = agentDir(dir);
-				const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
-				const outcome = (yield* readManifest(manifestFile)).outcome ?? null;
-
-				if (outcome === null && !(terminated || killed)) return yield* new RunFailed({ reason: `agent exit ${String(child?.exitCode)} without an outcome in ${manifestFile}` });
-
-				if (outcome !== null && !("ended" in outcome) && !(killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
-				const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
-				const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
-				const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
-				const { usage, rateLimitedCalls } = traceUse(trace);
-
-				const idle =
-					outcome !== null && "idleS" in outcome
-						? {
-								idle_s: numberOr(outcome["idleS"], 0),
-								last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null,
-								quiet_s: numberOr(outcome["quietS"], 0),
-								nudges: numberOr(outcome["nudges"], 0),
-							}
-						: {};
-
-				return {
-					usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },
-					agentOutcome: outcome === null ? null : textOr(outcome["ended"], "interrupted"),
-					rateLimitedCalls,
-					clientFrames: framesSummary,
-					code,
-				};
-			});
+		const report = (dir: string) => agentReport(agentDir(dir), { exitCode: child?.exitCode ?? null, stopped: terminated || killed, killed }, framesSummary);
 
 		return {
 			kind: "programming",
@@ -379,10 +402,12 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			stop,
 			kill,
 			agent: (dir) =>
-				Effect.map(readManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`), (manifest) =>
-					agentRecord({ name: "programming", label: options.spec.label, cmd: command, args: [], sourceFrameSize, agentDir: agentDir(dir), manifest }),
+				readAgentManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`).pipe(
+					// A scored record is written only after `report` read the same manifest, so only a failed record, whose failure names the unreadable manifest, gets none.
+					Effect.orElseSucceed(() => null),
+					Effect.map((manifest) => agentRecord({ name: "programming", label: options.spec.label, cmd: command, args: [], sourceFrameSize, agentDir: agentDir(dir), manifest })),
 				),
-			settings: Effect.sync(() => started?.settings ?? agentSettings({}, [])),
+			settings: Effect.sync(() => started?.settings ?? agentSettings(null, [])),
 			manifest: Effect.sync(() => started?.manifest ?? null),
 			process: Effect.sync(() => (child?.pid === undefined || runDir === undefined ? null : { pid: child.pid, workspace: `${agentDir(runDir)}/workspace` })),
 			report,

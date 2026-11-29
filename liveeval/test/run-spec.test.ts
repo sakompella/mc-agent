@@ -9,7 +9,7 @@ import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { conditionsDigest, encodeSpec, gridReachOf, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
 import { comparison, RunRecord } from "../src/run-record.ts";
-import { description, runRecord } from "./fixtures.ts";
+import { agentManifest, description, runRecord } from "./fixtures.ts";
 
 type Encoded = typeof RunSpec.Encoded;
 
@@ -237,8 +237,8 @@ test("a record from before run specs still reads, and its description compares a
 test("a spec's compaction thresholds, as the manifest records them, join the description's agent settings and set runs apart", () => {
 	const compaction = { background_start_tokens: 20_000 };
 
-	expect(agentSettings({ compaction }, []).compaction).toEqual(compaction);
-	expect(agentSettings({ compaction: null }, []).compaction).toBeUndefined();
+	expect(agentSettings({ ...agentManifest, compaction }, []).compaction).toEqual(compaction);
+	expect(agentSettings({ ...agentManifest, compaction: null }, []).compaction).toBeUndefined();
 	expect(comparison(description({ agent: { compaction } }))).not.toBe(comparison(description()));
 	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
 });

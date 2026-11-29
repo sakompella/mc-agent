@@ -10,6 +10,8 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 |---|---|
 | `run.json` | The run record ("The run record" below). |
 | `result.json` | The score as a flat row, written from `run.json` (`LIVE_TESTS.md`). |
+| `verifier.json` | The record's `verifier` section, written once play ends and before the agent's records are read, so a run that then fails keeps its score (`liveeval rescore`). |
+| `rescored.json` | Only after `liveeval rescore --write`: the record the current code would write for the run (`LIVE_TESTS.md`, "Validity"). `run.json` stays as it was. |
 | `description.json` | The trial description, written before the run and again once the agent's manifest is read. |
 | `spec.json` | The run spec as the run played it (`LIVE_TESTS.md`, "The run spec"): a spec `liveeval run` takes again. |
 | `agent-spec.json` | The spec the agent was given: the run's, playing the drawn objective for the run's cap. Runs from before run specs have `ai-config.json`, the agent's model table, instead. |
@@ -68,7 +70,7 @@ Every run leaves `run.json`: one record in a versioned shape that stays stable a
 | `trial` | Run id, set, host, player, the run directory, and in UTC when the directory was made and when the record was written. |
 | `verifier` | `rewards` (`{"done": 1.0}` or `0.0`), and how the run ended, time to done, milestones, deaths, the restored region and whether and when the player left it; for the reach task also `reach`, its distances, falls and stall bound (`LIVE_TESTS.md`, "The reach task"). |
 | `interventions` | Only in a run with a plan: the kill the evaluator sent and what it did (`LIVE_TESTS.md`, "Kills mid-run"). |
-| `validity` | `status` (`ok`, or `rate-limited` or `options-changed`: not a valid score), `client_options_changed` (the guarded client settings that differ from the template or from before the run), paused time, the unresumed wait, rate-limited calls and the agent's outcome. |
+| `validity` | `status` (`ok`, or one of `options-changed`, `off-world`, `rate-limited`, `unavailable` and `no-play`: not a valid score; `LIVE_TESTS.md`, "Validity"), `client_options_changed` (the guarded client settings that differ from the template or from before the run), paused time, the unresumed wait, rate-limited calls, the agent's outcome and, for an agent's run, `availability`: the window of play from the agent's start to its post-run turn (`window_s`), the seconds outside the frozen time (`paused_s`; none in a team run, whose game plays on) lost to rate-limit pauses, control outages and client outages (`out_s`), and the share of the unfrozen window with none (`available_share`). |
 | `usage` | Cost, tokens and the counts of the trace and records. `null` for a human. |
 | `code` | What the agent's code did: executions, programs, reruns, time running programs against time in a turn and idle, game requests and plumbing errors, AI calls, papercuts (`LIVE_TESTS.md`, "Code metrics"). Only for an agent, and not in records from before it. It stays out of the Harbor export. |
 | `recordings` | The summaries of the server's telemetry, of the client frames and, from records written since it, of the resources (`resources`, "Resources" below). |
@@ -121,6 +123,8 @@ An export may leave this machine, so it names no host, address, user or absolute
 | `verifier.rewards` of a valid scored run | `verifier_result.rewards`, `verifier/reward.json` |
 | a `rate-limited` run | `exception_info` of type `ApiRateLimitError`, no `verifier_result` |
 | an `options-changed` run | `exception_info` of type `ClientOptionsChanged` naming the settings, no `verifier_result` |
+| an `off-world` run | `exception_info` of type `OffTaskWorld`, no `verifier_result` |
+| an `unavailable` or `no-play` run | `exception_info` of type `AgentUnavailable` with its available share and outages, no `verifier_result` |
 | `outcome: failed`, `failure` | `exception_info` (`exception_type`, `exception_message`; no traceback), no `agent_result` |
 | `usage.tokens` | `agent_result.n_input_tokens` (input + cache reads + cache writes), `n_cache_tokens` (cache reads), `n_output_tokens`; cache writes also in `metadata` |
 | `usage.cost_usd` | `agent_result.cost_usd` |

@@ -1,13 +1,20 @@
 import { hostname } from "node:os";
 import { relative } from "node:path";
 import { Effect, FileSystem, Predicate, Schema, type Types } from "effect";
-import { writeAtomic } from "./world-backup.ts";
-import { agentVersion, type Description, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment } from "./run-record.ts";
+import { parseRecordedManifest, type RecordedManifest } from "../../sandbox/src/records.ts";
+import { RunFailed, writeAtomic } from "./world-backup.ts";
+import { agentVersion, type Description, type ManifestCode, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment, Verifier as VerifierSection } from "./run-record.ts";
 
 export const RECORD = "run.json";
 
 /** `result(record)`, written beside a scored record. */
 export const RESULT = "result.json";
+
+/** The run's `verifier` section, written once play ends and before the agent's records are read, so a run whose records then fail keeps its score for `rescore` (#258). */
+export const VERIFIER = "verifier.json";
+
+/** The record `liveeval rescore --write` makes for a run with the current code, beside the run's own, which it never changes. */
+export const RESCORED = "rescored.json";
 
 /** The trial description, written before the attempt and again once the agent's manifest is read; the record copies it. */
 export const DESCRIPTION = "description.json";
@@ -60,40 +67,28 @@ export const UNKNOWN_SERVER: Description["server"] = { paper: null, telemetry_pl
 
 export const UNKNOWN_CLIENT: Description["client"] = { machine: null, minecraft: null, mod: null, mod_sha256: null, renderer: null, frame: null, fov: null, gamma: null };
 
-/** The agent's manifest as far as the evaluator reads it; every part is optional, as a run can die before it is written. */
-export const Manifest = Schema.Struct({
-	code: Schema.optionalKey(
-		Schema.NullOr(
-			Schema.Struct({
-				commit: Schema.NullOr(Schema.String),
-				dirty: Schema.NullOr(Schema.Boolean),
-				diffSha256: Schema.optionalKey(Schema.NullOr(Schema.String)),
-				untrackedSha256: Schema.optionalKey(Schema.NullOr(Schema.String)),
-			}),
-		),
-	),
-	models: Schema.optionalKey(
-		Schema.Record(Schema.String, Schema.Struct({ route: Schema.String, model: Schema.String, effort: Schema.optionalKey(Schema.Literals(["low", "medium", "high", "max"])) })),
-	),
-	switches: Schema.optionalKey(Schema.Record(Schema.String, Schema.NullOr(Schema.Union([Schema.Boolean, Schema.Number])))),
-	versions: Schema.optionalKey(Schema.Struct({ imageId: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
-	mainModel: Schema.optionalKey(Schema.NullOr(Schema.String)),
-	tools: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-	limits: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-	pause: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-	knowledge: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-	imageWindow: Schema.optionalKey(Schema.NullOr(Schema.Struct({ min: Schema.Int, max: Schema.Int }))),
-	compaction: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-	outcome: Schema.optionalKey(Schema.NullOr(Schema.JsonObject)),
-});
+/** How a manifest that does not parse fails the run, then its path and where it breaks the schema. */
+export const MANIFEST_UNREADABLE = "manifest unreadable";
 
-export type Manifest = typeof Manifest.Type;
+/**
+ * The agent's manifest at `path`, read with the sandbox's own parser; null before the agent wrote one. A manifest this revision does not read
+ * fails the run as unreadable, never as a run without an outcome (#258).
+ */
+export const readAgentManifest = (path: string): Effect.Effect<RecordedManifest | null, RunFailed, FileSystem.FileSystem> =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
 
-export const decodeManifest = Schema.decodeUnknownEffect(Schema.fromJsonString(Manifest));
+		if (!(yield* fs.exists(path))) return null;
+		const parsed = parseRecordedManifest(yield* fs.readFileString(path));
 
-const modelsOf = (manifest: Manifest): globalThis.Record<string, string> =>
+		if (parsed.isErr()) return yield* new RunFailed({ reason: `${MANIFEST_UNREADABLE}: ${path}: ${parsed.error.message}` });
+
+		return parsed.value;
+	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RunFailed({ reason: `${MANIFEST_UNREADABLE}: ${path}: ${error.message}` }))));
+
+const modelsOf = (manifest: RecordedManifest): globalThis.Record<string, string> =>
 	Object.fromEntries(
-		Object.entries(manifest.models ?? {}).map(([alias, model]) => [alias, `${model.route}/${model.model}${model.effort === undefined || model.effort === "medium" ? "" : `@${model.effort}`}`]),
+		Object.entries(manifest.models).map(([alias, model]) => [alias, `${model.route}/${model.model}${model.effort === undefined || model.effort === "medium" ? "" : `@${model.effort}`}`]),
 	);
 
 /** Who played: for an agent, the code, models and switches its manifest names, if it got as far as writing one. */
@@ -104,9 +99,10 @@ export const agentRecord = (options: {
 	readonly args: ReadonlyArray<string>;
 	readonly sourceFrameSize: Agent["source_frame_size"];
 	readonly agentDir: string | null;
-	readonly manifest: Manifest;
+	/** Null before the agent wrote one. */
+	readonly manifest: RecordedManifest | null;
 }): Agent => {
-	const code = options.manifest.code ?? { commit: null, dirty: null };
+	const code: ManifestCode = options.manifest?.code ?? { commit: null, dirty: null };
 
 	return {
 		name: options.name,
@@ -116,8 +112,8 @@ export const agentRecord = (options: {
 		dirty: code.dirty,
 		diff_sha256: code.diffSha256 ?? null,
 		untracked_sha256: code.untrackedSha256 ?? null,
-		models: modelsOf(options.manifest),
-		switches: options.manifest.switches ?? {},
+		models: options.manifest === null ? {} : modelsOf(options.manifest),
+		switches: options.manifest?.switches ?? {},
 		source_frame_size: options.sourceFrameSize,
 		cmd: options.cmd,
 		args: options.args,
@@ -126,15 +122,17 @@ export const agentRecord = (options: {
 };
 
 /** The agent's settings for the trial description; `compaction` only when the run's spec set compaction settings of its own (thresholds, summary prompt). */
-export const agentSettings = (manifest: Manifest, args: ReadonlyArray<string>): AgentSettings => {
+export const agentSettings = (manifest: RecordedManifest | null, args: ReadonlyArray<string>): AgentSettings => {
+	if (manifest === null) return { image_id: null, models: null, main_model: null, tools: null, resources: null, pause: null, switches: null, knowledge: null, image_window: null, args };
+
 	const settings: Types.Mutable<AgentSettings> = {
-		image_id: manifest.versions?.imageId ?? null,
-		models: manifest.models === undefined ? null : modelsOf(manifest),
-		main_model: manifest.mainModel ?? null,
-		tools: manifest.tools ?? null,
-		resources: manifest.limits ?? null,
-		pause: manifest.pause ?? null,
-		switches: manifest.switches ?? null,
+		image_id: manifest.versions.imageId,
+		models: modelsOf(manifest),
+		main_model: manifest.mainModel,
+		tools: manifest.tools,
+		resources: manifest.limits,
+		pause: manifest.pause,
+		switches: manifest.switches,
 		knowledge: manifest.knowledge ?? null,
 		image_window: manifest.imageWindow ?? null,
 		args,
@@ -283,7 +281,11 @@ const encodeDescribed = (described: typeof Described.Type): RecordJson => Schema
 
 export const writeRecord = (runDir: string, record: Record) => writeAtomic(`${runDir}/${RECORD}`, `${jsonText(encodeRecord(record), 2)}\n`);
 
+export const writeRescored = (runDir: string, record: Record) => writeAtomic(`${runDir}/${RESCORED}`, `${jsonText(encodeRecord(record), 2)}\n`);
+
 export const writeResult = (runDir: string, row: typeof ResultRow.Type) => writeAtomic(`${runDir}/${RESULT}`, jsonText(encodeRow(row)));
+
+export const writeVerifier = (runDir: string, verifier: Verifier) => writeAtomic(`${runDir}/${VERIFIER}`, `${jsonText(Schema.encodeSync(VerifierSection)(verifier), 2)}\n`);
 
 export const writeSpec = (runDir: string, spec: Schema.JsonObject) => writeAtomic(`${runDir}/${SPEC}`, `${JSON.stringify(spec, null, 2)}\n`);
 
