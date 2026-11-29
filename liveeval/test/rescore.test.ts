@@ -34,7 +34,7 @@ const rescored = (runDir: string) => Effect.runPromise(rescoreRun(runDir).pipe(E
 
 test("a run that failed after play because its manifest was misread is scored again from the score it wrote when play ended, and without that score says it is lost (#258)", async () => {
 	const failure = { type: "RunFailed", message: "agent exit 0 without an outcome in /elsewhere/records/manifest.json" };
-	const runDir = recorded("kimi-258", { runId: "kimi-258", family: "bench", task: "T13", failure }, { outcome: { ended: "finished", idleS: 0, quietS: 0, lastTurnS: 880, nudges: 0 } });
+	const runDir = recorded("run-258", { runId: "run-258", family: "bench", task: "T13", failure }, { outcome: { ended: "finished", idleS: 0, quietS: 0, lastTurnS: 880, nudges: 0 } });
 
 	writeFileSync(join(runDir, "verifier.json"), JSON.stringify({ rewards: { done: 1, iron_ingots: 3 }, end: "time", done: true, time_to_done_s: 610.2, run_s: 900, milestones: {}, deaths: 2 }));
 	const { row, record } = await rescored(runDir);
@@ -51,8 +51,8 @@ test("a team player that spent its run in a rate-limit cooldown, scored ok when 
 	const pauses = [32, 64, 128, 256, 512].map((wait, index) => ({ t: iso(10 + index * 160), kind: "rate-limit-wait", service: "main", status: 429, wait_ms: wait * 1000, retry_after_ms: null }));
 
 	const runDir = recorded(
-		"team-kimi",
-		{ runId: "team-kimi", family: "bench", task: "T13", sections: { verifier: { bench: { team_run: "team" } } } },
+		"team-player",
+		{ runId: "team-player", family: "bench", task: "T13", sections: { verifier: { bench: { team_run: "team" } } } },
 		{ outcome: { ended: "finished" }, pauses: [...pauses, { t: iso(880), kind: "rate-limit-resume", paused_ms: 870_000 }] },
 	);
 
