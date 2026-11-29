@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-10-09
-- Approved by: the user (from OWNER_RULES.md, 2026-10-09; workers, review and merges updated by the user, 2026-10-23; effort, 2026-10-24)
+- Approved by: the user (from OWNER_RULES.md, 2026-10-09; workers, review and merges updated by the user, 2026-10-23; effort, 2026-10-24; Claude workers and a fresh Opus reviewer in place of the other-family reviewer, Aditya, 2026-11-29)
 
 These rules were in `docs/OWNER_RULES.md` (first in HANDOFF.md's hard rules, 2026-10-09) until 2026-10-15, when they moved here and the file was removed.
 
@@ -14,8 +14,8 @@ Agents and the workers they start need a few standing rules for how to work in t
 
 Workers and verification:
 
-- Workers are Opus (`claude/claude-opus-5-5`) or Sol (`gpt/gpt-6.1-sol`). Every model, writer or reviewer, runs at medium effort.
-- A code change gets one reviewer from the other model family than its writer: Sol reviews what Opus writes, Opus reviews what Sol writes, until the reviewer approves. Small code changes need no review. Docs changes, especially straightforward ones, need no review subagent; the coordinating agent checks them itself.
+- Workers are Claude models: Opus (`claude/claude-opus-5-5`) for code, Sonnet or Haiku for small bounded work. Every model, writer or reviewer, runs at medium effort unless the task needs more.
+- A code change gets one fresh reviewer that did not write it: another Opus session with its own context, until the reviewer approves. Small code changes need no review. Docs changes, especially straightforward ones, need no review subagent; the coordinating agent checks them itself.
 - A branch with several commits lands with an explicit `--no-ff` merge commit. A single small commit lands on main directly, with no merge commit.
 - Verify every worker's output yourself before reporting. Run the tests, read the diffs and check live state.
 
