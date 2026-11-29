@@ -229,24 +229,27 @@ object Lamo : ClientModInitializer {
     }
 
     /**
-     * The newest picture once it shows the newest frame after [awaitFreshFrame], whose wait it includes; an older one when none came within
-     * [PICTURE_WAIT_NANOS], and null before the first. Captures read pixels back only when a request like this asks for them. HTTP threads.
+     * Waits until the newest picture shows the newest frame after [awaitFreshFrame], whose wait it includes, or [PICTURE_WAIT_NANOS] passed; the caller then
+     * takes [newestPicture]. Captures read pixels back only when a request like this asks for them. HTTP threads.
      */
-    internal fun awaitPicture(): Frame? {
+    internal fun awaitPicture() {
         pixelsWanted.set(true)
         awaitFreshFrame()
-        val target = newest?.id ?: return newestPicture
+        val target = newest?.id ?: return
+        // A picture of the newest frame needs no other: a waiter that still lacks one asks again below.
+        if (pictured(target)) pixelsWanted.set(false)
         val start = System.nanoTime()
-        while ((newestPicture?.meta?.id ?: 0) < target && System.nanoTime() - start < PICTURE_WAIT_NANOS) {
+        while (!pictured(target) && System.nanoTime() - start < PICTURE_WAIT_NANOS) {
             // Without a readback in flight, no capture so far has the pixels: ask for them with the next one.
-            if (!busy.get() && (newestPicture?.meta?.id ?: 0) < target) {
+            if (!busy.get() && !pictured(target)) {
                 pixelsWanted.set(true)
                 demand?.want()
             }
             Thread.sleep(1)
         }
-        return newestPicture
     }
+
+    private fun pictured(frame: Long) = (newestPicture?.meta?.id ?: 0) >= frame
 
     internal fun demandStats(): Map<String, Any> = demand?.snapshot().orEmpty()
 
