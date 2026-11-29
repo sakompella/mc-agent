@@ -22,7 +22,6 @@ import {
 	type ActionOutcome,
 	type GameAction,
 	type Papercut,
-	PROTOCOL_VERSION,
 	LOG_LIMITS,
 	parseRuntimeRequest,
 	parseSandboxRequest,
@@ -322,7 +321,6 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		if (request.kind === "hello") {
 			if (execution !== null) return refused(id, { code: "bad-request", message: "this connection said hello already" }, "hello");
 
-			if (request.protocol !== PROTOCOL_VERSION) return refused(id, { code: "bad-request", message: `this broker speaks protocol ${PROTOCOL_VERSION}`, field: "/protocol" }, "hello");
 			const source = request.program?.source ?? null;
 
 			const started: Execution = {
@@ -349,7 +347,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			connection.execution = started;
 
 			return {
-				response: ok<"hello">({ run, execution: started.id, protocol: PROTOCOL_VERSION }),
+				response: ok<"hello">({ run, execution: started.id }),
 				kind: "event",
 				name: "hello",
 				status: "ok",

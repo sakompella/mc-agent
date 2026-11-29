@@ -7,17 +7,13 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
-import { MCSDK_DIR, statePodman, testLibraries } from "./support.ts";
+import { brokerSocketAt, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { containerSkip, MCSDK_DIR, statePodman, testLibraries } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const podman = await checkPodman(process.env);
-
-const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE])).code === 0;
-
-if (!available) console.warn(`SKIPPED container ExecutionEnv: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
+const available = (await containerSkip("container ExecutionEnv", IMAGE)) === null;
 
 async function withLaunchSpec(use: (spec: Omit<SandboxSpec, "command" | "interactive">) => Promise<void>): Promise<void> {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "env-test-")));

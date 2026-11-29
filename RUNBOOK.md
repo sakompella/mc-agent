@@ -29,6 +29,16 @@ Run `(cd tools && bun test test/git-hooks.test.ts)` inside `nix develop` to test
 
 On a Linux host with a systemd user manager, run the merge gate, test suites and builds that agents start through `tools/bounded.sh COMMAND...`, for example `tools/bounded.sh nix develop -c tools/verify.sh`. It puts the command in its own systemd scope limited to 8 GB of memory, no swap and 4096 tasks, so a runaway command, such as a launcher script that runs its own file, ends at the task limit with `fork: Resource temporarily unavailable` and does not grow to 9,000 processes and 8 GB. `BOUNDED_MEMORY_MAX` and `BOUNDED_TASKS_MAX` change the limits.
 
+## Land a branch
+
+From the checkout that has `main` checked out, land a worker's branch from its worktree:
+
+```sh
+tools/land.sh BRANCH "SUMMARY"
+```
+
+It rebases the branch on `main` in its worktree, or leaves it as it is when `main` is already in it. It runs the merge gate there under `tools/bounded.sh`; the gate builds and loads the sandbox images when the sandbox's tests run. It merges with `--no-ff` and the message `Merge branch BRANCH: SUMMARY`, or fast-forwards a branch of one commit (ADR-0031). Then it removes the worktree, with its launcher state and that state's podman pause process; the branch stays. It stops at a rebase conflict, a failed gate or a `main` that moved while the gate ran, and changes nothing on `main` then. It pushes `main` only with `--push`. The gate runs as the scope `lamo-gate-BRANCH.scope` (each character of BRANCH other than a letter, digit, `_`, `.` or `-` becomes `-`; `BOUNDED_UNIT` in `tools/bounded.sh`). Stop it with `systemctl --user stop lamo-gate-BRANCH.scope`, never with `pkill` by command line: every gate has the same one.
+
 ## Commands
 
 ```sh

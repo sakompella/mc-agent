@@ -6,17 +6,14 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { containerEnv } from "../src/agent.ts";
 import type { ContainerExecutionEnv } from "../src/container-env.ts";
-import { checkPodman, imageRef, unshare } from "../src/launcher.ts";
+import { imageRef, unshare } from "../src/launcher.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import { PROTOCOL_VERSION } from "../src/protocol.ts";
-import { rawExecution, readTrace, simRuntime, statePodman, testerSays } from "./support.ts";
+import { containerSkip, rawExecution, readTrace, simRuntime, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const podman = await checkPodman(process.env);
-
-const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE])).code === 0;
+const available = (await containerSkip("fork container tests", IMAGE)) === null;
 
 const until = async (predicate: () => boolean): Promise<void> => {
 	const deadline = performance.now() + 10000;
@@ -63,7 +60,7 @@ const socket = createConnection("/run/broker.sock");
 let pending = "";
 let index = 0;
 const requests = [
-{ id: "hello", kind: "hello", protocol: ${PROTOCOL_VERSION}, parent: process.env.MCSDK_PARENT },
+{ id: "hello", kind: "hello", parent: process.env.MCSDK_PARENT },
 { id: "take", kind: "control.take" },
 { id: "release", kind: "control.release" },
 { id: "say", kind: "say", text: "must not send" }

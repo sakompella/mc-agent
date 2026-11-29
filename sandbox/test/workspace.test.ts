@@ -2,18 +2,14 @@ import { describe, expect, test } from "bun:test";
 import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
 import { getOrThrow } from "@earendil-works/pi-durable/env";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
-import { simRuntime, statePodman } from "./support.ts";
+import { brokerSocketAt, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
+import { containerSkip, simRuntime } from "./support.ts";
 import { World } from "./sim/world.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const podman = await checkPodman(process.env);
-
-const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE])).code === 0;
-
-if (!available) console.warn(`SKIPPED workspace container tests: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
+const available = (await containerSkip("workspace container tests", IMAGE)) === null;
 
 /** A container on a fresh run's workspace and broker, against the simulator playing `world`, and a way to run a command in `/work/code` there. */
 const codeRun = async (world: World = new World()) => {

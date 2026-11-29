@@ -27,7 +27,6 @@ import type {
 	WireOutcome,
 } from "./public.ts";
 import { createEvents, createWaitFor } from "./events.ts";
-import { PROTOCOL } from "./protocol.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
 export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
@@ -39,7 +38,7 @@ type Answer = { id: string; ok: true; result: unknown } | { id: string | null; o
 /**
  * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
  * It opens on the first exchange and holds the process open only while an exchange waits, unless that exchange is `idle`: one that waits for an event nobody needs.
- * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`. A broker that refuses `hello` speaks another protocol, and every exchange throws.
+ * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`. A broker that refuses `hello` makes every exchange throw. The broker and the SDK come from one checkout (the runtime copies the SDK into each run), so they speak the same requests.
  */
 const brokerConnection = (socketPath: string, hello: () => Hello) => {
 	const waiting = new Map<string, (answer: Answer) => void>();
@@ -95,13 +94,13 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 			socket.on("close", hangUp);
 			socket.on("error", () => ready(socket));
 			socket.on("connect", async () => {
-				const said = await exchange(socket, { kind: "hello", protocol: PROTOCOL, ...hello() });
+				const said = await exchange(socket, { kind: "hello", ...hello() });
 
 				if (said.ok) return ready(socket);
 				socket.destroy();
 
 				if (said.error.code === "client-gone") return ready(socket);
-				refuse(new Error(`mcsdk speaks broker protocol ${PROTOCOL}; the broker refused hello: ${said.error.message}`));
+				refuse(new Error(`the broker refused hello: ${said.error.message}`));
 			});
 		});
 
@@ -130,7 +129,7 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 
 	const outcomeOf = async <T>(request: GameAction | Extract<BrokerRequest, { kind: "settled" }>): Promise<Outcome<T>> =>
 		(await call(request)).andThen((result) => {
-			// SAFETY: the broker answers every game action with a `WireOutcome<Applied>` and `settled` with a `WireOutcome<Settled>`, and `hello` checked it speaks this protocol.
+			// SAFETY: the broker answers every game action with a `WireOutcome<Applied>` and `settled` with a `WireOutcome<Settled>`.
 			const outcome = result as WireOutcome<T>;
 
 			return outcome.ok ? Result.ok(outcome.value) : Result.err(outcome.error);
@@ -141,7 +140,7 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 	const hold = async (request: Extract<GameAction, { kind: "move" | "interact" }>): Promise<Outcome<Held>> =>
 		(await act(request)).map((applied) => ({ ...applied, settled: outcomeOf<Settled>({ kind: "settled", command: applied.command }) }));
 
-	// SAFETY: the broker answers each control request with a `ControlStatus`, and `hello` checked it speaks this protocol.
+	// SAFETY: the broker answers each control request with a `ControlStatus`.
 	const controlCall = async (kind: "control.status" | "control.take" | "control.release"): Promise<Outcome<ControlStatus>> => (await call({ kind })).map((result) => result as ControlStatus);
 
 	const events = createEvents((request, idle) => call(request, [], idle));
@@ -150,30 +149,30 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 		send: async (request) => {
 			const answer = await exchange(request);
 
-			// SAFETY: the broker answers each request kind with its result in `BrokerRequests`, and `hello` checked it speaks this protocol.
+			// SAFETY: the broker answers each request kind with its result in `BrokerRequests`.
 			return answer.ok ? Result.ok(answer.result as BrokerRequests[typeof request.kind]["result"]) : Result.err(answer.error);
 		},
 		events,
 		observe: async <A extends ObserveArgs = ObserveArgs>(args?: A): Promise<Outcome<ObservationFor<A>>> =>
 			(await call({ kind: "observe", ...args }, args?.reads ?? [])).map((result) => {
-				// SAFETY: the broker answers `observe` with a `WireObservation` that has `pixels` exactly when asked, and `hello` checked it speaks this protocol.
+				// SAFETY: the broker answers `observe` with a `WireObservation` that has `pixels` exactly when asked.
 				const { pixels, ...observation } = result as WireObservation;
 				const value = pixels === undefined ? observation : { ...observation, pixels: { width: pixels.width, height: pixels.height, rgba: new Uint8Array(Buffer.from(pixels.rgba, "base64")) } };
 
 				// SAFETY: see above; `value` has `pixels` exactly when `args` asked for them.
 				return value as ObservationFor<A>;
 			}),
-		// SAFETY: the broker answers `state` with a `StateDump`, and `hello` checked it speaks this protocol.
+		// SAFETY: the broker answers `state` with a `StateDump`.
 		state: async () => (await call({ kind: "state" })).map((result) => result as StateDump),
 		move: (args) => hold({ kind: "move", ...args }),
 		look: (args) => act({ kind: "look", ...args }),
 		aim: (args) => act({ kind: "aim", ...args }),
 		say: (text) => act({ kind: "say", text }),
-		// SAFETY: the broker answers `notify` with the note's `seq`, and `hello` checked it speaks this protocol.
+		// SAFETY: the broker answers `notify` with the note's `seq`.
 		notify: async (text) => (await call({ kind: "notify", text })).map((result) => result as { seq: number }),
-		// SAFETY: the broker answers `heartbeat` with the heartbeat's id, and `hello` checked it speaks this protocol.
+		// SAFETY: the broker answers `heartbeat` with the heartbeat's id.
 		heartbeat: async (args) => (await call({ kind: "heartbeat", ...args })).map((result) => result as { id: string }),
-		// SAFETY: the broker answers `message` with `{ sent, to }`, and `hello` checked it speaks this protocol.
+		// SAFETY: the broker answers `message` with `{ sent, to }`.
 		stop: () => act({ kind: "stop" }),
 		...interactCore(act, hold),
 		takeControl: (options) => {
@@ -202,6 +201,6 @@ export const connect = (socketPath: string, hello: () => Hello = () => ({})): Mc
 export const filePapercut = async (socketPath: string, hello: Hello, report: Papercut): Promise<Outcome<{ recorded: true }>> => {
 	const answer = await brokerConnection(socketPath, () => hello).exchange({ kind: "papercut", ...report });
 
-	// SAFETY: the broker answers a papercut with `{ recorded: true }`, and `hello` checked it speaks this protocol.
+	// SAFETY: the broker answers a papercut with `{ recorded: true }`.
 	return answer.ok ? Result.ok(answer.result as { recorded: true }) : Result.err(refusalError(answer.error, "plumbing"));
 };

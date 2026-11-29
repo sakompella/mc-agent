@@ -1,9 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { checkPodman } from "../src/launcher.ts";
-import { SANDBOX_DIR, statePodman } from "./support.ts";
+import { containerSkip, SANDBOX_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
-const available = (await checkPodman(process.env)).isOk() && (await statePodman(["image", "exists", `${sandboxImage.name}:${sandboxImage.tag}`])).code === 0;
+const available = (await containerSkip("container leak tests", `${sandboxImage.name}:${sandboxImage.tag}`)) === null;
 
 const containers = async (): Promise<string[]> => (await statePodman(["ps", "--all", "--format", "{{.Names}}"])).stdout.split("\n").filter((name) => name !== "");
 

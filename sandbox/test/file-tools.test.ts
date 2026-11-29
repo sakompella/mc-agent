@@ -6,12 +6,12 @@ import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import { parsePapercutLine } from "../src/runtime.ts";
 import { World } from "./sim/world.ts";
-import { readTrace, SIM_SET, simRuntime, statePodman, testerSays, untimed } from "./support.ts";
+import { containerSkip, readTrace, SIM_SET, simRuntime, testerSays, untimed } from "./support.ts";
 import sandboxImage from "../image.json";
 import mcsdkPackage from "../../mcsdk/package.json";
 
@@ -19,11 +19,7 @@ type Call = ReturnType<typeof fauxToolCall>;
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const podman = await checkPodman(process.env);
-
-const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE])).code === 0;
-
-if (!available) console.warn(`SKIPPED file tools and papercut container tests: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
+const available = (await containerSkip("file tools and papercut container tests", IMAGE)) === null;
 
 const MODEL = { provider: "faux-files", modelId: "faux" } as const;
 

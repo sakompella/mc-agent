@@ -15,7 +15,6 @@ import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted, s
 import { WIKI_POINTER } from "../src/knowledge.ts";
 import type { Milestone } from "../src/run-facts.ts";
 import type { NudgePacing } from "../src/stops.ts";
-import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, MCSDK_DIR, rawConnection, readTrace, SIM_IMAGE_ID, SIM_SET, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
@@ -495,7 +494,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const model = scriptedModel(() => []);
 		const program = rawConnection(t.runtime.layout.socket);
 
-		expect(await program.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
+		expect(await program.send({ id: "h", kind: "hello" })).toMatchObject({ ok: true });
 		const loop = await openTimed(t, model);
 
 		await loop.deliver(START);

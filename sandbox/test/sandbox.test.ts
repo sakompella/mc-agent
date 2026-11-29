@@ -3,7 +3,7 @@ import { chmodSync, copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSy
 import { hostname, tmpdir, userInfo } from "node:os";
 import { basename, dirname, join } from "node:path";
 import { Result } from "better-result";
-import { readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
+import { containerSkip, readTrace, runIn, SANDBOX_DIR, type SimRun, simRun, statePodman } from "./support.ts";
 import {
 	unshare as launcherUnshare,
 	pinnedPodman,
@@ -99,18 +99,7 @@ const statePodmanOk = async (args: string[], state?: string): Promise<void> => {
 	if (ran.code !== 0) throw new Error(`podman ${args.join(" ")} exited ${ran.code}: ${ran.stderr}`);
 };
 
-/** Why these tests cannot run here, or null: podman is missing, or the image is not in the launcher's store. A podman the launcher refuses fails them instead, since that is the launcher's to explain. */
-const skipReason = async (): Promise<string | null> => {
-	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
-
-	if ((await checkPodman(hostEnv())).isErr()) return null;
-
-	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
-};
-
-const skip = await skipReason();
-
-if (skip !== null) console.warn(`SKIPPED sandbox container tests: ${skip}`);
+const skip = await containerSkip("sandbox container tests", IMAGE);
 
 test.skipIf(skip !== null)("the launcher accepts this host's podman", async () => {
 	const podman = await checkPodman(hostEnv());

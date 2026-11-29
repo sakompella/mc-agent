@@ -59,7 +59,7 @@ export const hotbarCounts = (from: Hotbar, to: Hotbar): HotbarCount[] => {
 const LIVE_SIGNALS = 32;
 
 export const createEvents = (call: EventCall): Events => {
-	// SAFETY: hello checked the broker protocol; events.read answers with EventsBatch.
+	// SAFETY: events.read answers with EventsBatch.
 	const readFor = async (args: EventsArgs, idle: boolean): Promise<Outcome<EventsBatch>> => (await call({ kind: "events.read", ...args }, idle)).map((result) => result as EventsBatch);
 
 	const read: Events["read"] = (args) => readFor(args, false);

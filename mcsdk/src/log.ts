@@ -8,7 +8,7 @@ export const logMember = (send: (request: LogRequest) => Promise<{ ok: true; res
 	const write = async (level: LogLevel, event: string, fields?: LogFields): Promise<LogOutcome> => {
 		const answer = await send({ kind: "log", level, event, fields });
 
-		// SAFETY: the broker returns a trace span for log, and hello checked the protocol version.
+		// SAFETY: the broker returns a trace span for log.
 		return answer.ok ? Result.ok(answer.result as { span: string }) : Result.err(refusalError(answer.error, "log"));
 	};
 

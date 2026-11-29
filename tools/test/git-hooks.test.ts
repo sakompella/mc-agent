@@ -221,7 +221,7 @@ test("the type check runs once in each package with staged sources", () => {
 	for (const name of sources) write(name, "x\n");
 	git("add", ...sources);
 	git("commit", "-qm", "sources");
-	expect(calls()).toEqual(["repo run --cwd liveeval check", "repo run --cwd sandbox check", "repo run --cwd testbots check", "repo run --cwd tools check"]);
+	expect(calls()).toEqual(["repo tools/src/test-packages.ts", "repo run --cwd liveeval check", "repo run --cwd sandbox check", "repo run --cwd testbots check", "repo run --cwd tools check"]);
 });
 
 test("the type check skips unrelated changes and blocks failures", () => {
@@ -284,8 +284,9 @@ test("a missing linter is reported and fast", () => {
 	expect(result.seconds).toBeLessThan(5);
 });
 
-test("the merge gate checks and tests every package the branch touched", () => {
+test("the merge gate checks and tests every package the branch touched, with the sandbox images built and loaded first", () => {
 	tool("bun", logDirAndArgs);
+	tool("nix", logDirAndArgs);
 	tool("oxlint", "exit 0\n");
 	tool("oxfmt", "exit 0\n");
 	git("checkout", "-b", "feature");
@@ -300,7 +301,17 @@ test("the merge gate checks and tests every package the branch touched", () => {
 	const result = run("bash", "tools/verify.sh", "main");
 
 	expect(result.code, result.output).toBe(0);
-	expect(calls()).toEqual(["repo run --cwd sandbox check", "repo run --cwd testbots check", "repo test --cwd sandbox --timeout 60000", "repo run --cwd testbots test"]);
+	expect(calls()).toEqual([
+		"repo tools/src/test-packages.ts",
+		"repo run --cwd sandbox check",
+		"repo run --cwd testbots check",
+		"repo build .#sandbox-image --out-link .scratch/sandbox-image",
+		"repo sandbox/src/cli.ts load .scratch/sandbox-image",
+		"repo build .#sandbox-probe-image --out-link .scratch/sandbox-probe-image",
+		"repo sandbox/src/cli.ts load .scratch/sandbox-probe-image",
+		"repo test --cwd sandbox --timeout 60000",
+		"repo run --cwd testbots test",
+	]);
 	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
 });
 
@@ -320,6 +331,7 @@ test("a branch that only deletes or moves modules checks and tests their package
 
 	expect(result.code, result.output).toBe(0);
 	expect(calls()).toEqual([
+		"repo tools/src/test-packages.ts",
 		`oxlint ${repo}/tools/moved.ts`,
 		"repo run --cwd core check",
 		"repo run --cwd liveeval check",
@@ -337,7 +349,7 @@ test("pre-commit type-checks the package of a staged deletion", () => {
 	clearCalls();
 	git("rm", "-q", "core/src/gone.ts");
 	git("commit", "-qm", "remove");
-	expect(calls()).toEqual(["repo run --cwd core check"]);
+	expect(calls()).toEqual(["repo tools/src/test-packages.ts", "repo run --cwd core check"]);
 });
 
 test("the merge gate fails on a failing test, a missing tool or a dirty tree", () => {
