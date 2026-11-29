@@ -1,4 +1,3 @@
-import { highest } from "./state.ts";
 import type { Axis, Near, NearCell } from "./public.ts";
 
 /** How many blocks ahead of the feet the guards look: the near ground has three. A step stops about a block after the read that ends it. */
@@ -10,16 +9,18 @@ const FALL = 3;
 /** What the near ground shows on the way a walk goes. */
 export type Hazard = "lava" | "water" | "drop";
 
+/** The highest a near cell's ground can be, in blocks from the feet: its height, or the bound of a column with no ground that deep (`<=-8?`). */
+const highest = (ground: string): number => Number(ground.replace(/^<=|\?$/g, ""));
+
 /** A column with a fluid in it is that fluid's hazard, never a drop: a fall into water does not hurt, and the pool's floor is not what the step stops for. */
-const cellHazard = (cell: NearCell | undefined, ahead: number, wading: boolean): Hazard | null => {
+export const cellHazard = (cell: NearCell | undefined, ahead: number, wading: boolean): Hazard | null => {
 	if (cell === undefined) return null;
 
 	if (cell.fluid === "lava") return "lava";
 
 	if (cell.fluid === "water") return wading ? null : "water";
-	const top = ahead === 0 ? null : highest(cell.ground);
 
-	return top !== null && top < -FALL ? "drop" : null;
+	return ahead > 0 && highest(cell.ground) < -FALL ? "drop" : null;
 };
 
 /**

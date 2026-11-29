@@ -1,17 +1,16 @@
 import { nearAround } from "./around.ts";
+import { cellHazard } from "./hazards.ts";
 import { present } from "./present.ts";
-import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
+import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Near, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
 /** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12, hazards: 3 } as const;
+const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12 } as const;
 
-/** The longest line of the text, and the longest text, in characters. */
+/** The longest line of the text, in characters. */
 export const STATE_LINE_CHARS = 160;
 
-export const STATE_TEXT_CHARS = 600;
-
-/** A drop this deep or deeper, in blocks below the feet, is named in `ground`. */
-const DROP_BLOCKS = -3;
+/** The longest text, in characters. Its lines come most useful first, so the end it cuts is of the surfaces and the inventory. */
+export const STATE_TEXT_CHARS = 720;
 
 const entityInView = (entity: SeenEntity, frame: { width: number; height: number }): EntityInView => {
 	const centre = (entity.box.left + entity.box.right) / 2 / frame.width;
@@ -56,48 +55,48 @@ const inReach = (crosshair: Observation["crosshair"]): InReach | undefined => {
 	return crosshair.inReach && crosshair.blocks !== undefined ? { kind: "target", name: crosshair.name, blocks: crosshair.blocks } : { kind: "nothing" };
 };
 
-/** The highest a cell's ground can be, in blocks from the feet, or null when the rays prove no upper bound. */
-export const highest = (cell: string): number | null => {
-	const bound = /^(?:<=)?([+-]?\d+(?:\.5)?)\??$|\.\.([+-]?\d+(?:\.5)?)\?$/.exec(cell);
-	const text = bound?.[1] ?? bound?.[2];
+/** The ways the move keys walk, as the near ground names them and as the text says them. */
+const WAYS = [
+	["forward", "ahead"],
+	["left", "left"],
+	["right", "right"],
+	["back", "behind"],
+] as const;
 
-	return text === undefined ? null : Number(text);
-};
-
-const LATERAL = ["2 left", "1 left", "", "1 right", "2 right"] as const;
+/** How far below the feet a near cell's ground is: `-7` is 7, and `<=-8?`, a column with no ground within the read, is 8+. */
+const depth = (ground: string): string => (ground.startsWith("<=") ? `${ground.slice(3, -1)}+` : ground.slice(1));
 
 /**
- * The height grid as one short text: on a grid with the own column, its cell under the feet; the centre row's cells ahead; then the fluids and deep drops in the
- * rows beside them, nearest first. A cell the rays did not see stays `?`.
+ * What the guards of a walk stop for on the near ground, as the text says it: a fluid at the feet, then on each way the nearest lava, water (unless the feet are in
+ * water already) or drop, nearest first.
+ */
+const nearHazards = (near: Near): string[] => {
+	const wading = near.here.fluid === "water";
+
+	const ways = WAYS.flatMap(([way, word]) => {
+		const found = near[way].map((cell, rank) => ({ cell, ahead: rank + 1, hazard: cellHazard(cell, rank + 1, wading) })).find(({ hazard }) => hazard !== null);
+
+		if (found === undefined) return [];
+
+		return [{ ahead: found.ahead, text: `${found.hazard === "drop" ? `drop ${depth(found.cell.ground)} deep` : found.hazard} ${found.ahead} ${word}` }];
+	});
+
+	return [...(near.here.fluid === undefined ? [] : [`feet in ${near.here.fluid}`]), ...ways.toSorted((a, b) => a.ahead - b.ahead).map(({ text }) => text)];
+};
+
+/**
+ * The ground as one short text: the hazards of the near ground (`nearHazards`); on a grid with the own column, its cell under the feet; then the cells of the
+ * height grid's centre row ahead, a cell the rays did not see `?`.
  */
 const groundText = (grid: HeightGrid): string => {
 	const skip = grid.from === 0 ? 1 : 0;
-	const cellAt = (row: number, rank: number): string => grid.rows[row]?.[rank] ?? grid.names?.[row]?.[rank] ?? "?";
-	const ranks = grid.rows[2]?.length ?? 0;
-	const width = ranks - skip;
-	const centre = Array.from({ length: width }, (_, ahead) => cellAt(2, ahead + skip));
+	const cellAt = (rank: number): string => grid.rows[2]?.[rank] ?? grid.names?.[2]?.[rank] ?? "?";
+	const width = (grid.rows[2]?.length ?? 0) - skip;
+	const centre = Array.from({ length: width }, (_, ahead) => cellAt(ahead + skip));
 	const turn = /turned (\d+)° (left|right)/.exec(grid.turn);
-	const where = (row: number, rank: number): string => (rank < skip ? `${LATERAL[row]} of the feet` : `${rank - skip + 1} ahead ${LATERAL[row]}`);
-
-	const hazards = [0, 1, 3, 4]
-		.flatMap((row) =>
-			Array.from({ length: ranks }, (_, rank) => {
-				const height = grid.rows[row]?.[rank] ?? null;
-				const name = grid.names?.[row]?.[rank] ?? null;
-				const top = height === null ? null : highest(height);
-
-				if (height === null && name !== null) return [{ rank, text: `${name} ${where(row, rank)}` }];
-
-				return top !== null && top <= DROP_BLOCKS ? [{ rank, text: `drop ${height} ${where(row, rank)}` }] : [];
-			}).flat(),
-		)
-		.toSorted((a, b) => a.rank - b.rank)
-		.slice(0, SHOWN.hazards)
-		.map(({ text }) => text);
-
 	const ahead = `1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`;
 
-	return [...(skip === 1 ? [`feet ${cellAt(2, 0)}`] : []), ahead, ...hazards].join("; ");
+	return [...(grid.near === undefined ? [] : nearHazards(grid.near)), ...(skip === 1 ? [`feet ${cellAt(0)}`] : []), ahead].join("; ");
 };
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
@@ -154,7 +153,7 @@ const hotbarText = (hotbar: Hotbar | undefined, inventory: readonly Slot[] | und
 	return `hotbar: ${stacks.join(", ") || "empty"}`;
 };
 
-const inventoryText = (inventory: readonly Slot[]): string => {
+const inventoryText = (inventory: readonly Slot[]): string | null => {
 	const counts = new Map<string, number>();
 
 	for (const { group, item } of inventory) if (group === "inventory" && item !== undefined) counts.set(item.name, (counts.get(item.name) ?? 0) + item.count);
@@ -164,17 +163,19 @@ const inventoryText = (inventory: readonly Slot[]): string => {
 	const armor = worn("armor");
 	const offhand = worn("offhand");
 
-	return [
-		`inventory (as E shows it): ${shown.join(", ") || "empty"}`,
+	const parts = [
+		...(shown.length === 0 ? [] : [`inventory (as E shows it): ${shown.join(", ")}`]),
 		...(armor.length === 0 ? [] : [`armor ${armor.join(", ")}`]),
 		...(offhand.length === 0 ? [] : [`offhand ${offhand.join(", ")}`]),
-	].join("; ");
+	];
+
+	return parts.length === 0 ? null : parts.join("; ");
 };
 
 /** The longest action bar, title or subtitle the text quotes, in characters. */
 const CUE_TEXT_CHARS = 40;
 
-const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle }: ScreenCues): string => {
+const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle }: ScreenCues): string | null => {
 	const quoted = (label: string, text: string | undefined): string | null => (text === undefined ? null : `${label} "${clip(text, CUE_TEXT_CHARS)}"`);
 
 	const parts = [
@@ -189,14 +190,23 @@ const cuesText = ({ crack, attack, overlays, furnace, actionBar, title, subtitle
 		quoted("subtitle", subtitle),
 	];
 
-	return `cues: ${parts.filter((part) => part !== null).join("; ") || "none drawn"}`;
+	const drawn = parts.filter((part) => part !== null);
+
+	return drawn.length === 0 ? null : `cues: ${drawn.join("; ")}`;
 };
 
+/** A line of `label` and its items, or null for none: a line the text leaves out says the list is empty, or its read is off. */
+const listed = (label: string, items: readonly string[]): string | null => (items.length === 0 ? null : `${label}: ${items.join(", ")}`);
+
+/** How many of `items` past the first `shown` the text does not name, as its last item. */
+const more = (items: readonly unknown[] | undefined, shown: number): string[] => (items === undefined || items.length <= shown ? [] : [`${items.length - shown} more`]);
+
 /**
- * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`:
- * the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start) and crosshair; the hotbar; the inventory; the nearest entities in view with their distances; the ground ahead; the surfaces in view; what is useful in sight all around (with `agent.sight: "around"`); the
- * action cues; the captions; the chat.
- * A field the client does not report is left out.
+ * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`, the most useful first
+ * so that the budget cuts the last: the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start)
+ * and crosshair; the nearest entities in view with their distances; the ground; what is useful in sight all around (with `agent.sight: "around"`); the chat;
+ * the action cues; the captions; the hotbar; the inventory; the surfaces in view.
+ * A field the client does not report, and a list with nothing in it, is left out.
  */
 export const stateText = (state: FairState): string => {
 	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, around, subtitles, ground, cues, sky, weather, chat } = state;
@@ -215,56 +225,41 @@ export const stateText = (state: FairState): string => {
 		crosshair === undefined ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
 	];
 
-	const seen =
-		entities === undefined
-			? null
-			: `nearby: ${
-					[
-						...nearest(entities).map(
-							({ kind, item, blocks, name, side }) =>
-								`${kind}${item === undefined ? "" : ` (${item})`}${name === undefined ? "" : ` (${name})`}${blocks === undefined ? "" : ` ${roughBlocks(blocks)}`} ${side}`,
-						),
-						...(entities.length > SHOWN.entities ? [`${entities.length - SHOWN.entities} more`] : []),
-					].join(", ") || "no entities in view"
-				}`;
+	const seen = listed("nearby", [
+		...nearest(entities ?? []).map(
+			({ kind, item, blocks, name, side }) =>
+				`${kind}${item === undefined ? "" : ` (${item})`}${name === undefined ? "" : ` (${name})`}${blocks === undefined ? "" : ` ${roughBlocks(blocks)}`} ${side}`,
+		),
+		...more(entities, SHOWN.entities),
+	]);
 
-	const shown =
-		surfaces === undefined
-			? null
-			: `surfaces: ${
-					[
-						...surfaces.slice(0, SHOWN.surfaces).map(({ name, side, level, size, blocks }) => `${name} ${side} ${level} ${size}${blocks === undefined ? "" : ` ${blocks}b`}`),
-						...(surfaces.length > SHOWN.surfaces ? [`${surfaces.length - SHOWN.surfaces} more`] : []),
-					].join(", ") || "none named"
-				}`;
+	const shown = listed("surfaces", [
+		...(surfaces ?? []).slice(0, SHOWN.surfaces).map(({ name, side, level, size, blocks }) => `${name} ${side} ${level} ${size}${blocks === undefined ? "" : ` ${blocks}b`}`),
+		...more(surfaces, SHOWN.surfaces),
+	]);
 
-	const surrounding =
-		around === undefined
-			? null
-			: `around: ${around.map(({ name, blocks, heading, vertical }) => `${name} ${blocks} ${heading}${vertical === undefined ? "" : ` ${vertical}`}`).join(", ") || "nothing useful in sight"}`;
+	const surrounding = listed(
+		"around",
+		(around ?? []).map(({ name, blocks, heading, vertical }) => `${name} ${blocks} ${heading}${vertical === undefined ? "" : ` ${vertical}`}`),
+	);
 
-	const captions =
-		subtitles === undefined
-			? null
-			: `subtitles: ${
-					[
-						...subtitles.slice(0, SHOWN.subtitles).map(({ text, cue }) => `${cue === "left" ? "< " : ""}${text}${cue === "right" ? " >" : ""}`),
-						...(subtitles.length > SHOWN.subtitles ? [`${subtitles.length - SHOWN.subtitles} more`] : []),
-					].join(", ") || "none"
-				}`;
+	const captions = listed("subtitles", [
+		...(subtitles ?? []).slice(0, SHOWN.subtitles).map(({ text, cue }) => `${cue === "left" ? "< " : ""}${text}${cue === "right" ? " >" : ""}`),
+		...more(subtitles, SHOWN.subtitles),
+	]);
 
 	const lines = [
 		status.filter((part) => part !== null).join("; "),
 		view.filter((part) => part !== null).join("; "),
-		hotbarText(state.hotbar, state.inventory),
-		state.inventory === undefined ? null : inventoryText(state.inventory),
 		seen,
 		ground === undefined ? null : `ground ${ground}`,
-		shown,
 		surrounding,
+		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 		cues === undefined ? null : cuesText(cues),
 		captions,
-		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
+		hotbarText(state.hotbar, state.inventory),
+		state.inventory === undefined ? null : inventoryText(state.inventory),
+		shown,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
 
 	return clip(lines.join("\n"), STATE_TEXT_CHARS);
