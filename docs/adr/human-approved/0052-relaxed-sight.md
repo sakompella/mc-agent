@@ -2,7 +2,7 @@
 
 - Status: accepted
 - Date: 2026-11-22
-- Approved by: Aditya, 2026-11-22 ("we can take 360 deg sight"), for the switch; and, the same day (14:44 PT), as the default; the ADR as written, Aditya, 2026-11-29
+- Approved by: Aditya, 2026-11-22 ("we can take 360 deg sight"), for the switch; and, the same day, as the default; the ADR as written, Aditya, 2026-11-29
 
 ## Context
 
