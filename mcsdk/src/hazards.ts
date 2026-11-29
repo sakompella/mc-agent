@@ -12,6 +12,8 @@ export type Hazard = "lava" | "water" | "drop";
 /** The highest a near cell's ground can be, in blocks from the feet: its height, or the bound of a column with no ground that deep (`<=-8?`). */
 const highest = (ground: string): number => Number(ground.replace(/^<=|\?$/g, ""));
 
+export const isHazard = (end: string): end is Hazard => end === "lava" || end === "water" || end === "drop";
+
 /** A column with a fluid in it is that fluid's hazard, never a drop: a fall into water does not hurt, and the pool's floor is not what the step stops for. */
 export const cellHazard = (cell: NearCell | undefined, ahead: number, wading: boolean): Hazard | null => {
 	if (cell === undefined) return null;
