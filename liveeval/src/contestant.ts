@@ -3,6 +3,7 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { Remote } from "@lamo/tools/remote";
 import { Clock, Effect, type FileSystem, Schema, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
+import type { AgentPauses } from "./availability.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import type { Reconcile } from "./run-record.ts";
@@ -18,6 +19,7 @@ export interface AgentReport {
 	readonly usage: Usage;
 	readonly agentOutcome: string | null;
 	readonly rateLimitedCalls: number;
+	readonly pauses: AgentPauses;
 	readonly clientFrames: { readonly [key: string]: number } | null;
 	readonly code: Scored["code"];
 }

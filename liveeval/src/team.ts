@@ -7,13 +7,28 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Predicate, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
+import { availabilityOf, statusOf } from "./availability.ts";
 import type { Client, Contestant, Needs } from "./contestant.ts";
 import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount, PlayerOffline, readPosition } from "./replies.ts";
 import type { Description } from "./run-record.ts";
 import { runReplay } from "./replays.ts";
-import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec } from "./run-files.ts";
+import {
+	type Ending,
+	jsonText,
+	recordOf,
+	type Scored,
+	UNKNOWN_CLIENT,
+	UNKNOWN_SERVER,
+	utc,
+	type Validity,
+	type Verifier,
+	writeDescription,
+	writeRecord,
+	writeSpec,
+	writeVerifier,
+} from "./run-files.ts";
 import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
 import type { End, ScoreFields, Scoring } from "./scoring.ts";
@@ -405,6 +420,24 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				for (const [index, member] of members.entries()) {
 					const runDir = runDirOf(member);
+					const own = byPlayer[member.set.player];
+
+					const verifier: Verifier = {
+						rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
+						end,
+						done: team.done,
+						time_to_done_s: team.time_to_done_s,
+						run_s: round(runS, 1),
+						milestones: team.milestones ?? {},
+						deaths: deaths[index] ?? 0,
+						bench: {
+							...team.bench,
+							team_run: stage.runId,
+							player: own === undefined ? null : { done: own.done, time_to_done_s: own.time_to_done_s, milestones: own.milestones ?? {}, rewards: own.rewards ?? {} },
+						},
+					};
+
+					yield* writeVerifier(runDir, verifier);
 					const reported = yield* Effect.result(as(member, member.contestant.report(runDir)));
 
 					if (Result.isFailure(reported)) {
@@ -422,36 +455,33 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const report = reported.success;
 					const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
 					const agentOutcome = report?.agentOutcome ?? null;
-
-					const own = byPlayer[member.set.player];
+					// The team's game plays on while one agent waits out a rate limit or its control is out, so nothing is frozen and each outage counts against its player.
+					const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, false);
+					const unresumed = report?.pauses.unresumed ?? false;
 					const replay = yield* runReplay(site.root, site.set, member.set.player, { start: windowStart, end: windowEnd }, runDir);
 					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
 
 					if (replay !== undefined) recordings.replay = replay;
 
+					const validity: Types.Mutable<Validity> = {
+						status: statusOf({ optionsChanged: [], rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied }),
+						paused_s: availability?.paused_s ?? 0,
+						unresumed_wait: unresumed,
+						rate_limited_calls: rateLimitedCalls,
+						agent_outcome: agentOutcome,
+					};
+
+					if (report !== undefined) {
+						validity.rate_limit_waits = report.pauses.waits.count;
+						validity.rate_limit_wait_s = round(report.pauses.waits.waitS, 1);
+					}
+
+					if (availability !== undefined) validity.availability = availability;
+
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",
-						verifier: {
-							rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
-							end,
-							done: team.done,
-							time_to_done_s: team.time_to_done_s,
-							run_s: round(runS, 1),
-							milestones: team.milestones ?? {},
-							deaths: deaths[index] ?? 0,
-							bench: {
-								...team.bench,
-								team_run: stage.runId,
-								player: own === undefined ? null : { done: own.done, time_to_done_s: own.time_to_done_s, milestones: own.milestones ?? {}, rewards: own.rewards ?? {} },
-							},
-						},
-						validity: {
-							status: rateLimitedCalls > 0 || agentOutcome === "rate-limited" ? "rate-limited" : "ok",
-							paused_s: 0,
-							unresumed_wait: false,
-							rate_limited_calls: rateLimitedCalls,
-							agent_outcome: agentOutcome,
-						},
+						verifier,
+						validity,
 						usage: report?.usage ?? null,
 						recordings,
 						extra: report?.code === undefined ? {} : { code: report.code },

@@ -7,6 +7,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
 import type { Json, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
+import { agentPauses } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
@@ -130,6 +131,49 @@ const outcomeOf = (manifest: RecordedManifest | null): { readonly [key: string]:
 
 	return Predicate.isObject(outcome) && !Array.isArray(outcome) ? outcome : null;
 };
+
+/**
+ * What an agent's run directory says of its run, for the run record's usage and validity, with `clientFrames` as the evaluator recorded them. `ended` is how the
+ * agent's process ended: its exit code, whether the evaluator stopped it (SIGTERM or a planned kill) and whether it was a planned kill. Fails when the agent left no
+ * score: no manifest, a manifest that does not parse, no outcome though it ended by itself, or an outcome that is not an end (`agent failed`), but after a kill.
+ */
+export const agentReport = (records: string, ended: { readonly exitCode: number | null; readonly stopped: boolean; readonly killed: boolean }, clientFrames: AgentReport["clientFrames"]) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
+		const manifest = yield* readAgentManifest(manifestFile);
+
+		if (manifest === null) return yield* new RunFailed({ reason: `agent exit ${String(ended.exitCode)} with no manifest at ${manifestFile}` });
+		const outcome = outcomeOf(manifest);
+
+		if (outcome === null && !ended.stopped) return yield* new RunFailed({ reason: `agent exit ${String(ended.exitCode)} without an outcome in ${manifestFile}` });
+
+		if (outcome !== null && !("ended" in outcome) && !(ended.killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
+		const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+		const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+		const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
+		const { usage, rateLimitedCalls } = traceUse(trace);
+		const pauses = yield* agentPauses(manifest, trace, `${records}/${AGENT_FILES.rate_limits}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
+
+		const idle =
+			outcome !== null && "idleS" in outcome
+				? {
+						idle_s: numberOr(outcome["idleS"], 0),
+						last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null,
+						quiet_s: numberOr(outcome["quietS"], 0),
+						nudges: numberOr(outcome["nudges"], 0),
+					}
+				: {};
+
+		return {
+			usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },
+			agentOutcome: outcome === null ? null : textOr(outcome["ended"], "interrupted"),
+			rateLimitedCalls,
+			pauses,
+			clientFrames,
+			code,
+		} satisfies AgentReport;
+	});
 
 export interface ProgrammingAgentOptions {
 	readonly root: string;
@@ -329,38 +373,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				yield* Effect.raceFirst(exitsWithin(running, POST_RUN_WAIT), Effect.as(cut, false));
 			});
 
-		const report = (dir: string) =>
-			Effect.gen(function* () {
-				const records = agentDir(dir);
-				const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
-				const outcome = outcomeOf(yield* readAgentManifest(manifestFile));
-
-				if (outcome === null && !(terminated || killed)) return yield* new RunFailed({ reason: `agent exit ${String(child?.exitCode)} without an outcome in ${manifestFile}` });
-
-				if (outcome !== null && !("ended" in outcome) && !(killed && "interrupted" in outcome)) return yield* new RunFailed({ reason: `agent failed: ${JSON.stringify(outcome)}` });
-				const trace = yield* readTrace(`${records}/${AGENT_FILES.trace}`).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
-				const code = yield* agentRunMetrics(records).pipe(Effect.mapError((error) => new RunFailed({ reason: error.message })));
-				const bash = yield* fs.readDirectory(`${records}/${AGENT_FILES.bash}`).pipe(Effect.orElseSucceed(() => []));
-				const { usage, rateLimitedCalls } = traceUse(trace);
-
-				const idle =
-					outcome !== null && "idleS" in outcome
-						? {
-								idle_s: numberOr(outcome["idleS"], 0),
-								last_turn_s: Predicate.isNumber(outcome["lastTurnS"]) ? outcome["lastTurnS"] : null,
-								quiet_s: numberOr(outcome["quietS"], 0),
-								nudges: numberOr(outcome["nudges"], 0),
-							}
-						: {};
-
-				return {
-					usage: { ...usage, papercuts: yield* jsonLines(`${records}/${AGENT_FILES.papercuts}`), bash_commands: bash.filter((name) => name.endsWith(".json")).length, ...idle },
-					agentOutcome: outcome === null ? null : textOr(outcome["ended"], "interrupted"),
-					rateLimitedCalls,
-					clientFrames: framesSummary,
-					code,
-				};
-			});
+		const report = (dir: string) => agentReport(agentDir(dir), { exitCode: child?.exitCode ?? null, stopped: terminated || killed, killed }, framesSummary);
 
 		return {
 			kind: "programming",

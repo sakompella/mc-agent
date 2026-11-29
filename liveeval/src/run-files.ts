@@ -3,12 +3,18 @@ import { relative } from "node:path";
 import { Effect, FileSystem, Predicate, Schema, type Types } from "effect";
 import { parseRecordedManifest, type RecordedManifest } from "../../sandbox/src/records.ts";
 import { RunFailed, writeAtomic } from "./world-backup.ts";
-import { agentVersion, type Description, type ManifestCode, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment } from "./run-record.ts";
+import { agentVersion, type Description, type ManifestCode, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment, Verifier as VerifierSection } from "./run-record.ts";
 
 export const RECORD = "run.json";
 
 /** `result(record)`, written beside a scored record. */
 export const RESULT = "result.json";
+
+/** The run's `verifier` section, written once play ends and before the agent's records are read, so a run whose records then fail keeps its score for `rescore` (#258). */
+export const VERIFIER = "verifier.json";
+
+/** The record `liveeval rescore --write` makes for a run with the current code, beside the run's own, which it never changes. */
+export const RESCORED = "rescored.json";
 
 /** The trial description, written before the attempt and again once the agent's manifest is read; the record copies it. */
 export const DESCRIPTION = "description.json";
@@ -272,7 +278,11 @@ const encodeDescribed = (described: typeof Described.Type): RecordJson => Schema
 
 export const writeRecord = (runDir: string, record: Record) => writeAtomic(`${runDir}/${RECORD}`, `${jsonText(encodeRecord(record), 2)}\n`);
 
+export const writeRescored = (runDir: string, record: Record) => writeAtomic(`${runDir}/${RESCORED}`, `${jsonText(encodeRecord(record), 2)}\n`);
+
 export const writeResult = (runDir: string, row: typeof ResultRow.Type) => writeAtomic(`${runDir}/${RESULT}`, jsonText(encodeRow(row)));
+
+export const writeVerifier = (runDir: string, verifier: Verifier) => writeAtomic(`${runDir}/${VERIFIER}`, `${jsonText(Schema.encodeSync(VerifierSection)(verifier), 2)}\n`);
 
 export const writeSpec = (runDir: string, spec: Schema.JsonObject) => writeAtomic(`${runDir}/${SPEC}`, `${JSON.stringify(spec, null, 2)}\n`);
 

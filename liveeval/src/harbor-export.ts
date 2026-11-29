@@ -31,6 +31,11 @@ const OPTIONS_CHANGED = "ClientOptionsChanged";
 
 const OPTIONS_CHANGED_STATUS = "options-changed";
 
+/** A run whose agent could not act for too much of it, or applied no input (`statusOf` in `availability.ts`): an errored trial with no reward. */
+const UNAVAILABLE = "AgentUnavailable";
+
+const UNAVAILABLE_STATUSES = ["unavailable", "no-play"];
+
 /** Harbor has no environment type for a human at a Minecraft client, so a human trial names none and Harbor reads its default. */
 export const HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client";
 
@@ -279,6 +284,15 @@ const exceptionInfo = (shown: PythonFields): PythonJson => {
 		const changed = fieldOf(validity, "client_options_changed");
 
 		return info(OPTIONS_CHANGED, `client options changed from the template or from before the run: ${Array.isArray(changed) ? changed.map(pythonStr).join(", ") : ""}`);
+	}
+
+	if (UNAVAILABLE_STATUSES.includes(String(fieldOf(validity, "status")))) {
+		const availability = fieldOf(validity, "availability");
+
+		return info(
+			UNAVAILABLE,
+			`${pythonStr(fieldOf(validity, "status"))}: available share ${pythonStr(fieldOf(availability, "available_share") ?? null)}, outages ${pythonStr(fieldOf(availability, "out_s") ?? null)}`,
+		);
 	}
 
 	return info(
