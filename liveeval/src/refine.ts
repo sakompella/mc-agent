@@ -137,7 +137,7 @@ const PlayerRunFile = Schema.Struct({
 /** The parts of a team's `team.json` the refine step reads. */
 const TeamFile = Schema.Struct({ score: Schema.optionalKey(Schema.Json), players: Schema.optionalKey(Schema.Array(Schema.Struct({ run_id: Schema.String }))) });
 
-/** A line of a team run's chat log, `chat.jsonl`: the game chat the players and the director wrote. */
+/** A line of a team run's chat log, `chat.jsonl`: the game chat the players wrote. */
 const ChatLine = Schema.Struct({ time: Schema.String, from: Schema.String, text: Schema.String });
 
 const PapercutReport = Schema.Struct({ report: Schema.Struct({ summary: Schema.String, expected: Schema.String, happened: Schema.String }) });

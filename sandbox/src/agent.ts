@@ -180,7 +180,7 @@ export const runAgent = async (
 			compaction: options.compaction,
 			player: options.set.player,
 			milestones: options.milestones,
-			team: options.team?.roster.flatMap((member) => (member.outside === true ? [] : [member.name])),
+			team: options.team?.roster.map((member) => member.name),
 			objective: options.objective,
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },

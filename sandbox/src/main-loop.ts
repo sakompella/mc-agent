@@ -369,7 +369,7 @@ export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">,
 	const silence =
 		team === undefined
 			? "No one answers questions or gives directions during the run, and no one reads your replies; only your tool calls act."
-			: `No one outside your team answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. You are one of ${team.roster.filter((member) => member.outside !== true).length} players on one team; your teammates are named in /work/docs/HARNESS.md, and they read what you say in the game's chat.`;
+			: `No one outside your team answers questions or gives directions during the run, and no one reads your replies; only your tool calls act. You are one of ${team.roster.length} players on one team; your teammates are named in /work/docs/HARNESS.md, and they read what you say in the game's chat.`;
 
 	return [
 		first,

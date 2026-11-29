@@ -162,15 +162,13 @@ export type TeamPlayer = typeof TeamPlayer.Type;
 const TemplateName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)));
 
 /**
- * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
- * roster also names `director`, someone outside the game who speaks in the game's chat and reads the team's chat log (a person, or a program such as an OpenClaw director).
+ * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before.
  * With `save_world_as`, the world as the run leaves it is saved as that template at its end, however it ends, for the next run to play on (ADR-0048).
  * With `home`, each player's own folder `/team/home/NAME` starts as the team home of that name left it and is kept there at the run's end, however it ends, so a
  * player's notes last from run to run under its name (`logs/team-homes/HOME/NAME`).
  */
 export const Team = Schema.Struct({
 	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
-	director: withDefault(Schema.Boolean, false),
 	stagger_s: withDefault(NonNegative, 5),
 	save_world_as: Schema.optionalKey(TemplateName),
 	home: Schema.optionalKey(TemplateName),

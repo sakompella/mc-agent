@@ -324,7 +324,7 @@ A run that ends as `time`, `finished` or `spend-capped` gets one more turn befor
 
 `agent --team-dir DIR --player NAME` makes the run one player of a team that plays toward one objective on one server; the runner starts one agent per player. `DIR` is made by the runner and holds:
 
-- `roster.json`: a JSON array of `{ "name": PLAYER }`, the team, and `{ "name": NAME, "outside": true }` for someone who directs the team from outside the game (a person or a program), who speaks to the players in chat. Names are player names (1 to 16 letters, digits or underscores) and `--player` must be one of the players.
+- `roster.json`: a JSON array of `{ "name": PLAYER }`, the team. Names are player names (1 to 16 letters, digits or underscores) and `--player` must be one of them.
 - `shared/`: a directory of mode 0777. It is mounted read-write at `/team` in every container of the run, the main conversation's and each fork's or task child's, without podman's `chown` option, so its owner on the host does not change. The launcher checks it as it checks the other host paths (`sharedDirAt`): absolute, no comma, newline or NUL, an existing directory, not reached through a symlink. It is not part of `/work`, so it is not copied into the run's records.
 
 The players talk in the game's chat (`say`); the harness doc tells each player who is on the team. The runner keeps the team's chat in its own records.
