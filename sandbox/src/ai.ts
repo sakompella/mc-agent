@@ -6,11 +6,10 @@ import type { Observation } from "../../mcsdk/src/public.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import { writeBlob } from "./blobs.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
-import { type FrameSetting, frameFormatFor, modelImage } from "./frame-format.ts";
+import { type FrameSetting, frameFormatOf, modelImage } from "./frame-format.ts";
 import type { Images } from "./images.ts";
 import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
-import { takeProviderTiming } from "./provider-timing.ts";
 import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import type { RunSpend } from "./spend.ts";
@@ -40,7 +39,7 @@ export type AiOptions = {
 	attemptMs?: number;
 	/** False for a run with frames off: a call that names an image is refused before any is resolved. On unless false. */
 	frames?: boolean;
-	/** The run's `frame_format` and `frame_quality` where its spec sets them: the format of the images each call sends in place of its alias's route's (`frameFormatFor`). */
+	/** The run's `frame_format` and `frame_quality` where its spec sets them: the format of the images each call sends (`frameFormatOf`). */
 	frameFormat?: FrameSetting;
 };
 
@@ -95,7 +94,7 @@ export const createAi = (options: AiOptions) => {
 			const image = await options.images.resolve(ref);
 
 			if (image.isErr()) return refuseWith({ ...image.error, field: `/images/${index}` });
-			images.push({ type: "image", ...(await modelImage(image.value, frameFormatFor(alias.route, options.frameFormat))) });
+			images.push({ type: "image", ...(await modelImage(image.value, frameFormatOf(options.frameFormat))) });
 		}
 
 		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");
@@ -141,7 +140,6 @@ export const createAi = (options: AiOptions) => {
 
 				usage = answer.usage;
 				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning ?? null };
-				attrs.providerTiming = takeProviderTiming(answer.responseId);
 				charge(alias.paid ? usage.cost.total : 0);
 
 				if (answer.stopReason === "error" || answer.stopReason === "aborted") return refuse("model-error", "the model call failed");

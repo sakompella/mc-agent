@@ -32,15 +32,14 @@ test("every default alias resolves through the configured provider, paid unless 
 const ROUTE_MODELS = {
 	anthropic: ["claude-haiku-5-5", "claude-unlisted"],
 	openai: ["gpt-6-luna", "gpt-unlisted"],
-	cerebras: ["qwen-3.8-27b", "qwen-unlisted"],
 	typesafeai: [defaults.aliases.decision.model],
 } as const;
 
-const PREFIXES = { anthropic: "ANTHROPIC", openai: "OPENAI", cerebras: "CEREBRAS", typesafeai: "TYPESAFEAI" } as const;
+const PREFIXES = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESAFEAI" } as const;
 
-const ROUTES = ["anthropic", "openai", "cerebras", "typesafeai"] as const;
+const ROUTES = ["anthropic", "openai", "typesafeai"] as const;
 
-test("a table starts when each Anthropic, OpenAI or Cerebras alias has its endpoint pair and is free or listed (a Cerebras model listed in any case), prices every alias, and scrubs every key it is given", () => {
+test("a table starts when each Anthropic or OpenAI alias has its endpoint pair and is free or listed, prices every alias, and scrubs every key it is given", () => {
 	hegel.test((tc) => {
 		const aliases = tc.draw(gs.arrays(gs.sampledFrom(ROUTES.flatMap((route) => ROUTE_MODELS[route].map((model) => ({ route, model })))), { maxSize: 4 }));
 
@@ -54,9 +53,7 @@ test("a table starts when each Anthropic, OpenAI or Cerebras alias has its endpo
 		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(aliases.map((alias, index) => [`a${index}`, alias])) });
 
 		const starts = aliases.every(
-			({ route, model }) =>
-				route === "typesafeai" ||
-				(`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (route === "cerebras" ? !model.endsWith("unlisted") : free(route) || !model.endsWith("unlisted"))),
+			({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (free(route) || !model.endsWith("unlisted"))),
 		);
 
 		const ai = Result.try(() => configuredAiOptions(raw, "/unused", () => fetch, env));

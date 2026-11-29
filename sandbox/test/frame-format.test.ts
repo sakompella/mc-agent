@@ -6,7 +6,7 @@ import { DEFAULT_IMAGE_LIMITS } from "@earendil-works/pi-durable/tools";
 import { PNG } from "pngjs";
 import { createAi, type ModelAlias } from "../src/ai.ts";
 import type { AiRequest } from "../src/ai-protocol.ts";
-import { DEFAULT_JPEG_QUALITY, type FrameSetting, frameFormatFor, imageProcessorFor, modelImage } from "../src/frame-format.ts";
+import { DEFAULT_JPEG_QUALITY, type FrameSetting, frameFormatOf, imageProcessorFor, modelImage } from "../src/frame-format.ts";
 import { createImages } from "../src/images.ts";
 import type { Image } from "../src/workspace-image.ts";
 import { tempRun } from "./support.ts";
@@ -45,15 +45,12 @@ const bmp = (): Uint8Array => {
 	return Buffer.concat([head, rows]);
 };
 
-test("a route's model images are JPEG on Cerebras and PNG elsewhere, unless the spec names the format, and the quality is the spec's or the default", () => {
-	expect(frameFormatFor("cerebras")).toEqual({ kind: "jpeg", quality: DEFAULT_JPEG_QUALITY });
-
-	for (const route of ["anthropic", "openai", "typesafeai", "other"]) expect(frameFormatFor(route)).toEqual({ kind: "png" });
-	expect(frameFormatFor("cerebras", { format: "png" })).toEqual({ kind: "png" });
-	expect(frameFormatFor("anthropic", { format: "jpeg" })).toEqual({ kind: "jpeg", quality: DEFAULT_JPEG_QUALITY });
-	expect(frameFormatFor("cerebras", { quality: 60 })).toEqual({ kind: "jpeg", quality: 60 });
-	expect(frameFormatFor("anthropic", { quality: 60 })).toEqual({ kind: "png" });
-	expect(frameFormatFor("cerebras", { format: "png", quality: 60 })).toEqual({ kind: "png" });
+test("model images are PNG unless the spec names JPEG, at the spec's quality or the default", () => {
+	expect(frameFormatOf()).toEqual({ kind: "png" });
+	expect(frameFormatOf({ quality: 60 })).toEqual({ kind: "png" });
+	expect(frameFormatOf({ format: "png", quality: 60 })).toEqual({ kind: "png" });
+	expect(frameFormatOf({ format: "jpeg" })).toEqual({ kind: "jpeg", quality: DEFAULT_JPEG_QUALITY });
+	expect(frameFormatOf({ format: "jpeg", quality: 60 })).toEqual({ kind: "jpeg", quality: 60 });
 });
 
 test("a frame's model copy is a JPEG under half the PNG's bytes at the default quality, smaller still at a lower one, and the PNG is left as it was", async () => {
@@ -96,8 +93,8 @@ test("read's image processor is none for PNG, and for JPEG converts a PNG when t
 	expect(await processor?.prepare(FRAME_PNG, "image/png", { ...limits, maxWidth: 100 })).toBeUndefined();
 });
 
-/** An AI call of one image file on an alias of `route`, and the image block the model was sent. */
-const sentOn = async (route: string, setting: FrameSetting | undefined, frames?: boolean) => {
+/** An AI call of one image file, and the image block the model was sent. */
+const sentWith = async (setting: FrameSetting | undefined, frames?: boolean) => {
 	const run = tempRun("frame-format-");
 	const faux = fauxProvider({ provider: "faux-frames", models: [{ id: "faux", input: ["text", "image"] }] });
 	const models = createModels();
@@ -114,7 +111,7 @@ const sentOn = async (route: string, setting: FrameSetting | undefined, frames?:
 	const target = models.getModel("faux-frames", "faux");
 
 	if (target === undefined) throw new Error("no faux model");
-	const aliases = { look: { route, model: "faux", paid: false, kind: "llm", target } } satisfies Record<string, ModelAlias>;
+	const aliases = { look: { route: "anthropic", model: "faux", paid: false, kind: "llm", target } } satisfies Record<string, ModelAlias>;
 	const images = createImages(async () => ({ ok: true, image: FRAME }));
 	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs: () => fetch, frameFormat: setting, frames });
 	const request: AiRequest = { id: "1", kind: "ai.generate", model: "look", prompt: "what is on screen", images: [{ path: "frame.png" }] };
@@ -130,22 +127,20 @@ const sentOn = async (route: string, setting: FrameSetting | undefined, frames?:
 	}
 };
 
-test("an SDK AI call sends a JPEG to a model on Cerebras, a PNG to one on Anthropic, and what the spec names to both", async () => {
-	const cerebras = await sentOn("cerebras", undefined);
-	const anthropic = await sentOn("anthropic", undefined);
-	const forcedPng = await sentOn("cerebras", { format: "png" });
-	const forcedJpeg = await sentOn("anthropic", { format: "jpeg", quality: 50 });
+test("an SDK AI call sends the PNG unless the spec names JPEG, and a JPEG at the spec's quality", async () => {
+	const png = await sentWith(undefined);
+	const jpeg = await sentWith({ format: "jpeg" });
+	const lower = await sentWith({ format: "jpeg", quality: 50 });
 
-	expect(cerebras.result.isOk()).toBe(true);
-	expect(cerebras.images.map((image) => image.mimeType)).toEqual(["image/jpeg"]);
-	expect(anthropic.images).toEqual([{ type: "image", ...FRAME }]);
-	expect(forcedPng.images).toEqual([{ type: "image", ...FRAME }]);
-	expect(forcedJpeg.images.map((image) => image.mimeType)).toEqual(["image/jpeg"]);
-	expect(forcedJpeg.images[0]?.data.length).toBeLessThan(cerebras.images[0]?.data.length ?? 0);
+	expect(png.result.isOk()).toBe(true);
+	expect(png.images).toEqual([{ type: "image", ...FRAME }]);
+	expect(jpeg.images.map((image) => image.mimeType)).toEqual(["image/jpeg"]);
+	expect(lower.images.map((image) => image.mimeType)).toEqual(["image/jpeg"]);
+	expect(lower.images[0]?.data.length).toBeLessThan(jpeg.images[0]?.data.length ?? 0);
 });
 
 test("with frames off, an SDK AI call that names an image is refused whatever the format, and the model is not called", async () => {
-	const jpeg = await sentOn("cerebras", { format: "jpeg" }, false);
+	const jpeg = await sentWith({ format: "jpeg" }, false);
 
 	expect(jpeg.result.isErr()).toBe(true);
 	expect(jpeg.called).toBe(false);

@@ -41,15 +41,13 @@ import { type NoteDelivery, notesText, openNotes } from "./notes.ts";
 import type { HeartbeatFired } from "./heartbeats.ts";
 import { delayText } from "../../mcsdk/src/heartbeat.ts";
 import { carriedTranscript } from "./carry.ts";
-import { takeProviderTiming } from "./provider-timing.ts";
-import { openCallGate } from "./call-gate.ts";
 import { compactionFor, gameSummary, objectiveText, pinObjective, reportingSummaries } from "./compaction.ts";
 import { compact, CompactArgs, compactDescription, nudgeText, openNudges } from "./compact-tool.ts";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 import { FRAMES_OFF_MESSAGE } from "./frames.ts";
 import { type FrameFormat, imageProcessorFor } from "./frame-format.ts";
-import { imageWindowFor, windowImagesIn } from "./image-window.ts";
+import { windowImagesIn } from "./image-window.ts";
 import type { Death } from "./respawn.ts";
 import type { Runtime } from "./runtime.ts";
 import { once, runSteps, type Step, type StepFailure } from "./steps.ts";
@@ -441,19 +439,12 @@ export type MainLoopOptions = {
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
 	stateDump?: boolean;
-	/**
-	 * Whether a compaction summary request and a model call of the conversations wait for each other (`openCallGate`), for a main model on a route with a tight rate
-	 * limit, where a summary's tokens and a turn's would together pass it (`tightRateLimit`). Off unless true.
-	 */
-	compactionApart?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
 	frames?: boolean;
 	/** The program of the warm runtime the `act` tool runs snippets in (`openActs`, `ACT_PROGRAM` in the container); the main conversation has the tool only when it is given. */
 	act?: string;
 	/** The most bytes a request on the main model's route may have (`requestBytesOf`), which bounds the images a request carries, by what its text leaves (`windowImagesIn`); no bound unless given. */
 	requestBytes?: number;
-	/** The most images a request on the main model's route may carry (`requestImagesOf`), which narrows the image window (`imageWindowFor`); no bound of its own unless given. */
-	requestImages?: number;
 	/** The format the images `read` shows the main model, its forks and its task children are in (`imageProcessorFor`); PNG unless given. */
 	frameFormat?: FrameFormat;
 };
@@ -515,12 +506,10 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const sideTurns = new Map<ConversationId, string>();
 	/** The conversations whose model request is out, and since when: a turn the run stops during has no reply to make its span from. */
 	const requesting = new Map<ConversationId, Date>();
-	const gate = options.compactionApart === true ? openCallGate<ConversationId>() : null;
 
 	/** Aborts `conversation`. A model request of it still out then has no reply to make its span from, so it is traced as a turn with status `aborted` and the time it had waited. */
 	const aborting = async (conversation: Pick<Conversation, "id" | "abort">): Promise<void> => {
 		await conversation.abort(context);
-		gate?.callEnds(conversation.id);
 		const start = requesting.get(conversation.id);
 
 		if (start === undefined) return;
@@ -544,7 +533,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				latencyMs: end.getTime() - start.getTime(),
 				playedMs: options.segmentPlayedMs(),
 				tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null },
-				providerTiming: null,
 				cost: 0,
 				error: "the model request was aborted before it answered",
 				toolCalls: [],
@@ -849,7 +837,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
 	const compaction = compactionFor(mainModel.contextWindow, options.compaction);
-	const sent = windowImagesIn(options.requestBytes ?? Infinity, imageWindowFor(options.requestImages ?? Infinity));
+	const sent = windowImagesIn(options.requestBytes ?? Infinity);
 	const shelley = options.compaction?.prompt === "shelley";
 	const game = options.compaction?.prompt !== "stock";
 
@@ -1163,7 +1151,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 				hook(GenerationTask, {
 					beforeRequest: async (request, api, { abortSignal }) => {
 						await unpaused(abortSignal);
-						await gate?.callStarts(api.conversationId, abortSignal);
 						requesting.set(api.conversationId, new Date());
 
 						const messages = sent(request.messages);
@@ -1173,7 +1160,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 					afterResponse: async (message: AssistantMessage, api) => {
 						const end = new Date();
 						requesting.delete(api.conversationId);
-						gate?.callEnds(api.conversationId);
 
 						const span = spanId();
 						const fork = forkTasks.get(api.conversationId);
@@ -1214,7 +1200,6 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 									cacheWrite: message.usage.cacheWrite,
 									reasoning: message.usage.reasoning ?? null,
 								},
-								providerTiming: takeProviderTiming(message.responseId),
 								cost: message.usage.cost.total,
 								error: message.errorMessage ?? null,
 								toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
@@ -1262,41 +1247,36 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const harness = await Harness.open(
 		options.storage,
 		{
-			models: reportingSummaries(
-				options.models,
-				({ message, start, end }) => {
-					compacted();
+			models: reportingSummaries(options.models, ({ message, start, end }) => {
+				compacted();
 
-					return runtime.trace({
-						execution: null,
-						span: spanId(),
-						parent: turn,
-						kind: "compaction",
-						name: "summary",
-						start: start.toISOString(),
-						end: end.toISOString(),
-						status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
-						attrs: {
-							alias: writer?.alias ?? options.alias,
-							model: message.model,
-							stopReason: message.stopReason,
-							latencyMs: end.getTime() - start.getTime(),
-							playedMs: options.segmentPlayedMs(),
-							tokens: {
-								input: message.usage.input,
-								output: message.usage.output,
-								cacheRead: message.usage.cacheRead,
-								cacheWrite: message.usage.cacheWrite,
-								reasoning: message.usage.reasoning ?? null,
-							},
-							providerTiming: takeProviderTiming(message.responseId),
-							cost: message.usage.cost.total,
-							error: message.errorMessage ?? null,
+				return runtime.trace({
+					execution: null,
+					span: spanId(),
+					parent: turn,
+					kind: "compaction",
+					name: "summary",
+					start: start.toISOString(),
+					end: end.toISOString(),
+					status: message.stopReason === "error" || message.stopReason === "aborted" ? "error" : "ok",
+					attrs: {
+						alias: writer?.alias ?? options.alias,
+						model: message.model,
+						stopReason: message.stopReason,
+						latencyMs: end.getTime() - start.getTime(),
+						playedMs: options.segmentPlayedMs(),
+						tokens: {
+							input: message.usage.input,
+							output: message.usage.output,
+							cacheRead: message.usage.cacheRead,
+							cacheWrite: message.usage.cacheWrite,
+							reasoning: message.usage.reasoning ?? null,
 						},
-					});
-				},
-				gate,
-			),
+						cost: message.usage.cost.total,
+						error: message.errorMessage ?? null,
+					},
+				});
+			}),
 			registry,
 			settings: { compaction: shelley ? { ...compaction, backgroundTokens: 0 } : compaction, steeringMode: "all", followUpMode: "all" },
 			env: ({ conversationId }): SandboxEnv | Promise<SandboxEnv> | undefined =>

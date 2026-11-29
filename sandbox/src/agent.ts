@@ -4,9 +4,9 @@ import { playTime } from "./bridge/play-time.ts";
 import { openNodeSqliteStorage } from "@earendil-works/pi-durable/storage/sqlite/node";
 import { Result } from "better-result";
 import { ContainerExecutionEnv } from "./container-env.ts";
-import { isAiConfig, requestBytesOf, requestImagesOf, tightRateLimit } from "./ai-config.ts";
-import { frameFormatFor } from "./frame-format.ts";
-import { imageWindowFor } from "./image-window.ts";
+import { requestBytesOf } from "./ai-config.ts";
+import { frameFormatOf } from "./frame-format.ts";
+import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
@@ -109,8 +109,6 @@ export const runAgent = async (
 	const limit = playTime(options.seconds * 1000, options.clock, () => end("time"));
 	const playedMs = (agoMs?: number): number => playedBefore + limit.playedMs(agoMs);
 
-	const mainAlias = isAiConfig(options.aiConfig) ? options.aiConfig.aliases[options.model] : undefined;
-
 	const runtime = await startRuntime({
 		...options,
 		about: {
@@ -120,7 +118,7 @@ export const runAgent = async (
 			mainModel: options.model,
 			timeCapS: options.seconds,
 			tools: { available: TOOL_NAMES, disabled: options.disabled },
-			imageWindow: imageWindowFor(requestImagesOf(mainAlias?.route, mainAlias?.model)),
+			imageWindow: IMAGE_WINDOW,
 			compaction: options.compaction ?? null,
 			spec: options.spec ?? null,
 		},
@@ -184,11 +182,9 @@ export const runAgent = async (
 			objective: options.objective,
 			summaryWriter:
 				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
-			compactionApart: tightRateLimit(alias.route) && (writerAlias === undefined || writerAlias.route === alias.route),
 			requestBytes: requestBytesOf(alias.route),
-			requestImages: requestImagesOf(alias.route, alias.model),
 			bashWaitMs: options.bashWaitMs,
-			frameFormat: frameFormatFor(alias.route, options.frameFormat),
+			frameFormat: frameFormatOf(options.frameFormat),
 			stateDump: options.stateDump,
 			nudgePacing: options.nudgePacing,
 			frames: options.frames,

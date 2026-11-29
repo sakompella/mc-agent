@@ -9,8 +9,6 @@ const ENV = {
 	ANTHROPIC_API_KEY: "fake",
 	OPENAI_BASE_URL: "http://gpt.test/v1",
 	OPENAI_API_KEY: "fake",
-	CEREBRAS_BASE_URL: "http://cerebras.test/v1",
-	CEREBRAS_API_KEY: "fake",
 };
 
 const LABELS = { "x-client-agent": "lamo", "x-client-project": "mc-agent-tampering" };
@@ -18,7 +16,6 @@ const LABELS = { "x-client-agent": "lamo", "x-client-project": "mc-agent-tamperi
 const ROUTES = [
 	{ route: "anthropic", model: "claude-sonnet-5-5" },
 	{ route: "openai", model: "gpt-6-luna" },
-	{ route: "cerebras", model: "qwen-3.8-27b" },
 ] as const;
 
 /** A fetch that gives `seen` the headers of each request and answers 400. */
@@ -61,13 +58,13 @@ test("every Claude model carries the request labels", () => {
 	for (const model of ai.models.getModels("claude")) expect(model.headers).toEqual({ "X-Client-Agent": "lamo", "X-Client-Project": "mc-agent-tampering" });
 });
 
-test("a request of any route carries the run's id as X-Session-ID, and the Claude and Cerebras ones the request labels, whichever call sends it and whatever conversation it is in", async () => {
+test("a request of any route carries the run's id as X-Session-ID, and the Claude ones the request labels, whichever call sends it and whatever conversation it is in", async () => {
 	for (const route of ROUTES) {
 		for (const call of ["stream", "streamSimple", "complete", "completeSimple"] as const) {
 			for (const conversation of [undefined, "conversation-1", "conversation-2"]) {
 				const headers = await sentHeaders(route, "agent-2026-11-22-run", call, conversation);
 
-				if (route.route !== "openai") expect(Object.fromEntries(["x-client-agent", "x-client-project"].map((name) => [name, headers.get(name)]))).toEqual(LABELS);
+				if (route.route === "anthropic") expect(Object.fromEntries(["x-client-agent", "x-client-project"].map((name) => [name, headers.get(name)]))).toEqual(LABELS);
 				expect(headers.get("x-session-id")).toBe("agent-2026-11-22-run");
 			}
 		}
