@@ -1,5 +1,12 @@
 import { Effect, Schema, type Scope } from "effect";
 import type { Json } from "../bridge.ts";
+import { FAKE_HEALTH } from "./fake-bridge.ts";
+
+/** How old the client's latest tick is in `GET /health` (`tick_age_ms`), and the frame `GET /frame` serves (`X-Age-Ms`). */
+export interface Ages {
+	readonly tickMs: number;
+	readonly frameMs: number;
+}
 
 export interface FakeMod {
 	readonly url: string;
@@ -16,6 +23,7 @@ export interface FakeMod {
 	screen(): string;
 	/** The state the tick gives each input from now on. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
+	agesAre(ages: Ages): void;
 }
 
 const Body = Schema.Struct({ session: Schema.optional(Schema.String), commandId: Schema.optional(Schema.String) });
@@ -24,7 +32,7 @@ const Input = Schema.Struct({ session: Schema.String, generation: Schema.Int, se
 
 export type SentInput = Schema.Schema.Type<typeof Input>;
 
-/** The mod's control routes as the evaluator's scripts meet them: acquire, renew, input, status and release. */
+/** The mod's control routes as the evaluator's scripts meet them: acquire, renew, input, status and release, with its health, screen and frames. */
 export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
@@ -35,6 +43,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 			let tick: "applied" | "queued" | "rejected" = "applied";
 			let stats: Json = {};
 			let screen = "world";
+			let ages: Ages = { tickMs: 20, frameMs: 30 };
 			const stamp = { boot: "b", nowMs: 1000 };
 
 			const server = Bun.serve({
@@ -45,6 +54,13 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 
 					if (request.method === "GET") {
 						if (path === "/stats") return Response.json(stats);
+
+						if (path === "/health") return Response.json({ ...FAKE_HEALTH, tick_age_ms: ages.tickMs });
+
+						if (path === "/frame")
+							return new Response("jpeg", {
+								headers: { "X-Frame-Id": "1", "X-Screen-Id": "1", "X-Captured-At-Ms": String(stamp.nowMs - ages.frameMs), "X-Age-Ms": String(ages.frameMs), "X-Encode-Ms": "1" },
+							});
 
 						return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
 					}
@@ -91,6 +107,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					screenIs: (kind: string) => void (screen = kind),
 					screen: () => screen,
 					tickGives: (state: "applied" | "queued" | "rejected") => void (tick = state),
+					agesAre: (answer: Ages) => void (ages = answer),
 					statsAre: (answer: Json) => void (stats = answer),
 					resets: () => calls.filter((call) => call.path === "/stats/reset").length,
 				} satisfies FakeMod,

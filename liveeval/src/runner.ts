@@ -7,6 +7,7 @@ import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepa
 import { type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
 import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
+import type { ClientNotReady } from "./client-ready.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
 import { milestones, seeMilestones, VERIFIER } from "./early-game.ts";
@@ -151,7 +152,17 @@ const preparePlayer = (player: string) =>
 	});
 
 /** Why setting up or playing a run stopped it. */
-export type TrialError = RconUnavailable | UnexpectedReply | PlayerOffline | RunFailed | PartialCleanup | StartNotClean | TemplateChanged | TelemetryUnavailable | PlatformError.PlatformError;
+export type TrialError =
+	| RconUnavailable
+	| UnexpectedReply
+	| PlayerOffline
+	| RunFailed
+	| ClientNotReady
+	| PartialCleanup
+	| StartNotClean
+	| TemplateChanged
+	| TelemetryUnavailable
+	| PlatformError.PlatformError;
 
 /** What a run plays, and how it is set up, scored and put back. */
 export interface Stage {
@@ -705,6 +716,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							if (stage.frozenMark === site.places.benchWorld) yield* fs.remove(site.places.benchWorld, { force: true });
 						});
+
+						yield* contestant.ticking;
 
 						const played = Effect.gen(function* () {
 							yield* stage.setUp(runDir);

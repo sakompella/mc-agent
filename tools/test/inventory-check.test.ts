@@ -68,7 +68,7 @@ const fakeClient = (options: { readonly tick?: (input: Json | undefined) => "app
 		Bridge,
 		Bridge.of({
 			health: Effect.die("unused"),
-			frame: () => Effect.succeed({ bytes: new Uint8Array([1]), frameId: 1, screenId: 17, capturedAtMs: Number.MAX_SAFE_INTEGER, encodeMs: 1, source: undefined }),
+			frame: () => Effect.succeed({ bytes: new Uint8Array([1]), frameId: 1, screenId: 17, capturedAtMs: Number.MAX_SAFE_INTEGER, ageMs: 0, encodeMs: 1, source: undefined }),
 			call: (path, schema, body) => {
 				if (path === "/input") posts += 1;
 

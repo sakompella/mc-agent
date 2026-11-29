@@ -337,6 +337,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
+				for (const member of members) yield* as(member, member.contestant.ticking);
+
 				yield* stage.setUp(teamDir);
 				yield* Ref.set(worldUp, true);
 				yield* send("scoreboard objectives add deaths deathCount");

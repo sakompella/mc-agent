@@ -138,7 +138,7 @@ internal object BridgeHttp {
 
     private fun getHealth(x: HttpExchange, method: String) {
         expect(method, "GET")
-        json(x, HTTP_OK, Lamo.health)
+        json(x, HTTP_OK, Lamo.health + Lamo.tickAge(System.currentTimeMillis()))
     }
 
     private fun getStats(x: HttpExchange, method: String) {

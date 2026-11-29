@@ -7,7 +7,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { fakeMod } from "@lamo/tools/testing/fake-control";
+import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { programmingAgent } from "../src/programming-agent.ts";
@@ -147,6 +147,8 @@ interface Twist {
 	readonly closeIs?: "applied" | "rejected";
 	/** The contestant readies the set's client as the programming agent does. */
 	readonly readiesAsAgent?: boolean;
+	/** How old the client's latest tick and the frames it serves are. */
+	readonly ages?: Ages;
 	/** The set's bridge does not answer. */
 	readonly bridgeDown?: boolean;
 	/** How long the server's telemetry file takes to read, and a second Ctrl-C after the first while it is read. */
@@ -168,6 +170,7 @@ const trial = (twist: Twist = {}) => {
 
 	mod.screenIs(twist.screen ?? "world");
 	mod.tickGives(twist.closeIs ?? "applied");
+	mod.agesAre(twist.ages ?? { tickMs: 20, frameMs: 30 });
 
 	return Effect.gen(function* () {
 		const scene = yield* drawScene("early_game", 0);
@@ -175,7 +178,8 @@ const trial = (twist: Twist = {}) => {
 		const commands = game.commands as Array<string>;
 		const began = yield* Deferred.make<void>();
 		const person = yield* contestant(commands, began, twist.stop, screens);
-		const ordinary = twist.readiesAsAgent === true ? { ...person, ready: (yield* programmingAgentOn(site)).ready } : person;
+		const agent = twist.readiesAsAgent === true ? yield* programmingAgentOn(site) : undefined;
+		const ordinary = agent === undefined ? person : { ...person, ticking: agent.ticking, ready: agent.ready };
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
@@ -288,7 +292,9 @@ const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: stri
 		const frames = Bun.serve({
 			port: 0,
 			fetch: () =>
-				new Response(new Uint8Array([1]), { headers: { "x-frame-id": "1", "x-screen-id": "1", "x-captured-at-ms": "1", "x-encode-ms": "1", "x-source-width": "640", "x-source-height": "480" } }),
+				new Response(new Uint8Array([1]), {
+					headers: { "x-frame-id": "1", "x-screen-id": "1", "x-captured-at-ms": "1", "x-age-ms": "1", "x-encode-ms": "1", "x-source-width": "640", "x-source-height": "480" },
+				}),
 		});
 
 		const frameSet = fixtureSet({ ...site.set, bridgeUrl: `http://127.0.0.1:${frames.port}` });
@@ -505,11 +511,28 @@ test("a death screen left by the previous run is respawned from and closed befor
 });
 
 test("a run whose agent's screen will not close fails before the agent starts (#219)", async () => {
-	const { exit, commands, screens } = await trial({ screen: "inventory", closeIs: "rejected", readiesAsAgent: true });
+	const { exit, commands, screens, runDir } = await trial({ screen: "inventory", closeIs: "rejected", readiesAsAgent: true });
 
 	expect(Exit.isFailure(exit)).toBe(true);
 	expect(commands).not.toContain(STARTED);
 	expect(screens).toEqual([]);
+	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "ClientNotReady" } });
+});
+
+test("a run whose agent's client has stopped ticking fails before the agent starts (#256)", async () => {
+	const { exit, commands, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 42_000, frameMs: 42_000 } });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(commands).not.toContain(STARTED);
+	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "ClientNotReady" } });
+});
+
+test("a run whose agent's client serves only an old frame fails before the agent starts (#256)", async () => {
+	const { exit, commands, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 20, frameMs: 60_000 } });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(commands).not.toContain(STARTED);
+	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "ClientNotReady" } });
 });
 
 test("a human run starts without the set's bridge and leaves the agent's client as it was (#219)", async () => {

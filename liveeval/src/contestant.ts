@@ -4,6 +4,7 @@ import type { Remote } from "@lamo/tools/remote";
 import { Clock, Effect, type FileSystem, Schema, type Scope } from "effect";
 import type { ChildProcessSpawner } from "effect/process";
 import type { AgentPauses } from "./availability.ts";
+import type { ClientNotReady } from "./client-ready.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import type { Reconcile } from "./run-record.ts";
@@ -36,8 +37,10 @@ export interface Contestant {
 	readonly admitted: (objective: string) => Effect.Effect<void, RconUnavailable | UnexpectedReply | PlayerOffline, Scope.Scope | Rcon | Needs>;
 	/** The client it plays through, as that client reports itself before the run starts. */
 	readonly client: Effect.Effect<Client, never, Needs>;
-	/** Brings its client to the game screen after the set-up: the agent's through the set's bridge (`client-screen.ts`); a person sees to their own. */
-	readonly ready: Effect.Effect<void, RunFailed, Needs>;
+	/** Checks, before the set-up, that its client ticks: the agent's through the set's bridge (`client-ready.ts`); a person's is their own. */
+	readonly ticking: Effect.Effect<void, ClientNotReady, Needs>;
+	/** Brings its client to the game screen after the set-up and checks it serves fresh frames: the agent's through the set's bridge (`client-ready.ts`); a person sees to their own. */
+	readonly ready: Effect.Effect<void, ClientNotReady, Needs>;
 	readonly start: (objective: string, seconds: number, runDir: string) => Effect.Effect<void, RunFailed, Scope.Scope | Needs>;
 	/** The file its `rate-limit-wait` and `rate-limit-resume` lines go to (`pause.ts`). */
 	readonly pauseEvents: (runDir: string) => string;
@@ -138,6 +141,7 @@ export const human = (player: string, server: { readonly host: string; readonly 
 						yield* send(`tellraw ${player} ${JSON.stringify({ text: `Objective: ${objective} The run ends when you have it, or at the time limit.`, color: "yellow" })}`);
 					}),
 				client: Effect.succeed(UNKNOWN_CLIENT),
+				ticking: Effect.void,
 				ready: Effect.void,
 				start: (objective, seconds) => Effect.logInfo(`${player}: ${objective}  (${seconds} s; Ctrl-C ends it early)`),
 				pauseEvents: (runDir) => `${runDir}/events.jsonl`,
