@@ -6,12 +6,12 @@ import { relative } from "node:path";
 import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
-import type { TraceLine } from "../../sandbox/src/records.ts";
+import type { Json, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { closeScreen } from "./client-screen.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
-import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, decodeManifest, type Manifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
+import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
 import { taskNamed } from "./bench-tasks.ts";
 import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
 import { RunFailed } from "./world-backup.ts";
@@ -124,14 +124,12 @@ const jsonLines = (path: string) =>
 		return (yield* fs.exists(path)) ? (yield* fs.readFileString(path)).split("\n").filter((line) => line.trim() !== "").length : 0;
 	}).pipe(Effect.orElseSucceed(() => 0));
 
-const readManifest = (path: string) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
+/** The manifest's `outcome`, which the runtime writes as an object once the run ended; null before. */
+const outcomeOf = (manifest: RecordedManifest | null): { readonly [key: string]: Json } | null => {
+	const outcome = manifest?.outcome ?? null;
 
-		const empty: Manifest = {};
-
-		return (yield* fs.exists(path)) ? Option.getOrElse(yield* Effect.option(Effect.flatMap(fs.readFileString(path), decodeManifest)), () => empty) : empty;
-	}).pipe(Effect.orElseSucceed((): Manifest => ({})));
+	return Predicate.isObject(outcome) && !Array.isArray(outcome) ? outcome : null;
+};
 
 export interface ProgrammingAgentOptions {
 	readonly root: string;
@@ -215,9 +213,8 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 
 				const written = yield* fs.readFile(manifest).pipe(Effect.orDie);
 				const read = { path: relative(dir, manifest), sha256: createHash("sha256").update(written).digest("hex") };
-				const parsed = yield* decodeManifest(new TextDecoder().decode(written)).pipe(Effect.orElseSucceed((): Manifest => ({})));
 
-				return { settings: agentSettings(parsed, []), manifest: read };
+				return { settings: agentSettings(yield* readAgentManifest(manifest), []), manifest: read };
 			});
 
 		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>
@@ -336,7 +333,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			Effect.gen(function* () {
 				const records = agentDir(dir);
 				const manifestFile = `${records}/${AGENT_FILES.agent_manifest}`;
-				const outcome = (yield* readManifest(manifestFile)).outcome ?? null;
+				const outcome = outcomeOf(yield* readAgentManifest(manifestFile));
 
 				if (outcome === null && !(terminated || killed)) return yield* new RunFailed({ reason: `agent exit ${String(child?.exitCode)} without an outcome in ${manifestFile}` });
 
@@ -379,10 +376,12 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			stop,
 			kill,
 			agent: (dir) =>
-				Effect.map(readManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`), (manifest) =>
-					agentRecord({ name: "programming", label: options.spec.label, cmd: command, args: [], sourceFrameSize, agentDir: agentDir(dir), manifest }),
+				readAgentManifest(`${agentDir(dir)}/${AGENT_FILES.agent_manifest}`).pipe(
+					// A scored record is written only after `report` read the same manifest, so only a failed record, whose failure names the unreadable manifest, gets none.
+					Effect.orElseSucceed(() => null),
+					Effect.map((manifest) => agentRecord({ name: "programming", label: options.spec.label, cmd: command, args: [], sourceFrameSize, agentDir: agentDir(dir), manifest })),
 				),
-			settings: Effect.sync(() => started?.settings ?? agentSettings({}, [])),
+			settings: Effect.sync(() => started?.settings ?? agentSettings(null, [])),
 			manifest: Effect.sync(() => started?.manifest ?? null),
 			process: Effect.sync(() => (child?.pid === undefined || runDir === undefined ? null : { pid: child.pid, workspace: `${agentDir(runDir)}/workspace` })),
 			report,

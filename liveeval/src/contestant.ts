@@ -143,7 +143,7 @@ export const human = (player: string, server: { readonly host: string; readonly 
 				finish: () => Effect.void,
 				stop: Effect.void,
 				kill: undefined,
-				agent: () => Effect.succeed(agentRecord({ name: "human", label: "human", cmd: [], args: [], sourceFrameSize: null, agentDir: null, manifest: {} })),
+				agent: () => Effect.succeed(agentRecord({ name: "human", label: "human", cmd: [], args: [], sourceFrameSize: null, agentDir: null, manifest: null })),
 				settings: Effect.succeed(null),
 				manifest: Effect.succeed(null),
 				process: Effect.succeed(null),
