@@ -334,7 +334,7 @@ const fillWorkspace = (
 	const paced =
 		pacing === undefined
 			? ""
-			: `\n## Nudge pacing\n\nIn this run, once your last ${pacing.after} replies in a row had no tool call, the message at a stop comes only after the stop has lasted ${pacing.waitMs / 1000} seconds; anything that arrives sooner starts your turn instead.\n`;
+			: `\n## Nudge pacing\n\nIn this run, once your last ${pacing.after} turns in a row made no tool call, the message at a stop comes only after the stop has lasted ${pacing.waitMs / 1000} seconds; anything that arrives sooner starts your turn instead.\n`;
 
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),

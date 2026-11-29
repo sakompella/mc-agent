@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { type NudgePacing, openStops } from "../src/stops.ts";
 
-/** Stops on a clock the test moves, each nudge answered as `send` says, with `pacing` if given; `at` is when each nudge came. `reply` is a turn with one reply. */
+/** Stops on a clock the test moves, each nudge answered as `send` says, with `pacing` if given; `at` is when each nudge came. `reply` is a turn with replies that make tool calls or not. */
 const stopsAt = (send: () => boolean = () => true, pacing?: NudgePacing) => {
 	let now = 0;
 	const at: number[] = [];
@@ -13,15 +13,16 @@ const stopsAt = (send: () => boolean = () => true, pacing?: NudgePacing) => {
 
 			return send();
 		},
-		undefined,
-		() => now,
-		pacing,
-		(ms, run) => {
-			const timer = { due: now + ms, run };
+		{
+			now: () => now,
+			pacing,
+			later: (ms, run) => {
+				const timer = { due: now + ms, run };
 
-			timers.push(timer);
+				timers.push(timer);
 
-			return () => timers.splice(timers.indexOf(timer), 1);
+				return () => timers.splice(timers.indexOf(timer), 1);
+			},
 		},
 	);
 
@@ -41,10 +42,10 @@ const stopsAt = (send: () => boolean = () => true, pacing?: NudgePacing) => {
 		turn: () => {
 			stops.begin()();
 		},
-		reply: (toolCalls: boolean) => {
+		reply: (...toolCalls: boolean[]) => {
 			const release = stops.begin();
 
-			stops.replied(toolCalls);
+			for (const calls of toolCalls) stops.replied(calls);
 			release();
 		},
 	};
@@ -157,5 +158,14 @@ describe("the stops of a run", () => {
 		pass(1_000);
 
 		expect(at).toEqual([100_000]);
+	});
+
+	test("with pacing, a turn that made a tool call and then replied in text counts as a turn with tool calls: its stop is nudged at once", () => {
+		const { at, reply } = stopsAt(undefined, { after: 1, waitMs: 30_000 });
+
+		reply(true, false);
+		reply(true, false);
+
+		expect(at).toEqual([0, 0]);
 	});
 });

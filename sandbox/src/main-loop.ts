@@ -428,7 +428,7 @@ export type MainLoopOptions = {
 	player: string | null;
 	/** The objective's milestones, in order, which a nudge says the reached ones of and the next missing one; none for a free play objective. */
 	milestones?: readonly Milestone[];
-	/** Nudge pacing (`openStops`), off unless given: a stop after that many replies in a row with no tool call is nudged only once it has lasted that long. */
+	/** Nudge pacing (`openStops`), off unless given: a stop after that many turns in a row with no tool call is nudged only once it has lasted that long. */
 	nudgePacing?: NudgePacing;
 	/** The players of the team the run plays in, the player among them, whose milestones count for all; none for a run of one player. */
 	team?: readonly string[];
@@ -793,9 +793,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 
 			return true;
 		},
-		options.activity,
-		undefined,
-		options.nudgePacing,
+		{ activity: options.activity, pacing: options.nudgePacing },
 	);
 
 	opened.push({ name: "stops", run: stops.stop });

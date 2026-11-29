@@ -5,8 +5,8 @@ import type { Activity } from "./idle.ts";
  * Turns and bash commands are marked with `begin`, each mark passed on to `activity`; `executions` says how many programs are connected, `heartbeats` how many one-shot
  * heartbeats are pending (the agent waits on purpose for each), and `paused` whether the run is paused (a rate limit, a control outage), which is no stop either. Each time the run comes to a stop after its first turn, `nudge` is asked to send nudge number `n` and answers
  * whether it did. There is no cap: each stop is nudged, as often as it comes, until the run's time is up (the run's spend cap is the only other bound). Without `pacing` each is nudged at once.
- * With it, once the main conversation's last `pacing.after` replies had no tool call (`replied` hears each), a stop is nudged only after it has lasted `pacing.waitMs`: anything that ends it first,
- * an event that starts a turn among them, takes the place of the nudge. `later` runs a function after a delay and answers a cancel.
+ * With it, a stop is nudged only after it has lasted `pacing.waitMs` once the main conversation's last `pacing.after` turns made no tool call: `replied` hears each of its replies, and
+ * the replies before a stop are one turn. Anything that ends the stop first, an event that starts a turn among them, takes the place of the nudge. `later` runs a function after a delay and answers a cancel.
  * The nudge's text, with the facts the harness knows of the run, is the main loop's (`eventText`, `run-facts.ts`).
  * `stoppedMs` is the time stopped so far, in all. After `stop` no nudge is asked for and no more time is counted.
  */
@@ -20,7 +20,7 @@ export type Stops = Activity & {
 	stop(): void;
 };
 
-/** Nudge pacing, off by default (ADR-0042 has every stop nudged at once): after how many replies in a row with no tool call a stop waits, and how long. */
+/** Nudge pacing, off by default (ADR-0042 has every stop nudged at once): after how many turns in a row with no tool call a stop waits, and how long. */
 export type NudgePacing = { after: number; waitMs: number };
 
 type Later = (ms: number, run: () => void) => () => void;
@@ -31,7 +31,9 @@ const timer: Later = (ms, run) => {
 	return () => clearTimeout(handle);
 };
 
-export const openStops = (nudge: (n: number) => boolean, activity?: Activity, now: () => number = () => performance.now(), pacing?: NudgePacing, later: Later = timer): Stops => {
+export type StopsOptions = { activity?: Activity; now?: () => number; pacing?: NudgePacing; later?: Later };
+
+export const openStops = (nudge: (n: number) => boolean, { activity, now = () => performance.now(), pacing, later = timer }: StopsOptions = {}): Stops => {
 	let running = 0;
 	let executions = 0;
 	let heartbeats = 0;
@@ -42,6 +44,7 @@ export const openStops = (nudge: (n: number) => boolean, activity?: Activity, no
 	let earlier = 0;
 	let sent = 0;
 	let textOnly = 0;
+	let replies: "none" | "text" | "tools" = "none";
 	let waiting: (() => void) | null = null;
 
 	const send = (): void => {
@@ -58,6 +61,9 @@ export const openStops = (nudge: (n: number) => boolean, activity?: Activity, no
 			waiting = null;
 		} else if (stoppedSince === null && stopped) {
 			stoppedSince = now();
+
+			if (replies !== "none") textOnly = replies === "tools" ? 0 : textOnly + 1;
+			replies = "none";
 
 			if (pacing === undefined || textOnly < pacing.after) send();
 			else
@@ -97,7 +103,8 @@ export const openStops = (nudge: (n: number) => boolean, activity?: Activity, no
 			settle();
 		},
 		replied: (toolCalls) => {
-			textOnly = toolCalls ? 0 : textOnly + 1;
+			if (toolCalls) replies = "tools";
+			else if (replies === "none") replies = "text";
 		},
 		sent: () => sent,
 		stoppedMs: () => earlier + (stoppedSince === null ? 0 : now() - stoppedSince),
