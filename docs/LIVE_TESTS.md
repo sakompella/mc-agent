@@ -17,7 +17,7 @@ Run from the repo root inside `nix develop`; `bun run liveeval --help` lists the
 
 ## The run spec
 
-A run spec is a JSON file: `RunSpec` in `liveeval/src/run-spec.ts`, the one schema both `liveeval run` and the sandbox's `agent --config` read. JSON, not TOML, because the spec a run played is written back into its records and that copy is itself a spec `liveeval run` takes again. A one-off check is a small spec of its own; there are no per-setting flags. `liveeval/specs/` has examples: `smoke.json` (2 minutes of `table` on `lamo_b`), `t13-terra-medium.json` (bench task T13 on the paid `openai` route), `t13-cerebras-qwen.json` (the same task with every model alias on Qwen 3.8 27B over `cerebras`, its compaction set for the 65,536-token window) `dragon.json` (free play: kill the ender dragon in 3 hours, with a reminder of the time left every 10 minutes) and `swarm-t13.json` (a team run, "Team runs").
+A run spec is a JSON file: `RunSpec` in `liveeval/src/run-spec.ts`, the one schema both `liveeval run` and the sandbox's `agent --config` read. JSON, not TOML, because the spec a run played is written back into its records and that copy is itself a spec `liveeval run` takes again. A one-off check is a small spec of its own; there are no per-setting flags. `liveeval/specs/` has examples: `smoke.json` (2 minutes of `table` on `lamo_b`), `t13-terra-medium.json` (bench task T13 on the paid `openai` route), `dragon.json` (free play: kill the ender dragon in 3 hours, with a reminder of the time left every 10 minutes) and `swarm-t13.json` (a team run, "Team runs").
 
 ```json
 {
@@ -62,7 +62,7 @@ A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several pro
   "stagger_s": 5,
   "players": [
     { "set": "lamo_e", "personality": "decisive, short messages" },
-    { "set": "lamo_e2", "agent": { "ai_config_file": "kimi.json" } }
+    { "set": "lamo_e2", "agent": { "ai_config_file": "haiku.json" } }
   ]
 }
 ```

@@ -243,21 +243,6 @@ test("a spec's compaction thresholds, as the manifest records them, join the des
 	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
 });
 
-test("the Kimi T13 spec plays and codes on Kimi, writes its game summaries with Sonnet at low effort, and waits on bash longer than the default for fewer, larger turns", () => {
-	const loaded = loadSpec(join(import.meta.dir, "..", "specs", "t13-cerebras-kimi.json"));
-
-	if (!Result.isSuccess(loaded)) throw new Error(loaded.failure.message);
-	const { agent } = loaded.success;
-	const { summary, ...rest } = agent.ai_config.aliases;
-	const llm = Object.entries(rest).filter(([, alias]) => alias.route !== "typesafeai");
-
-	expect(llm.map(([name]) => name).toSorted()).toEqual(["haiku", "main", "opus", "sonnet"]);
-	expect(new Set(llm.map(([, alias]) => `${alias.route}/${alias.model}`))).toEqual(new Set(["cerebras/moonshotai-kimi-k3.1-pro-trial"]));
-	expect(agent.compaction?.summary_alias).toBe("summary");
-	expect(summary).toEqual({ route: "anthropic", model: "claude-sonnet-5-5", effort: "low" });
-	expect(agent.bash_wait_ms).toBe(30_000);
-});
-
 test("a spec's respawn protection is 1 to 60 whole seconds", () => {
 	const bench = (seconds?: number) => {
 		const play = { kind: "bench" as const, task: "T13", seed: 1 };
