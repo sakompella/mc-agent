@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.sqrt
 import org.joml.Matrix4dc
 import org.joml.Vector3d
 import org.joml.Vector4d
@@ -88,7 +89,11 @@ object ScreenRays {
     fun direction(inverse: Matrix4dc, centre: Vector3, x: Double, y: Double): Vector3 {
         // Depth 0.5 is in front of the near plane whether the depth range is -1..1 or 0..1.
         val p = inverse.transformProject(Vector3d(x, y, 0.5))
-        return (Vector3(p.x, p.y, p.z) - centre).normalized()
+        val dx = p.x - centre.x
+        val dy = p.y - centre.y
+        val dz = p.z - centre.z
+        val k = 1.0 / sqrt(dx * dx + dy * dy + dz * dz)
+        return Vector3(dx * k, dy * k, dz * k)
     }
 }
 
@@ -113,142 +118,214 @@ object RayCaster {
     /** Float slack for a point on a shared face or surface. */
     private const val SLACK = 1e-6
 
-    fun cast(world: VoxelWorld, entities: List<Box>, eye: Vector3, direction: Vector3, length: Double): RaySample {
-        val entity = entities.withIndex().mapNotNull { (i, box) -> entry(box, eye, direction)?.let { it.first to i } }.minByOrNull { it.first }
-        if (entity?.first == 0.0) return RaySample(eye, direction, 0.0, RayEnd.NotGround, Stop.Entity(entity.second))
-        val limit = min(length, entity?.first ?: Double.POSITIVE_INFINITY)
-        var x = floor(eye.x).toInt()
-        var y = floor(eye.y).toInt()
-        var z = floor(eye.z).toInt()
-        val own = world.at(x, y, z).fluid?.takeIf { eye.y < y + it.surface }?.kind
-        val stepX = stepOf(direction.x)
-        val stepY = stepOf(direction.y)
-        val stepZ = stepOf(direction.z)
-        val deltaX = delta(direction.x)
-        val deltaY = delta(direction.y)
-        val deltaZ = delta(direction.z)
-        var nextX = first(eye.x, direction.x, x)
-        var nextY = first(eye.y, direction.y, y)
-        var nextZ = first(eye.z, direction.z, z)
-        var entered = 0.0
-        while (entered <= limit) {
-            val leaves = min(nextX, min(nextY, nextZ))
-            val hit = hitIn(Crossing(world.at(x, y, z), x, y, z, entered, leaves), eye, direction, own)
-            if (hit != null && hit.distance <= limit) return RaySample(eye, direction, hit.distance, hit.end, hit.stop)
-            entered = leaves
-            when (leaves) {
-                nextX -> {
-                    x += stepX
-                    nextX += deltaX
+    fun cast(world: VoxelWorld, entities: List<Box>, eye: Vector3, direction: Vector3, length: Double): RaySample =
+        Ray(eye, direction).cast(world, entities, length)
+
+    /**
+     * One ray's walk. Every block space of a frame's reads goes through [enters] and the offers, so they keep their answers in fields instead of allocating:
+     * [enters] leaves where the ray enters a box in `t` and `face`, and the offers keep the nearest thing met in the current block space.
+     */
+    private class Ray(private val eye: Vector3, private val direction: Vector3) {
+        private var t = 0.0
+        private var face: Face? = null
+
+        private var slabEnter = 0.0
+        private var slabLeave = 0.0
+        private var slabFace: Face? = null
+
+        private var bestT = 0.0
+        private var bestEnd: RayEnd = RayEnd.Clear
+        private var bestStop: Stop? = null
+
+        fun cast(world: VoxelWorld, entities: List<Box>, length: Double): RaySample {
+            val entity = nearestEntity(entities)
+            val entityT = t
+            if (entity >= 0 && entityT == 0.0) return RaySample(eye, direction, 0.0, RayEnd.NotGround, Stop.Entity(entity))
+            val limit = min(length, if (entity >= 0) entityT else Double.POSITIVE_INFINITY)
+            var x = floor(eye.x).toInt()
+            var y = floor(eye.y).toInt()
+            var z = floor(eye.z).toInt()
+            val own = world.at(x, y, z).fluid?.takeIf { eye.y < y + it.surface }?.kind
+            val stepX = stepOf(direction.x)
+            val stepY = stepOf(direction.y)
+            val stepZ = stepOf(direction.z)
+            val deltaX = delta(direction.x)
+            val deltaY = delta(direction.y)
+            val deltaZ = delta(direction.z)
+            var nextX = first(eye.x, direction.x, x)
+            var nextY = first(eye.y, direction.y, y)
+            var nextZ = first(eye.z, direction.z, z)
+            var entered = 0.0
+            while (entered <= limit) {
+                val leaves = min(nextX, min(nextY, nextZ))
+                val view = world.at(x, y, z)
+                bestStop = null
+                offerDrawn(view, x, y, z)
+                offerFluid(view, x, y, z, entered, leaves, own)
+                val stop = bestStop
+                if (stop != null && bestT <= limit) return RaySample(eye, direction, bestT, bestEnd, stop)
+                entered = leaves
+                when (leaves) {
+                    nextX -> {
+                        x += stepX
+                        nextX += deltaX
+                    }
+                    nextY -> {
+                        y += stepY
+                        nextY += deltaY
+                    }
+                    else -> {
+                        z += stepZ
+                        nextZ += deltaZ
+                    }
                 }
-                nextY -> {
-                    y += stepY
-                    nextY += deltaY
+            }
+            return if (entity >= 0 && entityT <= length) RaySample(eye, direction, entityT, RayEnd.NotGround, Stop.Entity(entity))
+            else RaySample(eye, direction, length, RayEnd.Clear)
+        }
+
+        /** The index of the first of [entities] the ray enters, -1 for none, leaving where it enters it in `t`. Of boxes entered at once, the first listed. */
+        private fun nearestEntity(entities: List<Box>): Int {
+            var nearest = -1
+            var nearestT = 0.0
+            for (i in entities.indices) {
+                val box = entities[i]
+                if (enters(box.minX, box.minY, box.minZ, box.maxX, box.maxY, box.maxZ) && (nearest < 0 || nearestT.compareTo(t) > 0)) {
+                    nearest = i
+                    nearestT = t
                 }
-                else -> {
-                    z += stepZ
-                    nextZ += deltaZ
+            }
+            t = nearestT
+            return nearest
+        }
+
+        /** Whether something met at [at] is nearer than the nearest so far. A block and a fluid's edge at the same point: the block is what is seen there. */
+        private fun nearer(at: Double, notGround: Boolean) = bestStop == null || at < bestT - if (notGround) SLACK else 0.0
+
+        private fun take(at: Double, end: RayEnd, stop: Stop) {
+            bestT = at
+            bestEnd = end
+            bestStop = stop
+        }
+
+        private fun offerDrawn(view: BlockView, x: Int, y: Int, z: Int) {
+            val bx = x.toDouble()
+            val by = y.toDouble()
+            val bz = z.toDouble()
+            val drawn = view.drawn
+            for (i in drawn.indices) {
+                val box = drawn[i]
+                if (!enters(box.minX + bx, box.minY + by, box.minZ + bz, box.maxX + bx, box.maxY + by, box.maxZ + bz)) continue
+                val at = t
+                val seen = face
+                if (seen == null) {
+                    // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
+                    if (nearer(0.0, notGround = true)) take(0.0, RayEnd.NotGround, Stop.Block(x, y, z))
+                } else if (nearer(at, notGround = false)) {
+                    val surface = if (seen != Face.DOWN && collides(view.collision, bx, by, bz, seen, at)) eye.y + direction.y * at else null
+                    take(at, RayEnd.Block(x, y, z, seen, surface, view.airBoundsSafe), Stop.Block(x, y, z))
                 }
             }
         }
-        return if (entity != null && entity.first <= length) RaySample(eye, direction, entity.first, RayEnd.NotGround, Stop.Entity(entity.second))
-        else RaySample(eye, direction, length, RayEnd.Clear)
+
+        /** Whether a collision face coincides with the face [seen] at [at]. Fence collision tops above their drawn tops do not. */
+        private fun collides(collision: List<Box>, bx: Double, by: Double, bz: Double, seen: Face, at: Double): Boolean {
+            for (i in collision.indices) {
+                val box = collision[i]
+                if (enters(box.minX + bx, box.minY + by, box.minZ + bz, box.maxX + bx, box.maxY + by, box.maxZ + bz) && face == seen && abs(t - at) <= SLACK) {
+                    return true
+                }
+            }
+            return false
+        }
+
+        private fun offerFluid(view: BlockView, x: Int, y: Int, z: Int, entered: Double, leaves: Double, own: FluidKind?) {
+            val fluid = view.fluid
+            if (own != null) {
+                offerOwnFluid(fluid, x, y, z, entered, leaves, own)
+            } else if (fluid != null) {
+                val bx = x.toDouble()
+                val by = y.toDouble()
+                val bz = z.toDouble()
+                if (enters(0.0 + bx, 0.0 + by, 0.0 + bz, 1.0 + bx, fluid.surface + by, 1.0 + bz)) {
+                    val at = max(t, 0.0)
+                    if (nearer(at, notGround = true)) take(at, RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z))
+                }
+            }
+        }
+
+        /**
+         * A block space crossed by a ray that started inside the fluid [own]. The ray enters it across a shared face, so its entry is on the fluid's surface at
+         * most. What is seen where it leaves is its surface, or the other fluid that borders it.
+         */
+        private fun offerOwnFluid(fluid: FluidView?, x: Int, y: Int, z: Int, entered: Double, leaves: Double, own: FluidKind) {
+            if (fluid == null || fluid.kind != own || eye.y + direction.y * entered > y + fluid.surface + SLACK) {
+                if (nearer(entered, notGround = true)) take(entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
+            } else if (direction.y > 0) {
+                val surface = (y + fluid.surface - eye.y) / direction.y
+                val at = max(surface, entered)
+                if (surface < leaves && nearer(at, notGround = true)) take(at, RayEnd.NotGround, Stop.Fluid(own, x, y, z))
+            }
+        }
+
+        /**
+         * Whether the ray enters the box, leaving where in `t` and through which face in `face`. A ray that starts inside gets distance 0 and no face. A ray
+         * that only grazes an edge or a face misses. Of slabs entered at the same distance, the face is the first of x, y and z.
+         */
+        private fun enters(minX: Double, minY: Double, minZ: Double, maxX: Double, maxY: Double, maxZ: Double): Boolean {
+            if (!slab(eye.x, direction.x, minX, maxX, Face.WEST, Face.EAST)) return false
+            val xEnter = slabEnter
+            val xLeave = slabLeave
+            val xFace = slabFace
+            if (!slab(eye.y, direction.y, minY, maxY, Face.DOWN, Face.UP)) return false
+            val yEnter = slabEnter
+            val yLeave = slabLeave
+            val yFace = slabFace
+            if (!slab(eye.z, direction.z, minZ, maxZ, Face.NORTH, Face.SOUTH)) return false
+            var enter = slabEnter
+            var enterFace = slabFace
+            if (yEnter.compareTo(enter) >= 0) {
+                enter = yEnter
+                enterFace = yFace
+            }
+            if (xEnter.compareTo(enter) >= 0) {
+                enter = xEnter
+                enterFace = xFace
+            }
+            val far = min(xLeave, min(yLeave, slabLeave))
+            if (enter >= far || far <= 0) return false
+            if (enter <= 0) {
+                t = 0.0
+                face = null
+            } else {
+                t = enter
+                face = enterFace
+            }
+            return true
+        }
+
+        /**
+         * Where the ray is between two parallel planes of a box, in `slabEnter` and `slabLeave`, and the face it enters by, in `slabFace`. A ray parallel to
+         * them is between them always or never: false.
+         */
+        private fun slab(o: Double, d: Double, low: Double, high: Double, lowFace: Face, highFace: Face): Boolean {
+            if (abs(d) < EPS) {
+                if (o <= low || o >= high) return false
+                slabEnter = Double.NEGATIVE_INFINITY
+                slabLeave = Double.POSITIVE_INFINITY
+                slabFace = null
+                return true
+            }
+            val t1 = (low - o) / d
+            val t2 = (high - o) / d
+            slabEnter = min(t1, t2)
+            slabLeave = max(t1, t2)
+            slabFace = if (d > 0) lowFace else highFace
+            return true
+        }
     }
 
     private fun stepOf(direction: Double) = if (direction > 0) 1 else -1
-
-    private class Hit(val distance: Double, val end: RayEnd, val stop: Stop)
-
-    /** The block space [view] at [x], [y], [z], which the ray crosses from [entered] to [leaves]. */
-    private class Crossing(val view: BlockView, val x: Int, val y: Int, val z: Int, val entered: Double, val leaves: Double)
-
-    /** The nearest thing offered so far. A block and a fluid's edge at the same point: the block is what is seen there. */
-    private class Nearest {
-        var best: Hit? = null
-
-        fun offer(t: Double, end: RayEnd, stop: Stop) {
-            val current = best
-            if (current == null || t < current.distance - (if (end == RayEnd.NotGround) SLACK else 0.0)) best = Hit(t, end, stop)
-        }
-    }
-
-    /** The nearest thing the ray meets in the block space of [cell]. */
-    private fun hitIn(cell: Crossing, eye: Vector3, direction: Vector3, own: FluidKind?): Hit? {
-        val nearest = Nearest()
-        offerDrawn(cell, eye, direction, nearest)
-        offerFluid(cell, eye, direction, own, nearest)
-        return nearest.best
-    }
-
-    private fun offerDrawn(cell: Crossing, eye: Vector3, direction: Vector3, nearest: Nearest) {
-        val view = cell.view
-        val x = cell.x
-        val y = cell.y
-        val z = cell.z
-        for (box in view.drawn) {
-            val (t, face) = entry(box.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction) ?: continue
-            // From inside a drawn shape nothing can be seen, so the ray stops at once and tells nothing.
-            if (face == null) {
-                nearest.offer(0.0, RayEnd.NotGround, Stop.Block(x, y, z))
-            } else {
-                // A collision face must coincide with the face actually seen. Fence collision tops above their drawn tops do not.
-                val colliding =
-                    view.collision.any { shape ->
-                        val collisionHit = entry(shape.moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)
-                        collisionHit != null && collisionHit.second == face && abs(collisionHit.first - t) <= SLACK
-                    }
-                val surface = if (colliding && face != Face.DOWN) eye.y + direction.y * t else null
-                nearest.offer(t, RayEnd.Block(x, y, z, face, surface, view.airBoundsSafe), Stop.Block(x, y, z))
-            }
-        }
-    }
-
-    private fun offerFluid(cell: Crossing, eye: Vector3, direction: Vector3, own: FluidKind?, nearest: Nearest) {
-        val x = cell.x
-        val y = cell.y
-        val z = cell.z
-        val fluid = cell.view.fluid
-        if (own != null) {
-            // The ray enters a block space of its own fluid across a shared face, so its entry is on the fluid's surface at most.
-            // What is seen where it leaves is its surface, or the other fluid that borders it.
-            if (fluid == null || fluid.kind != own || eye.y + direction.y * cell.entered > y + fluid.surface + SLACK) {
-                nearest.offer(cell.entered, RayEnd.NotGround, Stop.Fluid(fluid?.kind ?: own, x, y, z))
-            } else if (direction.y > 0) {
-                val surface = (y + fluid.surface - eye.y) / direction.y
-                if (surface < cell.leaves) nearest.offer(max(surface, cell.entered), RayEnd.NotGround, Stop.Fluid(own, x, y, z))
-            }
-        } else if (fluid != null) {
-            entry(Box(0.0, 0.0, 0.0, 1.0, fluid.surface, 1.0).moved(x.toDouble(), y.toDouble(), z.toDouble()), eye, direction)?.let {
-                nearest.offer(max(it.first, 0.0), RayEnd.NotGround, Stop.Fluid(fluid.kind, x, y, z))
-            }
-        }
-    }
-
-    /**
-     * Where the ray enters [box] and through which face, or null when it misses. A ray that starts inside gets distance 0 and no face. A ray that only grazes
-     * an edge or a face misses.
-     */
-    internal fun entry(box: Box, eye: Vector3, direction: Vector3): Pair<Double, Face?>? {
-        val x = Slab.of(eye.x, direction.x, box.minX, box.maxX, Face.WEST, Face.EAST) ?: return null
-        val y = Slab.of(eye.y, direction.y, box.minY, box.maxY, Face.DOWN, Face.UP) ?: return null
-        val z = Slab.of(eye.z, direction.z, box.minZ, box.maxZ, Face.NORTH, Face.SOUTH) ?: return null
-        val enter = maxOf(x, y, z, compareBy { it.enter })
-        val far = min(x.leave, min(y.leave, z.leave))
-        if (enter.enter >= far || far <= 0) return null
-        return if (enter.enter <= 0) 0.0 to null else enter.enter to enter.face
-    }
-
-    /** Where a ray is between two parallel planes of a box, and the face it enters by. A ray parallel to them is between them always or never. */
-    private class Slab(val enter: Double, val leave: Double, val face: Face?) {
-        companion object {
-            fun of(o: Double, d: Double, low: Double, high: Double, lowFace: Face, highFace: Face): Slab? {
-                if (abs(d) < EPS) return if (o <= low || o >= high) null else Slab(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, null)
-                val t1 = (low - o) / d
-                val t2 = (high - o) / d
-                return Slab(min(t1, t2), max(t1, t2), if (d > 0) lowFace else highFace)
-            }
-        }
-    }
 
     private fun delta(v: Double) = if (v == 0.0) Double.POSITIVE_INFINITY else 1 / abs(v)
 

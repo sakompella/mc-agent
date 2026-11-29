@@ -14,10 +14,13 @@ class FrameView(val camera: Vector3, private val inverse: Matrix4dc) {
     /** Where rays start: the centre of the projection, which is the camera moved by any translation in it, such as view bobbing's. */
     val eye: Vector3 = camera + ScreenRays.centre(inverse)
 
+    /** The eye from the camera, as the rays' matrix places it. */
+    private val centre = eye - camera
+
     private val clip: Matrix4dc by lazy { Matrix4d(inverse).invert() }
 
     /** The unit direction of the ray from [eye] through the screen point ([x], [y]) in normalized device coordinates. */
-    fun direction(x: Double, y: Double): Vector3 = ScreenRays.direction(inverse, eye - camera, x, y)
+    fun direction(x: Double, y: Double): Vector3 = ScreenRays.direction(inverse, centre, x, y)
 
     /** Where [point] is on the screen, in normalized device coordinates, or null when it is behind the camera or off the screen. */
     fun onScreen(point: Vector3): Pair<Double, Double>? {

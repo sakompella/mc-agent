@@ -1,5 +1,6 @@
 package dev.lamo
 
+import it.unimi.dsi.fastutil.longs.Long2ObjectOpenHashMap
 import net.minecraft.core.BlockPos
 import net.minecraft.tags.FluidTags
 import net.minecraft.world.level.Level
@@ -12,10 +13,13 @@ import net.minecraft.world.phys.shapes.CollisionContext
  * (which draws chests and the like) has no drawn boxes, as the frame shows nothing there: barriers, structure voids.
  */
 internal class LevelVoxels(private val level: Level, private val context: CollisionContext, private val onlyDrawn: Boolean = false) : VoxelWorld {
-    private val cache = HashMap<Long, BlockView>()
+    private val cache = Long2ObjectOpenHashMap<BlockView>()
     private val pos = BlockPos.MutableBlockPos()
 
-    override fun at(x: Int, y: Int, z: Int): BlockView = cache.getOrPut(BlockPos.asLong(x, y, z)) { read(x, y, z) }
+    override fun at(x: Int, y: Int, z: Int): BlockView {
+        val key = BlockPos.asLong(x, y, z)
+        return cache[key] ?: read(x, y, z).also { cache[key] = it }
+    }
 
     private fun read(x: Int, y: Int, z: Int): BlockView {
         pos.set(x, y, z)
