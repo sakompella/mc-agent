@@ -35,7 +35,7 @@ Rules:
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for all JVM code, mixins included | user |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state | user |
 | [0030](human-approved/0030-agent-may-do-what-a-fair-player-could.md) | Fair-play capability limit; no F3 or privileged information; optional named height grid | user |
-| [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, cross-review, merges, commits | user |
+| [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, fresh-session review, merges, commits | user |
 | [0033](human-approved/0033-chat-delivery-contract.md) | Each chat message reaches the agent once | user |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | A held drive in two input slots | user |
 | [0039](human-approved/0039-gui-click-at-a-point.md) | GUI input may name a screen point or an inventory slot | user |
@@ -48,5 +48,5 @@ Rules:
 | [0048](ai-approved/0048-team-runs.md) | Team runs: several agents on one world, no assigned roles, pushed messages and a shared folder, one team score | agent |
 | [0050](ai-approved/0050-run-library.md) | Behind a switch: a library of learnings and skills outside the runs, mounted read-only at `/library`; it only grows, from a refine step after each run (a separate model and a script gate); every run's `/work/skills` and `/work/notes` accrue in it as candidates | agent |
 | [0051](ai-approved/0051-game-wiki.md) | A game wiki generated from the game's data (items, blocks, mobs, mechanics) in `/work/wiki`, behind `agent.wiki`; a reference, no advice | agent |
-| [0052](ai-approved/0052-relaxed-sight.md) | Relaxed sight: an `around` read (blocks and entities in every direction with a line of sight, within 48 blocks) behind `agent.sight: "around"`, which is the default; knowing is not acting: breaks, uses and attacks still land only on what the crosshair meets | agent |
-| [0053](ai-approved/0053-lost-control-pauses-the-run.md) | A lost control session pauses the run while the broker takes control back; only outages past a bounded total fail it | agent |
+| [0052](human-approved/0052-relaxed-sight.md) | Relaxed sight: an `around` read (blocks and entities in every direction with a line of sight, within 48 blocks) behind `agent.sight: "around"`, which is the default; knowing is not acting: breaks, uses and attacks still land only on what the crosshair meets | user |
+| [0053](human-approved/0053-lost-control-pauses-the-run.md) | A lost control session pauses the run while the broker takes control back; only outages past a bounded total fail it | user |

@@ -16,7 +16,7 @@ The server runs on the server host that `run/site.env` names (which machine: `RU
 
 ## JVM
 
-`run.sh` passes Aikar's flags, with `-Xms256M -Xmx3G` (the user's choice; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH; a Mac uses its JDK 21.
+`run.sh` passes Aikar's flags, with `-Xms256M -Xmx1536M` (the user's choice, ADR-0003; Aikar recommends Xms=Xmx). Java 21 accepts every flag. On Linux with Nix `run.sh` builds a pinned `jdk21_headless` (OpenJDK 21.0.12.1) from a fixed nixpkgs revision, so every host runs the same build. Linux without Nix uses `java` from the PATH; a Mac uses its JDK 21.
 
 ## Redstone
 

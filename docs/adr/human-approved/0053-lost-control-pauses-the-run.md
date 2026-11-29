@@ -2,11 +2,11 @@
 
 - Status: accepted
 - Date: 2026-11-29
-- Approved by: agent (lease-pause worker), on Aditya's "act on this and go" (2026-11-29) for the improvement review's resumable lease (root-causes issue #3, #257)
+- Approved by: Aditya, 2026-11-29 ("yes for all"), with the 120 s total; written by the lease-pause worker on his "act on this and go" (2026-11-29) for the improvement review's resumable lease (root-causes issue #3, #257)
 
 ## Context
 
-The broker holds the bridge's control session by a lease it renews every 300 ms (ADR-0013). Until now a lost lease ended the run as an infrastructure failure, and the broker never took control again. On 2026-11-21/22 that failed 24 runs, 145 minutes of play, mostly because one renewal answer came back a little after the lease expired, through a slow tunnel or a loaded machine. The lease has two jobs: it releases held keys when the broker dies, and it decided whether the run lives. The first job does not need the second. A lapsed lease still releases every key and revokes queued input, and the mod's `hold_ms` deadlines and 3 s watchdog release keys on their own.
+The broker holds the bridge's control session by a lease it renews every 300 ms (ADR-0013). Before this decision a lost lease ended the run as an infrastructure failure, and the broker never took control again. On 2026-11-21/22 that failed 24 runs, 145 minutes of play, mostly because one renewal answer came back a little after the lease expired, through a slow tunnel or a loaded machine. The lease has two jobs: it releases held keys when the broker dies, and it decided whether the run lives. The first job does not need the second. A lapsed lease still releases every key and revokes queued input, and the mod's `hold_ms` deadlines and 3 s watchdog release keys on their own.
 
 ## Decision
 

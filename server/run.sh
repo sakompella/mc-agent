@@ -53,9 +53,9 @@ BLUEMAP_SHA256=79dbaeb260532dbd56624f8bce8ab22fbca158ae4a2860b04fcceffb9e4676ca
 BLUEMAP_URL=https://cdn.modrinth.com/data/swbUV1cr/versions/Vb2ZE8bR/bluemap-5.16-paper.jar
 mkdir -p logs
 
-# Aikar's flags (https://docs.papermc.io/paper/aikars-flags). The user chose -Xms256M instead of Xms=Xmx.
+# Aikar's flags (https://docs.papermc.io/paper/aikars-flags). The user chose -Xms256M instead of Xms=Xmx, and -Xmx1536M (ADR-0003).
 AIKAR_FLAGS=(
-  -Xms256M -Xmx3G -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
+  -Xms256M -Xmx1536M -XX:+UseG1GC -XX:+ParallelRefProcEnabled -XX:MaxGCPauseMillis=200
   -XX:+UnlockExperimentalVMOptions -XX:+DisableExplicitGC -XX:+AlwaysPreTouch
   -XX:G1NewSizePercent=30 -XX:G1MaxNewSizePercent=40 -XX:G1HeapRegionSize=8M
   -XX:G1ReservePercent=20 -XX:G1HeapWastePercent=5 -XX:G1MixedGCCountTarget=4
