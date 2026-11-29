@@ -9,7 +9,7 @@ Rules:
 
 - New decisions an agent makes go in `ai-approved/`.
 - Move an ADR to `human-approved/` only when the user explicitly approves it, and update its `Approved by` line with who and when.
-- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0053.
+- Numbers are one sequence across both folders, so a moved ADR keeps its number. The next number is 0054.
 - Update a decision in place when it changes. An ADR merged into another is deleted and its references repointed; git history keeps it. ADRs list current decisions only.
 - ADRs govern production defaults and record why (the user, 2026-10-20). A test may break any ADR behind a switch that is off by default; decisions need test evidence. Ask the user only when a change would make such a test the default.
 - ADRs hold no machine-specific facts: no host names, addresses or per-machine paths. Name a role (client machine, server host, inference host); which machine holds it lives in `RUNBOOK.md` and `CONTEXT.md`.
@@ -50,3 +50,4 @@ Rules:
 | [0050](ai-approved/0050-run-library.md) | Behind a switch: a library of learnings and skills outside the runs, mounted read-only at `/library`; it only grows, from a refine step after each run (a separate model and a script gate); every run's `/work/skills` and `/work/notes` accrue in it as candidates | agent |
 | [0051](ai-approved/0051-game-wiki.md) | A game wiki generated from the game's data (items, blocks, mobs, mechanics) in `/work/wiki`, behind `agent.wiki`; a reference, no advice | agent |
 | [0052](ai-approved/0052-relaxed-sight.md) | Relaxed sight: an `around` read (blocks and entities in every direction with a line of sight, within 48 blocks) behind `agent.sight: "around"`, which is the default; knowing is not acting: breaks, uses and attacks still land only on what the crosshair meets | agent |
+| [0053](ai-approved/0053-lost-control-pauses-the-run.md) | A lost control session pauses the run while the broker takes control back; only outages past a bounded total fail it | agent |

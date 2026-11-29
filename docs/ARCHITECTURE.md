@@ -29,7 +29,7 @@ An agent plays Minecraft from what a player sees on screen, read first as text, 
 3. The agent writes TypeScript files and runs them with `bash`. A program imports `mcsdk`, which talks to the broker over that socket.
 4. The broker is the only process that holds the bridge token and the model keys. It carries out game actions (`observe`, `move`, `look`, `aim`, `interact`, `gui.click`, `say`) and AI calls for the program that holds control, and traces every request.
 5. The bridge in the client mod serves frames and applies input on the game thread; the hidden client is `lamo`, a player on the Paper server.
-6. While the agent plays, `liveeval` polls the server for milestones, records the client's screen and freezes the game while a model rate limit pauses the run.
+6. While the agent plays, `liveeval` polls the server for milestones, records the client's screen and freezes the game while the run is paused, for a model rate limit or a lost control session.
 7. At done or the time cap `liveeval` tells the agent the run is over (SIGUSR1); the agent gets one post-run turn to file papercuts and leave programs and notes for its later runs, and stops. `liveeval` scores, restores the arena and writes `run.json`.
 8. The run viewer replays the run from its records; `liveeval history`, `bench report` and `export-harbor` read `run.json`.
 
