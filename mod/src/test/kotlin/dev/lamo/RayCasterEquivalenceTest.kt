@@ -16,7 +16,8 @@ import org.junit.jupiter.api.Assertions.assertEquals
 
 /**
  * The caster gives bit for bit what [ReferenceRayCaster] gives, on small worlds whose faces, eyes and directions often meet exactly: block shapes and entity
- * boxes on sixteenths, eyes on them too, and directions along axes and diagonals.
+ * boxes on sixteenths, eyes on them too, and directions along axes and diagonals. A change to what the caster gives on purpose deletes this test and the
+ * reference with it.
  */
 class RayCasterEquivalenceTest {
     private fun sixteenths(min: Int, max: Int) = integers().min(min * SIXTEENTHS).max(max * SIXTEENTHS).map { it / SIXTEENTHS.toDouble() }
