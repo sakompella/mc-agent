@@ -36,7 +36,7 @@ import type { Team } from "./team.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 import type { Activity } from "./idle.ts";
 import { openFacts, type Milestone } from "./run-facts.ts";
-import { openStops } from "./stops.ts";
+import { type NudgePacing, openStops } from "./stops.ts";
 import { type NoteDelivery, notesText, openNotes } from "./notes.ts";
 import type { HeartbeatFired } from "./heartbeats.ts";
 import { delayText } from "../../mcsdk/src/heartbeat.ts";
@@ -428,6 +428,8 @@ export type MainLoopOptions = {
 	player: string | null;
 	/** The objective's milestones, in order, which a nudge says the reached ones of and the next missing one; none for a free play objective. */
 	milestones?: readonly Milestone[];
+	/** Nudge pacing (`openStops`), off unless given: a stop after that many replies in a row with no tool call is nudged only once it has lasted that long. */
+	nudgePacing?: NudgePacing;
 	/** The players of the team the run plays in, the player among them, whose milestones count for all; none for a run of one player. */
 	team?: readonly string[];
 	/**
@@ -782,14 +784,19 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	};
 
 	/** A nudge goes in at a stop unless a message is already on its way to start the next turn, or no time is left. */
-	const stops = openStops((nudge) => {
-		const leftMs = options.leftMs();
+	const stops = openStops(
+		(nudge) => {
+			const leftMs = options.leftMs();
 
-		if (submitting > 0 || queued > 0 || leftMs <= 0) return false;
-		void deliver({ kind: "nudge", nudge, leftMs });
+			if (submitting > 0 || queued > 0 || leftMs <= 0) return false;
+			void deliver({ kind: "nudge", nudge, leftMs });
 
-		return true;
-	}, options.activity);
+			return true;
+		},
+		options.activity,
+		undefined,
+		options.nudgePacing,
+	);
 
 	opened.push({ name: "stops", run: stops.stop });
 	stops.paused(runtime.pause.paused());
@@ -1183,6 +1190,9 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 						}
 
 						if (api.conversationId === root.id && postRun === null) lastTurnAt = end;
+
+						if (api.conversationId === root.id && postRun === null && message.stopReason !== "error" && message.stopReason !== "aborted")
+							stops.replied(message.content.some((block) => block.type === "toolCall"));
 
 						await runtime.trace({
 							execution: null,

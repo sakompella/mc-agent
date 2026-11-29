@@ -1,10 +1,11 @@
 import { describe, expect, test } from "bun:test";
-import { openStops } from "../src/stops.ts";
+import { type NudgePacing, openStops } from "../src/stops.ts";
 
-/** Stops on a clock the test moves, each nudge answered as `send` says; `at` is when each nudge came. */
-const stopsAt = (send: () => boolean = () => true) => {
+/** Stops on a clock the test moves, each nudge answered as `send` says, with `pacing` if given; `at` is when each nudge came. `reply` is a turn with one reply. */
+const stopsAt = (send: () => boolean = () => true, pacing?: NudgePacing) => {
 	let now = 0;
 	const at: number[] = [];
+	const timers: { due: number; run: () => void }[] = [];
 
 	const stops = openStops(
 		() => {
@@ -14,16 +15,37 @@ const stopsAt = (send: () => boolean = () => true) => {
 		},
 		undefined,
 		() => now,
+		pacing,
+		(ms, run) => {
+			const timer = { due: now + ms, run };
+
+			timers.push(timer);
+
+			return () => timers.splice(timers.indexOf(timer), 1);
+		},
 	);
+
+	const pass = (ms: number): void => {
+		now += ms;
+
+		for (const timer of timers.filter(({ due }) => due <= now)) {
+			timers.splice(timers.indexOf(timer), 1);
+			timer.run();
+		}
+	};
 
 	return {
 		stops,
 		at,
-		pass: (ms: number) => {
-			now += ms;
-		},
+		pass,
 		turn: () => {
 			stops.begin()();
+		},
+		reply: (toolCalls: boolean) => {
+			const release = stops.begin();
+
+			stops.replied(toolCalls);
+			release();
 		},
 	};
 };
@@ -104,5 +126,36 @@ describe("the stops of a run", () => {
 
 		expect(at).toHaveLength(2);
 		expect(stops.sent()).toBe(1);
+	});
+
+	test("with pacing, after that many text-only replies in a row a stop is nudged only once it has lasted the wait, and a reply with a tool call nudges at once again", () => {
+		const { at, pass, reply } = stopsAt(undefined, { after: 2, waitMs: 30_000 });
+
+		reply(false);
+		pass(1_000);
+		reply(false);
+		pass(29_000);
+		expect(at).toEqual([0]);
+		pass(1_000);
+		expect(at).toEqual([0, 31_000]);
+		reply(true);
+
+		expect(at).toEqual([0, 31_000, 31_000]);
+	});
+
+	test("with pacing, what ends a waiting stop first takes the place of its nudge", () => {
+		const { stops, at, pass, reply } = stopsAt(undefined, { after: 1, waitMs: 30_000 });
+
+		reply(false);
+		pass(10_000);
+		stops.executions(1);
+		pass(60_000);
+		expect(at).toEqual([]);
+		stops.executions(0);
+		pass(29_000);
+		expect(at).toEqual([]);
+		pass(1_000);
+
+		expect(at).toEqual([100_000]);
 	});
 });

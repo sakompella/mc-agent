@@ -14,6 +14,7 @@ import type { HeartbeatListener } from "../src/heartbeats.ts";
 import { type MainLoop, MainLoopNotOpened, openMainLoop, RUN_OVER, runStarted, subagentPrompt, systemPrompt } from "../src/main-loop.ts";
 import { WIKI_POINTER } from "../src/knowledge.ts";
 import type { Milestone } from "../src/run-facts.ts";
+import type { NudgePacing } from "../src/stops.ts";
 import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { TOOL_NAMES, type ToolName } from "../src/tool-names.ts";
 import { World } from "./sim/world.ts";
@@ -135,8 +136,9 @@ const START = { kind: "run-started", objective: "Make a crafting table.", second
 const RUN_STARTED = runStarted(START.objective, START.seconds);
 
 /** A main loop with an hour of its run left. */
-const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, run: { player?: string; milestones?: readonly Milestone[] } = {}): Promise<MainLoop> =>
+const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, run: { player?: string; milestones?: readonly Milestone[]; nudgePacing?: NudgePacing } = {}): Promise<MainLoop> =>
 	openMainLoop({
+		nudgePacing: run.nudgePacing,
 		playedMs: () => 0,
 		segmentPlayedMs: () => 0,
 		leftMs: () => 3_600_000,
@@ -469,6 +471,22 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(model.heard.slice(0, 11)).toEqual([RUN_STARTED, ...Array.from({ length: 10 }, () => PLAIN_NUDGE)]);
 		expect(loop.nudges()).toBeGreaterThanOrEqual(10);
+		await t.stop();
+	}, 60_000);
+
+	test("with nudge pacing, once the last replies in a row had no tool call the nudge at a stop comes only after the wait", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel(() => []);
+		const loop = await openTimed(t, model, { nudgePacing: { after: 2, waitMs: 2000 } });
+
+		await loop.deliver(START);
+		await until(() => model.heard.length >= 2);
+		await Bun.sleep(1000);
+		expect(model.heard).toHaveLength(2);
+		await until(() => model.heard.length >= 3);
+		await loop.stop();
+
+		expect(model.heard).toEqual([RUN_STARTED, PLAIN_NUDGE, PLAIN_NUDGE]);
 		await t.stop();
 	}, 60_000);
 

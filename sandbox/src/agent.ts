@@ -190,6 +190,7 @@ export const runAgent = async (
 			bashWaitMs: options.bashWaitMs,
 			frameFormat: frameFormatFor(alias.route, options.frameFormat),
 			stateDump: options.stateDump,
+			nudgePacing: options.nudgePacing,
 			frames: options.frames,
 			act: options.act === true ? ACT_PROGRAM : undefined,
 		});
