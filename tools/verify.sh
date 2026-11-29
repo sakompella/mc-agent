@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # tools/verify.sh [BASE]    merge gate: checks and tests over every file changed since BASE (default origin/main)
 # tools/verify.sh --staged  pre-commit: checks over the staged contents, no tests
-# A changed path, deleted ones too, selects its package's type check, tests and build; only files still there go to the file linters.
+# A changed path, deleted ones too, selects its package's type check, tests and build, and those of every package whose TypeScript imports it (tools/src/test-packages.ts); only files still there go to the file linters.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
 root=$PWD
@@ -67,10 +67,14 @@ while IFS= read -r -d '' file; do
     case "$file" in
         .oxlintrc.json|.oxfmtrc.json|tools/oxlint/*) all_ts=1 ;;
         package.json|bun.lock) all_ts=1; packages+=(core liveeval run-viewer tools) ;;
-        *.ts|*.tsx|*/package.json|*/bun.lock|*/tsconfig*.json)
+        flake.nix|flake.lock) packages+=(core liveeval run-viewer tools sandbox testbots) ;;
+        sandbox/*|mcsdk/*|core/*|liveeval/*|run-viewer/*|testbots/*|tools/*)
+            package=${file%%/*}
+            [[ $package == mcsdk ]] && package=sandbox
+            # Tests may read any file of their package; type checks read only these.
             case "$file" in
-                sandbox/*|mcsdk/*) packages+=(sandbox) ;;
-                core/*|liveeval/*|run-viewer/*|testbots/*|tools/*) packages+=("${file%%/*}") ;;
+                *.ts|*.tsx|*.json|*/bun.lock) packages+=("$package") ;;
+                *) (( staged )) || packages+=("$package") ;;
             esac ;;
     esac
     case "$file" in
@@ -78,6 +82,18 @@ while IFS= read -r -d '' file; do
         detekt.yml) gradle+=(mod server-plugin) ;;
     esac
 done < <(changed)
+# Only a package's own files can be imported, so a change in none of them imports into none.
+if (( ${#packages[@]} )); then
+    if bun=$(find_tool bun); then
+        # Captured first so that set -e sees the scan fail, which a process substitution would hide.
+        importers=$("$bun" tools/src/test-packages.ts < <(changed))
+        mapfile -t importers < <(printf '%s' "$importers")
+        packages+=("${importers[@]}")
+    elif (( ! staged )); then
+        printf 'verify: bun unavailable\n' >&2
+        exit 1
+    fi
+fi
 while IFS= read -r -d '' file; do
     case "$file" in
         *.ts|*.tsx) ts+=("$file") ;;
@@ -122,9 +138,18 @@ if (( staged )); then
     exit "$failed"
 fi
 
+# The sandbox's container tests need this checkout's images in its launcher store; nix builds them once per input change, and loading them again is quick.
+images() {
+    local image
+    mkdir -p .scratch
+    for image in sandbox-image sandbox-probe-image; do
+        nix build ".#$image" --out-link ".scratch/$image" && bun sandbox/src/cli.ts load ".scratch/$image" || return 1
+    done
+}
 for package in "${packages[@]}"; do
     if [[ $package == sandbox ]]; then
-        step "test sandbox" env PATH="/run/wrappers/bin:$PATH" timeout 1800 bun test --cwd sandbox --timeout 60000
+        step "images" images
+        step "test sandbox" env PATH="/run/wrappers/bin:$PATH" LAMO_REQUIRE_IMAGES=1 timeout 1800 bun test --cwd sandbox --timeout 60000
     else
         step "test $package" timeout 900 bun run --cwd "$package" test
     fi
@@ -133,8 +158,8 @@ gradle_run() {
     local dir=$1 cache=$2 jdk25
     shift 2
     jdk25=$(nix build --no-link --print-out-paths nixpkgs#jdk25)
-    in_dir "$dir" timeout 1800 nix shell nixpkgs#jdk21 --command ./gradlew --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$cache" \
-        -Porg.gradle.java.installations.paths="$jdk25" "$@"
+    in_dir "$dir" timeout 1800 nix shell nixpkgs#jdk21 --command ./gradlew --no-daemon --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$cache" \
+        -Porg.gradle.java.installations.paths="$jdk25" -Pkotlin.compiler.execution.strategy=in-process "$@"
 }
 for project in "${gradle[@]}"; do
     case "$project" in
