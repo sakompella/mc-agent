@@ -4,7 +4,7 @@ import com.mojang.blaze3d.opengl.GlTexture
 import net.minecraft.client.Minecraft
 import org.lwjgl.opengl.GL32
 
-/** One outstanding PBO. GPU completion is checked without waiting on the render thread. */
+/** One outstanding PBO, started only for a capture that reads pixels back. GPU completion is checked without waiting on the render thread. */
 internal object GlFrameCapture {
     private val PACK_PARAMETERS = listOf(GL32.GL_PACK_ALIGNMENT, GL32.GL_PACK_ROW_LENGTH, GL32.GL_PACK_SKIP_ROWS, GL32.GL_PACK_SKIP_PIXELS)
 
@@ -15,6 +15,12 @@ internal object GlFrameCapture {
     private var fence = 0L
     private var pending: Lamo.FrameMeta? = null
     private var submitMs = 0.0
+
+    /**
+     * The read-back bytes, kept from one readback to the next. The convert thread is done with them before it clears [Lamo.busy], and no capture reads pixels
+     * back while that is set.
+     */
+    private var pixels = ByteArray(0)
 
     fun submit(frame: Lamo.FrameMeta) {
         val target = Minecraft.getInstance().mainRenderTarget
@@ -63,12 +69,14 @@ internal object GlFrameCapture {
         }
         val start = System.nanoTime()
         val oldPbo = GL32.glGetInteger(GL32.GL_PIXEL_PACK_BUFFER_BINDING)
-        val pixels = ByteArray(width * height * FramePixels.BYTES_PER_PIXEL)
+        val size = width * height * FramePixels.BYTES_PER_PIXEL
+        if (pixels.size != size) pixels = ByteArray(size)
+        val bytes = pixels
         try {
             GL32.glBindBuffer(GL32.GL_PIXEL_PACK_BUFFER, pbo)
-            val mapped = GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, pixels.size.toLong(), GL32.GL_MAP_READ_BIT) ?: error("Capture PBO mapping failed")
+            val mapped = GL32.glMapBufferRange(GL32.GL_PIXEL_PACK_BUFFER, 0, bytes.size.toLong(), GL32.GL_MAP_READ_BIT) ?: error("Capture PBO mapping failed")
             try {
-                mapped.get(pixels)
+                mapped.get(bytes)
             } finally {
                 check(GL32.glUnmapBuffer(GL32.GL_PIXEL_PACK_BUFFER)) { "Capture PBO data lost" }
             }
@@ -85,8 +93,8 @@ internal object GlFrameCapture {
             Lamo.convert.execute {
                 try {
                     val start = System.nanoTime()
-                    val image = FramePixels.image(FramePixels.rgbaBottomUp(pixels, w, h), w, h)
-                    Lamo.newest = Lamo.Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, image)
+                    val image = FramePixels.image(FramePixels.rgbaBottomUp(bytes, w, h), w, h)
+                    Lamo.newestPicture = Lamo.Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, image)
                 } finally {
                     Lamo.busy.set(false)
                 }

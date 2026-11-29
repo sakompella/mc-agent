@@ -45,12 +45,21 @@ object Lamo : ClientModInitializer {
     private val screens = ScreenIdentity()
     internal val VULKAN = FabricLoader.getInstance().isModLoaded("vulkanmod")
     internal val convert: ExecutorService = Executors.newSingleThreadExecutor { daemon(it, "lamo-convert") }
+    /** A frame's pixels are being read back and converted: set on the render thread, cleared once the picture is published or the readback failed. */
     internal val busy = AtomicBoolean()
+
+    /** Somebody asked for pixels: the next capture reads its frame's pixels back, and clears this. */
+    private val pixelsWanted = AtomicBoolean()
+    internal val capturePixels = AtomicLong()
     internal val captureCalls = AtomicLong()
     internal val captureNanos = AtomicLong()
     internal val captureMaxNanos = AtomicLong()
 
-    @Volatile internal var newest: Frame? = null
+    /** The newest captured frame, published as it is captured. */
+    @Volatile internal var newest: FrameMeta? = null
+
+    /** The newest frame captured with its pixels, published once they are read back and converted. */
+    @Volatile internal var newestPicture: Frame? = null
     @Volatile internal var health: Map<String, Any> = mapOf("ok" to false)
 
     /** The client's pace at its latest tick: frames drawn per second and the time since the tick before, in ms. Null before two ticks. */
@@ -104,6 +113,9 @@ object Lamo : ClientModInitializer {
 
     private const val FRESH_FRAME_WAIT_NANOS = 100_000_000L
 
+    /** How long a request for pixels waits for the picture of the frame it was given, past the wait for a fresh frame: a draw, a readback and a conversion. */
+    private const val PICTURE_WAIT_NANOS = 250_000_000L
+
     /** Whether any kind of read is wanted: screen masks are collected for the frame while one is. */
     internal fun readsWanted(now: Long) =
         heightGrids.wanted(now) ||
@@ -117,17 +129,21 @@ object Lamo : ClientModInitializer {
      * What a frame was captured with besides its pixels. [screenId] is the [ScreenIdentity] number of the screen the frame was drawn with and [screen] what
      * that screen showed, null when it could not be read. [camera] is where its camera pointed, null with no world, and [inBlock] where the player's feet were
      * within their block at the latest client tick, null without a player; [position] is where they were from the world spawn, kept in every frame and sent
-     * only to a request that asks for it (`position=1`).
+     * only to a request that asks for it (`position=1`). [size] is the frame's own.
      */
     internal class FrameMeta(
         val id: Long,
         val capturedAt: Long,
+        val size: FrameSize,
         val screenId: Long,
         val screen: ScreenReport?,
         val camera: CameraAngles?,
         val inBlock: InBlock?,
         val position: Position?,
     )
+
+    /** A frame's size in pixels. */
+    internal class FrameSize(val width: Int, val height: Int)
 
     /** [convertMs] is the time to turn the read pixels into [image]. */
     internal class Frame(val meta: FrameMeta, val readbackMs: Double, val convertMs: Double, val image: BufferedImage)
@@ -203,13 +219,33 @@ object Lamo : ClientModInitializer {
         val onDemand = demand ?: return 0.0
         val tickAt = lastTickAt ?: return 0.0
         val before = newest
-        if (before != null && before.meta.capturedAt >= tickAt) return 0.0
+        if (before != null && before.capturedAt >= tickAt) return 0.0
         onDemand.want()
         val start = System.nanoTime()
         while (newest === before && System.nanoTime() - start < FRESH_FRAME_WAIT_NANOS) Thread.sleep(1)
         val waited = System.nanoTime() - start
         onDemand.waited(waited)
         return waited / NANOS_PER_MS
+    }
+
+    /**
+     * The newest picture once it shows the newest frame after [awaitFreshFrame], whose wait it includes; an older one when none came within
+     * [PICTURE_WAIT_NANOS], and null before the first. Captures read pixels back only when a request like this asks for them. HTTP threads.
+     */
+    internal fun awaitPicture(): Frame? {
+        pixelsWanted.set(true)
+        awaitFreshFrame()
+        val target = newest?.id ?: return newestPicture
+        val start = System.nanoTime()
+        while ((newestPicture?.meta?.id ?: 0) < target && System.nanoTime() - start < PICTURE_WAIT_NANOS) {
+            // Without a readback in flight, no capture so far has the pixels: ask for them with the next one.
+            if (!busy.get() && (newestPicture?.meta?.id ?: 0) < target) {
+                pixelsWanted.set(true)
+                demand?.want()
+            }
+            Thread.sleep(1)
+        }
+        return newestPicture
     }
 
     internal fun demandStats(): Map<String, Any> = demand?.snapshot().orEmpty()
@@ -258,14 +294,15 @@ object Lamo : ClientModInitializer {
         }
     }
 
-    /** A frame was drawn this cycle: it counts, and is captured when one is due and none is in flight. */
+    /** A frame was drawn this cycle: it counts, and is captured when one is due and no readback is in flight. */
     private fun frameDrawn(mc: Minecraft, config: BridgeConfig) {
         val now = System.nanoTime()
         STATS.record(now)
         SubtitleCapture.frameDrawn(mc, now)
         val onDemand = demand
         if (onDemand == null && now - lastCapture < config.captureIntervalMs * NANOS_PER_MS.toLong()) return
-        if (!busy.compareAndSet(false, true)) {
+        // Only this thread sets busy, so the flag cannot be taken between this check and captureFrame.
+        if (busy.get()) {
             onDemand?.want()
             return
         }
@@ -273,6 +310,7 @@ object Lamo : ClientModInitializer {
         captureFrame(mc, now)
     }
 
+    /** Publishes the frame drawn this cycle, its reads and its meta, and starts reading its pixels back when somebody asked for pixels. */
     private fun captureFrame(mc: Minecraft, now: Long) {
         val capturedAt = System.currentTimeMillis()
         val id = ++frameId
@@ -283,7 +321,24 @@ object Lamo : ClientModInitializer {
         val inBlock = mc.player?.let { InBlock.of(Feet(it.x, it.y, it.z)) }
         val position = mc.player?.let { player -> mc.level?.respawnData?.pos()?.let { Position.of(Feet(player.x, player.y, player.z), it.x, it.z) } }
         publishReads(id)
-        val meta = FrameMeta(id, capturedAt, screenId, screen, camera, inBlock, position)
+        val target = mc.mainRenderTarget
+        val meta = FrameMeta(id, capturedAt, FrameSize(target.width, target.height), screenId, screen, camera, inBlock, position)
+        newest = meta
+        try {
+            if (pixelsWanted.getAndSet(false)) readPixels(mc, meta, now)
+        } finally {
+            val duration = System.nanoTime() - now
+            captureSubmitMs = duration / NANOS_PER_MS
+            captureNanos.addAndGet(duration)
+            captureMaxNanos.accumulateAndGet(duration, Math::max)
+            captureCalls.incrementAndGet()
+        }
+    }
+
+    /** Starts reading back the pixels of the frame [meta] names, which publishes its picture once they are converted. */
+    private fun readPixels(mc: Minecraft, meta: FrameMeta, now: Long) {
+        busy.set(true)
+        capturePixels.incrementAndGet()
         try {
             if (!VULKAN) {
                 GlFrameCapture.submit(meta)
@@ -301,12 +356,6 @@ object Lamo : ClientModInitializer {
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failed capture is logged and the next frame tries again
             busy.set(false)
             LOG.warn("Capture failed", e)
-        } finally {
-            val duration = System.nanoTime() - now
-            captureSubmitMs = duration / NANOS_PER_MS
-            captureNanos.addAndGet(duration)
-            captureMaxNanos.accumulateAndGet(duration, Math::max)
-            captureCalls.incrementAndGet()
         }
     }
 
@@ -316,7 +365,7 @@ object Lamo : ClientModInitializer {
                 val start = System.nanoTime()
                 // getPixels returns a fresh ARGB array, so the image may own native.
                 val copy = FramePixels.image(native.pixels, native.width, native.height)
-                newest = Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, copy)
+                newestPicture = Frame(meta, readback, (System.nanoTime() - start) / NANOS_PER_MS, copy)
             }
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // a failed conversion is logged and the next frame tries again
             LOG.warn("Frame conversion failed", e)

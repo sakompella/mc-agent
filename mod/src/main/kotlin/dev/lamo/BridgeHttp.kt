@@ -12,6 +12,7 @@ import java.net.HttpURLConnection.HTTP_CONFLICT
 import java.net.HttpURLConnection.HTTP_FORBIDDEN
 import java.net.HttpURLConnection.HTTP_INTERNAL_ERROR
 import java.net.HttpURLConnection.HTTP_NOT_FOUND
+import java.net.HttpURLConnection.HTTP_NO_CONTENT
 import java.net.HttpURLConnection.HTTP_OK
 import java.net.HttpURLConnection.HTTP_UNAUTHORIZED
 import java.net.HttpURLConnection.HTTP_UNAVAILABLE
@@ -152,6 +153,7 @@ internal object BridgeHttp {
         Lamo.resetDemandStats()
         LimiterStats.reset()
         Lamo.captureCalls.set(0)
+        Lamo.capturePixels.set(0)
         Lamo.captureNanos.set(0)
         Lamo.captureMaxNanos.set(0)
         json(x, HTTP_OK, mapOf("ok" to true))
@@ -219,7 +221,7 @@ internal object BridgeHttp {
     private fun getScreen(x: HttpExchange, method: String) {
         expect(method, "GET")
         Lamo.awaitFreshFrame()
-        val report = Lamo.newest?.meta?.screen
+        val report = Lamo.newest?.screen
         if (report == null) fail(x, HTTP_UNAVAILABLE, "No screen state yet") else json(x, HTTP_OK, report.wire())
     }
 
@@ -304,6 +306,7 @@ internal object BridgeHttp {
             mapOf(
                 "capture_submit_ms" to Lamo.captureSubmitMs,
                 "capture_calls" to calls,
+                "capture_pixels" to Lamo.capturePixels.get(),
                 "capture_submit_mean_ms" to if (calls == 0L) 0.0 else Lamo.captureNanos.get() / NANOS_PER_MS / calls,
                 "capture_submit_max_ms" to Lamo.captureMaxNanos.get() / NANOS_PER_MS,
             )
@@ -365,7 +368,8 @@ internal object BridgeHttp {
     private fun frameRequest(rawQuery: String?): FrameRequest {
         val q = query(rawQuery)
         val format = q["format"] ?: "jpeg"
-        require(format == "jpeg" || format == "png") { "format must be jpeg or png" }
+        require(format == "jpeg" || format == "png" || format == "none") { "format must be jpeg, png or none" }
+        require(format != "none" || ("quality" !in q && "level" !in q)) { "format=none takes no quality or level" }
         val source = q["size"] == "source"
         require(q["size"] == null || source) { "size must be source" }
         require(!source || ("width" !in q && "height" !in q)) { "size=source cannot be combined with width or height" }
@@ -379,20 +383,44 @@ internal object BridgeHttp {
 
     private fun frame(x: HttpExchange, received: Long) {
         val request = frameRequest(x.requestURI.rawQuery)
-        val waitMs = Lamo.awaitFreshFrame()
+        if (request.format == "none") return frameWithoutPixels(x, request, received)
+        val start = System.nanoTime()
+        Lamo.awaitPicture()
+        val waitMs = msSince(start)
         if (!encoders.tryAcquire()) return fail(x, TOO_MANY_REQUESTS, "Encoder busy")
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
-            val f = Lamo.newest
+            val f = Lamo.newestPicture
             if (f == null) fail(x, HTTP_UNAVAILABLE, "No frame yet") else serveFrame(x, f, request, waitMs, received)
         } finally {
             encoders.release()
         }
     }
 
+    /** `format=none`: the newest frame's headers and no body. No pixels are read back or encoded for it, and it takes no encoder slot. */
+    private fun frameWithoutPixels(x: HttpExchange, request: FrameRequest, received: Long) {
+        val waitMs = Lamo.awaitFreshFrame()
+        val meta = Lamo.newest ?: return fail(x, HTTP_UNAVAILABLE, "No frame yet")
+        val headers = x.responseHeaders
+        headers.set("Cache-Control", "no-store")
+        setSizeHeaders(headers, meta, request)
+        setMetaHeaders(headers, meta, request.position)
+        headers.set("Server-Timing", serverTiming("wait" to waitMs, "serve" to msSince(received)))
+        x.sendResponseHeaders(HTTP_NO_CONTENT, -1)
+    }
+
+    /** The size the request asked for, the frame's own with `size=source`, and the frame's own size. */
+    private fun setSizeHeaders(headers: Headers, meta: Lamo.FrameMeta, request: FrameRequest) {
+        val size = meta.size
+        headers.set("X-Frame-Width", (if (request.source) size.width else request.width).toString())
+        headers.set("X-Frame-Height", (if (request.source) size.height else request.height).toString())
+        headers.set("X-Source-Width", size.width.toString())
+        headers.set("X-Source-Height", size.height.toString())
+    }
+
     private fun serveFrame(x: HttpExchange, f: Lamo.Frame, request: FrameRequest, waitMs: Double, received: Long) {
-        val width = if (request.source) f.image.width else request.width
-        val height = if (request.source) f.image.height else request.height
+        val width = if (request.source) f.meta.size.width else request.width
+        val height = if (request.source) f.meta.size.height else request.height
         val start = System.nanoTime()
         val scaled = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
         val graphics = scaled.createGraphics()
@@ -409,10 +437,7 @@ internal object BridgeHttp {
         val headers = x.responseHeaders
         headers.set("Content-Type", "image/${request.format}")
         headers.set("Cache-Control", "no-store")
-        headers.set("X-Frame-Width", width.toString())
-        headers.set("X-Frame-Height", height.toString())
-        headers.set("X-Source-Width", f.image.width.toString())
-        headers.set("X-Source-Height", f.image.height.toString())
+        setSizeHeaders(headers, f.meta, request)
         setMetaHeaders(headers, f.meta, request.position)
         headers.set("X-Readback-Timing", if (Lamo.VULKAN) "submit-to-callback" else "render-thread-cpu")
         headers.set("X-Readback-Ms", f.readbackMs.toString())

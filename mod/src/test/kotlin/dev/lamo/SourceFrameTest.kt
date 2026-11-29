@@ -21,13 +21,14 @@ class SourceFrameTest {
         val config = BridgeConfig("127.0.0.1", address, server.address.port, "test-token", 50, SourceAllowlist.parse(null))
         val control = ControlSession()
         val previous = Lamo.newest
+        val previousPicture = Lamo.newestPicture
         server.createContext("/") { BridgeHttp.handle(it, config, control) }
         server.start()
         try {
             val client = HttpClient.newHttpClient()
-            fun get(query: String): HttpResponse<ByteArray> =
+            fun get(query: String, format: String = "png"): HttpResponse<ByteArray> =
                 client.send(
-                    HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/frame?format=png$query"))
+                    HttpRequest.newBuilder(URI("http://localhost:${server.address.port}/frame?format=$format$query"))
                         .header("Authorization", "Bearer test-token")
                         .GET()
                         .build(),
@@ -37,21 +38,19 @@ class SourceFrameTest {
                 val inBlock = camera?.let { InBlock.of(Feet(-0.3, 64.0, 12.996)) }
                 val image = BufferedImage(width, height, BufferedImage.TYPE_INT_RGB)
                 image.setRGB(width - 1, height - 1, 0x123456)
-                Lamo.newest =
-                    Lamo.Frame(
-                        Lamo.FrameMeta(
-                            42,
-                            System.currentTimeMillis(),
-                            9,
-                            ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
-                            camera,
-                            inBlock,
-                            null,
-                        ),
-                        0.0,
-                        0.0,
-                        image,
+                val meta =
+                    Lamo.FrameMeta(
+                        42,
+                        System.currentTimeMillis(),
+                        Lamo.FrameSize(width, height),
+                        9,
+                        ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
+                        camera,
+                        inBlock,
+                        null,
                     )
+                Lamo.newest = meta
+                Lamo.newestPicture = Lamo.Frame(meta, 0.0, 0.0, image)
                 val source = get("&size=source")
                 assertEquals(200, source.statusCode())
                 val decoded = ImageIO.read(ByteArrayInputStream(source.body()))
@@ -80,12 +79,22 @@ class SourceFrameTest {
                 val explicit = ImageIO.read(ByteArrayInputStream(get("&width=320&height=180").body()))
                 assertEquals(320, explicit.width)
                 assertEquals(180, explicit.height)
+                val none = get("&size=source", format = "none")
+                assertEquals(204, none.statusCode())
+                assertEquals(0, none.body().size)
+                assertEquals("42", none.headers().firstValue("X-Frame-Id").orElseThrow())
+                assertEquals("9", none.headers().firstValue("X-Screen-Id").orElseThrow())
+                assertEquals(width.toString(), none.headers().firstValue("X-Frame-Width").orElseThrow())
+                assertEquals(inBlock?.let { "0.7,0.0,0.0" }, none.headers().firstValue("X-In-Block").orElse(null))
+                assertEquals("320", get("&width=320&height=180", format = "none").headers().firstValue("X-Frame-Width").orElseThrow())
             }
             for (query in listOf("&size=other", "&size=source&width=640", "&size=source&height=360")) {
                 assertEquals(400, get(query).statusCode())
             }
+            assertEquals(400, get("&quality=50", format = "none").statusCode())
         } finally {
             Lamo.newest = previous
+            Lamo.newestPicture = previousPicture
             server.stop(0)
         }
     }
