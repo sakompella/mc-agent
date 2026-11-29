@@ -76,6 +76,7 @@ test("with frames off, both broker sockets observe a frame's id and size and no 
 		}
 
 		expect(resolved).toEqual([]);
+		expect(sim.pixelsAsked).not.toContain(true);
 		expect(readTrace(run.layout.trace).filter((line) => line.status === "refused" && line.attrs.code === "frames-off")).toHaveLength(8);
 	} finally {
 		await broker.stop();

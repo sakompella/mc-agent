@@ -12,7 +12,9 @@ class ScreenMask(val width: Int, val height: Int, val rectangles: List<ScreenRec
     fun covers(point: Pair<Double, Double>): Boolean {
         val x = (point.first + 1) * width / 2.0
         val y = (1 - point.second) * height / 2.0
-        return fullScreen || rectangles.any { it.contains(x, y) }
+        if (fullScreen) return true
+        for (i in rectangles.indices) if (rectangles[i].contains(x, y)) return true
+        return false
     }
 }
 

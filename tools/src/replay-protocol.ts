@@ -38,6 +38,8 @@ export const CASES: ReadonlyArray<Case> = [
 	get("frame default", "/frame"),
 	get("frame jpeg 640x360", "/frame?format=jpeg&width=640&height=360&quality=85"),
 	get("frame png", "/frame?format=png&width=320&height=180"),
+	get("frame none", "/frame?format=none&size=source"),
+	get("frame none with quality", "/frame?format=none&quality=85"),
 	get("frame max size", "/frame?width=1920&height=1080&quality=1"),
 	get("frame width 0", "/frame?width=0"),
 	get("frame width 1921", "/frame?width=1921"),

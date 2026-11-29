@@ -357,7 +357,7 @@ export class BridgePort implements GamePort {
 			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
 
 			if (awaited.length === 0) return;
-			const frame = await this.newestFrame();
+			const frame = await this.newestFrame(false);
 
 			if (frame.isErr()) return;
 			const arrived = frame.value;
@@ -374,22 +374,23 @@ export class BridgePort implements GamePort {
 		return control.isErr() ? Result.err(control.error) : control.value.time();
 	}
 
-	async newestFrame(): PortResult<BridgeFrame | null> {
+	/** Without `pixels` the mod reads back and encodes no image (`format=none`), and `png` is null. */
+	async newestFrame(pixels = true): PortResult<BridgeFrame | null> {
 		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
 		const pngLevel = this.options.pngLevel ?? null;
-		const level = pngLevel === null ? "" : `&level=${pngLevel}`;
+		const format = pixels ? `png${pngLevel === null ? "" : `&level=${pngLevel}`}` : "none";
 		const size = this.options.frameSize ?? { width: 640, height: 360 };
 		const position = this.options.coordinates === true ? "&position=1" : "";
-		const query = `${size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`}${position}`;
+		const path = `/frame?format=${format}&${size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`}${position}`;
 		const screenRead = this.screen();
 		const until = this.options.clock.now() + ENCODER_WAIT_MS;
-		let answer = await this.get(`/frame?format=png&${query}${level}`);
+		let answer = await this.get(path);
 
 		while (answer.isOk() && answer.value.status === 429 && this.options.clock.now() < until) {
 			await this.options.clock.sleep(ENCODER_RETRY_MS);
-			answer = await this.get(`/frame?format=png&${query}${level}`);
+			answer = await this.get(path);
 		}
 
 		const screen = await screenRead;
@@ -410,7 +411,6 @@ export class BridgePort implements GamePort {
 
 		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 
-		const png = response.body;
 		const screenId = screenIdOf(response.headers.get("X-Screen-Id"));
 		this.noteScreen(seq, screenId);
 		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
@@ -430,7 +430,7 @@ export class BridgePort implements GamePort {
 		return Result.ok({
 			ref: { boot: this.boot, seq },
 			screenId,
-			png,
+			png: pixels ? response.body : null,
 			size: frameSize,
 			ageMsAtFetch: age,
 			capturedAtUtc,

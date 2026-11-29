@@ -39,7 +39,8 @@ export type BridgeFrame = {
 	ref: BridgeFrameRef;
 	/** The mod's `X-Screen-Id`: it numbers the screen the frame was drawn with and changes whenever another screen opens. Null when the mod sent none. */
 	screenId: number | null;
-	png: Uint8Array;
+	/** The frame's PNG; null when it was fetched without its pixels. */
+	png: Uint8Array | null;
 	/** The frame's size in pixels, as the mod reports it beside the frame; null when it does not (an older mod). */
 	size: FrameSize | null;
 	ageMsAtFetch: number;
@@ -115,8 +116,8 @@ export interface GamePort {
 	capabilities(): PortResult<BridgeCapabilities>;
 	/** The bridge's clock now, for the clock-offset handshake. */
 	time(): PortResult<BridgeInstant>;
-	/** Null while the bridge has no frame yet or is busy. */
-	newestFrame(): PortResult<BridgeFrame | null>;
+	/** Null while the bridge has no frame yet or is busy. Without `pixels` (on unless false) the frame comes without its image. */
+	newestFrame(pixels?: boolean): PortResult<BridgeFrame | null>;
 	/** Starts the lease of each helper read that is on, which lapses when no frame asks for it for two seconds, and waits for a frame that has them all, up to a second. */
 	warmReads?(): Promise<void>;
 	/** Null when the mod does not support screen reports; failures are errors. No frame encoding. */

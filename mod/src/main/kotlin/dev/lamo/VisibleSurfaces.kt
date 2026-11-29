@@ -85,7 +85,9 @@ object VisibleSurfaces {
      * named by [nameOf] (null for anything not legible).
      */
     fun read(view: FrameView, world: VoxelWorld, entities: List<Box>, mask: ScreenMask, length: Double, nameOf: (RaySample) -> String?): SurfacesReport {
-        val samples = POINTS.map { (x, y) -> if (mask.covers(x to y)) null else RayCaster.cast(world, entities, view.eye, view.direction(x, y), length) }
+        val samples = POINTS.map { point ->
+            if (mask.covers(point)) null else RayCaster.cast(world, entities, view.eye, view.direction(point.first, point.second), length)
+        }
         return report(samples.map { it?.let(nameOf) }, samples.map { it?.length ?: 0.0 }, view)
     }
 
