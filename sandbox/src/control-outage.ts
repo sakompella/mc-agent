@@ -8,10 +8,11 @@ export const CONTROL_OUTAGE_MS = 120_000;
 const RETRY_MS = [250, 500, 1000, 2000] as const;
 
 /**
- * Why an outage ended without control back: the bridge gave the run's time to no one for `limitMs` in all (`limit`), another sender holds the bridge
- * (`foreign`), input could not be held back (`unheld`), or game input closed for good during the outage (`closed`).
+ * Why an outage ended without control back: control was not back within `limitMs` over all outages (`limit`), another sender holds the bridge
+ * (`foreign`), the lease's keeper itself failed, so no session can be kept (`keeper`), input could not be held back (`unheld`), or game input
+ * closed for good during the outage (`closed`).
  */
-export type GiveUp = "limit" | "foreign" | "unheld" | "closed";
+export type GiveUp = "limit" | "foreign" | "keeper" | "unheld" | "closed";
 
 export type OutageEffects = {
 	/** Holds every execution's input back and pauses the run; false when input could not be held back. */
@@ -32,44 +33,67 @@ export type OutageEffects = {
 /**
  * A run's control outages. A lost control session pauses the run, input held back, while control is taken back at once and then after each retry wait,
  * and resumes it once it is back. Past `limitMs` without control over all outages, or when another sender holds the bridge, the outage is given up on and
- * the run stays paused; once game input closed for good it is given up on and the pause ends, so the post-run turn is not held up.
- * Losses come one at a time: a session is lost only after it was taken.
+ * the run stays paused; once game input closed for good it is given up on and the pause ends, so the post-run turn is not held up. A loss whose lease
+ * keeper failed (its expiry unknown) is given up on at once: no session can be kept again. Losses are handled one at a time, in order: a session lost
+ * before the pause of the outage before it ended waits for that end. After an outage given up on, later losses change nothing.
  */
 export const controlOutages = (clock: Clock, effects: OutageEffects, limitMs: number = CONTROL_OUTAGE_MS) => {
 	let spentMs = 0;
+	let over = false;
+	let previous: Promise<void> = Promise.resolve();
+
+	const giveUp = (loss: ControlLoss, pausedMs: number, why: GiveUp): void => {
+		over = why !== "closed";
+		effects.gaveUp(loss, pausedMs, why);
+	};
+
+	const outage = async (loss: ControlLoss): Promise<void> => {
+		if (over) return;
+
+		if (loss.expiresAt === null) return giveUp(loss, 0, "keeper");
+		const started = clock.now();
+		const pausedMs = (): number => clock.now() - started;
+
+		if (!(await effects.hold())) return giveUp(loss, pausedMs(), "unheld");
+		effects.began(loss);
+
+		for (let attempt = 0; ; attempt++) {
+			if (spentMs + pausedMs() >= limitMs) return giveUp(loss, pausedMs(), "limit");
+
+			if (attempt > 0) {
+				const waitMs = RETRY_MS[Math.min(attempt, RETRY_MS.length) - 1] ?? 0;
+				await clock.sleep(Math.min(waitMs, limitMs - spentMs - pausedMs()));
+			}
+
+			if (effects.closed()) {
+				giveUp(loss, pausedMs(), "closed");
+				await effects.release();
+
+				return;
+			}
+
+			if (spentMs + pausedMs() >= limitMs) return giveUp(loss, pausedMs(), "limit");
+			const taken = await effects.retake(loss);
+
+			if (taken === "foreign") return giveUp(loss, pausedMs(), "foreign");
+
+			if (taken === "taken") {
+				const paused = pausedMs();
+				spentMs += paused;
+				effects.regained(loss, paused);
+				await effects.release();
+
+				return;
+			}
+		}
+	};
 
 	return {
-		async lost(loss: ControlLoss): Promise<void> {
-			const started = clock.now();
-			const pausedMs = (): number => clock.now() - started;
+		lost(loss: ControlLoss): Promise<void> {
+			const next = previous.then(() => outage(loss));
+			previous = next;
 
-			if (!(await effects.hold())) return effects.gaveUp(loss, pausedMs(), "unheld");
-			effects.began(loss);
-
-			for (let attempt = 0; ; attempt++) {
-				if (attempt > 0) await clock.sleep(Math.max(0, Math.min(RETRY_MS[Math.min(attempt, RETRY_MS.length) - 1] ?? 0, limitMs - spentMs - pausedMs())));
-
-				if (effects.closed()) {
-					effects.gaveUp(loss, pausedMs(), "closed");
-					await effects.release();
-
-					return;
-				}
-
-				if (spentMs + pausedMs() >= limitMs) return effects.gaveUp(loss, pausedMs(), "limit");
-				const taken = await effects.retake(loss);
-
-				if (taken === "foreign") return effects.gaveUp(loss, pausedMs(), "foreign");
-
-				if (taken === "taken") {
-					const paused = pausedMs();
-					spentMs += paused;
-					effects.regained(loss, paused);
-					await effects.release();
-
-					return;
-				}
-			}
+			return next;
 		},
 	};
 };

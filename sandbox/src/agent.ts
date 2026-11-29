@@ -22,9 +22,9 @@ import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
- * in its main conversation. The time cap stands still while the run is paused, for a rate limit (`rateLimitPolicy`) or a control outage (`controlOutageMs`). `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
+ * in its main conversation. The time cap stands still while the run is paused, for a rate limit (`rateLimitPolicy`) or a control outage. `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapUsd" | "carriedWorkspace"> & {
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimitGiveUp" | "spendCapUsd" | "carriedWorkspace"> & {
 	/** What all the run's model calls may cost in all, in US dollars at list prices; when it is reached the run ends as `spend-capped`. */
 	spendCapUsd: number;
 	objective: string;
@@ -124,7 +124,7 @@ export const runAgent = async (
 			compaction: options.compaction ?? null,
 			spec: options.spec ?? null,
 		},
-		onRateLimit: { giveUp: () => end("rate-limited") },
+		onRateLimitGiveUp: () => end("rate-limited"),
 		spendCapUsd: options.spendCapUsd,
 		carriedWorkspace: options.continued?.workspace,
 	});
@@ -132,6 +132,8 @@ export const runAgent = async (
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, ai, spend } = runtime.value;
 	const unlistenPause = runtime.value.pause.listen((paused) => (paused ? limit.pause() : limit.resume()));
+
+	if (runtime.value.pause.paused()) limit.pause();
 
 	void spend.capped.then(() => end("spend-capped"));
 	const opened: Step[] = [];

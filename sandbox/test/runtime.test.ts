@@ -542,6 +542,50 @@ for (const closeFirst of [false, true]) {
 	});
 }
 
+test("a control loss heard while the runtime starts, before the broker listens, fails the run cleanly", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+	const acquire = sim.acquire.bind(sim);
+	const unhandled: string[] = [];
+	const hear = (reason: Error) => void unhandled.push(reason.message);
+
+	sim.acquire = async (session) => {
+		const acquired = await acquire(session);
+
+		queueMicrotask(() => sim.loseControl("lost while starting"));
+
+		return acquired;
+	};
+
+	process.on("unhandledRejection", hear);
+	void sim.start();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "run",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE),
+		})
+	).unwrap();
+
+	try {
+		expect((await runtime.failure).message).toContain("input could not be held back");
+		await runtime.stop({ ended: "time" });
+		expect(JSON.parse(readFileSync(runtime.layout.manifest, "utf8")).outcome).toMatchObject({ infrastructure: { kind: "control-lost", gaveUp: "unheld" } });
+		expect(unhandled).toEqual([]);
+	} finally {
+		process.off("unhandledRejection", hear);
+		await runtime.stop();
+		sim.stop();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
 test("a control loss after another sender took the bridge fails the run as an infrastructure failure, and the run stays paused", async () => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
 	const sim = new GameSim({ clock: systemClock, world: new World() });

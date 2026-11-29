@@ -7,17 +7,20 @@ import { GameSim } from "./sim/game-sim.ts";
 import { VirtualClock } from "./sim/virtual-clock.ts";
 import { World } from "./sim/world.ts";
 
-const loss = (at: number): ControlLoss => ({ session: controlSessionId("lost"), at, expiresAt: at, reason: "renewal lease elapsed" });
+const loss = (at: number, expiresAt: number | null = at): ControlLoss => ({ session: controlSessionId("lost"), at, expiresAt, reason: "renewal lease elapsed" });
 
 /** Outages whose retakes answer `answers` in turn, then `taken`; `log` has each effect, with the clock's time for the retakes and the paused time for the ends. */
-const outages = (clock: VirtualClock, answers: ("taken" | "foreign" | "failed")[], limitMs: number) => {
+const outages = (clock: VirtualClock, answers: ("taken" | "foreign" | "failed")[], limitMs: number, releaseMs = 0) => {
 	const log: (string | number)[][] = [];
 
 	const run = controlOutages(
 		clock,
 		{
 			hold: async () => (log.push(["hold"]), true),
-			release: async () => void log.push(["release"]),
+			release: async () => {
+				await clock.sleep(releaseMs);
+				log.push(["release"]);
+			},
 			retake: async () => (log.push(["retake", clock.now()]), answers.shift() ?? "taken"),
 			closed: () => false,
 			began: () => void log.push(["began"]),
@@ -52,6 +55,23 @@ test("the outages of a run share one limit, past which the run stays paused and 
 	await clock.until(foreign.run.lost(loss(clock.now())));
 
 	expect(foreign.log.filter(([what]) => what !== "retake")).toEqual([["hold"], ["began"], ["gave up", "foreign", 0]]);
+});
+
+test("a session lost again before the outage before it ended its pause waits for that end, and a lost lease keeper is given up on at once", async () => {
+	const clock = new VirtualClock(0);
+	const { log, run } = outages(clock, [], 60_000, 100);
+	const first = run.lost(loss(0));
+
+	await clock.settle();
+	const second = run.lost(loss(clock.now()));
+
+	await clock.until(Promise.all([first, second]));
+	expect(log.filter(([what]) => what !== "retake")).toEqual([["hold"], ["began"], ["regained", 0], ["release"], ["hold"], ["began"], ["regained", 0], ["release"]]);
+
+	const keeper = outages(clock, [], 60_000);
+	await clock.until(keeper.run.lost(loss(clock.now(), null)));
+
+	expect(keeper.log).toEqual([["gave up", "keeper", 0]]);
 });
 
 test("a hold running when its session is lost never applies under the session the game takes back, and input after the retake applies", async () => {
