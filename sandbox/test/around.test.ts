@@ -61,7 +61,7 @@ test("the state line names the nearest of each useful block id and entity kind i
 	const seen: Observation = { frame: "a:1", width: 640, height: 360, capturedAt: "2026-11-22T12:00:00.000Z", slots: [], around };
 
 	expect(stateText(fairState(seen))).toContain("around: zombie 5 behind, oak_log 6 right, iron_ore 14 behind-left down, water 20 ahead-right");
-	expect(stateText(fairState({ ...seen, around: { blocks: [], entities: [] } }))).toContain("around: nothing useful in sight");
+	expect(stateText(fairState({ ...seen, around: { blocks: [], entities: [] } }))).not.toContain("around:");
 	expect(stateText(fairState({ ...seen, around: undefined }))).not.toContain("around:");
 });
 

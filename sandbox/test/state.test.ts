@@ -2,7 +2,7 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { fairState, STATE_LINE_CHARS, STATE_TEXT_CHARS, stateText } from "../../mcsdk/src/state.ts";
-import type { ChatLine, Crosshair, HeightGrid, HotbarStack, InReach, Observation, ScreenCues, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
+import type { ChatLine, Crosshair, FairState, HeightGrid, HotbarStack, InReach, NearCell, Observation, ScreenCues, SeenEntity, Slot, VisibleSurface } from "../../mcsdk/src/public.ts";
 import { Game } from "../src/game.ts";
 import { fence } from "../src/bridge/ids.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -45,10 +45,14 @@ const grid = gs.composite((tc): HeightGrid => {
 	const fluid = (): string | null => tc.draw(gs.optional(gs.sampledFrom(["water", "lava"])));
 	const names = Array.from({ length: 5 }, () => Array.from({ length: width }, fluid));
 
+	const cell = (): NearCell => ({ ground: tc.draw(gs.sampledFrom(["0", "+1", "-1", "-3", "-3.5", "-7", "<=-8?"])), fluid: tc.draw(optional(gs.sampledFrom(["water", "lava"]))) });
+	const way = () => [cell(), cell(), cell()];
+
 	return {
 		turn: tc.draw(gs.sampledFrom(["grid lined up with your view", "grid turned 30° left of your view", "grid turned 15° right of your view"])),
 		rows: names.map((row) => row.map((fluidName) => (fluidName === null ? tc.draw(gs.sampledFrom(CELLS)) : null))),
 		names,
+		near: tc.draw(gs.booleans()) ? { here: cell(), forward: way(), back: way(), left: way(), right: way() } : undefined,
 	};
 });
 
@@ -260,47 +264,90 @@ const fairStateBase: Observation = {
 	slots: [],
 };
 
-test("the ground names the cells straight ahead, then the fluids and deep drops beside them, nearest first", () => {
+const flat = (ground = "0"): NearCell[] => [{ ground }, { ground }, { ground }];
+
+test("the ground names what the guards stop for on the near ground, the nearest on each way first, then the cells straight ahead and the fluids beside them", () => {
 	const ground: HeightGrid = {
 		turn: "grid turned 30° left of your view",
-		rows: [
-			["0", "0", "0", "-6", "0"],
-			["0", null, "0", "0", "0"],
-			["0", "0", "+1", ">=+2?", "?"],
-			["0", "0", "0", "0", "0"],
-			["0", "0", "<=-3.5?", "0", "0"],
-		],
-		names: [
-			[null, null, null, null, null],
-			[null, "lava", null, null, null],
-			[null, null, null, null, null],
-			[null, null, null, null, null],
-			[null, null, null, null, null],
-		],
+		rows: [Array(5).fill("0"), ["0", null, "0", "0", "0"], ["0", "0", "+1", ">=+2?", "?"], Array(5).fill("0"), ["0", "0", "0", null, "0"]],
+		names: [Array(5).fill(null), [null, "lava", null, null, null], Array(5).fill(null), Array(5).fill(null), [null, null, null, "water", null]],
+		near: {
+			here: { ground: "0" },
+			forward: [{ ground: "0" }, { ground: "-1" }, { ground: "-7" }],
+			back: flat("-3"),
+			left: [{ ground: "-1", fluid: "water" }, { ground: "0", fluid: "lava" }, { ground: "0" }],
+			right: [{ ground: "0" }, { ground: "<=-8?" }, { ground: "-3.5" }],
+		},
 	};
 
-	const seen = fairState({ ...fairStateBase, heightGrid: ground });
+	expect(fairState({ ...fairStateBase, heightGrid: ground }).ground).toBe(
+		"water 1 left; drop 8+ deep 2 right; drop 7 deep 3 ahead; 1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); lava 2 ahead 1 left; water 4 ahead 2 right",
+	);
+});
 
-	expect(seen.ground).toBe("1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); lava 2 ahead 1 left; drop <=-3.5? 3 ahead 2 right; drop -6 4 ahead 2 left");
+test("with the feet in water the ground says so and names no water on the ways, as the water guard does", () => {
+	const ground: HeightGrid = {
+		turn: "grid lined up with your view",
+		rows: Array.from({ length: 5 }, () => Array(5).fill("0")),
+		near: {
+			here: { ground: "-1", fluid: "water" },
+			forward: flat(),
+			back: [{ ground: "-1", fluid: "water" }, ...flat().slice(1)],
+			left: flat(),
+			right: [{ ground: "0", fluid: "lava" }, ...flat().slice(1)],
+		},
+	};
+
+	expect(fairState({ ...fairStateBase, heightGrid: ground }).ground).toBe("feet in water; lava 1 right; 1-5 ahead: 0 0 0 0 0");
 });
 
 test("with the own column the ground starts at the feet, names a fluid there, and keeps a hidden one unknown", () => {
-	const wide = (feet: string | null, beside: string | null, names: (string | null)[]): HeightGrid => ({
+	const wide = (feet: string | null, name: string | null, beside: string | null = null): HeightGrid => ({
 		from: 0,
 		turn: "grid lined up with your view",
-		rows: [
-			["0", "0", "0", "0", "0", "0", "0"],
-			[beside, "0", "0", "0", "0", "0", "0"],
-			[feet, "0", "+0.5", "?", "?", "?", "-1"],
-			["0", "0", "0", "0", "0", "0", "0"],
-			["0", "0", "0", "0", "0", "0", "0"],
-		],
-		names: [Array(7).fill(null), [names[1] ?? null, ...Array(6).fill(null)], [names[2] ?? null, ...Array(6).fill(null)], Array(7).fill(null), Array(7).fill(null)],
+		rows: [Array(7).fill("0"), [beside === null ? "0" : null, ...Array(6).fill("0")], [feet, "0", "+0.5", "?", "?", "?", "-1"], Array(7).fill("0"), Array(7).fill("0")],
+		names: [Array(7).fill(null), [beside, ...Array(6).fill(null)], [name, ...Array(6).fill(null)], Array(7).fill(null), Array(7).fill(null)],
 	});
 
-	expect(fairState({ ...fairStateBase, heightGrid: wide("?", "0", []) }).ground).toBe("feet ?; 1-6 ahead: 0 +0.5 ? ? ? -1");
-	expect(fairState({ ...fairStateBase, heightGrid: wide(null, null, [null, "lava", "water"]) }).ground).toBe("feet water; 1-6 ahead: 0 +0.5 ? ? ? -1; lava 1 left of the feet");
-	expect(fairState({ ...fairStateBase, heightGrid: wide("0", "-4", []) }).ground).toBe("feet 0; 1-6 ahead: 0 +0.5 ? ? ? -1; drop -4 1 left of the feet");
+	expect(fairState({ ...fairStateBase, heightGrid: wide("?", null) }).ground).toBe("feet ?; 1-6 ahead: 0 +0.5 ? ? ? -1");
+	expect(fairState({ ...fairStateBase, heightGrid: wide(null, "water", "lava") }).ground).toBe("feet water; 1-6 ahead: 0 +0.5 ? ? ? -1; lava 1 left of the feet");
+});
+
+test("a text over its budget keeps the status, view, entities, ground, around, hotbar and chat lines whole and cuts the surfaces and the inventory", () => {
+	const stack = (name: string) => ({ name, count: 64 });
+
+	const state: FairState = {
+		screen: { kind: "game" },
+		hud: { health: 20, hunger: 20, armor: 0, xpLevel: 0 },
+		camera: { yaw: 121, pitch: 46 },
+		coordinates: { x: 4.1, y: 70, z: -223.3 },
+		inBlock: { x: 0.6, y: 0, z: 0.17 },
+		crosshair: { kind: "target", name: "oak_log", blocks: 1 },
+		hotbar: { slots: ["oak_log", "oak_planks", "stick", "cobblestone"].map(stack), selected: 0 },
+		inventory: ["birch_log", "spruce_log", "andesite", "diorite", "granite", "gravel", "flint", "sand"].map((name, index) => ({ group: "inventory" as const, index, item: stack(name) })),
+		entities: [{ kind: "player", name: "Wren", blocks: 3, side: "ahead", size: "large" }],
+		ground: "drop 7 deep 3 ahead; 1-5 ahead: 0 0 0 0 0",
+		surfaces: ["short_grass", "stone", "leaf_litter", "oak_log"].map((name) => ({ name, side: "ahead" as const, level: "middle" as const, size: "medium" as const, blocks: 4 })),
+		around: [
+			{ name: "oak_log", blocks: 1, heading: "ahead", vertical: "up" },
+			{ name: "player", blocks: 3, heading: "ahead" },
+			{ name: "birch_log", blocks: 4, heading: "behind-left", vertical: "up" },
+			{ name: "coal_ore", blocks: 12, heading: "left", vertical: "down" },
+			{ name: "iron_ore", blocks: 20, heading: "right", vertical: "down" },
+		],
+		chat: [
+			{ sender: "Wren", text: "I have the table down by the birch trees, bring logs" },
+			{ sender: "Basil", text: "mining iron on the left side of the hill" },
+		],
+	};
+
+	const text = stateText(state);
+	const lines = text.split("\n");
+
+	expect(text.length).toBe(STATE_TEXT_CHARS);
+	expect(lines.slice(0, 7).map((line) => line.split(/[ :,]/)[0])).toEqual(["screen", "camera", "nearby", "ground", "around", "hotbar", "chat"]);
+	expect(lines.slice(0, 7).some((line) => line.endsWith("…"))).toBe(false);
+	expect(lines.at(-1)?.endsWith("…")).toBe(true);
 });
 
 test("the state text names the nearest entities in view with their game id, a rounded distance and their side, and the position from the start only when the run reads it", () => {
@@ -320,7 +367,7 @@ test("the state text names the nearest entities in view with their game id, a ro
 	expect(text).toContain("nearby: pig 3 left, zombie 4 left, sheep 6 left, spider 6 left, 2 more");
 	expect(text).toContain("at 12.3 64.0 -3.0 (x y z from the start)");
 	expect(stateText(fairState({ ...fairStateBase, entities: [entities[0]!] }))).toContain("nearby: cow 10 right");
-	expect(stateText(fairState({ ...fairStateBase, entities: [] }))).toContain("nearby: no entities in view");
+	expect(stateText(fairState({ ...fairStateBase, entities: [] }))).not.toContain("nearby");
 	expect(stateText(fairState(fairStateBase))).not.toContain("x y z from the start");
 });
 
@@ -365,7 +412,7 @@ test("surfaces are placed across and down the frame, sized by their share of the
 	expect(fairState(fairStateBase).surfaces).toBeUndefined();
 });
 
-test("the cues are named in one line, each only while drawn, and a report of nothing says so", () => {
+test("the cues are named in one line, each only while drawn", () => {
 	const cues: ScreenCues = {
 		crack: 4,
 		attack: { where: "crosshair", eighths: 5 },
@@ -380,7 +427,7 @@ test("the cues are named in one line, each only while drawn, and a report of not
 
 	expect(seen.cues).toEqual(cues);
 	expect(stateText(seen)).toContain('cues: crack stage 4/9; attack bar 5/8 at the crosshair; overlays fire water; furnace flame 6/8; action bar "Sleeping through the night"; title "Day 3"');
-	expect(stateText(fairState({ ...fairStateBase, screenCues: nothing }))).toContain("cues: none drawn");
+	expect(stateText(fairState({ ...fairStateBase, screenCues: nothing }))).not.toContain("cues:");
 	expect(stateText(fairState(fairStateBase))).not.toContain("cues:");
 	expect(fairState(fairStateBase).cues).toBeUndefined();
 });
@@ -392,7 +439,7 @@ test("caption rows are copied as drawn, and the text puts the arrow on the side 
 
 	expect(seen.subtitles).toEqual(subtitles);
 	expect(stateText(seen)).toContain("subtitles: < Zombie groans, Water flows, Skeleton rattles >");
-	expect(stateText(fairState({ ...fairStateBase, subtitles: [] }))).toContain("subtitles: none");
+	expect(stateText(fairState({ ...fairStateBase, subtitles: [] }))).not.toContain("subtitles");
 	expect(fairState(fairStateBase).subtitles).toBeUndefined();
 	expect(stateText(fairState(fairStateBase))).not.toContain("subtitles");
 });
