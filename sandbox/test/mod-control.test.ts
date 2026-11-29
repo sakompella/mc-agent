@@ -433,6 +433,28 @@ test.each(["503", "hung"])("renewal retries and reports loss once without reacqu
 	}
 });
 
+test("after a loss the port takes a new session from a bridge that holds none, and leaves one another sender took alone", async () => {
+	const bridge = new ModBridge("test-token");
+	const losses: ControlLoss[] = [];
+	const port = new BridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock, fetch: (input, init) => fetch(input, init) });
+	port.listenControlLoss((loss) => losses.push(loss));
+
+	try {
+		const first = (await port.acquire(sessionId("test"))).unwrap();
+		const other = bridge.acquire();
+		await Bun.sleep(400);
+		expect(losses.map(({ session, reason }) => [session, reason])).toEqual([[first.id, "foreign-session"]]);
+		expect((await port.retake(first.id)).unwrap()).toBeNull();
+		expect(bridge.session).toBe(other);
+		bridge.end();
+		const second = (await port.retake(first.id)).unwrap();
+		expect(bridge.session).toBe(second?.id ?? "none");
+	} finally {
+		await port.close();
+		bridge.stop();
+	}
+});
+
 test("a lost renewal reply retries the same lease id without reacquiring control", async () => {
 	const bridge = new ModBridge("test-token");
 	let lost = false;

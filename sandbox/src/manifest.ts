@@ -43,6 +43,8 @@ const Limits = Type.Object({
 	spendCapUsd: Type.Optional(Type.Union([Type.Number(), Type.Null()])),
 	/** How long the mod kept the control session without a renewal; manifests from before the setting lack it and had 1000. */
 	controlLeaseMs: Type.Optional(Type.Number()),
+	/** How long the run could go without the bridge's control session, over all its outages, before it failed; manifests from before the setting lack it and failed at the first loss. */
+	controlOutageMs: Type.Optional(Type.Number()),
 	modelCallsInFlight: Type.Number(),
 	modelCallsInFlightPerExecution: Type.Number(),
 	logRecords: Type.Number(),

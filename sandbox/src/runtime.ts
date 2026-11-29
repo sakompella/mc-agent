@@ -28,7 +28,8 @@ import { checkoutImageInputs, staleImageRefusal } from "./image-inputs.ts";
 import { type ImageInfo, inspectImage, type ImageRef, type Refused, runLabel, unshare } from "./launcher.ts";
 import { codeRevision, hostVersions, type Manifest, MANIFEST_VERSION, type RunAbout, sdkVersion, TRACE_SCHEMA, writeManifest } from "./manifest.ts";
 import { LOG_LIMITS, type RuntimeRequest, type RuntimeResults } from "./protocol.ts";
-import { type PauseEffects, runRateLimits } from "./rate-limits.ts";
+import { appendPauseLine, type PauseEffects, runRateLimits } from "./rate-limits.ts";
+import { CONTROL_OUTAGE_MS, controlOutages, type GiveUp } from "./control-outage.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
 import { type Heartbeats, openHeartbeats } from "./heartbeats.ts";
 import { exportRunLibrary, type RunLibrary } from "./run-library.ts";
@@ -40,6 +41,16 @@ import type { Death } from "./respawn.ts";
 import { type Json, openTraceFile, spanId } from "./trace.ts";
 
 const SDK_SOURCE = resolve(import.meta.dir, "..", "..", "mcsdk");
+
+const GIVE_UP_WHY: Record<GiveUp, string> = {
+	limit: "not taken back in time",
+	foreign: "another sender holds the bridge",
+	unheld: "input could not be held back",
+	closed: "game input closed",
+};
+
+/** The failure of a run that gave up on taking its lost control session back. */
+const controlLostMessage = (loss: ControlLoss & { pausedMs: number; gaveUp: GiveUp }): string => `bridge control session lost: ${loss.reason}; ${GIVE_UP_WHY[loss.gaveUp]} after ${loss.pausedMs} ms`;
 
 /** Where under the runs root the SDK library bundles are kept, shared by the runs. */
 export const LIBRARY_STORE = ".sdk-libraries";
@@ -79,7 +90,7 @@ const EVENT_LOG = "events.jsonl";
 /**
  * One run's directory, below the runs root: the workspace (the only part mounted read-write), the control area (the broker's sockets, the trace and the host record, never mounted)
  * and the agent records: the manifest, the SDK the run used (mounted read-only), a record per bash command, blobs named by their sha256,
- * the papercut log, the main loop's session store, its text export and the transcript a continuation carries (`carriedTranscript`), the rate-limit pause lines the evaluator follows, the workspace as the run left it, and the run's library snapshot (mounted read-only) when it has one.
+ * the papercut log, the main loop's session store, its text export and the transcript a continuation carries (`carriedTranscript`), the pause lines the evaluator follows (rate-limit waits and control outages), the workspace as the run left it, and the run's library snapshot (mounted read-only) when it has one.
  */
 export const runLayout = (runsRoot: string, run: string) => {
 	const dir = join(runsRoot, run);
@@ -381,6 +392,8 @@ export type RuntimeOptions = {
 	act?: boolean;
 	/** How long the mod keeps the control session without a renewal, the same value the run's bridge port was given, recorded in the manifest's limits; unset is the default. */
 	controlLeaseMs?: number;
+	/** The most time the run may go without the bridge's control session, over all its control outages, before it fails (`control-outage.ts`), recorded in the manifest's limits; unset is the default. */
+	controlOutageMs?: number;
 	/** The format of the images the run's models get, in place of each route's (`frameFormatFor`); the main loop's is recorded in the manifest's switches. */
 	frameFormat?: FrameSetting;
 	host?: HostLaunch;
@@ -404,7 +417,7 @@ export type Runtime = {
 	forkAnswer(fork: string, answer: Extract<RuntimeRequest, { kind: "fork.answer" }>["answer"]): Promise<void>;
 	/** The run's event journal, as the broker keeps it. */
 	readonly events: Pick<EventStream, "read">;
-	/** The run's rate-limit pause: paused once control is held back, until control is back. */
+	/** The run's pause, for a rate limit or a control outage: paused once input is held back, until both are over. */
 	readonly pause: RunPause;
 	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
@@ -572,6 +585,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			...aiLimits(config ?? undefined),
 			spendCapUsd: options.spendCapUsd ?? null,
 			controlLeaseMs: options.controlLeaseMs ?? CONTROL_LEASE_MS,
+			controlOutageMs: options.controlOutageMs ?? CONTROL_OUTAGE_MS,
 			...LOG_LIMITS,
 			timeCapS: about.timeCapS,
 		},
@@ -608,22 +622,51 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 
 	const pause = openRunPause(options.clock);
 	const heartbeats = openHeartbeats(options.clock, pause);
+	/** Why input is held back now: the run is paused while a rate-limit wait or a control outage, or both, go on. Changes are made one at a time, in order. */
+	const holding = new Set<"rate-limit" | "control">();
+	let holdSteps: Promise<unknown> = Promise.resolve();
+
+	const inTurn = <T>(step: () => Promise<T>): Promise<T> => {
+		const next = holdSteps.then(step);
+		holdSteps = next.catch(() => undefined);
+
+		return next;
+	};
+
+	/** Holds input back for `why`, and answers whether it is held back. */
+	const holdInput = (why: "rate-limit" | "control"): Promise<boolean> =>
+		inTurn(async () => {
+			if (holding.size === 0) {
+				const answered = await ask<"control.pause">({ kind: "control.pause" });
+
+				if (answered.isErr()) return false;
+				pause.pause();
+			}
+
+			holding.add(why);
+
+			return true;
+		});
+
+	const releaseInput = (why: "rate-limit" | "control"): Promise<void> =>
+		inTurn(async () => {
+			if (!holding.delete(why) || holding.size > 0) return;
+			await ask<"control.resume">({ kind: "control.resume" });
+			pause.resume();
+		});
 
 	const rateLimits = runRateLimits(
 		layout.rateLimits,
 		{
 			pause: async () => {
-				const answered = await ask<"control.pause">({ kind: "control.pause" });
+				const held = await holdInput("rate-limit");
 
-				if (answered.isErr()) return false;
-				pause.pause();
-				options.onRateLimit?.pause?.();
+				if (held) options.onRateLimit?.pause?.();
 
-				return true;
+				return held;
 			},
 			resume: async () => {
-				await ask<"control.resume">({ kind: "control.resume" });
-				pause.resume();
+				await releaseInput("rate-limit");
 				options.onRateLimit?.resume?.();
 			},
 			giveUp: () => options.onRateLimit?.giveUp?.(),
@@ -656,33 +699,63 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		return failed(`cannot open the event log ${layout.events}: ${String(eventLog.error)}`);
 	}
 
-	let controlLoss: ControlLoss | null = null;
+	/** The control outage the run gave up on, which fails it. */
+	let controlLoss: (ControlLoss & { pausedMs: number; gaveUp: GiveUp }) | null = null;
 	let inputClosed = false;
 	const failure = Promise.withResolvers<RuntimeFailed>();
 	let stopped = false;
+	const game = new Game(options.port, options.clock, eventLog.value.append, options.frames !== false);
 
-	void options.port.controlLost?.then((loss) => {
+	/** A time on the run's clock, which need not be the wall clock (the system clock counts from the process's start), as a UTC timestamp. */
+	const utc = (at: number): string => new Date(Date.now() - options.clock.now() + at).toISOString();
+
+	const traceEvent = (name: string, at: number, status: "ok" | "error", attrs: Record<string, Json>): void => {
+		const time = utc(at);
+		trace.value.write({ run: options.run, execution: null, span: spanId(), parent: null, kind: "event", name, start: time, end: time, status, attrs });
+	};
+
+	const outages = controlOutages(
+		options.clock,
+		{
+			hold: () => holdInput("control"),
+			release: () => releaseInput("control"),
+			retake: async (loss) => {
+				const taken = await game.retake(loss.session);
+
+				if (taken.isErr()) return "failed";
+
+				if (taken.value === "taken") {
+					host = { ...host, controlSession: game.controlSession };
+					writeHostRecord(layout.host, host);
+				}
+
+				return taken.value;
+			},
+			closed: () => inputClosed || stopping !== null,
+			began: (loss) => appendPauseLine(layout.rateLimits, { kind: "control-lost", reason: loss.reason, session: loss.session, expires_at: loss.expiresAt === null ? null : utc(loss.expiresAt) }),
+			regained: (loss, pausedMs) => {
+				appendPauseLine(layout.rateLimits, { kind: "control-regained", paused_ms: Math.round(pausedMs) });
+
+				if (stopping === null) traceEvent("control.regained", options.clock.now(), "ok", { lostAt: utc(loss.at), pausedMs: Math.round(pausedMs), session: game.controlSession });
+			},
+			gaveUp: (loss, pausedMs, why) => {
+				if (why !== "unheld") appendPauseLine(layout.rateLimits, { kind: "control-give-up", paused_ms: Math.round(pausedMs) });
+
+				if (why === "closed") return;
+				controlLoss = { ...loss, pausedMs: Math.round(pausedMs), gaveUp: why };
+				failure.resolve(new RuntimeFailed({ message: controlLostMessage(controlLoss) }));
+			},
+		},
+		options.controlOutageMs,
+	);
+
+	options.port.listenControlLoss?.((loss) => {
 		if (stopped) return;
-		const at = new Date(loss.at).toISOString();
-		trace.value.write({
-			run: options.run,
-			execution: null,
-			span: spanId(),
-			parent: null,
-			kind: "event",
-			name: "control.lost",
-			start: at,
-			end: at,
-			status: "error",
-			attrs: { ...loss, afterInputClosed: inputClosed },
-		});
+		traceEvent("control.lost", loss.at, "error", { ...loss, afterInputClosed: inputClosed });
 
-		if (inputClosed) return;
-		controlLoss = loss;
-		failure.resolve(new RuntimeFailed({ message: `bridge control session lost: ${loss.reason}` }));
+		if (!inputClosed) void outages.lost(loss);
 	});
 
-	const game = new Game(options.port, options.clock, eventLog.value.append, options.frames !== false);
 	const started = await game.start();
 
 	if (started.isErr()) {
@@ -841,7 +914,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 				const all = [...failures, ...own];
 				stopped = true;
 				const loss = controlLoss;
-				const finalOutcome = loss === null ? outcome : { failed: `bridge control session lost: ${loss.reason}`, infrastructure: { kind: "control-lost", ...loss } };
+				const finalOutcome = loss === null ? outcome : { failed: controlLostMessage(loss), infrastructure: { kind: "control-lost", ...loss } };
 				const written = await runSteps([{ name: "manifest", run: () => finish(finalOutcome, all) }]);
 
 				return [...all, ...written];

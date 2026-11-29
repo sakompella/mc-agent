@@ -206,8 +206,7 @@ const TAP_NAME: Record<TapKey, string> = {
  * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
  */
 export class BridgePort implements GamePort {
-	private readonly loss = Promise.withResolvers<ControlLoss>();
-	readonly controlLost = this.loss.promise;
+	private hearLoss: (loss: ControlLoss) => void = () => undefined;
 	boot: BootId = bootId(`lamo-bridge-${Math.random().toString(16).slice(2, 8)}`);
 	private native: ModControl | undefined;
 	private probing: PortResult<ModControl> | null = null;
@@ -259,7 +258,7 @@ export class BridgePort implements GamePort {
 				},
 				this.options.clock,
 				(session, loss) => {
-					this.loss.resolve(loss);
+					this.hearLoss(loss);
 					this.options.onControlLost?.(session);
 				},
 				this.options.onRenewal,
@@ -284,6 +283,10 @@ export class BridgePort implements GamePort {
 
 	async close(): Promise<void> {
 		await this.native?.close();
+	}
+
+	listenControlLoss(hear: (loss: ControlLoss) => void): void {
+		this.hearLoss = hear;
 	}
 
 	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
@@ -522,6 +525,12 @@ export class BridgePort implements GamePort {
 		const control = await this.control();
 
 		return control.isErr() ? Result.err(control.error) : control.value.acquire();
+	}
+
+	async retake(lost: ControlSessionId): PortResult<ControlSession | null> {
+		const control = await this.control();
+
+		return control.isErr() ? Result.err(control.error) : control.value.retake(lost);
 	}
 
 	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {

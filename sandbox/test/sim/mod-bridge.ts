@@ -55,6 +55,12 @@ export class ModBridge {
 		return this.current.id;
 	}
 
+	/** Ends the session as a lapsed lease does. */
+	end(): void {
+		this.current = null;
+		this.hold = null;
+	}
+
 	stop(): void {
 		void this.server.stop(true);
 	}

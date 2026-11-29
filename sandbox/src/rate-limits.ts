@@ -41,6 +41,10 @@ export class PauseLineInvalid extends TaggedError("PauseLineInvalid")<{ message:
 
 export const parsePauseLine = recordParser(PauseLine, PauseLineInvalid);
 
+/** Appends `line`, stamped now, to the run's pause events file `file`. */
+export const appendPauseLine = (file: string, line: Static<typeof PauseEvent>): void =>
+	appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line } satisfies PauseLine)}\n`, { mode: 0o600 });
+
 /**
  * What the run does when its pause starts, when it ends, and when it has lasted the policy's `maxPauseMs` and will not end. `pause` resolves
  * once no input can apply, with false when it could not hold input back.
@@ -110,7 +114,7 @@ const attempt: typeof globalThis.fetch = Object.assign(
  * `fetchAs(service, call)` is the fetch of the model calls of `service`, each attempt limited as `call` says.
  */
 export const runRateLimits = (file: string, effects: PauseEffects, policy: RateLimitPolicy = RATE_LIMIT_POLICY) => {
-	const write = (line: Static<typeof PauseEvent>): void => appendFileSync(file, `${JSON.stringify({ t: new Date().toISOString(), ...line } satisfies PauseLine)}\n`, { mode: 0o600 });
+	const write = (line: Static<typeof PauseEvent>): void => appendPauseLine(file, line);
 	let steps = Promise.resolve();
 	let held = true;
 	let gaveUp = false;

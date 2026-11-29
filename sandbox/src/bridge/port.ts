@@ -105,11 +105,12 @@ export class PortError extends TaggedError("PortError")<{ message: string; encod
 
 export type PortResult<T> = Promise<Result<T, PortError>>;
 
-/** Permanent loss of the native session. Times are on the broker's clock; lease ids never leave the transport. `expiresAt` is null when the lease's keeper failed and its expiry is unknown. */
+/** A loss of the native session. Times are on the broker's clock; lease ids never leave the transport. `expiresAt` is null when the lease's keeper failed and its expiry is unknown. */
 export type ControlLoss = { session: ControlSessionId; at: number; expiresAt: number | null; reason: string };
 
 export interface GamePort {
-	readonly controlLost?: Promise<ControlLoss>;
+	/** Has `hear` told of each loss of the control session `acquire` or `retake` took, once per session. */
+	listenControlLoss?(hear: (loss: ControlLoss) => void): void;
 	close?(): Promise<void>;
 	capabilities(): PortResult<BridgeCapabilities>;
 	/** The bridge's clock now, for the clock-offset handshake. */
@@ -121,6 +122,8 @@ export interface GamePort {
 	/** Null when the mod does not support screen reports; failures are errors. No frame encoding. */
 	readScreen(): PortResult<BridgeScreen | null>;
 	acquire(session: SessionId): PortResult<ControlSession>;
+	/** Takes a new control session after `lost` was lost, unless another holds the bridge now, which is null: that sender's acquire won and stays its own. */
+	retake(lost: ControlSessionId): PortResult<ControlSession | null>;
 	submit(command: SubmitCommand): PortResult<AdmissionReceipt>;
 	revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt>;
 	status(session: ControlSessionId): PortResult<InputStatus>;
