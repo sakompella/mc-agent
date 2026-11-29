@@ -38,9 +38,10 @@ type Death = { at: string; line: string; lost: Held | null };
 /**
  * What the harness knows of the run that the agent could see, which a nudge at a stop tells: the last death and what it took, what the player holds, which of the
  * task's `milestones` were reached and the next missing one. `read` hears each read of the player's state, `advancement` each server line, `died` each death.
+ * A milestone counts at the player's own advancement or, in a team run, at that of any of the `team`'s players, as the team is scored (ADR-0048).
  * A death's loss is what the newest read from before it showed, less what the player holds when the death is handled; none is told with no read from before it.
  */
-export const openFacts = (player: string | null, milestones: readonly Milestone[]) => {
+export const openFacts = (player: string | null, milestones: readonly Milestone[], team?: readonly string[]) => {
 	const reads: { at: number; held: Held }[] = [];
 	const reached = new Set<string>();
 	let death: Death | null = null;
@@ -63,7 +64,7 @@ export const openFacts = (player: string | null, milestones: readonly Milestone[
 		advancement: (text: string): void => {
 			const [, who, title] = ADVANCEMENT.exec(text) ?? [];
 
-			if (title !== undefined && (player === null || who === player)) reached.add(title);
+			if (title !== undefined && who !== undefined && (team === undefined ? player === null || who === player : team.includes(who))) reached.add(title);
 		},
 		died: (at: string, line: string, state: FairState | undefined): void => {
 			const before = reads.findLast((read) => read.at < Date.parse(at));
@@ -87,7 +88,7 @@ export const openFacts = (player: string | null, milestones: readonly Milestone[
 			return [
 				...(death === null ? [] : [`Last death at ${stamp(death.at)}: ${death.line}.${death.lost === null ? "" : death.lost.size === 0 ? " It lost nothing." : ` It lost ${listing(death.lost)}.`}`]),
 				...(held === null ? [] : [`Holding now: ${held.size === 0 ? "nothing" : listing(held)}.`]),
-				...(milestones.length === 0 ? [] : [`Milestones reached: ${done.length === 0 ? "none yet" : done.join(", ")}.`]),
+				...(milestones.length === 0 ? [] : [`Milestones ${team === undefined ? "" : "the team "}reached: ${done.length === 0 ? "none yet" : done.join(", ")}.`]),
 				...(next === undefined ? [] : [`Next: ${next.title} (${next.needs}).`]),
 			];
 		},

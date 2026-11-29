@@ -47,6 +47,15 @@ test("a milestone is reached by the player's own advancement line in chat, whate
 	expect(facts.lines(undefined, stamp)).toHaveLength(2);
 });
 
+test("in a team run a milestone is reached by the advancement of any of the team's players, as the team is scored, and not by someone outside the team", () => {
+	const facts = openFacts("lamo", MILESTONES, ["lamo", "Basil"]);
+
+	facts.advancement("Stranger has made the advancement [Stone Age]");
+	expect(facts.lines(undefined, stamp)).toEqual(["Milestones the team reached: none yet.", "Next: Stone Age (mine stone with a pickaxe)."]);
+	facts.advancement("Basil has made the advancement [Stone Age]");
+	expect(facts.lines(undefined, stamp)).toEqual(["Milestones the team reached: Stone Age.", "Next: Acquire Hardware (smelt an iron ingot)."]);
+});
+
 test("an item milestone is reached once the inventory holds the item, and stays reached after it is lost; with all reached there is no next", () => {
 	const facts = openFacts("lamo", MILESTONES);
 

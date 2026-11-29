@@ -428,6 +428,8 @@ export type MainLoopOptions = {
 	player: string | null;
 	/** The objective's milestones, in order, which a nudge says the reached ones of and the next missing one; none for a free play objective. */
 	milestones?: readonly Milestone[];
+	/** The players of the team the run plays in, the player among them, whose milestones count for all; none for a run of one player. */
+	team?: readonly string[];
 	/**
 	 * The run's objective, which the first message states. A game summary (every compaction prompt but `stock`) writes it word for word; with `stock`, each request
 	 * after a compaction is sent it again before the summary (`pinObjective`).
@@ -670,7 +672,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	};
 
 	/** Puts an event into the conversation unless the loop is stopping; answers whether it did. Events go in one at a time, in the order they came, each stamped with its time as it comes. */
-	const facts = openFacts(options.player, options.milestones ?? []);
+	const facts = openFacts(options.player, options.milestones ?? [], options.team);
 
 	/** Whether the end of the run has begun: a nudge that waited for the state read then goes in no more, as it would start a turn after the end of the run. */
 	let ending = false;
