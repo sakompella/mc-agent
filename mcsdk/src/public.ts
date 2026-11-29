@@ -732,7 +732,7 @@ export type Hello = { parent?: string; program?: { path: string; source?: string
  */
 export type BrokerRequests = {
 	ping: { args: {}; result: { pong: true } };
-	hello: { args: { protocol: number } & Hello; result: { run: string; execution: string; protocol: number } };
+	hello: { args: Hello; result: { run: string; execution: string } };
 	observe: { args: ObserveArgs; result: WireObservation };
 	state: { args: {}; result: StateDump };
 	"events.read": { args: EventsArgs; result: EventsBatch };

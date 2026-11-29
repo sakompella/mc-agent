@@ -8,7 +8,6 @@ import { containerEnv } from "../src/agent.ts";
 import type { ContainerExecutionEnv } from "../src/container-env.ts";
 import { imageRef, unshare } from "../src/launcher.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import { PROTOCOL_VERSION } from "../src/protocol.ts";
 import { containerSkip, rawExecution, readTrace, simRuntime, testerSays } from "./support.ts";
 import sandboxImage from "../image.json";
 
@@ -61,7 +60,7 @@ const socket = createConnection("/run/broker.sock");
 let pending = "";
 let index = 0;
 const requests = [
-{ id: "hello", kind: "hello", protocol: ${PROTOCOL_VERSION}, parent: process.env.MCSDK_PARENT },
+{ id: "hello", kind: "hello", parent: process.env.MCSDK_PARENT },
 { id: "take", kind: "control.take" },
 { id: "release", kind: "control.release" },
 { id: "say", kind: "say", text: "must not send" }

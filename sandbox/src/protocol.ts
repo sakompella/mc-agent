@@ -13,9 +13,6 @@ import type { EventsBatch } from "../../mcsdk/src/public.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 
-/** The version `hello` reports: the SDK's own. An SDK built for another one fails loudly. */
-export { PROTOCOL as PROTOCOL_VERSION } from "../../mcsdk/src/protocol.ts";
-
 const RequestId = Type.String({ minLength: 1, maxLength: 64 });
 
 const Scalar = Type.Union([Type.String({ maxLength: 4096 }), Type.Number(), Type.Boolean(), Type.Null()]);
@@ -66,7 +63,6 @@ const SpanRef = Type.Union([Type.String({ minLength: 1, maxLength: 64 }), Type.N
 
 /** What an execution says of itself: the span of the bash command that started it, and the path and source of the program it runs. Claims from inside the sandbox, which only label the agent's own trace. */
 const HelloArgs = {
-	protocol: Type.Integer(),
 	parent: Type.Optional(Type.String({ minLength: 1, maxLength: 64 })),
 	program: Type.Optional(Type.Object({ path: Type.String({ minLength: 1, maxLength: 4096 }), source: Type.Optional(Type.String({ maxLength: MAX_SOURCE_CHARS })) }, { additionalProperties: false })),
 };
@@ -164,7 +160,7 @@ export type SettledOutcome = WireOutcome<sdk.Settled>;
 export type SandboxResults = AiResults & {
 	"ai.fork": sdk.AiJson;
 	ping: { pong: true };
-	hello: { run: string; execution: string; protocol: number };
+	hello: { run: string; execution: string };
 	observe: WireObservation;
 	state: sdk.StateDump;
 	"events.read": EventsBatch;

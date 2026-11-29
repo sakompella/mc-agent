@@ -10,7 +10,7 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { type Broker, type BrokerOptions, startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { checkoutImageInputs } from "../src/image-inputs.ts";
-import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
+import type { Papercut } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { checkPodman, pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
@@ -130,7 +130,7 @@ export const rawConnection = (socketPath: string) => {
 /** A raw connection that said `hello`, and the execution the broker made of it. */
 export const rawExecution = async (socketPath: string, hello: Record<string, Json> = {}) => {
 	const connection = rawConnection(socketPath);
-	const answer = await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION, ...hello });
+	const answer = await connection.send({ id: "hello", kind: "hello", ...hello });
 
 	// SAFETY: the broker answers hello with the execution it made.
 	return { ...connection, execution: (answer.result as { execution: string }).execution };

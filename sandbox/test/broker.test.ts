@@ -17,7 +17,7 @@ import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import type { BridgeKey } from "../src/bridge/port.ts";
 import { PNG } from "pngjs";
-import { ActionOutcomeSchema, parseSandboxRequest, PROTOCOL_VERSION, SANDBOX_KINDS } from "../src/protocol.ts";
+import { ActionOutcomeSchema, parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
 import { type Json, openTraceFile } from "../src/trace.ts";
 import { asWire, rawConnection, rawExecution, type SimRun, simRun, tempRun } from "./support.ts";
 
@@ -155,16 +155,16 @@ describe("the broker on real sockets, against the game simulator", () => {
 
 		expect(await first.send({ id: "p", kind: "ping" })).toEqual({ id: "p", ok: true, result: { pong: true } });
 		expect(await first.send({ id: "o", kind: "observe" })).toMatchObject({ ok: false, error: { code: "not-bound" } });
-		expect(await first.send({ id: "v", kind: "hello", protocol: 1 })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/protocol" } });
-		const hello = await first.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION, parent: "bash-span", program: { path: "/work/walk.ts", source: "walk()" } });
-		const other = await second.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION });
+		expect(await first.send({ id: "v", kind: "hello", protocol: 24 })).toMatchObject({ ok: false, error: { code: "bad-request" } });
+		const hello = await first.send({ id: "h", kind: "hello", parent: "bash-span", program: { path: "/work/walk.ts", source: "walk()" } });
+		const other = await second.send({ id: "h", kind: "hello" });
 		// SAFETY: the broker answers hello with the execution it made.
 		const execution = (hello.result as { execution: string }).execution;
 
-		expect(hello).toMatchObject({ ok: true, result: { run: "run-1", execution: expect.stringMatching(/^x-/), protocol: PROTOCOL_VERSION } });
+		expect(hello).toMatchObject({ ok: true, result: { run: "run-1", execution: expect.stringMatching(/^x-/) } });
 		expect(other).toMatchObject({ ok: true, result: { execution: expect.stringMatching(/^x-/) } });
 		expect(other.result).not.toEqual(hello.result);
-		expect(await first.send({ id: "h2", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: false, error: { code: "bad-request" } });
+		expect(await first.send({ id: "h2", kind: "hello" })).toMatchObject({ ok: false, error: { code: "bad-request" } });
 		expect(await first.send({ id: "l", kind: "log", event: "probe.hello", fields: { n: 1 } })).toMatchObject({ ok: true });
 		first.socket.end();
 		await first.closed;
@@ -267,7 +267,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		const connection = rawConnection(run.layout.socket);
 
 		const messages: Record<string, Json>[] = [
-			{ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION },
+			{ id: "hello", kind: "hello" },
 			{ id: "log", kind: "log", event: "counter", fields: { text: "雪" } },
 			{ id: "refused", kind: "unknown" },
 		];
@@ -579,7 +579,7 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await holder.core.send({ kind: "control.status" })).toEqual(Result.ok({ held: true }));
 		expect(await holder.core.send({ kind: "look", yaw: 10, pitch: 0 })).toMatchObject({ status: "ok", value: { ok: true, value: { command: expect.any(String) } } });
 		expect(await holder.core.send({ kind: "look", yaw: 999, pitch: 0 })).toMatchObject({ status: "error", error: { code: "bad-request", field: "/yaw" } });
-		expect(await holder.core.send({ kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ status: "error", error: { code: "bad-request" } });
+		expect(await holder.core.send({ kind: "hello" })).toMatchObject({ status: "error", error: { code: "bad-request" } });
 		expect(await other.core.send({ kind: "look", yaw: 10, pitch: 0 })).toMatchObject({ status: "error", error: { code: "no-control" } });
 		expect(await other.core.send({ kind: "ai.generate", model: "haiku", prompt: "hello" })).toMatchObject({ status: "error", error: { code: "unknown-alias" } });
 	});
@@ -773,15 +773,13 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await sdk.core.look({ yaw: 1, pitch: 0 })).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
 	});
 
-	test("a broker that refuses hello speaks another protocol, and every call throws", async () => {
-		const path = join(run.root, "other-protocol.sock");
+	test("a broker that refuses hello makes every call throw", async () => {
+		const path = join(run.root, "refusing.sock");
 
-		const other = createServer((socket) =>
-			socket.on("data", () => socket.write(`${JSON.stringify({ id: "r1", ok: false, error: { code: "bad-request", message: "this broker speaks protocol 9" } })}\n`)),
-		);
+		const other = createServer((socket) => socket.on("data", () => socket.write(`${JSON.stringify({ id: "r1", ok: false, error: { code: "bad-request", message: "hello refused" } })}\n`)));
 
 		await new Promise<void>((listening) => other.listen(path, listening));
-		await expect(connect(path).core.observe()).rejects.toThrow("protocol 9");
+		await expect(connect(path).core.observe()).rejects.toThrow("hello refused");
 		other.close();
 	});
 
@@ -898,7 +896,7 @@ describe("the broker's sockets", () => {
 		expect(await program.send({ id: "x", kind: "ping", pad: "x" })).toMatchObject({ ok: false, error: { code: "bad-request", field: "/pad" } });
 		program.socket.write("not json\n");
 		expect(await program.send({ id: "y", kind: "ping" })).toMatchObject({ ok: true });
-		await program.send({ id: "h", kind: "hello", protocol: PROTOCOL_VERSION });
+		await program.send({ id: "h", kind: "hello" });
 		program.socket.write(`${"x".repeat(70_000)}\n`);
 		await program.closed;
 		const refusals = run.lines().filter((line) => line.status === "refused" && line.attrs.code === "too-large");
@@ -934,7 +932,7 @@ describe("per-run log quotas", () => {
 		const line = { execution: null, span: "submitted", parent: null, kind: "tool-call", name: "submitted", start: "t", end: "t", status: "ok", attrs: {} };
 
 		try {
-			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION })).toMatchObject({ ok: true });
+			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello" })).toMatchObject({ ok: true });
 
 			for (let batch = 0; batch < 100; batch += 1) {
 				const answers = await Promise.all(
@@ -968,7 +966,7 @@ describe("per-run log quotas", () => {
 		const connection = rawConnection(fresh.layout.socket);
 
 		try {
-			await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION });
+			await connection.send({ id: "hello", kind: "hello" });
 			expect(await connection.send({ id: "log", kind: "log", event: "fresh.run" })).toMatchObject({ ok: true });
 		} finally {
 			connection.socket.destroy();
@@ -985,7 +983,7 @@ describe("per-run log quotas", () => {
 		const count = Math.floor(50_000_000 / bytes);
 
 		try {
-			await connection.send({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION });
+			await connection.send({ id: "hello", kind: "hello" });
 
 			for (let index = 0; index < count; index += 1) expect(await connection.send({ id: `bytes${index}`, kind: "log", event, fields })).toMatchObject({ ok: true });
 			expect(await connection.send({ id: "too-much", kind: "log", event, fields })).toMatchObject({ ok: false, error: { code: "quota" } });
@@ -1156,7 +1154,7 @@ test("a flood stops dispatch at sixteen requests until answers complete", async 
 
 	try {
 		await new Promise<void>((resolve) => client.once("connect", resolve));
-		client.write(`${JSON.stringify({ id: "hello", kind: "hello", protocol: PROTOCOL_VERSION })}\n`);
+		client.write(`${JSON.stringify({ id: "hello", kind: "hello" })}\n`);
 
 		while (!received.includes("\n")) await Bun.sleep(10);
 		client.write(`${JSON.stringify({ id: "head", kind: "events.read", cursor: null })}\n`);
