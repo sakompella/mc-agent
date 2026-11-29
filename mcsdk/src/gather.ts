@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { changesBetween } from "./changes.ts";
+import { isHazard } from "./hazards.ts";
 import { equip, wrongScreen } from "./menus.ts";
 import { MINE_MS, mineStep } from "./mining.ts";
 import { fairState } from "./state.ts";
@@ -192,7 +193,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		return seen === null || (await over(seen)) ? null : seen;
 	};
 
-	/** Runs a sub-step to its end: its facts, or a refusal that left nothing sent, or null when it failed or a guard, the signal or a failure ended the run. */
+	/** Runs a sub-step to its end: its facts, or a refusal that left nothing sent, or null when it failed or a guard, the signal or a failure ended the run. A walk ended by a hazard ahead does not end the run: the caller skips the block it walked to. */
 	const take = async (stepped: Stepped): Promise<Result<StepFacts, BotRefusal> | null> => {
 		if (stepped.isErr()) {
 			if (!isRefusal(stepped.error)) return fail(stepped.error);
@@ -208,7 +209,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		if (after.isErr()) return fail(after.error);
 		const by = after.value.endedBy;
 
-		if (by === "cancelled" || GUARDS.some((guard) => guard === by)) end(by);
+		if (by === "cancelled" || (GUARDS.some((guard) => guard === by) && !isHazard(by))) end(by);
 
 		return run.by === null ? Result.ok(after.value) : null;
 	};
@@ -355,6 +356,8 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 
 			if ((await next()) === null) return { kind: "stopped" };
 
+			if (isHazard(walked.value.endedBy)) return { kind: "gave-up", reason: walked.value.endedBy, at };
+
 			if (walked.value.endedBy === "blocked") {
 				if (inReach(now, id)) return { kind: "reached" };
 
@@ -427,7 +430,7 @@ export const gatherStep = async (kit: StepKit, id: string, { count = 1, maxMs = 
 		if (after === null) return "stopped";
 
 		if (gain(after) > held) return "got";
-		skip("no-pickup", after, undefined, away);
+		skip(walked.isOk() && isHazard(walked.value.endedBy) ? walked.value.endedBy : "no-pickup", after, undefined, away);
 
 		return "skipped";
 	};

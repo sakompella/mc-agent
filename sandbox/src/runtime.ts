@@ -32,6 +32,7 @@ import { appendPauseLine, runRateLimits } from "./rate-limits.ts";
 import { CONTROL_OUTAGE_MS, controlOutages, type GiveUp } from "./control-outage.ts";
 import { openRunPause, type RunPause } from "./run-pause.ts";
 import { type Heartbeats, openHeartbeats } from "./heartbeats.ts";
+import type { NudgePacing } from "./stops.ts";
 import { exportRunLibrary, type RunLibrary } from "./run-library.ts";
 import { recordParser, versionedRecordParser } from "./record-parser.ts";
 import type { Team } from "./team.ts";
@@ -307,6 +308,7 @@ const fillWorkspace = (
 	porcelain: boolean,
 	frames: boolean,
 	bashWaitMs: number,
+	pacing: NudgePacing | undefined,
 	act: boolean,
 	team: Team | undefined,
 	library: boolean,
@@ -329,9 +331,14 @@ const fillWorkspace = (
 	const libraryDoc = library ? `\n${readFileSync(HARNESS_LIBRARY_DOC, "utf8")}` : "";
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
 
+	const paced =
+		pacing === undefined
+			? ""
+			: `\n## Nudge pacing\n\nIn this run, once your last ${pacing.after} turns in a row made no tool call, the message at a stop comes only after the stop has lasted ${pacing.waitMs / 1000} seconds; anything that arrives sooner starts your turn instead.\n`;
+
 	writeFileSync(
 		join(workspace, KNOWLEDGE_DIR, "HARNESS.md"),
-		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}${libraryDoc}`,
+		`${readFileSync(HARNESS_DOC, "utf8")}\n## Helper reads\n\n${helperReadsFact(reads)}\n\n## Model aliases\n\n${aliasesFact(aliases)}\n${bashWait}${paced}${stateOff}${botOff}${framesOff}${actDoc}${compact}${teamDoc}${libraryDoc}`,
 	);
 
 	for (const dir of KEPT_DIRS) mkdirSync(join(workspace, dir), { recursive: true });
@@ -383,6 +390,8 @@ export type RuntimeOptions = {
 	spendCapUsd?: number;
 	/** How long a `bash` call waits before it answers `running`, in milliseconds; `BASH_WAIT_MS` unless given. The run's HARNESS.md states it. */
 	bashWaitMs?: number;
+	/** Nudge pacing (`openStops`), off unless given; the run's HARNESS.md states it. */
+	nudgePacing?: NudgePacing;
 	/** Whether the main loop ends bash results, deaths and nudges with the state, recorded in the manifest's switches. */
 	stateDump?: boolean;
 	/** Whether the run's `/node_modules/mcsdk` has `bot`, on unless false, recorded in the manifest's switches. */
@@ -533,6 +542,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			options.porcelain !== false,
 			options.frames !== false,
 			options.bashWaitMs ?? BASH_WAIT_MS,
+			options.nudgePacing,
 			options.act === true,
 			options.team,
 			library !== undefined,

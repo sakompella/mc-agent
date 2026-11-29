@@ -416,8 +416,8 @@ export type StepAfter = HeldAfter & Ending;
 /** What `mine`'s `after` resolves to: a `StepAfter`, with `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
 export type MineAfter = StepAfter & { dropped: readonly Dropped[] };
 
-/** Why `gather` gave up on a block: its walk was `blocked` even with a jump, its distance stopped shrinking (`no-progress`), the block went out of view on the way (`lost`), it could not be brought under the crosshair within reach (`unreachable`), the block broke but no drop reached the inventory (`no-pickup`), or the best tool held cannot harvest it (`no-tool`). */
-export type SkipReason = "blocked" | "no-progress" | "lost" | "unreachable" | "no-pickup" | "no-tool";
+/** Why `gather` gave up on a block: its walk was `blocked` even with a jump, its distance stopped shrinking (`no-progress`), the block went out of view on the way (`lost`), it could not be brought under the crosshair within reach (`unreachable`), the block broke but no drop reached the inventory (`no-pickup`), the best tool held cannot harvest it (`no-tool`), or the walk to the block or onto its drop met the `water`, `lava` or `drop` guard. */
+export type SkipReason = "blocked" | "no-progress" | "lost" | "unreachable" | "no-pickup" | "no-tool" | "water" | "lava" | "drop";
 
 /** A block `gather` skipped: why, and its distance in whole blocks when it was last seen within twelve. */
 export type Skipped = { reason: SkipReason; blocks?: number };
@@ -508,9 +508,9 @@ export type Bot = {
 	/** Equips `name` unless it is selected, and holds use until hunger rises or the selected stack shrinks. `maxMs` is 3000 by default. */
 	eat(name: string, options?: Partial<Omit<StepOptions, "until">>): Promise<BotOutcome<StepResult>>;
 	/**
-	 * Collects up to `count` (1 by default) blocks of the game id `id` (`oak_log`) from what the frames show, until `maxMs` (60 000 by default), a guard, `until` or `signal` ends it. For each block it finds the nearest
+	 * Collects up to `count` (1 by default) blocks of the game id `id` (`oak_log`) from what the frames show, until `maxMs` (60 000 by default), a guard (but `water`, `lava` and `drop`, below), `until` or `signal` ends it. For each block it finds the nearest
 	 * one in sight (`around` in any direction, else in view by `visibleSurfaces`, or the crosshair's), turns to it, walks toward it until the crosshair is on it within reach, equips the best tool it holds for it, mines it and walks onto the drop to pick it up.
-	 * A block it cannot reach (the walk is blocked even with a jump, or its distance stops shrinking) is skipped and the next one tried; with none in view it turns once round. Leaves that stand on the line to the block (any `*_leaves`, and no other block) are broken first, each with the crosshair on it. It never digs through anything else, bridges or finds a path.
+	 * A block it cannot reach (the walk is blocked even with a jump, its distance stops shrinking, or the `water`, `lava` or `drop` guard ends the walk to it) is skipped and the next one tried; with none in view it turns once round. Leaves that stand on the line to the block (any `*_leaves`, and no other block) are broken first, each with the crosshair on it. It never digs through anything else, bridges or finds a path.
 	 * `after` says how many blocks it got (by inventory gain), what the inventory gained, how many blocks it tried and which it skipped and why, how many leaves it broke, and `endedBy`: `done` at `count`, `no-target` with none left to reach.
 	 */
 	gather(id: string, options?: GatherOptions): Promise<BotOutcome<StepResult<GatherAfter>>>;

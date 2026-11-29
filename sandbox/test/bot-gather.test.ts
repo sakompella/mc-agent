@@ -88,6 +88,41 @@ describe("gather and cancellation against the game simulator", () => {
 		expect(run.world.grove?.some((block) => block.x === START.x && block.z === START.z + 9)).toBe(true);
 	}, 60_000);
 
+	test("a log whose walk the water guard ends is skipped as water and the next one is gathered; with none left it ends no-target", async () => {
+		const wet = await simRun(new World([], { autoRespawnMs: null }), { crosshair: "world", visibleSurfaces: "world", heightGrid: "world", reads: ["crosshair", "visibleSurfaces", "heightGrid"] });
+
+		try {
+			const wetSdk = await wet.control();
+			const puddle: GroveBlock = { name: "water", x: START.x, z: START.z + 3, height: 1, barrier: true };
+
+			const place = async (grove: GroveBlock[]): Promise<void> => {
+				Object.assign(wet.world, { screen: "game", feet: { x: START.x, y: 64, z: START.z }, grove });
+				wet.world.aim(0, { yaw: 0, pitch: 0 });
+				wet.world.items.clear();
+				await Bun.sleep(150);
+			};
+
+			await place([puddle, at(0, 6), at(-7, 0)]);
+			const skipped = await afterOf(await wetSdk.bot.gather("oak_log", { count: 1 }));
+
+			expect(skipped.endedBy).toBe("done");
+			expect(skipped.got).toBe(1);
+			expect(skipped.tried).toBe(2);
+			expect(skipped.skipped).toMatchObject([{ reason: "water" }]);
+			expect(wet.world.grove?.some((block) => block.name === "oak_log" && block.x === START.x)).toBe(true);
+
+			await place([puddle, at(0, 6)]);
+			const none = await afterOf(await wetSdk.bot.gather("oak_log", { count: 1 }));
+
+			expect(none.endedBy).toBe("no-target");
+			expect(none.got).toBe(0);
+			expect(none.skipped).toMatchObject([{ reason: "water" }]);
+			expect(wet.sim.heldKeys).toEqual([]);
+		} finally {
+			await wet.stop();
+		}
+	}, 90_000);
+
 	test("a trunk taller than the view is mined from its foot: the pitch is searched until a log is in reach", async () => {
 		await fresh([at(0, 4, 4)]);
 		const after = await afterOf(await sdk.bot.gather("oak_log", { count: 2 }));

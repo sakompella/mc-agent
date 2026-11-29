@@ -51,8 +51,8 @@ export type SimOptions = {
 	chatCapacity?: number;
 	/** Serve this picture in every frame instead of the stand-in. The smoke run uses a real screenshot. */
 	framePng?: Uint8Array;
-	/** Serve this height grid with every frame in the game world, as the mod does on a run that switches it on. */
-	heightGrid?: HeightGrid;
+	/** Serve this height grid with every frame in the game world, as the mod does on a run that switches it on; `world` serves rows the screen shows nothing of, with the world's near ground. */
+	heightGrid?: HeightGrid | "world";
 	/** Serve this crosshair target with every frame in the game world, as the mod does on a run that switches it on; `world` serves the world's own. */
 	crosshair?: Crosshair | "world";
 	/** Serve these entities in view with every frame in the game world, as the mod does on a run that switches it on. */
@@ -252,7 +252,7 @@ export class GameSim implements GamePort {
 			camera: this.options.world.camera(),
 			inBlock: this.options.world.inBlock(),
 			coordinates: this.options.world.coordinates(),
-			heightGrid: inGame ? (this.options.heightGrid ?? null) : null,
+			heightGrid: inGame ? (this.options.heightGrid === "world" ? this.options.world.heightGrid() : (this.options.heightGrid ?? null)) : null,
 			crosshair: inGame ? (this.options.crosshair === "world" ? this.options.world.crosshair() : (this.options.crosshair ?? null)) : null,
 			entities: inGame ? (this.options.entities ?? null) : null,
 			visibleSurfaces: inGame

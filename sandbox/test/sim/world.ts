@@ -1,7 +1,7 @@
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
 import { headingOf, verticalOf } from "../../../mcsdk/src/around.ts";
-import type { Around, AroundBlock, AroundEntity, AroundSpot, Camera, Coordinates, InBlock, VisibleSurface } from "../../../mcsdk/src/public.ts";
+import type { Around, AroundBlock, AroundEntity, AroundSpot, Camera, Coordinates, HeightGrid, InBlock, NearCell, VisibleSurface } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
 import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
@@ -289,6 +289,28 @@ export class World {
 		const yawTenths = ((((Math.round(this.yaw * 10) + 1800) % 3600) + 3600) % 3600) - 1800;
 
 		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
+	}
+
+	/**
+	 * The height grid the mod reports, its rows showing nothing and its near ground from the grove: the feet's column and three along each way the move keys walk. A barrier named `water` or `lava` is a pool
+	 * of it a block deep; every other column is level ground.
+	 */
+	heightGrid(): HeightGrid {
+		const yaw = (this.yaw * Math.PI) / 180;
+
+		const cell = (x: number, z: number): NearCell => {
+			const pool = (this.grove ?? []).find((block) => block.barrier === true && Math.abs(x - block.x) < 0.5 && Math.abs(z - block.z) < 0.5);
+
+			return pool?.name === "water" || pool?.name === "lava" ? { ground: "-1", fluid: pool.name } : { ground: "0" };
+		};
+
+		const way = (turn: number): NearCell[] => [1, 2, 3].map((ahead) => cell(this.feet.x - Math.sin(yaw + turn) * ahead, this.feet.z + Math.cos(yaw + turn) * ahead));
+
+		return {
+			turn: "grid lined up with your view",
+			rows: Array.from({ length: 5 }, () => ["?", "?", "?", "?", "?"]),
+			near: { here: cell(this.feet.x, this.feet.z), forward: way(0), back: way(Math.PI), left: way(-Math.PI / 2), right: way(Math.PI / 2) },
+		};
 	}
 
 	/** What the camera's ray meets in the grove: the nearest column it passes through at the height the pitch gives it. */

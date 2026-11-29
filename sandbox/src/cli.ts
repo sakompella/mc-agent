@@ -279,6 +279,7 @@ const runAgentCommand = async (): Promise<number> => {
 			spendCapUsd: agent.spend_cap_usd,
 			bashWaitMs: agent.bash_wait_ms,
 			stateDump: agent.state_dump,
+			nudgePacing: agent.nudge_pacing === undefined ? undefined : { after: agent.nudge_pacing.after, waitMs: agent.nudge_pacing.wait_s * 1000 },
 			porcelain: agent.porcelain,
 			frames: agent.frames,
 			frameFormat: { format: agent.frame_format, quality: agent.frame_quality },
