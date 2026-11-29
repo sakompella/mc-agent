@@ -59,7 +59,7 @@ src/cli.ts         the commands below
 src/skill-check.ts runs a library skill in a container against the game simulator and says whether it is broken (ADR-0050)
 seccomp/           pin.json and the vendored upstream profile it pins
 probe/probe.py     runs inside a container for the tests and reports what it can do
-test/sim/          the game simulator the tests and the library's skill check play against (`GameSim`)
+test/sim/          the game simulator the tests and the library's skill check play against (`GameSim`; #274 moves it out of `test/`)
 ```
 
 ## Commands
