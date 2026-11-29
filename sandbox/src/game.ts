@@ -195,6 +195,11 @@ export class Game {
 		return (await this.input.start()).map(() => undefined);
 	}
 
+	/** Takes the bridge's control session again after `lost` was lost, unless another sender holds the bridge now (`foreign`). */
+	retake(lost: ControlSessionId): Promise<Result<"taken" | "foreign", PortError>> {
+		return this.input.retake(lost);
+	}
+
 	private async onEvent(body: EventBody): Promise<void> {
 		const entry = this.waiting.get(body.action);
 

@@ -101,23 +101,14 @@ test.each([undefined, "low", "medium", "high"] as const)(
 	60_000,
 );
 
-test("a permanent bridge lease loss fails the run promptly instead of playing to its cap", async () => {
-	class ExpiringBridge extends ModBridge {
-		protected override async handle(request: Request): Promise<Response> {
-			if (new URL(request.url).pathname === "/control/renew") return new Response("renewal unavailable", { status: 503 });
-
-			return super.handle(request);
-		}
-	}
-
+/** A run of the programming agent for a few seconds on `bridge` over real HTTP, its lease kept by the worker thread, against a model that answers "ok". */
+const runOn = async (bridge: ModBridge, seconds: number, controlOutageMs?: number) => {
 	const service = Bun.serve({ port: 0, fetch: () => reply({ type: "text", text: "ok" }) });
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "lease-loss-test-")));
-	const bridge = new ExpiringBridge("test-token");
 	const port = programmingBridgePort({ baseUrl: bridge.url, token: "test-token", clock: systemClock });
+	const start = performance.now();
 
 	try {
-		const start = performance.now();
-
 		const ran = await runAgent({
 			runsRoot: root,
 			run: "run-1",
@@ -129,26 +120,79 @@ test("a permanent bridge lease loss fails the run promptly instead of playing to
 			unshare: hostUnshare,
 			objective: "wait",
 			model: "main",
-			seconds: 15,
+			seconds,
 			set: SIM_SET,
 			disabled: [],
 			spendCapUsd: 10,
+			controlOutageMs,
 			startEnv: (layout) => hostEnv(layout.workspace),
 		});
 
-		expect(ran.isErr()).toBe(true);
-		expect(performance.now() - start).toBeLessThan(12000);
-		const manifest = JSON.parse(readFileSync(join(root, "run-1", "records", "manifest.json"), "utf8"));
+		const records = join(root, "run-1", "records");
 
-		expect(manifest.outcome).toMatchObject({ failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost" } });
-		expect(manifest.stopFailures).toEqual([]);
-		expect(readTrace(join(root, "run-1", "control", "trace.jsonl")).filter((line) => line.name === "control.lost")).toMatchObject([
-			{ status: "error", attrs: { session: "session-1", reason: expect.any(String), expiresAt: expect.any(Number) } },
-		]);
+		return {
+			ran,
+			tookMs: performance.now() - start,
+			manifest: JSON.parse(readFileSync(join(records, "manifest.json"), "utf8")),
+			trace: readTrace(join(root, "run-1", "control", "trace.jsonl")).filter((line) => line.name === "control.lost" || line.name === "control.regained"),
+			pauses: readFileSync(join(records, "rate-limits.jsonl"), "utf8")
+				.trim()
+				.split("\n")
+				.map((line) => JSON.parse(line)),
+		};
 	} finally {
 		await port.close();
 		bridge.stop();
 		await service.stop(true);
 		rmSync(root, { recursive: true, force: true });
 	}
+};
+
+test("a lost bridge lease pauses the run, which takes control back and plays to its cap, the outage recorded", async () => {
+	class FirstSessionExpires extends ModBridge {
+		protected override async handle(request: Request): Promise<Response> {
+			if (new URL(request.url).pathname === "/control/renew" && this.session === "session-1") return new Response("renewal unavailable", { status: 503 });
+
+			return super.handle(request);
+		}
+	}
+
+	const { ran, manifest, trace, pauses } = await runOn(new FirstSessionExpires("test-token"), 4);
+
+	expect(ran.isOk()).toBe(true);
+	expect(manifest.outcome).toMatchObject({ ended: "time" });
+	expect(trace.map(({ name, attrs }) => [name, attrs.session])).toEqual([
+		["control.lost", "session-1"],
+		["control.regained", "session-2"],
+	]);
+	expect(pauses).toMatchObject([
+		{ kind: "control-lost", session: "session-1", reason: expect.any(String) },
+		{ kind: "control-regained", paused_ms: expect.any(Number) },
+	]);
+}, 30_000);
+
+test("a bridge that does not give control back within the outage limit fails the run promptly instead of playing to its cap", async () => {
+	class NoControlBack extends ModBridge {
+		protected override async handle(request: Request): Promise<Response> {
+			const path = new URL(request.url).pathname;
+
+			if (path === "/control/renew" || (path === "/control/acquire" && this.session === null && this.acquired)) return new Response("unavailable", { status: 503 });
+
+			if (path === "/control/acquire") this.acquired = true;
+
+			return super.handle(request);
+		}
+
+		private acquired = false;
+	}
+
+	const { ran, tookMs, manifest, trace, pauses } = await runOn(new NoControlBack("test-token"), 15, 1500);
+
+	expect(ran.isErr()).toBe(true);
+	expect(tookMs).toBeLessThan(12000);
+	expect(manifest.outcome).toMatchObject({ failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost", session: "session-1", gaveUp: "limit" } });
+	expect(manifest.limits.controlOutageMs).toBe(1500);
+	expect(manifest.stopFailures).toEqual([]);
+	expect(trace).toMatchObject([{ name: "control.lost", status: "error", attrs: { session: "session-1", reason: expect.any(String), expiresAt: expect.any(Number) } }]);
+	expect(pauses.map(({ kind }) => kind)).toEqual(["control-lost", "control-give-up"]);
 }, 30_000);

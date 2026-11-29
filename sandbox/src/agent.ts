@@ -22,9 +22,9 @@ import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
 
 /**
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
- * in its main conversation. The time cap stands still while the run is paused for a rate limit (`rateLimitPolicy`). `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
+ * in its main conversation. The time cap stands still while the run is paused, for a rate limit (`rateLimitPolicy`) or a control outage. `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimit" | "spendCapUsd" | "carriedWorkspace"> & {
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimitGiveUp" | "spendCapUsd" | "carriedWorkspace"> & {
 	/** What all the run's model calls may cost in all, in US dollars at list prices; when it is reached the run ends as `spend-capped`. */
 	spendCapUsd: number;
 	objective: string;
@@ -94,7 +94,7 @@ const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finis
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
 /**
- * `agent`: starts a runtime and the main loop, starts its first turn with the start of the run, which states the objective, and stops both at the time cap, on `finish` or `stop`,
+ * `agent`: starts a runtime and the main loop, starts its first turn with the start of the run, which states the objective, and stops both at the time cap, counted outside the run's pause, on `finish` or `stop`,
  * when the run's rate-limit pause is given up on. After the time cap or `finish` the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
  * Whatever fails after the runtime started, every cleanup step of what had opened runs, the main loop's first, and `failures` names those that failed.
  * `onStarted` gets `finish` and `stop`.
@@ -124,13 +124,16 @@ export const runAgent = async (
 			compaction: options.compaction ?? null,
 			spec: options.spec ?? null,
 		},
-		onRateLimit: { pause: limit.pause, resume: limit.resume, giveUp: () => end("rate-limited") },
+		onRateLimitGiveUp: () => end("rate-limited"),
 		spendCapUsd: options.spendCapUsd,
 		carriedWorkspace: options.continued?.workspace,
 	});
 
 	if (runtime.isErr()) return Result.err(runtime.error);
 	const { layout, ai, spend } = runtime.value;
+	const unlistenPause = runtime.value.pause.listen((paused) => (paused ? limit.pause() : limit.resume()));
+
+	if (runtime.value.pause.paused()) limit.pause();
 
 	void spend.capped.then(() => end("spend-capped"));
 	const opened: Step[] = [];
@@ -213,6 +216,7 @@ export const runAgent = async (
 			}),
 		]);
 
+		unlistenPause();
 		limit.pause();
 		const lastTurnAt = loop.lastTurnAt();
 
@@ -230,6 +234,7 @@ export const runAgent = async (
 
 		return Result.ok({ layout, outcome, failures: await stop(outcome, postRun) });
 	} catch (error) {
+		unlistenPause();
 		limit.pause();
 		idle.stop();
 		const message = error instanceof Error ? error.message : String(error);

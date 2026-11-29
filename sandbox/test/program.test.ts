@@ -3,8 +3,6 @@ import { mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { PNG } from "pngjs";
-import { type ControlLoss } from "../src/bridge/port.ts";
-import { controlSessionId } from "../src/bridge/ids.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
@@ -192,22 +190,22 @@ describe.skipIf(skip !== null)(skip === null ? "programs in the sandbox containe
 		expect(manifest.versions.podman).toBe(Bun.spawnSync([pinnedPodman().unwrap(), "--version"]).stdout.toString().trim());
 	}, 120_000);
 
-	test("permanent control loss kills a running program and records an infrastructure failure", async () => {
-		const loss = Promise.withResolvers<ControlLoss>();
-		const sim = Object.assign(new GameSim({ clock: systemClock, world: new World() }), { controlLost: loss.promise });
+	test("a control loss not taken back kills a running program and records an infrastructure failure", async () => {
+		const sim = new GameSim({ clock: systemClock, world: new World() });
 		const program = join(root, "control-lost.ts");
 		writeFileSync(program, "await Bun.sleep(60000);\n");
 		void sim.start();
 
 		try {
 			const ran = await runProgram({ runsRoot: root, run: "control-lost", program, image: imageRef(IMAGE).unwrap(), port: sim, clock: systemClock, set: SIM_SET }, () => {
-				loss.resolve({ session: controlSessionId("expired"), at: Date.now(), expiresAt: Date.now(), reason: "test lease expired" });
+				sim.takeOver();
+				sim.loseControl("foreign-session");
 			});
 
 			expect(ran.isErr()).toBe(true);
 			expect(JSON.parse(readFileSync(join(root, "control-lost", "records", "manifest.json"), "utf8"))).toMatchObject({
 				status: "finished",
-				outcome: { failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost", session: "expired" } },
+				outcome: { failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost", reason: "foreign-session", gaveUp: "foreign" } },
 			});
 		} finally {
 			sim.stop();

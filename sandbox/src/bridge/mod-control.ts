@@ -73,7 +73,7 @@ const refusal = (reason: string | undefined): SubmitRefusal => {
 	}
 };
 
-/** The mod's control session: its clock, ordered input and stop, and the lease, which `lease` keeps (by default on this thread). */
+/** The mod's control session: its clock, ordered input and stop, and the lease, which `lease` keeps (by default on this thread). A lost session can be taken again with `retake`. */
 export class ModControl {
 	private current: { session: ControlSession; sender: Promise<void> } | null = null;
 	private offset = 0;
@@ -128,6 +128,21 @@ export class ModControl {
 		this.current = { session, sender: Promise.resolve() };
 
 		return Result.ok(session);
+	}
+
+	/** Takes a new session after `lost` was lost, unless the bridge holds another one now (null): a session that lapsed or still is `lost` is no one else's. */
+	async retake(lost: ControlSessionId): PortResult<ControlSession | null> {
+		const response = await this.request("/control/status");
+
+		if (response.isErr()) return Result.err(response.error);
+		const raw = await Result.tryPromise(() => response.value.json());
+
+		if (raw.isErr() || !Value.Check(Status, raw.value)) return this.error("status unreadable");
+		const holder = raw.value.session ?? null;
+
+		if (holder !== null && holder !== lost) return Result.ok(null);
+
+		return this.acquire();
 	}
 
 	/** The latest mod clock sample, advanced by local time since its request was sent, so it is never behind the mod and a hold sized from it never outlasts its deadline. */

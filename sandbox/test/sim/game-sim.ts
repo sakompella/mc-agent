@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { Clock } from "../../src/bridge/clock.ts";
-import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId } from "../../src/bridge/ids.ts";
+import { type BootId, type BridgeInstant, bootId, bridgeInstant, type ChatSendId, type CommandId, type ControlSessionId, controlSessionId, type SessionId, sessionId } from "../../src/bridge/ids.ts";
 import type {
 	AdmissionReceipt,
 	BridgeCapabilities,
@@ -9,6 +9,7 @@ import type {
 	BridgeKey,
 	BridgeScreen,
 	CommandStatus,
+	ControlLoss,
 	ControlSession,
 	GamePort,
 	InputStatus,
@@ -136,6 +137,9 @@ export class GameSim implements GamePort {
 	private generation = 0;
 	private sessionNo = 0;
 	private session: ControlSessionId | null = null;
+	/** The session `acquire` last gave the port. */
+	private handedOut: ControlSessionId | null = null;
+	private hearLoss: (loss: ControlLoss) => void = () => undefined;
 	private lastSequence = 0;
 	private pending: Pending[] = [];
 	private receipts = new Map<CommandId, AdmissionReceipt>();
@@ -422,15 +426,56 @@ export class GameSim implements GamePort {
 
 	async acquire(_session: SessionId): PortResult<ControlSession> {
 		await this.latency();
+		const session = this.install("control");
+		this.handedOut = session;
+
+		return Result.ok({ id: session, generation: this.generation, boot: this.boot });
+	}
+
+	async retake(lost: ControlSessionId): PortResult<ControlSession | null> {
+		await this.latency();
+
+		if (this.session !== null && this.session !== lost) return Result.ok(null);
+
+		return this.acquire(sessionId("retake"));
+	}
+
+	listenControlLoss(hear: (loss: ControlLoss) => void): void {
+		this.hearLoss = hear;
+	}
+
+	/** Ends the session the port took last as a lapsed lease does on the mod, unless another sender replaced it already, and tells the port's listener of the loss. */
+	loseControl(reason = "renewal lease elapsed"): void {
+		const lost = this.handedOut;
+
+		if (lost === null) return;
+
+		if (this.session === lost) {
+			this.session = null;
+			this.dropPending("revoked");
+			this.releaseNeeded = true;
+			this.releasedAt = null;
+		}
+
+		this.handedOut = null;
+		this.hearLoss({ session: lost, at: this.options.clock.now(), expiresAt: this.options.clock.now(), reason });
+	}
+
+	/** Another sender's acquire: it replaces the session, and the port is not told. */
+	takeOver(): void {
+		this.install("foreign");
+	}
+
+	private install(name: string): ControlSessionId {
 		this.generation += 1;
 		this.sessionNo += 1;
-		this.session = controlSessionId(`control-${this.bootNo}-${this.sessionNo}`);
+		this.session = controlSessionId(`${name}-${this.bootNo}-${this.sessionNo}`);
 		this.lastSequence = 0;
 		this.dropPending("revoked");
 		this.releaseNeeded = true;
 		this.releasedAt = null;
 
-		return Result.ok({ id: this.session, generation: this.generation, boot: this.boot });
+		return this.session;
 	}
 
 	private dropPending(state: "revoked"): void {

@@ -5,8 +5,7 @@ import { join } from "node:path";
 import { Result } from "better-result";
 import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
-import type { ControlLoss, GamePort } from "../src/bridge/port.ts";
-import { controlSessionId } from "../src/bridge/ids.ts";
+import type { GamePort } from "../src/bridge/port.ts";
 import { helperReadsFact } from "../src/helper-reads.ts";
 import { imageRef } from "../src/launcher.ts";
 import { programmingBridgePort } from "../src/game.ts";
@@ -258,6 +257,7 @@ test("the runtime writes its manifest before it first asks anything of the game"
 		newestFrame: () => asked(() => sim.newestFrame()),
 		readScreen: () => asked(() => sim.readScreen()),
 		acquire: (session) => asked(() => sim.acquire(session)),
+		retake: (lost) => asked(() => sim.retake(lost)),
 		submit: (command) => asked(() => sim.submit(command)),
 		revoke: (session, generation) => asked(() => sim.revoke(session, generation)),
 		status: (session) => asked(() => sim.status(session)),
@@ -299,6 +299,7 @@ test("a stop whose broker cannot close the game still removes the sockets, close
 		newestFrame: () => sim.newestFrame(),
 		readScreen: () => sim.readScreen(),
 		acquire: (session) => sim.acquire(session),
+		retake: (lost) => sim.retake(lost),
 		submit: (command) => sim.submit(command),
 		revoke: (session, generation) => sim.revoke(session, generation),
 		status: (session) => sim.status(session),
@@ -486,10 +487,9 @@ test("the manifest records how far the height grid reaches, the default's when t
 });
 
 for (const closeFirst of [false, true]) {
-	test(`control loss ${closeFirst ? "after" : "before"} input closes ${closeFirst ? "preserves" : "invalidates"} the played outcome`, async () => {
+	test(`control loss ${closeFirst ? "after input closes is only noted" : "before input closes pauses the run until control is back"}, and the played outcome stands`, async () => {
 		const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
-		const loss = Promise.withResolvers<ControlLoss>();
-		const sim = Object.assign(new GameSim({ clock: systemClock, world: new World() }), { controlLost: loss.promise });
+		const sim = new GameSim({ clock: systemClock, world: new World() });
 		void sim.start();
 
 		const runtime = (
@@ -507,18 +507,33 @@ for (const closeFirst of [false, true]) {
 
 		try {
 			if (closeFirst) await runtime.closeGame();
-			loss.resolve({ session: controlSessionId("lost"), at: Date.now(), expiresAt: Date.now(), reason: "test lease loss" });
-			await Promise.resolve();
+			const paused: boolean[] = [];
+			runtime.pause.listen((now) => paused.push(now));
+			sim.loseControl("test lease loss");
 
 			if (!closeFirst) {
-				expect((await runtime.failure).message).toContain("control session lost");
+				await runtime.pause.resumed();
+				await Bun.sleep(50);
+				expect(paused).toEqual([true, false]);
 				await runtime.closeGame();
 			}
 
 			expect(await runtime.stop({ ended: "time" })).toEqual([]);
 			const manifest = JSON.parse(readFileSync(runtime.layout.manifest, "utf8"));
-			expect(manifest.outcome).toMatchObject(closeFirst ? { ended: "time" } : { infrastructure: { kind: "control-lost" } });
-			expect(readTrace(runtime.layout.trace).find((line) => line.name === "control.lost")?.attrs).toMatchObject({ afterInputClosed: closeFirst });
+			expect(manifest.outcome).toEqual({ ended: "time" });
+			const control = readTrace(runtime.layout.trace).filter((line) => line.name === "control.lost" || line.name === "control.regained");
+			expect(control).toMatchObject(
+				closeFirst ? [{ name: "control.lost", attrs: { afterInputClosed: true } }] : [{ name: "control.lost", attrs: { afterInputClosed: false } }, { name: "control.regained" }],
+			);
+
+			const pauses = existsSync(runtime.layout.rateLimits)
+				? readFileSync(runtime.layout.rateLimits, "utf8")
+						.trim()
+						.split("\n")
+						.map((line) => JSON.parse(line).kind)
+				: [];
+
+			expect(pauses).toEqual(closeFirst ? [] : ["control-lost", "control-regained"]);
 		} finally {
 			await runtime.stop();
 			sim.stop();
@@ -526,6 +541,83 @@ for (const closeFirst of [false, true]) {
 		}
 	});
 }
+
+test("a control loss heard while the runtime starts, before the broker listens, fails the run cleanly", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+	const acquire = sim.acquire.bind(sim);
+	const unhandled: string[] = [];
+	const hear = (reason: Error) => void unhandled.push(reason.message);
+
+	sim.acquire = async (session) => {
+		const acquired = await acquire(session);
+
+		queueMicrotask(() => sim.loseControl("lost while starting"));
+
+		return acquired;
+	};
+
+	process.on("unhandledRejection", hear);
+	void sim.start();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "run",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE),
+		})
+	).unwrap();
+
+	try {
+		expect((await runtime.failure).message).toContain("input could not be held back");
+		await runtime.stop({ ended: "time" });
+		expect(JSON.parse(readFileSync(runtime.layout.manifest, "utf8")).outcome).toMatchObject({ infrastructure: { kind: "control-lost", gaveUp: "unheld" } });
+		expect(unhandled).toEqual([]);
+	} finally {
+		process.off("unhandledRejection", hear);
+		await runtime.stop();
+		sim.stop();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a control loss after another sender took the bridge fails the run as an infrastructure failure, and the run stays paused", async () => {
+	const root = realpathSync(mkdtempSync(join(tmpdir(), "runtime-loss-")));
+	const sim = new GameSim({ clock: systemClock, world: new World() });
+	void sim.start();
+
+	const runtime = (
+		await startRuntime({
+			runsRoot: root,
+			run: "run",
+			image: imageRef("unused.test/image:1").unwrap(),
+			port: sim,
+			clock: systemClock,
+			about: SIM_ABOUT,
+			unshare: hostUnshare,
+			inspectImage: async () => Result.ok(SIM_IMAGE),
+		})
+	).unwrap();
+
+	try {
+		sim.takeOver();
+		sim.loseControl("foreign-session");
+
+		expect((await runtime.failure).message).toContain("another sender holds the bridge");
+		expect(runtime.pause.paused()).toBe(true);
+		expect(await runtime.stop({ ended: "time" })).toEqual([]);
+		expect(JSON.parse(readFileSync(runtime.layout.manifest, "utf8")).outcome).toMatchObject({ infrastructure: { kind: "control-lost", reason: "foreign-session", gaveUp: "foreign" } });
+	} finally {
+		await runtime.stop();
+		sim.stop();
+		rmSync(root, { recursive: true, force: true });
+	}
+});
 
 describe("an image built from other inputs than the checkout's", () => {
 	const startWith = async (inputs: string | null) => {

@@ -31,6 +31,17 @@ export const waitingAfter = (waiting: boolean, lines: ReadonlyArray<string>): bo
 		return kind === "rate-limit-resume" ? false : sofar;
 	}, waiting);
 
+/** Whether the agent is without control of the game after `lines` of its pause events file: from a `control-lost` up to the `control-regained` or `control-give-up` after it. */
+export const outAfter = (out: boolean, lines: ReadonlyArray<string>): boolean =>
+	lines.reduce((sofar, line) => {
+		const parsed = parsePauseLine(line);
+		const kind = parsed.isOk() ? parsed.value.kind : undefined;
+
+		if (kind === "control-lost") return true;
+
+		return kind === "control-regained" || kind === "control-give-up" ? false : sofar;
+	}, out);
+
 /** The refusals waited out (429 or 529) and the seconds waited, as the wait lines of a run's pause events file say. */
 export type Waits = { readonly count: number; readonly waitS: number };
 
@@ -45,6 +56,7 @@ export const waitsAfter = (waits: Waits, lines: ReadonlyArray<string>): Waits =>
 interface Followed {
 	readonly read: number;
 	readonly waiting: boolean;
+	readonly out: boolean;
 	readonly waits: Waits;
 	readonly since: number | undefined;
 	readonly spans: ReadonlyArray<Span>;
@@ -67,15 +79,15 @@ export interface Pauses {
 const seconds = Effect.map(Clock.currentTimeMillis, (ms) => ms / 1000);
 
 /**
- * The game stops while the agent waits out a model rate limit: the agent writes `rate-limit-wait` and `rate-limit-resume` lines to `events`,
- * and the evaluator freezes the server's ticks in between. `mark` puts the freeze into the run's world-change record before the server is
- * frozen and takes it out after it is unfrozen, so a restore after a crash unfreezes it.
+ * The game stops while the agent waits out a model rate limit or is without control of the game: the agent writes `rate-limit-wait` and `rate-limit-resume`
+ * lines, and `control-lost` and `control-regained` or `control-give-up` lines, to `events`, and the evaluator freezes the server's ticks while either is open.
+ * `mark` puts the freeze into the run's world-change record before the server is frozen and takes it out after it is unfrozen, so a restore after a crash unfreezes it.
  */
 export const followPauses = (events: string, mark: (frozen: boolean) => Effect.Effect<void>): Effect.Effect<Pauses, never, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const started = yield* seconds;
-		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, waits: { count: 0, waitS: 0 }, since: undefined, spans: [] });
+		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, out: false, waits: { count: 0, waitS: 0 }, since: undefined, spans: [] });
 		const elapsed = Effect.map(seconds, (now) => now - started);
 
 		const follow = Effect.gen(function* () {
@@ -85,7 +97,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			const text = (yield* fs.readFile(events)).subarray(followed.read);
 			const whole = text.subarray(0, text.lastIndexOf(10) + 1);
 			const lines = contentLines(new TextDecoder().decode(whole));
-			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines), waits: waitsAfter(followed.waits, lines) };
+			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines), out: outAfter(followed.out, lines), waits: waitsAfter(followed.waits, lines) };
 
 			yield* Ref.set(state, next);
 
@@ -106,7 +118,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 		const poll = Effect.gen(function* () {
 			const followed = yield* follow;
 
-			if (!followed.waiting) return yield* end;
+			if (!followed.waiting && !followed.out) return yield* end;
 
 			if (followed.since !== undefined) return;
 			yield* mark(true);

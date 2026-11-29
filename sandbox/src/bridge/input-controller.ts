@@ -103,6 +103,27 @@ export class InputController {
 		});
 	}
 
+	/**
+	 * Takes the bridge again after its control session `lost` was lost: ends whatever still runs in the slots, measures the clock offset again and takes a new session,
+	 * unless another sender holds the bridge now (`foreign`). Nothing sent under the lost session can apply under the new one: the bridge refuses its session.
+	 */
+	async retake(lost: ControlSessionId): Promise<Result<"taken" | "foreign", PortError>> {
+		for (const slot of SLOTS) await this.endSlot(slot, { kind: "cancelled", reason: "safety" });
+		const synced = await this.resync();
+
+		if (synced.isErr()) return Result.err(synced.error);
+		const taken = await this.deps.port.retake(lost);
+
+		return taken.map((control) => {
+			if (control === null) return "foreign";
+			this.control = control;
+			this.generation = control.generation;
+			this.sequence = 0;
+
+			return "taken";
+		});
+	}
+
 	/** The handshake: three round trips, the shortest wins, and its half round trip is the error bound. */
 	async resync(): Promise<Result<void, PortError>> {
 		let best: { offsetMs: number; uncertaintyMs: number } | null = null;

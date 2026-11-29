@@ -2,7 +2,7 @@ import type { Clock } from "./bridge/clock.ts";
 import { playTime } from "./bridge/play-time.ts";
 
 /**
- * The run's rate-limit pause, as the main conversation and the bash commands follow it (ADR-0042). `resumed` resolves once the run is not paused,
+ * The run's pause, for a rate limit (ADR-0042) or a control outage (ADR-0053), as the main conversation and the bash commands follow it. `resumed` resolves once the run is not paused,
  * at once when it is not, or when `signal` aborts. `listen` hears each start and end of a pause and answers its own end. `deadline` calls `end`
  * once `ms` have passed on the run's clock outside pauses, and answers its cancel.
  */
