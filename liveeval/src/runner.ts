@@ -5,7 +5,7 @@ import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
 import { type BenchTask, type Bot, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
-import { availabilityOf, statusOf } from "./availability.ts";
+import { availabilityOf, serverEventsIn, startedOffWorld, statusOf } from "./availability.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
 import { isOnline, whitelisted } from "./contestant.ts";
@@ -179,6 +179,8 @@ export interface Stage {
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
 	readonly segment?: Segment;
+	/** The world the player plays in, as the server's telemetry names it; none where the run's validity does not check it (the arena's). */
+	readonly world?: string;
 }
 
 /** Ends after which a run is over and keeps no checkpoint: the objective met, the time played out. */
@@ -324,6 +326,7 @@ export const benchStage = (
 			plan: planOf(options.kill),
 			bots: draw.bots,
 			frozenMark: site.places.benchWorld,
+			world: WORLD,
 			setUp: (runDir) =>
 				Effect.gen(function* () {
 					yield* takeDownTaskWorld(site.places, true);
@@ -799,7 +802,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
 				const agentOutcome = report?.agentOutcome ?? null;
 				const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, true);
-				const status = statusOf({ optionsChanged, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied });
+				const offWorld = startedOffWorld(yield* serverEventsIn(runDir), player, stage.world);
+				const status = statusOf({ optionsChanged, offWorld, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied });
 				const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
 
 				if (stage.plan.steps.length > 0) extra.interventions = watched.interventions.sent;

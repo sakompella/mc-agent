@@ -1,11 +1,12 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { type Availability, availabilityOf, statusOf } from "./availability.ts";
+import { type Availability, availabilityOf, serverEventsIn, startedOffWorld, statusOf } from "./availability.ts";
 import { agentReport } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
 import { RECORD, type Scored, type Validity, type Verifier, VERIFIER, writeRescored } from "./run-files.ts";
 import { readRecord, RecordUnreadable } from "./run-records.ts";
+import { WORLD } from "./worlds.ts";
 
 /** The failures `report` gives after play ended because of the agent's records, not its play: such a run played to its end and lost only its score (#258). */
 const AFTER_PLAY = /^(agent exit \S+ without an outcome in |agent exit \S+ with no manifest at |manifest unreadable: )/;
@@ -44,6 +45,13 @@ const agentDirOf = (runDir: string, record: RunRecord): string => {
 	const manifest = record.files["agent_manifest"];
 
 	return manifest === undefined ? join(dirname(dirname(resolve(runDir))), "programming-runs", basename(resolve(runDir))) : dirname(dirname(resolve(runDir, manifest)));
+};
+
+/** Where the run's server telemetry is: its own directory, or a team player's team run's beside it. */
+const serverDirOf = (runDir: string, record: RunRecord): string => {
+	const teamRun = record.outcome === "scored" ? record.verifier.bench?.["team_run"] : undefined;
+
+	return Predicate.isString(teamRun) ? join(dirname(resolve(runDir)), teamRun) : runDir;
 };
 
 const decodeVerifier = Schema.decodeUnknownEffect(VerifierSection);
@@ -129,7 +137,18 @@ export const rescoreRun = (runDir: string) =>
 		const unresumed = team || live === undefined ? report.pauses.unresumed : live.unresumed_wait;
 		const optionsChanged = live?.client_options_changed ?? [];
 
-		const status = statusOf({ optionsChanged, rateLimitedCalls: report.rateLimitedCalls, agentOutcome: report.agentOutcome, unresumed, availability, inputsApplied: report.usage.inputs_applied });
+		const offWorld = startedOffWorld(yield* serverEventsIn(serverDirOf(runDir, record)), record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
+
+		const status = statusOf({
+			optionsChanged,
+			offWorld,
+			rateLimitedCalls: report.rateLimitedCalls,
+			agentOutcome: report.agentOutcome,
+			unresumed,
+			availability,
+			inputsApplied: report.usage.inputs_applied,
+		});
+
 		const judgedNow = { status, rate_limited_calls: report.rateLimitedCalls, agent_outcome: report.agentOutcome, availability };
 
 		const validity: Validity =

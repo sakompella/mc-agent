@@ -1,10 +1,11 @@
-import { Effect, FileSystem } from "effect";
+import { Effect, FileSystem, Predicate } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 import { parsePauseLine, type PauseLine, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { STATUS as OPTIONS_CHANGED } from "./client-options.ts";
 import { type Waits, waitingAfter, waitsAfter } from "./pause.ts";
 import { RecordUnreadable } from "./run-records.ts";
+import { type ServerEvent, serverEvents } from "./telemetry.ts";
 
 /** A stretch of wall-clock time, in epoch milliseconds. */
 export type Span = readonly [start: number, end: number];
@@ -175,9 +176,25 @@ export const availabilityOf = (outages: Outages, frozen: boolean): Availability 
 	};
 };
 
-/** What a run's validity is judged on. `availability` and `inputsApplied` are an agent's; a human's run has neither. */
+/** Whether the server's telemetry first saw `player` outside `world`, the task's world; false for a task that names none and when no tick of the player was recorded (#255). */
+export const startedOffWorld = (events: ReadonlyArray<ServerEvent>, player: string, world: string | undefined): boolean => {
+	const first = events.find((event) => event.type === "tick" && event.player === player)?.["world"];
+
+	return world !== undefined && Predicate.isString(first) && first !== world;
+};
+
+/** The events of the `server.jsonl` in `dir`; none when the run recorded none. */
+export const serverEventsIn = (dir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+
+		return serverEvents(yield* fs.readFileString(`${dir}/server.jsonl`));
+	}).pipe(Effect.orElseSucceed((): ReadonlyArray<ServerEvent> => []));
+
+/** What a run's validity is judged on. `availability` and `inputsApplied` are an agent's; a human's run has neither. `offWorld`: the player started outside the task's world (#255). */
 export interface Signals {
 	readonly optionsChanged: ReadonlyArray<string>;
+	readonly offWorld: boolean;
 	readonly rateLimitedCalls: number;
 	readonly agentOutcome: string | null;
 	readonly unresumed: boolean;
@@ -186,12 +203,15 @@ export interface Signals {
 }
 
 /**
- * The run's `validity.status`, one rule for runs alone and team runs: `options-changed` when the client's guarded settings changed, `rate-limited` when a model call
+ * The run's `validity.status`, one rule for runs alone and team runs: `options-changed` when the client's guarded settings changed, `off-world` when the player
+ * started outside the task's world, `rate-limited` when a model call
  * was given up on or a wait never resumed, `unavailable` when less than MIN_AVAILABLE_SHARE of the unfrozen window was free of outages, `no-play` when the agent applied
  * no input, else `ok`.
  */
 export const statusOf = (signals: Signals): string => {
 	if (signals.optionsChanged.length > 0) return OPTIONS_CHANGED;
+
+	if (signals.offWorld) return "off-world";
 
 	if (signals.rateLimitedCalls > 0 || signals.agentOutcome === "rate-limited" || signals.unresumed) return "rate-limited";
 
