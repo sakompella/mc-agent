@@ -40,10 +40,10 @@ test("a team player's spec is the run's on its own set, with its agent settings 
 
 test("a team player's AI config replaces the run's", () => {
 	const spec = Result.getOrThrow(team());
-	const kimi = { aliases: { main: { route: "cerebras", model: "moonshotai-kimi-k3.1-pro-trial", effort: "high" } }, spendUsd: 5 };
-	const own = Result.getOrThrow(teamPlayerSpec(spec, { set: "swarm_b", agent: { ai_config: kimi } }, FILE));
+	const opus = { aliases: { main: { route: "anthropic", model: "claude-opus-5-5", effort: "high" } }, spendUsd: 5 };
+	const own = Result.getOrThrow(teamPlayerSpec(spec, { set: "swarm_b", agent: { ai_config: opus } }, FILE));
 
-	expect(own.agent.ai_config.aliases["main"]?.route).toBe("cerebras");
+	expect(own.agent.ai_config.aliases["main"]?.model).toBe("claude-opus-5-5");
 });
 
 test("a team plays one template world, without a human or a kill", () => {

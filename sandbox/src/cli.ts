@@ -35,7 +35,7 @@ const USAGE = `usage:
                                    papercuts and leave programs and notes for its later runs. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
                                    --continue makes the run the next segment of a stopped one: FILE is JSON { from, why, played_s }, the earlier
                                    segment's run directory, why it stopped and the play time of the segments before; --config gives what is left
-                                   --team-dir makes the run one player of a team (needs --player): DIR holds roster.json (a JSON array of { name, outside? })
+                                   --team-dir makes the run one player of a team (needs --player): DIR holds roster.json (a JSON array of { name })
                                    and shared/ (a directory every player's containers mount read-write at /team). Teammates talk in the game's chat.
   bun src/cli.ts reconcile RUN_DIR  settle a run whose runtime died: end its control session if it still holds the bridge, remove its containers,
                                    mark its open bash commands and executions and its running manifest interrupted, and print the arena restore

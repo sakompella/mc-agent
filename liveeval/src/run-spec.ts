@@ -115,7 +115,7 @@ export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as c
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off), and `act`, whether the main loop has the `act` tool (off unless the spec turns it on).
  * `coordinates` (off unless the spec turns it on) gives the agent the player's feet from the world spawn the run starts at, in the SDK's observations and the state lines (ADR-0030 otherwise keeps the position out); it adds the `coordinates` read to `reads`, which can also name it.
  * `sight` (`around` by default, the user, 2026-11-22; or `screen`) is what the agent may see (ADR-0030, ADR-0052): `screen` is what a player's screen shows; `around`, the default, adds the `around` read, the blocks and entities in every direction that have a line of sight from the player's eyes within 48 blocks, for runs where turning to look costs too many turns. It never lets an input act on what it names: breaks, uses and attacks land only on what the crosshair meets. `sight` is part of the spec's digest, so runs compare only with runs of the same sight.
- * `frame_format` (`png` or `jpeg`) is the format of the images the run's models get, where the spec names one in place of each model's route's (`frameFormatFor`), and `frame_quality` the JPEG quality, 1 to 100.
+ * `frame_format` (`png` or `jpeg`) is the format of the images the run's models get, PNG unless the spec names JPEG (`frameFormatOf`), and `frame_quality` the JPEG quality, 1 to 100.
  * `nudge_pacing` (off unless the spec names it; ADR-0042 nudges every stop at once) makes a stop after `after` turns in a row with no tool call wait `wait_s` seconds for something else to start a turn before its nudge.
  */
 export const AgentSpec = Schema.Struct({
@@ -162,15 +162,13 @@ export type TeamPlayer = typeof TeamPlayer.Type;
 const TemplateName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9][A-Za-z0-9_.-]{0,63}$/)));
 
 /**
- * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before. With `director`, the
- * roster also names `director`, someone outside the game who speaks in the game's chat and reads the team's chat log (a person, or a program such as an OpenClaw director).
+ * A team run (ADR-0048): its players on the run's set's server, one world and one objective, each started `stagger_s` seconds after the one before.
  * With `save_world_as`, the world as the run leaves it is saved as that template at its end, however it ends, for the next run to play on (ADR-0048).
  * With `home`, each player's own folder `/team/home/NAME` starts as the team home of that name left it and is kept there at the run's end, however it ends, so a
  * player's notes last from run to run under its name (`logs/team-homes/HOME/NAME`).
  */
 export const Team = Schema.Struct({
 	players: Schema.Array(TeamPlayer).pipe(Schema.check(Schema.isMinLength(1))),
-	director: withDefault(Schema.Boolean, false),
 	stagger_s: withDefault(NonNegative, 5),
 	save_world_as: Schema.optionalKey(TemplateName),
 	home: Schema.optionalKey(TemplateName),

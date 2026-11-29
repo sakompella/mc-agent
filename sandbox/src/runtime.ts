@@ -10,7 +10,7 @@ import type { GamePort, ControlLoss } from "./bridge/port.ts";
 import { type Static, Type } from "typebox";
 import { type AiConfig, aiLimits, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
-import { type FrameSetting, frameFormatFor } from "./frame-format.ts";
+import { type FrameSetting, frameFormatOf } from "./frame-format.ts";
 import { createRunSpend, type RunSpend } from "./spend.ts";
 import { writeBlob } from "./blobs.ts";
 import { RESOURCE_LIMITS } from "./resource-limits.ts";
@@ -289,8 +289,7 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
 
 /** The JPEG quality of the images the main loop's model gets, null when they are PNG or no main loop runs or frames are off. */
 const jpegQualityOf = (aliases: AiConfig["aliases"], mainModel: string | null, options: Pick<RuntimeOptions, "frames" | "frameFormat">): number | null => {
-	const route = mainModel === null ? undefined : aliases[mainModel]?.route;
-	const format = route === undefined || options.frames === false ? undefined : frameFormatFor(route, options.frameFormat);
+	const format = mainModel === null || aliases[mainModel] === undefined || options.frames === false ? undefined : frameFormatOf(options.frameFormat);
 
 	return format?.kind === "jpeg" ? format.quality : null;
 };
@@ -323,10 +322,7 @@ const fillWorkspace = (
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 
-	const teamDoc =
-		team === undefined
-			? ""
-			: `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name, outside }) => `${name}${name === team.player ? " (you)" : ""}${outside === true ? " (outside the game: directs the team, and speaks in chat as <" + name + ">)" : ""}`).join(", ")}.\n`;
+	const teamDoc = team === undefined ? "" : `\n${readFileSync(HARNESS_TEAM_DOC, "utf8")}\nThe team: ${team.roster.map(({ name }) => `${name}${name === team.player ? " (you)" : ""}`).join(", ")}.\n`;
 
 	const libraryDoc = library ? `\n${readFileSync(HARNESS_LIBRARY_DOC, "utf8")}` : "";
 	const bashWait = `\n## bash wait\n\nIn this run a bash call waits up to ${bashWaitMs / 1000} seconds for its command.\n`;
@@ -404,7 +400,7 @@ export type RuntimeOptions = {
 	controlLeaseMs?: number;
 	/** The most time the run may go without the bridge's control session, over all its control outages, before it fails (`control-outage.ts`), recorded in the manifest's limits. Runs leave it unset, which is `CONTROL_OUTAGE_MS`; tests shorten it. */
 	controlOutageMs?: number;
-	/** The format of the images the run's models get, in place of each route's (`frameFormatFor`); the main loop's is recorded in the manifest's switches. */
+	/** The format of the images the run's models get (`frameFormatOf`); the main loop's is recorded in the manifest's switches. */
 	frameFormat?: FrameSetting;
 	host?: HostLaunch;
 	/**

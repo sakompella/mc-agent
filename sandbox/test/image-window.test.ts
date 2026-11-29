@@ -6,8 +6,7 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
-import { requestImagesOf } from "../src/ai-config.ts";
-import { IMAGE_WINDOW, imageBytesFor, imageWindowFor, REQUEST_FRAME_BYTES, textBytesOf, windowImages, windowImagesIn } from "../src/image-window.ts";
+import { IMAGE_WINDOW, imageBytesFor, REQUEST_FRAME_BYTES, textBytesOf, windowImages, windowImagesIn } from "../src/image-window.ts";
 import { DEFAULT_JPEG_QUALITY } from "../src/frame-format.ts";
 import { type MainLoopOptions, openMainLoop } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
@@ -148,30 +147,6 @@ test("property: a request keeps its images within the byte budget, all but the n
 	});
 });
 
-test("property: on a route that takes ten images a request, no request keeps more than ten, or fewer than the newest eight until a compaction", () => {
-	hegel.test((tc) => {
-		const count = tc.draw(gs.integers({ minValue: 1, maxValue: 100 }));
-		const messages = sizedImages(Array.from({ length: count }, () => 1));
-
-		for (let n = 1; n <= count; n++) {
-			const kept = windowImages(Infinity, imageWindowFor(10))(messages.slice(0, n + 1)).filter((message) => imagesOf(message) > 0).length;
-
-			expect(kept).toBeLessThanOrEqual(10);
-			expect(kept).toBeGreaterThanOrEqual(Math.min(n, 8));
-		}
-	});
-});
-
-test("a route's image window is the main window cut to the images it takes", () => {
-	expect(imageWindowFor(Infinity)).toEqual(IMAGE_WINDOW);
-	expect(imageWindowFor(10)).toEqual({ min: 8, max: 10 });
-	expect(imageWindowFor(4)).toEqual({ min: 4, max: 4 });
-	expect(imageWindowFor(requestImagesOf("cerebras")).max).toBe(10);
-	expect(imageWindowFor(requestImagesOf("cerebras", "qwen-3.8-27b")).max).toBe(10);
-	expect(requestImagesOf("cerebras", "moonshotai-kimi-k3.1-pro-trial")).toBe(10);
-	expect(imageWindowFor(requestImagesOf("anthropic"))).toEqual(IMAGE_WINDOW);
-});
-
 const frameMessage = (at: number, imageBytes: number): Message => ({
 	role: "toolResult",
 	toolCallId: `call-${at}`,
@@ -200,11 +175,11 @@ test("a model with a 1M window that has used little of it keeps its recent frame
 	const frames = Array.from({ length: 40 }, (_, i) => frameMessage(i + 1, 150_000));
 	const kept = (messages: readonly Message[]): number => messages.filter((message) => imagesOf(message) > 0).length;
 
-	expect(kept(windowImagesIn(8_000_000, imageWindowFor(100))(frames))).toBe(frames.length);
+	expect(kept(windowImagesIn(8_000_000)(frames))).toBe(frames.length);
 
 	const text: Message = { role: "user", content: "y".repeat(7_600_000), timestamp: 0 };
 
-	expect(kept(windowImagesIn(8_000_000, imageWindowFor(100))([text, ...frames]))).toBeLessThan(IMAGE_WINDOW.min + 1);
+	expect(kept(windowImagesIn(8_000_000)([text, ...frames]))).toBeLessThan(IMAGE_WINDOW.min + 1);
 });
 
 type Faux = ReturnType<typeof fauxProvider>;

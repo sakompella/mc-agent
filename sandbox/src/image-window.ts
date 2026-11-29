@@ -5,15 +5,6 @@ import { Value } from "typebox/value";
 /** How many of the newest image-bearing tool results since the last compaction keep their images in a request to the main loop's model: never more than `max`, and back to the newest `min` when one more would pass it. */
 export const IMAGE_WINDOW = { min: 8, max: 64 } as const;
 
-type ImageWindow = { readonly min: number; readonly max: number };
-
-/** `IMAGE_WINDOW` cut down to a route that takes `requestImages` images in a request at most (`requestImagesOf`). */
-export const imageWindowFor = (requestImages: number): ImageWindow => {
-	const max = Math.min(IMAGE_WINDOW.max, requestImages);
-
-	return { min: Math.min(IMAGE_WINDOW.min, max), max };
-};
-
 /** What a request carries besides its messages, as an allowance in bytes: the system prompt, the tools' schemas and the request's own JSON. The main loop's are about a tenth of this. */
 export const REQUEST_FRAME_BYTES = 100_000;
 
@@ -60,13 +51,13 @@ const overBudget = (sizes: readonly number[], budget: number): number => {
 /**
  * The messages as the model gets them, with at most `budget` bytes of images (`imageBytesFor`). A tool result from before the last compaction
  * loses its images: a compaction puts its summary first, stamped after the results it keeps, so those are the results older than the first
- * message. Of the newer ones, the newest keep theirs, between `bounds.min` and `bounds.max` of them, and fewer where their bytes
+ * message. Of the newer ones, the newest keep theirs, between `IMAGE_WINDOW.min` and `IMAGE_WINDOW.max` of them, and fewer where their bytes
  * pass the budget, down to half of it. Each dropped image becomes a line naming the file and when it was read. A compaction changes the prefix
- * the provider caches anyway, and the window drops `bounds.max - bounds.min + 1` results, or half the budget, at a time, so the cached prefix changes once per
+ * the provider caches anyway, and the window drops `IMAGE_WINDOW.max - IMAGE_WINDOW.min + 1` results, or half the budget, at a time, so the cached prefix changes once per
  * compaction and once per that many new images or half a budget of new bytes, not with each.
  */
 export const windowImages =
-	(budget: number, bounds: ImageWindow = IMAGE_WINDOW) =>
+	(budget: number) =>
 	(messages: readonly Message[]): readonly Message[] => {
 		const start = messages.find((message) => message.role !== "system")?.timestamp ?? 0;
 
@@ -78,8 +69,8 @@ export const windowImages =
 
 		const older = bearing.filter(({ older }) => older);
 		const newer = bearing.filter(({ older }) => !older);
-		const dropStep = bounds.max - bounds.min + 1;
-		const byCount = Math.max(0, dropStep * Math.floor((newer.length - bounds.min) / dropStep));
+		const dropStep = IMAGE_WINDOW.max - IMAGE_WINDOW.min + 1;
+		const byCount = Math.max(0, dropStep * Math.floor((newer.length - IMAGE_WINDOW.min) / dropStep));
 
 		const byBytes = overBudget(
 			newer.map(({ bytes }) => bytes),
@@ -115,6 +106,6 @@ export const windowImages =
  * with a large window that has used little of it keeps its recent frames. The text grows with the conversation and the budget shrinks with it, down to the next compaction.
  */
 export const windowImagesIn =
-	(requestBytes: number, bounds: ImageWindow = IMAGE_WINDOW) =>
+	(requestBytes: number) =>
 	(messages: readonly Message[]): readonly Message[] =>
-		windowImages(imageBytesFor(requestBytes, textBytesOf(messages)), bounds)(messages);
+		windowImages(imageBytesFor(requestBytes, textBytesOf(messages)))(messages);

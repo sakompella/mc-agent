@@ -160,7 +160,7 @@ export const writeRun = (runs: string, runId: string, record: Fields): string =>
 /** Writes each attempt's record and returns the run directories. */
 export const writeRuns = (runs: string, attempts: ReadonlyArray<Attempt>): string[] => attempts.map((attempt) => writeRun(runs, attempt.runId, runRecord(attempt)));
 
-/** A finished programming run's manifest as the sandbox writes it, after the #258 run's (Kimi at effort max). */
+/** A finished programming run's manifest as the sandbox writes it, after the #258 run's, its models on Claude. */
 export const agentManifest: Manifest = {
 	"schemaVersion": 1,
 	"run": "fixture-run",
@@ -214,24 +214,21 @@ export const agentManifest: Manifest = {
 	},
 	"models": {
 		"main": {
-			"route": "cerebras",
-			"model": "moonshotai-kimi-k3.1-pro-trial",
+			"route": "anthropic",
+			"model": "claude-opus-5-5",
 			"effort": "max",
 		},
 		"haiku": {
-			"route": "cerebras",
-			"model": "moonshotai-kimi-k3.1-pro-trial",
-			"effort": "max",
+			"route": "anthropic",
+			"model": "claude-haiku-5-5",
 		},
 		"sonnet": {
-			"route": "cerebras",
-			"model": "moonshotai-kimi-k3.1-pro-trial",
-			"effort": "max",
+			"route": "anthropic",
+			"model": "claude-sonnet-5-5",
 		},
 		"opus": {
-			"route": "cerebras",
-			"model": "moonshotai-kimi-k3.1-pro-trial",
-			"effort": "max",
+			"route": "anthropic",
+			"model": "claude-opus-5-5",
 		},
 		"decision": {
 			"route": "typesafeai",

@@ -31,14 +31,6 @@ describe("a team directory", () => {
 		expect(team).toMatchObject({ player: "bob", roster: ROSTER, shared: join(dir, "shared") });
 	});
 
-	test("keeps a director outside the game on the roster, but no run plays as it", () => {
-		const roster = [...ROSTER, { name: "director", outside: true as const }];
-
-		makeTeam(JSON.stringify(roster));
-		expect(teamAt(dir, "bob").unwrap().roster).toEqual(roster);
-		expect(teamAt(dir, "director").isErr()).toBe(true);
-	});
-
 	test("is refused for a player off the roster, a bad roster, a missing part or a shared folder reached through a symlink", () => {
 		makeTeam();
 		expect(teamAt(dir, "dan").isErr()).toBe(true);
@@ -59,15 +51,15 @@ describe("a team directory", () => {
 });
 
 describe("a runtime with a team", () => {
-	test("shows the team in the manifest and HARNESS.md, the director marked as speaking in chat", async () => {
-		makeTeam(JSON.stringify([...ROSTER, { name: "director", outside: true }]));
+	test("shows the team in the manifest and HARNESS.md", async () => {
+		makeTeam();
 		const t = await simRuntime({ team: teamAt(dir, "bob").unwrap() });
 
 		try {
 			const harness = readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8");
 
-			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).team).toEqual({ dir, roster: [...ROSTER, { name: "director", outside: true }] });
-			expect(harness).toContain("The team: ann, bob (you), cy, director (outside the game: directs the team, and speaks in chat as <director>).");
+			expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).team).toEqual({ dir, roster: ROSTER });
+			expect(harness).toContain("The team: ann, bob (you), cy.");
 			expect(harness).toContain("game's chat");
 		} finally {
 			await t.stop();

@@ -4,18 +4,14 @@ import type { Image } from "./workspace-image.ts";
 /** The format of the images a model is sent: PNG as the game and the files hold them, or JPEG at `quality` (1 to 100), which is smaller. */
 export type FrameFormat = { readonly kind: "png" } | { readonly kind: "jpeg"; readonly quality: number };
 
-/** A run spec's `agent.frame_format` and `agent.frame_quality`: the format of every model image in the run in place of its route's, and the JPEG quality. */
+/** A run spec's `agent.frame_format` and `agent.frame_quality`: the format of every model image in the run, and the JPEG quality. */
 export type FrameSetting = { readonly format?: "png" | "jpeg" | undefined; readonly quality?: number | undefined };
 
 /** Measured on 34 frames of 854x480 (`docs/results/2026-11-21-jpeg-frames.md`): 0.44 of the PNG's bytes at quality 80, where the hotbar's counts and a toast's text read as in the PNG. */
 export const DEFAULT_JPEG_QUALITY = 80;
 
-/** The routes whose model images are JPEG unless the run's spec says PNG: those with a tight limit on a request's bytes or images. */
-const JPEG_ROUTES: ReadonlySet<string> = new Set(["cerebras"]);
-
-/** The format of the images sent to a model on `route`: the spec's `format` where it names one, else the route's. */
-export const frameFormatFor = (route: string, setting: FrameSetting = {}): FrameFormat =>
-	(setting.format ?? (JPEG_ROUTES.has(route) ? "jpeg" : "png")) === "jpeg" ? { kind: "jpeg", quality: setting.quality ?? DEFAULT_JPEG_QUALITY } : { kind: "png" };
+/** The format of the images sent to a model: JPEG where the spec names it, else PNG. */
+export const frameFormatOf = (setting: FrameSetting = {}): FrameFormat => (setting.format === "jpeg" ? { kind: "jpeg", quality: setting.quality ?? DEFAULT_JPEG_QUALITY } : { kind: "png" });
 
 const jpegOf = async (image: Uint8Array, quality: number): Promise<string> => Buffer.from(await new Bun.Image(image).jpeg({ quality }).bytes()).toString("base64");
 

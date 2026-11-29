@@ -114,18 +114,17 @@ describe("the frames switch", () => {
 });
 
 describe("the frame format", () => {
-	const ENV = { CEREBRAS_BASE_URL: "http://route.test/v1", CEREBRAS_API_KEY: "route-key", CEREBRAS_PRICE_ZERO: "1", ANTHROPIC_BASE_URL: "http://route.test/v1", ANTHROPIC_API_KEY: "route-key" };
+	const ENV = { ANTHROPIC_BASE_URL: "http://route.test/v1", ANTHROPIC_API_KEY: "route-key" };
+	const main = { route: "anthropic", model: "claude-haiku-5-5" };
 
-	const cases: ReadonlyArray<[string, { route: string; model: string }, Parameters<typeof simRuntime>[0], number | null]> = [
-		["a Cerebras main model's frames are JPEG at the default quality", { route: "cerebras", model: "qwen-3.8-27b" }, {}, 80],
-		["the spec's quality is the manifest's", { route: "cerebras", model: "qwen-3.8-27b" }, { frameFormat: { quality: 60 } }, 60],
-		["a spec can ask for PNG on Cerebras", { route: "cerebras", model: "qwen-3.8-27b" }, { frameFormat: { format: "png" } }, null],
-		["an Anthropic main model's frames are PNG", { route: "anthropic", model: "claude-haiku-5-5" }, {}, null],
-		["a spec can ask for JPEG on Anthropic", { route: "anthropic", model: "claude-haiku-5-5" }, { frameFormat: { format: "jpeg" } }, 80],
-		["a run with frames off sends no frame, so none is JPEG", { route: "cerebras", model: "qwen-3.8-27b" }, { frames: false }, null],
+	const cases: ReadonlyArray<[string, Parameters<typeof simRuntime>[0], number | null]> = [
+		["the main model's frames are PNG", {}, null],
+		["a spec can ask for JPEG, at the default quality", { frameFormat: { format: "jpeg" } }, 80],
+		["the spec's quality is the manifest's", { frameFormat: { format: "jpeg", quality: 60 } }, 60],
+		["a run with frames off sends no frame, so none is JPEG", { frames: false, frameFormat: { format: "jpeg" } }, null],
 	];
 
-	for (const [name, main, more, quality] of cases)
+	for (const [name, more, quality] of cases)
 		test(name, async () => {
 			const t = await simRuntime({ ...more, aiConfig: { aliases: { main } }, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
 

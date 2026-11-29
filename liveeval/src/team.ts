@@ -112,8 +112,8 @@ export const entryOf = (player: string, teamPlayer: TeamPlayer): Effect.Effect<R
 		: Effect.succeed(teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
 
 /**
- * The team's files: the roster, the team's chat as the server heard it (one JSON line `{ time, from, text }` a message, which the runner appends as it polls and a
- * director appends its own lines to), and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`).
+ * The team's files: the roster, the team's chat as the server heard it (one JSON line `{ time, from, text }` a message, which the runner appends as it polls),
+ * and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`).
  */
 export const TEAM_FILES = { roster: "roster.json", chat: "chat.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
 
@@ -131,18 +131,19 @@ export class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { re
 	}
 }
 
-/** The roster's name for whoever directs the team from outside the game, with a spec's `team.director`. */
-export const DIRECTOR = "director";
-
-/** The team's run directory: the roster (names only: a personality is told only to its own player; and the director, marked outside the game, with `director`), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
-const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>, director: boolean) =>
+/** The team's run directory: the roster (names only: a personality is told only to its own player), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
 		yield* fs.makeDirectory(dir, { recursive: true });
 		yield* fs.writeFileString(
 			`${dir}/${TEAM_FILES.roster}`,
-			`${JSON.stringify([...roster.map(({ name }) => ({ name })), ...(director ? [{ name: DIRECTOR, outside: true as const }] : [])], null, 2)}\n`,
+			`${JSON.stringify(
+				roster.map(({ name }) => ({ name })),
+				null,
+				2,
+			)}\n`,
 		);
 		yield* fs.writeFileString(`${dir}/${TEAM_FILES.chat}`, "");
 
@@ -323,7 +324,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			});
 
 			const played = Effect.gen(function* () {
-				yield* makeTeamDir(teamDir, roster, spec.team?.director ?? false);
+				yield* makeTeamDir(teamDir, roster);
 				yield* bringHomes(home, shared, players);
 				yield* Ref.set(homesIn, true);
 				yield* writeSpec(teamDir, encodeSpec(spec));
