@@ -37,6 +37,7 @@ export const Health = Schema.Struct({
 	throttle_reason: Schema.optional(Schema.String),
 	fps_limit: Schema.optional(Schema.Number),
 	display_ms: Schema.optional(Schema.Number),
+	tick_age_ms: Schema.optional(Schema.Number),
 });
 
 export type Health = Schema.Schema.Type<typeof Health>;
@@ -45,6 +46,7 @@ const FrameHeaders = Schema.Struct({
 	"x-frame-id": Schema.FiniteFromString,
 	"x-screen-id": Schema.FiniteFromString,
 	"x-captured-at-ms": Schema.FiniteFromString,
+	"x-age-ms": Schema.FiniteFromString,
 	"x-encode-ms": Schema.FiniteFromString,
 	"x-source-width": Schema.optionalKey(Schema.FiniteFromString),
 	"x-source-height": Schema.optionalKey(Schema.FiniteFromString),
@@ -56,6 +58,8 @@ export interface Frame {
 	readonly frameId: number;
 	readonly screenId: number;
 	readonly capturedAtMs: number;
+	/** How old the frame was when the bridge served it, by the client's clock. */
+	readonly ageMs: number;
 	readonly encodeMs: number;
 	/** The size the client rendered at, before the bridge scaled it. */
 	readonly source: { readonly width: number; readonly height: number } | undefined;
@@ -134,6 +138,7 @@ export class Bridge extends Context.Service<
 						frameId: headers["x-frame-id"],
 						screenId: headers["x-screen-id"],
 						capturedAtMs: headers["x-captured-at-ms"],
+						ageMs: headers["x-age-ms"],
 						encodeMs: headers["x-encode-ms"],
 						source: headers["x-source-width"] === undefined || headers["x-source-height"] === undefined ? undefined : { width: headers["x-source-width"], height: headers["x-source-height"] },
 					};

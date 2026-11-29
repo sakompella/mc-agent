@@ -45,7 +45,7 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boole
 
 					if (stall === "body") {
 						return new Response(new ReadableStream({ start: (controller) => controller.enqueue(new TextEncoder().encode("{")) }), {
-							headers: { "X-Frame-Id": "1", "X-Screen-Id": "0", "X-Captured-At-Ms": "1", "X-Encode-Ms": "1" },
+							headers: { "X-Frame-Id": "1", "X-Screen-Id": "0", "X-Captured-At-Ms": "1", "X-Age-Ms": "0", "X-Encode-Ms": "1" },
 						});
 					}
 
@@ -63,6 +63,7 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boole
 							"X-Frame-Id": String(frame),
 							"X-Screen-Id": String(Math.floor(frame / 10)),
 							"X-Captured-At-Ms": String(1_700_000_000_000 + frame * 33),
+							"X-Age-Ms": "5",
 							"X-Encode-Ms": "7.5",
 						},
 					});

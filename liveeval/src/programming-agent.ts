@@ -9,7 +9,7 @@ import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effec
 import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { agentPauses } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
-import { closeScreen } from "./client-screen.ts";
+import { clientTicking, readyClient } from "./client-ready.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
 import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
 import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, MANIFEST_UNREADABLE, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
@@ -394,7 +394,8 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			player,
 			admitted: () => Effect.void,
 			client,
-			ready: closeScreen,
+			ticking: clientTicking,
+			ready: readyClient,
 			start,
 			pauseEvents: (dir) => `${agentDir(dir)}/${AGENT_FILES.rate_limits}`,
 			ended,
