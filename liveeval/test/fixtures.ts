@@ -177,7 +177,6 @@ export const agentManifest: Manifest = {
 	},
 	"versions": {
 		"sdk": "0.2.0",
-		"protocol": 16,
 		"sdkLibraries": {
 			"better-result": "3.0.1",
 		},
