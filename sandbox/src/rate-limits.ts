@@ -23,9 +23,16 @@ const PauseEvent = Type.Union([
 	Type.Object({ kind: Type.Literal("model-error"), ...Answer }),
 	Type.Object({ kind: Type.Literal("rate-limit-resume"), paused_ms: Type.Number() }),
 	Type.Object({ kind: Type.Literal("rate-limit-give-up"), service: Type.String(), status: Type.Number() }),
+	Type.Object({ kind: Type.Literal("control-lost"), reason: Type.String(), session: Type.String(), expires_at: Type.Union([Type.String(), Type.Null()]) }),
+	Type.Object({ kind: Type.Literal("control-regained"), paused_ms: Type.Number() }),
+	Type.Object({ kind: Type.Literal("control-give-up"), paused_ms: Type.Number() }),
 ]);
 
-/** A line of the run's `rate-limits.jsonl`, stamped `t` when it was written: the lines the evaluator follows (`liveeval/src/pause.ts`). */
+/**
+ * A line of the run's `rate-limits.jsonl`, stamped `t` when it was written: the lines the evaluator follows (`liveeval/src/pause.ts`). Besides the rate-limit
+ * waits it holds the control outages: a `control-lost` once input is held back after the bridge control session was lost, then a `control-regained` once it is
+ * taken back, or a `control-give-up` when the outages lasted too long and the run fails.
+ */
 export const PauseLine = Type.Intersect([Type.Object({ t: Type.String() }), PauseEvent]);
 
 export type PauseLine = Static<typeof PauseLine>;
