@@ -256,14 +256,15 @@ export class InputController {
 
 	private async submit(entry: Running, n: number, input: BridgeInput, deadline: Instant, frame: BridgeFrameRef): Promise<Submitted> {
 		const commandId = makeCommandId(`${entry.commandPrefix}.${n}`);
-		const { control, sync, generation } = this;
+		const { control, sync } = this;
 
 		if (control === null || sync === null) return { unknown: commandId };
 		const sequence = ++this.sequence;
 		const sentAt = instant(this.deps.clock.now());
 
-		for (let attempt = 0; attempt < 2; attempt++) {
-			const sent = await this.deps.port.submit({ session: control.id, generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
+		// An entry that a stop ended sends no retry: the revoke may already have moved the generation it would be sent under.
+		for (let attempt = 0; attempt < 2 && !entry.abort.signal.aborted; attempt++) {
+			const sent = await this.deps.port.submit({ session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
 
 			if (sent.isOk()) return { receipt: sent.value, sentAt };
 		}
@@ -281,6 +282,8 @@ export class InputController {
 			};
 
 			const sent = await this.submit(entry, 1, input, action.validUntil, frame);
+
+			if (entry.abort.signal.aborted) return;
 
 			if ("unknown" in sent) return finish({ kind: "application-unknown", command: sent.unknown });
 
