@@ -166,6 +166,7 @@ object Lamo : ClientModInitializer {
             server.createContext("/") { BridgeHttp.handle(it, config) }
             server.start()
             running = Running(config, server, http, config.renderOnDemand?.takeUnless { VULKAN }?.let(::RenderDemand))
+            TickWatchdog.start { lastTickAt }
             LOG.info("Listening on {}:{}", config.bind, config.port)
         } catch (@Suppress("TooGenericExceptionCaught") e: Exception) { // the bridge failing to start must not stop the game
             LOG.error("Bridge disabled: {}", e.toString())
@@ -250,6 +251,9 @@ object Lamo : ClientModInitializer {
     }
 
     private fun pictured(frame: Long) = (newestPicture?.meta?.id ?: 0) >= frame
+
+    /** The time from the latest client tick to [now], in ms, for `/health`: the render loop's [health] stays as it was when the client thread stalls. */
+    internal fun tickAge(now: Long): Map<String, Long> = lastTickAt?.let { mapOf("tick_age_ms" to now - it) }.orEmpty()
 
     internal fun demandStats(): Map<String, Any> = demand?.snapshot().orEmpty()
 
