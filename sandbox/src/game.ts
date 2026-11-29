@@ -371,16 +371,16 @@ export class Game {
 		return latest.shownBy;
 	}
 
-	/** The newest frame, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
+	/** The newest frame without its image, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
 	async newestFrame(): Promise<BridgeFrame | null> {
-		const frame = await this.frameOrBusy();
+		const frame = await this.frameOrBusy(false);
 
 		return frame === ENCODER_BUSY ? null : frame;
 	}
 
-	/** `newestFrame`, or `ENCODER_BUSY` when the client answered but its frame encoders stayed taken for the port's whole wait. */
-	private async frameOrBusy(): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
-		const frame = await this.port.newestFrame();
+	/** `newestFrame`, with its image when `pixels` asks for it, or `ENCODER_BUSY` when the client answered but its frame encoders stayed taken for the port's whole wait. */
+	private async frameOrBusy(pixels: boolean): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
+		const frame = await this.port.newestFrame(pixels);
 
 		if (frame.isErr()) return frame.error.encoderBusy === true ? ENCODER_BUSY : null;
 
@@ -429,11 +429,11 @@ export class Game {
 		const settledAt = this.settledAt;
 		const after = Math.max(releasedAt ?? Number.NEGATIVE_INFINITY, settledAt ?? Number.NEGATIVE_INFINITY);
 		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || Date.parse(f.capturedAtUtc) < after;
-		let frame = await this.frameOrBusy();
+		let frame = await this.frameOrBusy(this.frames);
 
 		while (frame !== null && frame !== ENCODER_BUSY && stale(frame) && this.clock.now() < until) {
 			await this.clock.sleep(25);
-			frame = await this.frameOrBusy();
+			frame = await this.frameOrBusy(this.frames);
 		}
 
 		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
@@ -447,7 +447,8 @@ export class Game {
 			this.port.warmReads !== undefined
 		) {
 			await this.port.warmReads();
-			frame = (await this.newestFrame()) ?? first;
+			const warmed = await this.frameOrBusy(this.frames);
+			frame = warmed === ENCODER_BUSY ? first : (warmed ?? first);
 		}
 
 		if (frame === null) return null;
@@ -456,7 +457,7 @@ export class Game {
 		const observation: sdk.Observation = present({
 			frame: `${ref.boot}:${ref.seq}`,
 			...(size ?? DEFAULT_FRAME_SIZE),
-			png: this.frames ? Buffer.from(png).toString("base64") : undefined,
+			png: this.frames && png !== null ? Buffer.from(png).toString("base64") : undefined,
 			capturedAt: capturedAtUtc,
 			screen: screen === null ? undefined : present({ id: screenId ?? undefined, kind: screen.kind, title: screen.title ?? undefined }),
 			hud: shownHud(screen?.hud ?? null),

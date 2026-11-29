@@ -80,7 +80,8 @@ class ReadEndpoint {
 class FakeBridge extends ModBridge {
 	/** Every path asked for, in order. */
 	readonly paths: string[] = [];
-	/** The `level` query of every `/frame` request, in order. */
+	/** The `format` and `level` queries of every `/frame` request, in order. */
+	readonly frameFormats: (string | null)[] = [];
 	readonly frameLevels: (string | null)[] = [];
 	readonly framePositions: (string | null)[] = [];
 	screen: object | null = null;
@@ -133,6 +134,7 @@ class FakeBridge extends ModBridge {
 		if (path === "/screen") return this.screen === null ? new Response("not found", { status: 404 }) : Response.json(this.screen);
 
 		if (path === "/frame") {
+			this.frameFormats.push(new URL(request.url).searchParams.get("format"));
 			this.frameLevels.push(new URL(request.url).searchParams.get("level"));
 			this.framePositions.push(new URL(request.url).searchParams.get("position"));
 
@@ -356,6 +358,15 @@ describe("BridgePort over the current bridge", () => {
 		await portOf(bridge, 150, { pngLevel: 0 }).newestFrame();
 		await portOf(bridge, 150, { pngLevel: 9 }).newestFrame();
 		expect(bridge.frameLevels).toEqual([null, "0", "9"]);
+		bridge.stop();
+	});
+
+	test("a frame asked for without its pixels names format=none and no PNG level, and comes with its number and size but no image", async () => {
+		const bridge = new FakeBridge();
+		const frame = (await portOf(bridge, 150, { pngLevel: 9 }).newestFrame(false)).unwrap("frame");
+		expect(frame).toMatchObject({ ref: { seq: 7 }, png: null, size: { width: 640, height: 360 } });
+		expect(bridge.frameFormats).toEqual(["none"]);
+		expect(bridge.frameLevels).toEqual([null]);
 		bridge.stop();
 	});
 

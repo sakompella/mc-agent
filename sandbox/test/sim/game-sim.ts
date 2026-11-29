@@ -413,7 +413,11 @@ export class GameSim implements GamePort {
 		return Result.ok({ boot: this.boot, screenId: this.options.world.screenId, screen: this.options.world.screenState() });
 	}
 
-	async newestFrame(): PortResult<BridgeFrame | null> {
+	/** Whether each frame request asked for pixels, in order. */
+	readonly pixelsAsked: boolean[] = [];
+
+	async newestFrame(pixels = true): PortResult<BridgeFrame | null> {
+		this.pixelsAsked.push(pixels);
 		await this.latency();
 		const clockNow = this.options.clock.now();
 
@@ -421,7 +425,7 @@ export class GameSim implements GamePort {
 
 		if (this.frame === null) return Result.ok(null);
 
-		return Result.ok({ ...this.frame, ageMsAtFetch: clockNow - this.capturedAt });
+		return Result.ok({ ...this.frame, png: pixels ? this.frame.png : null, ageMsAtFetch: clockNow - this.capturedAt });
 	}
 
 	async acquire(_session: SessionId): PortResult<ControlSession> {
