@@ -6,24 +6,14 @@ import { PNG } from "pngjs";
 import { systemClock } from "../src/bridge/clock.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
-import { unshare, pinnedPodman, checkPodman, imageRef, launch } from "../src/launcher.ts";
+import { unshare, pinnedPodman, imageRef, launch } from "../src/launcher.ts";
 import { type LaunchProgram, runProgram } from "../src/program.ts";
-import { MCSDK_DIR, readTrace, SIM_SET, statePodman } from "./support.ts";
+import { containerSkip, MCSDK_DIR, readTrace, SIM_SET } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const skipReason = async (): Promise<string | null> => {
-	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
-
-	if ((await checkPodman(process.env)).isErr()) return null;
-
-	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
-};
-
-const skip = await skipReason();
-
-if (skip !== null) console.warn(`SKIPPED program container tests: ${skip}`);
+const skip = await containerSkip("program container tests", IMAGE);
 
 const WALK = `import { mcsdk } from "mcsdk";
 

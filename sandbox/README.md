@@ -280,7 +280,7 @@ Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 r
 
 ## Tests
 
-The container tests skip with a `SKIPPED ...` message when podman is not on `PATH` or the image is not in the launcher's store (build and load it as under "Images"). When the launcher refuses the podman it finds, they fail and print the refusal. Run the suite under a memory cap (`RUNBOOK.md`, "Sandbox on server-box").
+The container tests skip with a `SKIPPED ...` message when the pinned Podman is unavailable (outside `nix develop`) or the image is not in the launcher's store (build and load it as under "Images"). With `LAMO_REQUIRE_IMAGES=1`, which the merge gate sets, the same cases fail instead. When the launcher refuses the podman it finds, they fail and print the refusal. Run the suite under a memory cap (`RUNBOOK.md`, "Sandbox on server-box").
 
 ## agent
 

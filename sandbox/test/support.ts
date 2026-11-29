@@ -13,7 +13,7 @@ import { checkoutImageInputs } from "../src/image-inputs.ts";
 import { type Papercut, PROTOCOL_VERSION } from "../src/protocol.ts";
 import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
-import { pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
+import { checkPodman, pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, Refused, stateDirAt, writeConfigDir } from "../src/launcher.ts";
 import type { MainLoopEvent } from "../src/main-loop.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
@@ -45,6 +45,24 @@ export const statePodman = async (args: string[], state: string = LAUNCHER_STATE
 	rmSync(configDir, { recursive: true, force: true });
 
 	return ran;
+};
+
+/**
+ * Why a file's container tests cannot run here, or null: the pinned Podman is missing, or `image` is not in the launcher's store. A podman the launcher refuses fails the tests instead, since that is the launcher's to explain.
+ * With `LAMO_REQUIRE_IMAGES=1`, as the merge gate sets it, a reason throws, so the file fails instead of skipping.
+ */
+export const containerSkip = async (tests: string, image: string): Promise<string | null> => {
+	const reason = pinnedPodman().isErr()
+		? "the pinned Podman binary is unavailable; run inside nix develop"
+		: (await checkPodman(process.env)).isErr() || (await statePodman(["image", "exists", image])).code === 0
+			? null
+			: `image ${image} is not in the launcher's store; build and load it as described in sandbox/README.md`;
+
+	if (reason !== null && process.env.LAMO_REQUIRE_IMAGES === "1") throw new Error(`${tests} cannot run, and LAMO_REQUIRE_IMAGES is set: ${reason}`);
+
+	if (reason !== null) console.warn(`SKIPPED ${tests}: ${reason}`);
+
+	return reason;
 };
 
 /** A run directory in a private temporary directory, as `program run` lays it out. */

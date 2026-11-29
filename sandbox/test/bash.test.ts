@@ -16,12 +16,12 @@ import { systemClock } from "../src/bridge/clock.ts";
 import { openRunPause, type RunPause } from "../src/run-pause.ts";
 import { VirtualClock } from "./sim/virtual-clock.ts";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, checkPodman, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
+import { brokerSocketAt, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
 import type { Runtime } from "../src/runtime.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
-import { hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays, untimed } from "./support.ts";
+import { containerSkip, hostEnv, readTrace, SIM_SET, type SimRuntime, simRuntime, statePodman, testerSays, untimed } from "./support.ts";
 import sandboxImage from "../image.json";
 
 type Call = ReturnType<typeof fauxToolCall>;
@@ -393,11 +393,7 @@ describe("bash commands, their answer and their end event", () => {
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const podman = await checkPodman(process.env);
-
-const available = podman.isOk() && (await statePodman(["image", "exists", IMAGE])).code === 0;
-
-if (!available) console.warn(`SKIPPED bash container tests: ${podman.isErr() ? podman.error.message : "build and load the runtime image"}`);
+const available = (await containerSkip("bash container tests", IMAGE)) === null;
 
 /**
  * A run against the simulator whose main loop's environments are real containers on its workspace. The containers' broker socket is a server that only counts

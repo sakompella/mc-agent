@@ -3,27 +3,17 @@ import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, write
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type BashRecord, parseBashRecord } from "../src/bash.ts";
-import { unshare, pinnedPodman, checkPodman, runLabel } from "../src/launcher.ts";
+import { unshare, runLabel } from "../src/launcher.ts";
 import { type Manifest, parseManifest } from "../src/manifest.ts";
 import { runLayout } from "../src/runtime.ts";
 import { ClaudeRoute, type RouteReply } from "./sim/claude-route.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
-import { runIn, SANDBOX_DIR, statePodman } from "./support.ts";
+import { containerSkip, runIn, SANDBOX_DIR, statePodman } from "./support.ts";
 import sandboxImage from "../image.json";
 
 const IMAGE = process.env.LAMO_SANDBOX_BUN_IMAGE ?? `${sandboxImage.name}:${sandboxImage.tag}`;
 
-const skipReason = async (): Promise<string | null> => {
-	if (pinnedPodman().isErr()) return "the pinned Podman binary is unavailable; run inside nix develop";
-
-	if ((await checkPodman(process.env)).isErr()) return null;
-
-	return (await statePodman(["image", "exists", IMAGE])).code === 0 ? null : `image ${IMAGE} is not in the launcher's store; build and load it as described in sandbox/README.md`;
-};
-
-const skip = await skipReason();
-
-if (skip !== null) console.warn(`SKIPPED crash container tests: ${skip}`);
+const skip = await containerSkip("crash container tests", IMAGE);
 
 const TOKEN = "crash-test-token";
 
