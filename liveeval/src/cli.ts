@@ -20,7 +20,7 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
-import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, skillSimFailures, skillTypeErrors } from "./refine.ts";
+import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, simCheckReady, skillSimFailures, skillTypeErrors } from "./refine.ts";
 import { DEFAULT_LIBRARY, keepAfterRun, pinLibrary, REFINE_MODEL, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
@@ -470,6 +470,8 @@ const libraryAdd = Command.make(
 
 const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(Flag.withDescription("the library's git repository")) }, ({ repo }) =>
 	Effect.gen(function* () {
+		yield* simCheckReady;
+
 		const failures = readLibrary(resolve(repo)).flatMap((entry) => {
 			if (!entry.path.endsWith(".ts") || entry.retired !== null) return [];
 			const errors = skillTypeErrors(entryFile(entry));
@@ -484,7 +486,7 @@ const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(F
 	}),
 ).pipe(
 	Command.withDescription(
-		"Type-checks every current skill of a library against this checkout's SDK and runs it in the game simulator, as the refine step checks a new one, after an SDK change (ADR-0050).",
+		"Type-checks every current skill of a library against this checkout's SDK and runs it in the game simulator, as the refine step checks an edit (ADR-0050). Run it after an SDK change.",
 	),
 );
 

@@ -263,7 +263,7 @@ test("a model answer without edits fails the refine and leaves the library as it
 	try {
 		await Effect.runPromise(initLibrary(t.repo));
 		const head = git(t.repo, "rev-parse", "HEAD");
-		const exit = await Effect.runPromiseExit(refine(t.repo, [t.runDir]).pipe(Effect.provide(scripted([{ notEdits: true }]).layer)));
+		const exit = await Effect.runPromiseExit(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(scripted([{ notEdits: true }]).layer)));
 
 		expect(exit._tag).toBe("Failure");
 		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);

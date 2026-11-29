@@ -508,21 +508,30 @@ export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK): s
 
 const SKILL_CHECK = join(CHECKOUT, "sandbox", "src", "skill-check.ts");
 
+/** Runs the simulator check (`sandbox/src/skill-check.ts`) with `arg`, a skill's file or `--ready`; its exit code is 1 when the check cannot run. */
+const runSkillCheck = (arg: string) => Bun.spawnSync([process.execPath, SKILL_CHECK, arg], { cwd: join(CHECKOUT, "sandbox"), stdout: "pipe", stderr: "pipe" });
+
+/** Fails unless this checkout can run the simulator check (its sandbox image is loaded and current), so a refine or an add stops before any request rather than refusing skills for it. */
+export const simCheckReady: Effect.Effect<void, RefineFailed> = Effect.suspend(() => {
+	const ran = runSkillCheck("--ready");
+
+	return ran.exitCode === 0 ? Effect.void : Effect.fail(failed(`the skill check cannot run: ${ran.stderr.toString().trim().slice(-1000)}`));
+});
+
 /**
- * Why a skill is broken when run in the game simulator (`sandbox/src/skill-check.ts`): it throws an error it does not handle, does not end within the check's limits, or is
- * refused game input without control; empty when it is not. The check runs it in the sandbox container of this checkout, so it needs the checkout's image loaded.
+ * Why a skill is broken when run in the game simulator (`sandbox/src/skill-check.ts`): it throws an error it does not handle, does not end within the check's time limit, or is
+ * refused game input without control; empty when it is not. Throws when the check itself cannot run, which `simCheckReady` rules out first.
  */
 export const skillSimFailures = (source: string): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-sim-"));
 
 	try {
 		writeFileSync(join(dir, "skill.ts"), source);
-		const ran = Bun.spawnSync([process.execPath, SKILL_CHECK, join(dir, "skill.ts")], { cwd: join(CHECKOUT, "sandbox"), stdout: "pipe", stderr: "pipe" });
-		const verdict = ran.stdout.toString().trim().split("\n").at(-1) ?? "";
+		const ran = runSkillCheck(join(dir, "skill.ts"));
 
-		if (ran.exitCode !== 0 || !verdict.startsWith("{")) return `the simulator check did not run: ${ran.stderr.toString().trim().slice(-500)}`;
-		// SAFETY: the check's last line is the `SkillCheck` (`sandbox/src/skill-check.ts`) it printed with JSON.stringify.
-		const { broken } = JSON.parse(verdict) as { broken: readonly string[] };
+		if (ran.exitCode !== 0) throw new Error(`the skill check could not run: ${ran.stderr.toString().trim().slice(-1000)}`);
+		// SAFETY: a check that ran prints the `SkillCheck` (`sandbox/src/skill-check.ts`) as JSON on its last line.
+		const { broken } = JSON.parse(ran.stdout.toString().trim().split("\n").at(-1) ?? "") as { broken: readonly string[] };
 
 		return broken.join("; ");
 	} finally {
@@ -848,6 +857,8 @@ export const refine = (repo: string, runDirs: readonly string[], options: SkillC
 			const ids = new Set(runs.flatMap((run) => [run.run, ...run.players.map((player) => player.run)]));
 			const library = readLibrary(repo);
 			const parent = yield* git(repo, ["rev-parse", "HEAD"]);
+
+			if (options.simFailures === undefined) yield* simCheckReady;
 			const answer = yield* model.ask(SYSTEM, requestText(library, runs, readFileSync(join(CHECKOUT, "mcsdk", "README.md"), "utf8")));
 			const verdicts = judge(yield* proposalOf(answer), library, ids, options);
 			const names = runs.map((run) => run.run);
@@ -875,6 +886,7 @@ export const addHandWritten = (repo: string, edit: Edit, checks: SkillChecks = {
 	withLock(
 		repo,
 		Effect.gen(function* () {
+			if (checks.simFailures === undefined && SKILL_PATH.test(edit.path)) yield* simCheckReady;
 			const [verdict] = judge([edit], readLibrary(repo), new Set(), { ...checks, source: "hand-written" });
 
 			if (verdict === undefined || verdict.refused !== null) return yield* Effect.fail(failed(`${edit.path} refused: ${verdict?.refused ?? "no verdict"}`));
