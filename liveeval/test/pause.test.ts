@@ -14,6 +14,8 @@ import { FREEZE, followPauses, type Span, UNFREEZE, unpaused } from "../src/paus
 const LINES = new Map<string, PauseLine>([
 	["rate-limit-wait", { t: "2026-10-27T00:00:00.000Z", kind: "rate-limit-wait", service: "anthropic", status: 429, wait_ms: 30000, retry_after_ms: null }],
 	["rate-limit-resume", { t: "2026-10-27T00:00:30.000Z", kind: "rate-limit-resume", paused_ms: 30000 }],
+	["control-lost", { t: "2026-10-27T00:00:20.000Z", kind: "control-lost", reason: "renewal lease elapsed", session: "s1", expires_at: null }],
+	["control-regained", { t: "2026-10-27T00:00:40.000Z", kind: "control-regained", paused_ms: 20000 }],
 ]);
 
 const line = (kind: string) => `${JSON.stringify(LINES.get(kind))}\n`;
@@ -48,6 +50,41 @@ test("the game is frozen while the agent waits out a rate limit, and neither the
 		expect(result).toEqual({ during: 10, pausedDuring: 30, after: 15, paused: 30, unresumed: false, waits: { count: 1, waitS: 30 } });
 		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
 		expect(marks).toEqual([true, false]);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("the game stays frozen while a control outage and a rate-limit wait overlap, until both have ended", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "pause-test-"));
+	const events = join(directory, "events.jsonl");
+	const rcon = scriptedRcon(() => "");
+
+	try {
+		const program = Effect.gen(function* () {
+			const pauses = yield* followPauses(events, () => Effect.void);
+			const write = (...kinds: string[]) => Effect.promise(() => Bun.write(events, kinds.map(line).join("")));
+
+			yield* write("rate-limit-wait");
+			yield* pauses.poll;
+			yield* TestClock.adjust("10 seconds");
+			yield* write("rate-limit-wait", "control-lost");
+			yield* pauses.poll;
+			yield* TestClock.adjust("10 seconds");
+			yield* write("rate-limit-wait", "control-lost", "rate-limit-resume");
+			yield* pauses.poll;
+			yield* TestClock.adjust("10 seconds");
+			yield* write("rate-limit-wait", "control-lost", "rate-limit-resume", "control-regained");
+			yield* pauses.poll;
+			yield* TestClock.adjust("5 seconds");
+
+			return { played: yield* pauses.played, unresumed: yield* pauses.unresumed };
+		});
+
+		const result = await Effect.runPromise(program.pipe(Effect.provide(rcon.layer), Effect.provide(TestClock.layer()), Effect.provide(BunServices.layer)));
+
+		expect(result).toEqual({ played: 5, unresumed: false });
+		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
