@@ -423,29 +423,6 @@ flock -o ~/lamo/tmp/live-lamo_e.lock nix develop -c bun run liveeval run liveeva
 
 The team's directory is `logs/runs/RUN_ID/` (`team.json` with the team score, `roster.json`, `chat.jsonl` with the team's chat, `shared/`, the folder mounted at `/team`, and `server.jsonl`); each player's run is `logs/runs/RUN_ID-PLAYER/` and `logs/programming-runs/RUN_ID-PLAYER/`, so the run viewer lists each player as a run.
 
-### OpenClaw director
-
-The director (ADR-0049) is one OpenClaw Gateway on hp that starts and watches team runs on lamo_e's server. You talk to it in OpenClaw's terminal UI on hp. Its config and standing orders are in `tools/director/`; its state (OpenClaw's sessions and memory, the MCP server's `swarm/director.json`, current run and check-in cursor, the specs it wrote) is in `~/lamo/openclaw-director/`, outside git. Run it from a detached checkout with the git-ignored links and loaded sandbox images (see "Score the agent live"), which is `~/lamo/mc-agent-tampering-wt/run/director` on hp; it plays `liveeval/specs/director-lamo_e.json` (the players of sets lamo_e4 to lamo_e6, online first: `tools/clients.sh list`).
-
-```sh
-systemd-run --user --unit=lamo-openclaw-director --collect -p MemoryMax=4G --working-directory="$PWD" \
-  --setenv=PATH="$PATH" --setenv=HOME="$HOME" --setenv=XDG_RUNTIME_DIR="$XDG_RUNTIME_DIR" tools/director/openclaw.sh gateway run
-tools/director/openclaw.sh tui                                                       # chat with the director (Ctrl-C twice leaves)
-tools/director/openclaw.sh agent --agent main --message 'Get 3 iron ingots, 12 minutes'   # one message from the shell; prints the answer
-tools/director/openclaw.sh cron list --all                                           # the check-in job
-tools/director/openclaw.sh cron enable JOB_ID                                        # check in every 8 minutes
-```
-
-- The TUI and `agent --agent main` both talk to the director's main session, where its scheduled check-ins report too, so the TUI shows them as they come.
-- The director talks to the players in the game's chat, as `<director>` (`swarm__say`), and reads theirs from the team run's `chat.jsonl` (`swarm__read_chat`); every player hears every line.
-- `openclaw.sh` takes the Anthropic route's pair from the checkout's `.env`, and no other key. The director runs on Claude Sonnet. A turn waits out a 429's `Retry-After` up to 10 minutes (`tools/director/agent-settings.json`, OpenClaw's `retry.provider.maxRetryDelayMs`).
-- The first `gateway run` writes `~/lamo/openclaw-director/swarm/director.json`: the checkout runs are played from, the base spec, `world` (the template that keeps the swarm's world; each run saves to it), `max_seconds`, the live lock (`~/lamo/tmp/live-lamo_e.lock`, which each run holds) and where screens are copied. Edit it there.
-- Make the check-in job once: `openclaw.sh cron add --name director-check-in --every 8m --session main --agent main --no-deliver --timeout-seconds 1200 --message 'Scheduled check-in: follow the Check-in program in AGENTS.md. If no run is going and none just ended, reply NO_REPLY.'`.
-- Another chat channel (Telegram, say): put its OpenClaw `channels` block in `~/lamo/openclaw-director/channels.json` and its token in `channels.env`, restart the unit, and give the check-in job `--announce --channel NAME --to TARGET` in place of `--no-deliver` (OpenClaw's channel docs).
-- A run the director started is the unit `lamo-director-STAMP` (`journalctl --user -u ...`); `swarm__stop_team_run` stops it as Ctrl-C does. Its team directory is `logs/runs/*-director-STAMP/`, as for any team run.
-- `~/lamo/openclaw-director/` only grows: don't delete its sessions, memory, specs or screens. OpenClaw's session maintenance is set to report only (`session.maintenance.mode: warn`), so it archives nothing either.
-- OpenClaw's own log is `~/lamo/openclaw-director/state/logs/`. OpenClaw deletes its dated log files after a day; the conversation itself is in the sessions.
-
 ### Mac client with a Lima sandbox
 
 `lamo_m` runs the hidden client natively on `mac-a` and Paper, liveeval, the broker and the sandbox inside its `lamo-box` Lima VM. The client uses the Apple GPU. The VM uses the `vz` driver, aarch64 Ubuntu, 6 CPUs, 16 GiB RAM and a 100 GiB disk. Its memory limit leaves 16 GiB of the Mac's 32 GiB outside the VM. No Mac directories are mounted into the guest: its checkout, worlds, templates, Podman store and workspaces live on the guest disk. OrbStack's existing machines and services are unrelated to this set.
