@@ -266,10 +266,11 @@ const fairStateBase: Observation = {
 
 const flat = (ground = "0"): NearCell[] => [{ ground }, { ground }, { ground }];
 
-test("the ground names what the guards stop for on the near ground, the nearest on each way first, then the cells straight ahead", () => {
+test("the ground names what the guards stop for on the near ground, the nearest on each way first, then the cells straight ahead and the fluids beside them", () => {
 	const ground: HeightGrid = {
 		turn: "grid turned 30° left of your view",
-		rows: [Array(5).fill("0"), Array(5).fill("0"), ["0", "0", "+1", ">=+2?", "?"], Array(5).fill("0"), Array(5).fill("0")],
+		rows: [Array(5).fill("0"), ["0", null, "0", "0", "0"], ["0", "0", "+1", ">=+2?", "?"], Array(5).fill("0"), ["0", "0", "0", null, "0"]],
+		names: [Array(5).fill(null), [null, "lava", null, null, null], Array(5).fill(null), Array(5).fill(null), [null, null, null, "water", null]],
 		near: {
 			here: { ground: "0" },
 			forward: [{ ground: "0" }, { ground: "-1" }, { ground: "-7" }],
@@ -279,7 +280,9 @@ test("the ground names what the guards stop for on the near ground, the nearest 
 		},
 	};
 
-	expect(fairState({ ...fairStateBase, heightGrid: ground }).ground).toBe("water 1 left; drop 8+ deep 2 right; drop 7 deep 3 ahead; 1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left)");
+	expect(fairState({ ...fairStateBase, heightGrid: ground }).ground).toBe(
+		"water 1 left; drop 8+ deep 2 right; drop 7 deep 3 ahead; 1-5 ahead: 0 0 +1 >=+2? ? (grid 30° left); lava 2 ahead 1 left; water 4 ahead 2 right",
+	);
 });
 
 test("with the feet in water the ground says so and names no water on the ways, as the water guard does", () => {
@@ -299,18 +302,18 @@ test("with the feet in water the ground says so and names no water on the ways, 
 });
 
 test("with the own column the ground starts at the feet, names a fluid there, and keeps a hidden one unknown", () => {
-	const wide = (feet: string | null, name: string | null): HeightGrid => ({
+	const wide = (feet: string | null, name: string | null, beside: string | null = null): HeightGrid => ({
 		from: 0,
 		turn: "grid lined up with your view",
-		rows: [Array(7).fill("0"), Array(7).fill("0"), [feet, "0", "+0.5", "?", "?", "?", "-1"], Array(7).fill("0"), Array(7).fill("0")],
-		names: [Array(7).fill(null), Array(7).fill(null), [name, ...Array(6).fill(null)], Array(7).fill(null), Array(7).fill(null)],
+		rows: [Array(7).fill("0"), [beside === null ? "0" : null, ...Array(6).fill("0")], [feet, "0", "+0.5", "?", "?", "?", "-1"], Array(7).fill("0"), Array(7).fill("0")],
+		names: [Array(7).fill(null), [beside, ...Array(6).fill(null)], [name, ...Array(6).fill(null)], Array(7).fill(null), Array(7).fill(null)],
 	});
 
 	expect(fairState({ ...fairStateBase, heightGrid: wide("?", null) }).ground).toBe("feet ?; 1-6 ahead: 0 +0.5 ? ? ? -1");
-	expect(fairState({ ...fairStateBase, heightGrid: wide(null, "water") }).ground).toBe("feet water; 1-6 ahead: 0 +0.5 ? ? ? -1");
+	expect(fairState({ ...fairStateBase, heightGrid: wide(null, "water", "lava") }).ground).toBe("feet water; 1-6 ahead: 0 +0.5 ? ? ? -1; lava 1 left of the feet");
 });
 
-test("a text over its budget keeps the status, view, entities, ground, around and chat lines whole and cuts the surfaces and the inventory", () => {
+test("a text over its budget keeps the status, view, entities, ground, around, hotbar and chat lines whole and cuts the surfaces and the inventory", () => {
 	const stack = (name: string) => ({ name, count: 64 });
 
 	const state: FairState = {
@@ -320,7 +323,7 @@ test("a text over its budget keeps the status, view, entities, ground, around an
 		coordinates: { x: 4.1, y: 70, z: -223.3 },
 		inBlock: { x: 0.6, y: 0, z: 0.17 },
 		crosshair: { kind: "target", name: "oak_log", blocks: 1 },
-		hotbar: { slots: ["oak_log", "oak_planks", "stick", "cobblestone", "crafting_table", "coal", "iron_ore", "dirt", "torch"].map(stack), selected: 0 },
+		hotbar: { slots: ["oak_log", "oak_planks", "stick", "cobblestone"].map(stack), selected: 0 },
 		inventory: ["birch_log", "spruce_log", "andesite", "diorite", "granite", "gravel", "flint", "sand"].map((name, index) => ({ group: "inventory" as const, index, item: stack(name) })),
 		entities: [{ kind: "player", name: "Wren", blocks: 3, side: "ahead", size: "large" }],
 		ground: "drop 7 deep 3 ahead; 1-5 ahead: 0 0 0 0 0",
@@ -342,8 +345,8 @@ test("a text over its budget keeps the status, view, entities, ground, around an
 	const lines = text.split("\n");
 
 	expect(text.length).toBe(STATE_TEXT_CHARS);
-	expect(lines.slice(0, 6).map((line) => line.split(/[ :]/)[0])).toEqual(["screen", "camera", "nearby", "ground", "around", "chat"]);
-	expect(lines.slice(0, 6).some((line) => line.endsWith("…"))).toBe(false);
+	expect(lines.slice(0, 7).map((line) => line.split(/[ :,]/)[0])).toEqual(["screen", "camera", "nearby", "ground", "around", "hotbar", "chat"]);
+	expect(lines.slice(0, 7).some((line) => line.endsWith("…"))).toBe(false);
 	expect(lines.at(-1)?.endsWith("…")).toBe(true);
 });
 

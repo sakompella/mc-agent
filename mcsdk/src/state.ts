@@ -3,8 +3,8 @@ import { cellHazard } from "./hazards.ts";
 import { present } from "./present.ts";
 import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Near, Observation, ScreenCues, SeenEntity, Slot, SurfaceInView, VisibleSurface } from "./public.ts";
 
-/** How many chat lines, entities, surfaces, caption rows and inventory stacks the text names at most. */
-const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12 } as const;
+/** How many chat lines, entities, surfaces, caption rows, inventory stacks and grid fluids the text names at most. */
+const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12, fluids: 3 } as const;
 
 /** The longest line of the text, in characters. */
 export const STATE_LINE_CHARS = 160;
@@ -84,19 +84,38 @@ const nearHazards = (near: Near): string[] => {
 	return [...(near.here.fluid === undefined ? [] : [`feet in ${near.here.fluid}`]), ...ways.toSorted((a, b) => a.ahead - b.ahead).map(({ text }) => text)];
 };
 
+/** The grid's rows beside its centre row, by their offset from it. */
+const SIDE_ROWS = [
+	[0, "2 left"],
+	[1, "1 left"],
+	[3, "1 right"],
+	[4, "2 right"],
+] as const;
+
 /**
- * The ground as one short text: the hazards of the near ground (`nearHazards`); on a grid with the own column, its cell under the feet; then the cells of the
- * height grid's centre row ahead, a cell the rays did not see `?`.
+ * The ground as one short text: the hazards of the near ground (`nearHazards`); on a grid with the own column, its cell under the feet; the cells of the height
+ * grid's centre row ahead, a cell the rays did not see `?`; then the fluids the grid's rays met on its side rows, nearest first.
  */
 const groundText = (grid: HeightGrid): string => {
 	const skip = grid.from === 0 ? 1 : 0;
 	const cellAt = (rank: number): string => grid.rows[2]?.[rank] ?? grid.names?.[2]?.[rank] ?? "?";
-	const width = (grid.rows[2]?.length ?? 0) - skip;
-	const centre = Array.from({ length: width }, (_, ahead) => cellAt(ahead + skip));
+	const ranks = grid.rows[2]?.length ?? 0;
+	const centre = Array.from({ length: ranks - skip }, (_, ahead) => cellAt(ahead + skip));
 	const turn = /turned (\d+)° (left|right)/.exec(grid.turn);
-	const ahead = `1-${width} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`;
+	const ahead = `1-${ranks - skip} ahead: ${centre.join(" ")}${turn === null ? "" : ` (grid ${turn[1]}° ${turn[2]})`}`;
 
-	return [...(grid.near === undefined ? [] : nearHazards(grid.near)), ...(skip === 1 ? [`feet ${cellAt(0)}`] : []), ahead].join("; ");
+	const fluids = SIDE_ROWS.flatMap(([row, side]) =>
+		Array.from({ length: ranks }, (_, rank) => {
+			const name = grid.rows[row]?.[rank] === null ? grid.names?.[row]?.[rank] : null;
+
+			return name === null || name === undefined ? [] : [{ rank, text: `${name} ${rank < skip ? `${side} of the feet` : `${rank - skip + 1} ahead ${side}`}` }];
+		}).flat(),
+	)
+		.toSorted((a, b) => a.rank - b.rank)
+		.slice(0, SHOWN.fluids)
+		.map(({ text }) => text);
+
+	return [...(grid.near === undefined ? [] : nearHazards(grid.near)), ...(skip === 1 ? [`feet ${cellAt(0)}`] : []), ahead, ...fluids].join("; ");
 };
 
 /** What `observation` and the newest `chat` lines show a player, and nothing else: the fields are copied or derived one by one, so no other field of the observation reaches it. */
@@ -204,8 +223,8 @@ const more = (items: readonly unknown[] | undefined, shown: number): string[] =>
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`, the most useful first
  * so that the budget cuts the last: the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start)
- * and crosshair; the nearest entities in view with their distances; the ground; what is useful in sight all around (with `agent.sight: "around"`); the chat;
- * the action cues; the captions; the hotbar; the inventory; the surfaces in view.
+ * and crosshair; the nearest entities in view with their distances; the ground; what is useful in sight all around (with `agent.sight: "around"`); the hotbar;
+ * the chat; the action cues; the captions; the inventory; the surfaces in view.
  * A field the client does not report, and a list with nothing in it, is left out.
  */
 export const stateText = (state: FairState): string => {
@@ -254,10 +273,10 @@ export const stateText = (state: FairState): string => {
 		seen,
 		ground === undefined ? null : `ground ${ground}`,
 		surrounding,
+		hotbarText(state.hotbar, state.inventory),
 		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
 		cues === undefined ? null : cuesText(cues),
 		captions,
-		hotbarText(state.hotbar, state.inventory),
 		state.inventory === undefined ? null : inventoryText(state.inventory),
 		shown,
 	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
