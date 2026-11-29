@@ -20,7 +20,7 @@ import { programmingAgent, type ProgrammingAgentOptions } from "./programming-ag
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
 import { jsonText } from "./run-files.ts";
-import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, skillTypeErrors } from "./refine.ts";
+import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, simCheckReady, skillSimFailures, skillTypeErrors } from "./refine.ts";
 import { DEFAULT_LIBRARY, keepAfterRun, pinLibrary, REFINE_MODEL, refineModelLayer } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage, benchStage, freeStage, runTrial, type Site, type Step, Stop, takeDownTaskWorld } from "./runner.ts";
@@ -470,18 +470,25 @@ const libraryAdd = Command.make(
 
 const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(Flag.withDescription("the library's git repository")) }, ({ repo }) =>
 	Effect.gen(function* () {
+		yield* simCheckReady;
+
 		const failures = readLibrary(resolve(repo)).flatMap((entry) => {
 			if (!entry.path.endsWith(".ts") || entry.retired !== null) return [];
 			const errors = skillTypeErrors(entryFile(entry));
+			const broken = errors === "" ? skillSimFailures(entryFile(entry)) : "";
 
-			return errors === "" ? [] : [`${entry.path}\n${errors}`];
+			return errors === "" && broken === "" ? [] : [`${entry.path}\n${errors === "" ? `broken in the game simulator: ${broken}` : errors}`];
 		});
 
-		yield* Console.log(failures.length === 0 ? "every current skill type-checks against this checkout's SDK" : failures.join("\n\n"));
+		yield* Console.log(failures.length === 0 ? "every current skill type-checks against this checkout's SDK and is not broken in the game simulator" : failures.join("\n\n"));
 
-		if (failures.length > 0) return yield* usage(`${failures.length} skills do not type-check`);
+		if (failures.length > 0) return yield* usage(`${failures.length} skills fail the check`);
 	}),
-).pipe(Command.withDescription("Type-checks every current skill of a library against this checkout's SDK, as after an SDK change (ADR-0050)."));
+).pipe(
+	Command.withDescription(
+		"Type-checks every current skill of a library against this checkout's SDK and runs it in the game simulator, as the refine step checks an edit (ADR-0050). Run it after an SDK change.",
+	),
+);
 
 const library = Command.make("library", {}, () => usage("name a library command: see library --help")).pipe(
 	Command.withDescription('The library of notes and programs a run may start with at /library (ADR-0050, RUNBOOK.md, "Library").'),

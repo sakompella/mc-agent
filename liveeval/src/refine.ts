@@ -506,22 +506,60 @@ export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK): s
 	}
 };
 
+const SKILL_CHECK = join(CHECKOUT, "sandbox", "src", "skill-check.ts");
+
+/** Runs the simulator check (`sandbox/src/skill-check.ts`) with `arg`, a skill's file or `--ready`; its exit code is 1 when the check cannot run. */
+const runSkillCheck = (arg: string) => Bun.spawnSync([process.execPath, SKILL_CHECK, arg], { cwd: join(CHECKOUT, "sandbox"), stdout: "pipe", stderr: "pipe" });
+
+/** Fails unless this checkout can run the simulator check (its sandbox image is loaded and current), so a refine or an add stops before any request rather than refusing skills for it. */
+export const simCheckReady: Effect.Effect<void, RefineFailed> = Effect.suspend(() => {
+	const ran = runSkillCheck("--ready");
+
+	return ran.exitCode === 0 ? Effect.void : Effect.fail(failed(`the skill check cannot run: ${ran.stderr.toString().trim().slice(-1000)}`));
+});
+
+/**
+ * Why a skill is broken when run in the game simulator (`sandbox/src/skill-check.ts`): it throws an error it does not handle, does not end within the check's time limit, or is
+ * refused game input without control; empty when it is not. Throws when the check itself cannot run, which `simCheckReady` rules out first.
+ */
+export const skillSimFailures = (source: string): string => {
+	const dir = mkdtempSync(join(tmpdir(), "refine-sim-"));
+
+	try {
+		writeFileSync(join(dir, "skill.ts"), source);
+		const ran = runSkillCheck(join(dir, "skill.ts"));
+
+		if (ran.exitCode !== 0) throw new Error(`the skill check could not run: ${ran.stderr.toString().trim().slice(-1000)}`);
+		// SAFETY: a check that ran prints the `SkillCheck` (`sandbox/src/skill-check.ts`) as JSON on its last line.
+		const { broken } = JSON.parse(ran.stdout.toString().trim().split("\n").at(-1) ?? "") as { broken: readonly string[] };
+
+		return broken.join("; ");
+	} finally {
+		rmSync(dir, { recursive: true, force: true });
+	}
+};
+
 export type Verdict = { readonly edit: Edit; readonly refused: string | null };
 
-/** How edits are judged: who proposes them (the refine step, or a person adding a seed) and how a skill is type-checked. */
-export type JudgeOptions = { readonly source?: Source; readonly typeErrors?: (source: string) => string };
+/** How a skill is checked: its type errors, and why it is broken in the game simulator; each "" when it passes. */
+export type SkillChecks = { readonly typeErrors?: (source: string) => string; readonly simFailures?: (source: string) => string };
+
+/** How edits are judged: who proposes them (the refine step, or a person adding a seed), and how a skill is checked. */
+export type JudgeOptions = SkillChecks & { readonly source?: Source };
 
 const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
 
 /**
  * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or retire an existing one, at most one edit
  * per path and `MAX_EDITS` in all, only a person changes a hand-written file, a retire says why in one line and names a file still current, a one-line description and
- * for a skill a one-line `run` and `prints`, evidence naming at least one of `runs` (a person's seed needs none), the size limits, the fairness lint, and a skill type-checks.
+ * for a skill a one-line `run` and `prints`, evidence naming at least one of `runs` (a person's seed needs none), the size limits, the fairness lint, and a skill type-checks and
+ * is not broken in the game simulator.
  */
 export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
 	const present = new Map(library.map((entry) => [entry.path, entry]));
 	const source = options.source ?? "refine";
 	const typeErrors = options.typeErrors ?? ((source: string) => skillTypeErrors(source));
+	const simFailures = options.simFailures ?? skillSimFailures;
 	const seen = new Set<string>();
 
 	return edits.map((edit, index): Verdict => {
@@ -568,6 +606,9 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 			const errors = typeErrors(content);
 
 			if (errors !== "") return refuse(`does not type-check against the SDK: ${errors}`);
+			const failures = simFailures(content);
+
+			if (failures !== "") return refuse(`broken in the game simulator: ${failures}`);
 		}
 
 		return { edit, refused: null };
@@ -807,7 +848,7 @@ export const harvest = (repo: string, runDirs: readonly string[], options: { rea
  * the library as it is, judges its edits, applies those accepted, and commits all of it with the index and a refine log line, unless `dryRun`, which changes nothing. The commit
  * message names the runs. A run whose records are missing fails the refine before any request.
  */
-export const refine = (repo: string, runDirs: readonly string[], options: { readonly dryRun?: boolean; readonly typeErrors?: (source: string) => string } = {}) =>
+export const refine = (repo: string, runDirs: readonly string[], options: SkillChecks & { readonly dryRun?: boolean } = {}) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {
@@ -816,8 +857,10 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
 			const ids = new Set(runs.flatMap((run) => [run.run, ...run.players.map((player) => player.run)]));
 			const library = readLibrary(repo);
 			const parent = yield* git(repo, ["rev-parse", "HEAD"]);
+
+			if (options.simFailures === undefined) yield* simCheckReady;
 			const answer = yield* model.ask(SYSTEM, requestText(library, runs, readFileSync(join(CHECKOUT, "mcsdk", "README.md"), "utf8")));
-			const verdicts = judge(yield* proposalOf(answer), library, ids, { typeErrors: options.typeErrors });
+			const verdicts = judge(yield* proposalOf(answer), library, ids, options);
 			const names = runs.map((run) => run.run);
 
 			if (options.dryRun === true) return { commit: null, runs: names, kept: [], verdicts } satisfies Refined;
@@ -839,11 +882,12 @@ export const refine = (repo: string, runDirs: readonly string[], options: { read
  * Adds or replaces a hand-written file (a seed a person wrote) in the library `repo` and commits it: the same checks as the refine step's edits but evidence, the file marked
  * `source: hand-written`, which the index shows and the refine step never changes. `edit.op` is `add` for a new file and `update` for one the library has.
  */
-export const addHandWritten = (repo: string, edit: Edit, typeErrors: (source: string) => string = (source) => skillTypeErrors(source)) =>
+export const addHandWritten = (repo: string, edit: Edit, checks: SkillChecks = {}) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {
-			const [verdict] = judge([edit], readLibrary(repo), new Set(), { source: "hand-written", typeErrors });
+			if (checks.simFailures === undefined && SKILL_PATH.test(edit.path)) yield* simCheckReady;
+			const [verdict] = judge([edit], readLibrary(repo), new Set(), { ...checks, source: "hand-written" });
 
 			if (verdict === undefined || verdict.refused !== null) return yield* Effect.fail(failed(`${edit.path} refused: ${verdict?.refused ?? "no verdict"}`));
 			applyEdits(repo, [verdict], "hand-written");

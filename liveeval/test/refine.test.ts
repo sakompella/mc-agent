@@ -18,6 +18,7 @@ import {
 	readRun,
 	refine,
 	RefineModel,
+	type SkillChecks,
 	skillTypeErrors,
 } from "../src/refine.ts";
 import { specOf } from "../src/run-spec.ts";
@@ -96,7 +97,7 @@ const learning = (run: string, path = "learnings/night-caves.md", op: Edit["op"]
 
 const SKILL = 'import { mcsdk } from "mcsdk";\n\nawait mcsdk.core.takeControl();\nconsole.log(JSON.stringify(await mcsdk.core.state()));\n';
 
-const NO_TYPE_ERRORS = (): string => "";
+const PASSES: SkillChecks = { typeErrors: () => "", simFailures: () => "" };
 
 test("a refine commits the accepted edits with the index and a log line, names the run, and gives the model the run's records and the library", async () => {
 	const t = scratch();
@@ -128,7 +129,7 @@ test("a refine commits the accepted edits with the index and a log line, names t
 			},
 		]);
 
-		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(model.layer)));
 		const refused = refined.verdicts.filter((verdict) => verdict.refused !== null).map((verdict) => verdict.edit.path);
 
 		expect(refused).toEqual(["skills/no-header.ts", "learnings/spawn.md", "learnings/other.md", "notes/x.md", "learnings/missing.md"]);
@@ -180,7 +181,7 @@ test("an update keeps the file's earlier evidence, a retire keeps the file marke
 			{ edits: [{ op: "retire", path: "learnings/night-caves.md", retired: "again", evidence: [{ run: t.run, what: "x" }], reason: "x" }, learning(t.run, "learnings/dry.md")] },
 		]);
 
-		const once = (dryRun = false) => Effect.runPromise(refine(t.repo, [t.runDir], { dryRun, typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const once = (dryRun = false) => Effect.runPromise(refine(t.repo, [t.runDir], { dryRun, ...PASSES }).pipe(Effect.provide(model.layer)));
 		const caves = () => parseEntry("learnings/night-caves.md", readFileSync(join(t.repo, "learnings", "night-caves.md"), "utf8"));
 
 		await once();
@@ -222,7 +223,7 @@ test("harvest keeps what each player left in /work/skills and /work/notes, and a
 			"shared/notes/plan.md": "Ivy mines, Wren chops.\n",
 			"shared/home/Ivy/notes.md": "my own notes\n",
 		});
-		const harvested = await Effect.runPromise(harvest(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }));
+		const harvested = await Effect.runPromise(harvest(t.repo, [team], PASSES));
 
 		expect(harvested.kept.map((kept) => [kept.path, kept.typeErrors])).toEqual([
 			[`candidates/${t.run}/skills/Chop Trees.ts`, ""],
@@ -240,13 +241,13 @@ test("harvest keeps what each player left in /work/skills and /work/notes, and a
 		place(join(t.root, "logs", "runs", later), { "run.json": readFileSync(join(t.root, "logs", "runs", t.run, "run.json"), "utf8").replaceAll(t.run, later) });
 		place(join(t.root, "logs", "programming-runs", later, "records"), { "manifest.json": "{}", "conversation.txt": "" });
 		place(join(t.root, "logs", "programming-runs", later, "records", "workspace", "notes"), { "drowning.md": "a later run's note\n" });
-		await Effect.runPromise(harvest(t.repo, [join(t.root, "logs", "runs", later)], { typeErrors: NO_TYPE_ERRORS }));
+		await Effect.runPromise(harvest(t.repo, [join(t.root, "logs", "runs", later)], PASSES));
 
 		expect(readFileSync(join(t.repo, "candidates", t.run, "notes", "drowning.md"), "utf8")).toContain("Drowned at 4:10");
 		expect(readFileSync(join(t.repo, "candidates", later, "notes", "drowning.md"), "utf8")).toBe("a later run's note\n");
 
 		const model = scripted([{ edits: [] }]);
-		const refined = await Effect.runPromise(refine(t.repo, [team], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const refined = await Effect.runPromise(refine(t.repo, [team], PASSES).pipe(Effect.provide(model.layer)));
 
 		expect(refined.kept).toHaveLength(5);
 		expect(model.asked[0]).toContain("--- /work/notes/drowning.md");
@@ -262,7 +263,7 @@ test("a model answer without edits fails the refine and leaves the library as it
 	try {
 		await Effect.runPromise(initLibrary(t.repo));
 		const head = git(t.repo, "rev-parse", "HEAD");
-		const exit = await Effect.runPromiseExit(refine(t.repo, [t.runDir]).pipe(Effect.provide(scripted([{ notEdits: true }]).layer)));
+		const exit = await Effect.runPromiseExit(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(scripted([{ notEdits: true }]).layer)));
 
 		expect(exit._tag).toBe("Failure");
 		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
@@ -272,15 +273,15 @@ test("a model answer without edits fails the refine and leaves the library as it
 	}
 });
 
-test("the judge refuses edits past the limit, oversized files and skills that do not type-check", () => {
+test("the judge refuses edits past the limit, oversized files, and skills that do not type-check or are broken in the simulator", () => {
 	const runs = new Set(["r"]);
 	const many = Array.from({ length: MAX_EDITS + 2 }, (_, index) => learning("r", `learnings/n${index}.md`));
-	const verdicts = judge(many, [], runs, { typeErrors: NO_TYPE_ERRORS });
+	const verdicts = judge(many, [], runs, PASSES);
 
 	expect(verdicts.filter((verdict) => verdict.refused === null)).toHaveLength(MAX_EDITS);
 	expect(verdicts.slice(MAX_EDITS).every((verdict) => verdict.refused?.startsWith("more than") === true)).toBe(true);
 
-	const [long] = judge([{ ...learning("r"), content: "line\n".repeat(60) }], [], runs, { typeErrors: NO_TYPE_ERRORS });
+	const [long] = judge([{ ...learning("r"), content: "line\n".repeat(60) }], [], runs, PASSES);
 
 	expect(long?.refused).toContain("over 40 lines");
 
@@ -295,9 +296,13 @@ test("the judge refuses edits past the limit, oversized files and skills that do
 		reason: "x",
 	};
 
-	const [bad] = judge([skill], [], runs, { typeErrors: () => "skill.ts(1,7): error TS2322" });
+	const [bad] = judge([skill], [], runs, { ...PASSES, typeErrors: () => "skill.ts(1,7): error TS2322" });
 
 	expect(bad?.refused).toContain("does not type-check");
+
+	const [broken] = judge([skill], [], runs, { ...PASSES, simFailures: () => "did not exit within 150 s" });
+
+	expect(broken?.refused).toBe("broken in the game simulator: did not exit within 150 s");
 });
 
 test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, lets general play advice through, and reads numbers as coordinates only in prose", () => {
@@ -362,17 +367,17 @@ test("a hand-written file is added without evidence, marked in the index, and th
 			reason: "seed",
 		};
 
-		await Effect.runPromise(addHandWritten(t.repo, seed, NO_TYPE_ERRORS));
+		await Effect.runPromise(addHandWritten(t.repo, seed, PASSES));
 		expect(git(t.repo, "log", "-1", "--format=%s")).toBe("add (hand-written): skills/status.ts");
 		expect(readFileSync(join(t.repo, "README.md"), "utf8")).toContain("`skills/status.ts`: Prints the state (hand-written)");
 
 		const { run: _run, ...noRun } = seed;
-		const exit = await Effect.runPromiseExit(addHandWritten(t.repo, { ...noRun, path: "skills/bad.ts" }, NO_TYPE_ERRORS));
+		const exit = await Effect.runPromiseExit(addHandWritten(t.repo, { ...noRun, path: "skills/bad.ts" }, PASSES));
 
 		expect(exit._tag).toBe("Failure");
 
 		const model = scripted([{ edits: [{ ...seed, op: "retire", retired: "wrong: x", evidence: [{ run: t.run, what: "x" }] }] }]);
-		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], { typeErrors: NO_TYPE_ERRORS }).pipe(Effect.provide(model.layer)));
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(model.layer)));
 
 		expect(refined.verdicts[0]?.refused).toBe("the file is hand-written; only a person changes it");
 		expect(existsSync(join(t.repo, "skills", "status.ts"))).toBe(true);
