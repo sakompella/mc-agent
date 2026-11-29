@@ -19,6 +19,7 @@ import { history, tasks } from "./history.ts";
 import { programmingAgent, type ProgrammingAgentOptions } from "./programming-agent.ts";
 import { type Continuation, continuationOf } from "./continuation.ts";
 import { reachTask } from "./reach.ts";
+import { rescore } from "./rescore.ts";
 import { jsonText } from "./run-files.ts";
 import { addHandWritten, type Edit, entryFile, harvest, initLibrary, readLibrary, refine, skillTypeErrors } from "./refine.ts";
 import { DEFAULT_LIBRARY, keepAfterRun, pinLibrary, REFINE_MODEL, refineModelLayer } from "./library.ts";
@@ -197,6 +198,23 @@ const codeMetricsCommand = Command.make(
 	{ run: Argument.String("agent-run-dir").pipe(Argument.withDescription("a programming agent's run directory, with control/trace.jsonl and records/workspace")) },
 	({ run }) => agentRunMetrics(run).pipe(Effect.flatMap((metrics) => Console.log(JSON.stringify(metrics, null, 2)))),
 ).pipe(Command.withDescription('What the agent\'s code did in one run (docs/LIVE_TESTS.md, "Code metrics").'));
+
+const rescoreCommand = Command.make(
+	"rescore",
+	{
+		runs: Argument.String("run-dir").pipe(Argument.variadic({ min: 1 }), Argument.withDescription("run directories, each with a run.json")),
+		write: Flag.Boolean("write").pipe(Flag.withDefault(false), Flag.withDescription("write rescored.json, the record by the current code, beside each run's run.json")),
+	},
+	({ runs, write }) =>
+		Effect.gen(function* () {
+			const rows = yield* rescore(runs, write);
+
+			for (const row of rows) yield* Console.log(JSON.stringify(row));
+			yield* Console.error(
+				`${rows.length} runs, ${rows.filter((row) => "changed" in row && row.changed.length > 0).length} judged otherwise, ${rows.filter((row) => "error" in row).length} unreadable`,
+			);
+		}),
+).pipe(Command.withDescription('Judges recorded runs again with the current code, one JSON line each; never changes a run\'s files (docs/LIVE_TESTS.md, "Validity").'));
 
 /** The contestant a spec names: the person `human` plays as, or the programming agent. */
 const contestantOf = (site: Site, spec: LoadedSpec, continued?: ProgrammingAgentOptions["continued"]) =>
@@ -492,7 +510,7 @@ const liveeval = Command.make("liveeval", {}, () => usage("name a command: see -
 	Command.withDescription("The live evaluator: plays the run a spec names in the real game and writes its run record (docs/LIVE_TESTS.md), and reads run records."),
 );
 
-const root = liveeval.pipe(Command.withSubcommands([run, restore, bench, library, historyCommand, exportHarbor, harborCheck, codeMetricsCommand]));
+const root = liveeval.pipe(Command.withSubcommands([run, restore, bench, library, historyCommand, rescoreCommand, exportHarbor, harborCheck, codeMetricsCommand]));
 
 /** `--set NAME` comes first and becomes LAMO_SET before any settings are read, for the commands that act on a set; a run's spec names its own. */
 const argv = process.argv[2] === "--set" ? [...process.argv.slice(0, 2), ...process.argv.slice(4)] : process.argv;
