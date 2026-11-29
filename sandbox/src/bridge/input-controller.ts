@@ -208,9 +208,10 @@ export class InputController {
 	async replace(action: AcceptedAction): Promise<ActionState> {
 		const { clock } = this.deps;
 
-		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
-
 		if (this.control !== null && this.sync !== null && clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
+
+		// After the resync: a stop may have raised the floor while it waited.
+		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
 
 		const { intent } = action;
 		const slot = slotOf(intent);
@@ -255,15 +256,14 @@ export class InputController {
 
 	private async submit(entry: Running, n: number, input: BridgeInput, deadline: Instant, frame: BridgeFrameRef): Promise<Submitted> {
 		const commandId = makeCommandId(`${entry.commandPrefix}.${n}`);
-		const control = this.control;
-		const sync = this.sync;
+		const { control, sync, generation } = this;
 
 		if (control === null || sync === null) return { unknown: commandId };
 		const sequence = ++this.sequence;
 		const sentAt = instant(this.deps.clock.now());
 
 		for (let attempt = 0; attempt < 2; attempt++) {
-			const sent = await this.deps.port.submit({ session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
+			const sent = await this.deps.port.submit({ session: control.id, generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
 
 			if (sent.isOk()) return { receipt: sent.value, sentAt };
 		}
