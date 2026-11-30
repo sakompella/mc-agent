@@ -18,7 +18,7 @@ A game-client restart or buffer loss may leave a gap. Agent code sees it as a `c
 
 ## Implementation
 
-The boot-and-counter identity, the cursor and gap handling are `chatIntake` in `sandbox/src/bridge/chat.ts`, which `sandbox/src/events.ts` runs for the run's event journal; `sandbox/src/main-loop.ts` puts other players' chat into the main conversation; the bridge format and text limits are in `mod/README.md`.
+The boot-and-counter identity, the cursor and gap handling are `chatIntake` in `sandbox/src/bridge/chat.ts`, which `sandbox/src/events.ts` runs for the run's event journal; `sandbox/src/main-loop/game-intake.ts` puts other players' chat into the main conversation; the bridge format and text limits are in `mod/README.md`.
 
 ## Evidence
 

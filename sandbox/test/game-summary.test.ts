@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type FauxResponseFactory, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
-import { openMainLoop, runStarted } from "../src/main-loop.ts";
+import { openMainLoop } from "../src/main-loop.ts";
+import { runStarted } from "../src/main-loop/prompts.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, simRuntime, testerSays } from "./support.ts";
 
