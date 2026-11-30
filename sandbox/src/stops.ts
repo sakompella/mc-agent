@@ -4,7 +4,7 @@ import type { Activity } from "./idle.ts";
  * The stops of a run: the times its main conversation's turn has ended and nothing of the agent's runs, no bash command, no program connected to the broker and no one-shot heartbeat pending.
  * Turns and bash commands are marked with `begin`, each mark passed on to `activity`; `executions` says how many programs are connected, `heartbeats` how many one-shot
  * heartbeats are pending (the agent waits on purpose for each), and `paused` whether the run is paused (a rate limit, a control outage), which is no stop either. Each time the run comes to a stop after its first turn, `nudge` is asked to send nudge number `n` and answers
- * whether it did. There is no cap: each stop is nudged, as often as it comes, until the run's time is up (the run's spend cap is the only other bound). Without `pacing` each is nudged at once.
+ * whether it did. There is no cap: each stop is nudged, as often as it comes, until the run's time is up. Without `pacing` each is nudged at once.
  * With it, a stop is nudged only after it has lasted `pacing.waitMs` once the main conversation's last `pacing.after` turns made no tool call: `replied` hears each of its replies, and
  * the replies before a stop are one turn. Anything that ends the stop first, an event that starts a turn among them, takes the place of the nudge. `later` runs a function after a delay and answers a cancel.
  * The nudge's text, with the facts the harness knows of the run, is the main loop's (`eventText`, `run-facts.ts`).

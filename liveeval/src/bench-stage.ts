@@ -214,7 +214,6 @@ export const freeStage = (
 				yield* writeCheckpoint(runDir, {
 					why,
 					played_s: (continued?.checkpoint.played_s ?? 0) + playedS,
-					spent_before_usd: continued?.spentUsd ?? 0,
 					segment: continued?.segment ?? null,
 					player: state,
 				});

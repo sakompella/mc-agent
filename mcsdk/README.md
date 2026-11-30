@@ -304,7 +304,7 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 
 `images` is up to 8 images, each a frame id from `core.observe` or `{ path }`, a PNG or JPEG file below `/work` (relative to it or absolute). The broker keeps the last 128 distinct frame ids observed in the run, in the order first observed, whatever their size or age; an id never observed, from another run or dropped since is `UnknownFrame`. Frame ids are opaque. A file must be a regular file of at most 3 MiB, reached through no symlink, and a PNG or JPEG by its first bytes. The broker never takes image URLs or bytes. A PNG goes to a model as a JPEG copy on a route with a tight request limit, as `read` shows it, and the frame or file stays as it was. A run with frames off refuses any `images` as `BadArgument` before it looks at them.
 
-Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `SpendCap`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked.
+Errors are `{ kind, message }`, `kind` one of `BadArgument`, `UnknownAlias`, `UnknownFrame`, `BadImage`, `Busy`, `ModelError`, `ClientGone` and `Cancelled`. `BadImage` carries a `reason`: `outside-workspace`, `symlink` (the file or a directory on its way), `missing`, `not-a-file`, `not-an-image`, `too-large` or `unreadable`. A refused image stops the call before any model is asked.
 
 ## `mcsdk.log`
 

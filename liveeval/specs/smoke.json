@@ -7,10 +7,5 @@
     "task": "table",
     "seed": 3
   },
-  "seconds": 120,
-  "agent": {
-    "ai_config": {
-      "spendUsd": 1
-    }
-  }
+  "seconds": 120
 }

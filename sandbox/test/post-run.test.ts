@@ -67,7 +67,6 @@ test("property: a run that reaches its time cap or that its caller finishes send
 						seconds: end === "time" ? 1 : 60,
 						set: SIM_SET,
 						disabled: [],
-						spendCapUsd: 10,
 						startEnv: (layout) => hostEnv(layout.workspace),
 					},
 					({ finish, stop }) => {

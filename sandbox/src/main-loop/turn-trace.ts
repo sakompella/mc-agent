@@ -78,7 +78,7 @@ export const traceTurn = async (loop: LoopContext, span: string, message: Assist
 			latencyMs: message.durationMs ?? null,
 			playedMs: loop.options.segmentPlayedMs(),
 			tokens: usageAttrs(message),
-			cost: message.usage.cost.total,
+			cost: loop.options.priced === false ? null : message.usage.cost.total,
 			error: message.errorMessage ?? null,
 			toolCalls: message.content.flatMap((block) => (block.type === "toolCall" ? [block.name] : [])),
 			task: child?.id ?? null,

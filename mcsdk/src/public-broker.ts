@@ -33,7 +33,6 @@ export type ErrorCode =
 	| "trace-failed"
 	| "unknown-alias"
 	| "unknown-frame"
-	| "spend-cap"
 	| "busy"
 	| "quota"
 	| "model-error"

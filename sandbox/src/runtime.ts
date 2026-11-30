@@ -8,7 +8,6 @@ import type { GamePort } from "./bridge/port.ts";
 import { type AiConfig, configuredAiOptions, isAiConfig } from "./ai-config.ts";
 import { type AiOptions, createAi } from "./ai.ts";
 import type { FrameSetting } from "./frame-format.ts";
-import { createRunSpend, type RunSpend } from "./spend.ts";
 import { writeBlob } from "./blobs.ts";
 import { type Broker, startBroker } from "./broker.ts";
 import { type EventStream, openEventLog } from "./events.ts";
@@ -97,7 +96,6 @@ export type InspectImage = (image: ImageRef) => Promise<Result<ImageInfo, Refuse
  * `about` is what the manifest says of the run that the runtime cannot find out itself.
  * `rateLimitPolicy` bounds the waits of the run's rate-limit pause, and `onRateLimitGiveUp` hears when the pause was given up on.
  * `knowledgeSeed` names a directory, an earlier workspace, whose `docs` and `code` folders fill the workspace's own, copied as root of the containers' user namespace; without it `docs` starts with the SDK's readme alone and `code` with the example programs.
- * `spendCapUsd` caps what all the run's model calls cost, in US dollars at list prices: main turns, summaries, forks and the SDK's; the run has no cap without it.
  * `reads` is the run's helper allow-list, none when absent (`DEFAULT_READS` is what a run spec supplies), recorded in the manifest and enforced by the broker.
  * `host` is what the host record keeps of how the run was launched, for `reconcile`; without it the record names no bridge.
  */
@@ -122,7 +120,6 @@ export type RuntimeOptions = {
 	reads?: readonly HelperRead[];
 	/** How far the height grid reaches, recorded in the manifest's switches (`gridAhead`, `gridOwnColumn`); the default's when left out. */
 	gridReach?: GridReach;
-	spendCapUsd?: number;
 	/** How long a `bash` call waits before it answers `running`, in milliseconds; `BASH_WAIT_MS` unless given. The run's HARNESS.md states it. */
 	bashWaitMs?: number;
 	/** Nudge pacing (`openStops`), off unless given; the run's HARNESS.md states it. */
@@ -174,8 +171,6 @@ export type Runtime = {
 	state(): Promise<StateDump | null>;
 	/** The run's model table, for the main loop's own model; null without an AI configuration. */
 	readonly ai: Pick<AiOptions, "aliases" | "models"> | null;
-	/** What the run's model calls have cost, against its cap; `capped` resolves once the cap is reached. */
-	readonly spend: RunSpend;
 	/** Closes game input for the rest of the run, through the broker: the holder loses control, its keys are released, and every later game request is refused. Papercuts filed from then on are stamped `post-run`, and the pending heartbeats end. */
 	closeGame(): Promise<void>;
 	/** Writes a span or event of the main loop into the run's trace, through the broker. */
@@ -207,12 +202,12 @@ const askRuntime = <K extends RuntimeRequest["kind"]>(socketPath: string, reques
 	});
 
 /** The run's AI options, null without an AI configuration; an invalid configuration or route credentials are an error. With frames off its models refuse images. */
-const runAiOptions = (options: RuntimeOptions, config: AiConfig | null | undefined, layout: RunLayout, fetchAs: RateLimits["fetchAs"], spend: RunSpend) =>
+const runAiOptions = (options: RuntimeOptions, config: AiConfig | null | undefined, layout: RunLayout, fetchAs: RateLimits["fetchAs"]) =>
 	Result.try(() => {
 		if (config === null) throw new Error("invalid AI config");
 
 		if (config === undefined) return null;
-		const configured = configuredAiOptions(config, layout.records, fetchAs, options.env, undefined, spend, options.run);
+		const configured = configuredAiOptions(config, layout.records, fetchAs, options.env, undefined, options.run);
 
 		return options.frames === false ? { ...configured, models: imageFree(configured.models) } : configured;
 	});
@@ -287,9 +282,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		options.rateLimitPolicy,
 	);
 
-	const spend = createRunSpend(options.spendCapUsd ?? Infinity);
-
-	const aiOptions = runAiOptions(options, config, layout, rateLimits.fetchAs, spend);
+	const aiOptions = runAiOptions(options, config, layout, rateLimits.fetchAs);
 
 	if (aiOptions.isErr()) {
 		trace.value.close();
@@ -371,7 +364,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		else hearDeath(death);
 	};
 
-	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, spend, frames: options.frames !== false, frameFormat: options.frameFormat });
+	const ai = aiOptions.value === null ? undefined : createAi({ ...aiOptions.value, images, frames: options.frames !== false, frameFormat: options.frameFormat });
 
 	const broker = await startBroker({
 		reads: options.reads,
@@ -440,7 +433,6 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 		heartbeats,
 		state: () => game.state(options.reads ?? []),
 		ai: aiOptions.value,
-		spend,
 		closeGame: async () => {
 			const closed = await ask<"control.close">({ kind: "control.close" });
 

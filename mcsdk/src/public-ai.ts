@@ -10,7 +10,7 @@ export type AiJson = string | number | boolean | null | readonly AiJson[] | { re
 export type ImageProblem = "outside-workspace" | "symlink" | "missing" | "not-a-file" | "not-an-image" | "too-large" | "unreadable";
 
 export type AiError =
-	| { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "SpendCap" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string }
+	| { kind: "BadArgument" | "UnknownAlias" | "UnknownFrame" | "Busy" | "ModelError" | "ClientGone" | "Cancelled"; message: string }
 	| { kind: "BadImage"; reason: ImageProblem; message: string };
 
 /** An image for a model: a frame id from `core.observe`, or `{ path }`, a PNG or JPEG file in the workspace, relative to `/work` or absolute below it. A run with frames off refuses every image as `BadArgument`. */

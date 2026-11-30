@@ -42,6 +42,8 @@ export type MainLoopOptions = {
 	model: ModelRef;
 	alias: string;
 	effort?: "low" | "medium" | "high" | "max";
+	/** Whether the model has a price (`ModelAlias.priced`); a turn of one without records its cost as unknown, null. Priced unless false. */
+	priced?: boolean;
 	instructions: string;
 	/** The system prompt of a fresh task child (`subagentPrompt`); `instructions` unless given. */
 	subagentInstructions?: string;
@@ -79,8 +81,8 @@ export type MainLoopOptions = {
 	 * after a compaction is sent it again before the summary (`pinObjective`).
 	 */
 	objective: string;
-	/** The alias, model and effort that write the game summaries in place of the main loop's (a run spec's `compaction.summary_alias`). */
-	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max" } | undefined;
+	/** The alias, model, effort and whether the model has a price, of the game summaries' writer in place of the main loop's (a run spec's `compaction.summary_alias`). */
+	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max"; priced?: boolean } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
 	stateDump?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */

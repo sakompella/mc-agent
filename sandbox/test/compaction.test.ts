@@ -5,7 +5,6 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@ear
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
 import { compactionFor, reportingSummaries, type SummaryCall } from "../src/compaction.ts";
-import { NO_PRICE } from "../src/models/prices.ts";
 
 /** The context sizes at which pi-durable compacts: in the background above the first, blocking the turn above the second. */
 const thresholds = (maxInput: number) => {
@@ -70,7 +69,6 @@ test("the models with a 1M window start compacting at 500k and block below their
 			sonnet: { route: "anthropic", model: "claude-sonnet-5-5" },
 			other: { route: "openai", model: "gpt-unlisted" },
 		},
-		prices: { "gpt-unlisted": NO_PRICE },
 	});
 
 	const ai = configuredAiOptions(raw, "/unused", () => fetch, {

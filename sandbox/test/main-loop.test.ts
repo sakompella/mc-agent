@@ -85,7 +85,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			objective: "walk",
 			outcome: { ended: "stopped" },
 			models: {},
-			limits: { spendUsd: 5, modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 },
+			limits: { modelCallsInFlight: 4, modelCallsInFlightPerExecution: 2, logRecords: 10_000, logBytes: 50_000_000, timeCapS: 60 },
 			switches: { heightGrid: false, crosshair: false, entities: false },
 			versions: { imageId: SIM_IMAGE_ID },
 			tools: { available: [...TOOL_NAMES], disabled: [] },

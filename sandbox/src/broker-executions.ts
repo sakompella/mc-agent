@@ -45,7 +45,7 @@ type ExecutionsOptions = {
 	control: Ownership<Execution>;
 	write: (line: Omit<TraceLine, "run">) => boolean;
 	blob?: (text: string) => string;
-	spentOn: (execution: string) => number;
+	spentOn: (execution: string) => number | null;
 	onExecutions?: (live: number) => void;
 };
 
@@ -130,7 +130,7 @@ export const openExecutions = (options: ExecutionsOptions) => {
 		});
 	};
 
-	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with `endedBy`, request and byte counters and what its paid model calls cost. */
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with `endedBy`, request and byte counters and what its model calls cost (`Ai.spentOn`). */
 	const end = (execution: Execution, endedBy: ExecutionEnd): Promise<void> => {
 		if (execution.ended) return Promise.resolve();
 		execution.ended = true;

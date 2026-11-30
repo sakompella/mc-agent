@@ -9,6 +9,7 @@ import { DIGIT, MODEL, NAME, whole } from "./harbor-scrub.ts";
 /** Labels shown as they are; any other is the operator's own text, shown as its digest. */
 const LABELS = ["programming", "human"];
 
+/** The agent outcomes shown as they are; `spend-capped` ends runs from before spend caps were dropped. */
 const AGENT_OUTCOMES = ["time", "finished", "stopped", "rate-limited", "spend-capped"];
 
 /** The agent flags shown without `--include-raw` (`sandbox/src/cli.ts`), and the values each takes. */

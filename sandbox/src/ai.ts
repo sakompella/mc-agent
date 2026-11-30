@@ -12,10 +12,10 @@ import { scrub as scrubSecret } from "./models/wire.ts";
 import type { Refusal } from "./protocol.ts";
 import { type JsonSchema, structuredOutput } from "./models/structured-output.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
-import type { RunSpend } from "./spend.ts";
 import type { Json } from "./trace.ts";
 
-export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high" | "max"; paid: boolean } & (
+/** `priced` is whether the model has a price, its list price or the AI config's; what a call of one without costs is recorded as unknown, null. */
+export type ModelAlias = { route: string; model: string; effort?: "low" | "medium" | "high" | "max"; priced: boolean } & (
 	| { kind: "llm"; target: Model<Api> }
 	| { kind: "decision"; target: ClassifierModel<ClassifierApi> }
 );
@@ -31,9 +31,6 @@ export type AiOptions = {
 	records: string;
 	fetchAs: RateLimits["fetchAs"];
 	secrets?: readonly string[];
-	/** The SDK calls' own cap: `AI_LIMITS.spendUsd` unless given. The run's whole cap is `spend`. */
-	spendUsd?: number;
-	spend?: RunSpend;
 	callsPerRun?: number;
 	callsPerExecution?: number;
 	attemptMs?: number;
@@ -45,8 +42,8 @@ export type AiOptions = {
 
 export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; attrs: Record<string, Json> };
 
-/** The run's paid spend cap and model calls in flight, per run and per execution. A configuration may lower them, never raise the call limits. */
-export const AI_LIMITS = { spendUsd: 5, callsPerRun: 4, callsPerExecution: 2 } as const;
+/** The run's model calls in flight, per run and per execution. A configuration may lower them, never raise them. */
+export const AI_LIMITS = { callsPerRun: 4, callsPerExecution: 2 } as const;
 
 type Attrs = AiResult["attrs"];
 
@@ -159,9 +156,7 @@ const answer = (models: Models, request: AiRequest, prepared: Prepared, exchange
 export const createAi = (options: AiOptions) => {
 	const executions = new Map<string, number>();
 	let inFlight = 0;
-	let spend = 0;
-	const spentBy = new Map<string, number>();
-	let paidInFlight = false;
+	const spentBy = new Map<string, number | null>();
 	const scrub = (text: string): string => (options.secrets ?? []).reduce(scrubSecret, text);
 	const blob = (body: string): string => writeBlob(join(options.records, "blobs"), scrub(body));
 
@@ -205,17 +200,6 @@ export const createAi = (options: AiOptions) => {
 		return Result.ok({ alias, onPayload: onPayload.value, images: images.value });
 	};
 
-	/** Why `alias` may not start a call for `execution` now, or undefined when it may. */
-	const admission = (alias: ModelAlias, execution: string): Refusal | undefined => {
-		if (alias.paid && paidInFlight) return refusal("busy", "a paid call is settling the run spend");
-
-		if (alias.paid && (spend >= (options.spendUsd ?? AI_LIMITS.spendUsd) || options.spend?.isCapped() === true)) return refusal("spend-cap", "the run's paid model spend cap was reached");
-
-		if (!slotFree(execution)) return refusal("busy", "the run or execution has no free model call slot");
-
-		return undefined;
-	};
-
 	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
 		const attrs: Attrs = { alias: scrub(request.model) };
 
@@ -231,22 +215,19 @@ export const createAi = (options: AiOptions) => {
 
 		if (prepared.isErr()) return refuseWith(prepared.error);
 		const { alias, images } = prepared.value;
-		const refused = admission(alias, execution);
 
-		if (refused !== undefined) return refuseWith(refused);
+		if (!slotFree(execution)) return refuseWith(refusal("busy", "the run or execution has no free model call slot"));
 		inFlight++;
-
-		if (alias.paid) paidInFlight = true;
 		executions.set(execution, (executions.get(execution) ?? 0) + 1);
 		const start = performance.now();
 		const statuses: number[] = [];
 
 		const charge = (usage: Usage): void => {
-			const cost = alias.paid ? usage.cost.total : 0;
+			const cost = alias.priced ? usage.cost.total : null;
+			const before = spentBy.get(execution) ?? 0;
 
 			attrs.cost = cost;
-			spend += cost;
-			spentBy.set(execution, (spentBy.get(execution) ?? 0) + cost);
+			spentBy.set(execution, cost === null || before === null ? null : before + cost);
 		};
 
 		const send = options.fetchAs(request.model, { statuses, attemptMs: options.attemptMs ?? 60_000 });
@@ -266,14 +247,12 @@ export const createAi = (options: AiOptions) => {
 		} finally {
 			attrs.latencyMs = performance.now() - start;
 			inFlight--;
-
-			if (alias.paid) paidInFlight = false;
 			executions.set(execution, (executions.get(execution) ?? 1) - 1);
 		}
 	};
 
-	/** What the paid model calls of `execution` cost, in US dollars, as far as they have settled. */
-	const spentOn = (execution: string): number => spentBy.get(execution) ?? 0;
+	/** What the model calls of `execution` cost, in US dollars, as far as they have settled; null when one of them cost an unknown amount. */
+	const spentOn = (execution: string): number | null => spentBy.get(execution) ?? 0;
 
 	const reserveFork = (execution: string): Result<() => void, Refusal> => {
 		if (!slotFree(execution)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });

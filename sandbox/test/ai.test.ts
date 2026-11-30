@@ -25,7 +25,7 @@ import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
 import { readTrace, tempRun } from "./support.ts";
 
-const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
+const fixture = async (policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
 	let text = "a tree";
 	let status = 200;
 	let retryAfter = "0";
@@ -104,9 +104,9 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	);
 
 	const aliases = {
-		vision: { route: "anthropic", model: target.id, paid: false, kind: "llm", target },
-		codex: { route: "openai", model: codex.id, paid: false, kind: "llm", target: codex },
-		fast: { route: "typesafeai", model: deciderModel().id, paid: true, kind: "decision", target: deciderModel() },
+		vision: { route: "anthropic", model: target.id, priced: true, kind: "llm", target },
+		codex: { route: "openai", model: codex.id, priced: false, kind: "llm", target: codex },
+		fast: { route: "typesafeai", model: deciderModel().id, priced: true, kind: "decision", target: deciderModel() },
 	} satisfies Record<string, ModelAlias>;
 
 	const run = tempRun("ai-test-");
@@ -117,7 +117,7 @@ const fixture = async (cap = 5, policy: RateLimitPolicy = RATE_LIMIT_POLICY, att
 	(await game.start()).unwrap();
 	const { fetchAs } = runRateLimits(run.layout.rateLimits, { pause: async () => true, resume: async () => undefined, giveUp: () => undefined }, policy);
 	const images = createImages(async (path) => readWorkspaceImage(run.layout.workspace, path));
-	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], spendUsd: cap, attemptMs });
+	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs, secrets: ["fake-secret"], attemptMs });
 	const broker = (await startBroker({ run: "run-1", socketPath: run.layout.socket, runtimeSocketPath: run.layout.runtimeSocket, trace, game, ai, images, papercut: () => undefined })).unwrap();
 
 	const sdk = () => connect(run.layout.socket);
@@ -230,15 +230,25 @@ test("a schema goes to each route as its native structured output, the answer is
 	}
 });
 
-test("typed decisions return choices and probabilities, count paid spend, and leave unpaid models available", async () => {
-	const run = await fixture(0.1);
+test("a call of a model with no price is sent, and the trace records its cost as unknown, null", async () => {
+	const run = await fixture();
+
+	try {
+		const sdk = await run.sdk();
+		expect(await sdk.ai.generate({ model: "codex", prompt: "unpriced" })).toMatchObject({ status: "ok" });
+		expect(readTrace(run.layout.trace).find((line) => line.kind === "model-call" && line.attrs.alias === "codex")?.attrs.cost).toBeNull();
+	} finally {
+		await run.stop();
+	}
+});
+
+test("typed decisions return choices and probabilities and record the cost the service reports", async () => {
+	const run = await fixture();
 
 	try {
 		const sdk = await run.sdk();
 		const args = { model: "fast", prompt: "pick", choices: { left: "left", right: "right" } };
 		expect(await sdk.ai.decide(args)).toEqual(Result.ok({ choice: "left", probabilities: { left: 0.8, right: 0.2 } }));
-		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
-		expect(await sdk.ai.generate({ model: "vision", prompt: "still free" })).toMatchObject({ status: "ok" });
 		expect(readTrace(run.layout.trace).find((line) => line.name === "ai.decide")?.attrs.cost).toBe(0.1);
 	} finally {
 		await run.stop();
@@ -247,7 +257,7 @@ test("typed decisions return choices and probabilities, count paid spend, and le
 
 test("429 and 529 are waited out and sent again, every attempt visible in the trace, and a wait past the pause bound returns the refusal", async () => {
 	for (const status of [429, 529]) {
-		const run = await fixture(5, { firstWaitMs: 10, maxWaitMs: 40, maxPauseMs: 500 });
+		const run = await fixture({ firstWaitMs: 10, maxWaitMs: 40, maxPauseMs: 500 });
 
 		try {
 			const sdk = await run.sdk();
@@ -269,7 +279,7 @@ test("429 and 529 are waited out and sent again, every attempt visible in the tr
 });
 
 test("each attempt of a call has its own time limit, which waits between attempts do not count, for both AI APIs", async () => {
-	const run = await fixture(5, RATE_LIMIT_POLICY, 300);
+	const run = await fixture(RATE_LIMIT_POLICY, 300);
 
 	try {
 		const sdk = await run.sdk();
@@ -288,7 +298,7 @@ test("each attempt of a call has its own time limit, which waits between attempt
 });
 
 test("both broker AI APIs end stalled bodies and free their call slots", async () => {
-	const run = await fixture(5, RATE_LIMIT_POLICY, 100);
+	const run = await fixture(RATE_LIMIT_POLICY, 100);
 
 	try {
 		const sdk = await run.sdk();
@@ -351,24 +361,6 @@ test("model text round trips except known keys, which reach neither answers nor 
 			},
 			{ testCases: 30 },
 		);
-	} finally {
-		await run.stop();
-	}
-});
-
-test("paid calls settle before admitting more spend, including a billed malformed answer", async () => {
-	const run = await fixture(0.1);
-
-	try {
-		const sdk = await run.sdk();
-		const args = { model: "fast", prompt: "pick", choices: { left: "left", right: "right" } };
-		run.set({ delay: 100, badDecision: true });
-		const first = sdk.ai.decide(args);
-		await Bun.sleep(30);
-		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "Busy" } });
-		expect(await first).toMatchObject({ status: "error", error: { kind: "ModelError" } });
-		expect(await sdk.ai.decide(args)).toMatchObject({ status: "error", error: { kind: "SpendCap" } });
-		expect(run.requests.length).toBe(1);
 	} finally {
 		await run.stop();
 	}

@@ -5,10 +5,5 @@
   ],
   "label": "terra-medium-t13",
   "set": "lamo",
-  "seconds": 1800,
-  "agent": {
-    "ai_config": {
-      "spendUsd": 20
-    }
-  }
+  "seconds": 1800
 }

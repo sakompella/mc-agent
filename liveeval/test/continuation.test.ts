@@ -24,7 +24,7 @@ const SPEC = Result.getOrThrow(
 			set: "lamo_t",
 			play: { kind: "free", objective: "Make an iron sword.", template: "free" },
 			seconds: 3600,
-			agent: { spend_cap_usd: 10, ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } }, spendUsd: 20 } },
+			agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } } } },
 		},
 		"continuation.test.ts",
 	),
@@ -69,7 +69,7 @@ const write = (path: string, text: string) => {
 	writeFileSync(path, text);
 };
 
-test("a stopped free play run keeps its world, player, play time and spend, and the next segment starts from them", async () => {
+test("a stopped free play run keeps its world, player and play time, and the next segment starts from them", async () => {
 	const root = mkdtempSync(join(tmpdir(), "liveeval-continue-"));
 	const server = join(root, "server");
 	const agentRuns = join(root, "programming-runs");
@@ -88,10 +88,6 @@ test("a stopped free play run keeps its world, player, play time and spend, and 
 
 		write(join(firstDir, "spec.json"), JSON.stringify(encodeSpec(SPEC)));
 		yield* first.checkpoint?.(PLAYER, firstDir, "stopped", 600) ?? Effect.void;
-		write(
-			join(agentRuns, first.runId, "control", "trace.jsonl"),
-			`${JSON.stringify({ run: "x", execution: null, span: "t1", parent: null, kind: "turn", name: "main", start: "2026-11-06T12:00:00Z", end: "2026-11-06T12:00:01Z", status: "ok", attrs: { cost: 1.25 } })}\n`,
-		);
 		const continueFile = join(root, "continue.json");
 
 		write(continueFile, JSON.stringify({ continue: relative(root, firstDir) }));
@@ -131,7 +127,6 @@ test("a stopped free play run keeps its world, player, play time and spend, and 
 
 	expect(continued.segment).toEqual({ index: 1, first: first.runId, previous: first.runId });
 	expect(continued.checkpoint.played_s).toBe(600);
-	expect(continued.spentUsd).toBe(1.25);
 	expect(continued.agentRun).toBe(join(agentRuns, first.runId));
 	expect(second.runId).toBe(`${first.runId}-c1`);
 	expect(second.seconds).toBe(3000);

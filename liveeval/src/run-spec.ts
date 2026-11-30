@@ -13,9 +13,9 @@ import { readWithPieces } from "./spec-pieces.ts";
 import { Rules } from "./bench-tasks.ts";
 import { TASKS as EARLY_GAME_TASKS, type TaskName as EarlyGameTask } from "./tasks.ts";
 
-/** The sandbox's own `AiConfig`, the table `--ai-config` takes: model aliases with route, model and effort, and the spend caps. */
+/** The sandbox's own `AiConfig`, the table `--ai-config` takes: model aliases with route, model and effort, prices, and the call limits. */
 export const AiConfig = Schema.declare((value: unknown): value is AiConfigType => isAiConfig(value), {
-	expected: "an AI config: aliases of { route, model, effort? }, and spendUsd, callsPerRun, callsPerExecution (sandbox/src/ai-config.ts)",
+	expected: "an AI config: aliases of { route, model, effort? }, and prices, callsPerRun, callsPerExecution (sandbox/src/ai-config.ts)",
 });
 
 const Seconds = Schema.Finite.pipe(Schema.check(Schema.isGreaterThan(0)));
@@ -105,14 +105,8 @@ export const gridReachOf = (settings: typeof HeightGridSettings.Type | undefined
 });
 
 /**
- * What all of a run's model calls may cost in US dollars at list prices, when its spec gives no `agent.spend_cap_usd`: the scenes run ten to thirty minutes, which cost at most about
- * $2.50 at the dearest hourly spend measured ($5 an hour), and a bench task may run longer. Free play has no default; its spec names one.
- */
-export const DEFAULT_SPEND_CAP_USD = { early_game: 5, reach: 5, bench: 20 } as const;
-
-/**
  * The programming agent's settings that change what it does: its AI config (inline, or a file, relative to the spec's), main model alias, helper reads, the height grid's reach, disabled tools, rate-limit pause, how long a `bash` call waits in milliseconds before it answers `running` (`bash_wait_ms`, default 15,000), seed knowledge, the library (`LibrarySettings`),
- * compaction thresholds, `spend_cap_usd`, the cap on all the run's model calls (the AI config's `spendUsd` caps the SDK's calls alone), `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
+ * compaction thresholds, `state_dump`, whether bash results, deaths and nudges end with what the newest frame shows a player,
  * `porcelain`, whether the run's `mcsdk` has `bot`, and `frames`, whether agent code and the run's models may get images, the game's frames among them (each of the last three on unless the spec turns it off), and `act`, whether the main loop has the `act` tool (off unless the spec turns it on).
  * `coordinates` (off unless the spec turns it on) gives the agent the player's feet from the world spawn the run starts at, in the SDK's observations and the state lines (ADR-0030 otherwise keeps the position out); it adds the `coordinates` read to `reads`, which can also name it.
  * `sight` (`around` by default, the user, 2026-11-22; or `screen`) is what the agent may see (ADR-0030, ADR-0052): `screen` is what a player's screen shows; `around`, the default, adds the `around` read, the blocks and entities in every direction that have a line of sight from the player's eyes within 48 blocks, for runs where turning to look costs too many turns. It never lets an input act on what it names: breaks, uses and attacks land only on what the crosshair meets. `sight` is part of the spec's digest, so runs compare only with runs of the same sight.
@@ -132,7 +126,6 @@ export const AgentSpec = Schema.Struct({
 	wiki: Schema.optionalKey(Schema.Union([Schema.Boolean, Schema.NonEmptyString])),
 	library: Schema.optionalKey(LibrarySettings),
 	compaction: Schema.optionalKey(CompactionSettings),
-	spend_cap_usd: Schema.optionalKey(Seconds),
 	state_dump: withDefault(Schema.Boolean, true),
 	porcelain: withDefault(Schema.Boolean, true),
 	frames: withDefault(Schema.Boolean, true),
@@ -199,7 +192,7 @@ export const RunSpec = Schema.Struct({
 export type RunSpec = typeof RunSpec.Type;
 
 /** A spec as a run plays it, its AI config inline. */
-export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never; readonly spend_cap_usd: number; readonly wiki?: string } };
+export type LoadedSpec = RunSpec & { readonly agent: { readonly ai_config: AiConfigType; readonly ai_config_file?: never; readonly wiki?: string } };
 
 export const encodeSpec = Schema.encodeSync(RunSpec);
 
@@ -255,7 +248,7 @@ const localPaths = (agent: RunSpec["agent"], file: string): Pick<Types.Mutable<L
 };
 
 /**
- * `spec`, the spec of `file`, as the run plays it: its spend cap, which a free play spec must name, its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
+ * `spec`, the spec of `file`, as the run plays it: its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
  * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge and library repository absolute paths. Paths in the spec are relative to `file`. Two
  * AI configs at once are refused.
  */
@@ -266,17 +259,12 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (given.length > 1) return yield* Result.fail(new SpecInvalid({ file, reason: "gives more than one AI config (ai_config, ai_config_file, --ai-config): keep one" }));
 		const from = aiConfigFile === undefined ? (named === undefined ? undefined : resolve(dirname(file), named)) : resolve(aiConfigFile);
-		const spendCap = agent.spend_cap_usd ?? (spec.play.kind === "free" ? undefined : DEFAULT_SPEND_CAP_USD[spec.play.kind]);
-
-		if (spendCap === undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "a free play spec names agent.spend_cap_usd, the most all its model calls may cost in US dollars" }));
-
 		const withCoordinates = agent.coordinates && !agent.reads.includes("coordinates") ? [...agent.reads, "coordinates" as const] : agent.reads;
 		const reads = sightReads(withCoordinates, agent.sight);
 
 		const resolved: Types.Mutable<LoadedSpec["agent"]> = {
 			...agent,
 			reads,
-			spend_cap_usd: spendCap,
 			ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)),
 		};
 
@@ -315,7 +303,7 @@ export const conditionsDigest = (spec: RunSpec): string => {
 
 /**
  * The spec player `player` of `spec`'s team plays, as `resolveSpec` makes it: the run's, on the player's set, without the team, its agent the run's with the player's own
- * settings over it, key by key; an AI config of the player's replaces the run's. Its spend cap is the player's own.
+ * settings over it, key by key; an AI config of the player's replaces the run's.
  */
 export const teamPlayerSpec = (spec: LoadedSpec, player: TeamPlayer, file: string): Result.Result<LoadedSpec, SpecInvalid> => {
 	const { team: _team, agent, ...rest } = encodeSpec(spec);

@@ -33,7 +33,7 @@ const loaded = specOf(
 		set: "lamo_t",
 		play: { kind: "early_game", task: "table", seed: 0 },
 		seconds: 30,
-		agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } }, spendUsd: 20 } },
+		agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "high" } } } },
 	},
 	"runner.test.ts",
 );

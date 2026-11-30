@@ -169,7 +169,6 @@ export const startManifest = (options: RuntimeOptions, config: AiConfig | null |
 		limits: {
 			resources: RESOURCE_LIMITS,
 			...aiLimits(config ?? undefined),
-			spendCapUsd: options.spendCapUsd ?? null,
 			controlLeaseMs: options.controlLeaseMs ?? CONTROL_LEASE_MS,
 			controlOutageMs: options.controlOutageMs ?? CONTROL_OUTAGE_MS,
 			...LOG_LIMITS,

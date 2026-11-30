@@ -34,7 +34,7 @@ const recordingHeaders = (seen: (headers: Headers) => void): FetchFunction =>
 
 /** The headers of the request a call to the alias's model sends, whatever the answer. */
 const sentHeaders = async (route: (typeof ROUTES)[number], run: string | undefined, call: "stream" | "complete" | "completeSimple" | "streamSimple", conversation?: string): Promise<Headers> => {
-	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV_WITH_HEADERS, undefined, undefined, run);
+	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV_WITH_HEADERS, undefined, run);
 	const main = ai.aliases.main;
 
 	if (main?.kind !== "llm") throw new Error("no main llm alias");
@@ -88,7 +88,7 @@ test("two runs send different X-Session-IDs, and a request that brings its own h
 	const second = await sentHeaders(route, "run-two", "completeSimple");
 
 	expect([first.get("x-session-id"), second.get("x-session-id")]).toEqual(["run-one", "run-two"]);
-	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV, undefined, undefined, "run-one");
+	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV, undefined, "run-one");
 	const main = ai.aliases.main;
 
 	if (main?.kind !== "llm") throw new Error("no main llm alias");

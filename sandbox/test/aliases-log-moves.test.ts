@@ -21,7 +21,7 @@ test("every default alias resolves through the configured provider, at its list 
 		for (const [name, configured] of Object.entries(defaults.aliases)) {
 			const alias = ai.aliases[name];
 
-			expect(alias).toMatchObject({ kind: name === "decision" ? "decision" : "llm", paid: !priced });
+			expect(alias).toMatchObject({ kind: name === "decision" ? "decision" : "llm", priced: true });
 			expect(alias?.target.id).toBe(configured.model);
 
 			if (name !== "decision") expect(ai.models.getModel("claude", configured.model)?.cost).toEqual(priced ? NO_PRICE : listPrice(configured.model));
@@ -47,7 +47,7 @@ const PREFIXES = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESA
 
 const ROUTES = ["anthropic", "openai", "typesafeai"] as const;
 
-test("a table starts when each Anthropic or OpenAI alias has its endpoint pair and a list or configured price, prices every alias, and scrubs every key it is given", () => {
+test("a table starts when each Anthropic or OpenAI alias has its endpoint pair, prices each alias at its configured or list price, marks a model with neither unpriced, and scrubs every key it is given", () => {
 	hegel.test((tc) => {
 		const aliases = tc.draw(gs.arrays(gs.sampledFrom(ROUTES.flatMap((route) => ROUTE_MODELS[route].map((model) => ({ route, model })))), { maxSize: 4 }));
 
@@ -60,9 +60,7 @@ test("a table starts when each Anthropic or OpenAI alias has its endpoint pair a
 		const prices = Object.fromEntries(named.flatMap((model) => (tc.draw(gs.booleans()) ? [[model, { input: rate(), output: rate(), cacheRead: rate(), cacheWrite: rate() }]] : [])));
 		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(aliases.map((alias, index) => [`a${index}`, alias])), prices });
 
-		const starts = aliases.every(
-			({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (model in prices || !model.endsWith("unlisted"))),
-		);
+		const starts = aliases.every(({ route }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env));
 
 		const ai = Result.try(() => configuredAiOptions(raw, "/unused", () => fetch, env));
 
@@ -76,8 +74,8 @@ test("a table starts when each Anthropic or OpenAI alias has its endpoint pair a
 
 			expect([alias?.route, alias?.kind]).toEqual([route, route === "typesafeai" ? "decision" : "llm"]);
 
-			if (configured !== undefined) expect([alias?.target.cost, alias?.paid]).toEqual([configured, Object.values(configured).some((each) => each > 0)]);
-			else expect(alias?.paid).toBe(true);
+			if (configured !== undefined) expect([alias?.target.cost, alias?.priced]).toEqual([configured, true]);
+			else expect(alias?.priced).toBe(!model.endsWith("unlisted"));
 		}
 
 		expect([...(ai.value.secrets ?? [])].sort()).toEqual(

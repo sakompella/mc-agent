@@ -5,10 +5,9 @@ import { Value } from "typebox/value";
 import defaults from "../ai-defaults.json";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
-import { isPaid, listPrice, type Price } from "./models/prices.ts";
+import { listPrice, NO_PRICE, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
-import { createRunSpend, meteredBy, type RunSpend } from "./spend.ts";
 
 /** The APIs an alias can name: Anthropic Messages for Claude, OpenAI Responses for GPT, and the TypeSafe decisions request for `ai.decide`. */
 const Route = Type.Union([Type.Literal("anthropic"), Type.Literal("openai"), Type.Literal("typesafeai")]);
@@ -52,7 +51,6 @@ export const AiConfig = Type.Object(
 		),
 		/** What this run's endpoints charge for a model in USD per million tokens, by model id, where it is not the model's list price: 0 for an endpoint that costs the run nothing. */
 		prices: Type.Optional(Type.Record(Type.String(), ModelPrice)),
-		spendUsd: Type.Optional(Type.Number({ minimum: 0 })),
 		callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })),
 		callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })),
 	},
@@ -68,7 +66,6 @@ export const DEFAULT_AI_CONFIG: AiConfig = Value.Parse(AiConfig, defaults);
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({
-	spendUsd: raw?.spendUsd ?? AI_LIMITS.spendUsd,
 	modelCallsInFlight: raw?.callsPerRun ?? AI_LIMITS.callsPerRun,
 	modelCallsInFlightPerExecution: raw?.callsPerExecution ?? AI_LIMITS.callsPerExecution,
 });
@@ -117,9 +114,8 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
  * The aliases of `raw` as model targets. The Anthropic and OpenAI endpoints are read here, so a run whose table names one without it does
  * not start; the TypeSafe endpoint is read at each call, so the default table runs without it and only `ai.decide` fails.
  *
- * A model costs its price in the table's `prices`, else its list price; a Claude or GPT model with neither does not start, nor does a
- * table that prices a model no alias names. A model whose price is 0 is not paid: its calls never count against the spend cap. Every
- * call of a paid model, the main loop's, its summaries', its forks' and the SDK's, counts against `spend`, the run's whole spend cap.
+ * A model costs its price in the table's `prices`, else its list price; a Claude or GPT model with neither runs at `NO_PRICE`,
+ * and its alias is not `priced`, so the records keep what its calls cost as unknown. A table that prices a model no alias names does not start.
  */
 export const configuredAiOptions = (
 	raw: Static<typeof AiConfig>,
@@ -127,7 +123,6 @@ export const configuredAiOptions = (
 	fetchAs: RateLimits["fetchAs"],
 	env: NodeJS.ProcessEnv = process.env,
 	mainLoopAttemptMs = MAIN_LOOP_ATTEMPT_MS,
-	spend: RunSpend = createRunSpend(Infinity),
 	run?: string,
 ): Omit<AiOptions, "images"> => {
 	const endpoint = (route: Route) => {
@@ -142,13 +137,8 @@ export const configuredAiOptions = (
 		return { baseUrl: required(`${ENV_PREFIX[route]}_BASE_URL`), apiKey: required(`${ENV_PREFIX[route]}_API_KEY`) };
 	};
 
-	const price = (model: string): Price => {
-		const priced = raw.prices?.[model] ?? listPrice(model);
-
-		if (priced === undefined) throw new Error(`${model} has no list price and the AI config gives it no price`);
-
-		return priced;
-	};
+	const priceOf = (model: string): Price | undefined => raw.prices?.[model] ?? listPrice(model);
+	const price = (model: string): Price => priceOf(model) ?? NO_PRICE;
 
 	/**
 	 * The run's id as `X-Session-ID` on every request of every model, the main loop's, its task children's, its summaries' and the SDK's
@@ -162,11 +152,11 @@ export const configuredAiOptions = (
 	for (const [name, alias] of Object.entries(raw.aliases)) {
 		if (alias.route === "anthropic") {
 			const provider = claudeProvider(endpoint("anthropic"), alias.model, price, { ...customHeaders("anthropic", env), ...session });
-			models.setProvider(meteredBy(sendingBy(provider, mainLoop), spend));
+			models.setProvider(sendingBy(provider, mainLoop));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
 			if (target === undefined) throw new Error("Claude alias model is missing");
-			aliases[name] = { ...alias, kind: "llm", paid: isPaid(target.cost), target };
+			aliases[name] = { ...alias, kind: "llm", priced: priceOf(alias.model) !== undefined, target };
 		} else if (alias.route === "openai") {
 			const { baseUrl, apiKey } = endpoint("openai");
 
@@ -188,24 +178,21 @@ export const configuredAiOptions = (
 
 			const previous = models.getModels("openai");
 			models.setProvider(
-				meteredBy(
-					sendingBy(
-						createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
-						mainLoop,
-					),
-					spend,
+				sendingBy(
+					createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
+					mainLoop,
 				),
 			);
-			aliases[name] = { ...alias, kind: "llm", paid: isPaid(target.cost), target };
+			aliases[name] = { ...alias, kind: "llm", priced: priceOf(alias.model) !== undefined, target };
 		} else {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });
-			models.setProvider(meteredBy(provider, spend));
+			models.setProvider(provider);
 			const known = models.getModelOfType("classifier", provider.id, alias.model);
 
 			if (known === undefined) throw new Error("unknown decision model in AI config");
 			const configured = raw.prices?.[alias.model];
 			const target = configured === undefined ? known : { ...known, cost: configured };
-			aliases[name] = { ...alias, kind: "decision", paid: isPaid(target.cost), target };
+			aliases[name] = { ...alias, kind: "decision", priced: true, target };
 		}
 	}
 
@@ -215,5 +202,5 @@ export const configuredAiOptions = (
 
 	const secrets = Object.values(ENV_PREFIX).flatMap((prefix) => env[`${prefix}_API_KEY`] || []);
 
-	return { aliases, models, records, fetchAs, secrets, spendUsd: raw.spendUsd, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
+	return { aliases, models, records, fetchAs, secrets, callsPerRun: raw.callsPerRun, callsPerExecution: raw.callsPerExecution };
 };

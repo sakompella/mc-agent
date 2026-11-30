@@ -59,7 +59,7 @@ const spentOf = (run: Run) => memo(spent, run, ({ moments }) => moments.flatMap(
 
 /**
  * Turns, compaction summaries, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown.
- * The spend per play-minute is that spend over the play time at the newest turn or summary counted; a run from before play time was recorded has none.
+ * The spend is unknown once a counted moment's cost is, as a call of a model with no price records it. The spend per play-minute is that spend over the play time at the newest turn or summary counted; a run from before play time was recorded has none.
  */
 const statsView = (h: H, run: Run, reached: number): Html => {
 	const counted = spentOf(run).filter((moment) => moment.at <= reached);
@@ -72,7 +72,8 @@ const statsView = (h: H, run: Run, reached: number): Html => {
 	);
 
 	const summaries = counted.filter((moment) => moment.kind === "compaction").length;
-	const cost = sum((moment) => moment.cost);
+	const cost = sum((moment) => moment.cost ?? 0);
+	const unknownCost = counted.some((moment) => moment.cost === null);
 	const playedMs = Math.max(0, ...counted.flatMap((moment) => (moment.kind === "llm" || moment.playedMs === null ? [] : [moment.playedMs])));
 	const stat = (name: string, value: string, title = ""): Html => h.span(title === "" ? [] : [h.Title(title)], [`${name} `, h.b([], [value])]);
 
@@ -103,8 +104,8 @@ const statsView = (h: H, run: Run, reached: number): Html => {
 					" cached",
 				],
 			),
-			...(cost > 0 ? [stat("spend", `$${cost.toFixed(2)}`)] : []),
-			...(cost > 0 && playedMs > 0
+			...(unknownCost ? [stat("spend", "unknown", "a model with no price was called, so what its calls cost is not known")] : cost > 0 ? [stat("spend", `$${cost.toFixed(2)}`)] : []),
+			...(!unknownCost && cost > 0 && playedMs > 0
 				? [stat("spend/play-min", `$${((cost * 60_000) / playedMs).toFixed(2)}`, "spend per minute of play, as of the newest turn: time paused for a rate limit is not play")]
 				: []),
 		],

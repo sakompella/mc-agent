@@ -403,7 +403,7 @@ test("a spec's library repository is relative to the spec, and the run pins its 
 		const file = join(t.root, "spec.json");
 
 		const spec = Result.getOrThrow(
-			specOf({ play: { kind: "free", objective: "x" }, agent: { spend_cap_usd: 1, ai_config: { aliases: { main: { route: "anthropic", model: "m" } } }, library: { repo: "library" } } }, file),
+			specOf({ play: { kind: "free", objective: "x" }, agent: { ai_config: { aliases: { main: { route: "anthropic", model: "m" } } }, library: { repo: "library" } } }, file),
 		);
 
 		expect(spec.agent.library).toEqual({ repo: t.repo, ref: "HEAD", refine: false });

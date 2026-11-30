@@ -11,10 +11,6 @@
   },
   "seconds": 600,
   "agent": {
-    "ai_config": {
-      "spendUsd": 5
-    },
-    "spend_cap_usd": 5,
     "frames": false,
     "coordinates": true
   },

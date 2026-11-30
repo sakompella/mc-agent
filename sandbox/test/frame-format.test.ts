@@ -111,7 +111,7 @@ const sentWith = async (setting: FrameSetting | undefined, frames?: boolean) => 
 	const target = models.getModel("faux-frames", "faux");
 
 	if (target === undefined) throw new Error("no faux model");
-	const aliases = { look: { route: "anthropic", model: "faux", paid: false, kind: "llm", target } } satisfies Record<string, ModelAlias>;
+	const aliases = { look: { route: "anthropic", model: "faux", priced: true, kind: "llm", target } } satisfies Record<string, ModelAlias>;
 	const images = createImages(async () => ({ ok: true, image: FRAME }));
 	const ai = createAi({ aliases, models, images, records: run.layout.records, fetchAs: () => fetch, frameFormat: setting, frames });
 	const request: AiRequest = { id: "1", kind: "ai.generate", model: "look", prompt: "what is on screen", images: [{ path: "frame.png" }] };
