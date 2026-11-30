@@ -11,7 +11,9 @@ import { placesOf } from "@lamo/liveeval/world-backup";
 import { Effect, Exit, type FileSystem, Layer, Schema } from "effect";
 import { Bridge, BridgeUnavailable, type Json } from "../src/bridge.ts";
 import { controlSession } from "../src/bridge-control.ts";
-import { BARRELS, driver, inventoryCheck, matches, PLAYER_SLOTS, plain, recorded, restoreFixture, saveFixture, type Screen, setGameMode, slotItems } from "../src/inventory-check.ts";
+import { inventoryCheck, recorded } from "../src/inventory-check.ts";
+import { driver, matches, type Screen, slotItems } from "../src/inventory-check-driver.ts";
+import { BARRELS, PLAYER_SLOTS, plain, restoreFixture, saveFixture, setGameMode } from "../src/inventory-check-fixture.ts";
 import { scriptedRcon } from "../src/testing/scripted-rcon.ts";
 
 const DATA = "has the following entity data: ";
