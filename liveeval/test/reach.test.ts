@@ -4,7 +4,8 @@ import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
 import { POLL_S, reach, reachTask, STALL_S, verifierOf } from "../src/reach.ts";
 import type { Position } from "../src/replies.ts";
-import { drawScene, groundY, target } from "../src/scene.ts";
+import { groundY, target } from "../src/scene.ts";
+import { drawScene } from "../src/scene-draw.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
 const SCENE = Effect.runSync(drawScene("cliff_ledge", 0));

@@ -34,7 +34,7 @@ import { runTrial, Stop } from "./runner.ts";
 import type { Site } from "./stage.ts";
 import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
 import { entryOf, runTeam } from "./team.ts";
-import { drawScene } from "./scene.ts";
+import { drawScene } from "./scene-draw.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";

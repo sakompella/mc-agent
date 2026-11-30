@@ -8,7 +8,7 @@ import { fmean, fsum, round } from "@lamo/core/python-numbers";
 import { arenaStage } from "@lamo/liveeval/arena-stage";
 import { attemptAll, PartialCleanup } from "@lamo/liveeval/cleanup-steps";
 import type { Site } from "@lamo/liveeval/stage";
-import { drawScene } from "@lamo/liveeval/scene";
+import { drawScene } from "@lamo/liveeval/scene-draw";
 import { LOG } from "@lamo/liveeval/tasks";
 import { startRun, stopRun } from "@lamo/liveeval/telemetry";
 import { placesOf } from "@lamo/liveeval/world-backup";

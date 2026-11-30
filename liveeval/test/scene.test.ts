@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Effect, Schema } from "effect";
-import { ARENA_BOX, blocksOf, commands, digest, drawScene, FAMILIES, FAMILY_REVISION, groundY, PARK_CELL, problems, Scene, trunk } from "../src/scene.ts";
+import { ARENA_BOX, blocksOf, commands, digest, FAMILIES, FAMILY_REVISION, groundY, PARK_CELL, problems, Scene, trunk } from "../src/scene.ts";
+import { drawScene } from "../src/scene-draw.ts";
 
 /** `python_draws.py cliff_ledge 0` and `early_game 3`: what Python drew, at its revision 0. */
 const PYTHON_SCENES = [

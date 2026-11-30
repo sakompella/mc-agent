@@ -19,7 +19,7 @@ import { attemptAll } from "../src/cleanup-steps.ts";
 import { runTrial, Stop } from "../src/runner.ts";
 import type { Site } from "../src/stage.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
-import { drawScene } from "../src/scene.ts";
+import { drawScene } from "../src/scene-draw.ts";
 import { TASKS } from "../src/tasks.ts";
 import { Telemetry } from "../src/telemetry.ts";
 import { TestBots } from "../src/test-bots.ts";

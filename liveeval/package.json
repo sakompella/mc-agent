@@ -30,6 +30,7 @@
     "./run-spec": "./src/run-spec.ts",
     "./runner": "./src/runner.ts",
     "./scene": "./src/scene.ts",
+    "./scene-draw": "./src/scene-draw.ts",
     "./scoring": "./src/scoring.ts",
     "./stage": "./src/stage.ts",
     "./tasks": "./src/tasks.ts",
