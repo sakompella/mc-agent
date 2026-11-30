@@ -33,6 +33,41 @@ const SAFE_HREF = /^https?:\/\//;
 
 const SPECIALS = /[`*[]/;
 
+/** What one marker at the start of the text reads as, and how many characters it takes. */
+interface Read {
+	readonly parts: ReadonlyArray<Inline>;
+	readonly length: number;
+}
+
+/** The code span, strong or emphasis `marker` opens at the start of `rest`, if it closes. */
+const delimited = (rest: string, marker: string | undefined): Read | undefined => {
+	const close = marker === "`" || marker === "**" || marker === "*" ? rest.indexOf(marker, marker.length) : -1;
+
+	if (marker === "`" && close > 1) return { parts: [Inline.Code({ text: rest.slice(1, close) })], length: close + 1 };
+
+	if (marker === "**" && close > 2) return { parts: [Inline.Strong({ children: parseInline(rest.slice(2, close)) })], length: close + 2 };
+
+	if (marker === "*" && close > 1 && !/\s/.test(rest[1] ?? " ") && rest[close + 1] !== "*") return { parts: [Inline.Em({ children: parseInline(rest.slice(1, close)) })], length: close + 1 };
+
+	return undefined;
+};
+
+/** The link at the start of `rest`: a link for an http(s) target, else its label and the target as text. */
+const linked = (rest: string, marker: string | undefined): Read | undefined => {
+	if (marker !== "[" || !LINK.test(rest)) return undefined;
+	const [whole = "", label = "", href = ""] = LINK.exec(rest) ?? [];
+	const children = parseInline(label);
+
+	return { parts: SAFE_HREF.test(href) ? [Inline.Link({ href, children })] : [...children, text(` (${href})`)], length: whole.length };
+};
+
+/** The text at the start of `rest`, which starts with one of `SPECIALS`; a marker that opens nothing is plain text. */
+const special = (rest: string): Read => {
+	const marker = rest.startsWith("**") ? "**" : rest[0];
+
+	return delimited(rest, marker) ?? linked(rest, marker) ?? { parts: [text(marker === "**" ? "**" : (marker ?? ""))], length: marker === "**" ? 2 : 1 };
+};
+
 export const parseInline = (source: string): ReadonlyArray<Inline> => {
 	const out: Array<Inline> = [];
 	let rest = source;
@@ -46,31 +81,9 @@ export const parseInline = (source: string): ReadonlyArray<Inline> => {
 		}
 
 		if (at > 0) out.push(text(rest.slice(0, at)));
-		rest = rest.slice(at);
-		const marker = rest.startsWith("**") ? "**" : rest[0];
-		const close = marker === "`" || marker === "**" || marker === "*" ? rest.indexOf(marker, marker.length) : -1;
-
-		if (marker === "`" && close > 1) {
-			out.push(Inline.Code({ text: rest.slice(1, close) }));
-			rest = rest.slice(close + 1);
-		} else if (marker === "**" && close > 2) {
-			out.push(Inline.Strong({ children: parseInline(rest.slice(2, close)) }));
-			rest = rest.slice(close + 2);
-		} else if (marker === "*" && close > 1 && !/\s/.test(rest[1] ?? " ") && rest[close + 1] !== "*") {
-			out.push(Inline.Em({ children: parseInline(rest.slice(1, close)) }));
-			rest = rest.slice(close + 1);
-		} else if (marker === "[" && LINK.test(rest)) {
-			const [whole = "", label = "", href = ""] = LINK.exec(rest) ?? [];
-			const children = parseInline(label);
-
-			if (SAFE_HREF.test(href)) out.push(Inline.Link({ href, children }));
-			else out.push(...children, text(` (${href})`));
-
-			rest = rest.slice(whole.length);
-		} else {
-			out.push(text(marker === "**" ? "**" : (marker ?? "")));
-			rest = rest.slice(marker === "**" ? 2 : 1);
-		}
+		const read = special(rest.slice(at));
+		out.push(...read.parts);
+		rest = rest.slice(at + read.length);
 	}
 
 	return out;

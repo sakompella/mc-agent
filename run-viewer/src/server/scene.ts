@@ -109,6 +109,20 @@ const SIDES: ReadonlyArray<readonly [number, number, number]> = [
 	[1, 0, 0],
 ];
 
+/** The sides of a block of `model` that its neighbours (`neighbour`, by offset) leave open, a bit for each side of `SIDES`: no block there, or one that neither hides it nor is its own fluid. */
+const openSides = (model: Baked, neighbour: (dx: number, dy: number, dz: number) => Baked | undefined): number => {
+	let open = 0;
+
+	for (let side = 0; side < 6; side += 1) {
+		const [dx = 0, dy = 0, dz = 0] = SIDES[side] ?? [];
+		const next = neighbour(dx, dy, dz);
+
+		if (next === undefined || !(next.occludes || (model.fluid !== null && next.fluid === model.fluid))) open |= 1 << side;
+	}
+
+	return open;
+};
+
 /** For each block drawn: x and z less `origin`, y, its model and the sides its neighbours leave open (`Scene.blocks`), from the columns' blocks at or above `floor`. */
 export const visibleBlocks = (
 	columns: ReadonlyArray<Column>,
@@ -151,14 +165,7 @@ export const visibleBlocks = (
 				if (model === undefined || y < floor) continue;
 				const x = column.cx * 16 + (index & 15);
 				const z = column.cz * 16 + ((index >> 4) & 15);
-				let open = 0;
-
-				for (let side = 0; side < 6; side += 1) {
-					const [dx = 0, dy = 0, dz = 0] = SIDES[side] ?? [];
-					const next = bakedAt(x + dx, y + dy, z + dz);
-
-					if (next === undefined || !(next.occludes || (model.fluid !== null && next.fluid === model.fluid))) open |= 1 << side;
-				}
+				const open = openSides(model, (dx, dy, dz) => bakedAt(x + dx, y + dy, z + dz));
 
 				if (open === 0 && model.quads.every((quad) => quad.cull !== null)) continue;
 				out.push(x - origin[0], y, z - origin[1], indexOf(section.palette[entry] ?? "air"), open);
@@ -216,8 +223,8 @@ const SCENES_KEPT = 4;
 
 const scenes = new Map<string, Scene>();
 
-/** The scene of run `id`, from its record in `evalsRoot`; a run with no record, no telemetry or no world it can read is unavailable, with the reason. */
-export const sceneOf = (evalsRoot: string, id: string, placesOf: (set: string) => WorldPlaces | undefined): Scene | SceneUnavailable => {
+/** Where run `id`'s scene is read from: its record, its server telemetry and who played, the worlds and the client jar; or why it is unavailable. */
+const sourceOf = (evalsRoot: string, id: string, placesOf: (set: string) => WorldPlaces | undefined) => {
 	const facts = decodedFile(RunFacts, join(evalsRoot, id, "run.json"));
 
 	if (facts === undefined) return new SceneUnavailable({ reason: `run ${id} has no run record` });
@@ -237,6 +244,16 @@ export const sceneOf = (evalsRoot: string, id: string, placesOf: (set: string) =
 	const jar = jarOf(places.server);
 
 	if (worlds.length === 0 || jar === undefined) return new SceneUnavailable({ reason: worlds.length === 0 ? `no world for run ${id}` : `no client jar in ${places.server}/bluemap` });
+
+	return { facts, telemetry, roster, stat, worlds, jar };
+};
+
+/** The scene of run `id`, from its record in `evalsRoot`; a run with no record, no telemetry or no world it can read is unavailable, with the reason. */
+export const sceneOf = (evalsRoot: string, id: string, placesOf: (set: string) => WorldPlaces | undefined): Scene | SceneUnavailable => {
+	const source = sourceOf(evalsRoot, id, placesOf);
+
+	if (source instanceof SceneUnavailable) return source;
+	const { facts, telemetry, roster, stat, worlds, jar } = source;
 	const key = JSON.stringify([id, String(stat.mtimeNs), worlds]);
 	const kept = scenes.get(key);
 
