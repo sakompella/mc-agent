@@ -8,7 +8,8 @@ import type { AcceptedAction, ActionOutcome, ClickTarget, EventBody, MotorIntent
 import { bridgeInstant, type ChatSendId, chatSendId, commandId, fence, instant, mintId, observationId, sessionId } from "../src/bridge/ids.ts";
 import { InputController } from "../src/bridge/input-controller.ts";
 import type { Ahead, GridFrom, HeightGrid } from "../src/bridge/height-grid.ts";
-import { BridgePort, type PngLevel, type ReadRefusal } from "../src/bridge/bridge-port.ts";
+import { BridgePort, type PngLevel } from "../src/bridge/bridge-port.ts";
+import type { ReadRefusal } from "../src/bridge/frame-reads.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { SimChat } from "./sim/sim-chat.ts";
 import { SimModEvents } from "./sim/sim-mod-events.ts";

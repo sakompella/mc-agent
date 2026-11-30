@@ -23,28 +23,17 @@ import {
 	type StopReceipt,
 	type SubmitCommand,
 } from "./port.ts";
-import type { Camera, Coordinates, InBlock } from "../../../mcsdk/src/public.ts";
-import { parseCrosshair } from "./crosshair.ts";
-import { type FrameSize, parseEntities } from "./entities.ts";
-import { parseScreenCues } from "./screen-cues.ts";
 import { parseSubtitleRead, type SubtitleRead } from "./subtitles.ts";
 import { parseGameEventRead, type GameEventRead } from "./game-events.ts";
-import { parseAround } from "./around.ts";
-import { parseSurfaces } from "./surfaces.ts";
-import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
 import type { ScreenState } from "./screen.ts";
 import { ModControl } from "./mod-control.ts";
 import { controlRequest } from "./control-wire.ts";
 import { CONTROL_LEASE_MS, LeaseKeeper, type RenewalEvent } from "./lease.ts";
 import { threadLease } from "./lease-thread.ts";
 import { parseModScreen } from "./mod-screen.ts";
-
-/** A bridge answer read whole. */
-type Answer = { status: number; ok: boolean; headers: Headers; body: Uint8Array };
-
-/** The body of `answer` as JSON. */
-// SAFETY: a body that parses is JSON data; each caller checks its shape.
-const jsonOf = (answer: Answer): Result<JsonValue, unknown> => Result.try(() => JSON.parse(new TextDecoder().decode(answer.body)) as JsonValue);
+import { type Answer, jsonOf } from "./bridge-answer.ts";
+import { frameHeadersOf } from "./frame-headers.ts";
+import { type FrameReadOptions, FrameReads } from "./frame-reads.ts";
 
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
 const REF_MEMORY = 512;
@@ -64,7 +53,7 @@ export type InputBody = {
 	click?: ClickTarget & { button: "left" | "right"; shift: boolean; screen: number };
 };
 
-export type BridgePortOptions = {
+export type BridgePortOptions = FrameReadOptions & {
 	onControlLost?: (session: ControlSessionId) => void;
 	onRenewal?: (event: RenewalEvent) => void;
 	/** How long the mod keeps the control session without a renewal, 1 to 5000 ms; a bridge far from the broker needs more than the default to ride out a slow round trip. */
@@ -77,30 +66,6 @@ export type BridgePortOptions = {
 	timeoutMs?: number;
 	/** The most a chat send may take. The mod waits up to 2 s for the client thread to take the message, so the default is longer. */
 	sendChatTimeoutMs?: number;
-	/** Ask the mod for its height grid with every frame (a run spec's `agent.reads` with `heightGrid`). Off by default: then `/height-grid` is never requested. */
-	heightGrid?: boolean;
-	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
-	gridNames?: boolean;
-	/** With the height grid, ask for this many cells ahead, 5 to 10 (`agent.height_grid.ahead`, `&ahead=K`). Unset or 5: the request does not say, and the mod gives 5. */
-	gridAhead?: Ahead | null;
-	/** First forward rank, 0 for the own column and its neighbours, or 1 by default. */
-	gridFrom?: GridFrom;
-	/** Told once per read when the mod refuses its request with a 400 (a mod older than the query, say): the read is then not asked again. Default: nobody is told. */
-	onRefusedRead?: (refusal: ReadRefusal) => void;
-	/** The same for the crosshair target (`crosshair`, `/crosshair`). */
-	crosshair?: boolean;
-	/** The same for the entities in view (`entities`, `/entities`). */
-	entities?: boolean;
-	/** `entities` asks the mod to name the visible dropped items it can (`&items=1`). */
-	itemNames?: boolean;
-	/** The same for the visible block surfaces (`visibleSurfaces`, `/visible-surfaces`). */
-	visibleSurfaces?: boolean;
-	/** The same for what is in sight in every direction (`around`, `/around`; relaxed sight, ADR-0052). With `coordinates` the request also asks for where each thing is (`&position=1`). */
-	around?: boolean;
-	/** Ask the mod for the player's feet from the world spawn with every frame (`&position=1`, the `coordinates` read). Off by default: then the frame request does not say, and the mod sends no position. */
-	coordinates?: boolean;
-	/** The same for the drawn action cues (`screenCues`, `/screen-cues`). */
-	screenCues?: boolean;
 	/** Poll the mod's caption changes (`subtitles`, `/subtitles`), which also has the mod turn the client's subtitle option on while they are polled. Off by default: then `/subtitles` is never requested. */
 	subtitles?: boolean;
 	/** The zlib level of the frame PNG (`--png-level`). Unset or null: the request names none and the mod uses its default, level 1. */
@@ -114,23 +79,6 @@ const PNG_LEVELS = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9] as const;
 
 export type PngLevel = (typeof PNG_LEVELS)[number];
 
-/** A read the mod answered 400, which the port then stops asking for. [query] is what followed the path. */
-export type ReadRefusal = { path: string; query: string; status: number };
-
-/** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
-const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "around", "screenCues"] as const;
-
-type ReadName = (typeof READ_NAMES)[number];
-
-const READ_PATH: Record<ReadName, string> = {
-	heightGrid: "/height-grid",
-	crosshair: "/crosshair",
-	entities: "/entities",
-	visibleSurfaces: "/visible-surfaces",
-	around: "/around",
-	screenCues: "/screen-cues",
-};
-
 /** How long `newestFrame` waits for a frame encoder when the client answers `429 Encoder busy` (another program is reading a frame, or the viewer or recorder is), and how long it waits between asks: the observe's own wait. */
 const ENCODER_WAIT_MS = 500;
 
@@ -143,45 +91,6 @@ const MAX_HOLD_MS = 5000;
 const HOLD_KEYS: readonly BridgeKey[] = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"];
 
 const ScreenIdentityBody = Type.Object({ screen_id: Type.Integer({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER }) });
-
-/** The `X-Screen-Id` of a frame: a positive integer, or null when the mod sent none (an older mod) or something else. */
-const screenIdOf = (header: string | null): number | null => {
-	if (header === null) return null;
-	const id = Number(header);
-
-	return Number.isSafeInteger(id) && id >= 1 ? id : null;
-};
-
-/** The frame's size from its `X-Frame-Width` and `X-Frame-Height`, or null when either is missing or not a positive whole number. */
-const frameSizeOf = (headers: Headers): FrameSize | null => {
-	const width = Number(headers.get("X-Frame-Width") ?? Number.NaN);
-	const height = Number(headers.get("X-Frame-Height") ?? Number.NaN);
-
-	return Number.isSafeInteger(width) && width >= 1 && Number.isSafeInteger(height) && height >= 1 ? { width, height } : null;
-};
-
-/** The frame's camera from its `X-Camera-Pitch` and `X-Camera-Yaw`, or null when either is missing or out of its range. */
-const cameraOf = (headers: Headers): Camera | null => {
-	const pitch = Number(headers.get("X-Camera-Pitch") ?? Number.NaN);
-	const yaw = Number(headers.get("X-Camera-Yaw") ?? Number.NaN);
-
-	return pitch >= -90 && pitch <= 90 && yaw >= -180 && yaw < 180 ? { pitch, yaw } : null;
-};
-
-/** Where the player's feet were within their block, from the frame's `X-In-Block` (`x,y,z`), or null when it is missing or a part is not from 0 to under 1. */
-const inBlockOf = (headers: Headers): InBlock | null => {
-	const [x, y, z, ...rest] = (headers.get("X-In-Block") ?? "").split(",").map(Number);
-	const part = (n: number | undefined): n is number => n !== undefined && n >= 0 && n < 1;
-
-	return part(x) && part(y) && part(z) && rest.length === 0 ? { x, y, z } : null;
-};
-
-/** The player's feet from the world spawn, from the frame's `X-Position` (`x,y,z`, blocks to a tenth), or null when it is missing or not three finite numbers. */
-const coordinatesOf = (headers: Headers): Coordinates | null => {
-	const [x, y, z, ...rest] = (headers.get("X-Position") ?? "").split(",").map(Number);
-
-	return x !== undefined && y !== undefined && z !== undefined && rest.length === 0 && [x, y, z].every(Number.isFinite) ? { x, y, z } : null;
-};
 
 const TAP_NAME: Record<TapKey, string> = {
 	inventory: "inventory",
@@ -213,7 +122,7 @@ export class BridgePort implements GamePort {
 	/** The `X-Screen-Id` of the frames this port served, by frame number, oldest first. A click is sent only for a frame it knows. */
 	private readonly screenIds = new Map<number, number>();
 	private screenEndpoint: "unknown" | "present" | "absent" = "unknown";
-	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
+	private readonly reads: FrameReads;
 	private readonly send: NonNullable<BridgePortOptions["fetch"]>;
 	private readonly timeoutMs: number;
 	private readonly auth: Record<string, string>;
@@ -222,15 +131,7 @@ export class BridgePort implements GamePort {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
-		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
-		this.endpoints = {
-			heightGrid: switched(options.heightGrid),
-			crosshair: switched(options.crosshair),
-			entities: switched(options.entities),
-			visibleSurfaces: switched(options.visibleSurfaces),
-			around: switched(options.around),
-			screenCues: switched(options.screenCues),
-		};
+		this.reads = new FrameReads(options, (path) => this.get(path));
 	}
 
 	/** The mod's control session, found once by `GET /control/status`. A mod without control routes answers 404 there and is refused. */
@@ -289,20 +190,6 @@ export class BridgePort implements GamePort {
 		this.hearLoss = hear;
 	}
 
-	private readonly parseGrid = (raw: JsonValue) => parseHeightGrid(raw, this.options.gridNames === true, this.options.gridAhead ?? DEFAULT_AHEAD, this.options.gridFrom ?? DEFAULT_FROM);
-
-	/** What follows `?frame=N` for a read: the entities ask for item names on a run that wants them, the height grid asks for names on a run that wants them, then for more cells ahead than the mod gives unasked, and always for the near ground. */
-	private extraQuery(name: ReadName): string {
-		if (name === "entities") return this.options.itemNames === true ? "&items=1" : "";
-
-		if (name === "around") return this.options.coordinates === true ? "&position=1" : "";
-
-		if (name !== "heightGrid") return "";
-		const ahead = this.options.gridAhead ?? DEFAULT_AHEAD;
-
-		return `${this.options.gridNames === true ? "&names=1" : ""}${ahead > DEFAULT_AHEAD ? `&ahead=${ahead}` : ""}${this.options.gridFrom === 0 ? "&from=0" : ""}&near=1`;
-	}
-
 	/** The whole answer to `init` at `path`. The timeout covers the body as well as the headers, so an answer it cuts off is an error like one that never came. */
 	private fetched(path: string, init: RequestInit, timeoutMs: number): Promise<Result<Answer, PortError>> {
 		return Result.tryPromise({
@@ -350,11 +237,10 @@ export class BridgePort implements GamePort {
 	 * apart, until each of them has come.
 	 */
 	async warmReads(): Promise<void> {
-		const unused = () => Result.ok(null);
-		await Promise.all(READ_NAMES.map((name) => this.read(name, 0, unused)));
+		await this.reads.start();
 
 		for (let attempt = 0; attempt < 20; attempt++) {
-			const awaited = READ_NAMES.filter((name) => this.endpoints[name] === "on");
+			const awaited = this.reads.awaited();
 
 			if (awaited.length === 0) return;
 			const frame = await this.newestFrame(false);
@@ -379,20 +265,8 @@ export class BridgePort implements GamePort {
 		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
-		const pngLevel = this.options.pngLevel ?? null;
-		const format = pixels ? `png${pngLevel === null ? "" : `&level=${pngLevel}`}` : "none";
-		const size = this.options.frameSize ?? { width: 640, height: 360 };
-		const position = this.options.coordinates === true ? "&position=1" : "";
-		const path = `/frame?format=${format}&${size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`}${position}`;
 		const screenRead = this.screen();
-		const until = this.options.clock.now() + ENCODER_WAIT_MS;
-		let answer = await this.get(path);
-
-		while (answer.isOk() && answer.value.status === 429 && this.options.clock.now() < until) {
-			await this.options.clock.sleep(ENCODER_RETRY_MS);
-			answer = await this.get(path);
-		}
-
+		const answer = await this.frameAnswer(this.framePath(pixels));
 		const screen = await screenRead;
 
 		if (answer.isErr()) return Result.err(answer.error);
@@ -404,47 +278,49 @@ export class BridgePort implements GamePort {
 		if (response.status === 503) return Result.ok(null);
 
 		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+		const frame = frameHeadersOf(response.headers, this.options.coordinates === true);
 
-		const seq = Number(response.headers.get("X-Frame-Id"));
-		const age = Number(response.headers.get("X-Age-Ms"));
-		const captured = Number(response.headers.get("X-Captured-At-Ms"));
+		if (frame === null) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
 
-		if (!Number.isInteger(seq) || !Number.isFinite(age)) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
-
-		const screenId = screenIdOf(response.headers.get("X-Screen-Id"));
-		this.noteScreen(seq, screenId);
-		const capturedAtUtc = new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString();
-		const frameSize = frameSizeOf(response.headers);
-		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
-		const surfacesRead = frameSize === null ? Promise.resolve(null) : this.read("visibleSurfaces", seq, (raw) => parseSurfaces(raw, frameSize));
-
-		const [heightGrid, crosshair, entities, visibleSurfaces, around, screenCues] = await Promise.all([
-			this.read("heightGrid", seq, this.parseGrid),
-			this.read("crosshair", seq, parseCrosshair),
-			entitiesRead,
-			surfacesRead,
-			this.read("around", seq, parseAround),
-			this.read("screenCues", seq, parseScreenCues),
-		]);
+		this.noteScreen(frame.seq, frame.screenId);
+		const readings = await this.reads.forFrame(frame.seq, frame.size);
 
 		return Result.ok({
-			ref: { boot: this.boot, seq },
-			screenId,
+			ref: { boot: this.boot, seq: frame.seq },
+			screenId: frame.screenId,
 			png: pixels ? response.body : null,
-			size: frameSize,
-			ageMsAtFetch: age,
-			capturedAtUtc,
+			size: frame.size,
+			ageMsAtFetch: frame.ageMsAtFetch,
+			capturedAtUtc: frame.capturedAtUtc,
 			screen,
-			camera: cameraOf(response.headers),
-			inBlock: inBlockOf(response.headers),
-			coordinates: this.options.coordinates === true ? coordinatesOf(response.headers) : null,
-			heightGrid,
-			crosshair,
-			entities,
-			visibleSurfaces,
-			around,
-			screenCues,
+			camera: frame.camera,
+			inBlock: frame.inBlock,
+			coordinates: frame.coordinates,
+			...readings,
 		});
+	}
+
+	/** The `/frame` request: the image format and PNG level, the frame size, and the player's position on a run with `coordinates`. */
+	private framePath(pixels: boolean): string {
+		const pngLevel = this.options.pngLevel ?? null;
+		const format = pixels ? `png${pngLevel === null ? "" : `&level=${pngLevel}`}` : "none";
+		const size = this.options.frameSize ?? { width: 640, height: 360 };
+		const position = this.options.coordinates === true ? "&position=1" : "";
+
+		return `/frame?format=${format}&${size === "source" ? "size=source" : `width=${size.width}&height=${size.height}`}${position}`;
+	}
+
+	/** The answer to `GET path`, asked again while the client answers `429 Encoder busy`, up to `ENCODER_WAIT_MS`. */
+	private async frameAnswer(path: string): Promise<Result<Answer, PortError>> {
+		const until = this.options.clock.now() + ENCODER_WAIT_MS;
+		let answer = await this.get(path);
+
+		while (answer.isOk() && answer.value.status === 429 && this.options.clock.now() < until) {
+			await this.options.clock.sleep(ENCODER_RETRY_MS);
+			answer = await this.get(path);
+		}
+
+		return answer;
 	}
 
 	private noteScreen(seq: number, screen: number | null): void {
@@ -456,35 +332,6 @@ export class BridgePort implements GamePort {
 			if (this.screenIds.size <= REF_MEMORY) break;
 			this.screenIds.delete(oldest);
 		}
-	}
-
-	/**
-	 * What the mod answers for the frame `seq` at one of its read endpoints, or null: switched off, a mod without the endpoint (a 404,
-	 * after which it is not asked again), none for that frame (503), an answer for another frame, or unreadable. A read is never paired
-	 * with a frame it was not computed for.
-	 */
-	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
-		if (this.endpoints[name] !== "on") return null;
-		const query = `?frame=${seq}${this.extraQuery(name)}`;
-		const answer = await this.get(`${READ_PATH[name]}${query}`);
-
-		if (answer.isErr()) return null;
-
-		if (!answer.value.ok) {
-			if (answer.value.status === 404) this.endpoints[name] = "absent";
-
-			if (answer.value.status === 400) {
-				this.endpoints[name] = "refused";
-				this.options.onRefusedRead?.({ path: READ_PATH[name], query, status: 400 });
-			}
-
-			return null;
-		}
-
-		if (answer.value.headers.get("X-Frame-Id") !== String(seq)) return null;
-		const body = jsonOf(answer.value);
-
-		return body.isOk() ? parse(body.value).unwrapOr(null) : null;
 	}
 
 	/** The mod's screen state, or null when it serves none, or this one could not be read. */
