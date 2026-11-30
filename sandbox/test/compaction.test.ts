@@ -69,15 +69,14 @@ test("the models with a 1M window start compacting at 500k and block below their
 			sonnet: { route: "anthropic", model: "claude-sonnet-5-5" },
 			other: { route: "openai", model: "gpt-unlisted" },
 		},
+		prices: { "gpt-unlisted": { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } },
 	});
 
 	const ai = configuredAiOptions(raw, "/unused", () => fetch, {
 		OPENAI_BASE_URL: "http://localhost",
 		OPENAI_API_KEY: "fake",
-		OPENAI_PRICE_ZERO: "1",
 		ANTHROPIC_BASE_URL: "http://localhost",
 		ANTHROPIC_API_KEY: "fake",
-		ANTHROPIC_PRICE_ZERO: "1",
 	});
 
 	const at = (name: string) => thresholds(ai.aliases[name]?.target.contextWindow ?? 0);

@@ -230,7 +230,7 @@ test("a schema goes to each route as its native structured output, the answer is
 	}
 });
 
-test("typed decisions return choices and probabilities, count paid spend, and leave zero-priced routes available", async () => {
+test("typed decisions return choices and probabilities, count paid spend, and leave unpaid models available", async () => {
 	const run = await fixture(0.1);
 
 	try {

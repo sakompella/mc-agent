@@ -7,14 +7,17 @@ import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import defaults from "../ai-defaults.json";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
+import { listPrice } from "../src/models/prices.ts";
 import { parseSandboxRequest } from "../src/protocol.ts";
 import { simRun } from "./support.ts";
 
-test("every default alias resolves through the configured provider, paid unless the machine declares its route zero-priced", () => {
+test("every default alias resolves through the configured provider, at its list price unless the AI config prices its model", () => {
 	const endpoints = { ANTHROPIC_BASE_URL: "http://localhost", ANTHROPIC_API_KEY: "fake" };
+	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 	for (const free of [false, true]) {
-		const ai = configuredAiOptions(Value.Parse(AiConfig, defaults), "/unused", () => fetch, free ? { ...endpoints, ANTHROPIC_PRICE_ZERO: "1", TYPESAFEAI_PRICE_ZERO: "1" } : endpoints);
+		const prices = free ? Object.fromEntries(Object.values(defaults.aliases).map(({ model }) => [model, zero])) : undefined;
+		const ai = configuredAiOptions(Value.Parse(AiConfig, { ...defaults, prices }), "/unused", () => fetch, endpoints);
 
 		for (const [name, configured] of Object.entries(defaults.aliases)) {
 			const alias = ai.aliases[name];
@@ -22,7 +25,7 @@ test("every default alias resolves through the configured provider, paid unless 
 			expect(alias).toMatchObject({ kind: name === "decision" ? "decision" : "llm", paid: !free });
 			expect(alias?.target.id).toBe(configured.model);
 
-			if (name !== "decision") expect(ai.models.getModel("claude", configured.model)?.cost.input).toBe(free ? 0 : alias?.target.cost.input);
+			if (name !== "decision") expect(ai.models.getModel("claude", configured.model)?.cost).toEqual(free ? zero : listPrice(configured.model));
 		}
 	}
 
@@ -39,21 +42,20 @@ const PREFIXES = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESA
 
 const ROUTES = ["anthropic", "openai", "typesafeai"] as const;
 
-test("a table starts when each Anthropic or OpenAI alias has its endpoint pair and is free or listed, prices every alias, and scrubs every key it is given", () => {
+test("a table starts when each Anthropic or OpenAI alias has its endpoint pair and a list or configured price, prices every alias, and scrubs every key it is given", () => {
 	hegel.test((tc) => {
 		const aliases = tc.draw(gs.arrays(gs.sampledFrom(ROUTES.flatMap((route) => ROUTE_MODELS[route].map((model) => ({ route, model })))), { maxSize: 4 }));
 
 		const env = Object.fromEntries(
-			Object.values(PREFIXES).flatMap((prefix) =>
-				[`${prefix}_BASE_URL`, `${prefix}_API_KEY`, `${prefix}_PRICE_ZERO`].flatMap((name) => (tc.draw(gs.booleans()) ? [[name, name.endsWith("_PRICE_ZERO") ? "1" : `value-${name}`]] : [])),
-			),
+			Object.values(PREFIXES).flatMap((prefix) => [`${prefix}_BASE_URL`, `${prefix}_API_KEY`].flatMap((name) => (tc.draw(gs.booleans()) ? [[name, `value-${name}`]] : []))),
 		);
 
-		const free = (route: (typeof ROUTES)[number]) => `${PREFIXES[route]}_PRICE_ZERO` in env;
-		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(aliases.map((alias, index) => [`a${index}`, alias])) });
+		const free = new Set(Object.values(ROUTE_MODELS).flatMap((models) => models.filter(() => tc.draw(gs.booleans()))));
+		const prices = Object.fromEntries([...free].map((model) => [model, { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 }]));
+		const raw = Value.Parse(AiConfig, { aliases: Object.fromEntries(aliases.map((alias, index) => [`a${index}`, alias])), prices });
 
 		const starts = aliases.every(
-			({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (free(route) || !model.endsWith("unlisted"))),
+			({ route, model }) => route === "typesafeai" || (`${PREFIXES[route]}_BASE_URL` in env && `${PREFIXES[route]}_API_KEY` in env && (free.has(model) || !model.endsWith("unlisted"))),
 		);
 
 		const ai = Result.try(() => configuredAiOptions(raw, "/unused", () => fetch, env));
@@ -62,12 +64,11 @@ test("a table starts when each Anthropic or OpenAI alias has its endpoint pair a
 
 		if (ai.isErr()) return;
 
-		for (const [index, { route }] of aliases.entries()) {
+		for (const [index, { route, model }] of aliases.entries()) {
 			const alias = ai.value.aliases[`a${index}`];
 
-			expect([alias?.route, alias?.kind, alias?.paid]).toEqual([route, route === "typesafeai" ? "decision" : "llm", !free(route)]);
-
-			if (route !== "typesafeai") expect(alias?.target.cost.input === 0).toBe(free(route));
+			expect([alias?.route, alias?.kind, alias?.paid]).toEqual([route, route === "typesafeai" ? "decision" : "llm", !free.has(model)]);
+			expect(alias?.target.cost.input === 0).toBe(free.has(model));
 		}
 
 		expect([...(ai.value.secrets ?? [])].sort()).toEqual(

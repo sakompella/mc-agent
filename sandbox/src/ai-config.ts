@@ -5,7 +5,7 @@ import { Value } from "typebox/value";
 import defaults from "../ai-defaults.json";
 import { claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
-import { ZERO_PRICE, listPrice, type Price } from "./models/prices.ts";
+import { isPaid, listPrice, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
 import { NO_CALL_DEADLINE_MS, type RateLimits } from "./rate-limits.ts";
 import { createRunSpend, meteredBy, type RunSpend } from "./spend.ts";
@@ -18,6 +18,29 @@ type Route = Static<typeof Route>;
 /** A route's endpoint is the pair `<prefix>_BASE_URL` and `<prefix>_API_KEY` of the host environment. */
 const ENV_PREFIX = { anthropic: "ANTHROPIC", openai: "OPENAI", typesafeai: "TYPESAFEAI" } as const satisfies Record<Route, string>;
 
+/**
+ * The headers `<prefix>_CUSTOM_HEADERS` of the host environment puts on every request of the Anthropic or OpenAI route: one `Name: Value`
+ * per line, as Claude Code reads ANTHROPIC_CUSTOM_HEADERS. A line without a name does not start the table.
+ */
+const customHeaders = (route: "anthropic" | "openai", env: NodeJS.ProcessEnv): Record<string, string> => {
+	const name = `${ENV_PREFIX[route]}_CUSTOM_HEADERS`;
+	const lines = (env[name] ?? "").split("\n").filter((line) => line.trim() !== "");
+
+	return Object.fromEntries(
+		lines.map((line) => {
+			const colon = line.indexOf(":");
+
+			if (colon < 1) throw new Error(`${name} has a line that is not Name: Value`);
+
+			return [line.slice(0, colon).trim(), line.slice(colon + 1).trim()];
+		}),
+	);
+};
+
+const Rate = Type.Number({ minimum: 0 });
+
+const ModelPrice = Type.Object({ input: Rate, output: Rate, cacheRead: Rate, cacheWrite: Rate }, { additionalProperties: false });
+
 export const AiConfig = Type.Object(
 	{
 		aliases: Type.Record(
@@ -27,6 +50,8 @@ export const AiConfig = Type.Object(
 				{ additionalProperties: false },
 			),
 		),
+		/** What this run's endpoints charge for a model in USD per million tokens, by model id, where it is not the model's list price: 0 for an endpoint that costs the run nothing. */
+		prices: Type.Optional(Type.Record(Type.String(), ModelPrice)),
 		spendUsd: Type.Optional(Type.Number({ minimum: 0 })),
 		callsPerRun: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerRun })),
 		callsPerExecution: Type.Optional(Type.Integer({ minimum: 1, maximum: AI_LIMITS.callsPerExecution })),
@@ -92,9 +117,9 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
  * The aliases of `raw` as model targets. The Anthropic and OpenAI endpoints are read here, so a run whose table names one without it does
  * not start; the TypeSafe endpoint is read at each call, so the default table runs without it and only `ai.decide` fails.
  *
- * Every route is paid unless the machine declares it zero-priced with `<prefix>_PRICE_ZERO=1`. A paid Claude or GPT model is priced at its list price
- * and a paid route whose model has none does not start; a zero-priced route's models cost 0, so its calls never count against the spend cap.
- * Every call of a paid route, the main loop's, its summaries', its forks' and the SDK's, counts against `spend`, the run's whole spend cap.
+ * A model costs its price in the table's `prices`, else its list price; a Claude or GPT model with neither does not start. A model whose
+ * price is 0 is not paid: its calls never count against the spend cap. Every call of a paid model, the main loop's, its summaries', its
+ * forks' and the SDK's, counts against `spend`, the run's whole spend cap.
  */
 export const configuredAiOptions = (
 	raw: Static<typeof AiConfig>,
@@ -117,36 +142,31 @@ export const configuredAiOptions = (
 		return { baseUrl: required(`${ENV_PREFIX[route]}_BASE_URL`), apiKey: required(`${ENV_PREFIX[route]}_API_KEY`) };
 	};
 
-	const isPriceZero = (route: Route): boolean => env[`${ENV_PREFIX[route]}_PRICE_ZERO`] === "1";
+	const price = (model: string): Price => {
+		const priced = raw.prices?.[model] ?? listPrice(model);
 
-	const price = (route: Route, model: string): Price => {
-		if (isPriceZero(route)) return ZERO_PRICE;
-		const listed = listPrice(model);
+		if (priced === undefined) throw new Error(`${model} has no list price and the AI config gives it no price`);
 
-		if (listed === undefined) throw new Error(`the ${route} route is paid and ${model} has no list price`);
-
-		return listed;
+		return priced;
 	};
 
-	const counted = (provider: Provider, paid: boolean): Provider => (paid ? meteredBy(provider, spend) : provider);
-
-	/** The run's id as `X-Session-ID` on every request of every model, the main loop's, its task children's, its summaries' and the SDK's `ai.*` calls alike, so that a gateway keeps one run's requests on one backend and its prompt cache. */
+	/**
+	 * The run's id as `X-Session-ID` on every request of every model, the main loop's, its task children's, its summaries' and the SDK's
+	 * `ai.*` calls alike: the session affinity header of gateways such as OpenRouter, so that one run's requests keep one backend and its prompt cache.
+	 */
 	const session = Object.fromEntries(run === undefined ? [] : [["X-Session-ID", run]]);
 	const models = createModels();
 	const mainLoop = fetchAs(MAIN_LOOP_SERVICE, { attemptMs: mainLoopAttemptMs });
 	const aliases: Record<string, ModelAlias> = {};
 
 	for (const [name, alias] of Object.entries(raw.aliases)) {
-		const paid = !isPriceZero(alias.route);
-
 		if (alias.route === "anthropic") {
-			price("anthropic", alias.model);
-			const provider = claudeProvider(endpoint("anthropic"), alias.model, (model) => price("anthropic", model), session);
-			models.setProvider(counted(sendingBy(provider, mainLoop), paid));
+			const provider = claudeProvider(endpoint("anthropic"), alias.model, price, { ...customHeaders("anthropic", env), ...session });
+			models.setProvider(meteredBy(sendingBy(provider, mainLoop), spend));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
 			if (target === undefined) throw new Error("Claude alias model is missing");
-			aliases[name] = { ...alias, kind: "llm", paid, target };
+			aliases[name] = { ...alias, kind: "llm", paid: isPaid(target.cost), target };
 		} else if (alias.route === "openai") {
 			const { baseUrl, apiKey } = endpoint("openai");
 
@@ -160,30 +180,32 @@ export const configuredAiOptions = (
 				baseUrl,
 				reasoning: true,
 				input: ["text", "image"],
-				cost: price("openai", alias.model),
+				cost: price(alias.model),
 				contextWindow: limits.maxInput,
 				maxTokens: limits.maxTokens,
-				headers: session,
+				headers: { ...customHeaders("openai", env), ...session },
 			};
 
 			const previous = models.getModels("openai");
 			models.setProvider(
-				counted(
+				meteredBy(
 					sendingBy(
 						createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
 						mainLoop,
 					),
-					paid,
+					spend,
 				),
 			);
-			aliases[name] = { ...alias, kind: "llm", paid, target };
+			aliases[name] = { ...alias, kind: "llm", paid: isPaid(target.cost), target };
 		} else {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });
-			models.setProvider(counted(provider, paid));
-			const target = models.getModelOfType("classifier", provider.id, alias.model);
+			models.setProvider(meteredBy(provider, spend));
+			const known = models.getModelOfType("classifier", provider.id, alias.model);
 
-			if (target === undefined) throw new Error("unknown decision model in AI config");
-			aliases[name] = { ...alias, kind: "decision", paid, target };
+			if (known === undefined) throw new Error("unknown decision model in AI config");
+			const configured = raw.prices?.[alias.model];
+			const target = configured === undefined ? known : { ...known, cost: configured };
+			aliases[name] = { ...alias, kind: "decision", paid: isPaid(target.cost), target };
 		}
 	}
 

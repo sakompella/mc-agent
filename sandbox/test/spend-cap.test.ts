@@ -4,11 +4,12 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
+import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import { systemClock } from "../src/bridge/clock.ts";
 import { runAgent } from "../src/agent.ts";
 import { imageRef } from "../src/launcher.ts";
 import { RUN_OVER, subagentTask } from "../src/main-loop/prompts.ts";
-import { createRunSpend } from "../src/spend.ts";
+import { createRunSpend, meteredBy, SPEND_CAP_MESSAGE } from "../src/spend.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";
 import { hostEnv, hostUnshare, readTrace, SIM_SET } from "./support.ts";
@@ -38,6 +39,29 @@ test("property: calls that never cost more than they reserved never spend more t
 		for (const settle of live) settle();
 		expect(spend.spentUsd()).toBeLessThanOrEqual(cap + 1e-9);
 	});
+});
+
+test("a model priced at 0 is called whatever the spend, and a paid one is refused once the cap is reached", async () => {
+	const zero = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+
+	const faux = fauxProvider({
+		provider: "priced",
+		models: [
+			{ id: "unpaid", cost: zero },
+			{ id: "paid", cost: { ...zero, output: 1 } },
+		],
+	});
+
+	faux.setResponses([fauxAssistantMessage(fauxText("ok"))]);
+	const spend = createRunSpend(0);
+	const models = createModels();
+	models.setProvider(meteredBy(faux.provider, spend));
+	const context = { messages: [{ role: "user" as const, content: "Hi.", timestamp: 1 }] };
+	const [unpaid, paid] = faux.provider.getModels();
+
+	if (unpaid === undefined || paid === undefined) throw new Error("the faux models are missing");
+	expect((await models.completeSimple(unpaid, context)).stopReason).toBe("stop");
+	expect(await models.completeSimple(paid, context)).toMatchObject({ stopReason: "error", errorMessage: SPEND_CAP_MESSAGE });
 });
 
 /**

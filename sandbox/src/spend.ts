@@ -9,9 +9,10 @@ import {
 	type Model,
 	type Provider,
 } from "@earendil-works/pi-ai";
+import { isPaid } from "./models/prices.ts";
 
 /**
- * The run's whole spend, in US dollars at the list prices the models' usage is priced at: what every model call has cost once it settled, and the
+ * The run's whole spend, in US dollars at the prices the models' usage is priced at: what every model call has cost once it settled, and the
  * calls still in flight, each held at the larger of its answer's longest cost and the dearest call settled so far, which stands for its input.
  * `begin` admits a call only if what is spent, what is held and its own hold fit under the cap.
  */
@@ -95,11 +96,13 @@ const refusedClassification = (model: ClassifierModel<ClassifierApi>): Classifie
 });
 
 /**
- * `provider` whose every call counts against `spend`: refused, as an error answer that costs nothing, when it does not fit, otherwise
+ * `provider` whose every call of a paid model counts against `spend`: refused, as an error answer that costs nothing, when it does not fit, otherwise
  * charged what its usage says it cost when it settles. Chat calls reserve their answer limit at the model's output price; decisions have no answer to reserve.
+ * A call of a model priced at 0 is sent as it is.
  */
 export const meteredBy = (provider: Provider, spend: RunSpend): Provider => {
 	const chat = (model: Model<Api>, maxTokens: number | undefined, send: () => AssistantMessageEventStream): AssistantMessageEventStream => {
+		if (!isPaid(model.cost)) return send();
 		const settle = spend.begin(answerReserveUsd(model, maxTokens));
 
 		if (settle === null) return refusedStream(model);
@@ -123,6 +126,7 @@ export const meteredBy = (provider: Provider, spend: RunSpend): Provider => {
 
 	if (classify !== undefined)
 		metered.classify = async (model, context, options) => {
+			if (!isPaid(model.cost)) return classify.call(provider, model, context, options);
 			const settle = spend.begin(0);
 
 			if (settle === null) return refusedClassification(model);

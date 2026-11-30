@@ -11,7 +11,10 @@ const ENV = {
 	OPENAI_API_KEY: "fake",
 };
 
-const LABELS = { "x-client-agent": "lamo", "x-client-project": "mc-agent-tampering" };
+/** The headers `<PREFIX>_CUSTOM_HEADERS` of ENV gives every request of its route. */
+const CUSTOM = { "x-agent": "tester", "x-project": "a b:c" };
+
+const ENV_WITH_HEADERS = { ...ENV, ANTHROPIC_CUSTOM_HEADERS: "X-Agent: tester\n\nX-Project:  a b:c ", OPENAI_CUSTOM_HEADERS: "X-Agent: tester\nX-Project: a b:c" };
 
 const ROUTES = [
 	{ route: "anthropic", model: "claude-sonnet-5-5" },
@@ -31,7 +34,7 @@ const recordingHeaders = (seen: (headers: Headers) => void): FetchFunction =>
 
 /** The headers of the request a call to the alias's model sends, whatever the answer. */
 const sentHeaders = async (route: (typeof ROUTES)[number], run: string | undefined, call: "stream" | "complete" | "completeSimple" | "streamSimple", conversation?: string): Promise<Headers> => {
-	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV, undefined, undefined, run);
+	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, ENV_WITH_HEADERS, undefined, undefined, run);
 	const main = ai.aliases.main;
 
 	if (main?.kind !== "llm") throw new Error("no main llm alias");
@@ -52,19 +55,27 @@ const sentHeaders = async (route: (typeof ROUTES)[number], run: string | undefin
 	return headers;
 };
 
-test("every Claude model carries the request labels", () => {
-	const ai = configuredAiOptions(Value.Parse(AiConfig, defaults), "/unused", () => fetch, ENV);
+test("a model carries no header the environment does not give it", () => {
+	const ai = configuredAiOptions(Value.Parse(AiConfig, { aliases: { ...defaults.aliases, gpt: ROUTES[1] } }), "/unused", () => fetch, ENV);
 
-	for (const model of ai.models.getModels("claude")) expect(model.headers).toEqual({ "X-Client-Agent": "lamo", "X-Client-Project": "mc-agent-tampering" });
+	for (const model of [...ai.models.getModels("claude"), ...ai.models.getModels("openai")]) expect(model.headers).toEqual({});
 });
 
-test("a request of any route carries the run's id as X-Session-ID, and the Claude ones the request labels, whichever call sends it and whatever conversation it is in", async () => {
+test("a custom headers line that is not Name: Value does not start the table", () => {
+	for (const route of ROUTES) {
+		const name = `${route.route.toUpperCase()}_CUSTOM_HEADERS`;
+
+		expect(() => configuredAiOptions(Value.Parse(AiConfig, { aliases: { main: route } }), "/unused", () => fetch, { ...ENV, [name]: "X-Agent: tester\nno colon" })).toThrow(name);
+	}
+});
+
+test("a request of any route carries its custom headers and the run's id as X-Session-ID, whichever call sends it and whatever conversation it is in", async () => {
 	for (const route of ROUTES) {
 		for (const call of ["stream", "streamSimple", "complete", "completeSimple"] as const) {
 			for (const conversation of [undefined, "conversation-1", "conversation-2"]) {
 				const headers = await sentHeaders(route, "agent-2026-11-22-run", call, conversation);
 
-				if (route.route === "anthropic") expect(Object.fromEntries(["x-client-agent", "x-client-project"].map((name) => [name, headers.get(name)]))).toEqual(LABELS);
+				expect(Object.fromEntries(Object.keys(CUSTOM).map((name) => [name, headers.get(name)]))).toEqual(CUSTOM);
 				expect(headers.get("x-session-id")).toBe("agent-2026-11-22-run");
 			}
 		}
