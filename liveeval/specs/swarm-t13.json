@@ -1,23 +1,17 @@
 {
+  "extends": [
+    "pieces/play/t13.json",
+    "pieces/models/sonnet-medium.json"
+  ],
   "label": "swarm-t13",
   "set": "lamo_e",
   "play": {
-    "kind": "bench",
-    "task": "T13",
-    "seed": 1,
     "template": "t13-w1",
     "respawn_protection_s": 60
   },
   "seconds": 600,
   "agent": {
     "ai_config": {
-      "aliases": {
-        "main": {
-          "route": "anthropic",
-          "model": "claude-sonnet-5-5",
-          "effort": "medium"
-        }
-      },
       "spendUsd": 5
     },
     "spend_cap_usd": 5,

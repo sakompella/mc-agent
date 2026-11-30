@@ -1,7 +1,8 @@
 import { expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result, Schema } from "effect";
@@ -280,8 +281,9 @@ test("a spec's agent.sight is around by default and adds the around read once, s
 });
 
 test("the example specs load, and smoke-screen is the screen-sight, three-read condition smoke used to be", () => {
-	const load = (name: string) => Result.getOrThrow(specOf(JSON.parse(readFileSync(new URL(`../specs/${name}.json`, import.meta.url), "utf8")), `${name}.json`)).agent;
+	const load = (name: string) => Result.getOrThrow(loadSpec(fileURLToPath(new URL(`../specs/${name}.json`, import.meta.url)))).agent;
 
+	for (const name of ["t13-terra-medium", "dragon", "swarm-t13"]) load(name);
 	expect(load("smoke").sight).toBe("around");
 	expect(load("smoke-screen").sight).toBe("screen");
 	expect(load("smoke-screen").reads).toEqual(["entities", "crosshair", "heightGrid"]);

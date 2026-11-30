@@ -1,0 +1,13 @@
+{
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "openai",
+          "model": "gpt-6.1-terra",
+          "effort": "medium"
+        }
+      }
+    }
+  }
+}

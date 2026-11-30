@@ -1,0 +1,7 @@
+{
+  "play": {
+    "kind": "bench",
+    "task": "T13",
+    "seed": 1
+  }
+}
