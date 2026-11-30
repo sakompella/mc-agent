@@ -10,9 +10,9 @@ import { IMAGE_WINDOW } from "./image-window.ts";
 import { brokerSocketAt, hostPath, type ImageRef, runLabel, workspaceUnder } from "./launcher.ts";
 import { MainLoopNotOpened, openMainLoop, POST_RUN_LIMITS, type PostRunLimits, type SandboxEnv, subagentPrompt, systemPrompt } from "./main-loop.ts";
 import type { ToolName } from "./tool-names.ts";
-import type { Manifest } from "./manifest.ts";
+import type { Manifest, RunAbout } from "./manifest.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
-import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
+import { type Runtime, type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";
 import { runSteps, type Step, type StepFailure } from "./steps.ts";
 import { openIdleClock } from "./idle.ts";
 import type { Milestone } from "./run-facts.ts";
@@ -93,6 +93,36 @@ const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finis
 
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
+/** What the manifest says of an agent run that the runtime cannot find out itself. */
+const aboutOf = (options: AgentRun): RunAbout => ({
+	harness: "programming-agent",
+	objective: options.objective,
+	set: options.set,
+	mainModel: options.model,
+	timeCapS: options.seconds,
+	tools: { available: TOOL_NAMES, disabled: options.disabled },
+	imageWindow: IMAGE_WINDOW,
+	compaction: options.compaction ?? null,
+	spec: options.spec ?? null,
+});
+
+/** The llm alias `name` of the run's model table, for `role`; throws when it is not one. */
+const llmAlias = (ai: NonNullable<Runtime["ai"]>, name: string, role: string) => {
+	const alias = ai.aliases[name];
+
+	if (alias === undefined || alias.kind !== "llm") throw new Error(`the ${role} alias ${name} is not an llm alias of the AI configuration`);
+
+	return alias;
+};
+
+/** The model that writes the compaction summaries, when the run spec names an alias for it. */
+const summaryWriterOf = (ai: NonNullable<Runtime["ai"]>, writer: string | undefined) => {
+	if (writer === undefined) return undefined;
+	const alias = llmAlias(ai, writer, "compaction summaries'");
+
+	return { model: { provider: alias.target.provider, modelId: alias.target.id }, alias: writer, effort: alias.effort };
+};
+
 /**
  * `agent`: starts a runtime and the main loop, starts its first turn with the start of the run, which states the objective, and stops both at the time cap, counted outside the run's pause, on `finish` or `stop`,
  * when the run's rate-limit pause is given up on. After the time cap or `finish` the main loop first has its post-run turn (`MainLoop.postRun`), which `stop` cuts short.
@@ -111,17 +141,7 @@ export const runAgent = async (
 
 	const runtime = await startRuntime({
 		...options,
-		about: {
-			harness: "programming-agent",
-			objective: options.objective,
-			set: options.set,
-			mainModel: options.model,
-			timeCapS: options.seconds,
-			tools: { available: TOOL_NAMES, disabled: options.disabled },
-			imageWindow: IMAGE_WINDOW,
-			compaction: options.compaction ?? null,
-			spec: options.spec ?? null,
-		},
+		about: aboutOf(options),
 		onRateLimitGiveUp: () => end("rate-limited"),
 		spendCapUsd: options.spendCapUsd,
 		carriedWorkspace: options.continued?.workspace,
@@ -143,18 +163,11 @@ export const runAgent = async (
 	try {
 		if (ai === null) throw new Error(`the main loop's model alias ${options.model} is not an llm alias of the AI configuration`);
 
-		const llmAlias = (name: string, role: string) => {
-			const alias = ai.aliases[name];
-
-			if (alias === undefined || alias.kind !== "llm") throw new Error(`the ${role} alias ${name} is not an llm alias of the AI configuration`);
-
-			return alias;
-		};
-
-		const alias = llmAlias(options.model, "main loop's model");
-		const writer = options.compaction?.summary_alias;
-		const writerAlias = writer === undefined ? undefined : llmAlias(writer, "compaction summaries'");
+		const alias = llmAlias(ai, options.model, "main loop's model");
+		const summaryWriter = summaryWriterOf(ai, options.compaction?.summary_alias);
 		const startEnv = options.startEnv ?? containerEnv(options.runsRoot, options.image, "main", options.team, options.library !== undefined);
+		const startForkEnv = options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork", options.team, options.library !== undefined);
+		const folders = { wiki: options.wikiDirectory !== undefined, library: options.library !== undefined };
 		const storage = await openNodeSqliteStorage(layout.session);
 
 		opened.push({ name: "session store", run: () => storage.close(BACKGROUND_CONTEXT) });
@@ -166,11 +179,11 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
-			instructions: systemPrompt(options.set.player, options.team, { wiki: options.wikiDirectory !== undefined, library: options.library !== undefined }),
-			subagentInstructions: subagentPrompt(options.set.player, { wiki: options.wikiDirectory !== undefined, library: options.library !== undefined }),
+			instructions: systemPrompt(options.set.player, options.team, folders),
+			subagentInstructions: subagentPrompt(options.set.player, folders),
 			disabled: options.disabled,
 			startEnv: () => startEnv(layout),
-			startForkEnv: () => (options.startForkEnv ?? containerEnv(options.runsRoot, options.image, "fork", options.team, options.library !== undefined))(layout),
+			startForkEnv: () => startForkEnv(layout),
 			activity: idle,
 			playedMs,
 			segmentPlayedMs: () => limit.playedMs(),
@@ -180,8 +193,7 @@ export const runAgent = async (
 			milestones: options.milestones,
 			team: options.team?.roster.map((member) => member.name),
 			objective: options.objective,
-			summaryWriter:
-				writer === undefined || writerAlias === undefined ? undefined : { model: { provider: writerAlias.target.provider, modelId: writerAlias.target.id }, alias: writer, effort: writerAlias.effort },
+			summaryWriter,
 			requestBytes: requestBytesOf(alias.route),
 			bashWaitMs: options.bashWaitMs,
 			frameFormat: frameFormatOf(options.frameFormat),

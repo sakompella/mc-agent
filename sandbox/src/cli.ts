@@ -1,5 +1,6 @@
-import { encodeSpec, gridReachOf, loadSpec } from "../../liveeval/src/run-spec.ts";
-import { DEFAULT_READS, DEFAULT_SIGHT, helperReadOptions, sightReads } from "./helper-reads.ts";
+import { encodeSpec, gridReachOf, type LoadedSpec, loadSpec, type Play } from "../../liveeval/src/run-spec.ts";
+import type { HelperRead } from "../../mcsdk/src/public.ts";
+import { DEFAULT_READS, DEFAULT_SIGHT, type GridReach, helperReadOptions, sightReads } from "./helper-reads.ts";
 import { existsSync, readFileSync, realpathSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { parseArgs } from "node:util";
@@ -98,6 +99,18 @@ const leaseRefusal = (): string | null => {
 
 const hostOf = (bridge: string, tokenFile: string) => ({ bridge: { url: bridge, tokenFile: realpathSync(tokenFile) }, liveevalSet: values["liveeval-set"] ?? null });
 
+/** The bridge port of a run with these helper reads on the bridge at `bridge`, which logs each control loss and renewal on stderr. */
+const bridgePortFor = (reads: readonly HelperRead[], gridReach: GridReach | undefined, bridge: string, token: string) =>
+	programmingBridgePort({
+		...helperReadOptions(reads, gridReach),
+		baseUrl: bridge,
+		token,
+		clock: systemClock,
+		controlLeaseMs: controlLeaseMs(),
+		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
+		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
+	});
+
 const specOf = (): Result<SandboxSpec, BadSpec> =>
 	workspaceUnder(values["workspace-root"] ?? "", values.workspace ?? "").andThen((workspace) =>
 		hostPath(values.sdk ?? "").andThen((sdk) =>
@@ -146,15 +159,7 @@ const runProgramCommand = async (): Promise<number> => {
 
 	const reads = sightReads(DEFAULT_READS, DEFAULT_SIGHT);
 
-	const port = programmingBridgePort({
-		...helperReadOptions(reads),
-		baseUrl: bridge,
-		token: token.value,
-		clock: systemClock,
-		controlLeaseMs: controlLeaseMs(),
-		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
-		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
-	});
+	const port = bridgePortFor(reads, undefined, bridge, token.value);
 
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
 
@@ -167,7 +172,7 @@ const runProgramCommand = async (): Promise<number> => {
 			image: image.value,
 			port,
 			clock: systemClock,
-			set: { player: values.player ?? null, server: values.server ?? null, client: bridge },
+			set: setOf(bridge),
 			host: hostOf(bridge, tokenFile),
 			controlLeaseMs: controlLeaseMs(),
 			aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")),
@@ -183,6 +188,16 @@ const runProgramCommand = async (): Promise<number> => {
 	console.error(`run ${run}: ${layout.dir}; exit ${code}${infrastructure === null ? "" : `; ${JSON.stringify(infrastructure)}`}; trace ${layout.trace}`);
 
 	return reportFailures(failures, code);
+};
+
+/** The set the run plays on: `--player`, `--server` and the bridge's client. */
+const setOf = (bridge: string) => ({ player: values.player ?? null, server: values.server ?? null, client: bridge });
+
+/** The team of `--team-dir`, with `--player` as this run's player; none without the flag. */
+const teamOf = () => {
+	const dir = values["team-dir"];
+
+	return dir === undefined ? undefined : teamAt(Result.try(() => realpathSync(dir)).unwrapOr(dir), values.player ?? "");
 };
 
 /** A free play spec's time cap when it gives none. */
@@ -210,6 +225,39 @@ const continuedFrom = (file: string): Result<Continued, Error> =>
 		};
 	});
 
+/** What the run spec says of the agent's run, as `runAgent` takes it. */
+const specSettings = (spec: LoadedSpec, play: Extract<Play, { kind: "free" }>) => {
+	const { agent } = spec;
+
+	return {
+		reads: agent.reads,
+		gridReach: gridReachOf(agent.height_grid),
+		aiConfig: agent.ai_config,
+		objective: play.objective,
+		milestones: play.milestones,
+		model: agent.model,
+		seconds: spec.seconds ?? AGENT_SECONDS,
+		rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: agent.max_pause_minutes * 60_000 },
+		knowledgeSeed: agent.seed_knowledge,
+		wikiDirectory: agent.wiki,
+		library: agent.library,
+		disabled: agent.disabled_tools,
+		compaction: agent.compaction,
+		spendCapUsd: agent.spend_cap_usd,
+		bashWaitMs: agent.bash_wait_ms,
+		stateDump: agent.state_dump,
+		nudgePacing: agent.nudge_pacing === undefined ? undefined : { after: agent.nudge_pacing.after, waitMs: agent.nudge_pacing.wait_s * 1000 },
+		porcelain: agent.porcelain,
+		frames: agent.frames,
+		frameFormat: { format: agent.frame_format, quality: agent.frame_quality },
+		act: agent.act,
+		spec: encodeSpec(spec),
+	};
+};
+
+/** The run `--continue` names; none without the flag. */
+const continuedOf = () => (values.continue === undefined ? undefined : continuedFrom(values.continue));
+
 const runAgentCommand = async (): Promise<number> => {
 	const { config, "runs-root": runsRoot, bridge, "token-file": tokenFile } = values;
 
@@ -230,61 +278,29 @@ const runAgentCommand = async (): Promise<number> => {
 	const token = Result.try(() => readFileSync(tokenFile, "utf8").trim());
 
 	if (token.isErr()) return failed(`cannot read the bridge token file ${tokenFile}`);
-	const { agent } = spec;
-	const gridReach = gridReachOf(agent.height_grid);
+	const settings = specSettings(spec, spec.play);
+	const port = bridgePortFor(settings.reads, settings.gridReach, bridge, token.value);
 
-	const port = programmingBridgePort({
-		...helperReadOptions(agent.reads, gridReach),
-		baseUrl: bridge,
-		token: token.value,
-		clock: systemClock,
-		controlLeaseMs: controlLeaseMs(),
-		onControlLost: (session) => console.error(JSON.stringify({ event: "control_lost", session })),
-		onRenewal: (renewal) => console.error(JSON.stringify({ event: "control_renewal", ...renewal, loggedAt: systemClock.now() })),
-	});
-
-	const team = values["team-dir"] === undefined ? undefined : teamAt(Result.try(() => realpathSync(values["team-dir"] ?? "")).unwrapOr(values["team-dir"]), values.player ?? "");
+	const team = teamOf();
 
 	if (team?.isErr() === true) return failed(`${team.error.message}\n${USAGE}`);
 
 	const run = values["run-id"] ?? newRunId(new Date(), "agent");
-	const set = { player: values.player ?? null, server: values.server ?? null, client: bridge };
-	const continued = values.continue === undefined ? undefined : continuedFrom(values.continue);
+	const continued = continuedOf();
 
 	if (continued?.isErr() === true) return failed(`cannot read the run to continue from ${values.continue}: ${continued.error.message}`);
 
 	const ran = await runAgent(
 		{
-			reads: agent.reads,
-			gridReach,
+			...settings,
 			runsRoot: realpathSync(runsRoot),
 			run,
 			image: image.value,
 			port,
 			clock: systemClock,
-			aiConfig: agent.ai_config,
-			objective: spec.play.objective,
-			milestones: spec.play.milestones,
-			model: agent.model,
-			seconds: spec.seconds ?? AGENT_SECONDS,
-			rateLimitPolicy: { ...RATE_LIMIT_POLICY, maxPauseMs: agent.max_pause_minutes * 60_000 },
-			knowledgeSeed: agent.seed_knowledge,
-			wikiDirectory: agent.wiki,
-			library: agent.library,
-			set,
+			set: setOf(bridge),
 			host: hostOf(bridge, tokenFile),
 			controlLeaseMs: controlLeaseMs(),
-			disabled: agent.disabled_tools,
-			compaction: agent.compaction,
-			spendCapUsd: agent.spend_cap_usd,
-			bashWaitMs: agent.bash_wait_ms,
-			stateDump: agent.state_dump,
-			nudgePacing: agent.nudge_pacing === undefined ? undefined : { after: agent.nudge_pacing.after, waitMs: agent.nudge_pacing.wait_s * 1000 },
-			porcelain: agent.porcelain,
-			frames: agent.frames,
-			frameFormat: { format: agent.frame_format, quality: agent.frame_quality },
-			act: agent.act,
-			spec: encodeSpec(spec),
 			continued: continued?.unwrap(),
 			team: team?.unwrap(),
 		},
