@@ -214,6 +214,45 @@ const readText = (file: string): Result.Result<string, SpecInvalid> =>
 const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: string): Result.Result<S["Type"], SpecInvalid> =>
 	Result.flatMap(readText(file), (text) => Result.mapError(Schema.decodeUnknownResult(Schema.fromJsonString(schema))(text), (error) => new SpecInvalid({ file, reason: error.message })));
 
+/** Why the agent section of `spec` contradicts itself or its AI config `aiConfig`, or undefined. */
+const agentConflict = (spec: RunSpec, aiConfig: LoadedSpec["agent"]["ai_config"]): string | undefined => {
+	const { agent } = spec;
+	const summaryAlias = agent.compaction?.summary_alias;
+
+	if (agent.frame_format === "png" && agent.frame_quality !== undefined) return "frame_quality is the JPEG quality, and frame_format is png";
+
+	if (agent.height_grid !== undefined && !agent.reads.includes("heightGrid")) return "agent.height_grid needs the heightGrid read";
+
+	if (summaryAlias !== undefined && agent.compaction?.prompt === "stock") return "compaction.summary_alias needs the game summary, and the prompt is stock";
+
+	if (summaryAlias !== undefined && [undefined, "typesafeai"].includes(aiConfig.aliases[summaryAlias]?.route)) return `compaction.summary_alias ${summaryAlias} is not an llm alias of the AI config`;
+
+	return undefined;
+};
+
+/** Why the team of `spec` cannot play it, or undefined. */
+const teamConflict = (spec: RunSpec): string | undefined => {
+	if (spec.team === undefined) return undefined;
+
+	if (spec.play.kind !== "bench" && spec.play.kind !== "free") return "a team plays a bench task or free play on a template: one world for every player";
+
+	return spec.human !== undefined || spec.kill_at_s !== undefined ? "a team run has no human and no kill" : undefined;
+};
+
+/** The agent's seed knowledge, wiki and library repository as absolute paths, those in the spec relative to its `file`. */
+const localPaths = (agent: RunSpec["agent"], file: string): Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> => {
+	const paths: Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> = {};
+
+	if (agent.seed_knowledge !== undefined) paths.seed_knowledge = resolve(dirname(file), agent.seed_knowledge);
+
+	if (agent.wiki === true) paths.wiki = DEFAULT_WIKI_DIRECTORY;
+	else if (agent.wiki !== false && agent.wiki !== undefined) paths.wiki = resolve(dirname(file), agent.wiki);
+
+	if (agent.library !== undefined) paths.library = { ...agent.library, repo: resolve(dirname(file), agent.library.repo) };
+
+	return paths;
+};
+
 /**
  * `spec`, the spec of `file`, as the run plays it: its spend cap, which a free play spec must name, its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
  * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge and library repository absolute paths. Paths in the spec are relative to `file`. Two
@@ -221,7 +260,7 @@ const decodeJson = <S extends Schema.Codec<unknown, unknown>>(schema: S, file: s
  */
 export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> =>
 	Result.gen(function* () {
-		const { ai_config: inline, ai_config_file: named, seed_knowledge: knowledge, wiki, ...agent } = spec.agent;
+		const { ai_config: inline, ai_config_file: named, seed_knowledge: _knowledge, wiki: _wiki, ...agent } = spec.agent;
 		const given = [inline, named, aiConfigFile].filter((each) => each !== undefined);
 
 		if (given.length > 1) return yield* Result.fail(new SpecInvalid({ file, reason: "gives more than one AI config (ai_config, ai_config_file, --ai-config): keep one" }));
@@ -240,31 +279,11 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 			ai_config: inline ?? (from === undefined ? DEFAULT_AI_CONFIG : yield* decodeJson(AiConfig, from)),
 		};
 
-		const summaryAlias = agent.compaction?.summary_alias;
+		const conflict = agentConflict(spec, resolved.ai_config) ?? teamConflict(spec);
 
-		if (agent.frame_format === "png" && agent.frame_quality !== undefined) return yield* Result.fail(new SpecInvalid({ file, reason: "frame_quality is the JPEG quality, and frame_format is png" }));
+		if (conflict !== undefined) return yield* Result.fail(new SpecInvalid({ file, reason: conflict }));
 
-		if (agent.height_grid !== undefined && !agent.reads.includes("heightGrid")) return yield* Result.fail(new SpecInvalid({ file, reason: "agent.height_grid needs the heightGrid read" }));
-
-		if (summaryAlias !== undefined && agent.compaction?.prompt === "stock")
-			return yield* Result.fail(new SpecInvalid({ file, reason: "compaction.summary_alias needs the game summary, and the prompt is stock" }));
-
-		if (summaryAlias !== undefined && [undefined, "typesafeai"].includes(resolved.ai_config.aliases[summaryAlias]?.route))
-			return yield* Result.fail(new SpecInvalid({ file, reason: `compaction.summary_alias ${summaryAlias} is not an llm alias of the AI config` }));
-
-		if (knowledge !== undefined) resolved.seed_knowledge = resolve(dirname(file), knowledge);
-
-		if (wiki === true) resolved.wiki = DEFAULT_WIKI_DIRECTORY;
-		else if (wiki !== false && wiki !== undefined) resolved.wiki = resolve(dirname(file), wiki);
-
-		if (agent.library !== undefined) resolved.library = { ...agent.library, repo: resolve(dirname(file), agent.library.repo) };
-
-		if (spec.team !== undefined && spec.play.kind !== "bench" && spec.play.kind !== "free")
-			return yield* Result.fail(new SpecInvalid({ file, reason: "a team plays a bench task or free play on a template: one world for every player" }));
-
-		if (spec.team !== undefined && (spec.human !== undefined || spec.kill_at_s !== undefined)) return yield* Result.fail(new SpecInvalid({ file, reason: "a team run has no human and no kill" }));
-
-		return { ...spec, agent: resolved };
+		return { ...spec, agent: { ...resolved, ...localPaths(spec.agent, file) } };
 	});
 
 /** A spec written in code, named `file` in its errors, as `resolveSpec` makes it. */

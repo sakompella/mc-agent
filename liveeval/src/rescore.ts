@@ -2,6 +2,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import type { AgentReport } from "./contestant.ts";
 import { agentReport, RECORDS_FAILURES } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
 import { RECORD, type Scored, type Validity, type Verifier, VERIFIER, writeRescored } from "./run-files.ts";
@@ -86,6 +87,65 @@ const commonOf = (record: RunRecord) => {
 	return common;
 };
 
+/**
+ * A run's validity judged again from its agent's report. A run alone's scored record keeps what was measured live (its frozen time, waits and unresumed wait), `live`; a
+ * failed run or a team member's comes from the report.
+ */
+const validityAgain = (
+	report: AgentReport,
+	judged: {
+		readonly live: Validity | undefined;
+		readonly team: boolean;
+		readonly offWorld: ReturnType<typeof startedOffWorld>;
+		readonly availability: Availability;
+		readonly optionsChanged: NonNullable<Validity["client_options_changed"]>;
+	},
+): Validity => {
+	const { live, team, availability, optionsChanged } = judged;
+	const unresumed = live === undefined ? report.pauses.unresumed : live.unresumed_wait;
+
+	const status = statusOf({
+		optionsChanged,
+		offWorld: judged.offWorld,
+		rateLimitedCalls: report.rateLimitedCalls,
+		agentOutcome: report.agentOutcome,
+		unresumed,
+		availability,
+		inputsApplied: report.usage.inputs_applied,
+	});
+
+	const judgedNow = { status, rate_limited_calls: report.rateLimitedCalls, agent_outcome: report.agentOutcome, availability };
+
+	return live === undefined
+		? {
+				...judgedNow,
+				client_options_changed: optionsChanged,
+				paused_s: team ? 0 : frozenS(report.pauses.outages),
+				unresumed_wait: unresumed,
+				rate_limit_waits: report.pauses.waits.count,
+				rate_limit_wait_s: round(report.pauses.waits.waitS, 1),
+			}
+		: { ...live, ...judgedNow };
+};
+
+/** The scored record the current code would write for `record`: its score `verifier`, `validity`, and the usage and code of the agent's report; its recordings and interventions as they were. */
+const scoredAgain = (record: RunRecord, verifier: Verifier, validity: Validity, report: AgentReport): Scored => {
+	const scored: Types.Mutable<Scored> = {
+		...commonOf(record),
+		outcome: "scored",
+		verifier,
+		validity,
+		usage: report.usage,
+		recordings: record.outcome === "scored" ? record.recordings : { server: null, client_frames: null },
+	};
+
+	if (record.outcome === "scored" && record.interventions !== undefined) scored.interventions = record.interventions;
+
+	if (report.code !== undefined) scored.code = report.code;
+
+	return scored;
+};
+
 const JUDGED: ReadonlyArray<keyof Judged> = ["outcome", "status", "failure", "done", "rewards"];
 
 /**
@@ -137,49 +197,11 @@ export const rescoreRun = (runDir: string) =>
 		}
 
 		const availability = availabilityOf(report.pauses.outages, !team);
-		const live: Validity | undefined = record.outcome === "scored" ? record.validity : undefined;
-		const unresumed = team || live === undefined ? report.pauses.unresumed : live.unresumed_wait;
-		const optionsChanged = live?.client_options_changed ?? [];
-
+		const recorded: Validity | undefined = record.outcome === "scored" ? record.validity : undefined;
 		const telemetry = yield* serverTelemetryIn(serverDirOf(runDir, record)).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDirOf(runDir, record), reason: error.message })));
 		const offWorld = startedOffWorld(telemetry, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
-
-		const status = statusOf({
-			optionsChanged,
-			offWorld,
-			rateLimitedCalls: report.rateLimitedCalls,
-			agentOutcome: report.agentOutcome,
-			unresumed,
-			availability,
-			inputsApplied: report.usage.inputs_applied,
-		});
-
-		const judgedNow = { status, rate_limited_calls: report.rateLimitedCalls, agent_outcome: report.agentOutcome, availability };
-
-		const validity: Validity =
-			team || live === undefined
-				? {
-						...judgedNow,
-						client_options_changed: optionsChanged,
-						paused_s: team ? 0 : frozenS(report.pauses.outages),
-						unresumed_wait: unresumed,
-						rate_limit_waits: report.pauses.waits.count,
-						rate_limit_wait_s: round(report.pauses.waits.waitS, 1),
-					}
-				: { ...live, ...judgedNow };
-
-		const scored: Types.Mutable<Scored> = {
-			...commonOf(record),
-			outcome: "scored",
-			verifier,
-			validity,
-			usage: report.usage,
-			recordings: record.outcome === "scored" ? record.recordings : { server: null, client_frames: null },
-		};
-
-		if (record.outcome === "scored" && record.interventions !== undefined) scored.interventions = record.interventions;
-
-		if (report.code !== undefined) scored.code = report.code;
+		const validity = validityAgain(report, { live: team ? undefined : recorded, team, offWorld, availability, optionsChanged: recorded?.client_options_changed ?? [] });
+		const scored = scoredAgain(record, verifier, validity, report);
 
 		return { record: scored, row: row(scored, availability) };
 	});
