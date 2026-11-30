@@ -1,7 +1,8 @@
 import { closeSync, constants, openSync, writeSync } from "node:fs";
+import { Result } from "better-result";
 import { Type } from "typebox";
-import { chatIntake, type ChatCursor } from "./bridge/chat.ts";
-import type { GamePort } from "./bridge/port.ts";
+import { type ChatCursor, chatIntake, type ChatRead } from "./bridge/chat.ts";
+import type { GamePort, PortError } from "./bridge/port.ts";
 import { gameEventIntake, type GameEventCursor } from "./bridge/game-events.ts";
 import { type Hotbar, shownHotbar, shownHud } from "./bridge/screen.ts";
 import { subtitleIntake, type SubtitleCursor } from "./bridge/subtitles.ts";
@@ -146,25 +147,30 @@ export class EventStream {
 
 		if (this.stopped) return;
 
-		if (chat.isOk()) {
-			const read = chat.value;
-			// A new boot may have lower sequence numbers than the request's old cursor.
-			const current = this.chat !== null && this.chat.boot !== read.boot ? await this.port.readChat(0) : chat;
-
-			if (current.isOk()) {
-				const intake = chatIntake(this.chat, current.value);
-
-				if (intake.sync?.kind === "chat-gap") this.append(present({ kind: "chat.gap", lost: intake.sync.lost ?? undefined }));
-
-				for (const arrival of intake.arrivals)
-					this.append(arrival.sender === null ? { kind: "server", text: arrival.text } : { kind: "chat", sender: arrival.sender, own: arrival.own, text: arrival.text });
-				this.chat = { boot: current.value.boot, seq: current.value.newest };
-			}
-		}
+		if (chat.isOk()) await this.takeChat(chat.value);
 
 		await this.pollSubtitles();
 		await this.pollModEvents();
+		await this.pollScreen();
+	}
 
+	/** Takes in the chat lines of `read`, read again from the start when the client rebooted, and a gap as `chat.gap`. */
+	private async takeChat(read: ChatRead): Promise<void> {
+		// A new boot may have lower sequence numbers than the request's old cursor.
+		const current: Result<ChatRead, PortError> = this.chat !== null && this.chat.boot !== read.boot ? await this.port.readChat(0) : Result.ok(read);
+
+		if (current.isErr()) return;
+		const intake = chatIntake(this.chat, current.value);
+
+		if (intake.sync?.kind === "chat-gap") this.append(present({ kind: "chat.gap", lost: intake.sync.lost ?? undefined }));
+
+		for (const arrival of intake.arrivals)
+			this.append(arrival.sender === null ? { kind: "server", text: arrival.text } : { kind: "chat", sender: arrival.sender, own: arrival.own, text: arrival.text });
+		this.chat = { boot: current.value.boot, seq: current.value.newest };
+	}
+
+	/** Takes in a change of the screen, the HUD or the hotbar as an event, and a death screen newly shown as `death`. */
+	private async pollScreen(): Promise<void> {
 		const snapshot = await this.port.readScreen();
 
 		if (snapshot.isErr() || snapshot.value === null || this.stopped) return;
