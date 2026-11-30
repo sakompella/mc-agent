@@ -1,4 +1,5 @@
 {
+  "extends": "pieces/models/terra-medium.json",
   "label": "terra-medium-dragon",
   "set": "lamo",
   "play": {
@@ -12,13 +13,6 @@
   "agent": {
     "spend_cap_usd": 20,
     "ai_config": {
-      "aliases": {
-        "main": {
-          "route": "openai",
-          "model": "gpt-6.1-terra",
-          "effort": "medium"
-        }
-      },
       "spendUsd": 20
     }
   }

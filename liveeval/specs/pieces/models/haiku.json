@@ -1,0 +1,12 @@
+{
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "anthropic",
+          "model": "claude-haiku-5-5"
+        }
+      }
+    }
+  }
+}

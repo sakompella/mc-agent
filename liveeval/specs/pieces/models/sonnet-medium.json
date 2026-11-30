@@ -1,0 +1,13 @@
+{
+  "agent": {
+    "ai_config": {
+      "aliases": {
+        "main": {
+          "route": "anthropic",
+          "model": "claude-sonnet-5-5",
+          "effort": "medium"
+        }
+      }
+    }
+  }
+}

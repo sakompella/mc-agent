@@ -9,6 +9,7 @@ import { DEFAULT_GRID_REACH, DEFAULT_READS, DEFAULT_SIGHT, type GridReach, HELPE
 import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
+import { readWithPieces } from "./spec-pieces.ts";
 import { Rules } from "./bench-tasks.ts";
 import { TASKS as EARLY_GAME_TASKS, type TaskName as EarlyGameTask } from "./tasks.ts";
 
@@ -239,7 +240,7 @@ const teamConflict = (spec: RunSpec): string | undefined => {
 	return spec.human !== undefined || spec.kill_at_s !== undefined ? "a team run has no human and no kill" : undefined;
 };
 
-/** The agent's seed knowledge, wiki and library repository as absolute paths, those in the spec relative to its `file`. */
+/** The agent's seed knowledge, wiki and library repository as absolute paths, those in the spec relative to its `file`. `spec-pieces.ts` lists the path-bearing keys too, for a piece's. */
 const localPaths = (agent: RunSpec["agent"], file: string): Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> => {
 	const paths: Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> = {};
 
@@ -293,8 +294,14 @@ export const specOf = (encoded: typeof RunSpec.Encoded, file: string): Result.Re
 		(spec) => resolveSpec(spec, file),
 	);
 
-/** The spec in `file`, as `resolveSpec` makes it. */
-export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> => Result.flatMap(decodeJson(RunSpec, file), (spec) => resolveSpec(spec, file, aiConfigFile));
+/** The spec in `file`, with the pieces it extends merged in (`readWithPieces`), as `resolveSpec` makes it. */
+export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<LoadedSpec, SpecInvalid> =>
+	Result.gen(function* () {
+		const json = yield* Result.mapError(readWithPieces(file), (reason) => new SpecInvalid({ file, reason }));
+		const spec = yield* Result.mapError(Schema.decodeUnknownResult(RunSpec)(json), (error) => new SpecInvalid({ file, reason: error.message }));
+
+		return yield* resolveSpec(spec, file, aiConfigFile);
+	});
 
 /**
  * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays and its time
