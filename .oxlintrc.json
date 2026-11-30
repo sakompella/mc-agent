@@ -44,7 +44,20 @@
     "anti-slop/no-unsafe-dictionary-type": "error",
     "anti-slop/no-widen-then-assert": "error",
     "anti-slop/require-readable-spacing": "error",
-    "anti-slop/require-safety-comment-for-type-assertion": "error"
+    "anti-slop/require-safety-comment-for-type-assertion": "error",
+    "eslint/max-lines": [
+      "error",
+      {
+        "max": 500
+      }
+    ],
+    "eslint/max-lines-per-function": [
+      "error",
+      {
+        "max": 250
+      }
+    ],
+    "eslint/complexity": "error"
   },
   "overrides": [
     {
@@ -128,6 +141,16 @@
       ],
       "rules": {
         "foldkit/no-impure-call-at-decision-time": "off"
+      }
+    },
+    {
+      "files": [
+        "**/test/**",
+        "**/*.test.ts"
+      ],
+      "rules": {
+        "eslint/max-lines-per-function": "off",
+        "eslint/complexity": "off"
       }
     }
   ]
