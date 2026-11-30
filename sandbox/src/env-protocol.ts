@@ -237,54 +237,91 @@ export const Change = Type.Union([
 	Type.Object({ error: Type.Unknown() }, { additionalProperties: false }),
 ]);
 
+/** The calls of the environment itself (target 0). */
+export type EnvMethod =
+	| "absolutePath"
+	| "joinPath"
+	| "readTextFile"
+	| "readTextLines"
+	| "readBinaryFile"
+	| "writeFile"
+	| "appendFile"
+	| "truncateFile"
+	| "flushFile"
+	| "renameFile"
+	| "fileInfo"
+	| "listDir"
+	| "canonicalPath"
+	| "exists"
+	| "createDir"
+	| "remove"
+	| "createTempDir"
+	| "createTempFile"
+	| "exec"
+	| "watch"
+	| "openBinaryReader"
+	| "openDirReader"
+	| "openTextLineReader";
+
+/** The calls on a reader or watcher that an environment call opened (its handle is the call's target). */
+export type ReaderMethod = "close" | "info" | "read" | "scanLines" | "readLine" | "next";
+
+const Envelope = Type.Union([
+	Type.Object({ ok: Type.Literal(true), value: Type.Optional(Type.Unknown()) }, { additionalProperties: false }),
+	Type.Object({ ok: Type.Literal(false), error: Type.Unknown() }, { additionalProperties: false }),
+]);
+
+/** The value of a successful result. */
+type Body = WireValue | void;
+
+const isString = (body: Body): boolean => Value.Check(Type.String(), body);
+
+const isHandle = (body: Body): boolean => Value.Check(Type.Integer({ minimum: 1 }), body);
+
+const isBytes = (body: Body): boolean => body instanceof Uint8Array;
+
+const isNothing = (body: Body): boolean => body === undefined;
+
+/** What the value of each method's successful result must be, one check for each method; `close` answers no envelope. */
+const RESULT_BODIES: Record<Exclude<EnvMethod | ReaderMethod, "close">, (body: Body) => boolean> = {
+	exec: (body) => Value.Check(Exec, body),
+	fileInfo: (body) => Value.Check(Info, body),
+	info: (body) => Value.Check(Info, body),
+	listDir: (body) => Value.Check(Type.Array(Info), body),
+	scanLines: (body) => Value.Check(Scan, body),
+	readLine: (body) => body === undefined || Value.Check(Type.Object({ text: Type.String(), terminated: Type.Boolean() }, { additionalProperties: false }), body),
+	next: (body) => Value.Check(Type.Object({ entries: Type.Array(Info), done: Type.Boolean() }, { additionalProperties: false }), body),
+	watch: (body) => Value.Check(Type.Object({ handle: Type.Integer({ minimum: 1 }), mode: Type.Union([Type.Literal("native"), Type.Literal("polling")]) }, { additionalProperties: false }), body),
+	openBinaryReader: isHandle,
+	openTextLineReader: isHandle,
+	openDirReader: isHandle,
+	read: isBytes,
+	readBinaryFile: isBytes,
+	readTextLines: (body) => Value.Check(Type.Array(Type.String()), body),
+	exists: (body) => Value.Check(Type.Boolean(), body),
+	absolutePath: isString,
+	joinPath: isString,
+	canonicalPath: isString,
+	readTextFile: isString,
+	createTempDir: isString,
+	createTempFile: isString,
+	writeFile: isNothing,
+	appendFile: isNothing,
+	truncateFile: isNothing,
+	flushFile: isNothing,
+	renameFile: isNothing,
+	createDir: isNothing,
+	remove: isNothing,
+};
+
+const hasBody = (method: string): method is keyof typeof RESULT_BODIES => Object.hasOwn(RESULT_BODIES, method);
+
 export function validResult(method: string, value: WireValue): boolean {
 	if (method === "close") return value === undefined;
 
-	const envelope = Type.Union([
-		Type.Object({ ok: Type.Literal(true), value: Type.Optional(Type.Unknown()) }, { additionalProperties: false }),
-		Type.Object({ ok: Type.Literal(false), error: Type.Unknown() }, { additionalProperties: false }),
-	]);
-
-	if (!Value.Check(envelope, value)) return false;
+	if (!Value.Check(Envelope, value)) return false;
 
 	if (!value.ok) return method === "exec" ? value.error instanceof ExecutionError : value.error instanceof FileError;
-	const body = value.value;
 
-	switch (method) {
-		case "exec":
-			return Value.Check(Exec, body);
-		case "fileInfo":
-		case "info":
-			return Value.Check(Info, body);
-		case "listDir":
-			return Value.Check(Type.Array(Info), body);
-		case "scanLines":
-			return Value.Check(Scan, body);
-		case "readLine":
-			return body === undefined || Value.Check(Type.Object({ text: Type.String(), terminated: Type.Boolean() }, { additionalProperties: false }), body);
-		case "next":
-			return Value.Check(Type.Object({ entries: Type.Array(Info), done: Type.Boolean() }, { additionalProperties: false }), body);
-		case "watch":
-			return Value.Check(Type.Object({ handle: Type.Integer({ minimum: 1 }), mode: Type.Union([Type.Literal("native"), Type.Literal("polling")]) }, { additionalProperties: false }), body);
-		case "openBinaryReader":
-		case "openTextLineReader":
-		case "openDirReader":
-			return Value.Check(Type.Integer({ minimum: 1 }), body);
-		case "read":
-		case "readBinaryFile":
-			return body instanceof Uint8Array;
-		case "readTextLines":
-			return Value.Check(Type.Array(Type.String()), body);
-		case "exists":
-			return Value.Check(Type.Boolean(), body);
-		case "absolutePath":
-		case "joinPath":
-		case "canonicalPath":
-		case "readTextFile":
-		case "createTempDir":
-		case "createTempFile":
-			return Value.Check(Type.String(), body);
-		default:
-			return body === undefined;
-	}
+	return hasBody(method) ? RESULT_BODIES[method](value.value) : isNothing(value.value);
 }

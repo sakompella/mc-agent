@@ -7,7 +7,6 @@ import * as gs from "@hegeldev/hegel/generators";
 import {
 	type BrokerSocket,
 	brokerSocketAt,
-	clearRuntimeOfEarlierBoot,
 	type ContainerName,
 	type HostPath,
 	hostPath,
@@ -17,11 +16,6 @@ import {
 	podmanArgs,
 	podmanConfigFiles,
 	podmanEnv,
-	refusalOfEnv,
-	refusalOfMapping,
-	refusalOfPodman,
-	refusalOfStoreDir,
-	ROOTFUL_SOCKET,
 	type SandboxSpec,
 	type SharedDir,
 	sharedDirAt,
@@ -32,6 +26,7 @@ import {
 	type Workspace,
 	workspaceUnder,
 } from "../src/launcher.ts";
+import { clearRuntimeOfEarlierBoot, refusalOfEnv, refusalOfMapping, refusalOfPodman, refusalOfStoreDir, ROOTFUL_SOCKET } from "../src/podman-host.ts";
 
 const path = (raw: string): HostPath => hostPath(raw).unwrap();
 
@@ -358,7 +353,7 @@ describe("the user namespace podman runs the container in", () => {
 
 	test("names the host user from the password database even with no USER in the environment", () => {
 		const probe = Bun.spawnSync(
-			[process.execPath, "-e", `import { hostUser } from ${JSON.stringify(resolve(import.meta.dir, "../src/launcher.ts"))}; console.log(JSON.stringify(hostUser().unwrap()))`],
+			[process.execPath, "-e", `import { hostUser } from ${JSON.stringify(resolve(import.meta.dir, "../src/podman-host.ts"))}; console.log(JSON.stringify(hostUser().unwrap()))`],
 			{ env: { PATH: process.env.PATH ?? "", HOME: process.env.HOME ?? "" } },
 		);
 

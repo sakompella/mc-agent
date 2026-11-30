@@ -9,7 +9,7 @@ import { ContainerExecutionEnv } from "../src/container-env.ts";
 import { brokerSocketAt, hostPath, imageRef, unshare, workspaceUnder } from "../src/launcher.ts";
 import { openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
 import { messageText } from "../src/records.ts";
-import { parsePapercutLine } from "../src/runtime.ts";
+import { parsePapercutLine } from "../src/papercut-log.ts";
 import { World } from "./sim/world.ts";
 import { containerSkip, readTrace, SIM_SET, simRuntime, testerSays, untimed } from "./support.ts";
 import sandboxImage from "../image.json";
