@@ -3,7 +3,8 @@ import { Canvas } from "foldkit";
 import type { Html, HtmlBuilder } from "foldkit/html";
 import type { Scale } from "../../../view/scale.ts";
 import type { ResourcePoint, Run } from "../../../wire.ts";
-import { type Message, ScrubOverview, ScrubTimeline } from "./main.ts";
+import type { Message } from "./main.ts";
+import { ScrubOverview, ScrubTimeline } from "./mount.ts";
 import { countWhile } from "./playback.ts";
 import { clockText } from "./steps.ts";
 

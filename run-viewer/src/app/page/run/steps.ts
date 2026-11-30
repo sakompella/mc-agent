@@ -6,7 +6,8 @@ import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
 import { type CallStep, type MomentOf, type Program, pathOf, type Step, stepKey, steps } from "../../../view/steps.ts";
 import type { Run } from "../../../wire.ts";
-import { KeepInView, Message } from "./main.ts";
+import { Message } from "./main.ts";
+import { KeepInView } from "./mount.ts";
 
 type H = HtmlBuilder<Message>;
 

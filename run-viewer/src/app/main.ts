@@ -12,6 +12,7 @@ import * as HeatmapPageView from "./page/heatmap/view.ts";
 import * as PapercutsPage from "./page/papercuts/main.ts";
 import * as PapercutsPageView from "./page/papercuts/view.ts";
 import * as RunPage from "./page/run/main.ts";
+import * as RunPageSubscription from "./page/run/subscription.ts";
 import * as RunPageView from "./page/run/view.ts";
 import { AppRoute, heatmapRouter, papercutsRouter, urlToAppRoute } from "./route.ts";
 
@@ -195,7 +196,7 @@ const visibility = Stream.callback<Message>((queue) =>
 
 const shellSubscriptions = Subscription.make<Model, Message>()((entry) => ({ visibility: entry({}, { modelToDependencies: () => ({}), dependenciesToStream: () => visibility }) }));
 
-const runPageSubscriptions = Subscription.lift(RunPage.subscriptions)<Model, Message>({
+const runPageSubscriptions = Subscription.lift(RunPageSubscription.subscriptions)<Model, Message>({
 	read: (model) => Option.some(model.runPage),
 	toParentMessage: (message) => Message.GotRunPageMessage({ message }),
 });
