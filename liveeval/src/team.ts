@@ -1,40 +1,28 @@
-import { appendFileSync, chmodSync, readdirSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import type { Bridge } from "@lamo/tools/bridge";
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { Remote } from "@lamo/tools/remote";
 import type { GameSet } from "@lamo/tools/site";
-import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Predicate, Ref, Result, Schema, type Types } from "effect";
+import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
+import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import type { Client, Contestant, Needs } from "./contestant.ts";
 import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
-import { deathCount, PlayerOffline, readPosition } from "./replies.ts";
+import { deathCount, PlayerOffline } from "./replies.ts";
 import type { Description } from "./run-record.ts";
 import { runReplay } from "./replays.ts";
-import {
-	type Ending,
-	jsonText,
-	recordOf,
-	type Scored,
-	UNKNOWN_CLIENT,
-	UNKNOWN_SERVER,
-	utc,
-	type Validity,
-	type Verifier,
-	writeDescription,
-	writeRecord,
-	writeSpec,
-	writeVerifier,
-} from "./run-files.ts";
-import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
-import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
+import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec, writeVerifier } from "./run-files.ts";
+import { conditionsDigest, encodeSpec, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { INTERRUPTED, serverRecording, Stop } from "./runner.ts";
+import type { Scoring } from "./scoring.ts";
 import { OVERWORLD_SPAWN, type Site, type Stage } from "./stage.ts";
-import type { End, ScoreFields, Scoring } from "./scoring.ts";
-import { serverEvents, serverRunId, serverVersions, Telemetry } from "./telemetry.ts";
+import { appendChat, bringHomes, countLines, keepHome, setUpTeamDir, TEAM_FILES, teamHomeDir } from "./team-files.ts";
+import { memberValidity, teamFields, teamVerifier } from "./team-score.ts";
+import { watchTeam } from "./team-watch.ts";
+import { serverVersions } from "./telemetry.ts";
 import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
@@ -61,37 +49,6 @@ export const playerObjective = (objective: string, roster: ReadonlyArray<RosterE
 	].join("\n");
 };
 
-/**
- * The team's score from each player's score, by player: done when any player is, at the earliest; each milestone at the first player to reach it; the rewards
- * summed over the players (ingots held by the team, say), `done` 1 or 0; the bench fields summed where they are numbers.
- */
-export const teamFields = (byPlayer: Readonly<Record<string, ScoreFields>>): ScoreFields => {
-	const all = Object.values(byPlayer);
-	const doneAt = all.flatMap((fields) => (fields.done && fields.time_to_done_s !== null ? [fields.time_to_done_s] : []));
-	const milestones: Record<string, number> = {};
-	const rewards: Record<string, number> = {};
-	const bench: Record<string, number> = {};
-
-	for (const fields of all) {
-		for (const [name, at] of Object.entries(fields.milestones ?? {})) milestones[name] = Math.min(milestones[name] ?? Infinity, at);
-
-		for (const [name, value] of Object.entries(fields.rewards ?? {})) rewards[name] = (rewards[name] ?? 0) + value;
-
-		for (const [name, value] of Object.entries(fields.bench ?? {})) if (Predicate.isNumber(value)) bench[name] = (bench[name] ?? 0) + value;
-	}
-
-	return {
-		done: all.some((fields) => fields.done),
-		time_to_done_s: doneAt.length === 0 ? null : Math.min(...doneAt),
-		milestones,
-		rewards: { ...rewards, done: all.some((fields) => fields.done) ? 1 : 0 },
-		bench,
-	};
-};
-
-/** The first end a player's score ends the team's run with: a player who met the objective ends it for all; a player's own end (a death in a one-life task) does not. */
-export const teamEnd = (ends: ReadonlyArray<End | undefined>): End | undefined => (ends.includes("done") ? "done" : undefined);
-
 /** What a team member's steps need besides the run's: its own client's bridge and the commands that reach its host. */
 export type MemberServices = Bridge | Remote;
 
@@ -114,14 +71,6 @@ export const entryOf = (player: string, teamPlayer: TeamPlayer): Effect.Effect<R
 		: Effect.succeed(teamPlayer.personality === undefined ? { name: player } : { name: player, personality: teamPlayer.personality });
 
 /**
- * The team's files: the roster, the team's chat as the server heard it (one JSON line `{ time, from, text }` a message, which the runner appends as it polls),
- * and the folder every sandbox mounts at /team (sandbox/src/cli.ts, `--team-dir`).
- */
-export const TEAM_FILES = { roster: "roster.json", chat: "chat.jsonl", shared: "shared", record: "team.json", live: "live.json" } as const;
-
-const SHARED_DIRS = ["plans", "notes", "tools", "home"] as const;
-
-/**
  * How the players other than the first are spread round the start, in blocks: at least `apart` from each other, within `within` of it, on the surface. Players on one
  * block stand in each other's view and way. Their respawn point stays the start.
  */
@@ -133,98 +82,30 @@ export class TeamUnfit extends Schema.TaggedError<TeamUnfit>()("TeamUnfit", { re
 	}
 }
 
-/** The team's run directory: the roster (names only: a personality is told only to its own player), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
-const makeTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-
-		yield* fs.makeDirectory(dir, { recursive: true });
-		yield* fs.writeFileString(
-			`${dir}/${TEAM_FILES.roster}`,
-			`${JSON.stringify(
-				roster.map(({ name }) => ({ name })),
-				null,
-				2,
-			)}\n`,
-		);
-		yield* fs.writeFileString(`${dir}/${TEAM_FILES.chat}`, "");
-
-		for (const sub of ["", ...SHARED_DIRS.map((name) => `/${name}`)]) {
-			const path = `${dir}/${TEAM_FILES.shared}${sub}`;
-
-			yield* fs.makeDirectory(path, { recursive: true });
-			yield* Effect.sync(() => chmodSync(path, 0o777));
-		}
-	});
-
-/** Opens `path` and everything under it to the containers' user, which is not this one: folders to all, files readable and writable by all. */
-const openToAll = (path: string): void => {
-	chmodSync(path, 0o777);
-
-	for (const entry of readdirSync(path, { withFileTypes: true })) {
-		if (entry.isDirectory()) openToAll(join(path, entry.name));
-		else if (entry.isFile()) chmodSync(join(path, entry.name), 0o666);
-	}
-};
-
-/** Where team home `name` keeps each player's folder between runs: beside the runs directory. */
-export const teamHomeDir = (runsDir: string, name: string): string => join(dirname(runsDir), "team-homes", name);
-
-/** Makes each player's own folder `home/PLAYER` in the team's shared folder, open to the containers' user, from its folder in team home `home` when it has one. */
-export const bringHomes = (home: string | undefined, shared: string, players: ReadonlyArray<string>) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-
-		for (const player of players) {
-			const into = join(shared, "home", player);
-
-			if (home !== undefined && (yield* fs.exists(join(home, player)))) yield* fs.copy(join(home, player), into, { overwrite: true });
-			else yield* fs.makeDirectory(into, { recursive: true });
-			yield* Effect.sync(() => openToAll(into));
-		}
-	});
-
-/** Keeps `player`'s folder from the team's shared folder in team home `home`, in place of what the home had. */
-export const keepHome = (home: string, shared: string, player: string) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-		const kept = join(home, player);
-
-		yield* fs.makeDirectory(home, { recursive: true });
-		yield* fs.remove(kept, { recursive: true, force: true });
-		yield* fs.copy(join(shared, "home", player), kept);
-	});
-
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
-
-/**
- * Appends to the team's chat log the players' chat the server's telemetry heard since the last call: `heard` counts the chat events already appended. Chat that
- * starts with `/` is a command, not chat.
- */
-export const appendChat = (runId: string, chatLog: string, heard: Ref.Ref<number>) =>
-	Effect.gen(function* () {
-		const telemetry = yield* Telemetry;
-
-		const chat = serverEvents(yield* telemetry.events(serverRunId(runId))).flatMap((event) =>
-			event.type === "chat" && event.player !== null && Predicate.isString(event["message"]) ? [{ time: new Date(event.ms).toISOString(), from: event.player, text: event["message"] }] : [],
-		);
-
-		const fresh = chat.slice(yield* Ref.get(heard)).filter((line) => !line.text.startsWith("/"));
-
-		yield* Ref.set(heard, chat.length);
-
-		if (fresh.length > 0) yield* Effect.sync(() => appendFileSync(chatLog, fresh.map((line) => `${JSON.stringify(line)}\n`).join("")));
-	}).pipe(Effect.ignore);
-
-const countLines = (path: string) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-
-		return (yield* fs.readFileString(path)).split("\n").filter((line) => line.trim() !== "").length;
-	}).pipe(Effect.orElseSucceed(() => 0));
 
 /** Where a member's own run directory is: beside the team's, named after it and the player, so the run viewer and `liveeval history` show each player as a run. */
 export const memberRunId = (teamRunId: string, player: string): string => `${teamRunId}-${player}`;
+
+/** How a team run that failed records its failure: interrupted, or the error's tag or name and its message. */
+const failureOf = (cause: Cause.Cause<unknown>) => {
+	if (Cause.hasInterruptsOnly(cause)) return INTERRUPTED;
+	const error = Cause.squash(cause);
+
+	return { type: error instanceof Error && "_tag" in error ? String(error._tag) : error instanceof Error ? error.name : "Defect", message: error instanceof Error ? error.message : String(error) };
+};
+
+/** Fails unless every player is a different player and plays on the server of the run's set. */
+const fitTeam = (site: Site, members: ReadonlyArray<Member>): Effect.Effect<void, TeamUnfit> => {
+	const players = members.map((member) => member.set.player);
+
+	if (new Set(players).size !== players.length) return Effect.fail(new TeamUnfit({ reason: `a player plays twice: ${players.join(", ")}` }));
+	const elsewhere = members.find((member) => member.set.serverPort !== site.set.serverPort || member.set.rconPort !== site.set.rconPort || member.set.serverHost !== site.set.serverHost);
+
+	return elsewhere === undefined
+		? Effect.void
+		: Effect.fail(new TeamUnfit({ reason: `set ${elsewhere.set.name} plays on ${elsewhere.set.serverHost}:${elsewhere.set.serverPort}, not on set ${site.set.name}'s server (tools/clients.sh add)` }));
+};
 
 /**
  * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
@@ -251,13 +132,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const shared = join(teamDir, TEAM_FILES.shared);
 			const homesIn = yield* Ref.make(false);
 
-			if (new Set(players).size !== players.length) return yield* new TeamUnfit({ reason: `a player plays twice: ${players.join(", ")}` });
-
-			for (const member of members) {
-				if (member.set.serverPort !== site.set.serverPort || member.set.rconPort !== site.set.rconPort || member.set.serverHost !== site.set.serverHost)
-					return yield* new TeamUnfit({ reason: `set ${member.set.name} plays on ${member.set.serverHost}:${member.set.serverPort}, not on set ${site.set.name}'s server (tools/clients.sh add)` });
-			}
-
+			yield* fitTeam(site, members);
 			yield* arenaLock(site.places.arenaLock);
 
 			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
@@ -326,7 +201,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			});
 
 			const played = Effect.gen(function* () {
-				yield* makeTeamDir(teamDir, roster);
+				yield* setUpTeamDir(teamDir, roster);
 				yield* bringHomes(home, shared, players);
 				yield* Ref.set(homesIn, true);
 				yield* writeSpec(teamDir, encodeSpec(spec));
@@ -398,14 +273,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const recordFailure = (exit: Exit.Exit<unknown, unknown>) =>
 				Effect.gen(function* () {
 					if (Exit.isSuccess(exit)) return;
-					const error = Cause.squash(exit.cause);
-
-					const failure = Cause.hasInterruptsOnly(exit.cause)
-						? INTERRUPTED
-						: {
-								type: error instanceof Error && "_tag" in error ? String(error._tag) : error instanceof Error ? error.name : "Defect",
-								message: error instanceof Error ? error.message : String(error),
-							};
+					const failure = failureOf(exit.cause);
 
 					yield* writeAtomic(
 						`${teamDir}/${TEAM_FILES.record}`,
@@ -426,22 +294,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				for (const [index, member] of members.entries()) {
 					const runDir = runDirOf(member);
-					const own = byPlayer[member.set.player];
-
-					const verifier: Verifier = {
-						rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
-						end,
-						done: team.done,
-						time_to_done_s: team.time_to_done_s,
-						run_s: round(runS, 1),
-						milestones: team.milestones ?? {},
-						deaths: deaths[index] ?? 0,
-						bench: {
-							...team.bench,
-							team_run: stage.runId,
-							player: own === undefined ? null : { done: own.done, time_to_done_s: own.time_to_done_s, milestones: own.milestones ?? {}, rewards: own.rewards ?? {} },
-						},
-					};
+					const verifier = teamVerifier(team, byPlayer[member.set.player], { id: stage.runId, end, runS, deaths: deaths[index] ?? 0 });
 
 					yield* writeVerifier(runDir, verifier);
 					const reported = yield* Effect.result(as(member, member.contestant.report(runDir)));
@@ -459,39 +312,11 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					}
 
 					const report = reported.success;
-					const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
-					const agentOutcome = report?.agentOutcome ?? null;
-					// The team's game plays on while one agent waits out a rate limit or its control is out, so nothing is frozen and each outage counts against its player.
-					const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, false);
-					const unresumed = report?.pauses.unresumed ?? false;
 					const replay = yield* runReplay(site.root, site.set, member.set.player, { start: windowStart, end: windowEnd }, runDir);
 					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
 
 					if (replay !== undefined) recordings.replay = replay;
-
-					const validity: Types.Mutable<Validity> = {
-						status: statusOf({
-							optionsChanged: [],
-							offWorld: startedOffWorld(telemetry, member.set.player, stage.world),
-							rateLimitedCalls,
-							agentOutcome,
-							unresumed,
-							availability,
-							inputsApplied: report?.usage.inputs_applied,
-						}),
-						// The team's game is never frozen.
-						paused_s: 0,
-						unresumed_wait: unresumed,
-						rate_limited_calls: rateLimitedCalls,
-						agent_outcome: agentOutcome,
-					};
-
-					if (report !== undefined) {
-						validity.rate_limit_waits = report.pauses.waits.count;
-						validity.rate_limit_wait_s = round(report.pauses.waits.waitS, 1);
-					}
-
-					if (availability !== undefined) validity.availability = availability;
+					const validity = memberValidity(report, startedOffWorld(telemetry, member.set.player, stage.world));
 
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",
@@ -507,7 +332,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 						player: member.set.player,
 						set: member.set.name,
 						run_id: memberRunId(stage.runId, member.set.player),
-						agent_outcome: agentOutcome,
+						agent_outcome: validity.agent_outcome,
 						cost_usd: report?.usage.cost_usd ?? null,
 					});
 				}
@@ -535,62 +360,3 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			return yield* Effect.onExit(scored, recordFailure);
 		}),
 	);
-
-/**
- * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
- * seconds from `start`. After each poll it appends the players' new chat to the chat log and rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
- * each player's and its deaths, how many lines the chat log holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
- */
-const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string, chatHeard: Ref.Ref<number>) =>
-	Effect.gen(function* () {
-		const { requested } = yield* Stop;
-		const elapsed = Effect.map(Clock.currentTimeMillis, (ms) => (ms - start) / 1000);
-		const over = (end: string) => Effect.map(elapsed, (runS) => ({ end, runS }));
-
-		while (true) {
-			if (yield* Deferred.isDone(requested)) return yield* over("stopped");
-			const tick = yield* Clock.currentTimeMillis;
-			const at = yield* elapsed;
-			const ended = yield* Effect.forEach(members, (member) => member.contestant.ended);
-			const next: Record<string, Scoring> = {};
-
-			for (const [player, scoring] of Object.entries(yield* Ref.get(scores))) {
-				const polled = yield* Effect.result(Effect.flatMap(readPosition(player), (position) => scoring.poll(player, at, position)));
-
-				next[player] = Result.isSuccess(polled) ? polled.success : scoring;
-			}
-
-			yield* Ref.set(scores, next);
-			yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
-			const byPlayer = Object.fromEntries(Object.entries(next).map(([player, scoring]) => [player, scoring.fields]));
-
-			const deaths = Object.fromEntries(
-				yield* Effect.forEach(Object.keys(next), (player) =>
-					Effect.map(
-						Effect.orElseSucceed(deathCount(player), () => null),
-						(count) => [player, count] as const,
-					),
-				),
-			);
-
-			const end = teamEnd(Object.values(next).map((scoring) => scoring.end(at))) ?? (ended.every(Boolean) ? "contestant-ended" : at >= stage.seconds ? "time" : undefined);
-
-			const live = {
-				run_id: stage.runId,
-				elapsed_s: round(at, 1),
-				seconds: stage.seconds,
-				score: teamFields(byPlayer),
-				by_player: byPlayer,
-				deaths,
-				ended: end ?? false,
-				chat_lines: yield* countLines(`${teamDir}/${TEAM_FILES.chat}`),
-			};
-
-			yield* writeAtomic(`${teamDir}/${TEAM_FILES.live}`, `${JSON.stringify(live, null, 2)}\n`).pipe(Effect.ignore);
-
-			if (end !== undefined) return yield* over(end);
-			const wait = Math.max(0, stage.scoring.pollS * 1000 - ((yield* Clock.currentTimeMillis) - tick));
-
-			if (yield* Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(wait), false))) return yield* over("stopped");
-		}
-	});

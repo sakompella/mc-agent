@@ -6,7 +6,9 @@ import { BunServices } from "@effect/platform-bun";
 import { Effect, Layer, Ref, Result } from "effect";
 import { Telemetry } from "../src/telemetry.ts";
 import { type RunSpec, specOf, teamPlayerSpec } from "../src/run-spec.ts";
-import { appendChat, bringHomes, entryOf, keepHome, playerObjective, teamEnd, teamFields } from "../src/team.ts";
+import { entryOf, playerObjective } from "../src/team.ts";
+import { appendChat, bringHomes, keepHome } from "../src/team-files.ts";
+import { teamEnd, teamFields } from "../src/team-score.ts";
 
 const FILE = "/specs/team.json";
 
