@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 import { present } from "./present.ts";
 import { aborted, badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
-import type { Applied, BotProblem, CraftGrid, Guards, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, SlotPlace, StepControl, StepEnd } from "./public.ts";
+import type { Applied, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot } from "./public.ts";
+import type { BotProblem, CraftGrid, Guards, SlotPlace, StepControl, StepEnd } from "./public-bot.ts";
 
 /** One click of a menu run. */
 type Click = { target: SlotPlace; button: "left" | "right"; shift?: boolean };
@@ -223,12 +224,8 @@ const cellsOf = (grid: CraftGrid, size: number): Result<{ index: number; name: s
 	return cells.length === 0 ? Result.err(badArgument("grid", "the pattern names no item")) : Result.ok(cells);
 };
 
-export const craft = async (kit: StepKit, { grid, count = 1, guards, signal }: { grid: CraftGrid; count?: number } & StepControl): Promise<Stepped> => {
-	if (signal?.aborted === true) return Result.err(aborted());
-	const observed = await kit.observe();
-
-	if (observed.isErr()) return Result.err(observed.error);
-	const before = observed.value;
+/** What `craft` lays from `before`: the pattern's cells, the player's own stacks and whether it opens the inventory for them; or why it is refused. */
+const craftPlan = (before: Observation, grid: CraftGrid, count: number): Result<{ cells: { index: number; name: string }[]; stacks: Slot[]; opens: boolean }, BotProblem> => {
 	const kind = before.screen?.kind;
 	const size = kind === "crafting" ? 3 : 2;
 
@@ -265,7 +262,20 @@ export const craft = async (kit: StepKit, { grid, count = 1, guards, signal }: {
 		if (before.slots.some((slot) => slot.group === "crafting" && slot.item !== undefined)) return Result.err(badArgument("grid", "the crafting grid is not empty"));
 	}
 
-	const lay = layClicks(stacks, cells.value, count);
+	return Result.ok({ cells: cells.value, stacks, opens });
+};
+
+export const craft = async (kit: StepKit, { grid, count = 1, guards, signal }: { grid: CraftGrid; count?: number } & StepControl): Promise<Stepped> => {
+	if (signal?.aborted === true) return Result.err(aborted());
+	const observed = await kit.observe();
+
+	if (observed.isErr()) return Result.err(observed.error);
+	const before = observed.value;
+	const plan = craftPlan(before, grid, count);
+
+	if (plan.isErr()) return Result.err(plan.error);
+	const { cells, stacks, opens } = plan.value;
+	const lay = layClicks(stacks, cells, count);
 	const [firstClick] = lay;
 
 	if (firstClick === undefined) return Result.err(badArgument("grid", "the pattern names no item"));

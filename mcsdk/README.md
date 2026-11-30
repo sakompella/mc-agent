@@ -43,7 +43,7 @@ console.log(after.value.endedBy, after.value.changed); // until { hotbar: [{ slo
 
 ## Overview
 
-Each process (each `bun run`) takes control itself with `core.takeControl()`, and its control ends when the process ends. An `observe` after an awaited input returns a frame that shows it, so no sleep is needed between the input and the observation (`observe`, below). A frame that looks unchanged after an input means the input changed nothing you can see: a `move` that reports `blocked`, a `look` whose `turn` is 0, a view straight down a narrow shaft, or a file your own program did not rewrite. `/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsc` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/public.ts`.
+Each process (each `bun run`) takes control itself with `core.takeControl()`, and its control ends when the process ends. An `observe` after an awaited input returns a frame that shows it, so no sleep is needed between the input and the observation (`observe`, below). A frame that looks unchanged after an input means the input changed nothing you can see: a `move` that reports `blocked`, a `look` whose `turn` is 0, a view straight down a narrow shaft, or a file your own program did not rewrite. `/work/docs` starts with this README and `HARNESS.md` (turns, bash and messages). `/work/code` starts with the example programs below, a `package.json` and a `tsconfig.json`; run a program from `/work` with `bun run code/FILE` and check types with `tsc` in `/work/code`. The types, with their doc comments, are in `/node_modules/mcsdk/src/`: `public.ts` (the SDK object, `core` and what a frame shows), `public-bot.ts` (`mcsdk.bot`), `public-events.ts` (the events), `public-ai.ts` (`mcsdk.ai` and `mcsdk.reflex`) and `public-broker.ts` (the requests `core.send` sends).
 
 What a program can know without looking at a frame:
 
@@ -286,7 +286,7 @@ A hold is a move or a held button. One hold runs at a time: a newer hold replace
 
 ### `send(request)`
 
-`send(request)` sends one request of any kind the broker takes, `{ kind, ...args }`, and resolves with the broker's answer as it is: `Ok` with its result, or `Err` with its refusal, `{ code, message, field?, reason? }`. A game action's result is its outcome as JSON, `{ ok, value }` or `{ ok, error }`, and an observation's pixels stay base64. `BrokerRequests` in `src/public.ts` lists every kind with its arguments and result. The broker checks a sent request as it checks every other.
+`send(request)` sends one request of any kind the broker takes, `{ kind, ...args }`, and resolves with the broker's answer as it is: `Ok` with its result, or `Err` with its refusal, `{ code, message, field?, reason? }`. A game action's result is its outcome as JSON, `{ ok, value }` or `{ ok, error }`, and an observation's pixels stay base64. `BrokerRequests` in `src/public-broker.ts` lists every kind with its arguments and result. The broker checks a sent request as it checks every other.
 
 ## `mcsdk.reflex.run`
 

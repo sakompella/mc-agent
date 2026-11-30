@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { badArgument } from "./steps.ts";
-import type { Button, CraftGrid, GatherOptions, MineOptions, PlumbingError, SlotPlace, StepControl, StepOptions, SurfaceOptions, WalkKeys } from "./public.ts";
+import type { Button, PlumbingError } from "./public.ts";
+import type { CraftGrid, GatherOptions, MineOptions, SlotPlace, StepControl, StepOptions, SurfaceOptions, WalkKeys } from "./public-bot.ts";
 
 type BadArgument = Extract<PlumbingError, { kind: "BadArgument" }>;
 

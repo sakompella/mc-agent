@@ -220,6 +220,28 @@ const listed = (label: string, items: readonly string[]): string | null => (item
 /** How many of `items` past the first `shown` the text does not name, as its last item. */
 const more = (items: readonly unknown[] | undefined, shown: number): string[] => (items === undefined || items.length <= shown ? [] : [`${items.length - shown} more`]);
 
+/** The first line of the state text: the screen, HUD, effects and sky. */
+const statusLine = ({ screen, hud, effects, sky, weather }: FairState): string =>
+	[
+		screen === undefined ? null : `screen ${screen.kind}${screen.title === undefined ? "" : ` "${screen.title}"`}`,
+		hud === undefined ? null : `health ${hud.health}/20, hunger ${hud.hunger}/20, armor ${hud.armor}${hud.air === undefined ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
+		effects === undefined || effects.length === 0 ? null : `effects ${effects.map(({ name, level }) => `${name}${level > 1 ? ` ${ROMAN[level] ?? level}` : ""}`).join(", ")}`,
+		sky === undefined ? null : `${sky}${weather === undefined || weather === "clear" ? "" : `, ${weather}`}`,
+	]
+		.filter((part) => part !== null)
+		.join("; ");
+
+/** The second line of the state text: the camera, the feet and the crosshair. */
+const viewLine = ({ camera, coordinates, inBlock, crosshair }: FairState): string =>
+	[
+		camera === undefined ? null : `camera yaw ${camera.yaw.toFixed(1)} (${compass(camera.yaw)}) pitch ${camera.pitch.toFixed(1)}`,
+		coordinates === undefined ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
+		inBlock === undefined ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
+		crosshair === undefined ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
+	]
+		.filter((part) => part !== null)
+		.join("; ");
+
 /**
  * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`, the most useful first
  * so that the budget cuts the last: the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start)
@@ -228,21 +250,7 @@ const more = (items: readonly unknown[] | undefined, shown: number): string[] =>
  * A field the client does not report, and a list with nothing in it, is left out.
  */
 export const stateText = (state: FairState): string => {
-	const { screen, hud, effects, camera, inBlock, coordinates, crosshair, entities, surfaces, around, subtitles, ground, cues, sky, weather, chat } = state;
-
-	const status = [
-		screen === undefined ? null : `screen ${screen.kind}${screen.title === undefined ? "" : ` "${screen.title}"`}`,
-		hud === undefined ? null : `health ${hud.health}/20, hunger ${hud.hunger}/20, armor ${hud.armor}${hud.air === undefined ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
-		effects === undefined || effects.length === 0 ? null : `effects ${effects.map(({ name, level }) => `${name}${level > 1 ? ` ${ROMAN[level] ?? level}` : ""}`).join(", ")}`,
-		sky === undefined ? null : `${sky}${weather === undefined || weather === "clear" ? "" : `, ${weather}`}`,
-	];
-
-	const view = [
-		camera === undefined ? null : `camera yaw ${camera.yaw.toFixed(1)} (${compass(camera.yaw)}) pitch ${camera.pitch.toFixed(1)}`,
-		coordinates === undefined ? null : `at ${coordinates.x.toFixed(1)} ${coordinates.y.toFixed(1)} ${coordinates.z.toFixed(1)} (x y z from the start)`,
-		inBlock === undefined ? null : `feet in block ${inBlock.x.toFixed(2)} ${inBlock.y.toFixed(2)} ${inBlock.z.toFixed(2)}`,
-		crosshair === undefined ? null : crosshair.kind === "nothing" ? "crosshair: nothing in reach" : `crosshair: ${crosshair.name}, ${crosshair.blocks} block${crosshair.blocks === 1 ? "" : "s"}`,
-	];
+	const { entities, surfaces, around, subtitles, ground, cues, chat } = state;
 
 	const seen = listed("nearby", [
 		...nearest(entities ?? []).map(
@@ -268,8 +276,8 @@ export const stateText = (state: FairState): string => {
 	]);
 
 	const lines = [
-		status.filter((part) => part !== null).join("; "),
-		view.filter((part) => part !== null).join("; "),
+		statusLine(state),
+		viewLine(state),
 		seen,
 		ground === undefined ? null : `ground ${ground}`,
 		surrounding,

@@ -2,7 +2,8 @@ import { Result } from "better-result";
 import { wrongScreen } from "./menus.ts";
 import type { InnerStep, StepFacts, StepKit, Stepped } from "./steps.ts";
 import { aborted, badArgument, heldStep, stepAfter, summed } from "./steps.ts";
-import type { Guards, PlumbingError, SurfaceOptions, Until } from "./public.ts";
+import type { PlumbingError } from "./public.ts";
+import type { Guards, SurfaceOptions, Until } from "./public-bot.ts";
 
 /** How long `surface` goes on by default. */
 export const SURFACE_MS = 15_000;

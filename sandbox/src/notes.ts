@@ -1,4 +1,4 @@
-import type { GameEvent } from "../../mcsdk/src/public.ts";
+import type { GameEvent } from "../../mcsdk/src/public-events.ts";
 import { NOTE_LIMITS } from "./protocol.ts";
 
 export type Note = Extract<GameEvent, { kind: "note" }>;

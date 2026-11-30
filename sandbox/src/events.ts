@@ -6,7 +6,8 @@ import { gameEventIntake, type GameEventCursor } from "./bridge/game-events.ts";
 import { type Hotbar, shownHotbar, shownHud } from "./bridge/screen.ts";
 import { subtitleIntake, type SubtitleCursor } from "./bridge/subtitles.ts";
 import { present } from "../../mcsdk/src/present.ts";
-import type { EventBody, EventsBatch, GameEvent, SubtitleRow } from "../../mcsdk/src/public.ts";
+import type { SubtitleRow } from "../../mcsdk/src/public.ts";
+import type { EventBody, EventsBatch, GameEvent } from "../../mcsdk/src/public-events.ts";
 
 export const EventsReadSchema = Type.Object(
 	{

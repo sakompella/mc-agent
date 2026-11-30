@@ -6,30 +6,12 @@ import { createConnection, type Socket } from "node:net";
 import { Result } from "better-result";
 import { aiMember } from "./ai.ts";
 import { interactCore } from "./interact.ts";
-import type {
-	BrokerRequest,
-	BrokerRequests,
-	Mcsdk,
-	Core,
-	Applied,
-	ControlStatus,
-	Held,
-	Hello,
-	HelperRead,
-	ObservationFor,
-	ObserveArgs,
-	Outcome,
-	Papercut,
-	StateDump,
-	Settled,
-	TakeControlOptions,
-	WireObservation,
-	WireOutcome,
-} from "./public.ts";
+import type { Mcsdk, Core, Applied, ControlStatus, Held, HelperRead, ObservationFor, ObserveArgs, Outcome, StateDump, Settled, TakeControlOptions } from "./public.ts";
+import type { BrokerRequest, BrokerRequests, Hello, Papercut, WireObservation, WireOutcome } from "./public-broker.ts";
 import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
-export type { Hello, Papercut, WireObservation, WireOutcome } from "./public.ts";
+export type { Hello, Papercut, WireObservation, WireOutcome } from "./public-broker.ts";
 
 type GameAction = Extract<BrokerRequest, { kind: "move" | "look" | "aim" | "say" | "stop" | "interact" | "gui.click" }>;
 

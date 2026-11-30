@@ -1,4 +1,4 @@
-import type { GameEvent } from "../../mcsdk/src/public.ts";
+import type { GameEvent } from "../../mcsdk/src/public-events.ts";
 
 /** How far apart in time a death and the game's chat line for it may be. */
 export const DEATH_LINE_MS = 2000;

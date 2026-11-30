@@ -2,7 +2,7 @@ import type { JsonValue } from "@earendil-works/chord";
 import { Type } from "@earendil-works/pi-ai";
 import { Result, TaggedError } from "better-result";
 import { Value } from "typebox/value";
-import { HURT_CAUSES, type EventBody } from "../../../mcsdk/src/public.ts";
+import { HURT_CAUSES, type EventBody } from "../../../mcsdk/src/public-events.ts";
 import type { BootId } from "./ids.ts";
 import { bootId, TEXT, text } from "./ids.ts";
 

@@ -2,26 +2,8 @@ import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
 import { hazardAhead } from "./hazards.ts";
 import { fairState } from "./state.ts";
-import type {
-	Applied,
-	BotProblem,
-	Button,
-	Core,
-	Displacement,
-	Dropped,
-	GatherAfter,
-	Guard,
-	Guards,
-	Held,
-	HeldAfter,
-	MoveKeys,
-	Observation,
-	Outcome,
-	PlumbingError,
-	Settled,
-	StepEnd,
-	StepOptions,
-} from "./public.ts";
+import type { Applied, Button, Core, Displacement, Held, Observation, Outcome, PlumbingError, Settled } from "./public.ts";
+import type { BotProblem, Dropped, GatherAfter, Guard, Guards, HeldAfter, MoveKeys, StepEnd, StepOptions } from "./public-bot.ts";
 
 /** What the bot's steps are built from: `core`, and the bot's observation with every helper read the run has on. */
 export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>> };
