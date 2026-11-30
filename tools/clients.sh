@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Many clients on one server: one command adds, removes or lists a player's hidden client on a Mac (RUNBOOK.md, "Many clients").
 # Usage: tools/clients.sh add NAME --server SET --host SET [--player P]   a player NAME (or P) on SET's server, its client on the Mac that set HOST uses
-#        tools/clients.sh new-set NAME --host SET [--max-players N]   a new set: a server on hp (own world, ports, RCON password) and its player's client on that Mac
+#        tools/clients.sh new-set NAME --host SET [--max-players N]   a new set: a server on the server host (own world, ports, RCON password) and its player's client on that Mac
 #        tools/clients.sh remove NAME                          stop the client and tunnel and delete the player's files (a new-set's server and world too)
 #        tools/clients.sh rename SET NAME                      the player of set SET (made by `add`) plays as NAME from now on: its client restarts under the new name
 #        tools/clients.sh list                                 the players made by `add`
@@ -258,7 +258,7 @@ cmd_game_forward() {
     printf '%s\n' "$socket" | on_host "$ssh" "mkdir -p ~/.config/systemd/user && cat > ~/.config/systemd/user/lamo-game-$port.socket"
     printf '%s\n' "$service" | on_host "$ssh" "cat > ~/.config/systemd/user/lamo-game-$port.service"
     on_host "$ssh" "systemctl --user daemon-reload && systemctl --user enable --now lamo-game-$port.socket"
-  else  # a Mac hp reaches directly: hp's ssh forwards the port to the Mac's loopback
+  else  # a Mac the server host reaches directly: its ssh forwards the port to the Mac's loopback
     read -ra ssh_command <<< "$ssh"
     systemd-run --user -q --unit "lamo-game-$server-$host" --collect -p Restart=on-failure -p RestartSec=15 "${ssh_command[0]}" -N -o ExitOnForwardFailure=yes -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
       -R "127.0.0.1:$port:$server_host:$port" "${ssh_command[@]:1}"

@@ -10,8 +10,8 @@ import java.util.zip.DeflaterOutputStream
 
 /**
  * Lossless PNG for the bridge's frames: 8-bit RGB, filter type None on every row, zlib level [LEVEL] unless a request picks another. ImageIO's PNG writer picks
- * a filter per row by trying all five and compresses at level 4. That took about 20 ms per 640x360 frame in a bare JVM and 40-55 ms inside the client on
- * server-box's Xeon. This writes the same pixels in about half the time for about 6% more bytes.
+ * a filter per row by trying all five and compresses at level 4. That took about 20 ms per 640x360 frame in a bare JVM and 40-55 ms inside the client on a
+ * Linux server host's Xeon. This writes the same pixels in about half the time for about 6% more bytes.
  *
  * Level 1 is the default because a sweep of levels 0-9 and filters None/Sub/Up/Paeth on game frames found nothing better end to end: levels 2-9 and the other
  * filters cut at most 8% of the bytes for 1-14x the encode time, and stored (level 0) doubles the bytes, which then cost more in the upload to the model APIs
