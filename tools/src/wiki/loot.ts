@@ -41,35 +41,36 @@ const toolText = (part: LootPart): string => {
 
 const termsText = (terms: ReadonlyArray<LootPart> | undefined): string[] => (terms ?? []).flatMap((term) => conditionText(term) ?? []);
 
-/** The words for one loot condition, or null for a condition that says nothing the reader needs (an item surviving an explosion). */
-const conditionText = (part: LootPart): string | null => {
-	switch (bare(part.condition ?? "")) {
-		case "survives_explosion":
-		case "entity_properties":
-			return null;
-		case "match_tool":
-			return toolText(part);
-		case "any_of":
-			return `with ${termsText(part.terms).map(withoutWith).join(" or ")}`;
-		case "all_of":
-			return termsText(part.terms).join(" and ");
-		case "inverted":
-			return `without ${withoutWith(part.term === undefined ? "this" : (conditionText(part.term) ?? "this"))}`;
-		case "random_chance":
-			return `${percent(part.chance ?? 0)} chance`;
-		case "random_chance_with_enchanted_bonus":
-			return `${percent(part.unenchanted_chance ?? 0)} chance, higher with Looting`;
-		case "table_bonus":
-			return `${percent(part.chances?.[0] ?? 0)} chance, higher with Fortune`;
-		case "killed_by_player":
-			return "only when killed by a player";
-		case "block_state_property":
-			return `when ${Object.entries(part.properties ?? {})
+type Words = (part: LootPart) => string | null;
+
+const ignored: Words = () => null;
+
+/** The words for each loot condition the wiki explains, by condition name; null for a condition that says nothing the reader needs (an item surviving an explosion). */
+const CONDITION_TEXT: ReadonlyMap<string, Words> = new Map<string, Words>([
+	["survives_explosion", ignored],
+	["entity_properties", ignored],
+	["match_tool", toolText],
+	["any_of", (part) => `with ${termsText(part.terms).map(withoutWith).join(" or ")}`],
+	["all_of", (part) => termsText(part.terms).join(" and ")],
+	["inverted", (part) => `without ${withoutWith(part.term === undefined ? "this" : (conditionText(part.term) ?? "this"))}`],
+	["random_chance", (part) => `${percent(part.chance ?? 0)} chance`],
+	["random_chance_with_enchanted_bonus", (part) => `${percent(part.unenchanted_chance ?? 0)} chance, higher with Looting`],
+	["table_bonus", (part) => `${percent(part.chances?.[0] ?? 0)} chance, higher with Fortune`],
+	["killed_by_player", () => "only when killed by a player"],
+	[
+		"block_state_property",
+		(part) =>
+			`when ${Object.entries(part.properties ?? {})
 				.map(([key, value]) => `${key}=${value}`)
-				.join(", ")}`;
-		default:
-			return bare(part.condition ?? "a condition");
-	}
+				.join(", ")}`,
+	],
+]);
+
+/** The words for one loot condition, or null for one the reader needs no words for; an unknown condition reads as its bare name. */
+const conditionText = (part: LootPart): string | null => {
+	const text = CONDITION_TEXT.get(bare(part.condition ?? ""));
+
+	return text === undefined ? bare(part.condition ?? "a condition") : text(part);
 };
 
 const conditionsText = (parts: ReadonlyArray<LootPart> | undefined): string[] => (parts ?? []).flatMap((part) => conditionText(part) ?? []);

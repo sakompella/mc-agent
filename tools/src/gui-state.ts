@@ -1,4 +1,4 @@
-import { Schema } from "effect";
+import { Match, Schema } from "effect";
 
 /**
  * The recording player's GUI as a replay shows it (`replay-gui.ts` decodes it): the server's packets that change what a screen holds, and, when the replay has the
@@ -138,107 +138,135 @@ const inventoryIndex = (slot: number): number | undefined => {
 	return slot === 40 ? OFFHAND : undefined;
 };
 
+interface OpenScreen {
+	window: number;
+	menu: string;
+	title: string;
+	slots: Array<Slot>;
+	changedAt: Array<number>;
+	openedAt: number;
+	lastAt: number;
+}
+
+/** The GUI while `guiAt` folds events into it. */
+interface Fold {
+	readonly inventory: Array<Slot>;
+	readonly inventoryChangedAt: Array<number>;
+	screen: OpenScreen | null;
+	inventoryOpen: boolean;
+	cursor: Slot;
+	selected: number | null;
+}
+
+const set = (slots: Array<Slot>, changedAt: Array<number>, index: number, item: Slot, at: number): void => {
+	const was = slots[index] ?? null;
+
+	if (was?.item !== item?.item || was?.count !== item?.count) changedAt[index] = at;
+	slots[index] = item;
+};
+
+/** Puts `item` in `slot` of `window`: the open screen's own slots, its player part mirrored into the inventory, or the inventory itself. */
+const put = (fold: Fold, window: number, slot: number, item: Slot, at: number): void => {
+	const { screen } = fold;
+
+	if (window === 0) {
+		if (slot >= 0 && slot < INVENTORY_SLOTS) set(fold.inventory, fold.inventoryChangedAt, slot, item, at);
+	} else if (screen !== null && window === screen.window) {
+		if (slot >= 0 && slot < screen.slots.length) set(screen.slots, screen.changedAt, slot, item, at);
+		else if (slot >= screen.slots.length && slot < screen.slots.length + 36) set(fold.inventory, fold.inventoryChangedAt, 9 + slot - screen.slots.length, item, at);
+	}
+};
+
+const close = (fold: Fold, window: number): void => {
+	if (window === 0) fold.inventoryOpen = false;
+	else if (fold.screen?.window === window) fold.screen = null;
+};
+
+const ignore = () => (): void => {};
+
+/** What each event does to the GUI. */
+const apply = Match.type<GuiEvent>().pipe(
+	Match.discriminatorsExhaustive("kind")({
+		open_screen: (event) => (fold: Fold) => {
+			const size = SIZES.get(event.menu) ?? 0;
+
+			fold.screen = {
+				window: event.window,
+				menu: event.menu,
+				title: event.title,
+				slots: Array.from({ length: size }, () => null),
+				changedAt: Array.from({ length: size }, () => -Infinity),
+				openedAt: event.at,
+				lastAt: event.at,
+			};
+			fold.inventoryOpen = false;
+		},
+		container_set_content: (event) => (fold: Fold) => {
+			const { screen } = fold;
+
+			if (screen !== null && event.window === screen.window && event.slots.length >= 36 && SIZES.get(screen.menu) === undefined) {
+				screen.slots = Array.from({ length: event.slots.length - 36 }, () => null);
+				screen.changedAt = screen.slots.map(() => -Infinity);
+			}
+
+			for (const [slot, item] of event.slots.entries()) put(fold, event.window, slot, item, event.at);
+
+			if (event.carried !== undefined) fold.cursor = event.carried;
+		},
+		container_set_slot: (event) => (fold: Fold) => put(fold, event.window, event.slot, event.item, event.at),
+		set_cursor_item: (event) => (fold: Fold) => {
+			fold.cursor = event.item;
+		},
+		container_close: (event) => (fold: Fold) => close(fold, event.window),
+		player_container_close: (event) => (fold: Fold) => close(fold, event.window),
+		set_player_inventory: (event) => (fold: Fold) => {
+			const index = inventoryIndex(event.slot);
+
+			if (index !== undefined) set(fold.inventory, fold.inventoryChangedAt, index, event.item, event.at);
+		},
+		set_carried_item: (event) => (fold: Fold) => {
+			fold.selected = event.slot;
+		},
+		player_set_carried_item: (event) => (fold: Fold) => {
+			fold.selected = event.slot;
+		},
+		player_container_click: (event) => (fold: Fold) => {
+			if (event.window === 0 && fold.screen === null) fold.inventoryOpen = true;
+
+			for (const changed of event.changed) put(fold, event.window, changed.slot, changed.item, event.at);
+
+			fold.cursor = event.cursor;
+		},
+		player_place_recipe: ignore,
+		player_container_button_click: ignore,
+		player_action: ignore,
+		player_other: ignore,
+	}),
+);
+
 /** Folds the events at or before `at` into the GUI then. */
 export const guiAt = (events: ReadonlyArray<GuiEvent>, at: number): GuiState => {
-	const inventory: Array<Slot> = Array.from({ length: INVENTORY_SLOTS }, () => null);
-	const inventoryChangedAt: Array<number> = Array.from({ length: INVENTORY_SLOTS }, () => -Infinity);
-	let screen: { window: number; menu: string; title: string; slots: Array<Slot>; changedAt: Array<number>; openedAt: number; lastAt: number } | null = null;
-	let inventoryOpen = false;
-	let cursor: Slot = null;
-	let selected: number | null = null;
+	const fold: Fold = {
+		inventory: Array.from({ length: INVENTORY_SLOTS }, () => null),
+		inventoryChangedAt: Array.from({ length: INVENTORY_SLOTS }, () => -Infinity),
+		screen: null,
+		inventoryOpen: false,
+		cursor: null,
+		selected: null,
+	};
+
 	let last = 0;
-
-	const set = (slots: Array<Slot>, changedAt: Array<number>, index: number, item: Slot, at: number): void => {
-		const was = slots[index] ?? null;
-
-		if (was?.item !== item?.item || was?.count !== item?.count) changedAt[index] = at;
-		slots[index] = item;
-	};
-
-	/** Puts `item` in `slot` of `window`: the open screen's own slots, its player part mirrored into the inventory, or the inventory itself. */
-	const put = (window: number, slot: number, item: Slot, at: number): void => {
-		if (window === 0) {
-			if (slot >= 0 && slot < INVENTORY_SLOTS) set(inventory, inventoryChangedAt, slot, item, at);
-		} else if (screen !== null && window === screen.window) {
-			if (slot >= 0 && slot < screen.slots.length) set(screen.slots, screen.changedAt, slot, item, at);
-			else if (slot >= screen.slots.length && slot < screen.slots.length + 36) set(inventory, inventoryChangedAt, 9 + slot - screen.slots.length, item, at);
-		}
-	};
-
-	const close = (window: number): void => {
-		if (window === 0) inventoryOpen = false;
-		else if (screen?.window === window) screen = null;
-	};
 
 	for (const event of events) {
 		if (event.at > at) break;
 		last += 1;
 
-		if (screen !== null && "window" in event && event.window === screen.window) screen.lastAt = event.at;
+		if (fold.screen !== null && "window" in event && event.window === fold.screen.window) fold.screen.lastAt = event.at;
 
-		switch (event.kind) {
-			case "open_screen": {
-				const size = SIZES.get(event.menu) ?? 0;
-
-				screen = {
-					window: event.window,
-					menu: event.menu,
-					title: event.title,
-					slots: Array.from({ length: size }, () => null),
-					changedAt: Array.from({ length: size }, () => -Infinity),
-					openedAt: event.at,
-					lastAt: event.at,
-				};
-				inventoryOpen = false;
-				break;
-			}
-
-			case "container_set_content":
-				if (screen !== null && event.window === screen.window && event.slots.length >= 36 && SIZES.get(screen.menu) === undefined) {
-					screen.slots = Array.from({ length: event.slots.length - 36 }, () => null);
-					screen.changedAt = screen.slots.map(() => -Infinity);
-				}
-
-				for (const [slot, item] of event.slots.entries()) put(event.window, slot, item, event.at);
-
-				if (event.carried !== undefined) cursor = event.carried;
-				break;
-			case "container_set_slot":
-				put(event.window, event.slot, event.item, event.at);
-				break;
-			case "set_cursor_item":
-				cursor = event.item;
-				break;
-			case "container_close":
-			case "player_container_close":
-				close(event.window);
-				break;
-			case "set_player_inventory": {
-				const index = inventoryIndex(event.slot);
-
-				if (index !== undefined) set(inventory, inventoryChangedAt, index, event.item, event.at);
-				break;
-			}
-
-			case "set_carried_item":
-			case "player_set_carried_item":
-				selected = event.slot;
-				break;
-			case "player_container_click":
-				if (event.window === 0 && screen === null) inventoryOpen = true;
-
-				for (const changed of event.changed) put(event.window, changed.slot, changed.item, event.at);
-
-				cursor = event.cursor;
-				break;
-			case "player_place_recipe":
-			case "player_container_button_click":
-			case "player_action":
-			case "player_other":
-				break;
-		}
+		apply(event)(fold);
 	}
 
+	const { inventory, inventoryChangedAt, screen, inventoryOpen, cursor, selected } = fold;
 	const shown: Screen | null = screen === null ? null : { ...screen, slots: [...screen.slots], changedAt: [...screen.changedAt] };
 
 	return { inventory, inventoryChangedAt, screen: shown, inventoryOpen, cursor, selected, recent: events.slice(Math.max(0, last - RECENT), last) };
