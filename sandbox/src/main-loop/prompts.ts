@@ -22,7 +22,7 @@ export type RunFolders = { wiki?: boolean; library?: boolean };
 
 /**
  * The paragraphs of the system prompt, the main conversation's and a fresh task child's alike: the player, the sandbox, the workspace, the wiki and the library when the run has them
- * (facts, not advice: ADR-0050, ADR-0051), what to do with an objective out of reach (Aditya, 2026-11-22; with a library it also says that what the agent learns and writes in /work/skills carries over), the SDK, the messages and `papercut`.
+ * (facts, not advice: ADR-0050, ADR-0051), what to do with an objective out of reach (the user, 2026-11-22; with a library it also says that what the agent learns and writes in /work/skills carries over), the SDK, the messages and `papercut`.
  */
 const sandboxParagraphs = (player: string | null, folders: RunFolders): string[] => [
 	`You are a player in Minecraft${player === null ? "" : `, named ${player}`}. You act in the game by writing and running TypeScript. You act in a sandbox you own with no internet access.`,
@@ -41,7 +41,7 @@ const sandboxParagraphs = (player: string | null, folders: RunFolders): string[]
 /**
  * The system prompt: what the agent can do, and nothing on how to do it well (ADR-0042). It says the run's rules, that no one answers during it or reads the
  * replies, and its end, at the time limit or when the objective is met; the objective and the time limit are in the first message (`runStarted`). Its advice is to start
- * experimenting right away (Aditya, 2026-10-28) and to use subagents through the task tool (Aditya, 2026-11-15). It names the sandbox, the workspace, the SDK,
+ * experimenting right away (the user, 2026-10-28) and to use subagents through the task tool (the user, 2026-11-15). It names the sandbox, the workspace, the SDK,
  * the messages and the `papercut` command, and points at the docs, and at the wiki and the library when the run has them; the tools describe themselves.
  */
 export const systemPrompt = (player: string | null, team?: Pick<Team, "roster">, folders: RunFolders = {}): string => {

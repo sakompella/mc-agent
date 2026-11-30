@@ -16,13 +16,13 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		const model = scriptedModel(() => []);
 		const loop = await open(t, model);
 
-		t.sim.chat.arrive("aditya", "hello there");
+		t.sim.chat.arrive("alex", "hello there");
 		await until(() => model.heard.length === 1);
 		t.sim.chat.arrive(null, "The server restarts in 5 minutes");
 		await until(() => model.heard.length === 2);
 		await loop.stop();
 
-		expect(model.heard).toEqual(["Chat from aditya: hello there", "Server message: The server restarts in 5 minutes"]);
+		expect(model.heard).toEqual(["Chat from alex: hello there", "Server message: The server restarts in 5 minutes"]);
 		await t.stop();
 	}, 60_000);
 

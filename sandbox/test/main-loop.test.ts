@@ -24,7 +24,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 			if (heard.startsWith("Chat from tester: walk"))
 				return [fauxToolCall("write", { path: "walk.ts", content: WALK }), fauxToolCall("bash", { command: `${process.execPath} run walk.ts`, async: true })];
 
-			if (heard.startsWith("Chat from aditya")) {
+			if (heard.startsWith("Chat from alex")) {
 				const record: BashRecord = JSON.parse(readFileSync(join(t.runtime.layout.bash, "1.json"), "utf8"));
 
 				endAtChat = record.end;
@@ -41,14 +41,14 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		await loop.deliver(testerSays("walk"));
 		await until(() => t.sim.heldKeys.includes("forward"));
-		t.sim.chat.arrive("aditya", "hello there");
+		t.sim.chat.arrive("alex", "hello there");
 		await until(() => model.heard.some((heard) => heard.startsWith("bash 1 ended")) && model.results.some((result) => result.tool === "read"));
 		await loop.stop();
 		await t.runtime.stop({ ended: "stopped" });
 
 		expect(model.heard).toEqual([
 			"Chat from tester: walk",
-			"Chat from aditya: hello there",
+			"Chat from alex: hello there",
 			expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/),
 		]);
 		expect(endAtChat).toBeNull();
