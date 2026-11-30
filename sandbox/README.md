@@ -64,7 +64,7 @@ test/sim/          the game simulator the tests and the library's skill check pl
 
 ## Commands
 
-Enter `nix develop` from the repo root, then run from `sandbox/`. The locked shell supplies Bun, plus libstdc++ on Linux for Hegel and the pinned Podman 5.8.9 binary through `LAMO_SANDBOX_PODMAN`. The launcher requires that absolute binary and never looks up Podman on `PATH`. Run sandbox commands inside `nix develop`, including image loads. Run `bun install` once here and `bun install --frozen-lockfile` once in `../mcsdk`, whose libraries every run copies. On server-box the host settings are in `RUNBOOK.md` ("Sandbox on server-box").
+Enter `nix develop` from the repo root, then run from `sandbox/`. The locked shell supplies Bun, plus libstdc++ on Linux for Hegel and the pinned Podman 5.8.9 binary through `LAMO_SANDBOX_PODMAN`. The launcher requires that absolute binary and never looks up Podman on `PATH`. Run sandbox commands inside `nix develop`, including image loads. Run `bun install` once here and `bun install --frozen-lockfile` once in `../mcsdk`, whose libraries every run copies. On a Linux host the host settings are in `RUNBOOK.md` ("Sandbox on a Linux host").
 
 ```sh
 bun src/cli.ts seccomp                # print the hardened profile podman is given
@@ -281,7 +281,7 @@ Logs and runtime-submitted spans (`trace.write`) share a per-run cap of 10,000 r
 
 ## Tests
 
-The container tests skip with a `SKIPPED ...` message when the pinned Podman is unavailable (outside `nix develop`) or the image is not in the launcher's store (build and load it as under "Images"). With `LAMO_REQUIRE_IMAGES=1`, which the merge gate sets, the same cases fail instead. When the launcher refuses the podman it finds, they fail and print the refusal. Run the suite under a memory cap (`RUNBOOK.md`, "Sandbox on server-box").
+The container tests skip with a `SKIPPED ...` message when the pinned Podman is unavailable (outside `nix develop`) or the image is not in the launcher's store (build and load it as under "Images"). With `LAMO_REQUIRE_IMAGES=1`, which the merge gate sets, the same cases fail instead. When the launcher refuses the podman it finds, they fail and print the refusal. Run the suite under a memory cap (`RUNBOOK.md`, "Sandbox on a Linux host").
 
 ## agent
 

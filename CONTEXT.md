@@ -6,11 +6,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 
 - **lamo**: the agent's Minecraft player. A play on "LM" (language model). The name lives in `client/player_name.txt`.
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
-- **client machine**, **server host**, **inference host**: the three machine roles. The client machine is the M4, the server host is server-box and the inference host is the M5. Work lives almost entirely on server-box unless a measurement shows a benefit elsewhere (`RUNBOOK.md`). The server host is whichever machine `run/site.env` names (`RUNBOOK.md`).
-- **M4**: the MacBook Air that runs the Minecraft clients. Hostname `mac-a`. A laptop: it moves and its Wi-Fi drops.
-- **M5**: the MacBook Air that runs model inference when asked, only Python inference the user approved, in `~/sandbox`. Machine assignment is operational guidance, not a strict inference-host restriction.
-- **server-box**: an always-on Linux machine (NixOS, x86_64, 12 threads, 31 GB, no GPU for ML, on the tailnet) that is the server host. All our files there live under `~/lamo`. Clients run there through the Linux launcher (`client/linux/run.sh`).
-- **mac-b-vm**: the Linux VM on the M5 that was the server host until 2026-10-18. It is not a supported server host.
+- **client machine**, **server host**, **inference host**: the three machine roles. The client machine runs the hidden clients: a Mac (natively, under the guard) or a Linux host (through the Linux launcher, `client/linux/run.sh`). The server host is an always-on Linux host on the tailnet that runs the Paper servers, the evaluator and the sandbox; it is whichever machine `run/site.env` names, and it can be a client machine too. The inference host runs model inference when asked. Which of the user's machines holds which role is in the untracked `run/machines.md` (`RUNBOOK.md`).
+
 
 ## The stack
 

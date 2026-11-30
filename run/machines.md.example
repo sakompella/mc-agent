@@ -1,0 +1,28 @@
+# Machines (copy to run/machines.md, which is untracked, and fill in)
+
+Which of your machines holds which role and set. RUNBOOK.md, CONTEXT.md and the other tracked files describe roles (server host,
+Linux client host, Mac client host, inference host) and generic setups; this file names your machines, so that you and the agents
+working for you can turn RUNBOOK.md's `SERVER_HOST`, `MAC`, `VM`, `SET` and port placeholders into real commands. Update it in
+the same sitting as a set's settings file when a set moves or a machine changes. No secrets: RCON passwords and tokens stay in
+run/site.env, run/sets/ and their token files.
+
+## Machines
+
+| Name (ssh alias) | Role | OS, hardware | Address | Checkout | Notes |
+| --- | --- | --- | --- | --- | --- |
+| `server-box` | server host; Linux client host; run viewer; library | NixOS x86_64, 12 threads, 32 GB, render nodes 128 and 129 | tailnet 100.x.y.z | `~/lamo/mc-agent-tampering` | linger on; `~/lamo/env.sh` |
+| `mac-a` | Mac client host | macOS, Apple silicon, 32 GB, fanless | `mac-a.local` | one per set, `~/.local/share/lamo/mc-agent-tampering-SET` | at most two heavy jobs; other services there to leave alone |
+| `mac-a-vm` | Lima VM on `mac-a` (a set whole on one Mac) | vz, aarch64 Ubuntu | Mac loopback | `/home/USER.guest/lamo/mc-agent-tampering` | |
+
+## Sets
+
+| Set | Settings | Server directory | Game, RCON, BlueMap | Player | Bridge, token | Client (render node, or Mac with LaunchAgent and tunnel) |
+| --- | --- | --- | --- | --- | --- | --- |
+| `lamo` | `run/site.env` | `~/lamo/server/server` on `server-box` | 25565, 25575, 8100 | `lamo` | 8766, `run/bridge-token` | `server-box`, node 128 |
+| `lamo_b` | `run/sets/lamo_b.env` | `~/lamo/server-b/server` on `server-box` | 25566, 25576, 8101 | `lamo_b` | 8767, `run/sets/lamo_b.token` | `server-box`, node 129 |
+| `lamo_c` | `run/sets/lamo_c.env` | `~/lamo/server-c/server` on `server-box` | 25567, 25577, 8102 | `lamo_c` | 8773, `run/sets/lamo_c.token` | `mac-a`, `dev.lamo.mc.lamo_c.client`, `lamo-tunnel@lamo_c` |
+
+## Links and rules per machine
+
+- How each Mac is reached (directly, through a Lima VM, over the LAN) and the units that forward its game and bridge ports.
+- What may be touched on a machine you do not own, and when to remove the set from it.

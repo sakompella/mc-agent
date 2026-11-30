@@ -211,6 +211,7 @@ run/*
 !run/site.env.example
 !run/set.env.example
 !run/lima-tunnel.plist.example
+!run/machines.md.example
 .audit/
 
 # Site-specific bridge config (copy client/lamo.example.json).
@@ -223,13 +224,6 @@ server/commands.yml
 server/help.yml
 server/permissions.yml
 server/plugins/
-
-# clef-m5
-clef-m5/.venv/
-clef-m5/.hf-cache/
-clef-m5/.bridge-token
-clef-m5/.bridge-url
-clef-m5/results/
 
 # The global git ignore excludes AGENTS.md; this repo tracks it.
 !AGENTS.md
