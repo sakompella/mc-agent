@@ -1,6 +1,6 @@
 # Runbook: the Minecraft stack
 
-To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`). Historical setup notes remain in `docs/history/`.
+To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`).
 
 Machine roles (`CONTEXT.md`): a server host, a Linux machine that runs the sets' Paper servers, the evaluator, the broker, the sandbox and the run viewer, and can run hidden clients too ("Client on a Linux host"); Mac client hosts, which run hidden clients natively, one LaunchAgent each; and an inference host. A Mac can also host a set whole, with its server and sandbox in a Lima VM ("Mac client with a Lima sandbox"), or host the default server ("Switch the server host"). `docs/ARCHITECTURE.md` says what the parts are.
 
@@ -638,4 +638,4 @@ Switch to or from the Mac as in "Switch the server host" (`run/site.env.local` h
 
 Stop the Mac's server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only).
 
-`tools/src/idle-live.ts` samples MSPT, RSS and CPU on the ssh server host and records the TCP round trip from this machine to the game port. Results are in `bench/results/`.
+`tools/src/idle-live.ts` samples MSPT, RSS and CPU on the ssh server host and records the TCP round trip from this machine to the game port. It writes its results to `bench/results/`, which git ignores.

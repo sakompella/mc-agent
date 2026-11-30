@@ -7,7 +7,7 @@ export type FrameFormat = { readonly kind: "png" } | { readonly kind: "jpeg"; re
 /** A run spec's `agent.frame_format` and `agent.frame_quality`: the format of every model image in the run, and the JPEG quality. */
 export type FrameSetting = { readonly format?: "png" | "jpeg" | undefined; readonly quality?: number | undefined };
 
-/** Measured on 34 frames of 854x480 (`docs/results/2026-11-21-jpeg-frames.md`): 0.44 of the PNG's bytes at quality 80, where the hotbar's counts and a toast's text read as in the PNG. */
+/** Measured on 34 frames of 854x480: 0.44 of the PNG's bytes at quality 80, where the hotbar's counts and a toast's text read as in the PNG. */
 export const DEFAULT_JPEG_QUALITY = 80;
 
 /** The format of the images sent to a model: JPEG where the spec names it, else PNG. */

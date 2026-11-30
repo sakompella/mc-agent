@@ -179,7 +179,7 @@ server/mods/
 server/run.pid
 server/.nix/
 server/.fabric/
-bench/results/*.tmp
+bench/results/
 _work/
 server/*.json
 server/.fabric/

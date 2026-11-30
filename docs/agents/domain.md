@@ -57,4 +57,4 @@ If your output contradicts an existing ADR, surface it explicitly rather than si
 
 ## Where new ADRs go
 
-A decision an agent makes goes in `docs/adr/ai-approved/`. Move it to `docs/adr/human-approved/` only when the user explicitly approves it, and record who and when in its `Approved by` line. Never write into `human-approved/` on your own judgment. Numbers are one sequence across both folders, so a moved ADR keeps its number.
+A decision an agent makes goes in `docs/adr/ai-approved/`. Move it to `docs/adr/human-approved/` only when the user explicitly approves it, and add its `Approved: the user, DATE` line (`docs/adr/README.md`, "Format"). Never write into `human-approved/` on your own judgment. Numbers are one sequence across both folders, so a moved ADR keeps its number.

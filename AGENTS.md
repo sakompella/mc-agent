@@ -8,14 +8,14 @@ Start with:
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `README.md` for the idea of the programming agent, the project's one agent, and ADR-0042 to ADR-0045 for its design.
-- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and the machine roles (`run/machines.md`, untracked, names your machines), GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and the machine roles (`run/machines.md`, untracked, names your machines), GitHub Issues for what is broken now. Earlier agents and setups are at tags (below).
 
 Where code is, beyond `docs/ARCHITECTURE.md`:
 
 - `mcsdk/` is the SDK that agent code imports; `sandbox/` type-checks and tests it.
 - `core/` (`@lamo/core`) has no dependencies, so `sandbox/` and `testbots/` may import it by relative path (`core/README.md`).
 - `tools/src/` holds the host tools, each run as `bun tools/src/NAME.ts` (`--help` lists its flags; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them), and the set settings reader and RCON client they share: `site.ts`, `rcon.ts`, `remote.ts`, `bridge.ts`, Effect services with fakes in `tools/src/testing/`.
-- Tags keep what left the tree: `controller-agent-final` the controller agent (`agent-ts/`), `harnesses-final` the earlier harnesses (ADR-0020), `spatial-probe-final` the offline spatial probe and the controller agent's scene families, `eval-final` the offline eval set (`eval/`, ADR-0017) and its generators, `v0.1` the Python loop, `python-final` the last commit with Python (ADR-0046).
+- Tags keep what left the tree: `controller-agent-final` the controller agent (`agent-ts/`), `harnesses-final` the earlier harnesses (ADR-0020), `viewer-final` the 3D viewer and the mod's viewer feed (ADR-0020), `spatial-probe-final` the offline spatial probe and the controller agent's scene families, `eval-final` the offline eval set (`eval/`, ADR-0015) and its generators, `v0.1` the Python loop, `python-final` the last commit with Python (ADR-0046).
 
 Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
 
@@ -52,7 +52,7 @@ Rules that are easy to break:
 ## Where things go
 
 - **Status lives in GitHub Issues.** What is broken, unfinished, next or waiting on the user is an issue, not a paragraph in a doc. Link the issue from the doc if a reader needs it.
-- **Results are dated files under `docs/results/`**, named `YYYY-MM-DD-name.md`, and never edited. A frozen file says so in its first lines. A new test or a rerun gets a new file; a correction goes in a new file that links the old one.
+- **Results, measurements and run notes live outside the repo.** The repo is for code and the docs that explain it. A doc or ADR states what a measurement showed where it matters, without linking a result file.
 - **Design docs and ADRs describe the desired state.** They never say "today", "built so far" or "not built yet". An ADR records a decision, not progress.
 - **One job per doc.** A doc is a how-to, a reference, an explanation or a tutorial, not a mix. Code that says it already (flags, tests) is not repeated in a doc. `CONTEXT.md` is a glossary only.
 - **Working notes stay in `.audit/` or `.scratch/`** (git-ignored). Don't commit them.

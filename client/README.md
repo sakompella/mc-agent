@@ -61,5 +61,5 @@ The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep th
 ## Notes
 - `graphicsPreset` is `custom`, with each fast setting written out. 1.21.11 has no `graphicsMode` key.
   Clouds use `renderClouds:"false"`.
-- Version choices: pack pins, except where `docs/research/mods.md` has a newer 1.21.11 build. The newer Sodium build is a beta.
+- Version choices: pack pins, except where a newer 1.21.11 build exists. The newer Sodium build is a beta.
   Stable Sodium is 0.8.14. The user decided on 2026-10-19 to keep 0.8.15-beta.1: no glaring issues, so no need for the release.
