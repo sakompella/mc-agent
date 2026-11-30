@@ -142,7 +142,7 @@ export const openMainLoop = async (options: MainLoopOptions): Promise<MainLoop> 
 	}
 };
 
-/** The main conversation's events, put in one at a time, in the order they came, each after the run's pause; `ended` once the end of the run has begun. */
+/** The main conversation's events, put in one at a time, in the order they came, each after the run's pause; `end` marks the start of the run's end, and `close` stops waiting for the pause. */
 const openInbox = (loop: LoopContext, facts: ReturnType<typeof openFacts>) => {
 	const { options } = loop;
 	const closing = new AbortController();
