@@ -6,7 +6,7 @@ package dev.lamo
  * This file is the whole allow-list. A field that is not a property of [ScreenReport], [Hud], [Hotbar], [HotbarStack], [SlotItem], [SlotPlace], [Stack],
  * [Effect] or [InventoryStack], or one of [SkyTime] and [Weather], and not written by their `wire` functions cannot reach the wire, so coordinates, facing, the
  * targeted block or entity, entity data, debug-screen data and server data have no place to go. A field that is on screen only sometimes is null or absent the
- * rest of the time. The whole inventory is in it because its screen (key E) shows it at any moment, at no cost (Aditya, 2026-10-29).
+ * rest of the time. The whole inventory is in it because its screen (key E) shows it at any moment, at no cost (the user's decision, 2026-10-29).
  */
 enum class ScreenKind(
     val wire: String,

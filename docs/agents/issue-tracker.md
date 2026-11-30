@@ -11,7 +11,7 @@ Issues and specs for this repo live as GitHub issues. Use the `gh` CLI for all o
 - **Apply / remove labels**: `gh issue edit <number> --add-label "..."` / `--remove-label "..."`
 - **Close**: `gh issue close <number> --comment "..."`
 
-The repo is `sakompella/mc-agent-tampering` (private). `gh` infers it inside this clone; pass `-R sakompella/mc-agent-tampering` from anywhere else.
+`gh` infers the repository inside this clone from its `origin`; from anywhere else pass `-R OWNER/REPO`.
 
 ## Pull requests as a triage surface
 

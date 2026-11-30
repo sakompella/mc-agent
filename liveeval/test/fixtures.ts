@@ -17,7 +17,7 @@ const asFields = (value: Json | undefined): Fields => (value !== null && value !
 export const description = (changes: { readonly set?: string; readonly paper?: string | null; readonly agent?: Fields | null } = {}): Description => ({
 	set: changes.set ?? "lamo",
 	server: { paper: changes.paper === undefined ? "1.21.10-130" : changes.paper, telemetry_plugin: "0.4.0", telemetry_plugin_sha256: "c".repeat(64) },
-	client: { machine: "hp", minecraft: "1.21.10", mod: "0.9.0", mod_sha256: "d".repeat(64), renderer: "sodium", frame: { width: 854, height: 480 }, fov: 70, gamma: 1 },
+	client: { machine: "linux-host", minecraft: "1.21.10", mod: "0.9.0", mod_sha256: "d".repeat(64), renderer: "sodium", frame: { width: 854, height: 480 }, fov: 70, gamma: 1 },
 	agent:
 		changes.agent === null
 			? null
@@ -96,7 +96,7 @@ export const runRecord = (attempt: Attempt): Fields => {
 			args: [],
 			run_dir: null,
 		},
-		trial: { run_id: attempt.runId, set: "lamo", host: "hp", player: "lamo", run_dir: `/runs/${attempt.runId}`, started_at: startedAt, ended_at: startedAt },
+		trial: { run_id: attempt.runId, set: "lamo", host: "linux-host", player: "lamo", run_dir: `/runs/${attempt.runId}`, started_at: startedAt, ended_at: startedAt },
 		files: { result: "result.json" },
 		evaluator_files: ["result.json"],
 	};

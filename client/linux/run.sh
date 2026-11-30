@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# One hidden client under cage on a render node of a Linux host with NixOS's system Mesa (server-box), detached like server/run.sh.
+# One hidden client under cage on a render node of a Linux host with NixOS's system Mesa, detached like server/run.sh.
 # Usage: run.sh setup | build-mod | start | prepare | run | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
 #                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT] [--fps-limit FPS]   (start only)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
@@ -15,7 +15,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../.." && pwd)
 : "${LAMO:?source ~/lamo/env.sh first: it keeps caches and temp files under ~/lamo}"
 
-# nixos-unstable of 2026-10-20: glibc 2.44, the glibc of server-box's /run/opengl-driver Mesa (26.2.5). A JDK built against an older
+# nixos-unstable of 2026-10-20: glibc 2.44, the glibc of the host's /run/opengl-driver Mesa (26.2.5 when pinned). A JDK built against an older
 # glibc cannot load that Mesa, so move this pin when the system's glibc moves.
 NIXPKGS=github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944
 GCROOT=$LAMO/gcroots/lamo-client  # tools/ (cage, wlr-randr, xdotool, curl, bun, portablemc, X and GL libraries) and jdk/

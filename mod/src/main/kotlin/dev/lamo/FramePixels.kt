@@ -30,8 +30,8 @@ internal object FramePixels {
 
     /**
      * A TYPE_INT_RGB image backed by [rgb] itself, which the caller must not change afterwards. Any alpha in the top byte is cleared in place, so the array
-     * holds what `setRGB` would have stored. `setRGB` would copy every pixel through the colour model, which took 6 ms per 854x480 frame on server-box for the
-     * same pixels.
+     * holds what `setRGB` would have stored. `setRGB` would copy every pixel through the colour model, which took 6 ms per 854x480 frame on a Linux host for
+     * the same pixels.
      */
     fun image(rgb: IntArray, width: Int, height: Int): BufferedImage {
         require(width >= 1 && height >= 1 && rgb.size == width * height) { "Invalid RGB image dimensions" }

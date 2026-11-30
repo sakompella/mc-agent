@@ -183,9 +183,9 @@ test("the job names no host, address, user or absolute path, and free text shows
 	}));
 
 test("scrub cuts paths, addresses and named hosts, and leaves loopback and words that only contain a name", () => {
-	const scrub = scrubber(["hp", "client-box"]);
-	expect(scrub("hp at 192.168.1.4 and 127.0.0.1, fe80::1 and ::, box.local, /tmp/a/b/ and hpx or my-hp-box")).toBe(
-		"<host> at <address> and 127.0.0.1, <address> and <address>, <host>, b and hpx or my-hp-box",
+	const scrub = scrubber(["srv", "client-box"]);
+	expect(scrub("srv at 192.168.1.4 and 127.0.0.1, fe80::1 and ::, box.local, /tmp/a/b/ and srvx or my-srv-box")).toBe(
+		"<host> at <address> and 127.0.0.1, <address> and <address>, <host>, b and srvx or my-srv-box",
 	);
 });
 

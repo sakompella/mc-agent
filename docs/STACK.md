@@ -9,7 +9,7 @@ Paper 1.21.11 build 132, started by `server/run.sh`. The script pins the build a
 | Setting | Value |
 | --- | --- |
 | Host | the server host, started with `server/run.sh` (over ssh when `MC_SERVER_SSH` is set), Java 21 |
-| Address | `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env` (a tailnet address), offline mode, whitelist enforced (`lamo`, `owner_player`) |
+| Address | `MC_SERVER_HOST:MC_SERVER_PORT` from `run/site.env` (a tailnet address), offline mode, whitelist enforced (`lamo` and the names added over RCON) |
 | Java flags | Aikar's flags, `-Xms256M -Xmx1536M` |
 | View and simulation distance | 6 |
 | RCON | `MC_SERVER_HOST:MC_RCON_PORT`; host, port and password in `run/site.env` (untracked, see `run/site.env.example`) |

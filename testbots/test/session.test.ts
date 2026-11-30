@@ -48,8 +48,8 @@ describe("chat", () => {
 	test("the bot receives another player's chat", async () => {
 		const alpha = await joinAs(server, "tb_alpha");
 		const heard = alpha.waitForChat((line) => line.text.includes("hi alpha"), 2_000);
-		server.sendPlayerChat("owner_player", "hi alpha");
-		expect((await heard).unwrap()).toEqual({ position: "chat", text: "<owner_player> hi alpha" });
+		server.sendPlayerChat("human_a", "hi alpha");
+		expect((await heard).unwrap()).toEqual({ position: "chat", text: "<human_a> hi alpha" });
 	});
 
 	test("waiting for chat ends with the kick reason when the server kicks the bot", async () => {

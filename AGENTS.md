@@ -1,6 +1,6 @@
 # AGENTS.md
 
-`mc-agent-tampering` is the whole project: a Minecraft agent that plays from what a player sees on screen, read first as text (ADR-0047), plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context. The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/`; the other TypeScript packages keep their own lockfiles. The repo is private.
+`mc-agent-tampering` is the whole project: a Minecraft agent that plays from what a player sees on screen, read first as text (ADR-0047), plus the hidden client, the bridge mod, the Paper server setup and the evaluation tools. It is one context. The root `package.json` is a Bun workspace of `core/`, `liveeval/`, `run-viewer/` and `tools/`; the other TypeScript packages keep their own lockfiles.
 
 Start with:
 
@@ -8,7 +8,7 @@ Start with:
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `README.md` for the idea of the programming agent, the project's one agent, and ADR-0042 to ADR-0045 for its design.
-- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and which machine holds which role, GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and the machine roles (`run/machines.md`, untracked, names your machines), GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
 
 Where code is, beyond `docs/ARCHITECTURE.md`:
 
@@ -40,6 +40,7 @@ JVM code is Kotlin (ADR-0025): write new code in Kotlin and replace existing Jav
 Rules that are easy to break:
 
 - Server infrastructure is generic: all server code, scripts and config live in git and work on any Linux host or Mac (`tools/mc.sh sync-server`). The only untracked server inputs are the secrets in `run/site.env` and generated data (world, logs, caches). Change server settings in `server/`, never by hand on one machine.
+- Tracked files name roles (server host, Linux client host, Mac client host), never the user's machines, home paths, addresses or names. Which machine runs which set, its ssh name, ports, LaunchAgent labels and checkouts go in the untracked `run/machines.md` (shape: `run/machines.md.example`).
 - Nothing privileged (coordinates, RCON, telemetry) or anything F3 shows goes into a model request.
 - Never commit secrets. Keys live in `.env`, `run/site.env` and `~/.prime/agent/models.json`.
 - Commits are Conventional Commits. Don't push unless asked.
@@ -60,7 +61,7 @@ Rules that are easy to break:
 
 ### Issue tracker
 
-GitHub Issues on `sakompella/mc-agent-tampering`, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
+GitHub Issues of this repository, through the `gh` CLI. See `docs/agents/issue-tracker.md`.
 
 ### Triage labels
 

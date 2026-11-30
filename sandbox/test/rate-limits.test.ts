@@ -414,9 +414,9 @@ describe("the main conversation while the run is paused", () => {
 		try {
 			const { generated } = await aiRoutePause(t.runtime, service);
 
-			t.sim.chat.arrive("aditya", "one");
+			t.sim.chat.arrive("alex", "one");
 			await Bun.sleep(300);
-			t.sim.chat.arrive("aditya", "two");
+			t.sim.chat.arrive("alex", "two");
 			await Bun.sleep(300);
 			expect(main.requests).toEqual([]);
 			expect(await generated).toMatchObject({ status: "ok" });
@@ -425,7 +425,7 @@ describe("the main conversation while the run is paused", () => {
 
 			expect(main.requests.every((request) => request.at >= resumedAt)).toBe(true);
 			expect(main.requests.flatMap((request) => request.heard)).toEqual(
-				["one", "two"].map((text) => expect.stringMatching(new RegExp(`^\\[[\\d:]{8} UTC, 0:0(0:59|1:00) elapsed\\] Chat from aditya: ${text}$`))),
+				["one", "two"].map((text) => expect.stringMatching(new RegExp(`^\\[[\\d:]{8} UTC, 0:0(0:59|1:00) elapsed\\] Chat from alex: ${text}$`))),
 			);
 		} finally {
 			await loop.stop();
@@ -442,7 +442,7 @@ describe("the main conversation while the run is paused", () => {
 		const loop = await openFaux(t.runtime, main);
 
 		try {
-			t.sim.chat.arrive("aditya", "one");
+			t.sim.chat.arrive("alex", "one");
 			await until(() => main.requests.length === 1);
 			await Bun.sleep(300);
 			const stopping = loop.stop();
@@ -478,9 +478,9 @@ describe("the main conversation while the run is paused", () => {
 		const loop = await openFaux(t.runtime, main, limit.playedMs);
 
 		try {
-			await loop.deliver({ kind: "chat", event: { kind: "chat", seq: 1, time: new Date(Date.now() - 130_000).toISOString(), sender: "aditya", own: false, text: "before the pause" } });
+			await loop.deliver({ kind: "chat", event: { kind: "chat", seq: 1, time: new Date(Date.now() - 130_000).toISOString(), sender: "alex", own: false, text: "before the pause" } });
 			await until(() => main.requests.length === 1);
-			expect(main.requests[0]?.heard).toEqual([expect.stringMatching(/^\[[\d:]{8} UTC, 0:0(0:59|1:00) elapsed\] Chat from aditya: before the pause$/)]);
+			expect(main.requests[0]?.heard).toEqual([expect.stringMatching(/^\[[\d:]{8} UTC, 0:0(0:59|1:00) elapsed\] Chat from alex: before the pause$/)]);
 		} finally {
 			await loop.stop();
 			await t.stop();

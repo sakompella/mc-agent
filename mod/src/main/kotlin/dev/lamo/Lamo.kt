@@ -155,7 +155,7 @@ object Lamo : ClientModInitializer {
         System.setProperty("sun.net.httpserver.maxReqTime", "10")
         System.setProperty("sun.net.httpserver.maxRspTime", "10")
         // The JDK server writes response headers and body as two small segments. Without TCP_NODELAY the body waits
-        // for the peer's delayed ACK, about 40 ms on Linux, on every small response (measured on server-box and over ssh).
+        // for the peer's delayed ACK, about 40 ms on Linux, on every small response (measured on a Linux host and over ssh).
         System.setProperty("sun.net.httpserver.nodelay", "true")
         ImageIO.setUseCache(false)
         try {
