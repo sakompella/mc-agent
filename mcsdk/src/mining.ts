@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 import { wrongScreen } from "./menus.ts";
 import { aborted, heldStep, PICKUP_MS, type StepKit, type Stepped } from "./steps.ts";
-import type { BotRefusal, Crosshair, MineOptions, Until } from "./public.ts";
+import type { Crosshair } from "./public.ts";
+import type { BotRefusal, MineOptions, Until } from "./public-bot.ts";
 
 /** `mine`'s `maxMs` when the caller gives none. */
 export const MINE_MS = 10_000;

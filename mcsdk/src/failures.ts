@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import type { BusyReason, Failure, BotError, BotProblem, BotRefusal } from "./public.ts";
+import type { BusyReason, Failure } from "./public.ts";
+import type { BotError, BotProblem, BotRefusal } from "./public-bot.ts";
 
 /** What a `Busy` error is told, by why the client refused the input: no `reason` is a rate limit. */
 const busyFailure = (reason: BusyReason | undefined): Failure => {

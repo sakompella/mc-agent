@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import type { PendingHeartbeat } from "../../mcsdk/src/public.ts";
+import type { PendingHeartbeat } from "../../mcsdk/src/public-broker.ts";
 import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 import type { Clock } from "./bridge/clock.ts";
 import { playTime } from "./bridge/play-time.ts";

@@ -1,5 +1,6 @@
 import { Result } from "better-result";
-import type { Core, Mcsdk, MoveArgs, PlumbingError, AiError, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome } from "./public.ts";
+import type { Core, Mcsdk, MoveArgs, PlumbingError } from "./public.ts";
+import type { AiError, Reflex, ReflexArgs, ReflexEnd, ReflexOutcome } from "./public-ai.ts";
 
 type Movement = { failure: PlumbingError | null };
 

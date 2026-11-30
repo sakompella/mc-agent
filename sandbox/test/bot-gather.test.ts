@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { After, BotOutcome, GatherAfter, Mcsdk, StepResult } from "../../mcsdk/src/public.ts";
+import type { After, Mcsdk } from "../../mcsdk/src/public.ts";
+import type { BotOutcome, GatherAfter, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { type GroveBlock, World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
 

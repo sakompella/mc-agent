@@ -2,7 +2,7 @@ import { Type, type Static } from "typebox";
 import { Result } from "better-result";
 import type { Refusal } from "./protocol.ts";
 import { TOOL_NAMES } from "./tool-names.ts";
-import type { AiJson } from "../../mcsdk/src/public.ts";
+import type { AiJson } from "../../mcsdk/src/public-ai.ts";
 import type { JsonSchema } from "./models/structured-output.ts";
 
 const id = Type.String({ minLength: 1, maxLength: 64 });

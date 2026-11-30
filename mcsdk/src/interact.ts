@@ -1,4 +1,5 @@
-import type { BrokerRequest, Outcome, Applied, Held, InteractCore, ClickArgs } from "./public.ts";
+import type { Outcome, Applied, Held, InteractCore, ClickArgs } from "./public.ts";
+import type { BrokerRequest } from "./public-broker.ts";
 
 type InteractRequest = Extract<BrokerRequest, { kind: "interact" | "gui.click" }>;
 

@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { hazardAhead } from "../../mcsdk/src/hazards.ts";
-import type { After, BotOutcome, HeightGrid, Mcsdk, Near, NearCell, StepResult } from "../../mcsdk/src/public.ts";
+import type { After, HeightGrid, Mcsdk, Near, NearCell } from "../../mcsdk/src/public.ts";
+import type { BotOutcome, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
 

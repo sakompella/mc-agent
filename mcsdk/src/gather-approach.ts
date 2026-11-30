@@ -2,7 +2,8 @@ import { isHazard } from "./hazards.ts";
 import { mineStep } from "./mining.ts";
 import { heldStep, seenOf, type StepFacts } from "./steps.ts";
 import { ahead, bearing, budget, candidates, type GatherRun, inReach, type Sighted, leavesAhead, next, take, turn, watch } from "./gather-run.ts";
-import type { Observation, Skipped } from "./public.ts";
+import type { Observation } from "./public.ts";
+import type { Skipped } from "./public-bot.ts";
 
 /** How long one walk toward a block lasts before the frame is looked at again, and how many such walks one block gets. */
 const BURST_MS = 1500;

@@ -4,7 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { FAILURE_CODES, type After, type BotOutcome, type Guard, type Mcsdk, type Slot, type SlotPlace, type StepResult } from "../../mcsdk/src/public.ts";
+import { FAILURE_CODES, type After, type Mcsdk, type Slot } from "../../mcsdk/src/public.ts";
+import type { BotOutcome, Guard, SlotPlace, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { World } from "./sim/world.ts";
 import { MCSDK_DIR, type SimRun, simRun } from "./support.ts";
 

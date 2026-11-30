@@ -8,36 +8,26 @@ import { mineStep } from "./mining.ts";
 import { surfaceStep } from "./surface.ts";
 import { fairState } from "./state.ts";
 import { heldStep, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
+import type { After, Applied, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled } from "./public.ts";
 import type {
-	After,
-	Applied,
 	Bot,
 	BotError,
 	BotOutcome,
 	BotResult,
 	ClickAfter,
-	ClickArgs,
-	Core,
 	Ending,
-	GameEvent,
 	GatherAfter,
-	Held,
 	HeldAfter,
-	HelperRead,
 	Hurt,
-	InteractInput,
-	Log,
 	MineAfter,
 	MoveKeys,
-	Observation,
-	Outcome,
-	Settled,
 	StepAfter,
 	StepEnd,
 	StepOptions,
 	StepResult,
 	WalkKeys,
-} from "./public.ts";
+} from "./public-bot.ts";
+import type { GameEvent } from "./public-events.ts";
 
 const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces", "around"];
 

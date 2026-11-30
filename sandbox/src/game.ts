@@ -22,6 +22,7 @@ import {
 import { InputController } from "./bridge/input-controller.ts";
 import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, PortError } from "./bridge/port.ts";
 import type * as sdk from "../../mcsdk/src/public.ts";
+import type { GameEvent } from "../../mcsdk/src/public-events.ts";
 import type { ActionOutcome as Outcome, SettledOutcome } from "./protocol.ts";
 import { present } from "../../mcsdk/src/present.ts";
 import { fairState, stateText } from "../../mcsdk/src/state.ts";
@@ -174,7 +175,7 @@ export class Game {
 	constructor(
 		private readonly port: GamePort,
 		private readonly clock: Clock,
-		journal?: (event: sdk.GameEvent) => void,
+		journal?: (event: GameEvent) => void,
 		readonly frames = true,
 	) {
 		this.events = new EventStream(port, journal);

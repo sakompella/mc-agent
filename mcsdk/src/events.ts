@@ -1,20 +1,6 @@
 import { Result } from "better-result";
-import type {
-	SubscribedEvent,
-	SubscribedKind,
-	Subscription,
-	DamageEvent,
-	Observation,
-	WaitFor,
-	EventsArgs,
-	EventsBatch,
-	Events,
-	GameEvent,
-	Hotbar,
-	HotbarCount,
-	HotbarSlotEvent,
-	Outcome,
-} from "./public.ts";
+import type { Observation, Hotbar, Outcome } from "./public.ts";
+import type { SubscribedEvent, SubscribedKind, Subscription, DamageEvent, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, HotbarCount, HotbarSlotEvent } from "./public-events.ts";
 
 /** A call to the broker: with `idle`, the call does not keep the process running while it waits. */
 type EventCall = (request: { kind: "events.read" } & EventsArgs, idle?: boolean) => Promise<Outcome<unknown>>;

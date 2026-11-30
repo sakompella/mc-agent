@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { refusalError, type Refusal } from "./refusal.ts";
-import type { BrokerRequest, Log, LogFields, LogLevel, LogOutcome } from "./public.ts";
+import type { Log, LogFields, LogLevel, LogOutcome } from "./public.ts";
+import type { BrokerRequest } from "./public-broker.ts";
 
 type LogRequest = Extract<BrokerRequest, { kind: "log" }>;
 

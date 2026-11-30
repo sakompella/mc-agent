@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Result } from "better-result";
 import { createEvents } from "../../mcsdk/src/events.ts";
-import type { GameEvent } from "../../mcsdk/src/public.ts";
+import type { GameEvent } from "../../mcsdk/src/public-events.ts";
 
 /** An events journal that answers reads like the broker's: the head for a null cursor, else what came after the cursor, a little late. */
 const journal = () => {

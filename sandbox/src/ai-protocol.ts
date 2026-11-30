@@ -1,5 +1,5 @@
 import { type Static, Type } from "typebox";
-import type { AiJson, Decision } from "../../mcsdk/src/public.ts";
+import type { AiJson, Decision } from "../../mcsdk/src/public-ai.ts";
 
 /** An image file in the workspace, as an AI request names it. The other kind of image is a frame id, a string. */
 export const ImageFileRef = Type.Object({ path: Type.String({ minLength: 1, maxLength: 1024 }) }, { additionalProperties: false });

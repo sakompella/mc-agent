@@ -1,6 +1,8 @@
-import type { HelperRead, PlumbingError, AiError, ErrorCode, Refusal } from "./public.ts";
+import type { HelperRead, PlumbingError } from "./public.ts";
+import type { AiError } from "./public-ai.ts";
+import type { ErrorCode, Refusal } from "./public-broker.ts";
 
-export type { ErrorCode, Refusal } from "./public.ts";
+export type { ErrorCode, Refusal } from "./public-broker.ts";
 
 type LogError = PlumbingError | { kind: "Quota" | "TraceFailed"; message: string };
 

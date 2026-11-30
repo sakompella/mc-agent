@@ -5,7 +5,8 @@ import { ahead, candidates, end, gain, gains, type GatherRun, heldNames, inReach
 import { wrongScreen } from "./menus.ts";
 import { aborted, type InnerStep, seenOf, type StepFacts, type StepKit, stepAfter, type Stepped } from "./steps.ts";
 import { bestTool, leastTool, type ToolPlan, toolPlan } from "./tools.ts";
-import type { BotProblem, GatherOptions, Observation, PlumbingError } from "./public.ts";
+import type { Observation, PlumbingError } from "./public.ts";
+import type { BotProblem, GatherOptions } from "./public-bot.ts";
 
 /** `gather`'s `maxMs` when the caller gives none. */
 const GATHER_MS = 60_000;

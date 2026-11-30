@@ -1,7 +1,8 @@
 import { Result } from "better-result";
 import { present } from "./present.ts";
 import { aborted, badArgument, guardBetween, type InnerStep, seenOf, type StepKit, stepAfter, type Stepped } from "./steps.ts";
-import type { Applied, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot, BotProblem, CraftGrid, Guards, SlotPlace, StepControl, StepEnd } from "./public.ts";
+import type { Applied, Key, Observation, Outcome, PlumbingError, ScreenKind, Slot } from "./public.ts";
+import type { BotProblem, CraftGrid, Guards, SlotPlace, StepControl, StepEnd } from "./public-bot.ts";
 
 /** One click of a menu run. */
 type Click = { target: SlotPlace; button: "left" | "right"; shift?: boolean };

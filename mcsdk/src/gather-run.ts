@@ -4,7 +4,8 @@ import { isHazard } from "./hazards.ts";
 import { fairState } from "./state.ts";
 import { GUARDS, guardBetween, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
 import type { ToolPlan } from "./tools.ts";
-import type { Applied, BotProblem, BotRefusal, Guards, Observation, PlumbingError, SlotChange, Skipped, StepEnd, Turn, Until } from "./public.ts";
+import type { Applied, Observation, PlumbingError, SlotChange, Turn } from "./public.ts";
+import type { BotProblem, BotRefusal, Guards, Skipped, StepEnd, Until } from "./public-bot.ts";
 
 /** The distance in whole blocks at which a target counts as within reach when the client does not say: the game's block reach is 4.5. */
 const REACH_BLOCKS = 4;

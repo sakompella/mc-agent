@@ -3,13 +3,15 @@ import { Result, TaggedError } from "better-result";
 import { type Static, type TObject, Type } from "typebox";
 import { Value } from "typebox/value";
 import type * as sdk from "../../mcsdk/src/public.ts";
+import type { AiJson } from "../../mcsdk/src/public-ai.ts";
+import type * as wire from "../../mcsdk/src/public-broker.ts";
 import { GuiClickArgs, InteractArgs } from "./interact.ts";
 import { explainFit } from "./schema-fit.ts";
 import type { Json } from "./trace.ts";
 import { AI_SCHEMAS, type AiResults } from "./ai-protocol.ts";
 import { ForkSchema, ForkAnswerSchema } from "./fork.ts";
 import { EventsReadSchema } from "./events.ts";
-import type { EventsBatch } from "../../mcsdk/src/public.ts";
+import type { EventsBatch } from "../../mcsdk/src/public-events.ts";
 import type { Papercut as SdkPapercut, WireObservation, WireOutcome } from "../../mcsdk/src/client.ts";
 import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 
@@ -158,7 +160,7 @@ export type ActionOutcome = WireOutcome<sdk.Applied>;
 export type SettledOutcome = WireOutcome<sdk.Settled>;
 
 export type SandboxResults = AiResults & {
-	"ai.fork": sdk.AiJson;
+	"ai.fork": AiJson;
 	ping: { pong: true };
 	hello: { run: string; execution: string };
 	observe: WireObservation;
@@ -173,7 +175,7 @@ export type SandboxResults = AiResults & {
 	notify: { seq: number };
 	/** The new heartbeat's id. */
 	heartbeat: { id: string };
-	"heartbeat.list": { heartbeats: sdk.PendingHeartbeat[] };
+	"heartbeat.list": { heartbeats: wire.PendingHeartbeat[] };
 	"heartbeat.cancel": { cancelled: string };
 	stop: ActionOutcome;
 	interact: ActionOutcome;
@@ -242,9 +244,9 @@ const _sameContract: [
 	Same<Omit<Extract<SandboxRequest, { kind: "aim" }>, "id" | "kind">, sdk.AimArgs>,
 	Same<Omit<Extract<SandboxRequest, { kind: "observe" }>, "id" | "kind">, sdk.ObserveArgs>,
 	Same<Papercut, SdkPapercut>,
-	Same<Omit<Extract<SandboxRequest, { kind: "heartbeat" }>, "id" | "kind">, sdk.HeartbeatArgs>,
-	Same<SandboxResults, { [K in keyof sdk.BrokerRequests]: sdk.BrokerRequests[K]["result"] }>,
-	Same<SandboxRequest["kind"], sdk.BrokerRequest["kind"]>,
+	Same<Omit<Extract<SandboxRequest, { kind: "heartbeat" }>, "id" | "kind">, wire.HeartbeatArgs>,
+	Same<SandboxResults, { [K in keyof wire.BrokerRequests]: wire.BrokerRequests[K]["result"] }>,
+	Same<SandboxRequest["kind"], wire.BrokerRequest["kind"]>,
 ] = [true, true, true, true, true, true, true, true, true];
 
 void _sameContract;
