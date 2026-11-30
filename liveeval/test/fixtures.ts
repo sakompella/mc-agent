@@ -23,7 +23,7 @@ export const description = (changes: { readonly set?: string; readonly paper?: s
 			? null
 			: {
 					image_id: "sha256:abc",
-					models: { main: "claude/claude-opus-5-5" },
+					models: { main: "anthropic/claude-opus-5-5" },
 					main_model: "main",
 					tools: { available: ["bash", "edit"], disabled: [] },
 					resources: { maxSpendUsd: 5 },
@@ -89,7 +89,7 @@ export const runRecord = (attempt: Attempt): Fields => {
 			dirty: null,
 			diff_sha256: null,
 			untracked_sha256: null,
-			models: human ? {} : { main: "claude/claude-opus-5-5" },
+			models: human ? {} : { main: "anthropic/claude-opus-5-5" },
 			switches: { heightGrid: false },
 			source_frame_size: { width: 854, height: 480 },
 			cmd: [],

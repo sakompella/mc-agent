@@ -64,7 +64,7 @@ test("a description field this reader does not know still sets runs apart, as in
 test("agent settings from before the knowledge seed was recorded still compare", () => {
 	const agent = {
 		image_id: `sha256:${"f".repeat(64)}`,
-		models: { main: "claude/claude-haiku-5-5" },
+		models: { main: "anthropic/claude-haiku-5-5" },
 		main_model: "main",
 		tools: { available: ["bash"], disabled: [] },
 		resources: { timeCapS: 300 },
@@ -73,7 +73,7 @@ test("agent settings from before the knowledge seed was recorded still compare",
 		args: [],
 	};
 
-	expect(comparison({ ...description, agent })).toBe("fb39ae94518a");
+	expect(comparison({ ...description, agent })).toBe("c8c56fcd6fa7");
 });
 
 test("the image window the manifest names is a condition: windowed runs do not compare with runs from before it, and a manifest without one makes it unknown", () => {

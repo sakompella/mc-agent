@@ -50,7 +50,7 @@ test("runs of a task are grouped by task and agent version in the order they fir
 				["1800", "bbbbbbbbbbbb", "1", "0", "1", "1", "100%", "400", "400"],
 			]);
 			expect(new Set(rows.slice(1).map((row) => row[3]))).toEqual(new Set([String(comparison(description()))]));
-			expect(rows[1]?.[4]).toBe("854x480 main=claude/claude-opus-5-5");
+			expect(rows[1]?.[4]).toBe("854x480 main=anthropic/claude-opus-5-5");
 			expect(cells(tasks(records))).toEqual([
 				["early_game-3/pickaxe", "7"],
 				["early_game-3/table", "1"],
