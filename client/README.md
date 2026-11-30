@@ -19,6 +19,7 @@ The lamo mod is written in Kotlin and needs Fabric Language Kotlin. Sodium bundl
 - `options.template.txt` shared options (854x480, FOV 90, brightness 'Bright', a 30 FPS cap for a client that draws every loop cycle, no AFK throttle, low render settings, sound 0).
 - `tools/src/make-launch-cmd.ts` builds the java command from the version JSONs. Running it without arguments generates the ignored `launch_cmd.txt` template.
 - `tools/src/check-mods.ts` checks `depends`, `breaks` and `conflicts`, including nested jars.
+- `tools/src/game-files.ts` copies the game's data and assets from `main/`'s client jar (portablemc keeps it as `versions/fabric-1.21.11-0.19.5/fabric-1.21.11-0.19.5.jar`) into the ignored `run/game-files/`, with the data generator's reports. Tools that need the game's files read them there; none is committed.
 
 ## Launch
 

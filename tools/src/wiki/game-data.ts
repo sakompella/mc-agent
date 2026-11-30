@@ -347,7 +347,7 @@ const loadSpawns = (source: DataSource): Map<string, SpawnEntry[]> => {
 };
 
 /**
- * Reads everything the pages are made of: `source` (the server jar's layout: recipes, loot tables, tags, worldgen, the English names), `reportsDirectory` with the data generator's `items.json`,
+ * Reads everything the pages are made of: `source` (the game's jar layout, as in `run/game-files`: recipes, loot tables, tags, worldgen, the English names), `reportsDirectory` with the data generator's `items.json`,
  * and `blockDataDirectory` with the `minecraft-data` package's `blocks.json` and `items.json` for 1.21.11 (block hardness and which tools harvest a block, which the game's data files do not hold).
  */
 export const loadGameData = (source: DataSource, reportsDirectory: string, blockDataDirectory: string): GameData => {

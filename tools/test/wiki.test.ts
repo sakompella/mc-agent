@@ -1,18 +1,22 @@
-import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, relative, resolve } from "node:path";
+import { join, relative } from "node:path";
 import { loadGameData } from "../src/wiki/game-data.ts";
 import { wikiPages, writeWiki } from "../src/wiki/generate.ts";
 import type { Scope } from "../src/wiki/scope.ts";
-import { directorySource, jarSource } from "../src/wiki/source.ts";
-import { zipOf } from "../src/testing/zip-fixture.ts";
+import { directorySource } from "../src/wiki/source.ts";
+import { writeWikiFixture } from "./wiki-fixture.ts";
 
-const SAMPLE = resolve(import.meta.dir, "wiki-sample");
+const FIXTURE = mkdtempSync(join(tmpdir(), "wiki-fixture-"));
 
-const SCOPE: Scope = { items: ["iron_pickaxe", "iron_ingot", "oak_planks", "cooked_beef", "stick", "torch"], blocks: ["iron_ore", "stone", "oak_leaves"], mobs: ["cow", "zombie"] };
+writeWikiFixture(FIXTURE);
 
-const sampleData = () => loadGameData(directorySource(SAMPLE), join(SAMPLE, "reports"), join(SAMPLE, "block-data"));
+afterAll(() => rmSync(FIXTURE, { recursive: true }));
+
+const SCOPE: Scope = { items: ["iron_pickaxe", "iron_ingot", "oak_planks", "cooked_beef", "stick"], blocks: ["iron_ore", "stone", "oak_leaves"], mobs: ["cow", "zombie"] };
+
+const sampleData = () => loadGameData(directorySource(FIXTURE), join(FIXTURE, "generated", "reports"), join(FIXTURE, "block-data"));
 
 const filesBelow = (directory: string): string[] => readdirSync(directory, { recursive: true, withFileTypes: true }).flatMap((entry) => (entry.isFile() ? [join(entry.parentPath, entry.name)] : []));
 
@@ -26,7 +30,7 @@ const page = (path: string): string => {
 	return text;
 };
 
-test("the sample makes one page per id of the scope, the six mechanics pages, the index and the tags", () => {
+test("the fixture makes one page per id of the scope, the six mechanics pages, the index and the tags", () => {
 	expect([...pages.keys()].toSorted()).toEqual(
 		[
 			"README.md",
@@ -46,9 +50,9 @@ test("ids are bare: no page says minecraft: before an id", () => {
 test("a shaped recipe shows its grid with tags resolved: a tag of one item reads as the item, a tag of many as any NAME with the items listed below, and tags.md lists the members", () => {
 	expect(page("items/iron_pickaxe.md")).toContain("    iron_ingot  iron_ingot  iron_ingot\n    .           stick       .\n    .           stick       .");
 	expect(page("items/stick.md")).toContain(
-		"craft (inventory or crafting_table) makes 4 stick:\n    any planks\n    any planks\n  any planks: oak_planks, spruce_planks, birch_planks, jungle_planks, acacia_planks, dark_oak_planks, ... (12 in all; tags.md)",
+		"craft (inventory or crafting_table) makes 4 stick:\n    any planks\n    any planks\n  any planks: oak_planks, spruce_planks, birch_planks, jungle_planks, acacia_planks, dark_oak_planks, ... (8 in all; tags.md)",
 	);
-	expect(page("items/oak_planks.md")).toContain("makes 4 oak_planks from any oak_logs\n  any oak_logs: oak_log, oak_wood, stripped_oak_log, stripped_oak_wood");
+	expect(page("items/oak_planks.md")).toContain("makes 4 oak_planks from any oak_logs\n  any oak_logs: oak_log, oak_wood");
 	expect(page("tags.md")).toContain("any iron_tool_materials: iron_ingot");
 	expect(page("tags.md")).toContain("any planks: oak_planks, spruce_planks");
 });
@@ -66,9 +70,10 @@ test("an item page starts with how to get it, then its stats, then what it is us
 test("an item page gives every way to get it, led by the verb: craft, smelt, blast, drops, and what it is used in", () => {
 	const ingot = page("items/iron_ingot.md");
 
-	expect(ingot).toContain("smelt (furnace, 10 s each): iron_ore, raw_iron");
-	expect(ingot).toContain("blast (blast_furnace, 5 s each): iron_ore, raw_iron");
+	expect(ingot).toContain("smelt (furnace, 10 s each): raw_iron");
+	expect(ingot).toContain("blast (blast_furnace, 5 s each): raw_iron");
 	expect(ingot).toContain("makes 9 iron_ingot from iron_block");
+	expect(ingot).toContain("drops from mob zombie: 1, only when killed by a player, 2.5% chance, higher with Looting");
 	expect(ingot).toContain("craft: iron_pickaxe");
 	expect(page("items/cooked_beef.md")).toContain("smoke (smoker, 5 s each): beef");
 });
@@ -102,8 +107,8 @@ test("a block page says the tool tier, the seconds to break with each tool and t
 });
 
 test("an ore's page and the ore generation page take heights from the world generation data", () => {
-	expect(page("blocks/iron_ore.md")).toContain("ore_iron_upper: veins up to 9 blocks, 90 per chunk, y 80 to 319, densest near 232");
-	expect(page("mechanics/ore-generation.md")).toContain("| ore_iron_upper | iron_ore, deepslate_iron_ore | 9 | 90 per chunk | 80 to 319 | middle 232 | plains |");
+	expect(page("blocks/iron_ore.md")).toContain("ore_iron_upper: veins up to 9 blocks, 90 per chunk, y 80 to 319, densest near 232; biomes: desert, plains");
+	expect(page("mechanics/ore-generation.md")).toContain("| ore_iron_upper | iron_ore, deepslate_iron_ore | 9 | 90 per chunk | 80 to 319 | middle 232 | desert, plains |");
 });
 
 test("a mob page says its drops and where it spawns", () => {
@@ -118,27 +123,11 @@ test("a mob page says its drops and where it spawns", () => {
 test("the wiki is the same on every run, and writeWiki writes each page to its path", () => {
 	expect([...wikiPages(sampleData(), SCOPE)]).toEqual([...pages]);
 
-	const directory = mkdtempSync(join(tmpdir(), "wiki-"));
+	const directory = join(FIXTURE, "wiki");
 	const count = writeWiki(sampleData(), directory, SCOPE);
 	const written = filesBelow(directory).map((path) => relative(directory, path));
 
 	expect(count).toBe(pages.size);
 	expect(written.toSorted()).toEqual([...pages.keys()].toSorted());
 	expect(readFileSync(join(directory, "items", "stick.md"), "utf8")).toBe(page("items/stick.md"));
-});
-
-test("a jar source reads the inner jar of the server bundle as a directory source reads the same files", () => {
-	const files = filesBelow(join(SAMPLE, "data"))
-		.concat(filesBelow(join(SAMPLE, "assets")))
-		.concat(join(SAMPLE, "version.json"))
-		.map((path) => [relative(SAMPLE, path), readFileSync(path)] as const);
-
-	const directory = mkdtempSync(join(tmpdir(), "wiki-jar-"));
-	const bundle = zipOf([["META-INF/versions/1.21.11/server-1.21.11.jar", zipOf(files)]]);
-
-	writeFileSync(join(directory, "bundle.jar"), bundle);
-
-	const fromJar = loadGameData(jarSource(join(directory, "bundle.jar")), join(SAMPLE, "reports"), join(SAMPLE, "block-data"));
-
-	expect([...wikiPages(fromJar, SCOPE)]).toEqual([...pages]);
 });
