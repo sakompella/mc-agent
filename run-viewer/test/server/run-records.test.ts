@@ -4,7 +4,8 @@ import { cpSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "nod
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Option } from "effect";
-import { readSession, RunRecords } from "../../src/server/run-records.ts";
+import { RunRecords } from "../../src/server/run-records.ts";
+import { readSession } from "../../src/server/session-records.ts";
 import type { Moment, ToolMoment } from "../../src/wire.ts";
 
 const FIXTURE = new URL("../../../sandbox/test/fixtures/recorded-run", import.meta.url).pathname;
