@@ -5,9 +5,15 @@
 
 ## Context
 
-Agents and the workers they start need a few standing rules for how to work in this repo. They cover workers, checking work and commits. They say nothing about the game or the server, which have their own ADRs.
+Agents and the workers they start need a few standing rules for how to work in this repo. They cover the repo, workers, checking work and commits. They say nothing about the game or the server, which have their own ADRs.
 
 ## Decision
+
+The repo:
+
+- Everything lives in this one repo, as one context; some of its TypeScript packages share one root Bun workspace (#176).
+- Work is tracked in GitHub Issues through `gh`, with the default triage labels (`docs/agents/`).
+- Decisions are ADRs, split into `human-approved/` and `ai-approved/` (`docs/adr/README.md`).
 
 Workers and verification:
 

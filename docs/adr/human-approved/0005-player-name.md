@@ -5,7 +5,7 @@
 
 ## Context
 
-The bot was renamed from ClefBot. Several sets can run on one host, each a server with its own client. The server runs in offline mode, where a name is only a label and a second client with the same name kicks the first.
+Several sets can run on one host, each a server with its own client. The server runs in offline mode, where a name is only a label and a second client with the same name kicks the first.
 
 ## Decision
 

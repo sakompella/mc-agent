@@ -36,22 +36,19 @@ An ADR describes the current decision only. It holds no log of who approved or a
 | [0004](human-approved/0004-client-settings.md) | Client settings, field of view 90 included |
 | [0005](human-approved/0005-player-name.md) | The agent player's name is per set; the default set's is `lamo` |
 | [0007](human-approved/0007-model-route.md) | Model calls go through three configured endpoints |
-| [0009](human-approved/0009-repo-and-tracking.md) | One repo, GitHub issues, ADRs split by approval |
-| [0010](human-approved/0010-server-telemetry.md) | Server-side telemetry for scoring |
 | [0012](human-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod |
-| [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input (accepted for now) |
-| [0015](human-approved/0015-live-eval.md) | Live scoring in a restored arena |
+| [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input and fenced control sessions (accepted for now) |
+| [0015](human-approved/0015-live-eval.md) | Live runs rank agents and choose models, scored from server telemetry in a restored arena; the offline eval set is a diagnostic |
 | [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort |
-| [0017](human-approved/0017-offline-eval-diagnostic-only.md) | The offline eval set is a diagnostic |
-| [0019](human-approved/0019-fast-controller-decider.md) | Agent code asks for decisions through a generic alias; the model behind it is chosen by latency, quality and cost |
+| [0019](human-approved/0019-decisions-use-decider.md) | Decisions use Decider v1.2 through the `decision` alias |
 | [0020](human-approved/0020-async-agent-only.md) | One agent in the tree; earlier agents are removed and kept at tags |
 | [0022](human-approved/0022-no-vetoes-general-mechanisms-only.md) | No vetoes against mistakes; general mechanisms only; bot steps stop at water, lava and drops unless switched off |
 | [0023](human-approved/0023-simple-open-prompts-no-owner-framing.md) | Simple, open prompts with no owner or assistant framing |
 | [0024](human-approved/0024-chat-messages-reach-the-agent-once.md) | Each chat message reaches the agent once, as an event |
 | [0025](human-approved/0025-kotlin-for-mod-and-server-plugins.md) | Kotlin for all JVM code, mixins included |
 | [0026](human-approved/0026-scripted-test-bots-may-read-game-state.md) | Scripted test bots for live tests may read game state |
-| [0030](human-approved/0030-agent-may-do-what-a-fair-player-could.md) | Fair-play capability limit; no F3 or privileged information; optional named height grid |
-| [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: workers, fresh-session review, merges, commits |
+| [0030](human-approved/0030-agent-may-do-what-a-fair-player-could.md) | Fair-play capability limit; no F3 or privileged information; the structured reads the model gets |
+| [0031](human-approved/0031-how-agents-work-in-this-repo.md) | How agents work in this repo: one repo, GitHub issues, workers, fresh-session review, merges, commits |
 | [0034](human-approved/0034-cruise-held-drive-two-slots.md) | A held drive in two input slots |
 | [0039](human-approved/0039-gui-click-at-a-point.md) | GUI input may name a screen point or an inventory slot |
 | [0042](human-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing |

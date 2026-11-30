@@ -1,8 +1,7 @@
 # 0030. The agent may do what a human player could do fairly
 
 - Status: accepted
-- Approved: the user, 2026-11-29
-- Not yet approved by the user: the crosshair target, entities in view and height grid on by default.
+- Approved: the user, 2026-11-30
 
 ## Context
 
@@ -31,13 +30,16 @@ Allowed examples:
 
 - the crosshair target: the name of the block or entity under the crosshair, and its distance up to 12 blocks; past 12 blocks, the name only;
 - entities in view, by kind, the box of the frame each one's visible part covers, which also gives its apparent size, and its distance in whole blocks up to 12, as the crosshair gives it; no direction in the world (boxes under rule 2 of "Structured reads");
-- the visible block surfaces: patches of block and fluid surface the frame shows legibly, by game id and the box of the frame each covers, with the camera turn to each and its distance in whole blocks up to 12 (`mod/README.md`, "Visible surfaces").
+- the visible block surfaces: patches of block and fluid surface the frame shows legibly, by game id and the box of the frame each covers, with the camera turn to each and its distance in whole blocks up to 12 (`mod/README.md`, "Visible surfaces");
+- the item a dropped item in view is, by its item's game id, when its visible box spans at least 12 source-frame pixels on its smaller side and it is lit as a visible surface must be (`itemNames`, `mod/README.md`, "Entities in view");
+- the action cues the frame draws: a crack on the block under the crosshair, the attack indicator, full-screen overlays, an open furnace's flame and arrow, and action bar and title text (`screenCues`, `mod/README.md`, "Screen cues");
+- the subtitles: the caption rows the game's subtitle overlay draws, by text and arrow, as a player with subtitles on sees them; the client turns subtitles on while the read is asked for (`subtitles`, `mod/README.md`, "Subtitles").
 
 - the camera's pitch and yaw, in degrees to a tenth, with every observation. A player can roughly tell where they are looking, and agents already infer it from frames; the free-play agent blamed missing orientation for most of its deaths. These two numbers are an exception to the F3 ban. Unlike the reads below, they are always on. The same absolute angles extend to aiming: `aim` points the camera at an absolute yaw and pitch, which the client turns to from wherever it points when it applies it. It reveals nothing the observation does not already give.
 - where the player's feet are within their block, x, y and z each mod 1 to a hundredth, with every observation. With the displacement a move reports (ADR-0044) it lets code know where it is relative to where it started, as a human roughly does, without the rounding drift of summed displacements alone. It never gives the block coordinates, so where the player is in the world stays unknown. It is the other exception to the F3 ban, and always on.
 - the rendered frame, available beside the text reads unless the run spec turns images off (`agent.frames`, ADR-0047).
 
-The crosshair target, entities in view, the height grid and the visible surfaces are switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`, `visibleSurfaces`), all on by default; a spec can name fewer, and `reads: []` turns them all off. The switches let each read's effect be measured. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side, at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range; the distance is given only up to 12 blocks. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
+The crosshair target, entities in view, the height grid and the visible surfaces are switched per run in the run spec's `agent.reads` (`entities`, `crosshair`, `heightGrid`, `visibleSurfaces`), all on by default; a spec can name fewer, and `reads: []` turns them all off. `itemNames`, `screenCues` and `subtitles` are on only when a spec names them. The switches let each read's effect be measured. The broker permits exactly the selected reads; the manifest and trial description record each selection. Entities are limited to those the frame draws, with a visible box at least 8 source-frame pixels on its smaller side, at most 8 boxes, largest first. There is no distance cap beyond the game's own drawn range; the distance is given only up to 12 blocks. The pixel minimum omits entities too small to identify rather than naming things a player cannot reasonably identify. See the 2026-10-26 measurement.
 
 A run's sight is `around` by default (ADR-0052). That relaxes the rule that a read describes only what is drawn on screen, for the `around` read only; `agent.sight: "screen"` keeps this ADR's rule whole.
 

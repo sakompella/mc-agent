@@ -13,7 +13,7 @@ Model calls go through three endpoints, each a base URL and key pair read from t
 
 - Claude: the Anthropic Messages API at `ANTHROPIC_BASE_URL`, with `ANTHROPIC_API_KEY` (route `anthropic`).
 - GPT: the OpenAI Responses API at `OPENAI_BASE_URL`, with `OPENAI_API_KEY` (route `openai`).
-- `ai.decide`: any service that takes the TypeSafe Jev / Decider request, at `TYPESAFEAI_BASE_URL`, with `TYPESAFEAI_API_KEY` (route `typesafeai`).
+- `ai.decide`: a service that takes the decision model's request (ADR-0019), at `TYPESAFEAI_BASE_URL`, with `TYPESAFEAI_API_KEY` (route `typesafeai`).
 
 Each pair is optional. Model aliases (`main`, `haiku`, `sonnet`, `opus`, `decision`) map onto these routes. Code, tracked config and docs name no service behind an endpoint and give no default URL; each machine's values stay in its untracked config.
 

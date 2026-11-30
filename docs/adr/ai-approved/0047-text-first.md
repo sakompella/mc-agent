@@ -21,4 +21,4 @@ Apart from `mcsdk.bot`, this changes no production default; it states the stance
 ## Consequences
 
 - A gap the agent reports in what it can know is answered with a fair text read where one passes ADR-0030, not with advice to look harder at frames. A capability that only a frame gives is a missing read.
-- Pixel perception stays measurable (the offline set at tag `eval-final`, ADR-0017) but is no longer the main question.
+- Pixel perception stays measurable (the offline set at tag `eval-final`, ADR-0015) but is no longer the main question.
