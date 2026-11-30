@@ -30,7 +30,9 @@ import {
 	writeVerifier,
 } from "./run-files.ts";
 import { encodeSpec, conditionsDigest, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
-import { attemptAll, INTERRUPTED, OVERWORLD_SPAWN, PartialCleanup, serverRecording, type Site, type Stage, type Step, Stop } from "./runner.ts";
+import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
+import { INTERRUPTED, serverRecording, Stop } from "./runner.ts";
+import { OVERWORLD_SPAWN, type Site, type Stage } from "./stage.ts";
 import type { End, ScoreFields, Scoring } from "./scoring.ts";
 import { serverEvents, serverRunId, serverVersions, Telemetry } from "./telemetry.ts";
 import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
