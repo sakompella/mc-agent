@@ -117,9 +117,9 @@ const MAIN_LOOP_ATTEMPT_MS = 600_000;
  * The aliases of `raw` as model targets. The Anthropic and OpenAI endpoints are read here, so a run whose table names one without it does
  * not start; the TypeSafe endpoint is read at each call, so the default table runs without it and only `ai.decide` fails.
  *
- * A model costs its price in the table's `prices`, else its list price; a Claude or GPT model with neither does not start. A model whose
- * price is 0 is not paid: its calls never count against the spend cap. Every call of a paid model, the main loop's, its summaries', its
- * forks' and the SDK's, counts against `spend`, the run's whole spend cap.
+ * A model costs its price in the table's `prices`, else its list price; a Claude or GPT model with neither does not start, nor does a
+ * table that prices a model no alias names. A model whose price is 0 is not paid: its calls never count against the spend cap. Every
+ * call of a paid model, the main loop's, its summaries', its forks' and the SDK's, counts against `spend`, the run's whole spend cap.
  */
 export const configuredAiOptions = (
 	raw: Static<typeof AiConfig>,
@@ -208,6 +208,10 @@ export const configuredAiOptions = (
 			aliases[name] = { ...alias, kind: "decision", paid: isPaid(target.cost), target };
 		}
 	}
+
+	const unused = Object.keys(raw.prices ?? {}).filter((model) => !Object.values(raw.aliases).some((alias) => alias.model === model));
+
+	if (unused.length > 0) throw new Error(`the AI config prices ${unused.join(", ")}, which no alias names`);
 
 	const secrets = Object.values(ENV_PREFIX).flatMap((prefix) => env[`${prefix}_API_KEY`] || []);
 
