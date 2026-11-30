@@ -237,7 +237,7 @@ The person plays on their own client, which the evaluator neither reads nor driv
 
 ## Bench tasks
 
-The bench (#144) is a set of short tasks on natural terrain, most of which need a model to perceive something: animals, colours, a player who talks, a count, a village. `liveeval/src/bench-tasks.ts` holds them as data, `liveeval/src/runner.ts` runs them.
+The bench (#144) is a set of short tasks on natural terrain, most of which need a model to perceive something: animals, colours, a player who talks, a count, a village. `liveeval/src/bench-tasks.ts` holds them as data, `liveeval/src/bench-stage.ts` sets each up and `liveeval/src/runner.ts` runs it.
 ### The task world
 
 A task is played in a second world on the set's server, `bench_task`, beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it (`/lamo world`, `server-plugin/lamo-telemetry/README.md`), so a server needs that plugin build, loaded at a restart, before the bench runs on it.

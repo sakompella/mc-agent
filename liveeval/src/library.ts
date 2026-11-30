@@ -4,7 +4,8 @@ import { join } from "node:path";
 import { parseSettings, withEnvironment } from "@lamo/tools/site";
 import { Console, Effect, Layer, Redacted, Result } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { harvest, refine, RefineFailed, RefineModel } from "./refine.ts";
+import { harvest, refine, RefineModel } from "./refine.ts";
+import { RefineFailed } from "./refine-failed.ts";
 import { type LoadedSpec, SpecInvalid } from "./run-spec.ts";
 
 /** The model the refine step asks unless told another: a strong model off the run's critical path (ADR-0050). */

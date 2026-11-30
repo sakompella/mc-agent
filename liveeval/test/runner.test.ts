@@ -1,28 +1,23 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Bridge } from "@lamo/tools/bridge";
-import { Remote } from "@lamo/tools/remote";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
-import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human, type Needs } from "../src/contestant.ts";
-import { GameConnection } from "../src/game.ts";
-import { arenaStage, freeStage, attemptAll, runTrial, type Site, Stop, takeDownTaskWorld } from "../src/runner.ts";
+import { arenaStage } from "../src/arena-stage.ts";
+import { runTrial, Stop } from "../src/runner.ts";
+import type { Site } from "../src/stage.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
-import { drawScene } from "../src/scene.ts";
+import { drawScene } from "../src/scene-draw.ts";
 import { TASKS } from "../src/tasks.ts";
-import { Telemetry } from "../src/telemetry.ts";
-import { TestBots } from "../src/test-bots.ts";
-import { placesOf, RunFailed } from "../src/world-backup.ts";
+import { RunFailed } from "../src/world-backup.ts";
 import { agentManifest } from "./fixtures.ts";
-
-const PLAYER = "human_t";
+import { PLAYER, rig, TELEMETRY } from "./runner-rig.ts";
 
 const modScope = Effect.runSync(Scope.make());
 
@@ -45,72 +40,8 @@ const loaded = specOf(
 
 const SPEC: LoadedSpec = Result.getOrThrow(loaded);
 
-/** A server that has the player on it, carrying nothing, and takes every command; `refuse` names commands it answers with an error. */
-const fakeGame = (refuse: (command: string) => boolean = () => false) => {
-	const game = scriptedRcon((command) => {
-		if (refuse(command)) return "That position is not loaded";
-
-		if (command.includes("forceload add")) return "Marked chunk as force loaded";
-
-		if (command.includes(" if loaded ")) return "Test passed";
-
-		if (command.startsWith("clone ")) return "Successfully cloned 10 block(s)";
-
-		if (command.startsWith("fill ")) return "Successfully filled 10 block(s)";
-
-		if (command.includes("spawnpoint")) return "Set spawn point to 0, 64, 0";
-
-		if (/^data get entity \S+ respawn\./.test(command)) return "Found no elements matching respawn";
-
-		if (/^data get entity \S+ Pos$/.test(command)) return `${PLAYER} has the following entity data: [0.5d, 64.0d, 0.5d]`;
-
-		if (/^data get entity \S+ Fire$/.test(command)) return `${PLAYER} has the following entity data: -20s`;
-
-		if (/^clear \S+ \S+ 0$/.test(command)) return `No items were found on player ${PLAYER}`;
-
-		if (command.startsWith("execute if entity @a[name=") && command.includes("advancements")) return "Test failed";
-
-		if (command.startsWith("execute if entity @a[name=")) return "Test passed";
-
-		if (command.startsWith("whitelist list")) return `There are 1 whitelisted players: ${PLAYER}`;
-
-		if (command.startsWith("scoreboard players get")) return `${PLAYER} has 2 [deaths]`;
-
-		if (command === "lamo run status") return JSON.stringify({ ok: true, active: false, server_ms: Date.now() });
-
-		if (command.startsWith("lamo ")) return JSON.stringify({ ok: true });
-
-		return "";
-	});
-
-	return game;
-};
-
-/** What the fake server's telemetry file holds. */
-const TELEMETRY = '{"type":"run_start"}\n{"type":"run_stop","reason":"stop"}\n';
-
 /** Nothing listens on port 9. */
 const NO_BRIDGE = "http://127.0.0.1:9";
-
-const rig = (refuse?: (command: string) => boolean, bridgeUrl: string = mod.url, telemetryMs = 0) => {
-	const root = mkdtempSync(join(tmpdir(), "liveeval-runner-"));
-	const tokenFile = join(root, "bridge.token");
-
-	writeFileSync(tokenFile, "token");
-	const set = fixtureSet({ name: "lamo_t", player: "lamo_t", bridgeUrl, bridgeTokenFile: tokenFile });
-	const site: Site = { root, set, places: placesOf(root, set), runsDir: join(root, "logs", "runs"), stamp: Effect.succeed("20261027-120000-lamo_t") };
-	const game = fakeGame(refuse);
-
-	const services = Layer.mergeAll(
-		Layer.succeed(GameConnection, GameConnection.of({ rcon: game.layer })),
-		Layer.succeed(Telemetry, Telemetry.of({ events: () => Effect.as(Effect.sleep(telemetryMs), TELEMETRY) })),
-		Layer.succeed(TestBots, TestBots.of({ start: () => Effect.die("this test runs no bots") })),
-		Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)),
-		Remote.layer(set),
-	).pipe(Layer.provideMerge(BunServices.layer));
-
-	return { site, game, services };
-};
 
 /** A human contestant that is done once started, so the run ends after one poll, and marks its start among the commands. */
 const contestant = (commands: Array<string>, began: Deferred.Deferred<void>, stop: Effect.Effect<void> = Effect.void, screens: Array<string> = []) =>
@@ -165,7 +96,7 @@ const programmingAgentOn = (site: Site) =>
 	);
 
 const trial = (twist: Twist = {}) => {
-	const { site, game, services } = rig(twist.refuse, twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.slowTelemetry === true ? 300 : 0);
+	const { site, game, services } = rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.slowTelemetry === true ? 300 : 0);
 	const screens: Array<string> = [];
 
 	mod.screenIs(twist.screen ?? "world");
@@ -223,65 +154,12 @@ test("a contestant that loses bridge control fails scoring and checkpoints befor
 	expect(existsSync(join(runDir, "result.json"))).toBe(false);
 });
 
-test("free play applies its rules, defaults to normal/noon, and versions different rules separately", async () => {
-	const { site, game, services } = rig();
-	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
-	const rules = { difficulty: "easy", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
-
-	const observed = await Effect.gen(function* () {
-		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
-		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
-		const ordinary = yield* freeStage(site, free, person, { seconds: 10800 });
-		const custom = yield* freeStage(site, { ...free, rules }, person, { seconds: 10800 });
-
-		yield* ordinary.build(PLAYER, site.root, () => Effect.void);
-		yield* ordinary.started;
-		const defaults = [...game.commands];
-
-		yield* custom.build(PLAYER, site.root, () => Effect.void);
-		yield* custom.started;
-
-		return { defaults, custom: game.commands.slice(defaults.length), ordinary, overridden: custom };
-	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
-
-	expect(observed.defaults).toContain("execute in minecraft:bench_task run difficulty normal");
-	expect(observed.defaults).toContain("execute in minecraft:bench_task run time set 6000");
-	expect(observed.custom).toContain("execute in minecraft:bench_task run difficulty easy");
-	expect(observed.custom).toContain("execute in minecraft:bench_task run time set 0");
-	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
-});
-
-test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
-	const { site, game, services } = rig();
-	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
-
-	const observed = await Effect.gen(function* () {
-		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
-		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
-		const plain = yield* freeStage(site, free, person, { seconds: 600 });
-		const protectedStage = yield* freeStage(site, { ...free, respawnProtectionS: 60 }, person, { seconds: 600 });
-
-		yield* plain.started;
-		const before = [...game.commands];
-
-		yield* protectedStage.started;
-
-		return { before, after: game.commands.slice(before.length), plain, protectedStage };
-	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
-
-	expect(observed.before.filter((command) => command.startsWith("lamo respawn"))).toEqual([]);
-	expect(observed.after).toContain("lamo respawn protect 60");
-	expect(observed.plain.task.rules).toBeUndefined();
-	expect(observed.protectedStage.task.rules).toEqual({ respawn_protection_s: 60 });
-	expect(observed.protectedStage.task.version).not.toBe(observed.plain.task.version);
-});
-
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
 
 /** A programming agent that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
 const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>) =>
 	Effect.gen(function* () {
-		const { site, services } = rig();
+		const { site, services } = rig(mod.url);
 		const sandbox = join(site.root, "sandbox");
 		const runDir = join(site.runsDir, "config-test");
 
@@ -477,25 +355,6 @@ test("a contestant whose report fails after the run leaves a failed record and n
 	expect(existsSync(join(runDir, "result.json"))).toBe(false);
 });
 
-test("attemptAll runs every step and names each that failed or died", async () => {
-	const ran: Array<string> = [];
-
-	const step = (name: string, effect: Effect.Effect<void, string>) =>
-		[
-			name,
-			Effect.andThen(
-				Effect.sync(() => void ran.push(name)),
-				effect,
-			),
-		] as const;
-
-	const failures = await Effect.runPromise(attemptAll([step("a", Effect.void), step("b", Effect.fail("no")), step("c", Effect.die(new Error("boom"))), step("d", Effect.void)]));
-
-	expect(ran).toEqual(["a", "b", "c", "d"]);
-	expect(failures.map(({ step: name }) => name)).toEqual(["b", "c"]);
-	expect(failures[1]?.reason).toBe("boom");
-});
-
 test("a screen left open by the previous run is closed before the agent starts (#219)", async () => {
 	const { exit, screens } = await trial({ screen: "inventory", readiesAsAgent: true });
 
@@ -541,18 +400,4 @@ test("a human run starts without the set's bridge and leaves the agent's client 
 	expect(Exit.isSuccess(exit)).toBe(true);
 	expect(commands).toContain(STARTED);
 	expect(mod.screen()).toBe("inventory");
-});
-
-test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
-	const { site, game, services } = rig();
-
-	await Effect.runPromise(takeDownTaskWorld(site.places, false).pipe(Effect.provide(game.layer), Effect.provide(services)));
-	const unload = game.commands.indexOf("lamo world unload bench_task discard");
-
-	for (const world of ["bench_task", "bench_task_nether", "bench_task_the_end"]) {
-		const evacuation = game.commands.findIndex((command) => command.startsWith(`execute in minecraft:${world} positioned`));
-
-		expect(evacuation).toBeGreaterThanOrEqual(0);
-		expect(evacuation).toBeLessThan(unload);
-	}
 });

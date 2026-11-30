@@ -4,7 +4,9 @@ import { homedir, hostname } from "node:os";
 import { join, relative } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Effect } from "effect";
-import { exportJob, HUMAN_ENVIRONMENT, JobDirectoryTaken, scrubber, uuid5 } from "../src/harbor-export.ts";
+import { exportJob, JobDirectoryTaken } from "../src/harbor-export.ts";
+import { HUMAN_ENVIRONMENT, uuid5 } from "../src/harbor-results.ts";
+import { scrubber } from "../src/harbor-scrub.ts";
 import { type Attempt, runRecord, temporary, writeRun } from "./fixtures.ts";
 
 const HARBOR_PYTHON = process.env["HARBOR_PYTHON"];
