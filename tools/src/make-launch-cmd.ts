@@ -8,9 +8,10 @@ import { CHECKOUT, fail, runTool } from "./tool.ts";
 
 const TOOL = "make-launch-cmd";
 
-const VERSION = "fabric-1.21.11-0.19.5";
+/** The Fabric version the client setup installs in `client/main/versions/`; its jar there is the vanilla client jar. */
+export const VERSION = "fabric-1.21.11-0.19.5";
 
-const VANILLA = "1.21.11";
+export const VANILLA = "1.21.11";
 
 const OS = "osx";
 

@@ -75,7 +75,8 @@ bun run liveeval restore               # put the arena back after a run that was
 bun tools/src/human-client.ts --server HOST:PORT [--username human_a]   # a visible client for a person: makes ~/lamo/human-client/instance (Sodium from client/mods.json, client/options.template.txt) if missing, then starts it; delete that folder to start over
 bun run liveeval bench template T3     # a bench task's world, made once before its runs (docs/LIVE_TESTS.md, "Bench tasks")
 (cd sandbox && bun src/cli.ts reconcile ../logs/programming-runs/RUN_ID)   # settle an agent run whose runtime died; prints the restore above with its --set
-JAVA=$(command -v java) bun tools/src/wiki.ts                           # the game wiki for `agent.wiki: true` (ADR-0051): ~/lamo/wiki/1.21.11, from the server cache's jar; JAVA is a Java 21 (server/.nix/jdk21_headless/bin/java after `server/run.sh start`)
+JAVA=$(command -v java) bun tools/src/game-files.ts                     # the game's data, assets and data generator reports from your own client (client/main) into run/game-files, which git ignores; JAVA is a Java 21 (server/.nix/jdk21_headless/bin/java after `server/run.sh start`). Game files are never committed
+bun tools/src/wiki.ts                                                   # the game wiki for `agent.wiki: true` (ADR-0051): ~/lamo/wiki/1.21.11, from run/game-files
 ```
 
 It needs the stack up (`tools/mc.sh up`). The agent runs from `sandbox/` (`docs/LIVE_TESTS.md`, "The agent"). The scene, the scoring and the arena lock are in `docs/LIVE_TESTS.md`.
