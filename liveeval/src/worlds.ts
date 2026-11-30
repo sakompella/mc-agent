@@ -61,7 +61,7 @@ export class TemplateChanged extends Schema.TaggedError<TemplateChanged>()("Temp
 /** The set's Paper directory, as tools/mc.sh lays it out: `$MC_SERVER_DIR/server`, this checkout for a local server unless the set names one. */
 export const serverDir = (root: string, configured: string | undefined): string => `${configured ?? root}/server`;
 
-/** `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which on server-box every set shares. */
+/** `MC_BENCH_TEMPLATES`, else `bench-templates` beside the set's server directory, which the sets on one host share. */
 export const templatesDir = (server: string, configured: string | undefined): string => configured ?? `${server.split("/").slice(0, -2).join("/")}/bench-templates`;
 
 const decodeTemplate = Schema.decodeUnknownEffect(Template);

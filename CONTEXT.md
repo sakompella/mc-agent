@@ -8,7 +8,6 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **user**: the person who runs this project and approves decisions (see `docs/adr/human-approved/`). In the game they are just another **player**, and the agent may ignore them. _Avoid_: owner.
 - **client machine**, **server host**, **inference host**: the three machine roles. The client machine runs the hidden clients: a Mac (natively, under the guard) or a Linux host (through the Linux launcher, `client/linux/run.sh`). The server host is an always-on Linux host on the tailnet that runs the Paper servers, the evaluator and the sandbox; it is whichever machine `run/site.env` names, and it can be a client machine too. The inference host runs model inference when asked. Which of the user's machines holds which role is in the untracked `run/machines.md` (`RUNBOOK.md`).
 
-
 ## The stack
 
 - **server**: the Paper 1.21.11 Minecraft server on the server host, built from `server/` by `tools/mc.sh sync-server`. Its settings are recorded in `server/PAPER_CONFIG.md`.

@@ -8,7 +8,6 @@ The Paper server is started with `server/run.sh` in its server directory, by a b
 
 Settings that differ by machine (server address, ports, RCON password, ssh command) live in `run/site.env` and `run/sets/NAME.env`, which are not in git; `run/site.env.example` and `run/set.env.example` document every key. Which of your machines holds which role and set, with their ssh names, addresses, ports, LaunchAgent labels and checkouts, goes in `run/machines.md`, also untracked; copy its shape from `run/machines.md.example` and keep it current when a set moves. Commands below name machines by role (`SERVER_HOST`, `MAC`) and sets by example names; take the real ones from that file.
 
-
 ## Git hooks
 
 Enable the tracked hooks once per clone from the repo root:
@@ -303,7 +302,6 @@ Each set on a host needs its own ports, server directory, player, bridge port, t
 
 A set whose client runs on a Mac names the Mac in place of a render node ("A set with its client on a Mac"). Your own sets and where each runs are listed in `run/machines.md`.
 
-
 Make a new set (here `lamo_c`):
 
 1. Write `run/sets/lamo_c.env` from `run/set.env.example`, mode 600: free game and RCON ports, a new `MC_SERVER_DIR`, a player name, a free bridge port, a token file and a render node. Make the RCON password and the token with `head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '='` straight into the files, so they are never printed.
@@ -367,8 +365,6 @@ If the guard dies by a signal, the loop stops rather than starting a second game
 3. Copy the PGID from that checked row. Run `kill -TERM -- -PGID` to stop the game's process group. Check the listener again. If the same checked group remains, use `kill -KILL -- -PGID`.
 4. Once the port is free, run `tools/mc.sh --set SET start-client` on the server host with the tunnel running.
 
-
-
 ### Many clients on one server, and more sets (`tools/clients.sh`)
 
 `tools/clients.sh` adds or removes one hidden client on a Mac, in one command, either as another player on a server some set owns (so several agents play one world, a team run) or as a new set with a server of its own on the server host. A player is a set of its own: its name is the player name and the set name (3 to 16 letters, digits or `_`), with its own bridge port (from 8800), token, client instance and LaunchAgent. A player of another set's server has `MC_PLAYER_OF=SERVER_SET` in its settings file: `tools/mc.sh` refuses `up`, `down`, `sync-server` and `run-server` for it, and `install-units` makes no server unit for it. Its file holds the server set's address and RCON keys, so `liveeval --set NAME`, `rcon` and the swarm team file's player sets work on it as on any set.
@@ -387,16 +383,16 @@ tools/clients.sh sync lamo_d                                 # copy tools/mc.sh 
 
 `--host SET` names any set whose client runs on the Mac you want; it supplies the ssh command, the checkout (`MC_CLIENT_DIR`; `MC_CLIENT_SYNC_DIR` is where files go when that is only a relay) and the tunnel target. All players of a Mac share its checkout, `jdk/` and `client/main/`; each has `run/client/NAME/` (instance and logs, about 60 MB). `add` takes a free bridge port and makes a token (mode 600), writes the set file on the server host and the Mac's own set file and token, whitelists the player over the server set's RCON, makes the game port reachable on the Mac, starts `lamo-tunnel-NAME` (a transient unit running this checkout's `mc.sh --set NAME tunnel`, restarted on failure; `install-units` makes `lamo-tunnel@NAME` for after a reboot), starts the client, and waits for the bridge and for the player to join. `new-set` first makes the set file (next free game, RCON and BlueMap ports, a new RCON password, `~/lamo/server-NAME`, `MC_MAX_PLAYERS`), runs `sync-server` and starts the server as the transient unit `lamo-server-NAME`, then does what `add` does for the set's own player. A first `new-set` takes about 4 minutes (the telemetry plugin build, the world from seed 424242); an `add` takes about 20 seconds. Both hold a lock, so run them one at a time.
 
-What a team run needs besides players: `MC_MAX_PLAYERS` in the server set's file (default 4; the server rewrites `server.properties` from it on its next start), the server set as the spec's `set` and each player set in its `team.players` (`docs/LIVE_TESTS.md`, "Team runs"). A game-port path to a Mac is made by `game-forward`: for a Mac behind its Lima VM a socket-proxy unit in the VM (one per port, Lima forwards it to the Mac), for a Mac the server host reaches directly an `ssh -R` unit on the server host. A client's launch argument file, handshake and guard log carry the player's name, so clients of one checkout do not overwrite each other.
+What a team run needs besides players: `MC_MAX_PLAYERS` in the server set's file (default 4; the server rewrites `server.properties` from it on its next start), the server set as the spec's `set` and each player set in its `team.players` (`docs/LIVE_TESTS.md`, "Team runs"). A game-port path to a Mac is made by `game-forward`: for a Mac behind its Lima VM a socket-proxy unit in the VM (one per port, Lima forwards it to the Mac), for a Mac the server host reaches directly an `ssh -R` unit on the server host. A client's handshake and guard log carry the player's name, so clients of one checkout do not overwrite each other.
 
 A client's guard, `bun` loop and tunnel add about 100 MB. On the server host each extra Paper server (`new-set`) costs 1.2 to 1.8 GB and a first-time build; players on one server cost the server nothing noticeable at spawn. A Mac that sleeps, or a hung ssh session through a Lima VM, stops its tunnels; the transient tunnel units restart on failure.
 
 ### Team runs
 
-A team run (ADR-0048) plays one task with several agents, one per player, on one set's server. The spec names the server set as `set` and each player's set in `team.players` (`docs/LIVE_TESTS.md`, "Team runs"); `liveeval/specs/swarm-t13.json` is the example. Every player must be online first (`tools/clients.sh list`). Hold the lock of every set it touches:
+A team run (ADR-0048) plays one task with several agents, one per player, on one set's server. The spec names the server set as `set` and each player's set in `team.players` (`docs/LIVE_TESTS.md`, "Team runs"); `liveeval/specs/swarm-t13.json` is the example; its server set is `lamo_e`, whose client runs on a Mac (which one: `run/machines.md`). Every player must be online first (`tools/clients.sh list`). Hold the lock of every set it touches:
 
 ```sh
-tools/clients.sh add lamo_e2 --server lamo_e --host lamo_e   # once: two more players of lamo_e's server, on its client's Mac
+tools/clients.sh add lamo_e2 --server lamo_e --host lamo_e   # once: two more players of lamo_e's server, on the Mac of lamo_e's client
 tools/clients.sh add lamo_e3 --server lamo_e --host lamo_e
 flock -o ~/lamo/tmp/live-lamo_e.lock nix develop -c bun run liveeval run liveeval/specs/swarm-t13.json
 ```
@@ -475,7 +471,7 @@ The client runs under `tools/guard/guard` with no deadline (`--deadline-ms 0`) a
 - After a guard breach (30-34): no relaunch. `run/guard-breach.json` records the code and log tail; `status` shows it. Find the cause, then `tools/mc.sh up` (it moves the record aside).
 - Guard signal exits: no relaunch, since the game may still be running. Check and stop an orphan as above.
 - Other client crashes: relaunched by `tools/src/client-loop.ts`, at most 3 times, 10 s apart.
-- Server: started by `tools/mc.sh up` (not a boot unit), on a Linux host or a Mac, nothing restarts it after a crash or a reboot; `tools/mc.sh up` starts it again. After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
+- Server: a server started by `tools/mc.sh up` rather than a boot unit is not restarted after a crash or a reboot; run `tools/mc.sh up` again. After a server restart, run `tools/mc.sh down && tools/mc.sh up`; the client does not rejoin by itself.
 
 ## Long runs
 
@@ -628,7 +624,6 @@ Run `down` before replacing `run/site.env`: `down` stops the server that the cur
 | `MC_SERVER_ENV` | `lamo/env.sh` | not set |
 
 The server runs in offline mode with the whitelist enforced. The tracked names are in `server/whitelist.txt`, the agent's player only. Add your own player name once per server with `bun tools/src/rcon.ts "whitelist add <name>"` (names added this way stay across `sync-server`), and a player for one test the same way; a spectator needs this too.
-
 
 ## Server on a Mac
 
