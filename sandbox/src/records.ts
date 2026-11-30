@@ -12,7 +12,7 @@ export { parseRecordedManifest, ManifestInvalid, MANIFEST_VERSION, TRACE_SCHEMA,
 
 export { parseRecordedBashRecord, BashRecordInvalid, BASH_RECORD_VERSION, type BashRecord, type HistoricalBashRecord, type RecordedBashRecord, type BashStatus } from "./bash.ts";
 
-export { parseRecordedPapercutLine, PapercutLineInvalid, PAPERCUT_LINE_VERSION, type PapercutLine, type HistoricalPapercutLine, type RecordedPapercutLine } from "./runtime.ts";
+export { parseRecordedPapercutLine, PapercutLineInvalid, PAPERCUT_LINE_VERSION, type PapercutLine, type HistoricalPapercutLine, type RecordedPapercutLine } from "./papercut-log.ts";
 
 export { parsePauseLine, PauseLineInvalid, type PauseLine } from "./rate-limits.ts";
 

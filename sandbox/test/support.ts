@@ -17,7 +17,8 @@ import { checkPodman, pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, stateDi
 import { Refused } from "../src/podman-host.ts";
 import type { MainLoopEvent } from "../src/main-loop.ts";
 import type { RunAbout } from "../src/manifest.ts";
-import { libraryBundle, type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
+import { type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
+import { libraryBundle } from "../src/run-sdk.ts";
 import { type Json, openTraceFile, readTraceFile, type TraceFile, type TraceLine } from "../src/trace.ts";
 
 export const SANDBOX_DIR = join(import.meta.dir, "..");
