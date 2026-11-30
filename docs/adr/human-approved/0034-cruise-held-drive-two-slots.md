@@ -19,4 +19,4 @@ A hold's renewals are not decisions, and never hold a decision back.
 
 ## Evidence
 
-`_research/astra_system_review/design.md` ("Cruise and careful", "Admission without age rules"), `candidates/sol.md` 5.6 and 5.9, `sandbox/test/bridge.test.ts`.
+`_research/astra_system_review/design.md` ("Cruise and careful", "Admission without age rules"), `candidates/sol.md` 5.6 and 5.9, `sandbox/test/input-controller.test.ts`.

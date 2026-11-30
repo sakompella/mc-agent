@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import { BridgePort, type BridgePortOptions } from "./bridge/bridge-port.ts";
 import { EventStream } from "./events.ts";
 import type { Clock } from "./bridge/clock.ts";
-import type { AcceptedAction, ActionOutcome, CancelReason, EventBody, MotorIntent, Rejection } from "./bridge/domain.ts";
+import type { AcceptedAction, CancelReason, EventBody, MotorIntent } from "./bridge/domain.ts";
 import { degrees, slotOf } from "./bridge/domain.ts";
 import {
 	type ActionId,
@@ -24,56 +24,16 @@ import type { BridgeFrame, BridgeFrameRef, BridgeKey, GamePort, InputStatus, Por
 import type * as sdk from "../../mcsdk/src/public.ts";
 import type { GameEvent } from "../../mcsdk/src/public-events.ts";
 import type { ActionOutcome as Outcome, SettledOutcome } from "./protocol.ts";
-import { present } from "../../mcsdk/src/present.ts";
 import { fairState, stateText } from "../../mcsdk/src/state.ts";
-import { shownHotbar, shownHud } from "./bridge/screen.ts";
-import type { Entities } from "./bridge/entities.ts";
+import { applied, err, resultOf, unknown } from "./input-outcome.ts";
+import { lacksRead, observationOf } from "./observation.ts";
 
 export const programmingBridgePort = (options: Omit<BridgePortOptions, "frameSize">): BridgePort => new BridgePort({ ...options, frameSize: "source" });
-
-const err = (error: sdk.PlumbingError): Outcome => ({ ok: false, error });
-
-const applied = (command: CommandId, appliedAt: number, more: Pick<sdk.Applied, "ended" | "turn"> = {}): Outcome => ({ ok: true, value: { command, appliedAt, ...more } });
-
-const unknown = (command: CommandId): Outcome => err({ kind: "ApplicationUnknown", phase: "application", command });
-
-/** The input controller's refusals as the SDK's plumbing errors. */
-const REJECTED: Record<Rejection, sdk.PlumbingError> = {
-	"stale-fence": { kind: "StaleCommand", phase: "ownership" },
-	"wrong-screen": { kind: "StaleScreen", phase: "application" },
-	"screen-not-clickable": { kind: "ScreenNotClickable", phase: "application" },
-	expired: { kind: "Busy", phase: "dispatch", reason: "expired" },
-	unsupported: { kind: "Busy", phase: "dispatch", reason: "unsupported" },
-	"unknown-input": { kind: "BadArgument", phase: "validation", field: "input", message: "the client's mod is older than this broker and does not know the input" },
-	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
-	capability: { kind: "ClientGone", phase: "dispatch" },
-	"clock-uncertain": { kind: "ClientGone", phase: "dispatch" },
-};
 
 /** Why the broker ends an execution's input: its own `stop`, another execution taking control, or the execution ending or losing its connection. */
 export type StopWhy = "stop" | "preempted" | "ended";
 
 const CANCEL_REASON: Record<StopWhy, CancelReason> = { stop: "request", preempted: "operator-stop", ended: "safety" };
-
-/** What became of an input once it ended. A hold whose application was never seen is unknown, never applied. */
-const resultOf = (outcome: ActionOutcome, seen: { command: CommandId; appliedAt: BridgeInstant | null }): Outcome => {
-	const ended = (how: NonNullable<sdk.Applied["ended"]>): Outcome => (seen.appliedAt === null ? unknown(seen.command) : applied(seen.command, seen.appliedAt, { ended: how }));
-
-	switch (outcome.kind) {
-		case "rejected":
-			return err(REJECTED[outcome.reason]);
-		case "application-unknown":
-			return unknown(outcome.command ?? seen.command);
-		case "cancelled":
-			if (outcome.reason === "request") return ended("stopped");
-
-			return err({ kind: "Cancelled", phase: "ownership", reason: outcome.reason === "operator-stop" ? "preempted" : "control-lost" });
-		case "superseded":
-			return ended("replaced");
-		case "expired":
-			return ended("duration");
-	}
-};
 
 const keysOf = (args: sdk.MoveArgs): BridgeKey[] => [
 	...(args.forward === 1 ? (["forward"] as const) : args.forward === -1 ? (["back"] as const) : []),
@@ -116,16 +76,6 @@ const FIRST_FRAME_WAIT_MS = 500;
 
 /** What `look` answers when the client is there and its frame encoders are all taken. */
 export const ENCODER_BUSY = "encoder-busy";
-
-/** The size of an observation's frame when the bridge reports none beside it (an older mod): the default game window's. */
-const DEFAULT_FRAME_SIZE = { width: 854, height: 480 } as const;
-
-/** The entities read, with a dropped item's name only when the run has the `itemNames` read. */
-const namedEntities = (entities: Entities | null, withItems: boolean): readonly sdk.SeenEntity[] | undefined => {
-	if (entities === null) return undefined;
-
-	return withItems ? entities : entities.map((entity) => present({ kind: entity.kind, box: entity.box, blocks: entity.blocks, name: entity.name }));
-};
 
 /** How many inputs' send times the game keeps for `latency`. */
 const KEPT_SENDS = 256;
@@ -425,6 +375,17 @@ export class Game {
 	/** `observe`, but `ENCODER_BUSY` where the client is there and its frame encoders stayed taken for the whole wait, which is not a client that is gone. */
 	async observeOrBusy(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | typeof ENCODER_BUSY | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
+		const frame = await this.freshFrame(until);
+
+		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
+
+		if (frame === null) return null;
+
+		return observationOf(await this.warmed(frame, reads), reads, this.frames, this.events.subtitles);
+	}
+
+	/** The newest frame once it shows what `observe` waits for, or the newest the bridge served by `until`. */
+	private async freshFrame(until: number): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
 		const shownBy = await this.shownByLatest(until);
 		const releasedAt = await this.releasedBy(until);
 		const settledAt = this.settledAt;
@@ -437,53 +398,16 @@ export class Game {
 			frame = await this.frameOrBusy(this.frames);
 		}
 
-		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
+		return frame;
+	}
 
-		const first = frame;
+	/** `frame`, or the next one once the bridge warmed its reads where `frame` shows the game without a read that `reads` asks for. */
+	private async warmed(frame: BridgeFrame, reads: readonly sdk.HelperRead[]): Promise<BridgeFrame> {
+		if (frame.screen?.kind !== "game" || !lacksRead(frame, reads) || this.port.warmReads === undefined) return frame;
+		await this.port.warmReads();
+		const warmed = await this.frameOrBusy(this.frames);
 
-		if (
-			first !== null &&
-			first.screen?.kind === "game" &&
-			reads.some((read) => read !== "itemNames" && read !== "subtitles" && read !== "coordinates" && first[read] === null) &&
-			this.port.warmReads !== undefined
-		) {
-			await this.port.warmReads();
-			const warmed = await this.frameOrBusy(this.frames);
-			frame = warmed === ENCODER_BUSY ? first : (warmed ?? first);
-		}
-
-		if (frame === null) return null;
-		const { ref, screenId, png, size, capturedAtUtc, screen, camera, inBlock } = frame;
-
-		const observation: sdk.Observation = present({
-			frame: `${ref.boot}:${ref.seq}`,
-			...(size ?? DEFAULT_FRAME_SIZE),
-			png: this.frames && png !== null ? Buffer.from(png).toString("base64") : undefined,
-			capturedAt: capturedAtUtc,
-			screen: screen === null ? undefined : present({ id: screenId ?? undefined, kind: screen.kind, title: screen.title ?? undefined }),
-			hud: shownHud(screen?.hud ?? null),
-			hotbar: shownHotbar(screen?.hotbar ?? null),
-			slots: (screen?.slots ?? []).flatMap(({ place, item, count }) =>
-				place === null ? [] : [present({ group: place.group, index: place.index, item: item === null ? undefined : { name: item, count } })],
-			),
-			carried: screen === null || screen.carried === null ? undefined : { name: screen.carried.item, count: screen.carried.count },
-			camera: camera ?? undefined,
-			inBlock: inBlock ?? undefined,
-			coordinates: reads.includes("coordinates") ? (frame.coordinates ?? undefined) : undefined,
-			effects: screen?.effects ?? undefined,
-			inventory: screen?.inventory ?? undefined,
-			sky: screen?.sky ?? undefined,
-			weather: screen?.weather ?? undefined,
-			heightGrid: reads.includes("heightGrid") ? (frame.heightGrid ?? undefined) : undefined,
-			crosshair: reads.includes("crosshair") ? (frame.crosshair ?? undefined) : undefined,
-			entities: reads.includes("entities") ? namedEntities(frame.entities, reads.includes("itemNames")) : undefined,
-			visibleSurfaces: reads.includes("visibleSurfaces") ? (frame.visibleSurfaces ?? undefined) : undefined,
-			around: reads.includes("around") ? (frame.around ?? undefined) : undefined,
-			screenCues: reads.includes("screenCues") ? (frame.screenCues ?? undefined) : undefined,
-			subtitles: reads.includes("subtitles") ? (this.events.subtitles ?? undefined) : undefined,
-		});
-
-		return observation;
+		return warmed === ENCODER_BUSY ? frame : (warmed ?? frame);
 	}
 
 	/** What the newest frame shows a player, with `reads` and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */

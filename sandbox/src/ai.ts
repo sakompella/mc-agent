@@ -1,7 +1,7 @@
 import { join } from "node:path";
 import { Result } from "better-result";
 import { Value } from "typebox/value";
-import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, Usage } from "@earendil-works/pi-ai";
+import type { Models, Model, Api, ClassifierModel, ClassifierApi, ImageContent, StreamOptions, Usage } from "@earendil-works/pi-ai";
 import type { Observation } from "../../mcsdk/src/public.ts";
 import type { AiRequest, AiResults } from "./ai-protocol.ts";
 import { writeBlob } from "./blobs.ts";
@@ -48,6 +48,114 @@ export type AiResult = { result: Result<AiResults[keyof AiResults], Refusal>; at
 /** The run's paid spend cap and model calls in flight, per run and per execution. A configuration may lower them, never raise the call limits. */
 export const AI_LIMITS = { spendUsd: 5, callsPerRun: 4, callsPerExecution: 2 } as const;
 
+type Attrs = AiResult["attrs"];
+
+type Answer = Result<AiResults[keyof AiResults], Refusal>;
+
+type GenerateRequest = Extract<AiRequest, { kind: "ai.generate" }>;
+
+type DecideRequest = Extract<AiRequest, { kind: "ai.decide" }>;
+
+/** What a call needs once its request is checked: the alias, the answer schema's payload hook and the resolved images. */
+type Prepared = { alias: ModelAlias; onPayload: StreamOptions["onPayload"]; images: ImageContent[] };
+
+/** One admitted call's model API, the run's fetch for it, and how it records what it sent, cost and got back. */
+type Exchange = { images: ImageContent[]; send: ReturnType<RateLimits["fetchAs"]>; attrs: Attrs; charge: (usage: Usage) => void; scrub: (text: string) => string; blob: (body: string) => string };
+
+const refusal = (code: Refusal["code"], message: string): Refusal => ({ code, message });
+
+const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
+
+const answerFormatOf = (request: AiRequest, alias: ModelAlias): Result<StreamOptions["onPayload"], Refusal> => {
+	// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
+	const answerFormat = request.kind === "ai.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
+
+	if (answerFormat.isErr())
+		return Result.err({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
+
+	return Result.ok(answerFormat.value);
+};
+
+/** True when the decision's probabilities name exactly the request's choices, each in [0, 1], summing to 1 within rounding. */
+const probabilitiesFit = (choices: DecideRequest["choices"], choice: string, probabilities: Record<string, number>): boolean => {
+	const keys = Object.keys(choices);
+
+	return (
+		Object.hasOwn(choices, choice) &&
+		Object.keys(probabilities).length === keys.length &&
+		keys.every((key) => Object.hasOwn(probabilities, key) && Number.isFinite(probabilities[key]) && probabilities[key]! >= 0 && probabilities[key]! <= 1) &&
+		Math.abs(Object.values(probabilities).reduce((sum, p) => sum + p, 0) - 1) <= 0.002
+	);
+};
+
+const generate = async (models: Models, target: Model<Api>, request: GenerateRequest, onPayload: StreamOptions["onPayload"], exchange: Exchange): Promise<Answer> => {
+	const { attrs, images } = exchange;
+
+	const answer = await models.completeSimple(
+		target,
+		{ messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] },
+		{ fetch: exchange.send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload },
+	);
+
+	const usage = answer.usage;
+
+	attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning ?? null };
+	exchange.charge(usage);
+
+	if (answer.stopReason === "error" || answer.stopReason === "aborted") return Result.err(refusal("model-error", "the model call failed"));
+
+	const text = exchange.scrub(
+		answer.content
+			.filter((part) => part.type === "text")
+			.map((part) => part.text)
+			.join(""),
+	);
+
+	attrs.answerBlob = exchange.blob(text);
+
+	if (request.schema === undefined) return Result.ok(text);
+	const parsed: Json = JSON.parse(text);
+
+	if (!Value.Check(request.schema, parsed)) return Result.err(refusal("model-error", "the answer does not fit the requested schema"));
+
+	return Result.ok(parsed);
+};
+
+const decide = async (models: Models, target: ClassifierModel<ClassifierApi>, request: DecideRequest, exchange: Exchange): Promise<Answer> => {
+	const { attrs } = exchange;
+
+	const answer = await models.classify(
+		target,
+		{ state: { prompt: request.prompt }, images: exchange.images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } },
+		{ fetch: exchange.send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS },
+	);
+
+	const usage = answer.usage ?? NO_USAGE;
+
+	attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
+	exchange.charge(usage);
+	const chosen = answer.answers.decision;
+
+	if (answer.stopReason === "error" || chosen?.type !== "choice") return Result.err(refusal("model-error", "the decision model call failed"));
+
+	if (!probabilitiesFit(request.choices, chosen.choice, chosen.probabilities)) return Result.err(refusal("model-error", "the decision probabilities do not fit the choices"));
+	const value = { choice: chosen.choice, probabilities: chosen.probabilities };
+
+	attrs.answerBlob = exchange.blob(JSON.stringify(value));
+
+	return Result.ok(value);
+};
+
+const answer = (models: Models, request: AiRequest, prepared: Prepared, exchange: Exchange): Promise<Answer> => {
+	const { alias } = prepared;
+
+	if (request.kind === "ai.generate" && alias.kind === "llm") return generate(models, alias.target, request, prepared.onPayload, exchange);
+
+	if (request.kind === "ai.decide" && alias.kind === "decision") return decide(models, alias.target, request, exchange);
+
+	return Promise.resolve(Result.err(refusal("bad-request", "the alias does not support this AI API")));
+};
+
 export const createAi = (options: AiOptions) => {
 	const executions = new Map<string, number>();
 	let inFlight = 0;
@@ -61,57 +169,81 @@ export const createAi = (options: AiOptions) => {
 		if (observation.png !== undefined) blob(observation.png);
 	};
 
-	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
-		const attrs: AiResult["attrs"] = { alias: scrub(request.model) };
+	const slotFree = (execution: string): boolean =>
+		inFlight < (options.callsPerRun ?? AI_LIMITS.callsPerRun) && (executions.get(execution) ?? 0) < (options.callsPerExecution ?? AI_LIMITS.callsPerExecution);
 
-		const refuse = (code: Refusal["code"], message: string): AiResult => refuseWith({ code, message });
-
-		const refuseWith = (refusal: Refusal): AiResult => {
-			attrs.code = refusal.code;
-
-			if (refusal.reason !== undefined) attrs.reason = refusal.reason;
-
-			return { result: Result.err(refusal), attrs };
-		};
-
-		if (options.frames === false && (request.images ?? []).length > 0) return refuseWith({ code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/images" });
-
-		const alias = Object.hasOwn(options.aliases, request.model) ? options.aliases[request.model] : undefined;
-
-		if (alias === undefined) return refuse("unknown-alias", "no model has this alias");
-		attrs.model = scrub(alias.model);
-		attrs.route = scrub(alias.route);
-
-		if ((request.kind === "ai.generate") !== (alias.kind === "llm")) return refuse("bad-request", "the alias does not support this AI API");
-		// SAFETY: the broker parsed the request from one JSON line, so its schema is JSON.
-		const answerFormat = request.kind === "ai.generate" && request.schema !== undefined ? structuredOutput(alias.target.api, request.schema as JsonSchema) : Result.ok(undefined);
-
-		if (answerFormat.isErr())
-			return refuseWith({ code: "bad-request", message: `the schema at /schema${answerFormat.error.pointer}: ${answerFormat.error.message}`, field: `/schema${answerFormat.error.pointer}` });
+	const resolveImages = async (refs: NonNullable<AiRequest["images"]>): Promise<Result<ImageContent[], Refusal>> => {
 		const images: ImageContent[] = [];
 
-		for (const [index, ref] of (request.images ?? []).entries()) {
+		for (const [index, ref] of refs.entries()) {
 			const image = await options.images.resolve(ref);
 
-			if (image.isErr()) return refuseWith({ ...image.error, field: `/images/${index}` });
+			if (image.isErr()) return Result.err({ ...image.error, field: `/images/${index}` });
 			images.push({ type: "image", ...(await modelImage(image.value, frameFormatOf(options.frameFormat))) });
 		}
 
-		if (alias.paid && paidInFlight) return refuse("busy", "a paid call is settling the run spend");
+		return Result.ok(images);
+	};
 
-		if (alias.paid && (spend >= (options.spendUsd ?? AI_LIMITS.spendUsd) || options.spend?.isCapped() === true)) return refuse("spend-cap", "the run's paid model spend cap was reached");
-		const active = executions.get(execution) ?? 0;
+	const prepare = async (request: AiRequest, attrs: Attrs): Promise<Result<Prepared, Refusal>> => {
+		if (options.frames === false && (request.images ?? []).length > 0) return Result.err({ code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/images" });
 
-		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution))
-			return refuse("busy", "the run or execution has no free model call slot");
+		const alias = Object.hasOwn(options.aliases, request.model) ? options.aliases[request.model] : undefined;
+
+		if (alias === undefined) return Result.err(refusal("unknown-alias", "no model has this alias"));
+		attrs.model = scrub(alias.model);
+		attrs.route = scrub(alias.route);
+
+		if ((request.kind === "ai.generate") !== (alias.kind === "llm")) return Result.err(refusal("bad-request", "the alias does not support this AI API"));
+		const onPayload = answerFormatOf(request, alias);
+
+		if (onPayload.isErr()) return Result.err(onPayload.error);
+		const images = await resolveImages(request.images ?? []);
+
+		if (images.isErr()) return Result.err(images.error);
+
+		return Result.ok({ alias, onPayload: onPayload.value, images: images.value });
+	};
+
+	/** Why `alias` may not start a call for `execution` now, or undefined when it may. */
+	const admission = (alias: ModelAlias, execution: string): Refusal | undefined => {
+		if (alias.paid && paidInFlight) return refusal("busy", "a paid call is settling the run spend");
+
+		if (alias.paid && (spend >= (options.spendUsd ?? AI_LIMITS.spendUsd) || options.spend?.isCapped() === true)) return refusal("spend-cap", "the run's paid model spend cap was reached");
+
+		if (!slotFree(execution)) return refusal("busy", "the run or execution has no free model call slot");
+
+		return undefined;
+	};
+
+	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
+		const attrs: Attrs = { alias: scrub(request.model) };
+
+		const refuseWith = (refused: Refusal): AiResult => {
+			attrs.code = refused.code;
+
+			if (refused.reason !== undefined) attrs.reason = refused.reason;
+
+			return { result: Result.err(refused), attrs };
+		};
+
+		const prepared = await prepare(request, attrs);
+
+		if (prepared.isErr()) return refuseWith(prepared.error);
+		const { alias, images } = prepared.value;
+		const refused = admission(alias, execution);
+
+		if (refused !== undefined) return refuseWith(refused);
 		inFlight++;
 
 		if (alias.paid) paidInFlight = true;
-		executions.set(execution, active + 1);
+		executions.set(execution, (executions.get(execution) ?? 0) + 1);
 		const start = performance.now();
 		const statuses: number[] = [];
 
-		const charge = (cost: number): void => {
+		const charge = (usage: Usage): void => {
+			const cost = alias.paid ? usage.cost.total : 0;
+
 			attrs.cost = cost;
 			spend += cost;
 			spentBy.set(execution, (spentBy.get(execution) ?? 0) + cost);
@@ -126,70 +258,11 @@ export const createAi = (options: AiOptions) => {
 		try {
 			attrs.requestBlob = blob(JSON.stringify(request));
 			attrs.imageBlobs = images.map((image) => blob(image.data));
-			let value: AiResults[keyof AiResults];
-			let usage: Usage;
+			const result = await answer(options.models, request, prepared.value, { images, send, attrs, charge, scrub, blob });
 
-			if (request.kind === "ai.generate" && alias.kind === "llm") {
-				const schema = request.schema;
-
-				const answer = await options.models.completeSimple(
-					alias.target,
-					{ messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] },
-					{ fetch: send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload: answerFormat.value },
-				);
-
-				usage = answer.usage;
-				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite, reasoning: usage.reasoning ?? null };
-				charge(alias.paid ? usage.cost.total : 0);
-
-				if (answer.stopReason === "error" || answer.stopReason === "aborted") return refuse("model-error", "the model call failed");
-
-				const text = scrub(
-					answer.content
-						.filter((part) => part.type === "text")
-						.map((part) => part.text)
-						.join(""),
-				);
-
-				attrs.answerBlob = blob(text);
-
-				if (schema === undefined) value = text;
-				else {
-					const parsed: Json = JSON.parse(text);
-
-					if (!Value.Check(schema, parsed)) return refuse("model-error", "the answer does not fit the requested schema");
-					value = parsed;
-				}
-			} else if (request.kind === "ai.decide" && alias.kind === "decision") {
-				const answer = await options.models.classify(
-					alias.target,
-					{ state: { prompt: request.prompt }, images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } },
-					{ fetch: send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS },
-				);
-
-				usage = answer.usage ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
-				attrs.tokens = { input: usage.input, output: usage.output, cacheRead: usage.cacheRead, cacheWrite: usage.cacheWrite };
-				charge(alias.paid ? usage.cost.total : 0);
-				const chosen = answer.answers.decision;
-
-				if (answer.stopReason === "error" || chosen?.type !== "choice") return refuse("model-error", "the decision model call failed");
-				const keys = Object.keys(request.choices);
-				const probabilities = chosen.probabilities;
-
-				if (
-					!Object.hasOwn(request.choices, chosen.choice) ||
-					Object.keys(probabilities).length !== keys.length ||
-					keys.some((key) => !Object.hasOwn(probabilities, key) || !Number.isFinite(probabilities[key]) || probabilities[key]! < 0 || probabilities[key]! > 1) ||
-					Math.abs(Object.values(probabilities).reduce((sum, p) => sum + p, 0) - 1) > 0.002
-				)
-					return refuse("model-error", "the decision probabilities do not fit the choices");
-				value = { choice: chosen.choice, probabilities };
-				attrs.answerBlob = blob(JSON.stringify(value));
-			} else return refuse("bad-request", "the alias does not support this AI API");
-
-			return { result: Result.ok(value), attrs };
+			return result.isErr() ? refuseWith(result.error) : { result, attrs };
 		} catch {
-			return refuse("model-error", "the model call or answer validation failed");
+			return refuseWith(refusal("model-error", "the model call or answer validation failed"));
 		} finally {
 			attrs.latencyMs = performance.now() - start;
 			inFlight--;
@@ -203,12 +276,9 @@ export const createAi = (options: AiOptions) => {
 	const spentOn = (execution: string): number => spentBy.get(execution) ?? 0;
 
 	const reserveFork = (execution: string): Result<() => void, Refusal> => {
-		const active = executions.get(execution) ?? 0;
-
-		if (inFlight >= (options.callsPerRun ?? AI_LIMITS.callsPerRun) || active >= (options.callsPerExecution ?? AI_LIMITS.callsPerExecution))
-			return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
+		if (!slotFree(execution)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
 		inFlight++;
-		executions.set(execution, active + 1);
+		executions.set(execution, (executions.get(execution) ?? 0) + 1);
 
 		return Result.ok(() => {
 			inFlight--;

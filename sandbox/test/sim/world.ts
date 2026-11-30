@@ -1,53 +1,14 @@
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { TapKey } from "../../src/bridge/domain.ts";
-import { headingOf, verticalOf } from "../../../mcsdk/src/around.ts";
-import type { Around, AroundBlock, AroundEntity, AroundSpot, Camera, Coordinates, HeightGrid, InBlock, NearCell, VisibleSurface } from "../../../mcsdk/src/public.ts";
+import type { Around, Camera, Coordinates, HeightGrid, InBlock, VisibleSurface } from "../../../mcsdk/src/public.ts";
 import type { BridgeInput, BridgeKey, Turn } from "../../src/bridge/port.ts";
-import { FULL_HUD, initialScreen, type ScreenKind, type ScreenState, type SlotGroup, type SlotState } from "../../src/bridge/screen.ts";
+import { type ScreenKind, type ScreenState, type SlotGroup } from "../../src/bridge/screen.ts";
 import type { Rendered } from "./render.ts";
+import { clickMenu, screenStateOf, craftedFrom, MAX_STACK, MENUS, type Place, placeKey, range, type Stack } from "./world-screen.ts";
+import { aroundOf, groveCrosshairOf, heightGridOf, MOB_REACH, REACH, levelsOf, mobRayOf, rayOf, type Sight, visibleSurfacesOf } from "./world-sight.ts";
 
 /** Things that happen to the agent whatever it does. Times are ms from the start of the world. */
 export type WorldEvent = { at: number; kind: "die" | "owner-appears" | "owner-leaves" };
-
-const range = (n: number, group: SlotGroup) => Array.from({ length: n }, (_, index) => ({ group, index }));
-
-type Place = NonNullable<SlotState["place"]>;
-
-type Stack = { name: string; count: number };
-
-/** The player's own menu as the game lays it out: the result, the 2x2 grid, the armor from the head down, the inventory, the hotbar and the off hand. */
-const PLAYER_MENU: readonly Place[] = [...range(1, "result"), ...range(4, "crafting"), ...range(4, "armor").reverse(), ...range(27, "inventory"), ...range(9, "hotbar"), ...range(1, "offhand")];
-
-/** A crafting table's menu: the result, the 3x3 grid, the inventory and the hotbar. */
-const TABLE_MENU: readonly Place[] = [...range(1, "result"), ...range(9, "crafting"), ...range(27, "inventory"), ...range(9, "hotbar")];
-
-const MENUS: Partial<Record<ScreenKind, { places: readonly Place[]; title: string; grid: number }>> = {
-	inventory: { places: PLAYER_MENU, title: "Inventory", grid: 2 },
-	crafting: { places: TABLE_MENU, title: "Crafting", grid: 3 },
-};
-
-const MAX_STACK = 64;
-
-/** The few recipes the simulator knows, each a pattern trimmed to its occupied rows and columns. */
-const RECIPES: readonly { pattern: readonly (readonly (string | null)[])[]; makes: Stack }[] = [
-	{ pattern: [["oak_log"]], makes: { name: "oak_planks", count: 4 } },
-	{ pattern: [["oak_planks"], ["oak_planks"]], makes: { name: "stick", count: 4 } },
-	{
-		pattern: [
-			["oak_planks", "oak_planks"],
-			["oak_planks", "oak_planks"],
-		],
-		makes: { name: "crafting_table", count: 1 },
-	},
-	{
-		pattern: [
-			["oak_planks", "oak_planks", "oak_planks"],
-			[null, "stick", null],
-			[null, "stick", null],
-		],
-		makes: { name: "wooden_pickaxe", count: 1 },
-	},
-];
 
 /** How much hunger each food the simulator knows gives back. */
 const FOODS = new Map([
@@ -56,19 +17,6 @@ const FOODS = new Map([
 ]);
 
 const EAT_MS = 1600;
-
-/** What a grid of `width` columns makes: the recipe whose pattern is the grid trimmed to its occupied rows and columns. */
-const craftedFrom = (grid: readonly (Stack | null)[], width: number): Stack | null => {
-	const rows = Array.from({ length: grid.length / width }, (_, row) => grid.slice(row * width, row * width + width).map((stack) => stack?.name ?? null));
-	const used = (line: readonly (string | null)[]) => line.some((name) => name !== null);
-	const kept = rows.filter(used);
-	const columns = Array.from({ length: width }, (_, column) => column).filter((column) => kept.some((row) => row[column] !== null));
-	const pattern = JSON.stringify(kept.map((row) => columns.map((column) => row[column] ?? null)));
-
-	return RECIPES.find((recipe) => JSON.stringify(recipe.pattern) === pattern)?.makes ?? null;
-};
-
-const placeKey = ({ group, index }: Place): string => `${group}:${index}`;
 
 const TREE_DISTANCES = [12, 9, 15, 8, 11];
 
@@ -84,40 +32,20 @@ const OWNER_DRIFT_PER_MS = 0.003;
 
 const NEAR_BLOCKS = 1.5;
 
-/** The eye's height above the feet, the reach for blocks, and how far a drop is picked up from: the game's. */
-const EYE = 1.62;
-
-const REACH = 4.5;
-
+/** How far a drop is picked up from: the game's. */
 const PICKUP_BLOCKS = 1.3;
 
 /** Half the width of a block and of the player together: the feet cannot come nearer than this to a block's centre along an axis. */
 const SOLID = 0.8;
 
-const HALF_FOV = 35;
-
-const degrees = (radians: number): number => (radians * 180) / Math.PI;
-
-const wrap = (angle: number): number => ((((angle + 180) % 360) + 360) % 360) - 180;
-
 /** A column of `height` blocks of `name` standing on the ground with its centre at (`x`, `z`): east and south in the same blocks as the feet. Breaking one takes out the block the crosshair is on (its height level, in `broken`), and the rest stay where they are. A `barrier` stops the feet like a block but is neither seen nor met by the crosshair, as water or a drop does. */
 export type GroveBlock = { name: string; x: number; z: number; height: number; barrier?: true; broken?: number[]; floor?: number };
-
-/** The levels a column has, from its `floor` (0 for one that stands on the ground; 1 for leaves at head height with the ground free below) up to its `height`. */
-const levelsOf = (block: GroveBlock): number[] => Array.from({ length: block.height - (block.floor ?? 0) }, (_, level) => (block.floor ?? 0) + level);
 
 /** A mob standing at (`x`, `z`) on the ground, 1.8 blocks tall. An attack lands on it only while the crosshair is on it within 3 blocks, once in `MOB_HIT_MS`; `hits` counts them. */
 export type Mob = { kind: string; x: number; z: number; hits: number };
 
-/** The most blocks away an attack reaches a mob, the height of a mob, and how long an attack held on one takes to land. */
-const MOB_REACH = 3;
-
-const MOB_HEIGHT = 1.8;
-
+/** How long an attack held on a mob takes to land. */
 const MOB_HIT_MS = 500;
-
-/** What the camera's ray meets in the grove: the column, how far along the ray (to its near face), and the height the ray reaches it at. */
-type RayHit = { block: GroveBlock; along: number; reach: number; level: number };
 
 const CHOP_MS = 1600;
 
@@ -252,7 +180,7 @@ export class World {
 		}
 	}
 
-	private stackAt(place: Place): Stack | null {
+	stackAt(place: Place): Stack | null {
 		if (place.group === "crafting") return this.grid[place.index] ?? null;
 
 		if (place.group === "result") return craftedFrom(this.grid, MENUS[this.screen]?.grid ?? 1);
@@ -260,7 +188,7 @@ export class World {
 		return this.items.get(placeKey(place)) ?? null;
 	}
 
-	private put(place: Place, stack: Stack | null): void {
+	put(place: Place, stack: Stack | null): void {
 		if (place.group === "crafting") this.grid[place.index] = stack;
 		else if (stack === null) this.items.delete(placeKey(place));
 		else this.items.set(placeKey(place), stack);
@@ -291,173 +219,29 @@ export class World {
 		return { pitch: Math.round(this.pitch * 10) / 10, yaw: yawTenths / 10 };
 	}
 
-	/**
-	 * The height grid the mod reports, its rows showing nothing and its near ground from the grove: the feet's column and three along each way the move keys walk. A barrier named `water` or `lava` is a pool
-	 * of it a block deep; every other column is level ground.
-	 */
+	/** Where the feet are and the camera points, and the grove and mobs around, for the camera's reads. */
+	private get sight(): Sight {
+		return { grove: this.grove, mobs: this.mobs, feet: this.feet, yaw: this.yaw, pitch: this.pitch };
+	}
+
+	/** The height grid the mod reports (`heightGridOf`). */
 	heightGrid(): HeightGrid {
-		const yaw = (this.yaw * Math.PI) / 180;
-
-		const cell = (x: number, z: number): NearCell => {
-			const pool = (this.grove ?? []).find((block) => block.barrier === true && Math.abs(x - block.x) < 0.5 && Math.abs(z - block.z) < 0.5);
-
-			return pool?.name === "water" || pool?.name === "lava" ? { ground: "-1", fluid: pool.name } : { ground: "0" };
-		};
-
-		const way = (turn: number): NearCell[] => [1, 2, 3].map((ahead) => cell(this.feet.x - Math.sin(yaw + turn) * ahead, this.feet.z + Math.cos(yaw + turn) * ahead));
-
-		return {
-			turn: "grid lined up with your view",
-			rows: Array.from({ length: 5 }, () => ["?", "?", "?", "?", "?"]),
-			near: { here: cell(this.feet.x, this.feet.z), forward: way(0), back: way(Math.PI), left: way(-Math.PI / 2), right: way(Math.PI / 2) },
-		};
+		return heightGridOf(this.sight);
 	}
 
-	/** What the camera's ray meets in the grove: the nearest column it passes through at the height the pitch gives it. */
-	private ray(): RayHit | null {
-		const yaw = (this.yaw * Math.PI) / 180;
-		const rise = Math.tan((this.pitch * Math.PI) / 180);
-		let nearest: RayHit | null = null;
-
-		for (const block of (this.grove ?? []).filter((each) => each.barrier !== true)) {
-			const dx = block.x - this.feet.x;
-			const dz = block.z - this.feet.z;
-			const along = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
-			const across = dx * Math.cos(yaw) + dz * Math.sin(yaw);
-			const face = Math.max(0, along - 0.5);
-			const height = EYE - face * rise;
-
-			if (
-				along < 0.3 ||
-				Math.abs(across) > 0.5 ||
-				height < (block.floor ?? 0) ||
-				height >= block.height ||
-				block.broken?.includes(Math.floor(height)) === true ||
-				(nearest !== null && nearest.along <= along)
-			)
-				continue;
-			nearest = { block, along, reach: Math.hypot(face, EYE - height), level: Math.floor(height) };
-		}
-
-		return nearest;
-	}
-
-	/** What the camera's ray meets among the mobs: the nearest one within the height of a mob, and how far along the ray it is. */
-	private mobRay(): { mob: Mob; along: number } | null {
-		const yaw = (this.yaw * Math.PI) / 180;
-		const rise = Math.tan((this.pitch * Math.PI) / 180);
-		let nearest: { mob: Mob; along: number } | null = null;
-
-		for (const mob of this.mobs) {
-			const dx = mob.x - this.feet.x;
-			const dz = mob.z - this.feet.z;
-			const along = -dx * Math.sin(yaw) + dz * Math.cos(yaw);
-			const across = dx * Math.cos(yaw) + dz * Math.sin(yaw);
-			const height = EYE - Math.max(0, along - 0.4) * rise;
-
-			if (along < 0.3 || Math.abs(across) > 0.4 || height < 0 || height > MOB_HEIGHT || (nearest !== null && nearest.along <= along)) continue;
-			nearest = { mob, along };
-		}
-
-		return nearest;
-	}
-
-	/** What is in sight in every direction as the mod's around read gives it: the grove's columns and the mobs, nearest first, three places of one id at least 3 blocks apart, each with the turn that puts the crosshair on it. */
+	/** What is in sight in every direction as the mod's around read gives it (`aroundOf`). */
 	around(): Around {
-		const spot = (x: number, z: number, middle: number) => {
-			const dx = x - this.feet.x;
-			const dz = z - this.feet.z;
-			const flat = Math.hypot(dx, dz);
-			const turn = { yaw: Math.round(wrap(degrees(Math.atan2(-dx, dz)) - this.yaw)), pitch: Math.round(degrees(Math.atan2(EYE - middle, flat)) - this.pitch) };
-			const spotted: AroundSpot = { blocks: Math.round(Math.hypot(flat, EYE - middle) * 10) / 10, turn, heading: headingOf(turn) };
-			const vertical = verticalOf(turn);
-
-			if (vertical !== undefined) spotted.vertical = vertical;
-
-			return spotted;
-		};
-
-		const away = (x: number, z: number) => Math.hypot(x - this.feet.x, z - this.feet.z);
-		const placed: { x: number; z: number; block: AroundBlock }[] = [];
-
-		for (const column of (this.grove ?? []).filter((each) => each.barrier !== true).toSorted((a, b) => away(a.x, a.z) - away(b.x, b.z))) {
-			const standing = levelsOf(column).filter((level) => column.broken?.includes(level) !== true);
-			const same = placed.filter((each) => each.block.name === column.name);
-
-			if (standing.length === 0 || same.length >= 3 || same.some((each) => Math.hypot(each.x - column.x, each.z - column.z) < 3)) continue;
-			placed.push({ x: column.x, z: column.z, block: { name: column.name, ...spot(column.x, column.z, standing.reduce((sum, level) => sum + level, 0) / standing.length + 0.5) } });
-		}
-
-		const entities: AroundEntity[] = this.mobs.map((mob) => ({ kind: mob.kind, ...spot(mob.x, mob.z, MOB_HEIGHT / 2) })).toSorted((a, b) => a.blocks - b.blocks);
-
-		return { blocks: placed.map(({ block }) => block).toSorted((a, b) => a.blocks - b.blocks), entities };
+		return aroundOf(this.sight);
 	}
 
-	/** The columns in view as the mod's surfaces read gives them: those within the field of view and not behind a nearer column, with the turn that centres each one. */
+	/** The columns in view as the mod's surfaces read gives them (`visibleSurfacesOf`). */
 	visibleSurfaces(frame: { width: number; height: number }): VisibleSurface[] {
-		const yaw = (this.yaw * Math.PI) / 180;
-
-		const placed = (this.grove ?? [])
-			.filter((each) => each.barrier !== true)
-			.map((block) => {
-				const dx = block.x - this.feet.x;
-				const dz = block.z - this.feet.z;
-
-				return { block, along: -dx * Math.sin(yaw) + dz * Math.cos(yaw), across: dx * Math.cos(yaw) + dz * Math.sin(yaw), bearing: degrees(Math.atan2(-dx, dz)) };
-			});
-
-		return placed.flatMap(({ block, along, across, bearing }) => {
-			const turnYaw = wrap(bearing - this.yaw);
-			const hidden = placed.some((other) => other.along < along && other.along > 0.3 && Math.abs(other.across - (across * other.along) / along) < 0.55);
-
-			if (along < 0.6 || Math.abs(turnYaw) > HALF_FOV || along > 40 || hidden) return [];
-			const face = Math.max(0.2, along - 0.5);
-			const cells = Math.max(1, Math.min(576, Math.round(240 / (face + 1))));
-			const centre = frame.width / 2 + (turnYaw / HALF_FOV) * (frame.width / 2);
-			const half = Math.max(2, Math.round(cells / 2));
-			const standing = levelsOf(block).filter((level) => block.broken?.includes(level) !== true);
-			const middle = standing.length === 0 ? 0 : standing.reduce((sum, level) => sum + level, 0) / standing.length + 0.5;
-			const reach = Math.hypot(face, EYE - middle);
-
-			const surface: VisibleSurface = {
-				name: block.name,
-				box: {
-					left: Math.max(0, Math.round(centre) - half),
-					top: Math.round(frame.height / 2) - half,
-					right: Math.min(frame.width, Math.round(centre) + half),
-					bottom: Math.round(frame.height / 2) + half,
-				},
-				cells,
-				turn: { yaw: Math.round(turnYaw), pitch: Math.round(degrees(Math.atan((EYE - middle) / face)) - this.pitch) },
-			};
-
-			if (reach <= 12) surface.blocks = Math.round(reach);
-
-			return [surface];
-		});
+		return visibleSurfacesOf(this.sight, frame);
 	}
 
 	/** What the crosshair meets: the tree's log once it is near enough to chop, and nothing before; in a grove, the column the camera's ray passes through. */
 	crosshair(): Crosshair {
-		if (this.grove !== null) {
-			const hit = this.ray();
-			const mob = this.mobRay();
-
-			if (mob !== null && (hit === null || mob.along < hit.along)) {
-				const target: Crosshair = { kind: "target", name: mob.mob.kind, inReach: mob.along <= MOB_REACH };
-
-				if (mob.along <= 12) target.blocks = Math.round(mob.along);
-
-				return target;
-			}
-
-			if (hit === null) return { kind: "nothing" };
-			const target: Crosshair = { kind: "target", name: hit.block.name, inReach: hit.reach <= REACH };
-
-			if (hit.reach <= 12) target.blocks = Math.round(hit.reach);
-
-			return target;
-		}
+		if (this.grove !== null) return groveCrosshairOf(this.sight);
 
 		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "oak_log", blocks: this.crosshairBlocks, inReach: true } : { kind: "nothing" };
 	}
@@ -478,41 +262,7 @@ export class World {
 
 	/** What the mod would report from the client: the open screen, the HUD, the hotbar, the inventory, an open menu's slots and the cursor's stack, and a clear day. No world data, and no chat: chat is not drawn. */
 	screenState(): ScreenState {
-		const base = initialScreen();
-		const menu = MENUS[this.screen];
-		const inGame = this.screen === "game";
-		const own = (["hotbar", "inventory", "armor", "offhand"] as const).flatMap((group) => range(group === "inventory" ? 27 : group === "hotbar" ? 9 : group === "armor" ? 4 : 1, group));
-
-		return {
-			...base,
-			kind: this.screen,
-			title: menu?.title ?? (this.screen === "death" ? "You died!" : null),
-			hud: { ...FULL_HUD, health: Math.max(0, this.health), hunger: this.hunger, air: this.air },
-			hotbar: inGame
-				? {
-						selected: this.selected,
-						slots: range(9, "hotbar").map((place) => {
-							const stack = this.stackAt(place);
-
-							return stack === null ? null : { ...stack, durability: null };
-						}),
-					}
-				: null,
-			effects: inGame ? [] : null,
-			inventory: own.flatMap((place) => {
-				const item = this.stackAt(place);
-
-				return item === null ? [] : [{ ...place, item }];
-			}),
-			sky: inGame ? "day" : null,
-			weather: inGame ? "clear" : null,
-			slots: (menu?.places ?? []).map((place, slot) => {
-				const item = this.stackAt(place);
-
-				return { slot, place, item: item?.name ?? null, count: item?.count ?? 0, tooltip: item?.name ?? null };
-			}),
-			carried: menu === undefined || this.carried === null ? null : { item: this.carried.name, count: this.carried.count },
-		};
+		return screenStateOf(this);
 	}
 
 	step(dtMs: number, nowMs: number, held: ReadonlySet<BridgeKey>): void {
@@ -603,8 +353,8 @@ export class World {
 
 	/** Hits the mob the crosshair is on, within `MOB_REACH`, once each `MOB_HIT_MS` of attack held; an attack on anything else lands on no mob. */
 	private attackMobs(dtMs: number, attacking: boolean): void {
-		const hit = this.mobRay();
-		const block = this.ray();
+		const hit = mobRayOf(this.sight);
+		const block = rayOf(this.sight);
 
 		if (!attacking || hit === null || hit.along > MOB_REACH || (block !== null && block.along < hit.along)) {
 			this.mobMs = 0;
@@ -630,7 +380,7 @@ export class World {
 
 	/** Breaks the block the crosshair is on, within reach, after `CHOP_MS` of attack held on the same column: it loses its top block, which drops at its foot. */
 	private digGrove(dtMs: number, attacking: boolean): void {
-		const hit = this.ray();
+		const hit = rayOf(this.sight);
 
 		if (!attacking || hit === null || hit.reach > REACH || hit.block !== this.chopped || hit.level !== this.level) this.chopMs = 0;
 		this.chopped = attacking && hit !== null && hit.reach <= REACH ? hit.block : null;
@@ -723,67 +473,7 @@ export class World {
 	/** Clicks the open menu as the game does: a left click picks up, places, merges or swaps the whole stack, a right click picks up half or places one, shift moves the stack across, and the result slot crafts. */
 	click(click: World["clicks"][number]): void {
 		this.clicks.push(click);
-		const place = click.at.slot === undefined ? undefined : MENUS[this.screen]?.places[click.at.slot];
-
-		if (place === undefined) return;
-
-		if (place.group === "result") this.takeResult(click.modifier === "shift");
-		else if (click.modifier === "shift") this.quickMove(place);
-		else if (click.button === "left") this.leftClick(place);
-		else this.rightClick(place);
-	}
-
-	private leftClick(place: Place): void {
-		const there = this.stackAt(place);
-		const carried = this.carried;
-
-		if (carried !== null && there !== null && carried.name === there.name) {
-			const moved = Math.min(carried.count, MAX_STACK - there.count);
-
-			this.put(place, { name: there.name, count: there.count + moved });
-			this.carried = carried.count === moved ? null : { name: carried.name, count: carried.count - moved };
-		} else {
-			this.put(place, carried);
-			this.carried = there;
-		}
-	}
-
-	private rightClick(place: Place): void {
-		const there = this.stackAt(place);
-		const carried = this.carried;
-
-		if (carried === null) {
-			if (there === null) return;
-			const half = Math.ceil(there.count / 2);
-
-			this.carried = { name: there.name, count: half };
-			this.put(place, there.count === half ? null : { name: there.name, count: there.count - half });
-		} else if (there === null || (there.name === carried.name && there.count < MAX_STACK)) {
-			this.put(place, { name: carried.name, count: (there?.count ?? 0) + 1 });
-			this.carried = carried.count === 1 ? null : { name: carried.name, count: carried.count - 1 };
-		} else if (there.name !== carried.name) this.leftClick(place);
-	}
-
-	/** Shift-click: the hotbar's stack goes to the inventory, the inventory's to the hotbar, and any other to the inventory, then the hotbar. */
-	private quickMove(place: Place): void {
-		const there = this.stackAt(place);
-
-		if (there === null) return;
-		this.put(place, null);
-		this.give(there, place.group === "inventory" ? ["hotbar"] : place.group === "hotbar" ? ["inventory"] : ["inventory", "hotbar"]);
-	}
-
-	/** Takes what the grid makes onto the cursor, or with shift into the hotbar and inventory as often as the grid allows, using one of each grid stack each time. */
-	private takeResult(shift: boolean): void {
-		for (let made = this.stackAt({ group: "result", index: 0 }); made !== null; made = shift ? this.stackAt({ group: "result", index: 0 }) : null) {
-			const carried = this.carried;
-
-			if (!shift && carried !== null && (carried.name !== made.name || carried.count + made.count > MAX_STACK)) return;
-
-			if (shift) this.give(made);
-			else this.carried = { name: made.name, count: (carried?.count ?? 0) + made.count };
-			this.grid = this.grid.map((stack) => (stack === null || stack.count === 1 ? null : { name: stack.name, count: stack.count - 1 }));
-		}
+		clickMenu(this, click);
 	}
 
 	/** Turns the camera as the game does, clamping pitch at straight up and down, and answers the turn it made. */
