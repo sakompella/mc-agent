@@ -53,9 +53,6 @@ export const hiddenCommand = (command: ReadonlyArray<string>, stage: Stage, hand
 		return hidden;
 	});
 
-/** Java's @argfile text for `args`: each one in double quotes, a backslash or quote escaped, one per line. */
-export const argumentFile = (args: ReadonlyArray<string>): string => `${args.map((arg) => `"${arg.replaceAll("\\", "\\\\").replaceAll('"', '\\"')}"`).join("\n")}\n`;
-
 export interface GuardOptions {
 	/** 0 means no deadline, for long runs. */
 	readonly deadlineMs?: number;
@@ -69,7 +66,7 @@ export interface GuardPlan {
 	readonly cwd: string;
 }
 
-/** The guard command for `instance` (a name under client/, or a path), after checking its mod jar is the one just built. A named set's handshake, argument and guard files carry its player's name: several players' clients may run from one checkout. */
+/** The guard command for `instance` (a name under client/, or a path), after checking its mod jar is the one just built. A named set's handshake and guard files carry its player's name: several players' clients may run from one checkout. */
 export const guardPlan = (root: string, instance: string, stage: Stage, options: GuardOptions) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -97,11 +94,6 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 
 		yield* fs.makeDirectory(out, { recursive: true });
 
-		const argumentsPath = join(out, `launch-${stage}${tag}.args`);
-		const command = set.clientLauncher === undefined ? hidden : [set.clientLauncher, `@${argumentsPath}`];
-
-		if (set.clientLauncher !== undefined) yield* fs.writeFileString(argumentsPath, argumentFile(hidden.slice(1)));
-
 		return {
 			cwd: target,
 			argv: [
@@ -116,7 +108,7 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 				"--log",
 				join(out, `guard-${stage}-${when}${tag}.jsonl`),
 				"--",
-				...command,
+				...hidden,
 			],
 		} satisfies GuardPlan;
 	});
