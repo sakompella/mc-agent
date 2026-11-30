@@ -393,7 +393,7 @@ The minimized setting disables the AFK/unfocused reduction, but a truly minimize
 
 The Gradle build checks input parsing, statistics and mixin targets, compiles with warnings as errors, and runs detekt (`../detekt.yml`; AGENTS.md, "Checks"). `bun ../tools/src/replay-protocol.ts --token-file ../run/bridge-token` prints a normalized transcript of every request case above; diff two transcripts to check that a change kept the protocol. Hash changes alone are not proof of movement. Inspect captured frames to check the visual result.
 
-Renderer results are in `../bench/RESULTS.md`, dated 2026-10-07. Linux software-renderer timings are not estimates of Apple M4 performance.
+Linux software-renderer timings are not estimates of a Mac client's performance.
 
 ## Experimental fast ticks
 

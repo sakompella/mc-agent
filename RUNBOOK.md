@@ -638,4 +638,4 @@ Switch to or from the Mac as in "Switch the server host" (`run/site.env.local` h
 
 Stop the Mac's server with `tools/mc.sh down` (client too) or `server/run.sh stop` (server only).
 
-`tools/src/idle-live.ts` samples MSPT, RSS and CPU on the ssh server host and records the TCP round trip from this machine to the game port. Results are in `bench/results/`.
+`tools/src/idle-live.ts` samples MSPT, RSS and CPU on the ssh server host and records the TCP round trip from this machine to the game port. It writes its results to `bench/results/`, which git ignores.

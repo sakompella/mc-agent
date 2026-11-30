@@ -3,5 +3,5 @@
 	"useTabs": true,
 	"printWidth": 200,
 	"quoteProps": "preserve",
-	"ignorePatterns": [".agents/**", "tools/oxlint/anti-slop/**", "docs/results/**", "docs/history/**"]
+	"ignorePatterns": [".agents/**", "tools/oxlint/anti-slop/**"]
 }

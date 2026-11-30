@@ -15,4 +15,4 @@ Minecraft stays on 1.21.11. The newer 26.x releases (Java 25, a port of the mod)
 
 ## Consequences
 
-Renderer and mod choices are benchmarked in `bench/RESULTS.md`.
+Sodium and Lithium came out of a renderer benchmark of 2026-10-07: at the 30 FPS cap they paced frames like VulkanMod at the same CPU, uncapped they had about 6 to 7 times its render headroom, and a set of extra performance mods gave no measurable gain.

@@ -18,4 +18,4 @@ Outside `docs/`:
 - Package READMEs: `../mod/` (the bridge API), `../sandbox/` (the agent, launcher, broker, seccomp pin), `../mcsdk/` (the SDK's calls and errors), `../run-viewer/`, `../testbots/`, `../core/`, `../client/`, `../server-plugin/lamo-telemetry/`.
 - Earlier agents and setups are at tags (`../AGENTS.md`); results, measurements and run notes are kept outside the repo.
 - The library of learnings and skills that runs may start with at `/library` (ADR-0050) lives outside the repo; `../RUNBOOK.md`, "Library", has its commands.
-- `../server/PAPER_CONFIG.md` lists every Paper setting changed and why; `../bench/RESULTS.md` has the renderer and server benchmarks.
+- `../server/PAPER_CONFIG.md` lists every Paper setting changed and why.
