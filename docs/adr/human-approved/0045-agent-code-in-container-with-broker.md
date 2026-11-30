@@ -15,7 +15,7 @@ Every process of agent code runs in a container. A broker outside the container 
 - It runs with no network, no capabilities, `no-new-privileges`, a read-only root, a non-root process and a seccomp profile that refuses new namespaces and mounts.
 - The process's uid and gid map to host ids that are neither root nor the user who runs the broker, with no host groups. Nothing the caller passes in (environment, configuration, image store) can change that mapping or add mounts: the launcher gives the container runtime an environment, a configuration and a store of its own, and checks the id maps before each launch.
 - Each container is held to fixed resource limits: memory with no swap, a process count, 2 CPUs (`--cpus 2`), a size per file, 1024 open files per process (`--ulimit nofile=1024:1024`) and a soft bound on the workspace's total size and entries. Agent code does not start in a container whose memory, process and CPU limits are not in place, and a container past a limit is killed and its run reports the limit.
-- Game actions and all three AI APIs (ADR-0043) go through the broker, which records their spans and spend. The broker offers no way to start a container or a shell, and it bounds the requests in flight and the size of each request and answer.
+- Game actions and all three AI APIs (ADR-0043) go through the broker, which records their spans and costs. The broker offers no way to start a container or a shell, and it bounds the requests in flight and the size of each request and answer.
 - Only the runtime starts containers, always with these fixed settings.
 
 ## Consequences

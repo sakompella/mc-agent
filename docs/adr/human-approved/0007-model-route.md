@@ -1,7 +1,7 @@
 # 0007. Model calls go through configured endpoints
 
 - Status: accepted
-- Approved: the user, 2026-11-29
+- Approved: the user, 2026-11-30
 
 ## Context
 
@@ -19,4 +19,4 @@ Each pair is optional. Model aliases (`main`, `haiku`, `sonnet`, `opus`, `decisi
 
 ## Consequences
 
-Every route is paid unless the machine declares its endpoint zero-priced with `ANTHROPIC_PRICE_ZERO=1`, `OPENAI_PRICE_ZERO=1` or `TYPESAFEAI_PRICE_ZERO=1` beside the pair, in the same untracked config. A paid call costs its usage at the model's list price (a decision service's own reported cost when it gives one), and a paid route whose model has no list price does not start. A zero-priced route's calls cost 0. Pointing a route at another service changes no code.
+Runs have no dollar caps: a run's time cap bounds it (ADR-0042). Each model call's cost is recorded for reports, at the model's list price unless the run's AI config gives another in `prices` (USD per million tokens by model id; 0 for an endpoint that costs the run nothing), or at a decision service's own reported cost when it gives one. A model with no price still starts, and its cost is recorded as unknown. The Anthropic and OpenAI routes also take `ANTHROPIC_CUSTOM_HEADERS` / `OPENAI_CUSTOM_HEADERS` (one `Name: Value` per line) from the same untracked config, for extra request headers. Pointing a route at another service changes no code.
