@@ -1,4 +1,4 @@
-import type { HelperRead, AiError, PlumbingError, ErrorCode, Refusal } from "./public.ts";
+import type { HelperRead, PlumbingError, AiError, ErrorCode, Refusal } from "./public.ts";
 
 export type { ErrorCode, Refusal } from "./public.ts";
 
@@ -34,31 +34,31 @@ const isErrorCode = (code: string): code is ErrorCode => Object.hasOwn(REFUSAL_K
 /** The SDK's error kind for a broker refusal code, the code itself where the SDK has no kind of its own for it. */
 export const refusalKind = (code: string): string => (isErrorCode(code) ? (REFUSAL_KINDS[code] ?? code) : code);
 
-export function refusalError(refusal: Refusal, context: "ai"): AiError;
-export function refusalError(refusal: Refusal, context: "log"): LogError;
-export function refusalError(refusal: Refusal, context: "plumbing", reads?: readonly HelperRead[]): PlumbingError;
-export function refusalError(refusal: Refusal, context: Context, reads: readonly HelperRead[] = []): PlumbingError | AiError | LogError {
+/** The `AiError` of a refusal of an AI request: `ModelError` for a code the AI calls have no kind of their own for. */
+const aiRefusalError = (refusal: Refusal): AiError => {
 	const kind = REFUSAL_KINDS[refusal.code];
 
-	if (context === "ai") {
-		switch (kind) {
-			case "BadImage":
-				if (refusal.reason !== undefined) return { kind, reason: refusal.reason, message: refusal.message };
-				break;
-			case "BadArgument":
-			case "UnknownAlias":
-			case "UnknownFrame":
-			case "SpendCap":
-			case "Busy":
-			case "ModelError":
-			case "ClientGone":
-			case "Cancelled":
-				return { kind, message: refusal.message };
-		}
-
-		return { kind: "ModelError", message: refusal.message };
+	switch (kind) {
+		case "BadImage":
+			if (refusal.reason !== undefined) return { kind, reason: refusal.reason, message: refusal.message };
+			break;
+		case "BadArgument":
+		case "UnknownAlias":
+		case "UnknownFrame":
+		case "SpendCap":
+		case "Busy":
+		case "ModelError":
+		case "ClientGone":
+		case "Cancelled":
+			return { kind, message: refusal.message };
 	}
 
+	return { kind: "ModelError", message: refusal.message };
+};
+
+/** The error of a refusal of a plumbing or log request, `reads` being those the request asked for; it throws on a refusal the SDK should never get. */
+const plumbingRefusalError = (refusal: Refusal, context: "plumbing" | "log", reads: readonly HelperRead[]): PlumbingError | LogError => {
+	const kind = REFUSAL_KINDS[refusal.code];
 	const field = (refusal.field ?? "").replace(/^\//, "");
 
 	switch (kind) {
@@ -87,4 +87,11 @@ export function refusalError(refusal: Refusal, context: Context, reads: readonly
 	}
 
 	throw new Error(`mcsdk: the broker refused a request: ${refusal.code}: ${refusal.message}`);
+};
+
+export function refusalError(refusal: Refusal, context: "ai"): AiError;
+export function refusalError(refusal: Refusal, context: "log"): LogError;
+export function refusalError(refusal: Refusal, context: "plumbing", reads?: readonly HelperRead[]): PlumbingError;
+export function refusalError(refusal: Refusal, context: Context, reads: readonly HelperRead[] = []): PlumbingError | AiError | LogError {
+	return context === "ai" ? aiRefusalError(refusal) : plumbingRefusalError(refusal, context, reads);
 }
