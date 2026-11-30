@@ -1,0 +1,75 @@
+import { expect, test } from "bun:test";
+import { Effect } from "effect";
+import { freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
+import { human } from "../src/contestant.ts";
+import { PLAYER, rig } from "./runner-rig.ts";
+
+/** Nothing listens on port 9: a stage's set-up and build use no bridge. */
+const NO_BRIDGE = "http://127.0.0.1:9";
+
+test("free play applies its rules, defaults to normal/noon, and versions different rules separately", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+	const rules = { difficulty: "easy", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false };
+
+	const observed = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
+		const ordinary = yield* freeStage(site, free, person, { seconds: 10800 });
+		const custom = yield* freeStage(site, { ...free, rules }, person, { seconds: 10800 });
+
+		yield* ordinary.build(PLAYER, site.root, () => Effect.void);
+		yield* ordinary.started;
+		const defaults = [...game.commands];
+
+		yield* custom.build(PLAYER, site.root, () => Effect.void);
+		yield* custom.started;
+
+		return { defaults, custom: game.commands.slice(defaults.length), ordinary, overridden: custom };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(observed.defaults).toContain("execute in minecraft:bench_task run difficulty normal");
+	expect(observed.defaults).toContain("execute in minecraft:bench_task run time set 6000");
+	expect(observed.custom).toContain("execute in minecraft:bench_task run difficulty easy");
+	expect(observed.custom).toContain("execute in minecraft:bench_task run time set 0");
+	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
+});
+
+test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+
+	const observed = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
+		const plain = yield* freeStage(site, free, person, { seconds: 600 });
+		const protectedStage = yield* freeStage(site, { ...free, respawnProtectionS: 60 }, person, { seconds: 600 });
+
+		yield* plain.started;
+		const before = [...game.commands];
+
+		yield* protectedStage.started;
+
+		return { before, after: game.commands.slice(before.length), plain, protectedStage };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(observed.before.filter((command) => command.startsWith("lamo respawn"))).toEqual([]);
+	expect(observed.after).toContain("lamo respawn protect 60");
+	expect(observed.plain.task.rules).toBeUndefined();
+	expect(observed.protectedStage.task.rules).toEqual({ respawn_protection_s: 60 });
+	expect(observed.protectedStage.task.version).not.toBe(observed.plain.task.version);
+});
+
+test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+
+	await Effect.runPromise(takeDownTaskWorld(site.places, false).pipe(Effect.provide(game.layer), Effect.provide(services)));
+	const unload = game.commands.indexOf("lamo world unload bench_task discard");
+
+	for (const world of ["bench_task", "bench_task_nether", "bench_task_the_end"]) {
+		const evacuation = game.commands.findIndex((command) => command.startsWith(`execute in minecraft:${world} positioned`));
+
+		expect(evacuation).toBeGreaterThanOrEqual(0);
+		expect(evacuation).toBeLessThan(unload);
+	}
+});
