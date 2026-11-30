@@ -1,8 +1,7 @@
 # 0017. The offline eval set is a diagnostic
 
 - Status: accepted
-- Date: 2026-10-09
-- Approved by: user, 2026-10-19 (written by an agent, 2026-10-09)
+- Approved: the user, 2026-10-19
 
 ## Context
 
@@ -15,7 +14,3 @@ Use offline eval results only to compare models on perception and as a sanity ch
 ## Consequences
 
 The eval set and its generators are at tag `eval-final`, not in the tree. Its `eval/perception-v2.jsonl` is the fixed question set for perception: the same questions and a neutral objective on every image. The original manifest still asks per-scene questions.
-
-## Evidence
-
-_research/full_review.md

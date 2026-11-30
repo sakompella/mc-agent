@@ -1,12 +1,10 @@
 # 0046. The project is TypeScript; Python left at tag `python-final`
 
 - Status: accepted
-- Date: 2026-10-28
-- Approved by: none yet (agent decision, issue #190)
 
 ## Context
 
-The evaluator, the run viewer and the host tools were rewritten in TypeScript stage by stage (issues #169 and #189), each stage checked against the Python it replaced. Keeping both meant two programs per job, a Python test suite, Ruff and a Python in the dev shell, and the comparison harness that kept them in step.
+The evaluator, the run viewer and the host tools were rewritten in TypeScript stage by stage (issues #169 and #189), each stage checked against the Python it replaced. Keeping both meant two programs per job, a Python test suite, Ruff and a Python in the dev shell, and the comparison harness that kept them in step (#190).
 
 ## Decision
 

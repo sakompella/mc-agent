@@ -1,12 +1,10 @@
 # 0048. Team runs: several agents, one world, one score
 
 - Status: accepted
-- Date: 2026-11-21
-- Approved by: none yet (agent decision, recording Aditya's design points of 2026-11-21)
 
 ## Context
 
-Aditya, 2026-11-21: several programming agents should play as different players on one server toward one team objective, with one team score ("swarm mode"). Earlier work: a prime-agent pilot where each player was a prime-agent session over the SDK (its lead could not spawn its workers, and nobody could say where they were); YC Labs' team mode (a roster, direct messages with unread counts, one shared machine with plans, notes and tools, public chat off, staggered starts, a personality per agent); RuneBench, where one model writes the code that drives many players. Identical agents that vote add little; agents that split the work buy speed. Aditya, 2026-11-21: no roles; the players get the objective, the roster and the means to talk, and split the work themselves if they want. Later that day: players need distinct identities, a real name and their own notes tied to it; Anthropic's report on multi-agent work found that an individual identity with its own data cuts duplicated work Aditya, 17:00: simplify coordination to the game's chat and the shared folder, with no message board.
+Several programming agents should be able to play as different players on one server toward one team objective, with one team score. Earlier work: a prime-agent pilot where each player was a prime-agent session over the SDK (its lead could not spawn its workers, and nobody could say where they were); YC Labs' team mode (a roster, direct messages with unread counts, one shared machine with plans, notes and tools, public chat off, staggered starts, a personality per agent); RuneBench, where one model writes the code that drives many players. Identical agents that vote add little; agents that split the work buy speed. No player has a role: the players get the objective, the roster and the means to talk, and split the work themselves if they want. Anthropic's report on multi-agent work found that an individual identity with its own data cuts duplicated work, so players need distinct identities: a real name and their own notes tied to it. Coordination is kept to the game's chat and a shared folder.
 
 ## Decision
 

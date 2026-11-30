@@ -1,8 +1,7 @@
 # 0010. Server-side telemetry for scoring
 
 - Status: accepted
-- Date: 2026-10-09
-- Approved by: the user, 2026-10-09
+- Approved: the user, 2026-10-09
 
 ## Context
 
@@ -14,8 +13,4 @@ A Paper plugin logs what happens to the tracked players (position, flags, damage
 
 ## Consequences
 
-Plugin source in `server-plugin/`.
-
-## Evidence
-
-docs/LIVE_TESTS.md
+The plugin's source is in `server-plugin/`; `docs/LIVE_TESTS.md` describes how runs use it.

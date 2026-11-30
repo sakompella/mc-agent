@@ -1,8 +1,7 @@
 # 0015. Live scoring in a restored arena
 
 - Status: accepted
-- Date: 2026-10-09
-- Approved by: user, 2026-10-19 (written by an agent, 2026-10-09)
+- Approved: the user, 2026-10-19
 
 ## Context
 
@@ -16,8 +15,4 @@ An early-game run records the server's telemetry (`server.jsonl`) and, for the p
 
 ## Consequences
 
-Scenes come in seeded families (`liveeval/src/scene.ts`), so a suite can run many layouts and each run is still rebuilt from the same seed.
-
-## Evidence
-
-docs/LIVE_TESTS.md
+Scenes come in seeded families (`liveeval/src/scene.ts`), so a suite can run many layouts and each run is still rebuilt from the same seed. `docs/LIVE_TESTS.md` describes the runs.

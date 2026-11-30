@@ -1,8 +1,7 @@
 # 0026. Scripted test bots for live tests may read game state
 
 - Status: accepted
-- Date: 2026-10-14
-- Approved by: the user, 2026-10-14
+- Approved: the user, 2026-10-14
 
 ## Context
 
@@ -15,7 +14,3 @@ Live tests may use scripted bots (mineflayer) as other players. They live in the
 ## Consequences
 
 The pinned mineflayer 4.39.0 loses knockback on 1.21.11 (mineflayer#4167) and needs a local patch until upstream fixes it.
-
-## Evidence
-
-`_research/mineflayer_vendoring.md`

@@ -34,7 +34,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **input controller**: the code that sends input to the bridge as short leases, under the newest fence, in a hold slot and a pulse slot (`sandbox/src/bridge/input-controller.ts`).
 - **chat event**: one chat message the game client receives, from any sender, put into the run's events once. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
-- **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is an event of its own (ADR-0033).
+- **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is an event of its own (ADR-0024).
 - **hurt event**: one hit the player took, with its cause in a closed list of words (`melee`, `fall`, `lava`, ...) and, when a frame showed it, what hit the player. It tells the agent what a player sees of a hit (ADR-0030).
 - **failure code**: the closed set of reasons a bot call fails (`not_found`, `missing_item`, `out_of_reach`, ...), with a hint for the next call, on every bot error (`mcsdk/README.md`).
 - **height grid**: the table of ground heights in front of `lamo`, five rows of 5 columns ahead (up to 10), with an optional leading rank 0 for the agent's own column and those beside it (both chosen per run in the run spec's `agent.height_grid`), built only from what the screen shows (ADR-0030). Each cell may also carry the game id of what the grid's rays met on top of that column, and a fluid cell shows its name alone. A helper read, enabled per run in the run spec's `agent.reads`.

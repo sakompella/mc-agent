@@ -1,8 +1,7 @@
 # 0045. Agent code runs in a rootless container; a broker holds every secret
 
 - Status: accepted
-- Date: 2026-10-22
-- Approved by: the user, 2026-10-23
+- Approved: the user, 2026-10-23
 
 ## Context
 
@@ -25,7 +24,4 @@ Every process of agent code runs in a rootless podman container. A broker outsid
 - Host tools read the workspace through `podman unshare`, because its files belong to a subordinate uid.
 - The host user that runs the broker must not be able to reach root through podman. A user in the `podman` group can use the rootful socket, which is root. That is a host setting outside this repo (issue #57).
 - The launcher enforces memory, process and per-file size limits, plus a soft workspace total. The broker bounds requests in flight and response size. Values and enforcement are in `sandbox/README.md`. CPU time is not capped.
-
-## Evidence
-
-Two probes of 2026-10-22, recorded in `docs/results/2026-10-22-sandbox-probes.md`; their raw notes are git-ignored and local. `sandbox/test/sandbox.test.ts` repeats the checks in a real container through the launcher and the broker, and `sandbox/README.md` describes them. The first mounted only the workspace and the broker socket: the broker answered, RCON and host loopback were unreachable, and the repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent. The second also mounted the rootful socket on purpose, as a negative test: it refused every connection, and with the stricter profile nested user and mount namespaces and mounts failed (`ENOSYS`). Podman's default profile allowed them.
+- Two probes of 2026-10-22 are recorded in `docs/results/2026-10-22-sandbox-probes.md`, and `sandbox/test/sandbox.test.ts` repeats the checks in a real container through the launcher and the broker (`sandbox/README.md`). The first mounted only the workspace and the broker socket: the broker answered, RCON, the host's model endpoint and host loopback were unreachable, and the repo's `.env`, the site settings, `~/.ssh` and the podman socket were absent. The second also mounted the rootful socket on purpose, as a negative test: it refused every connection, and with the stricter profile nested user and mount namespaces and mounts failed (`ENOSYS`). Podman's default profile allowed them.
