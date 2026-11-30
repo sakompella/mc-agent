@@ -2,21 +2,12 @@ import type { JsonValue } from "@earendil-works/chord";
 import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { defineTool, type ToolRegistration } from "@earendil-works/pi-durable";
 import { type Static, Type } from "typebox";
-import { deliver, type LoopContext, type ToolDone, traced } from "./context.ts";
+import { deliver, type LoopContext } from "./context.ts";
+import { type ToolDone, traced } from "./tool-call.ts";
+import { taskText } from "./event-text.ts";
 import { subagentTask } from "./prompts.ts";
 import { runTaskTurn, startChild, type TaskChild, type TaskEnd } from "./subagents.ts";
 import { aborting } from "./turn-trace.ts";
-
-/** What the task tool answers, and the message a background task's end sends, as opencode's task tool writes them. */
-export const taskText = (id: string, state: "running" | TaskEnd["state"], text: string, summary?: string): string =>
-	[
-		`<task id="${id}" state="${state}">`,
-		...(summary === undefined ? [] : [`<summary>${summary}</summary>`]),
-		state === "error" ? "<task_error>" : "<task_result>",
-		text,
-		state === "error" ? "</task_error>" : "</task_result>",
-		"</task>",
-	].join("\n");
 
 const TASK_STARTED = [
 	"The task is working in the background. You will be notified automatically when it finishes.",

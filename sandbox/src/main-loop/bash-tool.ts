@@ -2,7 +2,8 @@ import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
 import { type Conversation, type ConversationId, defineTool, type ToolExecutionApi } from "@earendil-works/pi-durable";
 import { type Static, Type } from "typebox";
 import { BASH_WAIT_MS, type EndedBash, endedQuietlyWithOne, endedText, openBashCommands } from "../bash.ts";
-import { type LoopContext, type ToolDone, traced } from "./context.ts";
+import type { LoopContext } from "./context.ts";
+import { type ToolDone, traced } from "./tool-call.ts";
 import { eventText } from "./event-text.ts";
 
 const bashDescription = (waitS: number): string =>

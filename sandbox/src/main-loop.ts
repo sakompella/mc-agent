@@ -19,7 +19,7 @@ import type { ToolName } from "./tool-names.ts";
 import { spanId } from "./trace.ts";
 import { openActTool } from "./main-loop/act-tool.ts";
 import { openBashTool } from "./main-loop/bash-tool.ts";
-import { type LoopCompaction, openCompaction } from "./main-loop/compaction.ts";
+import { type LoopCompaction, openCompaction } from "./main-loop/loop-compaction.ts";
 import { deliver, type LoopContext, unpaused } from "./main-loop/context.ts";
 import { eventText, type MainLoopEvent, requestIdOf, stamp } from "./main-loop/event-text.ts";
 import { fileTools } from "./main-loop/file-tools.ts";

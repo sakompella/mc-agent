@@ -5,7 +5,8 @@ import type { TObject, TString } from "typebox";
 import { imageProcessorFor } from "../frame-format.ts";
 import { FRAMES_OFF_MESSAGE } from "../frames.ts";
 import { spanId } from "../trace.ts";
-import { type LoopContext, traceToolCall, turnOf } from "./context.ts";
+import { type LoopContext, turnOf } from "./context.ts";
+import { traceToolCall } from "./tool-call.ts";
 
 /** One of pi's file tools as pi-durable ships it, its description saying where paths lead, and each call traced as a tool-call span with the path it named. */
 const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({

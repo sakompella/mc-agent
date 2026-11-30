@@ -1,6 +1,7 @@
 import { defineTool } from "@earendil-works/pi-durable";
 import { ACT_DESCRIPTION, ACT_TIMEOUT_MS, ActArgs, openActs } from "../act.ts";
-import { type LoopContext, type ToolDone, traced } from "./context.ts";
+import type { LoopContext } from "./context.ts";
+import { type ToolDone, traced } from "./tool-call.ts";
 
 /** The act tool: the main conversation's way to sense and act several times a second, with no new process per call (`openActs`), in the warm runtime of the run's `act` program. */
 export const openActTool = (loop: LoopContext) => {

@@ -4,7 +4,8 @@ import { CompactionTask, type ConversationId, defineExtension, defineTool, type 
 import { compact, CompactArgs, compactDescription } from "../compact-tool.ts";
 import { compactionFor, gameSummary, pinObjective, reportingSummaries } from "../compaction.ts";
 import { spanId } from "../trace.ts";
-import { deliver, type LoopContext, traced } from "./context.ts";
+import { deliver, type LoopContext } from "./context.ts";
+import { traced } from "./tool-call.ts";
 import { duration } from "./prompts.ts";
 import { failed, usageAttrs } from "./turn-trace.ts";
 

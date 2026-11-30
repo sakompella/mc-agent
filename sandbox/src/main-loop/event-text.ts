@@ -6,7 +6,6 @@ import { type NoteDelivery, notesText } from "../notes.ts";
 import type { Death } from "../respawn.ts";
 import { compactNudge, runContinued, runStarted, stopNudge } from "./prompts.ts";
 import type { TaskEnd } from "./subagents.ts";
-import { taskText } from "./task-tool.ts";
 
 /**
  * What reaches the main conversation as an event: the start of the run or its continuation after a stop (`why` it stopped, and the earlier conversation as `carriedTranscript` gave it), a chat message from the game, the notes of programs that waited together (`event` the newest), a heartbeat that fired, the end of a bash command that answered `running`, a restart of the sandbox environment, a death,
@@ -29,6 +28,17 @@ export type MainLoopEvent =
 	| { kind: "death"; death: Death; line: string }
 	| { kind: "context"; tokens: number; nudge: number }
 	| { kind: "task-ended"; task: string; description: string; turn: number; end: TaskEnd };
+
+/** What the task tool answers, and the message a background task's end sends, as opencode's task tool writes them. */
+export const taskText = (id: string, state: "running" | TaskEnd["state"], text: string, summary?: string): string =>
+	[
+		`<task id="${id}" state="${state}">`,
+		...(summary === undefined ? [] : [`<summary>${summary}</summary>`]),
+		state === "error" ? "<task_error>" : "<task_result>",
+		text,
+		state === "error" ? "</task_error>" : "</task_result>",
+		"</task>",
+	].join("\n");
 
 type EventKind = MainLoopEvent["kind"];
 
@@ -119,22 +129,26 @@ export const stamp = (at: string, playedMs: number): string => {
 	return `${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed`;
 };
 
+type EventIds = { readonly [K in EventKind]: (event: EventOf[K]) => string };
+
+const REQUEST_IDS: EventIds = {
+	"run-started": () => "run-started",
+	"run-continued": () => "run-continued",
+	chat: ({ event }) => `chat-${event.seq}`,
+	server: ({ event }) => `server-${event.seq}`,
+	note: ({ event }) => `note-${event.seq}`,
+	heartbeat: ({ beat }) => `heartbeat-${beat.id}-${beat.count}`,
+	whisper: ({ event }) => `whisper-${event.seq}`,
+	hurt: ({ event }) => `hurt-${event.seq}`,
+	disconnected: ({ event }) => `disconnected-${event.seq}`,
+	reconnected: ({ event }) => `reconnected-${event.seq}`,
+	"bash-ended": ({ record }) => `bash-${record.id}`,
+	"env-restarted": ({ restart }) => `env-restarted-${restart}`,
+	death: ({ death }) => `death-${death.seq}`,
+	nudge: ({ nudge }) => `nudge-${nudge}`,
+	context: ({ nudge }) => `context-${nudge}`,
+	"task-ended": ({ task, turn }) => `${task}-ended-${turn}`,
+};
+
 /** One id per event, so an event submitted twice goes into the conversation once. */
-export const requestIdOf = (event: MainLoopEvent): string =>
-	event.kind === "chat" || event.kind === "server" || event.kind === "note" || event.kind === "whisper" || event.kind === "hurt" || event.kind === "disconnected" || event.kind === "reconnected"
-		? `${event.kind}-${event.event.seq}`
-		: event.kind === "heartbeat"
-			? `heartbeat-${event.beat.id}-${event.beat.count}`
-			: event.kind === "bash-ended"
-				? `bash-${event.record.id}`
-				: event.kind === "env-restarted"
-					? `env-restarted-${event.restart}`
-					: event.kind === "death"
-						? `death-${event.death.seq}`
-						: event.kind === "nudge"
-							? `nudge-${event.nudge}`
-							: event.kind === "context"
-								? `context-${event.nudge}`
-								: event.kind === "task-ended"
-									? `${event.task}-ended-${event.turn}`
-									: event.kind;
+export const requestIdOf = <K extends EventKind>(event: EventOf[K]): string => REQUEST_IDS[event.kind](event);

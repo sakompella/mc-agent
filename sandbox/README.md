@@ -50,7 +50,7 @@ src/env-server.ts the in-image NodeExecutionEnv server, on stdio
 src/env-protocol.ts the stdio requests, replies, output and watch notifications
 src/program.ts     program run: one program in one container on a new runtime
 src/main-loop.ts   the main loop: one pi-durable conversation, its events and the wiring of its tools
-src/main-loop/     the main loop's parts: prompts.ts (the system prompts and the fixed messages), event-text.ts (how events become conversation text), context.ts (the state its parts share), one file per tool (file-tools.ts, bash-tool.ts, act-tool.ts, task-tool.ts, fork-answer-tool.ts), subagents.ts (forks and task children), tool-policy.ts, compaction.ts, turn-trace.ts, state-dumps.ts, game-intake.ts and post-run.ts
+src/main-loop/     the main loop's parts: prompts.ts (the system prompts and the fixed messages), event-text.ts (how events become conversation text), context.ts (the state its parts share), tool-call.ts (a tool call's trace and result), one file per tool (file-tools.ts, bash-tool.ts, act-tool.ts, task-tool.ts, fork-answer-tool.ts), subagents.ts (forks and task children), tool-policy.ts, loop-compaction.ts, turn-trace.ts, state-dumps.ts, game-intake.ts and post-run.ts
 src/agent.ts       agent: the main loop on a new runtime, until its time cap
 src/manifest.ts    the run's manifest (#77)
 src/records.ts     what a reader of a run's records imports: each record's type and parser, and the conversation's types
