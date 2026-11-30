@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, 
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { KNOWLEDGE_DIR } from "../src/knowledge.ts";
-import { subagentPrompt, systemPrompt } from "../src/main-loop.ts";
+import { subagentPrompt, systemPrompt } from "../src/main-loop/prompts.ts";
 import { exportRunLibrary } from "../src/run-library.ts";
 import { simRuntime } from "./support.ts";
 

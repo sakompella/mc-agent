@@ -90,6 +90,114 @@ const count = (n: number): string => n.toLocaleString("en-US");
 const pointer = (verb: string, from: EntryId, to: EntryId): string =>
 	from === to ? `[${verb} by compact; compact read ${from} shows the original]` : `[entries ${from}-${to} ${verb} by compact; compact read ${from} to ${to} shows the originals]`;
 
+/** An edit being linted: the index with where each entry id, tool call and tool result is in it, and what the edits so far gave: problems, the item each claimed, the context edits planned, and the tokens they take away and add. */
+type Linting = {
+	readonly index: Index;
+	readonly position: ReadonlyMap<number, number>;
+	readonly callAt: ReadonlyMap<string, number>;
+	readonly resultAt: ReadonlyMap<string, number>;
+	readonly problems: string[];
+	readonly claimed: Map<number, string>;
+	readonly planned: ContextEdit[];
+	removed: number;
+	added: number;
+};
+
+/** Where `id` is among the items, if it names an older one; a problem for `what` if not. */
+const older = (linting: Linting, what: string, id: number): number | undefined => {
+	const { recent, items } = linting.index;
+	const at = linting.position.get(id);
+
+	if (at === undefined) linting.problems.push(`${what}: no entry ${id} in the index`);
+	else if (at >= recent) linting.problems.push(`${what}: entry ${id} is in the recent part, from entry ${items[recent]?.id} on, which stays as it is`);
+	else return at;
+
+	return undefined;
+};
+
+/** Claims the item at `at` for `what`; a problem if an earlier edit claimed it. */
+const claim = (linting: Linting, what: string, at: number): void => {
+	const earlier = linting.claimed.get(at);
+
+	if (earlier !== undefined) linting.problems.push(`${what}: entry ${linting.index.items[at]?.id} is in ${earlier} too`);
+	linting.claimed.set(at, what);
+};
+
+const lintTrim = (linting: Linting, { id, note }: Edits["trim"][number]): void => {
+	const what = `trim ${id}`;
+	const at = older(linting, what, id);
+	const item = at === undefined ? undefined : linting.index.items[at];
+	const [result] = item?.messages ?? [];
+
+	if (at === undefined || item === undefined || result === undefined) return;
+
+	if (result.role !== "toolResult") {
+		linting.problems.push(`${what}: entry ${id} is not a tool result`);
+
+		return;
+	}
+
+	claim(linting, what, at);
+	const trimmed: Message = { ...result, content: [{ type: "text", text: `${pointer("trimmed", item.id, item.id)} ${note}` }] };
+
+	linting.planned.push({ target: item.id, action: "replace", messages: [trimmed] });
+	linting.removed += item.tokens;
+	linting.added += estimateMessageTokens(trimmed);
+};
+
+/** The tool calls and results of the `range` of items from `first` to `last` whose result or call is outside it. */
+const splitIn = ({ index, callAt, resultAt }: Linting, first: number, last: number, range: readonly { item: Item }[]): string[] => {
+	const inRange = (at: number | undefined): boolean => at !== undefined && at >= first && at <= last;
+
+	const where = (at: number | undefined): string => (at === undefined ? "no entry yet" : `entry ${index.items[at]?.id}${at >= index.recent ? ", in the recent part" : ""}`);
+
+	return range.flatMap(({ item }) => [
+		...callsOf(item).flatMap((call) => (inRange(resultAt.get(call)) ? [] : [`a call in entry ${item.id} has its result in ${where(resultAt.get(call))}, outside the range`])),
+		...resultsOf(item).flatMap((call) => (callAt.has(call) && !inRange(callAt.get(call)) ? [`the result in entry ${item.id} answers a call in ${where(callAt.get(call))}, outside the range`] : [])),
+	]);
+};
+
+const lintSquish = (linting: Linting, { from, to, rewrite }: Edits["squish"][number]): void => {
+	const { index } = linting;
+	const { items } = index;
+	const what = `squish ${from} to ${to}`;
+	const first = older(linting, what, from);
+	const last = older(linting, what, to);
+
+	if (first === undefined || last === undefined) return;
+
+	if (first > last) {
+		linting.problems.push(`${what}: ${from} comes after ${to}`);
+
+		return;
+	}
+
+	const range = items.flatMap((item, at) => (at >= first && at <= last && !isKept(index, item) ? [{ item, at }] : []));
+	const split = splitIn(linting, first, last, range);
+
+	if (split.length > 0) {
+		linting.problems.push(`${what}: ${split.join("; ")}`);
+
+		return;
+	}
+
+	const [head, ...rest] = range.map(({ item }) => item);
+
+	if (head === undefined) return;
+
+	for (const { at } of range) claim(linting, what, at);
+
+	const squished: Message = {
+		role: "user",
+		content: [{ type: "text", text: `${pointer("squished", items[first]?.id ?? head.id, items[last]?.last ?? head.last)}\n${rewrite}` }],
+		timestamp: head.messages[0]?.timestamp ?? 0,
+	};
+
+	linting.planned.push({ target: head.id, action: "replace", messages: [squished] }, ...rest.map((item): ContextEdit => ({ target: item.id, action: "omit" })));
+	linting.removed += head.tokens + rest.reduce((sum, item) => sum + item.tokens, 0);
+	linting.added += estimateMessageTokens(squished);
+};
+
 /**
  * The context edits of `edits` over `index`, or why they are refused: every id must name an older item, outside the recent part; a trim
  * must name a tool result; a squish's range must keep each tool call with its result; no item may be in two edits; and the context
@@ -97,101 +205,26 @@ const pointer = (verb: string, from: EntryId, to: EntryId): string =>
  * in place of the range's first other entry.
  */
 export const lint = (index: Index, edits: Edits): Result<Plan, string[]> => {
-	const { items, recent } = index;
-	const position = new Map(items.map((item, at) => [Number(item.id), at]));
-	const callAt = new Map(items.flatMap((item, at) => callsOf(item).map((call) => [call, at] as const)));
-	const resultAt = new Map(items.flatMap((item, at) => resultsOf(item).map((call) => [call, at] as const)));
-	const recentFrom = items[recent]?.id;
-	const problems: string[] = [];
-	const claimed = new Map<number, string>();
-	const planned: ContextEdit[] = [];
-	let removed = 0;
-	let added = 0;
+	const { items } = index;
 
-	const older = (what: string, id: number): number | undefined => {
-		const at = position.get(id);
-
-		if (at === undefined) problems.push(`${what}: no entry ${id} in the index`);
-		else if (at >= recent) problems.push(`${what}: entry ${id} is in the recent part, from entry ${recentFrom} on, which stays as it is`);
-		else return at;
-
-		return undefined;
+	const linting: Linting = {
+		index,
+		position: new Map(items.map((item, at) => [Number(item.id), at])),
+		callAt: new Map(items.flatMap((item, at) => callsOf(item).map((call) => [call, at] as const))),
+		resultAt: new Map(items.flatMap((item, at) => resultsOf(item).map((call) => [call, at] as const))),
+		problems: [],
+		claimed: new Map(),
+		planned: [],
+		removed: 0,
+		added: 0,
 	};
 
-	const claim = (what: string, at: number): void => {
-		const earlier = claimed.get(at);
+	for (const trim of edits.trim) lintTrim(linting, trim);
 
-		if (earlier !== undefined) problems.push(`${what}: entry ${items[at]?.id} is in ${earlier} too`);
-		claimed.set(at, what);
-	};
-
-	for (const { id, note } of edits.trim) {
-		const what = `trim ${id}`;
-		const at = older(what, id);
-		const item = at === undefined ? undefined : items[at];
-		const [result] = item?.messages ?? [];
-
-		if (at === undefined || item === undefined || result === undefined) continue;
-
-		if (result.role !== "toolResult") {
-			problems.push(`${what}: entry ${id} is not a tool result`);
-			continue;
-		}
-
-		claim(what, at);
-		const trimmed: Message = { ...result, content: [{ type: "text", text: `${pointer("trimmed", item.id, item.id)} ${note}` }] };
-
-		planned.push({ target: item.id, action: "replace", messages: [trimmed] });
-		removed += item.tokens;
-		added += estimateMessageTokens(trimmed);
-	}
-
-	for (const { from, to, rewrite } of edits.squish) {
-		const what = `squish ${from} to ${to}`;
-		const first = older(what, from);
-		const last = older(what, to);
-
-		if (first === undefined || last === undefined) continue;
-
-		if (first > last) {
-			problems.push(`${what}: ${from} comes after ${to}`);
-			continue;
-		}
-
-		const range = items.flatMap((item, at) => (at >= first && at <= last && !isKept(index, item) ? [{ item, at }] : []));
-		const inRange = (at: number | undefined): boolean => at !== undefined && at >= first && at <= last;
-
-		const where = (at: number | undefined): string => (at === undefined ? "no entry yet" : `entry ${items[at]?.id}${at >= recent ? ", in the recent part" : ""}`);
-
-		const split = range.flatMap(({ item }) => [
-			...callsOf(item).flatMap((call) => (inRange(resultAt.get(call)) ? [] : [`a call in entry ${item.id} has its result in ${where(resultAt.get(call))}, outside the range`])),
-			...resultsOf(item).flatMap((call) => (callAt.has(call) && !inRange(callAt.get(call)) ? [`the result in entry ${item.id} answers a call in ${where(callAt.get(call))}, outside the range`] : [])),
-		]);
-
-		if (split.length > 0) {
-			problems.push(`${what}: ${split.join("; ")}`);
-			continue;
-		}
-
-		const [head, ...rest] = range.map(({ item }) => item);
-
-		if (head === undefined) continue;
-
-		for (const { at } of range) claim(what, at);
-
-		const squished: Message = {
-			role: "user",
-			content: [{ type: "text", text: `${pointer("squished", items[first]?.id ?? head.id, items[last]?.last ?? head.last)}\n${rewrite}` }],
-			timestamp: head.messages[0]?.timestamp ?? 0,
-		};
-
-		planned.push({ target: head.id, action: "replace", messages: [squished] }, ...rest.map((item): ContextEdit => ({ target: item.id, action: "omit" })));
-		removed += head.tokens + rest.reduce((sum, item) => sum + item.tokens, 0);
-		added += estimateMessageTokens(squished);
-	}
-
+	for (const squish of edits.squish) lintSquish(linting, squish);
+	const { problems, planned } = linting;
 	const before = index.tokens;
-	const after = before - removed + added;
+	const after = before - linting.removed + linting.added;
 	const limit = Math.floor(before * (1 - MIN_SHRINK));
 
 	if (problems.length === 0 && after > limit)
@@ -349,27 +382,5 @@ export const compact = async (args: CompactArgs, { conversation, keepRecentToken
 		text: `Done: from the next request on, the context is about ${count(after)} tokens instead of ${count(before)}.`,
 		ok: true,
 		attrs: { action: "edit", accepted: true, before, after, trims: args.trim?.length ?? 0, squishes: args.squish?.length ?? 0 },
-	};
-};
-
-/** The message that asks the model to compact, at `tokens` of context. */
-export const nudgeText = (tokens: number): string => `Context is ${count(tokens)} tokens; compact it with the compact tool.`;
-
-/** When to ask the model to compact: `due` at the first response above `startTokens` of context, and again only after the context was `compacted`. */
-export type Nudges = { due(tokens: number): boolean; compacted(): void };
-
-export const openNudges = (startTokens: number): Nudges => {
-	let armed = true;
-
-	return {
-		due: (tokens) => {
-			if (!armed || tokens <= startTokens) return false;
-			armed = false;
-
-			return true;
-		},
-		compacted: () => {
-			armed = true;
-		},
 	};
 };

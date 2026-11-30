@@ -3,7 +3,8 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type Models, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
-import { type MainLoop, openMainLoop, type SandboxEnv, subagentTask } from "../src/main-loop.ts";
+import { type MainLoop, openMainLoop, type SandboxEnv } from "../src/main-loop.ts";
+import { subagentTask } from "../src/main-loop/prompts.ts";
 import { imageFree } from "../src/frames.ts";
 import { hostEnv, readTrace, type SimRuntime, simRuntime, testerSays, untimed } from "./support.ts";
 

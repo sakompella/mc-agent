@@ -15,7 +15,7 @@ import { Result } from "better-result";
 import { NodeExecutionEnv } from "@earendil-works/pi-durable/env/node";
 import { checkPodman, pinnedPodman, imageRef, LAUNCHER_STATE, podmanEnv, stateDirAt, writeConfigDir } from "../src/launcher.ts";
 import { Refused } from "../src/podman-host.ts";
-import type { MainLoopEvent } from "../src/main-loop.ts";
+import type { MainLoopEvent } from "../src/main-loop/event-text.ts";
 import type { RunAbout } from "../src/manifest.ts";
 import { type Runtime, type RuntimeOptions, runLayout, startRuntime, type Unshare } from "../src/runtime.ts";
 import { libraryBundle } from "../src/run-sdk.ts";

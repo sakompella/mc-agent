@@ -7,7 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
 import { runAgent } from "../src/agent.ts";
 import { imageRef } from "../src/launcher.ts";
-import { RUN_OVER, subagentTask } from "../src/main-loop.ts";
+import { RUN_OVER, subagentTask } from "../src/main-loop/prompts.ts";
 import { createRunSpend } from "../src/spend.ts";
 import { GameSim } from "./sim/game-sim.ts";
 import { World } from "./sim/world.ts";

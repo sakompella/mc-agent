@@ -10,7 +10,7 @@ The controller agent's first prompt cast the user as its "owner" and told it to 
 
 ## Decision
 
-Prompts are short and open-ended. The player prompt, the main loop's system prompt (`systemPrompt` in `sandbox/src/main-loop.ts`), has no push to think more or less. (The controller agent's prompt was held under v0.1's 113 words; that limit governed it alone.) It says what the agent can do and nothing on how. The run's first message states a general goal, `Objective: TEXT`, and the time limit; the system prompt has neither (Aditya, 2026-11-15, replacing the system prompt section of 2026-10-26, #162). Nothing the agent reads calls the user an owner or asks it to assist anyone; the user is another player and the agent may ignore them. The harness doesn't force replies: messages are not tracked as "unhandled".
+Prompts are short and open-ended. The player prompt, the main loop's system prompt (`systemPrompt` in `sandbox/src/main-loop/prompts.ts`), has no push to think more or less. (The controller agent's prompt was held under v0.1's 113 words; that limit governed it alone.) It says what the agent can do and nothing on how. The run's first message states a general goal, `Objective: TEXT`, and the time limit; the system prompt has neither (Aditya, 2026-11-15, replacing the system prompt section of 2026-10-26, #162). Nothing the agent reads calls the user an owner or asks it to assist anyone; the user is another player and the agent may ignore them. The harness doesn't force replies: messages are not tracked as "unhandled".
 
 ## Consequences
 
