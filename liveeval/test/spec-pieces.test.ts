@@ -15,7 +15,10 @@ const write = (name: string, value: Schema.JsonObject): string => {
 };
 
 test("a spec is its pieces merged in order under its own keys, and loads as the spec written out whole", () => {
-	write("pieces/opus.json", { agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-opus-5-5", effort: "high" } } }, seed_knowledge: "knowledge" } });
+	write("pieces/opus.json", {
+		agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-opus-5-5", effort: "high" } } }, seed_knowledge: "knowledge" },
+		team: { players: [{ set: "lamo_b", agent: { wiki: "wiki" } }] },
+	});
 	write("pieces/terra.json", { agent: { ai_config: { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } } } } });
 	write("pieces/t13.json", { play: { kind: "bench", task: "T13", seed: 1, template: "t13-w1" }, seconds: 600 });
 
@@ -32,6 +35,7 @@ test("a spec is its pieces merged in order under its own keys, and loads as the 
 			play: { kind: "free", objective: "Make a crafting table." },
 			seconds: 600,
 			agent: { ai_config: { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 2 }, seed_knowledge: join(dir, "pieces/knowledge"), spend_cap_usd: 3 },
+			team: { players: [{ set: "lamo_b", agent: { wiki: join(dir, "pieces/wiki") } }] },
 		},
 		join(dir, "specs/run.json"),
 	);

@@ -3,10 +3,6 @@
   "label": "smoke-screen",
   "agent": {
     "sight": "screen",
-    "reads": [
-      "entities",
-      "crosshair",
-      "heightGrid"
-    ]
+    "reads": ["entities", "crosshair", "heightGrid"]
   }
 }

@@ -27,11 +27,8 @@ export const mergePieces = (base: Schema.JsonObject, over: Schema.JsonObject): S
 /** The agent settings that name a file or directory relative to the spec file that gives them; `library.repo` is the other. */
 const AGENT_PATHS = ["ai_config_file", "seed_knowledge", "wiki"] as const;
 
-/** `piece` with its paths absolute, from `dir`, its file's directory, so they name the same files once merged into a spec in another directory. */
-const absolutePaths = (piece: Schema.JsonObject, dir: string): Schema.JsonObject => {
-	const agent = piece["agent"];
-
-	if (!isJsonObject(agent)) return piece;
+/** `agent` with its paths absolute from `dir`, its file's directory. */
+const absoluteAgent = (agent: Schema.JsonObject, dir: string): Schema.JsonObject => {
 	const library = agent["library"];
 
 	const paths: Array<[string, Schema.Json]> = AGENT_PATHS.flatMap((key) => {
@@ -42,7 +39,22 @@ const absolutePaths = (piece: Schema.JsonObject, dir: string): Schema.JsonObject
 
 	if (isJsonObject(library) && Predicate.isString(library["repo"])) paths.push(["library", { repo: resolve(dir, library["repo"]) }]);
 
-	return mergePieces(piece, { agent: Object.fromEntries(paths) });
+	return mergePieces(agent, Object.fromEntries(paths));
+};
+
+/** `piece` with the paths of its agent, and of each team player's agent, absolute, from `dir`, its file's directory, so they name the same files once merged into a spec in another directory. */
+const absolutePaths = (piece: Schema.JsonObject, dir: string): Schema.JsonObject => {
+	const agentOf = (holder: Schema.JsonObject): Schema.JsonObject => {
+		const agent = holder["agent"];
+
+		return isJsonObject(agent) ? mergePieces(holder, { agent: absoluteAgent(agent, dir) }) : holder;
+	};
+
+	const team = piece["team"];
+	const players = isJsonObject(team) ? team["players"] : undefined;
+	const absolute = agentOf(piece);
+
+	return Array.isArray(players) ? mergePieces(absolute, { team: { players: players.map((player) => (isJsonObject(player) ? agentOf(player) : player)) } }) : absolute;
 };
 
 const Extends = Schema.Struct({ extends: Schema.optionalKey(Schema.Union([Schema.NonEmptyString, Schema.Array(Schema.NonEmptyString)])) });
@@ -52,9 +64,11 @@ const Extends = Schema.Struct({ extends: Schema.optionalKey(Schema.Union([Schema
  * file that names them, each of which may extend others. Pieces merge in order, each over the ones before (`mergePieces`), and the file's own
  * keys over them all. A piece's paths are made absolute from its own directory; the file's own stay as written. The result has no `extends`.
  */
-export const readWithPieces = (file: string, chain: ReadonlyArray<string> = []): Result.Result<Schema.JsonObject, string> =>
+export const readWithPieces = (path: string, chain: ReadonlyArray<string> = []): Result.Result<Schema.JsonObject, string> =>
 	Result.gen(function* () {
-		if (chain.includes(file)) return yield* Result.fail(`${[...chain, file].join(" extends ")}: a spec cannot extend itself`);
+		const file = resolve(path);
+
+		if (chain.includes(file)) return yield* Result.fail(`${[...chain, file].join(" extends ")}: the spec extends itself in a cycle`);
 		const text = yield* Result.try({ try: () => readFileSync(file, "utf8"), catch: (error) => `${file}: ${error instanceof Error ? error.message : String(error)}` });
 		const own = yield* Result.mapError(Schema.decodeUnknownResult(Schema.fromJsonString(Schema.JsonObject))(text), (error) => `${file}: ${error.message}`);
 		const named = yield* Result.mapError(Schema.decodeUnknownResult(Extends)(own), (error) => `${file}: ${error.message}`);

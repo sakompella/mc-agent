@@ -240,7 +240,7 @@ const teamConflict = (spec: RunSpec): string | undefined => {
 	return spec.human !== undefined || spec.kill_at_s !== undefined ? "a team run has no human and no kill" : undefined;
 };
 
-/** The agent's seed knowledge, wiki and library repository as absolute paths, those in the spec relative to its `file`. */
+/** The agent's seed knowledge, wiki and library repository as absolute paths, those in the spec relative to its `file`. `spec-pieces.ts` lists the path-bearing keys too, for a piece's. */
 const localPaths = (agent: RunSpec["agent"], file: string): Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> => {
 	const paths: Pick<Types.Mutable<LoadedSpec["agent"]>, "seed_knowledge" | "wiki" | "library"> = {};
 
