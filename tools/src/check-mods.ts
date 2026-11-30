@@ -110,10 +110,9 @@ export const satisfies = (have: string, requirement: string | ReadonlyArray<stri
 
 const NESTED = " > ";
 
-/** The problems of a set of mods: missing or mismatched dependencies, breaks and duplicate ids, as Fabric Loader would meet them. */
-export const problemsOf = (mods: ReadonlyArray<Mod>): ReadonlyArray<string> => {
+/** Every id and alias the loader would see, with its version, plus a problem for each duplicate top-level id. */
+const presentMods = (mods: ReadonlyArray<Mod>, problems: Array<string>): ReadonlyMap<string, string> => {
 	const present = new Map(BUILTIN);
-	const problems: Array<string> = [];
 
 	for (const { meta, origin } of mods) {
 		if (present.has(meta.id) && !BUILTIN.has(meta.id) && !origin.includes(NESTED)) problems.push(`duplicate id ${meta.id} (${origin})`);
@@ -123,24 +122,38 @@ export const problemsOf = (mods: ReadonlyArray<Mod>): ReadonlyArray<string> => {
 		for (const alias of meta.provides ?? []) if (!present.has(alias)) present.set(alias, meta.version);
 	}
 
-	for (const { meta, origin } of mods) {
-		const tag = origin.includes(NESTED) ? "note (nested, Loader skips it)" : "";
+	return present;
+};
 
-		for (const [dependency, requirement] of Object.entries(meta.depends ?? {})) {
+/** The missing or mismatched dependencies of one mod. */
+const dependencyProblems = ({ meta, origin }: Mod, present: ReadonlyMap<string, string>): ReadonlyArray<string> => {
+	const tag = origin.includes(NESTED) ? "note (nested, Loader skips it)" : "";
+
+	return Object.entries(meta.depends ?? {}).flatMap(([dependency, requirement]) => {
+		const have = present.get(dependency);
+
+		if (have === undefined) return [`${tag || "MISSING"} ${dependency} ${requirementText(requirement)}  needed by ${meta.id} (${origin})`];
+
+		return satisfies(have, requirement) ? [] : [`${tag || "VERSION"} ${dependency} ${have} !~ ${requirementText(requirement)}  needed by ${meta.id}`];
+	});
+};
+
+/** The mods present that one mod breaks or conflicts with. */
+const breakProblems = ({ meta }: Mod, present: ReadonlyMap<string, string>): ReadonlyArray<string> =>
+	(["breaks", "conflicts"] as const).flatMap((kind) =>
+		Object.entries(meta[kind] ?? {}).flatMap(([dependency, requirement]) => {
 			const have = present.get(dependency);
 
-			if (have === undefined) problems.push(`${tag || "MISSING"} ${dependency} ${requirementText(requirement)}  needed by ${meta.id} (${origin})`);
-			else if (!satisfies(have, requirement)) problems.push(`${tag || "VERSION"} ${dependency} ${have} !~ ${requirementText(requirement)}  needed by ${meta.id}`);
-		}
+			return have !== undefined && satisfies(have, requirement) ? [`${kind.toUpperCase()} ${meta.id} ${kind} ${dependency} ${have} (rule ${requirementText(requirement)})`] : [];
+		}),
+	);
 
-		for (const kind of ["breaks", "conflicts"] as const) {
-			for (const [dependency, requirement] of Object.entries(meta[kind] ?? {})) {
-				const have = present.get(dependency);
+/** The problems of a set of mods: missing or mismatched dependencies, breaks and duplicate ids, as Fabric Loader would meet them. */
+export const problemsOf = (mods: ReadonlyArray<Mod>): ReadonlyArray<string> => {
+	const problems: Array<string> = [];
+	const present = presentMods(mods, problems);
 
-				if (have !== undefined && satisfies(have, requirement)) problems.push(`${kind.toUpperCase()} ${meta.id} ${kind} ${dependency} ${have} (rule ${requirementText(requirement)})`);
-			}
-		}
-	}
+	for (const mod of mods) problems.push(...dependencyProblems(mod, present), ...breakProblems(mod, present));
 
 	return problems;
 };

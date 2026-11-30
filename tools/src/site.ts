@@ -71,6 +71,30 @@ export type Settings = ReadonlyMap<string, string>;
 
 const BLANK = new Set([" ", "\t", "\r", "\n"]);
 
+/** The text of the double-quoted string that opens at `start`, as the shell reads its escapes, and the index of its closing quote. Undefined where the quote or an escape is left open. */
+const doubleQuoted = (text: string, start: number): { readonly inside: string; readonly end: number } | undefined => {
+	let inside = "";
+	let cursor = start + 1;
+
+	while (text.charAt(cursor) !== '"') {
+		if (cursor >= text.length) return undefined;
+
+		const next = text.charAt(cursor + 1);
+
+		if (text.charAt(cursor) === "\\") {
+			if (cursor + 1 >= text.length) return undefined;
+
+			inside += next === '"' || next === "\\" ? next : `\\${next}`;
+			cursor += 2;
+		} else {
+			inside += text.charAt(cursor);
+			cursor += 1;
+		}
+	}
+
+	return { inside, end: cursor };
+};
+
 /** The words of a shell value as Python's `shlex.split(text, comments=True)` reads them: quotes, backslash escapes, a `#` comment. Undefined where a quote or an escape is left open. */
 const shellWords = (text: string): ReadonlyArray<string> | undefined => {
 	const words: Array<string> = [];
@@ -100,27 +124,12 @@ const shellWords = (text: string): ReadonlyArray<string> | undefined => {
 			word = (word ?? "") + text.slice(at + 1, end);
 			at = end + 1;
 		} else if (char === '"') {
-			let inside = "";
-			let cursor = at + 1;
+			const quoted = doubleQuoted(text, at);
 
-			while (text.charAt(cursor) !== '"') {
-				if (cursor >= text.length) return undefined;
+			if (quoted === undefined) return undefined;
 
-				const next = text.charAt(cursor + 1);
-
-				if (text.charAt(cursor) === "\\") {
-					if (cursor + 1 >= text.length) return undefined;
-
-					inside += next === '"' || next === "\\" ? next : `\\${next}`;
-					cursor += 2;
-				} else {
-					inside += text.charAt(cursor);
-					cursor += 1;
-				}
-			}
-
-			word = (word ?? "") + inside;
-			at = cursor + 1;
+			word = (word ?? "") + quoted.inside;
+			at = quoted.end + 1;
 		} else {
 			word = (word ?? "") + char;
 			at += 1;

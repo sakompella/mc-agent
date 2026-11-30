@@ -7,7 +7,8 @@ import { crc32, deflateSync } from "node:zlib";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
 import { connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
-import { logUsage, Recorder, RotatingReplay } from "../src/replay-proxy.ts";
+import { logUsage, RotatingReplay } from "../src/replay-proxy.ts";
+import { Recorder } from "../src/replay-recorder.ts";
 import { Zip } from "../src/zip.ts";
 
 const string = (text: string): Buffer => Buffer.concat([varInt(Buffer.byteLength(text)), Buffer.from(text)]);

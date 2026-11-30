@@ -1,19 +1,18 @@
 import { Match, Option, Predicate, Schema } from "effect";
-import { AsyncData, CustomElement } from "foldkit";
+import { CustomElement } from "foldkit";
 import { createLazy, type Html, type HtmlBuilder } from "foldkit/html";
 import { defineView } from "foldkit/submodel";
 import { runRouter } from "../../route.ts";
-import { markdownView } from "../../../view/markdown.ts";
 import { memo } from "../../../view/memo.ts";
-import { continuations, groupSegments } from "../../../view/segments.ts";
-import { papercutView } from "../../../view/papercut.ts";
 import { shownAt } from "../../../view/shown.ts";
-import type { Papercut, Run, RunSummary, Summaries } from "../../../wire.ts";
-import { FrameSource, KeepInView, Message, type Model, Shown, SPEEDS, Speed, spanOf, type Tab, type Watch, ZOOMS, Zoom } from "./main.ts";
+import type { Run } from "../../../wire.ts";
+import { FrameSource, Message, type Model, Shown, SPEEDS, Speed, spanOf, type Watch, ZOOMS, Zoom } from "./main.ts";
+import { runListView } from "./run-list.ts";
+import { sideView } from "./side.ts";
 import { guiView } from "./gui.ts";
 import { pathView, stayedAt } from "./path.ts";
 import { endOf, reachedAt, timelineOf, windowAt } from "./playback.ts";
-import { clockText, firstLine, frameUrl, stepsView, timeView } from "./steps.ts";
+import { clockText, firstLine, frameUrl, timeView } from "./steps.ts";
 import { lanesView, overviewTicksView, overviewView, tracksView } from "./timeline.ts";
 
 type H = HtmlBuilder<Message>;
@@ -116,55 +115,6 @@ const whoView = (h: H, title: string, meta: string): Html =>
 	h.button([h.Class("who"), h.Title("Pick a run"), h.OnClick(Message.ClickedWho())], [h.span([h.Class("t")], [title]), h.span([h.Class("m")], [meta])]);
 
 const headerView = (h: H, inputs: ViewInputs, left: ReadonlyArray<Html>): Html => h.header([h.Class("top")], [...left, inputs.nav()]);
-
-// RUN LIST
-
-const resultText = (summary: RunSummary): string => (summary.done === true ? `done ${clockText((summary.timeToDoneS ?? 0) * 1000)}` : (summary.end ?? summary.status));
-
-const idText = (summary: RunSummary, later: number): string =>
-	summary.segment === null ? (later > 0 ? `${summary.id} · ${later + 1} segments` : summary.id) : `segment ${summary.segment.index + 1} · ${summary.id}`;
-
-const runRow = (h: H, summary: RunSummary, current: Option.Option<string>, later: number): Html =>
-	h.keyed("a")(
-		summary.id,
-		[
-			h.Class([Option.contains(current, summary.id) ? "run on" : "run", summary.segment === null ? "" : "segment"].join(" ").trim()),
-			h.Href(runRouter({ run: Option.some(summary.id), t: Option.none() })),
-		],
-		[
-			h.span([h.Class("started")], [new Date(summary.startedAt).toLocaleString()]),
-			h.span([h.Class("id")], [idText(summary, later)]),
-			h.span([h.Class("task")], [summary.task ?? summary.objective ?? ""]),
-			h.span([h.Class("set")], [summary.set ?? ""]),
-			h.span([h.Class("size")], [summary.frameSize === null ? "" : `${summary.frameSize.width}x${summary.frameSize.height}`]),
-			summary.status === "running" ? h.span([h.Class("result lv")], ["LIVE"]) : h.span([h.Class("result")], [resultText(summary)]),
-		],
-	);
-
-const runRows = (h: H, runs: ReadonlyArray<RunSummary>, current: Option.Option<string>): ReadonlyArray<Html> =>
-	groupSegments(runs).map((summary) => runRow(h, summary, current, continuations(runs, summary.id)));
-
-const runListView = (h: H, model: Model, current: Option.Option<string>): Html =>
-	h.div(
-		[h.Class("runlist")],
-		AsyncData.match(model.runs, {
-			onIdle: () => [h.p([h.Class("none")], ["Loading the runs."])],
-			onLoading: () => [h.p([h.Class("none")], ["Loading the runs."])],
-			onRefreshing: (runs) => runRows(h, runs, current),
-			onFailure: (error) => [h.p([h.Class("err")], [`The runs did not load: ${error}`])],
-			onStale: ({ data }) => runRows(h, data, current),
-			onSuccess: (runs) =>
-				(runs.length > 0
-					? [
-							h.div(
-								[h.Class("runhead")],
-								["STARTED", "RUN", "TASK", "SET", "FRAME", "RESULT"].map((name) => h.keyed("span")(name, [], [name])),
-							),
-						]
-					: [h.p([h.Class("none")], ["No runs yet."])]
-				).concat(runRows(h, runs, current)),
-		}),
-	);
 
 // FRAME
 
@@ -418,162 +368,6 @@ const timelineView = (h: H, model: Model, watch: Watch): Html => {
 			...(hasEvaluatorLane ? [h.span([h.Class("lanelbl eval")], ["EVAL"])] : []),
 			...(run.resources.length > 0 ? [h.span([h.Class("lanelbl res")], ["RES"])] : []),
 			...(shown === bar ? [] : [h.span([h.Class("lanelbl run")], ["RUN"]), overviewView(h, overviewTicks(overviewTicksOf, [h, run, end]), bar, shown, watch.playhead)]),
-		],
-	);
-};
-
-// SIDE
-
-const TABS: ReadonlyArray<Tab> = ["steps", "story", "looks", "papercuts"];
-
-const TAB_NAMES: Readonly<Record<Tab, string>> = { steps: "Steps", story: "Story", looks: "Looks", papercuts: "Papercuts" };
-
-/** The line that says the text is a model's summary, with the run's summary spend and what is still to come. */
-export const summaryStatus = (summaries: Summaries): string => {
-	const tokens = `${((summaries.spend.inputTokens + summaries.spend.outputTokens) / 1000).toFixed(1)}k of ${(summaries.capTokens / 1000).toFixed(0)}k tokens`;
-
-	const state =
-		summaries.state === "off"
-			? "summaries off: no openai endpoint"
-			: summaries.state === "capped"
-				? `token cap reached, ${summaries.pending} not summarized`
-				: summaries.pending > 0
-					? `${summaries.pending} to come`
-					: "";
-
-	return [`summaries by ${summaries.model}, not the agent`, `${summaries.spend.calls} calls`, tokens, state, summaries.error === null ? "" : `last call failed: ${summaries.error}`]
-		.filter((part) => part !== "")
-		.join(" · ");
-};
-
-const stepList = createLazy();
-
-const openSets = new WeakMap<ReadonlyArray<string>, ReadonlySet<string>>();
-
-const gistMaps = new WeakMap<Summaries, ReadonlyMap<string, string>>();
-
-const NO_GISTS: ReadonlyMap<string, string> = new Map();
-
-/** The unfolded steps and the summary lines by call, the same objects for as long as `open` and the summaries are, so the step rows can tell they did not change. */
-const openSet = (open: ReadonlyArray<string>): ReadonlySet<string> => memo(openSets, open, (keys) => new Set(keys));
-
-const gistsOf = (summaries: Summaries): ReadonlyMap<string, string> => memo(gistMaps, summaries, (shown) => new Map(shown.calls.map((line) => [line.call, line.text] as const)));
-
-const stepListOf = (h: H, run: Run, reached: number, open: ReadonlyArray<string>, summaries: Option.Option<Summaries>): Html =>
-	stepsView(h, run, reached, openSet(open), Option.match(summaries, { onNone: () => NO_GISTS, onSome: gistsOf }));
-
-/** What the Story tab says above its paragraphs, or instead of them: summaries off, the cap reached, the last call failed, or how many windows are summarized while none is shown yet. */
-export const storyNotice = (summaries: Summaries): Option.Option<string> => {
-	if (summaries.state === "off") return Option.some("Summaries are off.");
-
-	if (summaries.error !== null) return Option.some(`The last summary call failed: ${summaries.error}. ${summaries.pending} to come.`);
-
-	if (summaries.state === "capped") return Option.some(`The token cap is reached: ${summaries.pending} not summarized.`);
-
-	if (summaries.stories.length > 0) return Option.none();
-
-	const { answered, total } = summaries.storyProgress;
-
-	return Option.some(total > answered ? `Summarizing the story: ${answered} of ${total}.` : "No story yet: a paragraph comes at a natural break in the run, at most one a minute.");
-};
-
-const story = createLazy();
-
-const storyOf = (h: H, run: Run, reached: number, summaries: Option.Option<Summaries>): Html =>
-	h.div(
-		[h.Class("pane story")],
-		Option.match(summaries, {
-			onNone: () => [h.p([h.Class("none")], ["Loading the summaries."])],
-			onSome: (shown) => [
-				...Option.toArray(Option.map(storyNotice(shown), (notice) => h.p([h.Class(shown.error === null ? "none" : "none err")], [notice]))),
-				...shown.stories.map((paragraph) => {
-					const inside = paragraph.start < reached && reached <= paragraph.end;
-					const tone = paragraph.start >= reached ? "sum future" : inside ? "sum now" : "sum";
-
-					return h.keyed("div")(
-						`story:${paragraph.start}`,
-						[h.Class(tone)],
-						[
-							...(inside ? [h.i([h.Class("marker"), h.OnMount(KeepInView())])] : []),
-							timeView(h, run, paragraph.start, `${clockText(paragraph.start - run.startedAt)}–${clockText(paragraph.end - run.startedAt)}`),
-							h.div([h.Class("text md")], markdownView(h, paragraph.text)),
-						],
-					);
-				}),
-			],
-		}),
-	);
-
-const looksGrid = createLazy();
-
-const looksOf = (h: H, run: Run, reached: number, picked: Option.Option<string>): Html => {
-	const looks = run.moments.flatMap((moment) => (moment.kind === "look" ? [moment] : []));
-	const shown = Option.fromNullOr(shownAt(run, ["look"], reached, Option.getOrNull(picked)));
-
-	return h.div(
-		[h.Class("pane looks")],
-		looks.length === 0
-			? [h.p([h.Class("none")], ["The agent never looked at the game in this run."])]
-			: looks.map((look) =>
-					h.keyed("figure")(
-						`${look.at}:${look.image}:${look.label}`,
-						[
-							h.Class([look.at > reached ? "future" : "", Option.exists(shown, (on) => on.at === look.at && on.image === look.image) ? "on" : ""].join(" ").trim()),
-							h.OnClick(Message.ClickedLook({ at: look.at, image: look.image })),
-						],
-						[h.img([h.Loading("lazy"), h.Alt(""), h.Src(frameUrl(run, look.image))]), h.figcaption([], [`${clockText(look.at - run.startedAt)} · ${look.label || look.via}`])],
-					),
-				),
-	);
-};
-
-const papercutsOf = (h: H, run: Run, papercuts: ReadonlyArray<Papercut>): Html =>
-	h.div(
-		[h.Class("pane papercuts")],
-		papercuts.length === 0
-			? [h.p([h.Class("none")], ["No papercuts filed in this run."])]
-			: papercuts.toReversed().map((item) => papercutView(h, item, timeView(h, run, run.startedAt + item.offsetS * 1000, clockText(item.offsetS * 1000)))),
-	);
-
-const tabLabel = (tab: Tab, watch: Watch): string => {
-	const count = Match.value(tab).pipe(
-		Match.when("looks", () => watch.run.moments.filter((moment) => moment.kind === "look").length),
-		Match.when("papercuts", () => watch.papercuts.length),
-		Match.orElse(() => 0),
-	);
-
-	return count > 0 ? `${TAB_NAMES[tab]} ${count}` : TAB_NAMES[tab];
-};
-
-const sideView = (h: H, model: Model, watch: Watch, reached: number): Html => {
-	const { run } = watch;
-	const picked = FrameSource.match(watch.frame, { Agent: ({ picked: look }) => look, Client: () => Option.none<string>(), World: () => Option.none<string>() });
-
-	const pane: Readonly<Record<Tab, () => Html>> = {
-		steps: () => stepList(stepListOf, [h, run, reached, watch.open, watch.summaries]),
-		story: () => story(storyOf, [h, run, reached, watch.summaries]),
-		looks: () => looksGrid(looksOf, [h, run, reached, picked]),
-		papercuts: () => papercutsOf(h, run, watch.papercuts),
-	};
-
-	const meta = model.tab === "steps" || model.tab === "story" ? Option.map(watch.summaries, summaryStatus) : Option.none();
-
-	return h.section(
-		[h.Class("side")],
-		[
-			h.div(
-				[h.Class("sidehead")],
-				[
-					h.div(
-						[h.Class("tabs"), h.Role("tablist")],
-						TABS.map((tab) =>
-							h.keyed("button")(tab, [h.Class(tab === model.tab ? "on" : ""), h.Role("tab"), h.AriaSelected(tab === model.tab), h.OnClick(Message.ChoseTab({ tab }))], [tabLabel(tab, watch)]),
-						),
-					),
-					h.span([h.Class("summeta")], [Option.getOrElse(meta, () => "")]),
-				],
-			),
-			pane[model.tab](),
 		],
 	);
 };

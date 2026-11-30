@@ -26,6 +26,24 @@ interface Building {
 	readonly indices: Array<number>;
 }
 
+type Quad = Scene["models"][number]["quads"][number];
+
+/** Adds one face of a block at `at` to `out`: its four corners, their place in the atlas of `columns` a side, and their colour, the face's light times `tint` where the face is tinted. */
+const pushQuad = (out: Building, quad: Quad, at: readonly [number, number, number], tint: readonly [number, number, number], columns: number): void => {
+	const [x, y, z] = at;
+	const [r, g, b] = tint;
+	const first = out.positions.length / 3;
+	const [left, top] = [(quad.texture % columns) / columns, Math.floor(quad.texture / columns) / columns];
+
+	for (let corner = 0; corner < 4; corner += 1) {
+		out.positions.push((quad.corners[corner * 3] ?? 0) + x, (quad.corners[corner * 3 + 1] ?? 0) + y, (quad.corners[corner * 3 + 2] ?? 0) + z);
+		out.uvs.push(left + (quad.uv[corner * 2] ?? 0) / columns, 1 - (top + (quad.uv[corner * 2 + 1] ?? 0) / columns));
+		out.colors.push(quad.light * (quad.tint ? r : 1), quad.light * (quad.tint ? g : 1), quad.light * (quad.tint ? b : 1));
+	}
+
+	out.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
+};
+
 const SIDE = new Map(DIRECTIONS.map((dir, index) => [dir, index]));
 
 /**
@@ -47,16 +65,7 @@ export const meshesOf = (scene: Pick<Scene, "models" | "textures">, blocks: Int1
 
 		for (const quad of model.quads) {
 			if (quad.cull !== null && (open & (1 << (SIDE.get(quad.cull) ?? 0))) === 0) continue;
-			const first = out.positions.length / 3;
-			const [left, top] = [(quad.texture % columns) / columns, Math.floor(quad.texture / columns) / columns];
-
-			for (let corner = 0; corner < 4; corner += 1) {
-				out.positions.push((quad.corners[corner * 3] ?? 0) + x, (quad.corners[corner * 3 + 1] ?? 0) + y, (quad.corners[corner * 3 + 2] ?? 0) + z);
-				out.uvs.push(left + (quad.uv[corner * 2] ?? 0) / columns, 1 - (top + (quad.uv[corner * 2 + 1] ?? 0) / columns));
-				out.colors.push(quad.light * (quad.tint ? r : 1), quad.light * (quad.tint ? g : 1), quad.light * (quad.tint ? b : 1));
-			}
-
-			out.indices.push(first, first + 2, first + 1, first, first + 3, first + 2);
+			pushQuad(out, quad, [x, y, z], [r, g, b], columns);
 		}
 	}
 
