@@ -1,7 +1,8 @@
 import { copyFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Result } from "better-result";
-import { brokerSocketAt, type Container, hostPath, launch, type Refused, runLabel, type SandboxSpec, WORKSPACE_MOUNT, workspaceUnder } from "./launcher.ts";
+import { brokerSocketAt, type Container, hostPath, launch, runLabel, type SandboxSpec, WORKSPACE_MOUNT, workspaceUnder } from "./launcher.ts";
+import type { Refused } from "./podman-host.ts";
 import type { Manifest } from "./manifest.ts";
 import type { InfrastructureResult } from "./resource-limits.ts";
 import { type RunLayout, RuntimeFailed, type RuntimeOptions, startRuntime } from "./runtime.ts";

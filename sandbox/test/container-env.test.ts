@@ -7,7 +7,8 @@ import { createServer } from "node:net";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { ContainerExecutionEnv } from "../src/container-env.ts";
-import { brokerSocketAt, hostPath, imageRef, launch, requireSystemd, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { brokerSocketAt, hostPath, imageRef, launch, unshare, workspaceUnder, type SandboxSpec } from "../src/launcher.ts";
+import { requireSystemd } from "../src/podman-host.ts";
 import { containerSkip, MCSDK_DIR, statePodman, testLibraries } from "./support.ts";
 import sandboxImage from "../image.json";
 

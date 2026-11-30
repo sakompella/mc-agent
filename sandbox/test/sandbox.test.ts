@@ -14,12 +14,11 @@ import {
 	inspectImage,
 	launch,
 	loadImage,
-	refusalOfMapping,
-	ROOTFUL_SOCKET,
 	stateDirAt,
 	WORKSPACE_MOUNT,
 	workspaceUnder,
 } from "../src/launcher.ts";
+import { refusalOfMapping, ROOTFUL_SOCKET } from "../src/podman-host.ts";
 import { checkoutImageInputs } from "../src/image-inputs.ts";
 import { LIBRARY_STORE, libraryBundle } from "../src/runtime.ts";
 
