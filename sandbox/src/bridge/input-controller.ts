@@ -3,7 +3,7 @@ import type { Clock } from "./clock.ts";
 import { type AcceptedAction, type ActionOutcome, type ActionState, type CancelReason, type EventBody, type InputSlot, type MotorIntent, type Rejection, slotOf } from "./domain.ts";
 import type { BootId, BridgeInstant, CommandId, ControlFence, ControlSessionId, Instant, ObservationId, SessionId } from "./ids.ts";
 import { bridgeInstant, commandId as makeCommandId, elapsed, fence as controlFence, instant } from "./ids.ts";
-import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal, Turn } from "./port.ts";
+import type { AdmissionReceipt, BridgeFrameRef, BridgeInput, BridgeKey, CommandStatus, ControlSession, GamePort, PortError, StopReceipt, SubmitRefusal, Turn } from "./port.ts";
 
 type InputConfig = {
 	/** How long one submitted hold lasts at the bridge. A refresh keeps the action's own hard end. */
@@ -61,6 +61,22 @@ const REFUSAL: Record<SubmitRefusal, Rejection> = {
 	"unknown-input": "unknown-input",
 	"stale-screen": "wrong-screen",
 	"screen-not-clickable": "screen-not-clickable",
+};
+
+/** What the bridge's status of a sent command says of it: applied (when, and a look's turn), ended without running, or still to wait for. Once `leaseOver`, a command still queued or unheard of has an unknown outcome. */
+type CommandSeen = { kind: "applied"; at: BridgeInstant; turn: Turn | null } | { kind: "ended"; outcome: ActionOutcome } | { kind: "waiting" };
+
+const commandSeen = (mine: CommandStatus | undefined, command: CommandId, leaseOver: boolean): CommandSeen => {
+	if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return { kind: "applied", at: mine.appliedAt, turn: mine.turn ?? null };
+
+	if (mine?.state === "expired" || mine?.state === "rejected")
+		return { kind: "ended", outcome: { kind: "rejected", reason: mine.state === "rejected" && mine.reason !== undefined ? REFUSAL[mine.reason] : "expired" } };
+
+	if (mine?.state === "revoked") return { kind: "ended", outcome: { kind: "cancelled", reason: "safety" } };
+
+	if ((mine === undefined || mine.state === "queued") && leaseOver) return { kind: "ended", outcome: { kind: "application-unknown", command } };
+
+	return { kind: "waiting" };
 };
 
 /** `sentAt` is when the first attempt went to the bridge. */
@@ -390,24 +406,16 @@ export class InputController {
 				continue;
 			}
 
-			const mine = status.value.commands.find((c) => c.commandId === command);
+			const seen = commandSeen(
+				status.value.commands.find((c) => c.commandId === command),
+				command,
+				clock.now() > until + 500,
+			);
 
-			if (mine?.appliedAt !== undefined && (mine.state === "applied" || mine.state === "expired")) return { at: mine.appliedAt, turn: mine.turn ?? null };
+			if (seen.kind === "applied") return { at: seen.at, turn: seen.turn };
 
-			if (mine?.state === "expired" || mine?.state === "rejected") {
-				await this.terminal(action, { kind: "rejected", reason: mine.state === "rejected" && mine.reason !== undefined ? REFUSAL[mine.reason] : "expired" });
-
-				return null;
-			}
-
-			if (mine?.state === "revoked") {
-				await this.terminal(action, { kind: "cancelled", reason: "safety" });
-
-				return null;
-			}
-
-			if ((mine === undefined || mine.state === "queued") && clock.now() > until + 500) {
-				await this.terminal(action, { kind: "application-unknown", command });
+			if (seen.kind === "ended") {
+				await this.terminal(action, seen.outcome);
 
 				return null;
 			}
