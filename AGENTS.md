@@ -8,7 +8,7 @@ Start with:
 - `CONTEXT.md` for the vocabulary.
 - `docs/adr/README.md` for the decisions. Those in `docs/adr/human-approved/` win over `ai-approved/`. Read ADR-0031 before starting workers or committing.
 - `README.md` for the idea of the programming agent, the project's one agent, and ADR-0042 to ADR-0045 for its design.
-- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and the machine roles (`run/machines.md`, untracked, names your machines), GitHub Issues for what is broken now. `docs/history/` holds earlier setups (v0.1, Clef); don't take commands from it.
+- `docs/README.md` for the docs index, `sandbox/README.md` for running the agent, `RUNBOOK.md` for commands and the machine roles (`run/machines.md`, untracked, names your machines), GitHub Issues for what is broken now. Earlier agents and setups are at tags (below).
 
 Where code is, beyond `docs/ARCHITECTURE.md`:
 
@@ -52,7 +52,7 @@ Rules that are easy to break:
 ## Where things go
 
 - **Status lives in GitHub Issues.** What is broken, unfinished, next or waiting on the user is an issue, not a paragraph in a doc. Link the issue from the doc if a reader needs it.
-- **Results are dated files under `docs/results/`**, named `YYYY-MM-DD-name.md`, and never edited. A frozen file says so in its first lines. A new test or a rerun gets a new file; a correction goes in a new file that links the old one.
+- **Results, measurements and run notes live outside the repo.** The repo is for code and the docs that explain it. A doc or ADR states what a measurement showed where it matters, without linking a result file.
 - **Design docs and ADRs describe the desired state.** They never say "today", "built so far" or "not built yet". An ADR records a decision, not progress.
 - **One job per doc.** A doc is a how-to, a reference, an explanation or a tutorial, not a mix. Code that says it already (flags, tests) is not repeated in a doc. `CONTEXT.md` is a glossary only.
 - **Working notes stay in `.audit/` or `.scratch/`** (git-ignored). Don't commit them.

@@ -15,4 +15,4 @@ Minecraft stays on 1.21.11. The newer 26.x releases (Java 25, a port of the mod)
 
 ## Consequences
 
-Renderer and mod choices are benchmarked in `bench/RESULTS.md`; the stealth design is `docs/research/stealth_design.md`. The version check is in `docs/results/2026-10-22-version-check.md`.
+Renderer and mod choices are benchmarked in `bench/RESULTS.md`.

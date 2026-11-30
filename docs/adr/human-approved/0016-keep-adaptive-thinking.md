@@ -5,7 +5,7 @@
 
 ## Context
 
-Measured on the one-model agent of v0.1 (`docs/history/v0-1.md`, tag `v0.1`). Offline, Sonnet with thinking off (`between_tools`, low effort) was as accurate and faster. Live, thinking off entered lava in 10 of 10 runs, against 2 of 10 for adaptive (`docs/LIVE_TESTS.md`).
+Measured on the one-model agent of v0.1 (tag `v0.1`). Offline, Sonnet with thinking off (`between_tools`, low effort) was as accurate and faster. Live, thinking off entered lava in 10 of 10 runs, against 2 of 10 for adaptive (`docs/LIVE_TESTS.md`).
 
 ## Decision
 

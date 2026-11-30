@@ -22,7 +22,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 ## The agent
 
 - **agent**: the program that turns what the player's screen shows, read first as text (ADR-0047), into input: the **programming agent** (`sandbox/`), the only agent. **v0.1** is the tagged version, `v0.1`: the Python loop with one model, Claude Sonnet 5.5, doing everything.
-- **controller agent**: the agent before the programming agent: a mind that gave instructions to controllers which chose each input. It is at tag `controller-agent-final` (`agent-ts/`); the results in `docs/results/` from before then measure it. _Avoid_: old agent.
+- **controller agent**: the agent before the programming agent: a mind that gave instructions to controllers which chose each input. It is at tag `controller-agent-final` (`agent-ts/`). _Avoid_: old agent.
 - **player**: a human playing Minecraft (for example the user joining the server). The AI is **the agent**, never "the player"; its in-game character is `lamo`.
 - **harness**: the loop around the model: the programming agent's main loop (`sandbox/src/main-loop.ts`). The goal-first and blocking harnesses are at tag `harnesses-final` (ADR-0020), and the Python harness at tag `v0.1`.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It runs the programming agent, or seats a human, and reads the agent's records afterwards.

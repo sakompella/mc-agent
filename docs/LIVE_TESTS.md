@@ -339,4 +339,4 @@ The time is seconds of play, as the scored times are, so a rate-limit pause puts
 
 ## Results
 
-Results are dated files in `results/`, frozen and never edited; a new test gets a new file. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones. Frames from a Linux host's Mesa renderer differ from a Mac's: compare a new result with a baseline rerun on the same client machine, not with runs from another one. Results up to 2026-10-24 are mostly the controller agent's (tag `controller-agent-final`); its test switches and what live runs showed for each are in `results/2026-10-23-test-switch-evidence.md`. Results of 2026-10-09 and 2026-10-10 are in history/live-results-2026-10-09.md.
+Results, measurements and run notes are kept outside this repo. The client's FOV went from 70 to 90 on 2026-10-15 (ADR-0004): do not pool runs from before that date with later ones. Frames from a Linux host's Mesa renderer differ from a Mac's: compare a new result with a baseline rerun on the same client machine, not with runs from another one.
