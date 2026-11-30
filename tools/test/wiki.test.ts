@@ -1,5 +1,5 @@
-import { expect, test } from "bun:test";
-import { mkdtempSync, readdirSync, readFileSync } from "node:fs";
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, relative } from "node:path";
 import { loadGameData } from "../src/wiki/game-data.ts";
@@ -11,6 +11,8 @@ import { writeWikiFixture } from "./wiki-fixture.ts";
 const FIXTURE = mkdtempSync(join(tmpdir(), "wiki-fixture-"));
 
 writeWikiFixture(FIXTURE);
+
+afterAll(() => rmSync(FIXTURE, { recursive: true }));
 
 const SCOPE: Scope = { items: ["iron_pickaxe", "iron_ingot", "oak_planks", "cooked_beef", "stick"], blocks: ["iron_ore", "stone", "oak_leaves"], mobs: ["cow", "zombie"] };
 
@@ -121,7 +123,7 @@ test("a mob page says its drops and where it spawns", () => {
 test("the wiki is the same on every run, and writeWiki writes each page to its path", () => {
 	expect([...wikiPages(sampleData(), SCOPE)]).toEqual([...pages]);
 
-	const directory = mkdtempSync(join(tmpdir(), "wiki-"));
+	const directory = join(FIXTURE, "wiki");
 	const count = writeWiki(sampleData(), directory, SCOPE);
 	const written = filesBelow(directory).map((path) => relative(directory, path));
 

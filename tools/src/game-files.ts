@@ -6,7 +6,7 @@ import { VANILLA, VanillaManifest, VERSION } from "./make-launch-cmd.ts";
 import { CHECKOUT } from "./tool.ts";
 import { Zip } from "./zip.ts";
 
-/** The untracked work directory that holds the game's files for the tools that read them (the wiki, the run viewer). */
+/** The untracked work directory that holds the game's files for the tools that read them, such as the wiki. */
 export const GAME_FILES_DIRECTORY = join(CHECKOUT, "run", "game-files");
 
 const MAIN = join(CHECKOUT, "client", "main");
@@ -56,9 +56,11 @@ if (import.meta.main) {
 	const out = resolve(values.out ?? GAME_FILES_DIRECTORY);
 	const manifest = Schema.decodeUnknownSync(Schema.fromJsonString(VanillaManifest))(readFileSync(join(main, "versions", VANILLA, `${VANILLA}.json`), "utf8"));
 
+	const archive = Zip.read(readFileSync(jar));
+
 	rmSync(out, { recursive: true, force: true });
 
-	const count = extractGameFiles(Zip.read(readFileSync(jar)), out);
+	const count = extractGameFiles(archive, out);
 	// The generator deletes whatever else is in its output directory, so it gets one of its own.
 	const generated = join(out, "generated");
 

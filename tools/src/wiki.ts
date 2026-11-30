@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { parseArgs } from "node:util";
 import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
@@ -20,6 +21,11 @@ if (values.help === true) {
 }
 
 const gameFiles = resolve(values["game-files"] ?? GAME_FILES_DIRECTORY);
+
+if (!existsSync(join(gameFiles, "version.json"))) {
+	console.error(`no game files in ${gameFiles}; run bun tools/src/game-files.ts first`);
+	process.exit(1);
+}
 
 const out = resolve(values.out ?? DEFAULT_WIKI_DIRECTORY);
 
