@@ -127,7 +127,13 @@ const command = Command.make(
 			);
 
 			tokens.close();
-			const exported = [...results.values()].flatMap((result) => (result.kind === "skipped" ? [] : [result]));
+
+			const exported = selected.flatMap((run) => {
+				const result = results.get(run.id);
+
+				return result?.kind === "exported" ? [result] : [];
+			});
+
 			const candidates = exported.flatMap((result) => result.examples);
 			const examples = capSummaryShare(candidates, flags.summaryShare);
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
