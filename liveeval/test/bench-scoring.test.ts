@@ -92,7 +92,7 @@ test("only the player's first line after the question is the answer, and a numbe
 	expect(asked([]).score.fields).toEqual({ done: false, time_to_done_s: null, bench: { asked_s: 1, said: null, answer: 4 } });
 });
 
-test("the player's whisper to anyone answers like public chat, and other commands and players' whispers are not chat", () => {
+test("the player's whisper to anyone answers like public chat, and other commands and a whisper with no text are not chat", () => {
 	const question = "how many cows are in the pen?";
 	const spec = answer("tb_helper", question, 4);
 	const event = (player: string, type: string, field: string, text: string) => ({ tick: 1, ms: 1, player, type, [field]: text });

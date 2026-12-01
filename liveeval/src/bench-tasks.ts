@@ -331,7 +331,7 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 	{ name: "T5", cap_s: 600, criteria: [surface("leaves", LEAVES, 48, 12), surface("stone", STONE, 48, 4)], rules: RULES, revision: 2, play: drawn(request) },
 	{ name: "T6", cap_s: 600, criteria: [surface("leaves", LEAVES, 64, 60)], rules: RULES, revision: 2, play: drawn(waitingPlayer) },
 	{ name: "T7", cap_s: 600, criteria: [surface("grass", GRASS, 32, 120)], rules: NIGHT, revision: 3, play: drawn(zombies) },
-	{ name: "T8", cap_s: 300, criteria: [surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)], rules: RULES, revision: 4, play: drawn(pen) },
+	{ name: "T8", cap_s: 300, criteria: [surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)], rules: RULES, revision: 5, play: drawn(pen) },
 	{ name: "T9a", cap_s: 900, criteria: [{ kind: "Bell", label: "bell", nearest: 150, farthest: 300 }], rules: RULES, revision: 1, play: fixed("Ring the village bell.", score(BELL_RING, 1)) },
 	{ name: "T9b", cap_s: 600, criteria: [], rules: RULES, revision: 2, play: bell },
 	{ name: "T10", cap_s: 900, criteria: [surface("leaves", LEAVES, 32, 12), surface("grass", GRASS, 64, 200)], rules: DUSK, revision: 2, play: drawn(bed) },

@@ -75,13 +75,7 @@ export const benchStage = (
 		const [sx, sz] = template.start;
 
 		const chat = telemetry.events(serverRunId(runId)).pipe(
-			Effect.map((text) =>
-				serverEvents(text).flatMap((event): ChatLine[] => {
-					const line = spokenIn(event);
-
-					return line === undefined ? [] : [line];
-				}),
-			),
+			Effect.map((text) => serverEvents(text).flatMap((event) => spokenIn(event) ?? [])),
 			Effect.orElseSucceed((): ReadonlyArray<ChatLine> => []),
 		);
 
