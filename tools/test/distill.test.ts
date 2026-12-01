@@ -25,6 +25,7 @@ test("a turn reaches Inkling as the proxy builds it: words joined, thinking only
 
 	expect(historyMessage(message)).toEqual([{ role: "assistant", content: "ab", tool_calls: [{ type: "function", id: "t1", function: { name: "bash", arguments: '{"command":"ls"}' } }] }]);
 	expect(historyMessage(message, true)).toEqual(assistantMessage(message, true));
+	expect(assistantMessage(assistant([{ type: "thinking", thinking: "[Reasoning redacted]" }]), true)).toEqual([]);
 	expect(assistantMessage(message, true)[0]?.content).toEqual([
 		{ type: "thinking", thinking: "plan" },
 		{ type: "text", text: "ab" },
@@ -65,7 +66,7 @@ test("a replay compacts past the background start, keeps the newest turns, and s
 
 	expect(first?.cut).toBe(cutFor(messages, counts, 0, first?.at ?? 0, policy.keepRecentTokens));
 	expect((first?.cut ?? 0) < (first?.at ?? 0)).toBe(true);
-	expect(first?.summarized.length).toBe(first?.cut);
+	expect(asked[0]).toBe(first?.at);
 	expect(asked).toEqual(compactions.map((compaction) => compaction.at));
 	expect(windows.every((window) => "start" in window && window.tokens <= 65_536 - policy.reserveTokens)).toBe(true);
 });
@@ -88,10 +89,13 @@ test("a turn is flagged for a name its real context held but its window lacks, n
 });
 
 test("summary sampling caps loss-bearing summary tokens, without changing action examples", () => {
-	const example = (kind: Example["meta"]["kind"], trained: number): Example => ({ messages: [], meta: { run: "r", kind, turns: [], tokens: trained + 10, trained } });
+	const example = (kind: Example["meta"]["kind"], trained: number): Example => ({ messages: [], meta: { run: "r", kind, turns: [trained], tokens: trained + 10, trained } });
 	const action = example("segment", 90);
 	const summaries: [Example, Example, Example] = [example("summary", 20), example("summary", 20), example("summary", 10)];
-	expect(capSummaryShare([action, ...summaries], 0.25)).toEqual([action, summaries[0], summaries[2]]);
+	const chosen = capSummaryShare([action, ...summaries], 0.25);
+	expect(chosen).toContain(action);
+	expect(chosen.filter((item) => item.meta.kind === "summary").reduce((sum, item) => sum + item.meta.trained, 0)).toBeLessThanOrEqual(30);
+	expect(new Set(capSummaryShare([...summaries].reverse().concat(action), 0.25))).toEqual(new Set(chosen));
 	expect(capSummaryShare([action, ...summaries], 0)).toEqual([action]);
 	expect(capSummaryShare([action, ...summaries], 1)).toEqual([action, ...summaries]);
 });
@@ -107,7 +111,6 @@ test("completion-check filtering masks an unsupported claim, but keeps one after
 		targets: [[], [{ role: "assistant", content: "I have completed the objective" }]],
 		counts: [10, 10],
 		targetCounts: [0, 10],
-		openingTokens: 0,
 		open: [],
 		windows: [{ at: 1, start: 0, compaction: null, tokens: 10 }],
 		summaries: [],
@@ -136,4 +139,44 @@ test("completion-check filtering masks an unsupported claim, but keeps one after
 	expect(segment?.meta.turns).toEqual([0]);
 	expect(segment?.messages).toHaveLength(1);
 	expect(segment?.meta.tokens).toBe(10);
+});
+
+test("replay refuses non-finite counts before asking for a summary, and cutFor does not cut below keep", async () => {
+	const messages = [assistant([{ type: "text", text: "x" }]), assistant([{ type: "text", text: "y" }])];
+
+	const input = {
+		messages,
+		openingTokens: 0,
+		window: 65536,
+		policy: compactionFor(65536),
+		delay: () => 0,
+		summarize: async () => {
+			throw new Error("must not summarize");
+		},
+	};
+
+	for (const count of [Infinity, NaN, -1]) await expect(replay({ ...input, counts: [count, 10] })).rejects.toThrow("finite non-negative");
+	expect(cutFor(messages, [10, 10], 0, 2, 8000)).toBeUndefined();
+});
+
+test("a delayed summary receives its compaction-start index even when the blocking threshold forces it to land", async () => {
+	const messages = Array.from({ length: 40 }, (_, at) => assistant([{ type: "text", text: "x" }], at));
+	const asked: number[] = [];
+
+	const result = await replay({
+		messages,
+		counts: messages.map(() => 2000),
+		openingTokens: 1000,
+		window: 65536,
+		policy: compactionFor(65536),
+		delay: () => 20,
+		summarize: async (_, started) => {
+			asked.push(started);
+
+			return { text: "summary", tokens: 100 };
+		},
+	});
+
+	expect(asked[0]).toBe(21);
+	expect(result.compactions[0]?.at).toBe(25);
 });

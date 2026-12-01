@@ -4,27 +4,35 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { falseClaims } from "../src/distill/claims.ts";
 
-test("completed digging and ascent claims are checked against the speaker's prior server records, not planned actions or another player", () => {
+test("dig claims use attempt counts, affirmative subjects and a nearby settled height, not end height", () => {
 	const dir = mkdtempSync(join(tmpdir(), "distill-claims-"));
+	const row = (type: string, ms: number, extra: { y?: number; message?: string }) => ({ type, ms, player: "agent", ...extra });
 
 	try {
 		const rows = [
-			{ type: "tick", ms: 1, player: "agent", y: 116 },
-			{ type: "block_break", ms: 2, player: "agent" },
-			{ type: "tick", ms: 3, player: "agent", y: 112 },
-			{ type: "tick", ms: 4, player: "other", y: 116 },
-			{ type: "chat", ms: 5, player: "agent", message: "I will climb back out" },
-			{ type: "chat", ms: 6, player: "agent", message: "Dug 5 of 5 blocks down" },
-			{ type: "chat", ms: 7, player: "agent", message: "I climbed back out" },
-			{ type: "tick", ms: 8, player: "agent", y: 116 },
-			{ type: "chat", ms: 9, player: "agent", message: "I climbed back out" },
+			row("tick", 0, { y: 116 }),
+			...Array.from({ length: 6 }, (_, i) => row("block_break", i + 1, {})),
+			row("chat", 10, { message: "Starting over: digging straight down" }),
+			row("block_break", 11, {}),
+			row("chat", 12, { message: "Dug 1 of 5" }),
+			row("block_break", 13, {}),
+			row("chat", 20, { message: "Dug 5 of 5 blocks" }),
+			row("chat", 21, { message: "I haven't climbed back out yet" }),
+			row("chat", 22, { message: "once climbed back out" }),
+			row("chat", 30, { message: "I climbed back out" }),
+			row("tick", 2030, { y: 112 }),
+			row("tick", 3000, { y: 116 }),
+			row("chat", 3010, { message: "I've climbed back out" }),
+			row("tick", 5010, { y: 116 }),
+			row("tick", 20000, { y: 100 }),
+			row("chat", 20010, { message: "Starting over: digging down" }),
+			...Array.from({ length: 6 }, (_, i) => row("block_break", 20011 + i, {})),
+			row("chat", 20020, { message: "Dug 5 of 5" }),
 		];
 
-		writeFileSync(join(dir, "server.jsonl"), rows.map((row) => JSON.stringify(row)).join("\n"));
-		expect(falseClaims(dir, "Dig down and climb back out").map((claim) => claim.at)).toEqual([6, 7]);
+		writeFileSync(join(dir, "server.jsonl"), rows.map((event) => JSON.stringify(event)).join("\n") + "\n{truncated");
+		expect(falseClaims(dir, "Dig down and climb back out").map((claim) => claim.at)).toEqual([20, 30]);
 		expect(falseClaims(dir, "Make a crafting table")).toEqual([]);
-		writeFileSync(join(dir, "server.jsonl"), [...rows, { type: "tick", ms: 10, player: "agent", y: 112 }].map((row) => JSON.stringify(row)).join("\n"));
-		expect(falseClaims(dir, "Dig down and climb back out").map((claim) => claim.at)).toEqual([6, 7, 9]);
 	} finally {
 		rmSync(dir, { recursive: true });
 	}

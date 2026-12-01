@@ -1,16 +1,14 @@
 """Inkling token counts for the distillation exporter (`bun tools/src/distill-export.ts`), over stdin and stdout.
 
 Each input line is a JSON request, and each answers with one JSON line:
-- `{"op": "messages", "messages": [...]}`: `{"base": B, "counts": [...]}`, the tokens of each cookbook message alone and of an empty prompt. TMLv0
+- `{"messages": [...]}`: `{"base": B, "counts": [...]}`, the tokens of each cookbook message alone and of an empty prompt. TMLv0
   frames each message on its own, so a prompt's tokens are `B` plus the counts of its messages.
-- `{"op": "example", "messages": [...]}`: `{"tokens": N, "weighted": W}`, the supervised example as Tinker trains on it, on the messages marked `trainable` (`TrainOnWhat.CUSTOMIZED`).
 """
 
 import argparse
 import json
 import sys
 
-from tinker_cookbook.renderers import TrainOnWhat
 from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
@@ -38,25 +36,14 @@ def main() -> None:
         request = json.loads(line)
         messages = request["messages"]
 
-        if request["op"] == "messages":
-            answer = {
-                "base": base,
-                "counts": [
-                    length(
-                        renderer.build_generation_prompt([message], effort=args.effort)
-                    )
-                    - base
-                    for message in messages
-                ],
-            }
-        else:
-            model_input, weights = renderer.build_supervised_example(
-                messages, TrainOnWhat.CUSTOMIZED, effort=args.effort
-            )
-            answer = {
-                "tokens": length(model_input),
-                "weighted": int((weights > 0).sum()),
-            }
+        answer = {
+            "base": base,
+            "counts": [
+                length(renderer.build_generation_prompt([message], effort=args.effort))
+                - base
+                for message in messages
+            ],
+        }
 
         sys.stdout.write(json.dumps(answer) + "\n")
         sys.stdout.flush()

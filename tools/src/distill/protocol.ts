@@ -62,7 +62,10 @@ const toolMessage = (message: ToolResultMessage): CookbookMessage[] | undefined 
  */
 export const assistantMessage = (message: AssistantMessage, thinking: boolean): CookbookMessage[] => {
 	const words = message.content.flatMap((part) => (part.type === "text" && kept(part.text) ? [part.text] : [])).join("");
-	const thought = thinking ? message.content.flatMap((part) => (part.type === "thinking" && kept(part.thinking) ? [part.thinking.trim()] : [])).join("\n\n") : "";
+
+	const thought = thinking
+		? message.content.flatMap((part) => (part.type === "thinking" && kept(part.thinking) && part.thinking.trim() !== "[Reasoning redacted]" ? [part.thinking.trim()] : [])).join("\n\n")
+		: "";
 
 	const calls: CookbookCall[] = message.content.flatMap((part) =>
 		part.type === "toolCall" ? [{ type: "function" as const, id: part.id, function: { name: part.name, arguments: JSON.stringify(part.arguments) } }] : [],

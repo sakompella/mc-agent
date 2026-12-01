@@ -47,8 +47,12 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	if (transcript === undefined) return { kind: "skipped", why: "no main conversation" };
 
 	if (transcript.tools.some((tool) => tool.name === "compact")) return { kind: "skipped", why: "it has the compact tool (shelley compaction)" };
-	const { messages } = transcript;
+
+	if (transcript.messages.some((message) => historyMessage(message) === undefined)) return { kind: "skipped", why: "main conversation contains images: teacher actions depend on unseen input" };
 	const play = readPlay(run.agentDir);
+	const tail = tailStart(play);
+	const tailAt = transcript.messages.findIndex((message) => message.role === "assistant" && tail !== undefined && message.timestamp >= tail.at);
+	const messages = tailAt < 0 ? transcript.messages : transcript.messages.slice(0, tailAt);
 	const open = opening(transcript.system, transcript.tools);
 	const history = messages.map((message) => historyMessage(message, options.historyThinking));
 	const targets = messages.map((message) => (message.role === "assistant" ? assistantMessage(message, options.thinking === "thinking") : []));
@@ -95,10 +99,8 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		},
 	});
 
-	const tail = tailStart(play);
-
 	const { examples, notes } = cutExamples(
-		{ run: run.id, messages, history, targets, counts, targetCounts, openingTokens, open, windows, summaries, tail: tail?.at },
+		{ run: run.id, messages, history, targets, counts, targetCounts, open, windows, summaries, tail: tail?.at },
 		options.unit,
 		options.window,
 		options.keepFlagged,

@@ -57,7 +57,7 @@ const command = Command.make(
 			Flag.withDefault("actions"),
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),
 		),
-		historyThinking: Flag.Boolean("history-thinking").pipe(Flag.withDefault(false), Flag.withDescription("retain earlier assistant thinking in history, as the thinking-preserving proxy does")),
+		historyThinking: Flag.Boolean("history-thinking").pipe(Flag.withDefault(false), Flag.withDescription("retain earlier assistant thinking in history")),
 		unit: Flag.Literals("unit", ["segment", "turn"]).pipe(Flag.withDefault("segment"), Flag.withDescription("one example per segment between compactions, or per turn")),
 		jitter: Flag.Int("jitter").pipe(Flag.withDefault(0), Flag.withDescription("the most turns each summary lands after its compaction starts, drawn per compaction from the run id")),
 		window: Flag.Int("window").pipe(
@@ -86,8 +86,7 @@ const command = Command.make(
 			if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking)
 				return yield* fail("distill-export", "--thinking thinking with --unit segment requires --history-thinking, for the thinking-preserving proxy");
 
-			if (flags.unit === "segment" && flags.historyThinking && flags.thinking === "actions")
-				return yield* fail("distill-export", "--history-thinking with --unit segment requires --thinking thinking, because a segment trains whole assistant messages");
+			if (flags.historyThinking && flags.thinking !== "thinking") return yield* fail("distill-export", "--history-thinking requires --thinking thinking");
 			const baseUrl = process.env["ANTHROPIC_BASE_URL"];
 			const apiKey = process.env["ANTHROPIC_API_KEY"];
 

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import type { Message } from "../../../sandbox/src/records.ts";
 import { missingContext, windowText } from "./flags.ts";
 import { historyMessage, type CookbookMessage } from "./protocol.ts";
@@ -29,7 +30,6 @@ export type Replayed = {
 	readonly targets: readonly (readonly CookbookMessage[])[];
 	readonly counts: readonly number[];
 	readonly targetCounts: readonly number[];
-	readonly openingTokens: number;
 	readonly open: readonly CookbookMessage[];
 	readonly windows: readonly Window[];
 	/** Each compaction's summary as the user message that heads the context after it, with its tokens. */
@@ -155,18 +155,27 @@ export const cutExamples = (replayed: Replayed, unit: "turn" | "segment", maxTok
 	return { examples: unit === "turn" ? perTurn(replayed, notes) : perSegment(replayed, notes), notes: notes.map(({ note }) => note) };
 };
 
+const summaryOrder = (example: Example): string =>
+	createHash("sha256")
+		.update(`summary-v1/${example.meta.run}/${example.meta.turns.join(",")}`)
+		.digest("hex");
+
 /** Caps summary supervision by trained tokens; conditioning summaries are never removed from action examples. */
 export const capSummaryShare = (candidates: readonly Example[], share: number): Example[] => {
 	const actionTokens = candidates.filter((example) => example.meta.kind !== "summary").reduce((sum, example) => sum + example.meta.trained, 0);
 	const budget = share === 1 ? Number.POSITIVE_INFINITY : (actionTokens * share) / (1 - share);
 	let summaryTokens = 0;
 
-	return candidates.filter((example) => {
-		if (example.meta.kind !== "summary") return true;
+	const summaries = candidates.filter((example) => example.meta.kind === "summary").toSorted((a, b) => summaryOrder(a).localeCompare(summaryOrder(b)));
 
-		if (summaryTokens + example.meta.trained > budget) return false;
-		summaryTokens += example.meta.trained;
+	const selected = new Set(
+		summaries.filter((example) => {
+			if (summaryTokens + example.meta.trained > budget) return false;
+			summaryTokens += example.meta.trained;
 
-		return true;
-	});
+			return true;
+		}),
+	);
+
+	return candidates.filter((example) => example.meta.kind !== "summary" || selected.has(example));
 };

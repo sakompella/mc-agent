@@ -8,15 +8,15 @@ export const summaryMessage = (summary: string, timestamp: number): UserMessage 
 	timestamp,
 });
 
-/** A compaction of the replay: at the turn of message `at`, the messages before `cut` (from `from`, after the summary before them, if any) were summarized. */
-export type Compaction = { readonly at: number; readonly from: number; readonly cut: number; readonly summarized: readonly Message[]; readonly summary: UserMessage; readonly summaryTokens: number };
+/** A landed compaction: at message `at`, the history before `cut` was replaced by this summary. */
+export type Compaction = { readonly at: number; readonly cut: number; readonly summary: UserMessage; readonly summaryTokens: number };
 
 /** What the model is sent before the turn of message `at`: the opening, the summary of `compaction` if any, then the messages from `start` up to `at`. Null where it would not fit. */
 export type Window = { readonly at: number; readonly compaction: number | null; readonly start: number; readonly tokens: number } | { readonly at: number; readonly unfit: true };
 
 export type ReplayInput = {
 	readonly messages: readonly Message[];
-	/** Each message's tokens in Inkling's request; Infinity for one it cannot be sent (an image). */
+	/** Each message's finite token count in Inkling's request. */
 	readonly counts: readonly number[];
 	/** The tokens of the opening (system prompt and tools) with an empty prompt's. */
 	readonly openingTokens: number;
@@ -33,7 +33,7 @@ const sum = (counts: readonly number[], from: number, to: number): number => cou
 
 /**
  * Where a compaction before the turn of message `at` cuts, as pi-durable's `selectCut` does: back from the newest message until `keep` tokens are kept, then at the
- * first user or assistant message at or after there. Undefined when nothing before it would be summarized.
+ * first user or assistant message at or after there. Uses tokenizer counts instead of the live character estimate. Undefined when keep is not reached or nothing can be summarized.
  */
 export const cutFor = (messages: readonly Message[], counts: readonly number[], from: number, at: number, keep: number): number | undefined => {
 	let kept = 0;
@@ -44,6 +44,8 @@ export const cutFor = (messages: readonly Message[], counts: readonly number[], 
 
 		if (kept >= keep) break;
 	}
+
+	if (kept < keep) return undefined;
 
 	const candidates = messages.slice(0, at).flatMap((message, position) => (position > from && (message.role === "user" || message.role === "assistant") ? [position] : []));
 	const cut = candidates.find((candidate) => candidate >= index) ?? candidates.at(-1);
@@ -57,12 +59,16 @@ export const cutFor = (messages: readonly Message[], counts: readonly number[], 
  */
 export const replay = async (input: ReplayInput): Promise<{ readonly windows: Window[]; readonly compactions: Compaction[] }> => {
 	const { messages, counts, policy } = input;
+
+	if (counts.length !== messages.length || !counts.every((count) => Number.isFinite(count) && count >= 0)) throw new Error("replay needs one finite non-negative count per message");
+
+	if (!Number.isFinite(input.openingTokens)) throw new Error("replay needs a finite opening count");
 	const blocking = input.window - policy.reserveTokens;
 	const backgroundStart = blocking - policy.backgroundTokens;
 	const windows: Window[] = [];
 	const compactions: Compaction[] = [];
 	let start = 0;
-	let pending: { readonly cut: number; readonly lands: number } | null = null;
+	let pending: { readonly cut: number; readonly lands: number; readonly started: number } | null = null;
 	let turn = 0;
 
 	const size = (at: number): number => input.openingTokens + (compactions.at(-1)?.summaryTokens ?? 0) + sum(counts, start, at);
@@ -73,15 +79,17 @@ export const replay = async (input: ReplayInput): Promise<{ readonly windows: Wi
 		if (pending === null && size(at) > backgroundStart) {
 			const cut = cutFor(messages, counts, start, at, policy.keepRecentTokens);
 
-			if (cut !== undefined) pending = { cut, lands: turn + input.delay(compactions.length) };
+			if (cut !== undefined) pending = { cut, lands: turn + input.delay(compactions.length), started: at };
 		}
 
 		if (pending !== null && (turn >= pending.lands || size(at) > blocking)) {
 			const head = compactions.at(-1)?.summary;
 			const summarized = [...(head === undefined ? [] : [head]), ...messages.slice(start, pending.cut)];
-			const { text, tokens } = await input.summarize(summarized, at);
+			const { text, tokens } = await input.summarize(summarized, pending.started);
 
-			compactions.push({ at, from: start, cut: pending.cut, summarized, summary: summaryMessage(text, message.timestamp), summaryTokens: tokens });
+			if (!Number.isFinite(tokens) || tokens < 0) throw new Error("summary needs a finite non-negative count");
+
+			compactions.push({ at, cut: pending.cut, summary: summaryMessage(text, message.timestamp), summaryTokens: tokens });
 			start = pending.cut;
 			pending = null;
 		}

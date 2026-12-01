@@ -1,7 +1,7 @@
 import { Database } from "bun:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { type AssistantMessage, type EntryRecord, type Message, messageText } from "../../../sandbox/src/records.ts";
+import { type EntryRecord, type Message, messageText } from "../../../sandbox/src/records.ts";
 import { RUN_OVER } from "../../../sandbox/src/main-loop/prompts.ts";
 import type { ToolDeclaration } from "./protocol.ts";
 
@@ -88,9 +88,21 @@ export const readTranscript = (runDir: string): Transcript | undefined => {
 };
 
 /** What the trace says of a run's play: when each main turn started and how much was played by then, the deaths and the game actions, in ms since the epoch. */
-export type Play = { readonly turns: readonly { readonly start: number; readonly playedMs: number }[]; readonly deaths: readonly number[]; readonly actions: readonly number[] };
+export type Play = {
+	readonly turns: readonly { readonly start: number; readonly playedMs: number; readonly latencyMs?: number; readonly failed?: boolean }[];
+	readonly deaths: readonly number[];
+	readonly actions: readonly number[];
+	readonly said?: boolean;
+};
 
-type TraceLine = { readonly kind?: string; readonly name?: string; readonly parent?: string | null; readonly start?: string; readonly attrs?: { readonly playedMs?: number } };
+type TraceLine = {
+	readonly kind?: string;
+	readonly name?: string;
+	readonly parent?: string | null;
+	readonly start?: string;
+	readonly status?: string;
+	readonly attrs?: { readonly playedMs?: number; readonly latencyMs?: number };
+};
 
 export const readPlay = (runDir: string): Play => {
 	const path = join(runDir, "control", "trace.jsonl");
@@ -111,8 +123,13 @@ export const readPlay = (runDir: string): Play => {
 	const at = (line: TraceLine): number => Date.parse(line.start ?? "");
 
 	return {
-		turns: lines.flatMap((line) => (line.kind === "turn" && line.name === "main" && line.parent === null ? [{ start: at(line), playedMs: line.attrs?.playedMs ?? 0 }] : [])),
+		turns: lines.flatMap((line) =>
+			line.kind === "turn" && line.name === "main" && line.parent === null
+				? [{ start: at(line), playedMs: line.attrs?.playedMs ?? 0, latencyMs: line.attrs?.latencyMs ?? 0, failed: line.status === "error" }]
+				: [],
+		),
 		deaths: lines.flatMap((line) => (line.kind === "event" && line.name === "death" ? [at(line)] : [])),
+		said: lines.some((line) => line.kind === "game-action" && line.name === "say"),
 		actions: lines.flatMap((line) => (line.kind === "game-action" ? [at(line)] : [])),
 	};
 };
@@ -130,5 +147,3 @@ export const statedPlayedMs = (messages: readonly Message[], at: number): number
 
 	return match === null ? 0 : (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) * 1000;
 };
-
-export type { AssistantMessage, Message };

@@ -1,4 +1,4 @@
-"""Supervised fine-tuning of Inkling on a distillation export through Tinker. A scaffold: no run has been made with it yet.
+"""Supervised fine-tuning of Inkling on a distillation export through Tinker.
 
     uv run python train.py file_path=OUT/examples.jsonl log_path=CHECKPOINT_DIR [num_epochs=2] [batch_size=8] [effort=0.9]
 
@@ -12,6 +12,7 @@ import random
 
 import chz
 import tinker
+from tinker import EncodedTextChunk
 from tinker_cookbook.renderers import TrainOnWhat
 from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
 from tinker_cookbook.supervised import train
@@ -58,9 +59,18 @@ class ConversationsBuilder(SupervisedDatasetBuilder):
                 model_input, weights = renderer.build_supervised_example(
                     messages, TrainOnWhat.CUSTOMIZED, effort=self.effort
                 )
+                size = sum(
+                    len(chunk.tokens)
+                    for chunk in model_input.chunks
+                    if isinstance(chunk, EncodedTextChunk)
+                )
+                if size > self.max_length:
+                    raise ValueError(
+                        f"example {len(datums) + 1} has {size} tokens, above {self.max_length}"
+                    )
                 datums.append(
                     datum_from_model_input_weights(
-                        model_input, weights, self.max_length, reduction="mean"
+                        model_input, weights, self.max_length, reduction="none"
                     )
                 )
         return Conversations(datums, self.batch_size), None

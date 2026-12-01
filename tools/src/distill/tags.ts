@@ -33,8 +33,6 @@ const DOC_FILE = /(?:\/node_modules\/mcsdk|\/work\/docs|docs)\/[\w./-]+\.(?:ts|m
 /** The tags' thresholds: errors of a wrong shape and their share of tool calls, rereads of one doc file, doc reads and their share of calls, the p90 model latency and the model's share of play. */
 const LIMITS = { apiErrors: 3, apiShare: 0.1, rereads: 3, docReads: 8, docShare: 0.3, slowP90Ms: 15_000, failedTurns: 3, failedShare: 0.1, modelShare: 0.6, workingRuns: 3 };
 
-const textOf = (message: Message): string => (message.role === "assistant" ? "" : messageText(message.content));
-
 /** What a call names that may be a doc: a bash command, or the path the read tool reads; nothing for another tool. */
 const looked = (name: string, args: AssistantMessage["content"][number] & { type: "toolCall" }): string => {
 	if (name === "bash") return String(args.arguments["command"] ?? "");
@@ -57,40 +55,32 @@ const docReads = (message: AssistantMessage): (readonly string[] | null)[] =>
 
 const quantile = (values: readonly number[], q: number): number => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 
-type TurnLine = {
-	readonly kind?: string;
-	readonly name?: string;
-	readonly parent?: string | null;
-	readonly status?: string;
-	readonly attrs?: { readonly latencyMs?: number; readonly playedMs?: number };
-};
+/** Failed, non-documentation call results that report a wrong SDK/API shape. */
+export const apiMisuse = (messages: readonly Message[]): number => {
+	const nonDocs = new Set(
+		messages.flatMap((message) => {
+			if (message.role !== "assistant") return [];
+			const calls = message.content.filter((part) => part.type === "toolCall");
+			const reads = docReads(message);
 
-/** The latency of each main turn, how many failed, and the play time at the last, from the trace. */
-const turnTimes = (agentDir: string) => {
-	const path = join(agentDir, "control", "trace.jsonl");
+			return calls.flatMap((part, index) => (reads[index] === null ? [part.id] : []));
+		}),
+	);
 
-	const turns = existsSync(path)
-		? readFileSync(path, "utf8")
-				.split("\n")
-				.flatMap((line): TurnLine[] => {
-					try {
-						// SAFETY: a trace line is the broker's JSON object; only the fields read here are used, each checked where it is read.
-						const parsed = line.length === 0 ? undefined : (JSON.parse(line) as TurnLine);
+	return messages.filter((message) => {
+		if (message.role !== "toolResult" || !nonDocs.has(message.toolCallId)) return false;
+		const text = messageText(message.content);
+		const failed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
 
-						return parsed?.kind === "turn" && parsed.name === "main" && parsed.parent === null ? [parsed] : [];
-					} catch {
-						return [];
-					}
-				})
-		: [];
-
-	return { latencies: turns.map((turn) => turn.attrs?.latencyMs ?? 0), failed: turns.filter((turn) => turn.status === "error").length, playedMs: turns.at(-1)?.attrs?.playedMs ?? 0 };
+		return failed && API_ERROR.test(text);
+	}).length;
 };
 
 /** What the tags were decided from, beside the tags. */
 export type TagEvidence = {
 	readonly falseClaims: readonly ClaimMismatch[];
 	readonly apiErrors: number;
+	readonly said: boolean;
 	readonly docReads: number;
 	readonly calls: number;
 	readonly maxRereads: number;
@@ -120,10 +110,14 @@ const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 		).values(),
 	];
 
-	const { latencies, failed, playedMs } = turnTimes(agentDir);
+	const play = readPlay(agentDir);
+	const latencies = play.turns.map((turn) => turn.latencyMs ?? 0);
+	const failed = play.turns.filter((turn) => turn.failed).length;
+	const playedMs = play.turns.at(-1)?.playedMs ?? 0;
 
 	return {
-		apiErrors: messages.filter((message) => message.role !== "assistant" && API_ERROR.test(textOf(message))).length,
+		apiErrors: apiMisuse(messages),
+		said: play.said ?? false,
 		docReads: docCalls.length,
 		calls: reads.length,
 		maxRereads: Math.max(0, ...perFile.map((list) => list.length - 1)),
@@ -133,16 +127,16 @@ const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 		failedTurns: failed,
 		p90Ms: quantile(latencies, 0.9),
 		modelShare: playedMs === 0 ? 0 : latencies.reduce((sum, ms) => sum + ms, 0) / playedMs,
-		programRuns: readPlay(agentDir).actions.length > 0 ? cleanProgramRuns(agentDir) : 0,
+		programRuns: play.actions.length > 0 ? cleanProgramRuns(agentDir) : 0,
 	};
 };
 
-/** The failure tags of a run, from its record and its agent's records, with what they were decided from. A run that met its objective gets only `model_errors` and `slow_turns`. */
 const rereadLoop = (evidence: TagEvidence): boolean =>
 	evidence.maxRereads >= LIMITS.rereads || evidence.rereadsAfterCompaction > 0 || (evidence.docReads >= LIMITS.docReads && evidence.docReads >= LIMITS.docShare * evidence.calls);
 
-const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective, run.agentDir));
+const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective));
 
+/** Record-backed failure tags; successful runs can still have model errors, slow turns or false claims. */
 export const tagRun = (run: TaggedRun): Tagged => {
 	const evidence = { ...evidenceOf(run.agentDir), falseClaims: claimEvidence(run) };
 	const tags: FailureTag[] = [];
@@ -159,7 +153,7 @@ export const tagRun = (run: TaggedRun): Tagged => {
 
 	if (rereadLoop(evidence)) tags.push("doc_reread_loop");
 
-	if ((run.said !== undefined || /\b(?:answer|say|tell)\b/i.test(run.objective)) && !(run.said ?? said(run.agentDir))) tags.push("no_answer");
+	if ((run.said !== undefined || /\b(?:answer|say|tell)\b/i.test(run.objective)) && !(run.said ?? evidence.said)) tags.push("no_answer");
 
 	if (!run.frames && !["entities", "visibleSurfaces", "around", "heightGrid"].some((read) => run.reads.includes(read))) tags.push("blind_config");
 
@@ -177,16 +171,16 @@ const cleanProgramRuns = (agentDir: string): number => {
 	return existsSync(dir)
 		? readdirSync(dir).filter((file) => {
 				// SAFETY: a bash record is the runtime's JSON object (`sandbox/src/bash.ts`); only the fields read here are used, each checked where it is read.
-				const record = JSON.parse(readFileSync(join(dir, file), "utf8")) as BashLine;
+				let record: BashLine;
+
+				try {
+					// SAFETY: runtime-owned bash record; only the checked fields below are read.
+					record = JSON.parse(readFileSync(join(dir, file), "utf8")) as BashLine;
+				} catch {
+					return false;
+				}
 
 				return (record.command ?? "").includes("bun run") && record.end?.status?.kind === "exited" && record.end.status.code === 0;
 			}).length
 		: 0;
-};
-
-/** Whether the player said anything in the game's chat, by the trace's `say` actions. */
-const said = (agentDir: string): boolean => {
-	const path = join(agentDir, "control", "trace.jsonl");
-
-	return existsSync(path) && readFileSync(path, "utf8").includes('"kind":"game-action","name":"say"');
 };

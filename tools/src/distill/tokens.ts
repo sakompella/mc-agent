@@ -5,8 +5,6 @@ import type { CookbookMessage } from "./protocol.ts";
 export type Tokens = {
 	/** The tokens of each message alone, and of an empty prompt: a prompt's tokens are `base` plus its messages' (TMLv0 frames each message on its own). */
 	messages(messages: readonly CookbookMessage[]): Promise<{ readonly base: number; readonly counts: readonly number[] }>;
-	/** A supervised example's tokens, and how many of them it trains on. */
-	example(messages: readonly CookbookMessage[]): Promise<{ readonly tokens: number; readonly weighted: number }>;
 	close(): void;
 };
 
@@ -37,7 +35,7 @@ export const openTokens = (training: string): Tokens => {
 		}
 	};
 
-	const ask = <T>(request: { readonly op: "messages" | "example"; readonly messages: readonly CookbookMessage[] }): Promise<T> => {
+	const ask = <T>(request: { readonly messages: readonly CookbookMessage[] }): Promise<T> => {
 		const answer = queue.then(async () => {
 			child.stdin.write(`${JSON.stringify(request)}\n`);
 			await child.stdin.flush();
@@ -55,8 +53,7 @@ export const openTokens = (training: string): Tokens => {
 	};
 
 	return {
-		messages: (messages) => ask({ op: "messages", messages }),
-		example: (messages) => ask({ op: "example", messages }),
+		messages: (messages) => ask({ messages }),
 		close: () => {
 			void child.stdin.end();
 		},
