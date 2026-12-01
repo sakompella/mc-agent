@@ -149,8 +149,12 @@ const FIXED_FLAGS: readonly string[] = [
 	String(RESOURCE_LIMITS.memoryBytes),
 	"--pids-limit",
 	String(RESOURCE_LIMITS.pids),
+	"--cpus",
+	String(RESOURCE_LIMITS.cpus),
 	"--ulimit",
 	`fsize=${RESOURCE_LIMITS.fileBytes}:${RESOURCE_LIMITS.fileBytes}`,
+	"--ulimit",
+	`nofile=${RESOURCE_LIMITS.openFiles}:${RESOURCE_LIMITS.openFiles}`,
 	"--network",
 	"none",
 	"--cap-drop",
@@ -473,7 +477,7 @@ export const launch = async <Stdio extends "inherit" | "pipe">(
 		await proc.exited;
 		rmSync(configDir, { recursive: true, force: true });
 
-		return Result.err(new Refused({ message: "container cgroup limits do not match required memory and process limits" }));
+		return Result.err(new Refused({ message: "container cgroup limits do not match required memory, process and CPU limits" }));
 	}
 
 	const released = Result.try(() => {

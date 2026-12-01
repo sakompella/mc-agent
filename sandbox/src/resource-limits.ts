@@ -3,7 +3,11 @@ import { type Static, Type } from "typebox";
 export const ResourceLimits = Type.Object({
 	memoryBytes: Type.Number(),
 	pids: Type.Number(),
+	/** The CPUs' worth of time the container may use; manifests from before the limit lack it. */
+	cpus: Type.Optional(Type.Number()),
 	fileBytes: Type.Number(),
+	/** The open file descriptors of each process; manifests from before the limit lack it. */
+	openFiles: Type.Optional(Type.Number()),
 	workspaceSoftBytes: Type.Number(),
 	workspaceSoftEntries: Type.Number(),
 	workspaceSampleMs: Type.Number(),
@@ -17,7 +21,9 @@ export const ResourceLimits = Type.Object({
 export const RESOURCE_LIMITS = {
 	memoryBytes: 512 * 1024 * 1024,
 	pids: 128,
+	cpus: 2,
 	fileBytes: 64 * 1024 * 1024,
+	openFiles: 1024,
 	workspaceSoftBytes: 256 * 1024 * 1024,
 	workspaceSoftEntries: 10_000,
 	workspaceSampleMs: 1000,
