@@ -20,7 +20,7 @@ case "$MODE" in
   *) echo "mode must be init or fbo" >&2; exit 2 ;;
 esac
 
-# shellcheck disable=SC2086
+# shellcheck disable=SC2086 # HS_ARGS is empty or several arguments, so it must split
 exec "$ROOT/tools/guard/guard" --deadline-ms 3000 $HS_ARGS --log "$OUT/guard-$MODE-$STAMP.jsonl" -- \
   "$JAVA" -XstartOnFirstThread -Djava.awt.headless=true -Dapple.awt.UIElement=true \
   -Dorg.lwjgl.system.SharedLibraryExtractPath="$HERE/build/natives" \

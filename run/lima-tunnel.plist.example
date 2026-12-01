@@ -1,16 +1,17 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- USER is the Mac user, SET the set's player name and VM the Lima instance (run/machines.md). -->
 <plist version="1.0">
 <dict>
 	<key>KeepAlive</key>
 	<true/>
 	<key>Label</key>
-	<string>dev.lamo.lima.lamo_m.tunnel</string>
+	<string>dev.lamo.lima.SET.tunnel</string>
 	<key>ProgramArguments</key>
 	<array>
 		<string>/usr/bin/ssh</string>
 		<string>-F</string>
-		<string>/Users/USER/.lima/lamo-box/ssh.config</string>
+		<string>/Users/USER/.lima/VM/ssh.config</string>
 		<string>-o</string>
 		<string>ControlPath=none</string>
 		<string>-o</string>
@@ -22,7 +23,7 @@
 		<string>-N</string>
 		<string>-R</string>
 		<string>127.0.0.1:8775:127.0.0.1:8774</string>
-		<string>lima-lamo-box</string>
+		<string>lima-VM</string>
 	</array>
 	<key>RunAtLoad</key>
 	<true/>
