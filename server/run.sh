@@ -13,7 +13,8 @@ cd "$SERVER_DIR"
 # A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
 # cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
 user_scope() {
-  local fd manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
+  local fd manager keep=(-u XDG_RUNTIME_DIR)
+  manager=/run/user/$(id -u)
   # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
   for fd in /proc/$BASHPID/fd/*; do
     fd=${fd##*/}
@@ -36,8 +37,8 @@ case $(uname -s) in
     sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
-# nixos-unstable of 2026-09-13: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds.
-NIXPKGS=github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
+# nixos-unstable of 2026-10-20: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds; the pin of flake.nix and client/linux/run.sh.
+NIXPKGS=github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944
 # attribute, program: the program's path in the pinned build. The out-link in .nix/ is the GC root that keeps the build.
 pinned_nix_tool() { nix --extra-experimental-features 'nix-command flakes' build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
 PIDFILE=run.pid
