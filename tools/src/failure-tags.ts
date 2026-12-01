@@ -25,7 +25,7 @@ const TagRecord = Schema.Struct({
 
 const decode = Schema.decodeUnknownOption(TagRecord);
 
-const TAGS: readonly FailureTag[] = ["api_misuse", "doc_reread_loop", "slow_turns", "no_answer", "blind_config", "logic_or_spatial"];
+const TAGS: readonly FailureTag[] = ["model_errors", "api_misuse", "doc_reread_loop", "slow_turns", "no_answer", "blind_config", "logic_or_spatial"];
 
 const command = Command.make(
 	"failure-tags",
@@ -76,6 +76,10 @@ const command = Command.make(
 
 			yield* Console.log(JSON.stringify({ runs: tagged, ...Object.fromEntries(counts) }));
 		}),
-).pipe(Command.withDescription("Tags each run's failure modes from its records alone, with no model call: api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial."));
+).pipe(
+	Command.withDescription(
+		"Tags each run's failure modes from its records alone, with no model call: model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial.",
+	),
+);
 
 if (import.meta.main) runTool(Command.run(command, { version: "0.0.0" }));

@@ -29,6 +29,8 @@ export const mainEntries = (runDir: string): EntryRecord[] => {
 	const db = new Database(path, { readonly: true });
 
 	try {
+		if (db.query("SELECT 1 FROM sqlite_master WHERE name = 'entries'").get() === null) return [];
+
 		// SAFETY: pi-durable writes `record` as its own EntryRecord JSON, and this reader runs against the pi-durable version the sandbox pins.
 		return db
 			.query<{ record: string }, []>(MAIN_CONVERSATION)
