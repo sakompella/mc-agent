@@ -30,11 +30,13 @@ case $(uname -s) in
   Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
     default_bun() { echo bun; }
-    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
+    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+    cwd_of() { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; } ;;
   Linux)  # Use pinned Nix builds when available, otherwise tools on PATH.
     default_java() { if command -v nix >/dev/null; then pinned_nix_tool jdk21_headless java; else echo java; fi; }
     default_bun() { if command -v nix >/dev/null; then pinned_nix_tool bun bun; else echo bun; fi; }
-    sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
+    sha256() { sha256sum "$1" | cut -d' ' -f1; }
+    cwd_of() { readlink "/proc/$1/cwd"; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
 # nixos-unstable of 2026-10-20: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds; the pin of flake.nix and client/linux/run.sh.
@@ -115,7 +117,11 @@ render_config() {
   "$bun" "$setup" "$SERVER_DIR"
 }
 
-is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
+# The server runs in this directory. A pid file whose process runs elsewhere is stale: the system has given its pid to another process.
+is_running() {
+  local pid
+  [[ -f $PIDFILE ]] && pid=$(<"$PIDFILE") && kill -0 "$pid" 2>/dev/null && [[ $(cwd_of "$pid") == "$(pwd -P)" ]]
+}
 
 # A new map (--fresh, or no world yet) starts CoreProtect's database over; the old one is archived.
 reset_map_data() {

@@ -155,7 +155,8 @@ bridge_get() {  # path; the token goes through a header file descriptor, not arg
 }
 
 load_agent() {
-  local plist=$ROOT/run/launchd/$(label "$1").plist
+  local plist
+  plist=$ROOT/run/launchd/$(label "$1").plist
   mkdir -p "$AGENTS_DIR"
   ln -sf "$plist" "$AGENTS_DIR/$(label "$1").plist"
   is_loaded "$1" || launchctl bootstrap "$DOMAIN" "$AGENTS_DIR/$(label "$1").plist"
@@ -265,7 +266,7 @@ install_plugin() {
   local src=$ROOT/server-plugin/lamo-telemetry plugins sha remote_sha jdk
   plugins=$(quoted "$1/plugins")  # quoted for the shell on the server, which reads the on_server strings
   jdk=$(SERVER_DIR=$ROOT/server "$ROOT/server/run.sh" java-home) || return  # the JDK the server runs on, so the build needs no JAVA_HOME
-  (cd "$src" && JAVA_HOME=$jdk ./gradlew --no-daemon -q jar)
+  (cd "$src" && JAVA_HOME=$jdk ./gradlew --no-daemon -Pkotlin.compiler.execution.strategy=in-process -q jar)
   sha=$(sha256_of < "$src/build/libs/lamo-telemetry.jar")
   on_server "mkdir -p $plugins/LamoTelemetry && cat > $plugins/lamo-telemetry.jar.new" < "$src/build/libs/lamo-telemetry.jar"
   remote_sha=$(on_server "sha256sum $plugins/lamo-telemetry.jar.new 2>/dev/null || shasum -a 256 $plugins/lamo-telemetry.jar.new" | cut -d' ' -f1)
