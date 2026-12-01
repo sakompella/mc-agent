@@ -14,7 +14,14 @@ export const tokenStats = (examples: readonly Example[]) => {
 		examples: examples.length,
 		tokens: total,
 		trained: examples.reduce((sum, example) => sum + example.meta.trained, 0),
-		perExample: { mean: Math.round(total / Math.max(1, tokens.length)), p10: quantile(tokens, 0.1), p50: quantile(tokens, 0.5), p90: quantile(tokens, 0.9), max: tokens.at(-1) ?? 0 },
+		perExample: {
+			mean: Math.round(total / Math.max(1, tokens.length)),
+			p10: quantile(tokens, 0.1),
+			p50: quantile(tokens, 0.5),
+			p90: quantile(tokens, 0.9),
+			p95: quantile(tokens, 0.95),
+			max: tokens.at(-1) ?? 0,
+		},
 		costUsd: { epoch1: (total / 1e6) * TRAINING_USD_PER_MTOK, epoch2: ((2 * total) / 1e6) * TRAINING_USD_PER_MTOK },
 	};
 };
@@ -32,6 +39,7 @@ export const turnStats = (notes: readonly TurnNote[]) => {
 		flagged,
 		tail: count("tail"),
 		unfit: count("unfit"),
+		unchecked: count("unchecked"),
 		recoveryShare: kept === 0 ? 0 : notes.filter((note) => note.fate === "kept" && note.recovery).length / kept,
 		flaggedRate: named / Math.max(1, notes.filter((note) => note.fate === "kept" || note.fate === "flagged").length),
 	};

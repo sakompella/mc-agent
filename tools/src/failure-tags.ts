@@ -25,7 +25,7 @@ const TagRecord = Schema.Struct({
 
 const decode = Schema.decodeUnknownOption(TagRecord);
 
-const TAGS: readonly FailureTag[] = ["model_errors", "api_misuse", "doc_reread_loop", "slow_turns", "no_answer", "blind_config", "logic_or_spatial"];
+const TAGS: readonly FailureTag[] = ["model_errors", "api_misuse", "doc_reread_loop", "slow_turns", "no_answer", "blind_config", "logic_or_spatial", "false_claim"];
 
 const command = Command.make(
 	"failure-tags",
@@ -59,6 +59,7 @@ const command = Command.make(
 
 				const { tags, evidence } = tagRun({
 					objective: record.task.objective,
+					runDir: dir,
 					done: record.verifier?.done === true,
 					said: record.verifier?.bench?.said === undefined ? undefined : record.verifier.bench.said !== null,
 					frames: record.agent.switches?.["frames"] !== false,
@@ -78,7 +79,7 @@ const command = Command.make(
 		}),
 ).pipe(
 	Command.withDescription(
-		"Tags each run's failure modes from its records alone, with no model call: model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial.",
+		"Tags each run's failure modes from its records alone, with no model call: model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial, false_claim.",
 	),
 );
 

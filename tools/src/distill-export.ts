@@ -3,7 +3,7 @@ import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
-import type { Example, TurnNote } from "./distill/examples.ts";
+import { capSummaryShare, type TurnNote } from "./distill/examples.ts";
 import { exportRun, type ExportOptions, type RunExport, type RunSkipped } from "./distill/export.ts";
 import { leftOut, readRun, type Run } from "./distill/select.ts";
 import { tokenStats, turnStats } from "./distill/stats.ts";
@@ -63,6 +63,14 @@ const command = Command.make(
 			Flag.withDefault(65_536),
 			Flag.withDescription("Inkling's input limit, whose compaction thresholds (compactionFor) the runs are replayed under, and an example's most tokens"),
 		),
+		summaryShare: Flag.Finite("summary-share").pipe(
+			Flag.withDefault(0.25),
+			Flag.withDescription("maximum fraction of trained tokens from summary-writing examples (0 to 1); all summaries still condition action examples"),
+		),
+		requireCompletionCheck: Flag.Boolean("require-completion-check").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("leave explicit completion claims untrained unless one of the preceding three messages is a successful tool result with game-state fields"),
+		),
 		keepFlagged: Flag.Boolean("keep-flagged").pipe(Flag.withDefault(false), Flag.withDescription("keep target turns that name something their window lacks")),
 		mainModel: Flag.String("main-model").pipe(Flag.withDefault("sonnet"), Flag.withDescription("take runs whose main model's name has this")),
 		slice: Flag.Int("slice").pipe(Flag.optional, Flag.withDescription("take only this many selected runs, a fixed sample by run id")),
@@ -72,6 +80,8 @@ const command = Command.make(
 	},
 	(flags) =>
 		Effect.gen(function* () {
+			if (flags.summaryShare < 0 || flags.summaryShare > 1) return yield* fail("distill-export", "--summary-share must be between 0 and 1");
+
 			if (flags.unit === "segment" && flags.thinking === "thinking")
 				return yield* fail("distill-export", "--unit segment takes --thinking actions: Inkling's history never holds thinking, so a segment's earlier turns would show it what it never sees");
 			const baseUrl = process.env["ANTHROPIC_BASE_URL"];
@@ -91,7 +101,16 @@ const command = Command.make(
 			const reasons = new Map(runs.map((run) => [run.id, leftOut(run, flags.mainModel)]));
 			const chosen = sliceOrder(runs.filter((run) => reasons.get(run.id) === undefined));
 			const selected = Option.match(flags.slice, { onNone: () => chosen, onSome: (count) => chosen.slice(0, count) });
-			const options: ExportOptions = { thinking: flags.thinking, unit: flags.unit, jitter: flags.jitter, window: flags.window, keepFlagged: flags.keepFlagged };
+
+			const options: ExportOptions = {
+				thinking: flags.thinking,
+				unit: flags.unit,
+				jitter: flags.jitter,
+				window: flags.window,
+				keepFlagged: flags.keepFlagged,
+				requireCompletionCheck: flags.requireCompletionCheck,
+			};
+
 			const tokens = openTokens(join(CHECKOUT, "training"));
 			const policy = compactionFor(flags.window);
 			const writer = anthropicWriter(baseUrl, apiKey, flags.summaryModel, Math.floor(0.8 * policy.reserveTokens), resolve(flags.summaryCache));
@@ -109,19 +128,20 @@ const command = Command.make(
 
 			tokens.close();
 			const exported = [...results.values()].flatMap((result) => (result.kind === "skipped" ? [] : [result]));
-			const examples: Example[] = exported.flatMap((result) => result.examples);
+			const candidates = exported.flatMap((result) => result.examples);
+			const examples = capSummaryShare(candidates, flags.summaryShare);
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
 			const out = resolve(flags.out);
 
 			const stats = {
-				options: { ...options, mainModel: flags.mainModel, summaryModel: flags.summaryModel, slice: Option.getOrNull(flags.slice), policy },
+				options: { ...options, mainModel: flags.mainModel, summaryModel: flags.summaryModel, slice: Option.getOrNull(flags.slice), summaryShare: flags.summaryShare, policy },
 				runs: {
 					withRecord: runs.length,
 					selected: chosen.length,
 					exported: exported.length,
 					leftOut: Object.fromEntries(
 						Map.groupBy(
-							[...reasons.values()].flatMap((why) => (why === undefined ? [] : [why.replace(/ \S+$/, "")])),
+							[...reasons.values()].flatMap((why) => (why === undefined ? [] : [why.startsWith("main model ") ? "main model" : why])),
 							(why) => why,
 						)
 							.entries()

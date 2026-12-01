@@ -10,7 +10,8 @@ import argparse
 import json
 import sys
 
-from tinker_cookbook.renderers import TrainOnWhat, get_renderer
+from tinker_cookbook.renderers import TrainOnWhat
+from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
 
@@ -19,11 +20,18 @@ def length(model_input) -> int:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("--model", default="thinkingmachines/Inkling-2-Mini")
-    parser.add_argument("--effort", type=float, default=0.9, help="thinking effort the examples are rendered at (the cookbook's dataset builders use 0.9)")
+    parser.add_argument(
+        "--effort",
+        type=float,
+        default=0.9,
+        help="thinking effort the examples are rendered at (the cookbook's dataset builders use 0.9)",
+    )
     args = parser.parse_args()
-    renderer = get_renderer("tml_v0", get_tokenizer(args.model))
+    renderer = TmlV0Renderer(get_tokenizer(args.model))
     base = length(renderer.build_generation_prompt([], effort=args.effort))
 
     for line in sys.stdin:
@@ -31,10 +39,24 @@ def main() -> None:
         messages = request["messages"]
 
         if request["op"] == "messages":
-            answer = {"base": base, "counts": [length(renderer.build_generation_prompt([message], effort=args.effort)) - base for message in messages]}
+            answer = {
+                "base": base,
+                "counts": [
+                    length(
+                        renderer.build_generation_prompt([message], effort=args.effort)
+                    )
+                    - base
+                    for message in messages
+                ],
+            }
         else:
-            model_input, weights = renderer.build_supervised_example(messages, TrainOnWhat.CUSTOMIZED, effort=args.effort)
-            answer = {"tokens": length(model_input), "weighted": int((weights > 0).sum())}
+            model_input, weights = renderer.build_supervised_example(
+                messages, TrainOnWhat.CUSTOMIZED, effort=args.effort
+            )
+            answer = {
+                "tokens": length(model_input),
+                "weighted": int((weights > 0).sum()),
+            }
 
         sys.stdout.write(json.dumps(answer) + "\n")
         sys.stdout.flush()

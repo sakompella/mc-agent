@@ -1,14 +1,16 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, type Message, messageText } from "../../../sandbox/src/records.ts";
+import { falseClaims, type ClaimMismatch } from "./claims.ts";
 import { mainEntries, orderToolResults, readPlay } from "./session.ts";
 
 /** The failure tags a run's records can earn (`tagRun`). `model_errors`: main turns whose model call failed (a refused request, an outage). */
-export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "slow_turns" | "no_answer" | "blind_config" | "logic_or_spatial";
+export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "slow_turns" | "no_answer" | "blind_config" | "logic_or_spatial" | "false_claim";
 
 /** What a run's record says that the tags read. */
 export type TaggedRun = {
 	readonly objective: string;
+	readonly runDir?: string;
 	readonly done: boolean;
 	/** For a bench task that asks a question, whether the player said an answer; undefined for a task that asks none. */
 	readonly said: boolean | undefined;
@@ -87,6 +89,7 @@ const turnTimes = (agentDir: string) => {
 
 /** What the tags were decided from, beside the tags. */
 export type TagEvidence = {
+	readonly falseClaims: readonly ClaimMismatch[];
 	readonly apiErrors: number;
 	readonly docReads: number;
 	readonly calls: number;
@@ -103,7 +106,7 @@ export type TagEvidence = {
 export type Tagged = { readonly tags: FailureTag[]; readonly evidence: TagEvidence };
 
 /** What a run's records say about the tags. */
-const evidenceOf = (agentDir: string): TagEvidence => {
+const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 	const entries = mainEntries(agentDir);
 	const compactionIds = entries.flatMap((entry) => (entry.kind === "pi.compaction" ? [Number(entry.id)] : []));
 	const messages = orderToolResults(entries.filter((entry) => entry.kind !== "pi.compaction" && entry.kind !== "pi.system").flatMap((entry) => entry.model ?? []));
@@ -135,20 +138,26 @@ const evidenceOf = (agentDir: string): TagEvidence => {
 };
 
 /** The failure tags of a run, from its record and its agent's records, with what they were decided from. A run that met its objective gets only `model_errors` and `slow_turns`. */
+const rereadLoop = (evidence: TagEvidence): boolean =>
+	evidence.maxRereads >= LIMITS.rereads || evidence.rereadsAfterCompaction > 0 || (evidence.docReads >= LIMITS.docReads && evidence.docReads >= LIMITS.docShare * evidence.calls);
+
+const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective, run.agentDir));
+
 export const tagRun = (run: TaggedRun): Tagged => {
-	const evidence = evidenceOf(run.agentDir);
+	const evidence = { ...evidenceOf(run.agentDir), falseClaims: claimEvidence(run) };
 	const tags: FailureTag[] = [];
 
 	if (evidence.failedTurns >= LIMITS.failedTurns && evidence.failedTurns >= LIMITS.failedShare * evidence.turns) tags.push("model_errors");
 
 	if (evidence.p90Ms >= LIMITS.slowP90Ms || evidence.modelShare >= LIMITS.modelShare) tags.push("slow_turns");
 
+	if (evidence.falseClaims.length > 0) tags.push("false_claim");
+
 	if (run.done) return { tags, evidence };
 
 	if (evidence.apiErrors >= LIMITS.apiErrors && evidence.apiErrors >= LIMITS.apiShare * evidence.calls) tags.push("api_misuse");
 
-	if (evidence.maxRereads >= LIMITS.rereads || evidence.rereadsAfterCompaction > 0 || (evidence.docReads >= LIMITS.docReads && evidence.docReads >= LIMITS.docShare * evidence.calls))
-		tags.push("doc_reread_loop");
+	if (rereadLoop(evidence)) tags.push("doc_reread_loop");
 
 	if ((run.said !== undefined || /\b(?:answer|say|tell)\b/i.test(run.objective)) && !(run.said ?? said(run.agentDir))) tags.push("no_answer");
 

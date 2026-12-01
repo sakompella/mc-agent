@@ -8,20 +8,24 @@ import json
 import statistics
 import sys
 
-from tinker_cookbook.renderers import TrainOnWhat, get_renderer
+from tinker import EncodedTextChunk
+from tinker_cookbook.renderers import TrainOnWhat
+from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 
 USD_PER_MTOK = 0.75
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser = argparse.ArgumentParser(
+        description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter
+    )
     parser.add_argument("examples")
     parser.add_argument("--model", default="thinkingmachines/Inkling-2-Mini")
     parser.add_argument("--effort", type=float, default=0.9)
     parser.add_argument("--window", type=int, default=65_536)
     args = parser.parse_args()
-    renderer = get_renderer("tml_v0", get_tokenizer(args.model))
+    renderer = TmlV0Renderer(get_tokenizer(args.model))
     sizes: list[int] = []
     trained = 0
     over: list[int] = []
@@ -31,8 +35,14 @@ def main() -> None:
     with open(args.examples) as lines:
         for number, line in enumerate(lines):
             example = json.loads(line)
-            model_input, weights = renderer.build_supervised_example(example["messages"], TrainOnWhat.CUSTOMIZED, effort=args.effort)
-            size = sum(len(chunk.tokens) for chunk in model_input.chunks)
+            model_input, weights = renderer.build_supervised_example(
+                example["messages"], TrainOnWhat.CUSTOMIZED, effort=args.effort
+            )
+            size = sum(
+                len(chunk.tokens)
+                for chunk in model_input.chunks
+                if isinstance(chunk, EncodedTextChunk)
+            )
             sizes.append(size)
             kinds.setdefault(example["meta"]["kind"], []).append(size)
             trained += int((weights > 0).sum())
@@ -49,6 +59,7 @@ def main() -> None:
             "p10": ordered[len(ordered) // 10],
             "p50": ordered[len(ordered) // 2],
             "p90": ordered[min(len(ordered) - 1, len(ordered) * 9 // 10)],
+            "p95": ordered[min(len(ordered) - 1, len(ordered) * 95 // 100)],
             "max": ordered[-1],
         }
 
@@ -59,7 +70,10 @@ def main() -> None:
         "trainedTokens": trained,
         "overWindow": over,
         "countDiffersFromExporter": differ,
-        "costUsd": {"epoch1": total / 1e6 * USD_PER_MTOK, "epoch2": 2 * total / 1e6 * USD_PER_MTOK},
+        "costUsd": {
+            "epoch1": total / 1e6 * USD_PER_MTOK,
+            "epoch2": 2 * total / 1e6 * USD_PER_MTOK,
+        },
     }
     print(json.dumps(report, indent=2))
     sys.exit(1 if over else 0)

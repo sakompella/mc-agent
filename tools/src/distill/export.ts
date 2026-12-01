@@ -18,6 +18,7 @@ export type ExportOptions = {
 	/** The input limit of the model the run is replayed for, which is also an example's most tokens. */
 	readonly window: number;
 	readonly keepFlagged: boolean;
+	readonly requireCompletionCheck?: boolean;
 };
 
 export type RunExport = {
@@ -100,6 +101,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		options.unit,
 		options.window,
 		options.keepFlagged,
+		options.requireCompletionCheck,
 	);
 
 	const fitting = summaryExamples.filter((example) => example.meta.tokens <= options.window);

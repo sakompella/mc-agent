@@ -1,6 +1,6 @@
 import type { Message } from "../../../sandbox/src/records.ts";
 import { missingContext, windowText } from "./flags.ts";
-import type { CookbookMessage } from "./protocol.ts";
+import { historyMessage, type CookbookMessage } from "./protocol.ts";
 import type { Window } from "./replay.ts";
 import { recovers } from "./select.ts";
 
@@ -13,7 +13,7 @@ export type Example = {
 export type TurnNote = {
 	readonly run: string;
 	readonly at: number;
-	readonly fate: "kept" | "flagged" | "tail" | "unfit";
+	readonly fate: "kept" | "flagged" | "tail" | "unfit" | "unchecked";
 	readonly recovery: boolean;
 	readonly missing: readonly string[];
 	/** For a turn that names something its window lacks: its target, and the summary and newest messages its window held, cut short. */
@@ -44,12 +44,23 @@ const marked = (messages: readonly CookbookMessage[], trainable: boolean): Cookb
 
 const short = (text: string): string => (text.length <= SAMPLE_CHARS ? text : `${text.slice(0, SAMPLE_CHARS)} [...]`);
 
+const uncheckedCompletion = (replayed: Replayed, at: number): boolean => {
+	const targetText = windowText(replayed.targets[at] ?? []);
+	const claimsDone = /\b(?:task (?:is )?complete|objective (?:is )?(?:complete|achieved)|I (?:have )?(?:finished|completed)|climbed back out)\b/i.test(targetText);
+
+	const checked = replayed.messages
+		.slice(Math.max(0, at - 3), at)
+		.some((prior) => prior.role === "toolResult" && !prior.isError && /\b(?:inventory|health|crosshair|hotbar|onGround|around|visibleSurfaces)\b/i.test(windowText(historyMessage(prior) ?? [])));
+
+	return claimsDone && !checked;
+};
+
 type Fit = Extract<Window, { start: number }>;
 
 /** The note on the turn of `window`, and the messages before it, when it has a window that fits. */
 type Noted = { readonly note: TurnNote; readonly before?: CookbookMessage[] };
 
-const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string, maxTokens: number, keepFlagged: boolean): Noted => {
+const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string, maxTokens: number, keepFlagged: boolean, requireCompletionCheck: boolean): Noted => {
 	const { run, messages, history, open, summaries } = replayed;
 	const at = window.at;
 	const recovery = recovers(messages, at);
@@ -58,6 +69,8 @@ const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string
 	if (replayed.tail !== undefined && (message?.timestamp ?? 0) >= replayed.tail) return { note: { run, at, fate: "tail", recovery, missing: [] } };
 
 	if ("unfit" in window || window.tokens + (replayed.targetCounts[at] ?? 0) > maxTokens || message?.role !== "assistant") return { note: { run, at, fate: "unfit", recovery, missing: [] } };
+
+	if (requireCompletionCheck && uncheckedCompletion(replayed, at)) return { note: { run, at, fate: "unchecked", recovery, missing: [] } };
 	const summary = window.compaction === null ? undefined : summaries[window.compaction]?.message;
 	const before = [...open, ...(summary === undefined ? [] : [summary]), ...history.slice(window.start, at).flatMap((forms) => forms ?? [])];
 	const missing = missingContext(message, windowText(before), seen(at));
@@ -108,7 +121,7 @@ const perSegment = (replayed: Replayed, notes: readonly { readonly note: TurnNot
 
 	return [...segments.values()].flatMap((segment): Example[] => {
 		const first = segment[0];
-		const last = segment.at(-1);
+		const last = segment.findLast((window) => fates.get(window.at) === "kept");
 
 		if (first === undefined || last === undefined) return [];
 		const trained = new Set(segment.flatMap((window) => (fates.get(window.at) === "kept" ? [window.at] : [])));
@@ -131,13 +144,29 @@ const perSegment = (replayed: Replayed, notes: readonly { readonly note: TurnNot
 /** The examples of a replayed run and a note on each of its target turns. */
 export type Cut = { readonly examples: Example[]; readonly notes: TurnNote[] };
 
-export const cutExamples = (replayed: Replayed, unit: "turn" | "segment", maxTokens: number, keepFlagged: boolean): Cut => {
+export const cutExamples = (replayed: Replayed, unit: "turn" | "segment", maxTokens: number, keepFlagged: boolean, requireCompletionCheck = false): Cut => {
 	const texts = replayed.history.map((forms) => windowText(forms ?? []));
 	let length = 0;
 	const ends = texts.map((text) => (length += text.length + 1));
 	const full = texts.join("\n");
 	const seen = (at: number): string => full.slice(0, at === 0 ? 0 : ends[at - 1]);
-	const notes = replayed.windows.map((window) => noteOf(replayed, window, seen, maxTokens, keepFlagged));
+	const notes = replayed.windows.map((window) => noteOf(replayed, window, seen, maxTokens, keepFlagged, requireCompletionCheck));
 
 	return { examples: unit === "turn" ? perTurn(replayed, notes) : perSegment(replayed, notes), notes: notes.map(({ note }) => note) };
+};
+
+/** Caps summary supervision by trained tokens; conditioning summaries are never removed from action examples. */
+export const capSummaryShare = (candidates: readonly Example[], share: number): Example[] => {
+	const actionTokens = candidates.filter((example) => example.meta.kind !== "summary").reduce((sum, example) => sum + example.meta.trained, 0);
+	const budget = share === 1 ? Number.POSITIVE_INFINITY : (actionTokens * share) / (1 - share);
+	let summaryTokens = 0;
+
+	return candidates.filter((example) => {
+		if (example.meta.kind !== "summary") return true;
+
+		if (summaryTokens + example.meta.trained > budget) return false;
+		summaryTokens += example.meta.trained;
+
+		return true;
+	});
 };

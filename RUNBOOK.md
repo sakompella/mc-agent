@@ -511,12 +511,15 @@ Recorded runs become supervised examples for Inkling 2 Mini on Tinker. `distill-
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE [RUN_DIR...]   # Claude's actions, one example per segment between compactions
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE --thinking thinking --unit turn --slice 40 [RUN_DIR...]  # Claude's thinking in Inkling's thinking channel, one example per turn
 (cd training && uv run python check.py OUT/examples.jsonl)                                                    # render every example in Inkling's tokenizer
-nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]                                            # tag runs' failure modes from their records (model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial); no model call
+nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]                                            # tag runs' failure modes from their records (model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial, false_claim); no model call
 ```
 
 - It takes runs with a valid score (`validity.status` `ok`) whose main model's name has `--main-model` (default `sonnet`) and that reached a milestone or met the objective. A run with the compact tool (`shelley` compaction) is left out: its turns follow another protocol.
 - A run's useful part ends at a death spiral (the third death within two minutes) or a long stall (two minutes or more of turns after its last game action: it ends half a minute after that action); later turns are not targets. Turns that answer an error stay.
 - A target turn that names a file, an SDK member or an error or type name its real context held but its replayed window lacks is flagged and, unless `--keep-flagged`, not trained on (`turns.jsonl` has each turn's fate and a sample of each flagged one).
+- `--summary-share` caps the summary-writing examples at a share of loss-bearing tokens, 0.25 by default. Every compaction summary still conditions the action examples. Use 0 for actions alone or 1 for every summary example.
+- `--require-completion-check` leaves explicit completion claims untrained unless one of the preceding three messages is a successful tool result with game-state fields. This is a text heuristic, not a correctness verifier.
+- `false_claim` checks explicit digging-count and climbed-back-out claims in server chat and main-loop note writes against the same player's preceding server block breaks and height, and the run's final height. Other claims are not assessed; no server data enters the examples.
 - Inkling's history never holds thinking (the proxy returns none), so `--thinking thinking` takes `--unit turn`: only the target carries Claude's thinking.
 - `OUT` gets `examples.jsonl` (cookbook conversations, each message marked `trainable`, with a `meta` of run, kind and tokens), `turns.jsonl`, `runs.jsonl` and `stats.json` (runs, turns, the flagged rate, tokens and the training cost at Tinker's price).
 

@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
 import type { AssistantMessage, Message } from "../../sandbox/src/records.ts";
+import { capSummaryShare, cutExamples, type Example, type Replayed } from "../src/distill/examples.ts";
 import { missingContext } from "../src/distill/flags.ts";
 import { assistantMessage, historyMessage, opening } from "../src/distill/protocol.ts";
 import { cutFor, replay } from "../src/distill/replay.ts";
@@ -83,4 +84,55 @@ test("a turn is flagged for a name its real context held but its window lacks, n
 	]);
 
 	expect(missingContext(target, "dig.ts", "dig.ts bot.gather NoTarget core.look new.ts Plan").toSorted()).toEqual(["NoTarget", "bot.gather", "core.look"]);
+});
+
+test("summary sampling caps loss-bearing summary tokens, without changing action examples", () => {
+	const example = (kind: Example["meta"]["kind"], trained: number): Example => ({ messages: [], meta: { run: "r", kind, turns: [], tokens: trained + 10, trained } });
+	const action = example("segment", 90);
+	const summaries: [Example, Example, Example] = [example("summary", 20), example("summary", 20), example("summary", 10)];
+	expect(capSummaryShare([action, ...summaries], 0.25)).toEqual([action, summaries[0], summaries[2]]);
+	expect(capSummaryShare([action, ...summaries], 0)).toEqual([action]);
+	expect(capSummaryShare([action, ...summaries], 1)).toEqual([action, ...summaries]);
+});
+
+test("completion-check filtering masks an unsupported claim, but keeps one after a game-state result", () => {
+	const done = assistant([{ type: "text", text: "I have completed the objective" }]);
+	const result: Message = { role: "toolResult", toolCallId: "s", toolName: "bash", content: [{ type: "text", text: "inventory: crafting_table x1, health: 20" }], isError: false, timestamp: 0 };
+
+	const run = (prior: Message): Replayed => ({
+		run: "r",
+		messages: [prior, done],
+		history: [[{ role: "tool", content: "state", tool_call_id: "s", name: "bash" }], [{ role: "assistant", content: "I have completed the objective" }]],
+		targets: [[], [{ role: "assistant", content: "I have completed the objective" }]],
+		counts: [10, 10],
+		targetCounts: [0, 10],
+		openingTokens: 0,
+		open: [],
+		windows: [{ at: 1, start: 0, compaction: null, tokens: 10 }],
+		summaries: [],
+		tail: undefined,
+	});
+
+	expect(cutExamples(run(result), "turn", 65536, false, true).notes[0]?.fate).toBe("kept");
+	const empty: Message = { ...result, content: [{ type: "text", text: "exit code 0" }] };
+	expect(cutExamples(run(empty), "turn", 65536, false, true).notes[0]?.fate).toBe("unchecked");
+	expect(cutExamples(run(empty), "segment", 65536, false, true).examples).toEqual([]);
+	expect(cutExamples(run(empty), "turn", 65536, false).examples).toHaveLength(1);
+	const earlier = assistant([{ type: "text", text: "working" }]);
+
+	const trailing: Replayed = {
+		...run(empty),
+		messages: [earlier, done],
+		history: [[{ role: "assistant", content: "working" }], [{ role: "assistant", content: "I have completed the objective" }]],
+		targets: [[{ role: "assistant", content: "working" }], [{ role: "assistant", content: "I have completed the objective" }]],
+		windows: [
+			{ at: 0, start: 0, compaction: null, tokens: 0 },
+			{ at: 1, start: 0, compaction: null, tokens: 10 },
+		],
+	};
+
+	const segment = cutExamples(trailing, "segment", 65536, false, true).examples[0];
+	expect(segment?.meta.turns).toEqual([0]);
+	expect(segment?.messages).toHaveLength(1);
+	expect(segment?.meta.tokens).toBe(10);
 });

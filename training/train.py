@@ -12,7 +12,8 @@ import random
 
 import chz
 import tinker
-from tinker_cookbook.renderers import TrainOnWhat, get_renderer
+from tinker_cookbook.renderers import TrainOnWhat
+from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
 from tinker_cookbook.supervised import train
 from tinker_cookbook.supervised.common import datum_from_model_input_weights
 from tinker_cookbook.supervised.types import SupervisedDataset, SupervisedDatasetBuilder
@@ -28,7 +29,10 @@ class Conversations(SupervisedDataset):
         self.order = list(range(len(datums)))
 
     def get_batch(self, index: int) -> list[tinker.Datum]:
-        return [self.datums[i] for i in self.order[index * self.batch_size : (index + 1) * self.batch_size]]
+        return [
+            self.datums[i]
+            for i in self.order[index * self.batch_size : (index + 1) * self.batch_size]
+        ]
 
     def __len__(self) -> int:
         return len(self.datums) // self.batch_size
@@ -46,13 +50,19 @@ class ConversationsBuilder(SupervisedDatasetBuilder):
     max_length: int = 65_536
 
     def __call__(self) -> tuple[SupervisedDataset, SupervisedDataset | None]:
-        renderer = get_renderer("tml_v0", get_tokenizer(MODEL))
+        renderer = TmlV0Renderer(get_tokenizer(MODEL))
         datums = []
         with open(self.file_path) as lines:
             for line in lines:
                 messages = json.loads(line)["messages"]
-                model_input, weights = renderer.build_supervised_example(messages, TrainOnWhat.CUSTOMIZED, effort=self.effort)
-                datums.append(datum_from_model_input_weights(model_input, weights, self.max_length, reduction="mean"))
+                model_input, weights = renderer.build_supervised_example(
+                    messages, TrainOnWhat.CUSTOMIZED, effort=self.effort
+                )
+                datums.append(
+                    datum_from_model_input_weights(
+                        model_input, weights, self.max_length, reduction="mean"
+                    )
+                )
         return Conversations(datums, self.batch_size), None
 
 
@@ -74,7 +84,9 @@ def main(run: Run) -> None:
         model_name=run.base_model,
         recipe_name="lamo_distill",
         renderer_name="tml_v0",
-        dataset_builder=ConversationsBuilder(file_path=run.file_path, batch_size=run.batch_size, effort=run.effort),
+        dataset_builder=ConversationsBuilder(
+            file_path=run.file_path, batch_size=run.batch_size, effort=run.effort
+        ),
         learning_rate=run.learning_rate,
         num_epochs=run.num_epochs,
         lora_rank=run.lora_rank,
