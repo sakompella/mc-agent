@@ -46,7 +46,7 @@ export const aborting = async (loop: LoopContext, conversation: Pick<Conversatio
 			latencyMs: end.getTime() - start.getTime(),
 			playedMs: loop.options.segmentPlayedMs(),
 			tokens: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, reasoning: null },
-			cost: 0,
+			cost: loop.options.priced === false ? null : 0,
 			error: "the model request was aborted before it answered",
 			toolCalls: [],
 			task: child?.id ?? null,

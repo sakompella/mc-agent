@@ -58,7 +58,7 @@ const spent = new WeakMap<Run, ReadonlyArray<Extract<Run["moments"][number], { r
 const spentOf = (run: Run) => memo(spent, run, ({ moments }) => moments.flatMap((moment) => (moment.kind === "turn" || moment.kind === "compaction" || moment.kind === "llm" ? [moment] : [])));
 
 /**
- * Turns, compaction summaries, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a spend of 0 is a route priced at 0, so it is not shown.
+ * Turns, compaction summaries, model calls from code, tokens and spend up to the playhead. Cache reads and writes are counted apart; a model priced at 0 reports 0, so a spend of 0 is not shown.
  * The spend is unknown once a counted moment's cost is, as a call of a model with no price records it. The spend per play-minute is that spend over the play time at the newest turn or summary counted; a run from before play time was recorded has none.
  */
 const statsView = (h: H, run: Run, reached: number): Html => {

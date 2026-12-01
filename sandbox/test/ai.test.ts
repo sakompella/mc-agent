@@ -125,6 +125,7 @@ const fixture = async (policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: 
 	return {
 		...run,
 		sdk,
+		ai,
 		requests,
 		set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => {
 			text = next.text ?? text;
@@ -230,13 +231,18 @@ test("a schema goes to each route as its native structured output, the answer is
 	}
 });
 
-test("a call of a model with no price is sent, and the trace records its cost as unknown, null", async () => {
+test("a call of a model with no price is sent, the trace records its cost as unknown, null, and its execution's spend stays unknown after a priced call", async () => {
 	const run = await fixture();
 
 	try {
 		const sdk = await run.sdk();
 		expect(await sdk.ai.generate({ model: "codex", prompt: "unpriced" })).toMatchObject({ status: "ok" });
-		expect(readTrace(run.layout.trace).find((line) => line.kind === "model-call" && line.attrs.alias === "codex")?.attrs.cost).toBeNull();
+		expect(await sdk.ai.generate({ model: "vision", prompt: "priced" })).toMatchObject({ status: "ok" });
+		const calls = readTrace(run.layout.trace).filter((line) => line.kind === "model-call");
+
+		expect(calls.find((line) => line.attrs.alias === "codex")?.attrs.cost).toBeNull();
+		expect(calls.find((line) => line.attrs.alias === "vision")?.attrs.cost).toEqual(expect.any(Number));
+		expect(run.ai.spentOn(calls[0]?.execution ?? "")).toBeNull();
 	} finally {
 		await run.stop();
 	}

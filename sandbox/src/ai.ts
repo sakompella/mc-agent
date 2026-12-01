@@ -224,7 +224,7 @@ export const createAi = (options: AiOptions) => {
 
 		const charge = (usage: Usage): void => {
 			const cost = alias.priced ? usage.cost.total : null;
-			const before = spentBy.get(execution) ?? 0;
+			const before = spentBy.has(execution) ? (spentBy.get(execution) ?? null) : 0;
 
 			attrs.cost = cost;
 			spentBy.set(execution, cost === null || before === null ? null : before + cost);
@@ -252,7 +252,7 @@ export const createAi = (options: AiOptions) => {
 	};
 
 	/** What the model calls of `execution` cost, in US dollars, as far as they have settled; null when one of them cost an unknown amount. */
-	const spentOn = (execution: string): number | null => spentBy.get(execution) ?? 0;
+	const spentOn = (execution: string): number | null => (spentBy.has(execution) ? (spentBy.get(execution) ?? null) : 0);
 
 	const reserveFork = (execution: string): Result<() => void, Refusal> => {
 		if (!slotFree(execution)) return Result.err({ code: "busy", message: "the run or execution has no free model call slot" });
