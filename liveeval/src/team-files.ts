@@ -1,6 +1,6 @@
-import { appendFileSync, chmodSync, readdirSync } from "node:fs";
+import { appendFileSync, chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Effect, FileSystem, Predicate, Ref } from "effect";
+import { Effect, FileSystem, Predicate, Ref, Schema } from "effect";
 import type { RosterEntry } from "./team.ts";
 import { serverEvents, serverRunId, Telemetry } from "./telemetry.ts";
 
@@ -48,6 +48,27 @@ const openToAll = (path: string): void => {
 	}
 };
 
+/** A player's folder could not be copied between the team's shared folder and its team home. */
+export class HomeNotCopied extends Schema.TaggedError<HomeNotCopied>()("HomeNotCopied", { from: Schema.String, reason: Schema.String }) {
+	override get message(): string {
+		return `cannot copy ${this.from}: ${this.reason}`;
+	}
+}
+
+/** Copies `from` to `to`: folders and regular files only. A container writes the shared folder, so a symlink, FIFO, socket or device it left there is skipped, never followed or opened, and `from` itself only counts when it is a folder. */
+const copyTree = (from: string, to: string): void => {
+	mkdirSync(to, { recursive: true });
+
+	if (!lstatSync(from).isDirectory()) return;
+
+	for (const entry of readdirSync(from, { withFileTypes: true })) {
+		if (entry.isDirectory()) copyTree(join(from, entry.name), join(to, entry.name));
+		else if (entry.isFile()) copyFileSync(join(from, entry.name), join(to, entry.name));
+	}
+};
+
+const copyHome = (from: string, to: string) => Effect.try({ try: () => copyTree(from, to), catch: (error) => new HomeNotCopied({ from, reason: String(error) }) });
+
 /** Where team home `name` keeps each player's folder between runs: beside the runs directory. */
 export const teamHomeDir = (runsDir: string, name: string): string => join(dirname(runsDir), "team-homes", name);
 
@@ -59,7 +80,7 @@ export const bringHomes = (home: string | undefined, shared: string, players: Re
 		for (const player of players) {
 			const into = join(shared, "home", player);
 
-			if (home !== undefined && (yield* fs.exists(join(home, player)))) yield* fs.copy(join(home, player), into, { overwrite: true });
+			if (home !== undefined && (yield* fs.exists(join(home, player)))) yield* copyHome(join(home, player), into);
 			else yield* fs.makeDirectory(into, { recursive: true });
 			yield* Effect.sync(() => openToAll(into));
 		}
@@ -73,7 +94,7 @@ export const keepHome = (home: string, shared: string, player: string) =>
 
 		yield* fs.makeDirectory(home, { recursive: true });
 		yield* fs.remove(kept, { recursive: true, force: true });
-		yield* fs.copy(join(shared, "home", player), kept);
+		yield* copyHome(join(shared, "home", player), kept);
 	});
 
 /**
