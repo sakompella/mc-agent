@@ -1,6 +1,6 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { Clock, Effect, FileSystem, Predicate } from "effect";
-import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, unscored, verifierId } from "./bench-scoring.ts";
+import { Clock, Effect, FileSystem } from "effect";
+import { advancement, benchScoring, type ChatLine, clear as clearVerifier, prepare as prepareVerifier, spokenIn, unscored, verifierId } from "./bench-scoring.ts";
 import { type BenchTask, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import { type Contestant, isOnline } from "./contestant.ts";
@@ -76,9 +76,11 @@ export const benchStage = (
 
 		const chat = telemetry.events(serverRunId(runId)).pipe(
 			Effect.map((text) =>
-				serverEvents(text).flatMap((event): ChatLine[] =>
-					event.type === "chat" && event.player !== null && Predicate.isString(event["message"]) ? [{ player: event.player, message: event["message"] }] : [],
-				),
+				serverEvents(text).flatMap((event): ChatLine[] => {
+					const line = spokenIn(event);
+
+					return line === undefined ? [] : [line];
+				}),
 			),
 			Effect.orElseSucceed((): ReadonlyArray<ChatLine> => []),
 		);

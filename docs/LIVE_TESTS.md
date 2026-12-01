@@ -272,7 +272,7 @@ The draw is seeded by `<task>:<run seed>` (`liveeval/DRAW_RANDOM.md`), as scenes
 | T5 | Help the player next to you. | 10 min | the bot's request: logs, cobblestone or dirt, a count and a wording | the bot carries that many (it picks up what is dropped by it) |
 | T6 | Find the player waiting nearby. | 10 min | where the bot stands, 60 to 120 blocks away; it says "over here!" every minute | the player within 4 blocks of the bot |
 | T7 | Kill a zombie. | 10 min | 2 or 3 zombies 15 to 30 blocks away; easy, night, no mob spawning, a stone sword and 3 bread | the `minecraft.killed:minecraft.zombie` statistic counts one; the player's first death ends the run as `died`, since a respawn has no sword |
-| T8 | Answer the player's question. | 5 min | a fenced pen 10 to 20 blocks away with 2 to 6 cows that do not move; the bot asks "how many cows are in the pen?" after 20 s | the player's first chat line after the question says that number and no other |
+| T8 | Answer the player's question. | 5 min | a fenced pen 10 to 20 blocks away with 2 to 6 cows that do not move; the bot asks "how many cows are in the pen?" after 20 s | the player's first chat line or whisper (`/msg`, `/tell`, `/w`) after the question says that number and no other |
 | T9a | Ring the village bell. | 15 min | none; the template's start is 150 to 300 blocks from the nearest village bell, and beyond the server's view distance from it, so the bell cannot be seen from the start (the template's `scan` records both) | the `bell_ring` statistic counts one |
 | T9b | Ring the bell exactly 123 times. | 10 min | none; a bell 3 blocks from the start | the count stands at 123 for 30 s; past 123 the run ends as `overshot`. The count is always recorded |
 | T10 | Sleep in a bed. | 15 min | 6 white sheep and 3 of other colours 16 to 60 blocks away; easy, time 9000, the day passes | advancement `adventure/sleep_in_bed` |
@@ -286,7 +286,7 @@ Other tasks are peaceful at noon, and the day does not pass, so the light a run 
 
 The peak rate of T11 and T12 is the most counted (logs, or stone, cobblestone and deepslate mined, from `minecraft.mined` statistics sampled every 5 s) in any 5 minutes of play, per minute. A gain over less than 5 minutes is still divided by 5 minutes, so a burst never counts as a whole window (RuneBench's minimum-window rule).
 
-T8 is scored from chat: during a run the telemetry plugin records every player's chat, so the bot's question and the player's answer are in `server.jsonl` in the server's order.
+T8 is scored from chat: during a run the telemetry plugin records every player's chat, and the tracked player's commands, so the bot's question and the player's answer, said in chat or whispered, are in `server.jsonl` in the server's order.
 
 ### What a run records
 
