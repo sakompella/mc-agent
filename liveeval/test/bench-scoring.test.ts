@@ -3,7 +3,7 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
-import { answer, benchScoring, type ChatLine, clear, goalAndBonus, numbersIn, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
+import { answer, benchScoring, type ChatLine, clear, goalAndBonus, numbersIn, peakRate, peakRateOf, prepare, score, scoringOf, spokenIn, verifierId } from "../src/bench-scoring.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
 const noChat = Effect.succeed([]);
@@ -90,6 +90,22 @@ test("only the player's first line after the question is the answer, and a numbe
 		]).end,
 	).toBe("answered");
 	expect(asked([]).score.fields).toEqual({ done: false, time_to_done_s: null, bench: { asked_s: 1, said: null, answer: 4 } });
+});
+
+test("the player's whisper to anyone answers like public chat, and other commands and a whisper with no text are not chat", () => {
+	const question = "how many cows are in the pen?";
+	const spec = answer("tb_helper", question, 4);
+	const event = (player: string, type: string, field: string, text: string) => ({ tick: 1, ms: 1, player, type, [field]: text });
+
+	const heard = (...events: ReadonlyArray<ReturnType<typeof event>>) => feed(scoringOf(spec, asking(events.flatMap((each) => spokenIn(each) ?? []))), still(3, 1, [0, 0, 0]));
+
+	const asked = event("tb_helper", "chat", "message", question);
+
+	expect(heard(asked, event("lamo", "command", "command", "/msg tb_helper There are 4 cows in the pen.")).end).toBe("done");
+	expect(heard(asked, event("lamo", "command", "command", "/minecraft:w someone_else four")).end).toBe("done");
+	expect(heard(asked, event("lamo", "command", "command", "/tell tb_helper 3")).end).toBe("answered");
+	expect(heard(asked, event("lamo", "command", "command", "/give lamo 4 stone"), event("lamo", "command", "command", "/msg tb_helper"), event("lamo", "chat", "message", "4")).end).toBe("done");
+	expect(heard(asked, event("lamo", "command", "command", "/msg tb_helper 4")).score.fields.bench).toMatchObject({ said: "4" });
 });
 
 test("what is counted before the first poll counts, and peak rate counts every criterion and never ends the run", () => {

@@ -1,9 +1,10 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { Effect, Match, Schema } from "effect";
+import { Effect, Match, Predicate, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { countItem, deathCount, hasAdvancement, readPosition, readScore } from "./replies.ts";
 import { digest } from "./run-record.ts";
 import type { Scoring } from "./scoring.ts";
+import type { ServerEvent } from "./telemetry.ts";
 
 /** Bump when how bench verifiers poll changes; a task's own changes bump its revision. */
 const VERIFIER_REVISION = 1;
@@ -33,7 +34,7 @@ const Score = Schema.Struct({
 /** Done once the player is within `within` blocks of the player `other`. */
 const Near = Schema.Struct({ kind: Schema.Literal("Near"), poll_s: Schema.Number, other: Schema.String, within: Schema.Number });
 
-/** `asker` asks `question` in chat; the player's first chat line after it is the answer, right when the only number it says is `answer`. */
+/** `asker` asks `question` in chat; the player's first chat line or whisper after it is the answer, right when the only number it says is `answer`. */
 const Answer = Schema.Struct({ kind: Schema.Literal("Answer"), poll_s: Schema.Number, asker: Schema.String, question: Schema.String, answer: Schema.Int });
 
 /** A throughput score: the sum of `criteria` statistics and its best `window_s` rate per minute. Never done: the run goes to its cap. */
@@ -104,7 +105,28 @@ export interface ChatLine {
 	readonly message: string;
 }
 
-/** The run's chat so far; none before the recording starts. */
+const WHISPER = /^\/(?:minecraft:)?(?:msg|tell|w)\s+\S+\s+(\S.*)$/is;
+
+/**
+ * What a player said, from one server event: a chat line, or the text of a whisper (`/msg`, `/tell` or `/w`, to anyone) the plugin records as a command. Nothing for
+ * another event or command.
+ */
+export const spokenIn = (event: ServerEvent): ChatLine | undefined => {
+	const { player } = event;
+	const message = event["message"];
+	const command = event["command"];
+
+	if (player === null) return undefined;
+
+	if (event.type === "chat") return Predicate.isString(message) ? { player, message } : undefined;
+
+	if (event.type !== "command" || !Predicate.isString(command)) return undefined;
+	const whisper = WHISPER.exec(command);
+
+	return whisper?.[1] === undefined ? undefined : { player, message: whisper[1].trim() };
+};
+
+/** The run's chat so far, whispers included; none before the recording starts. */
 export type Chat = Effect.Effect<ReadonlyArray<ChatLine>>;
 
 const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];

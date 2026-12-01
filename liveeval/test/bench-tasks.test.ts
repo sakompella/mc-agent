@@ -15,12 +15,15 @@ const task = (name: string): BenchTask => {
 
 const drawn = (name: string, seed: number): Draw => Effect.runSync(drawTask(task(name), seed));
 
-test("TypeScript draws each drawing task one revision past Python's, and keeps the fixed tasks' revisions", () => {
-	expect(Object.fromEntries(TASKS.map((each) => [each.name, each.revision]))).toEqual({ T1: 1, T3: 2, T4: 2, T5: 2, T6: 2, T7: 3, T8: 4, T9a: 1, T9b: 2, T10: 2, T11: 2, T12: 2, T13: 2 });
+/** Revisions a task gained for its own changes since TypeScript first drew it: T8's answer reads whispers. */
+const OWN_CHANGES = new Map([["T8", 1]]);
+
+test("TypeScript draws each drawing task one revision past Python's plus its own changes, and keeps the fixed tasks' revisions", () => {
+	expect(Object.fromEntries(TASKS.map((each) => [each.name, each.revision]))).toEqual({ T1: 1, T3: 2, T4: 2, T5: 2, T6: 2, T7: 3, T8: 5, T9a: 1, T9b: 2, T10: 2, T11: 2, T12: 2, T13: 2 });
 
 	const python = new Map<string, number>(Object.entries(lastPythonRevision));
 
-	for (const each of TASKS.filter((one) => python.has(one.name))) expect(each.revision - (python.get(each.name) ?? 0)).toBe(each.play.kind === "fixed" ? 0 : 1);
+	for (const each of TASKS.filter((one) => python.has(one.name))) expect(each.revision - (python.get(each.name) ?? 0)).toBe(each.play.kind === "fixed" ? 0 : 1 + (OWN_CHANGES.get(each.name) ?? 0));
 });
 
 test("a fixed task plays the same for every seed without asking for a generator", () => {
