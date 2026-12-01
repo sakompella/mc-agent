@@ -29,7 +29,7 @@ test("a team player stuck in a rate-limit cooldown for its whole window is unava
 	const outages = outagesOf(manifest(900), [line("game-action", "move", 5, "ok")], [wait(10), wait(42), wait(106)]);
 	const team = availabilityOf(outages, false);
 
-	expect(team).toEqual({ window_s: 900, out_s: { rate_limit: 890, control: 0, client_gone: 0 }, available_share: 0.011 });
+	expect(team).toEqual({ window_s: 900, out_s: { rate_limit: 890, control: 0, client_gone: 0, model_error: 0 }, available_share: 0.011 });
 	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: team, inputsApplied: 1 })).toBe("unavailable");
 });
 
@@ -49,7 +49,7 @@ test("a run alone is frozen during its pauses: their time is paused, not lost, a
 		[START + 800_000, START + 900_000],
 	]);
 	expect(frozenS(outages)).toBe(190);
-	expect(availabilityOf(outages, true)).toEqual({ window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 });
+	expect(availabilityOf(outages, true)).toEqual({ window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 0 }, available_share: 1 });
 	expect(availabilityOf(outages, false).available_share).toBe(0.789);
 });
 
@@ -70,8 +70,48 @@ test("a client outage runs from the first ClientGone failure to the last before 
 	expect(availabilityOf(outages, true).out_s.client_gone).toBe(25);
 });
 
+const turn = (startS: number, endS: number, error?: string): TraceLine =>
+	line("turn", "main", startS, error === undefined ? "ok" : "error", error === undefined ? { stopReason: "toolUse", error: null } : { stopReason: "error", error }, endS);
+
+/** A burst of main turns refused at once, one every 60 ms from `fromS` to `toS`, as a model without image input refuses every call while an image is in its context (#280). */
+const refused = (fromS: number, toS: number): ReadonlyArray<TraceLine> =>
+	Array.from({ length: Math.round((toS - fromS) / 0.06) }, (_, index) => turn(fromS + index * 0.06, fromS + index * 0.06 + 0.05, '400 {"type":"error","error":{"type":"invalid_request_error"}}'));
+
+test("a run whose model refused every call for stretches of it is unavailable: each stretch lasts from the first refused turn to the next answered one (#280)", () => {
+	const trace = [
+		...[1, 5, 9, 13].map((s) => turn(s, s + 3.5)),
+		...refused(67, 93),
+		turn(132, 136.5),
+		turn(137, 183.9),
+		...refused(184, 197),
+		turn(240.8, 247.4),
+		...refused(307, 316),
+		turn(357.2, 362.7),
+		line("game-action", "move", 20, "ok"),
+	];
+
+	const outages = outagesOf(manifest(600), trace, []);
+	const alone = availabilityOf(outages, true);
+
+	expect(outages.modelError).toEqual([
+		[START + 67_000, START + 132_000],
+		[START + 184_000, START + 240_800],
+		[START + 307_000, START + 357_200],
+	]);
+	expect(alone).toEqual({ window_s: 600, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 172 }, available_share: 0.713 });
+	expect(availabilityOf(outages, false)).toEqual(alone);
+	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: alone, inputsApplied: 1 })).toBe("unavailable");
+});
+
+test("a model outage never answered again lasts to the end of play; aborted and rate-limited turns are not model outages", () => {
+	const aborted = { ...turn(100, 101, "the model request was aborted"), attrs: { stopReason: "aborted", error: "the model request was aborted" } };
+	const trace = [turn(1, 5), aborted, turn(102, 110, "429 rate_limit_error"), turn(120, 125), turn(500, 501, "fetch failed")];
+
+	expect(outagesOf(manifest(600), trace, []).modelError).toEqual([[START + 500_000, START + 600_000]]);
+});
+
 test("validity is judged in one order: changed client options, then the world the player started in, then rate limits, then availability, then whether the agent played at all", () => {
-	const available = { window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0 }, available_share: 1 };
+	const available = { window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 0 }, available_share: 1 };
 	const signals = { optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: available, inputsApplied: 40 };
 
 	expect(statusOf(signals)).toBe("ok");
