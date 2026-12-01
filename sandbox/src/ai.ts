@@ -190,6 +190,8 @@ export const createAi = (options: AiOptions) => {
 		attrs.route = scrub(alias.route);
 
 		if ((request.kind === "ai.generate") !== (alias.kind === "llm")) return Result.err(refusal("bad-request", "the alias does not support this AI API"));
+
+		if ((request.images ?? []).length > 0 && !alias.target.input.includes("image")) return Result.err({ code: "bad-request", message: "the alias's model takes no image input", field: "/images" });
 		const onPayload = answerFormatOf(request, alias);
 
 		if (onPayload.isErr()) return Result.err(onPayload.error);

@@ -88,6 +88,7 @@ export const prepareWorkspace = async (options: RuntimeOptions, layout: RunLayou
 			layout.workspace,
 			options.reads ?? [],
 			aliases,
+			options.about.mainModel,
 			options.stateDump ?? false,
 			options.about.compaction?.prompt === "shelley",
 			options.porcelain !== false,
@@ -112,9 +113,10 @@ export const prepareWorkspace = async (options: RuntimeOptions, layout: RunLayou
 	return Result.ok(knowledge);
 };
 
-/** The JPEG quality of the images the main loop's model gets, null when they are PNG or no main loop runs or frames are off. */
+/** The JPEG quality of the images the main loop's model gets, null when they are PNG, no main loop runs, its model takes no image input or frames are off. */
 const jpegQualityOf = (aliases: AiConfig["aliases"], mainModel: string | null, options: Pick<RuntimeOptions, "frames" | "frameFormat">): number | null => {
-	const format = mainModel === null || aliases[mainModel] === undefined || options.frames === false ? undefined : frameFormatOf(options.frameFormat);
+	const main = mainModel === null ? undefined : aliases[mainModel];
+	const format = main === undefined || main.imageInput === false || options.frames === false ? undefined : frameFormatOf(options.frameFormat);
 
 	return format?.kind === "jpeg" ? format.quality : null;
 };

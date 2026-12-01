@@ -7,6 +7,7 @@ import { connect } from "../../mcsdk/src/client.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import type { GamePort } from "../src/bridge/port.ts";
 import { helperReadsFact } from "../src/helper-reads.ts";
+import { NO_IMAGE_INPUT_DOC } from "../src/frames.ts";
 import { imageRef } from "../src/launcher.ts";
 import { deciderModel } from "../src/models/decider.ts";
 import { runLayout, startRuntime } from "../src/runtime.ts";
@@ -121,11 +122,12 @@ describe("the frame format", () => {
 		["a spec can ask for JPEG, at the default quality", { frameFormat: { format: "jpeg" } }, 80],
 		["the spec's quality is the manifest's", { frameFormat: { format: "jpeg", quality: 60 } }, 60],
 		["a run with frames off sends no frame, so none is JPEG", { frames: false, frameFormat: { format: "jpeg" } }, null],
+		["a main model without image input gets no frame, so none is JPEG", { aiConfig: { aliases: { main: { ...main, imageInput: false } } }, frameFormat: { format: "jpeg" } }, null],
 	];
 
 	for (const [name, more, quality] of cases)
 		test(name, async () => {
-			const t = await simRuntime({ ...more, aiConfig: { aliases: { main } }, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
+			const t = await simRuntime({ aiConfig: { aliases: { main } }, ...more, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
 
 			try {
 				expect(JSON.parse(readFileSync(t.runtime.layout.manifest, "utf8")).switches.jpegFrameQuality).toBe(quality);
@@ -133,6 +135,19 @@ describe("the frame format", () => {
 				await t.stop();
 			}
 		});
+
+	test("HARNESS.md says when the main model takes no image input, and which aliases take none", async () => {
+		const t = await simRuntime({ aiConfig: { aliases: { main: { ...main, imageInput: false }, vision: main } }, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
+
+		try {
+			const harness = readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8");
+
+			expect(harness).toContain(`## Frames\n\n${NO_IMAGE_INPUT_DOC}`);
+			expect(harness).toContain("so a call to them with `images` is refused: main.");
+		} finally {
+			await t.stop();
+		}
+	});
 });
 
 describe("an execution's source", () => {

@@ -45,7 +45,13 @@ export const AiConfig = Type.Object(
 		aliases: Type.Record(
 			Type.String(),
 			Type.Object(
-				{ route: Route, model: Type.String({ minLength: 1 }), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])) },
+				{
+					route: Route,
+					model: Type.String({ minLength: 1 }),
+					effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])),
+					/** False for a model that takes no image input (`modelInput`); a model takes images unless its alias says false. */
+					imageInput: Type.Optional(Type.Boolean()),
+				},
 				{ additionalProperties: false },
 			),
 		),
@@ -63,6 +69,9 @@ export const isAiConfig = (value: unknown): value is AiConfig => Value.Check(AiC
 
 /** The AI configuration of a run given none: `sandbox/ai-defaults.json`, the main loop's alias `main` on the Anthropic route. */
 export const DEFAULT_AI_CONFIG: AiConfig = Value.Parse(AiConfig, defaults);
+
+/** What an alias's model takes as input: text, and images unless the alias has `imageInput: false`. No request to a model without image input carries an image: pi-ai sends each image to it as a line of text. */
+export const modelInput = (alias: Pick<AiConfig["aliases"][string], "imageInput">): ("text" | "image")[] => (alias.imageInput === false ? ["text"] : ["text", "image"]);
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({
@@ -151,7 +160,7 @@ export const configuredAiOptions = (
 
 	for (const [name, alias] of Object.entries(raw.aliases)) {
 		if (alias.route === "anthropic") {
-			const provider = claudeProvider(endpoint("anthropic"), alias.model, price, { ...customHeaders("anthropic", env), ...session });
+			const provider = claudeProvider(endpoint("anthropic"), alias.model, price, { ...customHeaders("anthropic", env), ...session }, modelInput(alias));
 			models.setProvider(sendingBy(provider, mainLoop));
 			const target = provider.getModels().find((model) => model.id === alias.model);
 
@@ -169,7 +178,7 @@ export const configuredAiOptions = (
 				api: "openai-responses",
 				baseUrl,
 				reasoning: true,
-				input: ["text", "image"],
+				input: modelInput(alias),
 				cost: price(alias.model),
 				contextWindow: limits.maxInput,
 				maxTokens: limits.maxTokens,
@@ -190,8 +199,7 @@ export const configuredAiOptions = (
 			const known = models.getModelOfType("classifier", provider.id, alias.model);
 
 			if (known === undefined) throw new Error("unknown decision model in AI config");
-			const configured = raw.prices?.[alias.model];
-			const target = configured === undefined ? known : { ...known, cost: configured };
+			const target = { ...known, cost: raw.prices?.[alias.model] ?? known.cost, input: modelInput(alias) };
 			aliases[name] = { ...alias, kind: "decision", priced: true, target };
 		}
 	}
