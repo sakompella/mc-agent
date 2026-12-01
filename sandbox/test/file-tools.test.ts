@@ -106,7 +106,7 @@ describe.skipIf(!available)("the main loop's file tools and the papercut command
 						fauxToolCall("read", { path: "/work/frame.png" }),
 						fauxToolCall("read", { path: "/work/save.ts", offset: 6 }),
 						fauxToolCall("bash", { command: 'ls -l /usr/bin/env >/dev/null && command -v papercut && papercut "walk has no distance" --expected "a distance" --happened "only Applied"' }),
-						fauxToolCall("bash", { command: "papercut; echo $?; find / -name papercut.jsonl 2>/dev/null | wc -l" }),
+						fauxToolCall("bash", { command: "papercut; echo $?; { find / -name papercut.jsonl 2>/dev/null || true; } | wc -l" }),
 					]
 				: [],
 		);

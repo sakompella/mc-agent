@@ -208,6 +208,31 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			expect(records(t)[0]?.end?.status).toEqual({ kind: "aborted" });
 		}));
 
+	test("an answer says which earlier stage of the last pipeline failed, but not a stage ended by SIGPIPE when a later one stopped reading", async () =>
+		withContainer(async (_t, _envs, _broker, start) => {
+			const model = scriptedModel((heard) =>
+				heard === "Chat from tester: go"
+					? [
+							fauxToolCall("bash", { command: "echo first; (echo boom; exit 2) | (cat; exit 3) | tail -5" }),
+							fauxToolCall("bash", { command: "yes | head -1" }),
+							fauxToolCall("bash", { command: "true | exit 4" }),
+						]
+					: [],
+			);
+
+			const loop = await start(model, 5_000);
+
+			await loop.deliver(testerSays("go"));
+			await until(() => model.results.length === 3);
+			await loop.stop();
+
+			expect(model.results).toEqual([
+				{ text: "exit code 0. Output (tail of /work/.bash/1.log):\nfirst\nboom\n[pipeline: stage 1 of 3 exited 2, stage 2 of 3 exited 3; the exit code is the last stage's]\n", isError: false },
+				{ text: "exit code 0. Output (tail of /work/.bash/2.log):\ny\n", isError: false },
+				{ text: "exit code 4. Output (tail of /work/.bash/3.log):\n", isError: true },
+			]);
+		}));
+
 	test("a pkill -f of text in the command kills the process it names and not the shell running the command", async () =>
 		withContainer(async (t, _envs, _broker, start) => {
 			const model = scriptedModel((heard) =>
