@@ -35,7 +35,7 @@ class Conversations(SupervisedDataset):
         ]
 
     def __len__(self) -> int:
-        return len(self.datums) // self.batch_size
+        return (len(self.datums) + self.batch_size - 1) // self.batch_size
 
     def set_epoch(self, seed: int = 0) -> None:
         self.order = list(range(len(self.datums)))
