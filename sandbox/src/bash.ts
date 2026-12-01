@@ -185,20 +185,11 @@ const TIMED_OUT = "timed-out";
 const quoted = (text: string): string => `'${text.replaceAll("'", `'\\''`)}'`;
 
 /**
- * Put before a command's text in its script: when the command's shell exits with the status of its last pipeline, and a stage before the last in it
- * exited non-zero other than by SIGPIPE (141, a stage whose reader closed early, as in `cmd | head`), it writes a line naming those stages to the end of the log, as the
- * command's exit code is only the last stage's.
+ * Put on the script's first line, after its `exec`, so the command starts on line 2: when the command's shell exits 0 with the status of its last pipeline, and a stage
+ * before the last in it exited non-zero other than by SIGPIPE (141, a stage whose reader closed early, as in `cmd | head`), it writes a line naming those stages to the
+ * log, as the command's exit code hides them. The trap's own trace, under `set -x`, goes nowhere.
  */
-const pipeFailures = (log: string): string => `lamo_pipe_failures() {
-	local stages=("\${PIPESTATUS[@]}") code=$? failed="" i
-	[ "$code" = "\${stages[-1]}" ] || return 0
-	for ((i = 0; i < \${#stages[@]} - 1; i++)); do
-		case \${stages[i]} in 0 | 141) ;; *) failed+="\${failed:+, }stage $((i + 1)) of \${#stages[@]} exited \${stages[i]}" ;; esac
-	done
-	[ -z "$failed" ] || echo "[pipeline: $failed; the exit code is the last stage's]" >>${quoted(log)}
-}
-trap lamo_pipe_failures EXIT
-`;
+const PIPE_FAILURES = `lamo_pipe_failures() { local code=$1 failed="" i; shift; [ "$code" = 0 ] || return 0; for ((i = 1; i < $#; i++)); do case \${!i} in 0 | 141) ;; *) failed+="\${failed:+, }stage $i of $# exited \${!i}" ;; esac; done; [ -z "$failed" ] || echo "[pipeline: $failed; the exit code is the last stage's]"; }; trap '{ lamo_pipe_failures "$?" "\${PIPESTATUS[@]}"; } 2>/dev/null' EXIT`;
 
 const statusOf = (result: Result<ShellExecResult, ExecutionError>, signal: AbortSignal): BashStatus => {
 	if (result.ok) return { kind: "exited", code: result.value.exitCode };
@@ -336,7 +327,7 @@ export const openBashCommands = (options: {
 		};
 
 		try {
-			const written = await env.writeFile(script, `exec >${quoted(record.log)} 2>&1\n${pipeFailures(record.log)}${args.command}`, BACKGROUND_CONTEXT);
+			const written = await env.writeFile(script, `exec >${quoted(record.log)} 2>&1; ${PIPE_FAILURES}\n${args.command}`, BACKGROUND_CONTEXT);
 
 			if (!written.ok) throw new Error(`cannot write ${script}: ${written.error.message}`);
 			exec = env.exec(["bash", script], { env: { MCSDK_PARENT: record.span }, inheritEnv: true, onOutput }, withAbortSignal(controller.signal, BACKGROUND_CONTEXT));
