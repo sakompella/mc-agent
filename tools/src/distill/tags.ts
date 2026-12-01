@@ -56,13 +56,13 @@ const docReads = (message: AssistantMessage): (readonly string[] | null)[] =>
 const quantile = (values: readonly number[], q: number): number => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 
 /** Failed, non-documentation results, including program failures masked by a shell pipeline. */
-const failedApiResult = (message: Extract<Message, { role: "toolResult" }>, program: boolean): boolean => {
+const failedApiResult = (message: Extract<Message, { role: "toolResult" }>): boolean => {
 	const text = messageText(message.content);
-	const processFailed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
+	const processFailed = message.isError || /(?:^|\n)exit code [1-9]\d*\b/.test(text);
 	const sdkFailed = /"status"\s*:\s*"error"\s*,\s*"error"\s*:\s*\{\s*"kind"\s*:\s*"BadArgument"/.test(text);
 	const stack = /\b(?:TypeError|ReferenceError):[^\n]*\n\s+at /.test(text);
 
-	return (processFailed || (program && (sdkFailed || stack))) && API_ERROR.test(text);
+	return (processFailed || sdkFailed || stack || /\berror TS\d+\b/.test(text)) && API_ERROR.test(text);
 };
 
 export const apiMisuse = (messages: readonly Message[]): number =>
@@ -78,9 +78,8 @@ export const apiMisuse = (messages: readonly Message[]): number =>
 			calls.filter((call, index) => {
 				if (reads[index] !== null) return false;
 				const result = results.find((candidate) => candidate.role === "toolResult" && candidate.toolCallId === call.id);
-				const program = call.name === "bash" && /\bbun\s+run\b/.test(looked(call.name, call));
 
-				return result?.role === "toolResult" && failedApiResult(result, program);
+				return result?.role === "toolResult" && failedApiResult(result);
 			}).length
 		);
 	}, 0);
@@ -89,6 +88,7 @@ export const apiMisuse = (messages: readonly Message[]): number =>
 export type TagEvidence = {
 	readonly falseClaims: readonly ClaimMismatch[];
 	readonly apiErrors: number;
+	readonly apiErrorRate: number;
 	readonly said: boolean;
 	readonly docReads: number;
 	readonly calls: number;
@@ -123,9 +123,11 @@ const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 	const latencies = play.turns.map((turn) => turn.latencyMs ?? 0);
 	const failed = play.turns.filter((turn) => turn.failed).length;
 	const playedMs = play.turns.at(-1)?.playedMs ?? 0;
+	const apiErrors = apiMisuse(messages);
 
 	return {
-		apiErrors: apiMisuse(messages),
+		apiErrors,
+		apiErrorRate: apiErrors / Math.max(1, reads.length),
 		said: play.said ?? false,
 		docReads: docCalls.length,
 		calls: reads.length,
@@ -179,7 +181,6 @@ const cleanProgramRuns = (agentDir: string): number => {
 
 	return existsSync(dir)
 		? readdirSync(dir).filter((file) => {
-				// SAFETY: a bash record is the runtime's JSON object (`sandbox/src/bash.ts`); only the fields read here are used, each checked where it is read.
 				let record: BashLine;
 
 				try {

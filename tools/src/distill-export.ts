@@ -84,7 +84,7 @@ const command = Command.make(
 			if (flags.summaryShare < 0 || flags.summaryShare > 1) return yield* fail("distill-export", "--summary-share must be between 0 and 1");
 
 			if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking)
-				return yield* fail("distill-export", "--thinking thinking with --unit segment requires --history-thinking, for the thinking-preserving proxy");
+				return yield* fail("distill-export", "--thinking thinking with --unit segment requires --history-thinking");
 
 			if (flags.historyThinking && flags.thinking !== "thinking") return yield* fail("distill-export", "--history-thinking requires --thinking thinking");
 			const baseUrl = process.env["ANTHROPIC_BASE_URL"];

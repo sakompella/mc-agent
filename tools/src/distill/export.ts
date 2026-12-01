@@ -60,7 +60,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	let next = 0;
 	const take = (forms: readonly CookbookMessage[]): number => forms.reduce((total) => total + (all[next++] ?? 0), 0);
 	const openingTokens = base + take(open);
-	const counts = history.map((forms) => (forms === undefined ? Number.POSITIVE_INFINITY : take(forms)));
+	const counts = history.map((forms) => take(forms ?? []));
 	const targetCounts = targets.map(take);
 	const spent = { input: 0, output: 0, cached: 0 };
 	const summaries: { readonly message: CookbookMessage; readonly tokens: number }[] = [];

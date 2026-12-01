@@ -107,6 +107,12 @@ test("api misuse pairs failed results to non-documentation calls by id", () => {
 	const outcome = 'walk ended: {"status":"error","error":{"kind":"BadArgument","field":"forward"}}';
 	const stack = "TypeError: undefined is not an object (evaluating 'coords.z')\n      at /work/code/walk.ts:12:21";
 	expect(apiMisuse([calls, result("bad", outcome)])).toBe(1);
+	expect(
+		apiMisuse([
+			assistant([{ type: "toolCall", id: "tsc", name: "bash", arguments: { command: "bun x tsc code.ts 2>&1 | head" } }]),
+			result("tsc", "code.ts(1,1): error TS2345: Argument of type boolean is not assignable"),
+		]),
+	).toBe(1);
 	expect(apiMisuse([calls, result("bad", stack)])).toBe(1);
 	const repeated = assistant([{ type: "toolCall", id: "bad", name: "bash", arguments: { command: "cat /node_modules/mcsdk/README.md" } }]);
 	expect(apiMisuse([calls, result("bad", stack), repeated, result("bad", stack)])).toBe(1);

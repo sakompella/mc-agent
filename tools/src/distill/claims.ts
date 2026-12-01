@@ -18,7 +18,7 @@ export type ClaimMismatch = { readonly claim: string; readonly at: number; reado
 
 type DigState = { startY: number | undefined; y: number | undefined; broken: number };
 
-const COUNT = /^(?:I )?dug\s+(?:block\s+)?(\d+)\s*(?:\/|of)\s*(\d+)/i;
+const COUNT = /(?:^|[.!?:]\s*)(?:I )?dug\s+(?:block\s+)?(\d+)\s*(?:\/|of)\s*(\d+)/i;
 
 const ASCENT = /(?:^|[.!?]\s+)I(?: have|'ve)? climbed back out\b/i;
 
@@ -33,7 +33,6 @@ const parseEvent = (line: string): Event[] => {
 const compare = (event: Event & { message: string }, state: DigState, events: readonly Event[]): ClaimMismatch[] => {
 	const count = COUNT.exec(event.message);
 
-	if (count !== null && Number(count[1]) === 1) state.broken = Math.min(state.broken, 1);
 	const found: ClaimMismatch[] = [];
 
 	if (count !== null && state.broken < Number(count[1])) found.push({ claim: event.message, at: event.ms, observed: `${state.broken} breaks since dig started, claimed ${count[1]}` });
@@ -75,7 +74,7 @@ export const falseClaims = (runDir: string, objective: string): ClaimMismatch[] 
 
 		if (event.type !== "chat" || event.message === undefined) continue;
 
-		if (/\b(?:digging|starting over)\b/i.test(event.message)) {
+		if (!COUNT.test(event.message) && (/\bstarting over\b/i.test(event.message) || (/\bdigging\b/i.test(event.message) && !/\bblock\s+\d+\s+(?:of|\/)\s*\d+/i.test(event.message)))) {
 			state.broken = 0;
 			state.startY = state.y;
 		}
