@@ -104,4 +104,9 @@ test("api misuse pairs failed results to non-documentation calls by id", () => {
 	const result = (toolCallId: string, text: string, isError = false): Message => ({ role: "toolResult", toolCallId, toolName: "bash", content: [{ type: "text", text }], isError, timestamp: 0 });
 	expect(apiMisuse([calls, result("ok", "BadArgument"), result("doc", "exit code 1\nTypeError"), result("bad", "exit code 1\nTypeError"), result("orphan", "TypeError", true)])).toBe(1);
 	expect(apiMisuse([calls, result("bad", "BadArgument", true)])).toBe(1);
+	const outcome = 'walk ended: {"status":"error","error":{"kind":"BadArgument","field":"forward"}}';
+	const stack = "TypeError: undefined is not an object (evaluating 'coords.z')\n      at /work/code/walk.ts:12:21";
+	expect(apiMisuse([calls, result("bad", outcome)])).toBe(1);
+	expect(apiMisuse([calls, result("bad", stack)])).toBe(1);
+	expect(apiMisuse([calls, result("doc", outcome), result("doc", stack), result("ok", "pos: undefined")])).toBe(0);
 });

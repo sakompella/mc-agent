@@ -55,24 +55,32 @@ const docReads = (message: AssistantMessage): (readonly string[] | null)[] =>
 
 const quantile = (values: readonly number[], q: number): number => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 
-/** Failed, non-documentation call results that report a wrong SDK/API shape. */
+/** Failed, non-documentation results, including program failures masked by a shell pipeline. */
 export const apiMisuse = (messages: readonly Message[]): number => {
-	const nonDocs = new Set(
+	const calls = new Map(
 		messages.flatMap((message) => {
 			if (message.role !== "assistant") return [];
-			const calls = message.content.filter((part) => part.type === "toolCall");
+			const parts = message.content.filter((part) => part.type === "toolCall");
 			const reads = docReads(message);
 
-			return calls.flatMap((part, index) => (reads[index] === null ? [part.id] : []));
+			return parts.map(
+				(part, index) =>
+					[part.id, { doc: reads[index] !== null, program: part.name === "bash" && /\bbun\s+run\b/.test(looked(part.name, part)) }] satisfies [string, { doc: boolean; program: boolean }],
+			);
 		}),
 	);
 
 	return messages.filter((message) => {
-		if (message.role !== "toolResult" || !nonDocs.has(message.toolCallId)) return false;
-		const text = messageText(message.content);
-		const failed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
+		if (message.role !== "toolResult") return false;
+		const call = calls.get(message.toolCallId);
 
-		return failed && API_ERROR.test(text);
+		if (call === undefined || call.doc) return false;
+		const text = messageText(message.content);
+		const processFailed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
+		const sdkFailed = /"status"\s*:\s*"error"\s*,\s*"error"\s*:\s*\{\s*"kind"\s*:\s*"BadArgument"/.test(text);
+		const stack = /\b(?:TypeError|ReferenceError):[^\n]*\n\s+at /.test(text);
+
+		return (processFailed || (call.program && (sdkFailed || stack))) && API_ERROR.test(text);
 	}).length;
 };
 
