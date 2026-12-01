@@ -40,20 +40,22 @@ class OfflineTrainingTest(unittest.IsolatedAsyncioTestCase):
             [datum([0, 1]), datum([1, 1, 1]), datum([1, 0])], 2
         )
         losses = iter([[-99, -2], [-4, -4, -4], [-6, -99]])
-        client = SimpleNamespace(
-            forward=lambda data, loss_fn: ready(
-                SimpleNamespace(
-                    loss_fn_outputs=[
-                        {
-                            "logprobs": tinker.TensorData(
-                                data=next(losses), dtype="float32"
-                            )
-                        }
-                        for _ in data
-                    ]
-                )
+        submitted = []
+
+        async def finish(outputs):
+            self.assertEqual(len(submitted), 2)
+            return SimpleNamespace(loss_fn_outputs=outputs)
+
+        def forward(data, loss_fn):
+            submitted.append(data)
+            return finish(
+                [
+                    {"logprobs": tinker.TensorData(data=next(losses), dtype="float32")}
+                    for _ in data
+                ]
             )
-        )
+
+        client = SimpleNamespace(forward=forward)
         metrics = await train.ForwardValidation(dataset)(
             cast(tinker.TrainingClient, client)
         )
@@ -163,8 +165,6 @@ class OfflineTrainingTest(unittest.IsolatedAsyncioTestCase):
             self.assertEqual(checkpoints[-1]["name"], "final")
             self.assertEqual(checkpoints[-1]["state_path"], "tinker://offline/final")
             self.assertEqual(checkpoints[-1]["sampler_path"], "tinker://offline/final")
-            self.assertEqual(config.submit_ahead, 0)
-            self.assertEqual(config.eval_every, 1)
             service.create_training_client_from_state = AsyncMock(return_value=client)
             await train.validate_final(config)
             final = json.loads((Path(tmp) / "final_validation.jsonl").read_text())
@@ -175,6 +175,23 @@ class OfflineTrainingTest(unittest.IsolatedAsyncioTestCase):
             service.create_training_client_from_state.assert_awaited_once_with(
                 "tinker://offline/final"
             )
+            first_events = events.copy()
+            await train.validate_final(config)
+            self.assertEqual(events, first_events)
+            self.assertEqual(
+                len((Path(tmp) / "final_validation.jsonl").read_text().splitlines()), 1
+            )
+            service.create_training_client_from_state.assert_awaited_once()
+            # Reusing the final checkpoint path after more updates needs a new score.
+            ml_log.JsonLogger(tmp).log_metrics({"train_mean_nll": 3.0}, step=3)
+            await train.validate_final(config)
+            final_rows = [
+                json.loads(line)
+                for line in (Path(tmp) / "final_validation.jsonl")
+                .read_text()
+                .splitlines()
+            ]
+            self.assertEqual([row["optimizer_step"] for row in final_rows], [3, 4])
 
 
 class DatasetTest(unittest.TestCase):

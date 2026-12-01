@@ -1,6 +1,6 @@
 """Supervised fine-tuning of Inkling on a distillation export through Tinker.
 
-    uv run python train.py file_path=OUT/examples.jsonl log_path=CHECKPOINT_DIR [validation_file_path=OUT/validation.jsonl] [num_epochs=1] [batch_size=8]
+    uv run python train.py file_path=OUT/train.jsonl log_path=CHECKPOINT_DIR [validation_file_path=OUT/validation.jsonl] [num_epochs=1] [batch_size=8]
 
 Examples are read with `json`, not the cookbook's `FromConversationFileBuilder`: their messages mix string and list content, which its Arrow table cannot hold.
 Each trains on the messages marked `trainable` (`TrainOnWhat.CUSTOMIZED`). Checkpoints go to `log_path`, outside the repository.
@@ -8,6 +8,7 @@ Each trains on the messages marked `trainable` (`TrainOnWhat.CUSTOMIZED`). Check
 
 import asyncio
 import json
+import logging
 import random
 from pathlib import Path
 
@@ -26,6 +27,8 @@ from tinker_cookbook.supervised.common import (
 from tinker_cookbook.supervised.types import SupervisedDataset, SupervisedDatasetBuilder
 from tinker_cookbook.tokenizer_utils import get_tokenizer
 from tinker_cookbook.utils import ml_log
+
+logger = logging.getLogger(__name__)
 
 MODEL = "thinkingmachines/Inkling-2-Mini"
 
@@ -106,9 +109,12 @@ class ForwardValidation(TrainingClientEvaluator):
     ) -> dict[str, float]:
         total_nll = 0.0
         total_weight = 0.0
-        for index in range(len(self.dataset)):
-            data = self.dataset.get_batch(index)
-            result = await training_client.forward(data, loss_fn="cross_entropy")
+        batches = [self.dataset.get_batch(index) for index in range(len(self.dataset))]
+        futures = [
+            training_client.forward(data, loss_fn="cross_entropy") for data in batches
+        ]
+        for data, future in zip(batches, futures, strict=True):
+            result = await future
             weights = [datum.loss_fn_inputs["weights"] for datum in data]
             batch_weight = sum(sum(weight.data) for weight in weights)
             total_nll += (
@@ -174,8 +180,8 @@ def build_config(run: Run) -> train.Config:
         lora_rank=run.lora_rank,
         evaluator_builders=evaluators,
         eval_every=run.eval_every,
-        # Complete each update before evaluating the next pre-step weights.
-        submit_ahead=0,
+        # Tinker executes each client's requests in submission order, including evals.
+        submit_ahead=1,
     )
 
 
@@ -183,23 +189,35 @@ async def validate_final(config: train.Config) -> None:
     checkpoint = checkpoint_utils.get_last_checkpoint(config.log_path)
     if checkpoint is None or checkpoint.name != "final":
         raise ValueError("final validation requires a completed final checkpoint")
+    # The training metric row at step N describes the update producing weights N+1.
+    store = ml_log.JsonLogger(config.log_path).store
+    optimizer_step = int(store.read_metrics()[-1]["step"]) + 1
+    output_path = Path(config.log_path) / "final_validation.jsonl"
+    if output_path.exists():
+        records = [json.loads(line) for line in output_path.read_text().splitlines()]
+        if any(
+            record["state_path"] == checkpoint.state_path
+            and record["optimizer_step"] == optimizer_step
+            for record in records
+        ):
+            logger.info(
+                "Final checkpoint already validated at update %s", optimizer_step
+            )
+            return
     with tinker.ServiceClient() as service_client:
         client = await service_client.create_training_client_from_state(
             checkpoint.state_path
         )
         metrics = await config.evaluator_builders[0]()(client)
-    # The training metric row at step N describes the update producing weights N+1.
-    store = ml_log.JsonLogger(config.log_path).store
-    optimizer_step = int(store.read_metrics()[-1]["step"]) + 1
     record = {
         "optimizer_step": optimizer_step,
         "state_path": checkpoint.state_path,
         "sampler_path": checkpoint.sampler_path,
         **metrics,
     }
-    with (Path(config.log_path) / "final_validation.jsonl").open("a") as output:
+    with output_path.open("a") as output:
         output.write(json.dumps(record) + "\n")
-    print(json.dumps(record))
+    logger.info("Final validation: %s", record)
 
 
 async def run_training(run: Run) -> None:
