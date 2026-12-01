@@ -93,7 +93,13 @@ const ManifestFields = {
 	/** The run's one table of model aliases, and the alias of the main loop's model, if a main loop ran. */
 	models: Type.Record(
 		Type.String(),
-		Type.Object({ route: Type.String(), model: Type.String(), effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])) }),
+		Type.Object({
+			route: Type.String(),
+			model: Type.String(),
+			effort: Type.Optional(Type.Union([Type.Literal("low"), Type.Literal("medium"), Type.Literal("high"), Type.Literal("max")])),
+			/** False for a model that takes no image input, a different condition from one that takes images; absent for one that takes them and in manifests from before it. */
+			imageInput: Type.Optional(Type.Boolean()),
+		}),
 	),
 	mainModel: NullableString,
 	limits: Limits,

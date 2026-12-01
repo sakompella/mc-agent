@@ -5,8 +5,7 @@ export const FRAMES_OFF_MESSAGE =
 	"this run has frames off: no image of the game screen or any other image reaches agent code or a model. A run's frames switch is fixed when it starts. Observations, helper reads and text files work as usual";
 
 /** What the main conversation is told when its model, which takes no image input, reads an image file. */
-export const NO_IMAGE_INPUT_MESSAGE =
-	"this run's model takes no image input, so no image reaches it. Agent code still gets the game's frames, and `mcsdk.ai.generate` can send images to a model alias that takes them";
+export const NO_IMAGE_INPUT_MESSAGE = 'this run\'s model takes no image input, so it cannot see images (docs/HARNESS.md, "Frames")';
 
 /** The section of the workspace's HARNESS.md for a run whose main loop's model takes no image input. */
 export const NO_IMAGE_INPUT_DOC =
