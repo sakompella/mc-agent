@@ -120,4 +120,15 @@ export const readPlay = (runDir: string): Play => {
 /** Play time by `at`: the played time of the newest main turn that started by then. */
 export const playedAt = (play: Play, at: number): number => play.turns.findLast((turn) => turn.start <= at)?.playedMs ?? 0;
 
+/** The play time each event states (`[17:36:08 UTC, 1:48:30 elapsed]`, `stamp` in the main loop's event text). */
+const ELAPSED = /^\[\d\d:\d\d:\d\d UTC, (\d+):(\d\d):(\d\d) elapsed\]/;
+
+/** The play time the newest event before message `at` states, in ms; 0 before any. For runs whose trace has no played time on its turns. */
+export const statedPlayedMs = (messages: readonly Message[], at: number): number => {
+	const stated = messages.slice(0, at).findLast((message) => message.role === "user" && ELAPSED.test(messageText(message.content)));
+	const match = stated?.role === "user" ? ELAPSED.exec(messageText(stated.content)) : null;
+
+	return match === null ? 0 : (Number(match[1]) * 3600 + Number(match[2]) * 60 + Number(match[3])) * 1000;
+};
+
 export type { AssistantMessage, Message };

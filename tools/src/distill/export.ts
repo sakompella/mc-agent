@@ -5,7 +5,7 @@ import { cutExamples, type Example, type TurnNote } from "./examples.ts";
 import { assistantMessage, type CookbookMessage, historyMessage, opening, type ThinkingTarget } from "./protocol.ts";
 import { replay, summaryMessage } from "./replay.ts";
 import { type Run, tailStart } from "./select.ts";
-import { playedAt, readPlay, readTranscript } from "./session.ts";
+import { playedAt, readPlay, readTranscript, statedPlayedMs } from "./session.ts";
 import type { Writer } from "./summary.ts";
 import type { Tokens } from "./tokens.ts";
 
@@ -68,7 +68,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		policy: compactionFor(options.window),
 		delay: (compaction) => Math.floor(seeded(`${run.id}/${compaction}`) * (options.jitter + 1)),
 		summarize: async (summarized, at) => {
-			const left = Math.max(0, run.capS * 1000 - playedAt(play, messages[at]?.timestamp ?? 0));
+			const left = Math.max(0, run.capS * 1000 - Math.max(playedAt(play, messages[at]?.timestamp ?? 0), statedPlayedMs(messages, at)));
 			const request = gameSummaryRequest(summarized, run.objective, duration(Math.ceil(left / 1000)) || "none");
 			const summary = await writer(request);
 			const head = historyMessage(summaryMessage(summary.text, 0)) ?? [];
