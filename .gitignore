@@ -235,3 +235,7 @@ server/plugins/
 sandbox/.podman/
 
 .scratch/
+
+# The training project's environment (training/README.md)
+training/.venv/
+__pycache__/
