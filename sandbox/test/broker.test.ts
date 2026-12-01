@@ -11,7 +11,7 @@ import { startBroker } from "../src/broker.ts";
 import { Game, programmingBridgePort } from "../src/game.ts";
 import { BridgePort } from "../src/bridge/bridge-port.ts";
 import { PNG } from "pngjs";
-import { parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
+import { LOG_LIMITS, parseSandboxRequest, SANDBOX_KINDS } from "../src/protocol.ts";
 import { openTraceFile } from "../src/trace.ts";
 import { drawFields } from "./broker-support.ts";
 import { rawConnection, rawExecution, simRun, tempRun } from "./support.ts";
@@ -126,6 +126,19 @@ describe("the broker's sockets", () => {
 		await run.stop();
 	});
 
+	test("an SDK request too large for the broker gets the broker's too-large refusal, not client-gone", async () => {
+		const run = await simRun();
+
+		try {
+			const sdk = connect(run.layout.socket);
+
+			expect(await sdk.core.send({ kind: "say", text: "x".repeat(70_000) })).toMatchObject({ status: "error", error: { code: "too-large" } });
+			expect(await sdk.core.send({ kind: "say", text: "after" })).toMatchObject({ status: "error", error: { code: "client-gone" } });
+		} finally {
+			await run.stop();
+		}
+	});
+
 	test("a socket directory open to group or others is refused", async () => {
 		const run = tempRun("broker-open-");
 		const open = join(run.root, "open");
@@ -143,7 +156,7 @@ describe("the broker's sockets", () => {
 });
 
 describe("per-run log quotas", () => {
-	test("logs and runtime spans share a record cap across executions, without blocking other requests", async () => {
+	test("logs share a record cap across executions without blocking other requests, and the runtime's trace lines never count against it", async () => {
 		const run = await simRun();
 		const first = rawConnection(run.layout.socket);
 		const second = rawConnection(run.layout.socket);
@@ -153,29 +166,26 @@ describe("per-run log quotas", () => {
 		try {
 			for (const connection of [first, second]) expect(await connection.send({ id: "hello", kind: "hello" })).toMatchObject({ ok: true });
 
-			for (let batch = 0; batch < 100; batch += 1) {
-				const answers = await Promise.all(
-					Array.from({ length: 100 }, (_, offset) => {
-						const index = batch * 100 + offset;
-						const id = `record${index}`;
-
-						return index % 2 === 0 ? runtime.send({ id, kind: "trace.write", line }) : (index % 4 === 1 ? first : second).send({ id, kind: "log", event: "quota.record" });
-					}),
-				);
+			for (let batch = 0; batch < LOG_LIMITS.logRecords / 100; batch += 1) {
+				const answers = await Promise.all([
+					runtime.send({ id: `span${batch}`, kind: "trace.write", line }),
+					...Array.from({ length: 100 }, (_, offset) => (offset % 2 === 0 ? first : second).send({ id: `record${batch * 100 + offset}`, kind: "log", event: "quota.record" })),
+				]);
 
 				expect(answers.every((answer) => answer.ok)).toBe(true);
 			}
 
 			expect(await first.send({ id: "over-log", kind: "log", event: "quota.over" })).toMatchObject({ ok: false, error: { code: "quota" } });
-			expect(await runtime.send({ id: "over-span", kind: "trace.write", line })).toMatchObject({ ok: false, error: { code: "quota" } });
+			expect(await runtime.send({ id: "over-span", kind: "trace.write", line })).toMatchObject({ ok: true });
 			expect(await second.send({ id: "ping", kind: "ping" })).toMatchObject({ ok: true });
-			expect(run.lines().filter((entry) => entry.kind === "log" || entry.kind === "tool-call")).toHaveLength(10_000);
+			expect(run.lines().filter((entry) => entry.kind === "log")).toHaveLength(LOG_LIMITS.logRecords);
+			expect(run.lines().filter((entry) => entry.kind === "tool-call")).toHaveLength(LOG_LIMITS.logRecords / 100 + 1);
 			expect(
 				run
 					.lines()
 					.filter((entry) => entry.status === "refused")
 					.map((entry) => entry.attrs.code),
-			).toEqual(["quota", "quota"]);
+			).toEqual(["quota"]);
 		} finally {
 			for (const connection of [first, second, runtime]) connection.socket.destroy();
 			await run.stop();

@@ -74,7 +74,7 @@ const MSG: CallSignature = { usage: "bot.msg(name, text), for example bot.msg('A
 
 const FIND_SLOTS: CallSignature = { usage: "bot.findSlots(name), for example bot.findSlots('oak_log')", fields: [], required: [] };
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
+// oxlint-disable-next-line anti-slop/no-unknown-parameters -- agent code is untyped at run time; this is where its arguments are told apart
 const describe = (value: unknown): string => {
 	if (value === null) return "null";
 
@@ -84,10 +84,10 @@ const describe = (value: unknown): string => {
 	return typeof value === "object" ? "an object" : `${typeof value} ${JSON.stringify(value) ?? "undefined"}`; // oxlint-disable-line anti-slop/no-runtime-typeof -- see above
 };
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
 const isRecord = (value: unknown): value is object => typeof value === "object" && value !== null && !Array.isArray(value);
 
-// oxlint-disable-next-line anti-slop/no-unknown-parameters, anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
+// oxlint-disable-next-line anti-slop/no-runtime-typeof -- agent code is untyped at run time; this is where its arguments are told apart
 const isText = (value: unknown): value is string => typeof value === "string";
 
 const wrongCall = (signature: CallSignature, field: string, problem: string): BadArgument => badArgument(field, `${problem}. Call it as ${signature.usage}.`);
