@@ -62,6 +62,16 @@ tool_step() {
 
 unique() { (( $# )) && printf '%s\n' "$@" | sort -u; }
 
+# This script's scratch space: inside the checkout, so tools that resolve packages from a file's directory upward find the
+# checkout's node_modules, and never a symlink to somewhere else.
+scratch_dir() {
+    if [[ -L .verify ]]; then
+        printf 'verify: %s/.verify is a symlink; remove it\n' "$root" >&2
+        return 1
+    fi
+    mkdir -p .verify
+}
+
 ts=() kotlin=() shell=() packages=() gradle=() all_ts=0
 while IFS= read -r -d '' file; do
     case "$file" in
@@ -109,8 +119,8 @@ mapfile -t gradle < <(unique "${gradle[@]}")
 
 linted=("${ts[@]}" "${kotlin[@]}" "${shell[@]}")
 if (( staged && ${#linted[@]} )); then
-    mkdir -p .scratch
-    contents=$(mktemp -d "$root/.scratch/staged.XXXXXXXX")
+    scratch_dir
+    contents=$(mktemp -d "$root/.verify/staged.XXXXXXXX")
     { printf '%s\0' "${linted[@]}"; git ls-files -z -- .oxlintrc.json .oxfmtrc.json .editorconfig tools/oxlint; } |
         git checkout-index -f -z --stdin --prefix="$contents/"
 fi
@@ -132,33 +142,38 @@ for package in "${packages[@]}"; do
 done
 if (( ${#shell[@]} )); then
     mapfile -t files < <(in_contents "${shell[@]}")
-    tool_step shellcheck shellcheck --severity=error "${files[@]}"
+    tool_step shellcheck shellcheck --severity=warning "${files[@]}"
 fi
 if (( staged )); then
     exit "$failed"
 fi
 
 # The sandbox's container tests need this checkout's images in its launcher store; nix builds them once per input change, and loading them again is quick.
+# The images and the container tests are Linux only; on a Mac the sandbox's other tests run and its container tests skip.
 images() {
     local image
-    mkdir -p .scratch
+    scratch_dir || return 1
     for image in sandbox-image sandbox-probe-image; do
-        nix build ".#$image" --out-link ".scratch/$image" && bun sandbox/src/cli.ts load ".scratch/$image" || return 1
+        nix build ".#$image" --out-link ".verify/$image" && bun sandbox/src/cli.ts load ".verify/$image" || return 1
     done
 }
 for package in "${packages[@]}"; do
-    if [[ $package == sandbox ]]; then
+    if [[ $package != sandbox ]]; then
+        step "test $package" timeout 900 bun run --cwd "$package" test
+    elif [[ $(uname -s) == Darwin ]]; then
+        printf 'skip %-26s %s\n' images "the sandbox images are Linux only"
+        step "test sandbox" timeout 1800 bun test --cwd sandbox --timeout 60000
+    else
         step "images" images
         step "test sandbox" env PATH="/run/wrappers/bin:$PATH" LAMO_REQUIRE_IMAGES=1 timeout 1800 bun test --cwd sandbox --timeout 60000
-    else
-        step "test $package" timeout 900 bun run --cwd "$package" test
     fi
 done
+# The JDKs are this checkout's flake packages, so they move with its nixpkgs pin.
 gradle_run() {
     local dir=$1 cache=$2 jdk25
     shift 2
-    jdk25=$(nix build --no-link --print-out-paths nixpkgs#jdk25)
-    in_dir "$dir" timeout 1800 nix shell nixpkgs#jdk21 --command ./gradlew --no-daemon --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$cache" \
+    jdk25=$(nix build --no-link --print-out-paths "$root#jdk25")
+    in_dir "$dir" timeout 1800 nix shell "$root#jdk21" --command ./gradlew --no-daemon --project-cache-dir "${XDG_CACHE_HOME:-$HOME/.cache}/$cache" \
         -Porg.gradle.java.installations.paths="$jdk25" -Pkotlin.compiler.execution.strategy=in-process "$@"
 }
 for project in "${gradle[@]}"; do
