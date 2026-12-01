@@ -122,17 +122,19 @@ export const serverEvents = (text: string): ReadonlyArray<ServerEvent> => conten
 
 /** The server's recorded runs: the plugin writes one file per run on the server host. */
 export class Telemetry extends Context.Service<Telemetry, { events(serverRun: string): Effect.Effect<string, TelemetryUnavailable> }>()("lamo/liveeval/Telemetry") {
-	/** Read on the set's server host, under `MC_SERVER_DIR` (this checkout for a local server, `clef-server` over ssh, as tools/mc.sh lays them out). */
+	/** Read on the set's server host, under `MC_SERVER_DIR`, as tools/mc.sh lays it out: this checkout for a local server; over ssh the set must name it. */
 	static readonly layer = (set: GameSet, root: string): Layer.Layer<Telemetry, never, Remote> =>
 		Layer.effect(
 			Telemetry,
 			Effect.gen(function* () {
 				const remote = yield* Remote;
-				const serverDir = set.serverDir ?? (set.serverSsh === undefined ? root : "clef-server");
+				const serverDir = set.serverDir ?? (set.serverSsh === undefined ? root : undefined);
 
 				return Telemetry.of({
 					events: (serverRun) =>
-						remote.read("server", `${serverDir}/server/plugins/LamoTelemetry/runs/${serverRun}.jsonl`).pipe(Effect.mapError((error) => new TelemetryUnavailable({ reason: error.message }))),
+						serverDir === undefined
+							? Effect.fail(new TelemetryUnavailable({ reason: `set ${set.name} reaches its server over ssh but sets no MC_SERVER_DIR, the server directory on the ssh host` }))
+							: remote.read("server", `${serverDir}/server/plugins/LamoTelemetry/runs/${serverRun}.jsonl`).pipe(Effect.mapError((error) => new TelemetryUnavailable({ reason: error.message }))),
 				});
 			}),
 		);
