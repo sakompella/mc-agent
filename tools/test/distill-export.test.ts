@@ -108,5 +108,7 @@ test("api misuse pairs failed results to non-documentation calls by id", () => {
 	const stack = "TypeError: undefined is not an object (evaluating 'coords.z')\n      at /work/code/walk.ts:12:21";
 	expect(apiMisuse([calls, result("bad", outcome)])).toBe(1);
 	expect(apiMisuse([calls, result("bad", stack)])).toBe(1);
+	const repeated = assistant([{ type: "toolCall", id: "bad", name: "bash", arguments: { command: "cat /node_modules/mcsdk/README.md" } }]);
+	expect(apiMisuse([calls, result("bad", stack), repeated, result("bad", stack)])).toBe(1);
 	expect(apiMisuse([calls, result("doc", outcome), result("doc", stack), result("ok", "pos: undefined")])).toBe(0);
 });

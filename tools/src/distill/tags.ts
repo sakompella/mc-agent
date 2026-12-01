@@ -56,33 +56,34 @@ const docReads = (message: AssistantMessage): (readonly string[] | null)[] =>
 const quantile = (values: readonly number[], q: number): number => values.toSorted((a, b) => a - b)[Math.min(values.length - 1, Math.floor(q * values.length))] ?? 0;
 
 /** Failed, non-documentation results, including program failures masked by a shell pipeline. */
-export const apiMisuse = (messages: readonly Message[]): number => {
-	const calls = new Map(
-		messages.flatMap((message) => {
-			if (message.role !== "assistant") return [];
-			const parts = message.content.filter((part) => part.type === "toolCall");
-			const reads = docReads(message);
+const failedApiResult = (message: Extract<Message, { role: "toolResult" }>, program: boolean): boolean => {
+	const text = messageText(message.content);
+	const processFailed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
+	const sdkFailed = /"status"\s*:\s*"error"\s*,\s*"error"\s*:\s*\{\s*"kind"\s*:\s*"BadArgument"/.test(text);
+	const stack = /\b(?:TypeError|ReferenceError):[^\n]*\n\s+at /.test(text);
 
-			return parts.map(
-				(part, index) =>
-					[part.id, { doc: reads[index] !== null, program: part.name === "bash" && /\bbun\s+run\b/.test(looked(part.name, part)) }] satisfies [string, { doc: boolean; program: boolean }],
-			);
-		}),
-	);
-
-	return messages.filter((message) => {
-		if (message.role !== "toolResult") return false;
-		const call = calls.get(message.toolCallId);
-
-		if (call === undefined || call.doc) return false;
-		const text = messageText(message.content);
-		const processFailed = message.isError || /(?:^|\n)exit code [1-9]\d*\b|ended: ran [\d.]+ s, exit code [1-9]\d*\b/.test(text);
-		const sdkFailed = /"status"\s*:\s*"error"\s*,\s*"error"\s*:\s*\{\s*"kind"\s*:\s*"BadArgument"/.test(text);
-		const stack = /\b(?:TypeError|ReferenceError):[^\n]*\n\s+at /.test(text);
-
-		return (processFailed || (call.program && (sdkFailed || stack))) && API_ERROR.test(text);
-	}).length;
+	return (processFailed || (program && (sdkFailed || stack))) && API_ERROR.test(text);
 };
+
+export const apiMisuse = (messages: readonly Message[]): number =>
+	messages.reduce((total, message, at) => {
+		if (message.role !== "assistant") return total;
+		const calls = message.content.filter((part) => part.type === "toolCall");
+		const reads = docReads(message);
+		const next = messages.slice(at + 1).findIndex((later) => later.role === "assistant");
+		const results = messages.slice(at + 1, next < 0 ? undefined : at + 1 + next);
+
+		return (
+			total +
+			calls.filter((call, index) => {
+				if (reads[index] !== null) return false;
+				const result = results.find((candidate) => candidate.role === "toolResult" && candidate.toolCallId === call.id);
+				const program = call.name === "bash" && /\bbun\s+run\b/.test(looked(call.name, call));
+
+				return result?.role === "toolResult" && failedApiResult(result, program);
+			}).length
+		);
+	}, 0);
 
 /** What the tags were decided from, beside the tags. */
 export type TagEvidence = {
