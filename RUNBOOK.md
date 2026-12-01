@@ -503,6 +503,23 @@ git -C ~/lamo/library revert COMMIT                                             
 - `agent.library.refine: true` refines after each scored run (a team run's once, from the team's directory); a refine that fails is printed and the run's record stands. Two refines of one library wait for each other.
 - Build a library for a comparison from runs on other worlds than the ones it is tested on, and say which runs built it; `git -C ~/lamo/library log` lists them.
 
+## Training data for Inkling
+
+Recorded runs become supervised examples for Inkling 2 Mini on Tinker. `distill-export` replays each selected run as Inkling would have played it: the main loop's protocol as Inkling's capture proxy renders it, compacting at `compactionFor`'s thresholds for Inkling's 65,536-token window, with each summary written by Claude (`ANTHROPIC_BASE_URL`, `ANTHROPIC_API_KEY`) from the game summary's prompt and the turns before its cut only. The summary requests are examples too. Keep `OUT` and the summary cache outside the repository. It needs the training project synced (`training/README.md`).
+
+```sh
+nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE [RUN_DIR...]   # Claude's actions, one example per segment between compactions
+nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE --thinking thinking --unit turn --slice 40 [RUN_DIR...]  # Claude's thinking in Inkling's thinking channel, one example per turn
+(cd training && uv run python check.py OUT/examples.jsonl)                                                    # render every example in Inkling's tokenizer
+nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]                                            # tag runs' failure modes from their records; no model call
+```
+
+- It takes runs with a valid score (`validity.status` `ok`) whose main model's name has `--main-model` (default `sonnet`) and that reached a milestone or met the objective. A run with the compact tool (`shelley` compaction) is left out: its turns follow another protocol.
+- A run's useful part ends at a death spiral (the third death within two minutes) or a long stall (two minutes or more of turns after its last game action: it ends half a minute after that action); later turns are not targets. Turns that answer an error stay.
+- A target turn that names a file, an SDK member or an error or type name its real context held but its replayed window lacks is flagged and, unless `--keep-flagged`, not trained on (`turns.jsonl` has each turn's fate and a sample of each flagged one).
+- Inkling's history never holds thinking (the proxy returns none), so `--thinking thinking` takes `--unit turn`: only the target carries Claude's thinking.
+- `OUT` gets `examples.jsonl` (cookbook conversations, each message marked `trainable`, with a `meta` of run, kind and tokens), `turns.jsonl`, `runs.jsonl` and `stats.json` (runs, turns, the flagged rate, tokens and the training cost at Tinker's price).
+
 ## Reset
 
 `tools/mc.sh reset` teleports the player (`client/player_name.txt`) back to the fixed open-plains spawn (900.5 77 101.5, yaw 0). `up` does this too.
