@@ -122,6 +122,17 @@ test("a merge installs once in each package whose manifest or lockfile changed",
 	expect(calls()).toEqual([`${repo} install`, `${repo}/sandbox install`, `${repo}/mcsdk install`, `${repo}/testbots install`]);
 });
 
+test("a new worktree installs in every package", () => {
+	const worktree = join(base, "worktree");
+
+	tool("bun", logInstalls);
+	const result = run("git", "worktree", "add", "-q", worktree);
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).not.toContain("fatal");
+	expect(calls()).toEqual(packageDirs.map((dir) => (dir === "." ? `${worktree} install` : `${worktree}/${dir} install`)));
+});
+
 test("workspace packages install through the root, not on their own", () => {
 	tool("bun", logInstalls);
 	git("checkout", "-b", "dependency");
