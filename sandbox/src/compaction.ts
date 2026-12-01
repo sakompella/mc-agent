@@ -149,6 +149,14 @@ export const pinObjective = (messages: readonly Message[], objective: string): r
 	return [...messages.slice(0, at), { role: "user", content: [{ type: "text", text }], timestamp: first.timestamp }, ...messages.slice(at)];
 };
 
+/** The game summary's request for `messages`, the older part of a run: its system prompt and its one user message, the transcript and the game prompt. */
+export type SummaryRequest = { readonly system: string; readonly prompt: string };
+
+export const gameSummaryRequest = (messages: readonly Message[], objective: string, timeLeft: string): SummaryRequest => ({
+	system: GAME_SUMMARY_SYSTEM,
+	prompt: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(objective, timeLeft)}`,
+});
+
 /** The summarizer: the main loop's model or the run spec's `summary_alias`'s, at its effort, with the stock summary's answer limit. */
 export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };
 
@@ -166,12 +174,14 @@ export const gameSummary = async (messages: readonly Message[], run: GameRun, su
 
 	if (abortSignal !== undefined) options.signal = abortSignal;
 
+	const request = gameSummaryRequest(messages, run.objective, run.timeLeft());
+
 	const message = await summarizer.models.completeSimple(
 		model,
 		{
 			messages: [
-				{ role: "system", content: GAME_SUMMARY_SYSTEM, timestamp: now },
-				{ role: "user", content: [{ type: "text", text: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(run.objective, run.timeLeft())}` }], timestamp: now },
+				{ role: "system", content: request.system, timestamp: now },
+				{ role: "user", content: [{ type: "text", text: request.prompt }], timestamp: now },
 			],
 		},
 		options,
