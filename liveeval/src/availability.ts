@@ -13,14 +13,20 @@ export type Span = readonly [start: number, end: number];
 /**
  * When the agent could not act, from its run's records: the window of play, from the runtime's start to its post-run turn (or its end), and within it the
  * rate-limit pauses (the first wait to the resume; one never resumed lasts to the window's end), the control outages (`control-lost` to `control-regained`;
- * one never regained lasts to the end) and the client outages (a run of `ClientGone` failures with no answered request between them, from the first to the last).
+ * one never regained lasts to the end), the client outages (a run of `ClientGone` failures with no answered request between them, from the first to the last)
+ * and the model outages (from a main turn that failed with an error other than a rate limit or an abort to the start of the next answered main turn; one never
+ * answered again lasts to the end).
  */
 export interface Outages {
 	readonly window: Span;
 	readonly rateLimit: ReadonlyArray<Span>;
 	readonly control: ReadonlyArray<Span>;
 	readonly clientGone: ReadonlyArray<Span>;
+	readonly modelError: ReadonlyArray<Span>;
 }
+
+/** A model error that is a rate limit: a refusal with status 429 or 529, as the error message of a turn says it. */
+export const RATE_LIMITED = /^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error/;
 
 /** Below this share of the unfrozen window available to the agent, a run is not a valid score. */
 export const MIN_AVAILABLE_SHARE = 0.8;
@@ -104,6 +110,29 @@ const clientGoneSpans = (trace: ReadonlyArray<TraceLine>): ReadonlyArray<Span> =
 	return open === undefined ? spans : [...spans, open];
 };
 
+const mainTurn = (line: TraceLine): boolean => line.kind === "turn" && line.name === "main";
+
+const modelFailed = (line: TraceLine): boolean =>
+	mainTurn(line) && line.status === "error" && line.attrs["stopReason"] !== "aborted" && !(Predicate.isString(line.attrs["error"]) && RATE_LIMITED.test(line.attrs["error"]));
+
+const modelAnswered = (line: TraceLine): boolean => mainTurn(line) && line.status === "ok";
+
+/** The model outages of `trace`: each from a failed main turn to the start of the next answered one; one never answered again lasts to `end`. */
+const modelErrorSpans = (trace: ReadonlyArray<TraceLine>, end: number): ReadonlyArray<Span> => {
+	const spans: Array<Span> = [];
+	let open: number | undefined;
+
+	for (const line of trace.filter((each) => modelFailed(each) || modelAnswered(each)).toSorted((a, b) => at(a.start) - at(b.start))) {
+		if (modelFailed(line)) open ??= at(line.start);
+		else if (open !== undefined) {
+			spans.push([open, at(line.start)]);
+			open = undefined;
+		}
+	}
+
+	return open === undefined ? spans : [...spans, [open, end]];
+};
+
 /** The outages of a run from its manifest, trace and pause lines (`Outages`). */
 export const outagesOf = (manifest: RecordedManifest, trace: ReadonlyArray<TraceLine>, pauses: ReadonlyArray<PauseLine>): Outages => {
 	const start = at(manifest.startedAt);
@@ -116,6 +145,7 @@ export const outagesOf = (manifest: RecordedManifest, trace: ReadonlyArray<Trace
 		rateLimit: pairedSpans(pauses, "rate-limit-wait", "rate-limit-resume", end),
 		control: pairedSpans(pauses, "control-lost", "control-regained", end),
 		clientGone: clientGoneSpans(trace),
+		modelError: modelErrorSpans(trace, end),
 	};
 };
 
@@ -162,7 +192,7 @@ export const agentPauses = (manifest: RecordedManifest, trace: ReadonlyArray<Tra
  */
 export interface Availability {
 	readonly window_s: number;
-	readonly out_s: { readonly rate_limit: number; readonly control: number; readonly client_gone: number };
+	readonly out_s: { readonly rate_limit: number; readonly control: number; readonly client_gone: number; readonly model_error: number };
 	readonly available_share: number;
 }
 
@@ -177,11 +207,12 @@ export const availabilityOf = (outages: Outages, frozen: boolean): Availability 
 	const paused = frozen ? frozenSpans(outages) : [];
 	const outside = (spans: ReadonlyArray<Span>): ReadonlyArray<Span> => without(clipped(spans, outages.window), paused);
 	const played = seconds(without(window, paused));
-	const available = seconds(without(without(window, paused), [...outside(outages.rateLimit), ...outside(outages.control), ...outside(outages.clientGone)]));
+	const lost = (spans: ReadonlyArray<Span>): number => round(seconds(outside(spans)), 1);
+	const available = seconds(without(without(window, paused), [outages.rateLimit, outages.control, outages.clientGone, outages.modelError].flatMap(outside)));
 
 	return {
 		window_s: round(seconds(window), 1),
-		out_s: { rate_limit: round(seconds(outside(outages.rateLimit)), 1), control: round(seconds(outside(outages.control)), 1), client_gone: round(seconds(outside(outages.clientGone)), 1) },
+		out_s: { rate_limit: lost(outages.rateLimit), control: lost(outages.control), client_gone: lost(outages.clientGone), model_error: lost(outages.modelError) },
 		available_share: played === 0 ? 0 : round(available / played, 3),
 	};
 };

@@ -7,7 +7,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
 import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
 import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
-import { agentPauses } from "./availability.ts";
+import { agentPauses, RATE_LIMITED } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
 import { clientTicking, readyClient } from "./client-ready.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
@@ -33,8 +33,6 @@ const STOP_GRACE = "10 seconds";
 
 /** All of the evaluator's environment the agent gets: its routes' keys come from the checkout's .env, and LAMO_SANDBOX_PODMAN names the flake's podman the launcher runs. */
 const PASSED_ENV = ["PATH", "HOME", "TMPDIR", "XDG_CACHE_HOME", "LAMO_SANDBOX_PODMAN"];
-
-const RATE_LIMITED = /^(429|529)\b|\bHTTP (429|529)\b|rate_limit_error|overloaded_error/;
 
 const TOKEN_FIELDS = [
 	["input", "input"],
