@@ -24,6 +24,7 @@ test("a turn reaches Inkling as the proxy builds it: words joined, thinking only
 	const message = assistant([{ type: "thinking", thinking: " plan " }, { type: "text", text: "a" }, { type: "text", text: "b" }, call("t1", "ls")]);
 
 	expect(historyMessage(message)).toEqual([{ role: "assistant", content: "ab", tool_calls: [{ type: "function", id: "t1", function: { name: "bash", arguments: '{"command":"ls"}' } }] }]);
+	expect(historyMessage(message, true)).toEqual(assistantMessage(message, true));
 	expect(assistantMessage(message, true)[0]?.content).toEqual([
 		{ type: "thinking", thinking: "plan" },
 		{ type: "text", text: "ab" },

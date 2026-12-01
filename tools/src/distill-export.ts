@@ -57,7 +57,8 @@ const command = Command.make(
 			Flag.withDefault("actions"),
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),
 		),
-		unit: Flag.Literals("unit", ["segment", "turn"]).pipe(Flag.withDefault("segment"), Flag.withDescription("one example per segment between compactions (actions only), or per turn")),
+		historyThinking: Flag.Boolean("history-thinking").pipe(Flag.withDefault(false), Flag.withDescription("retain earlier assistant thinking in history, as the thinking-preserving proxy does")),
+		unit: Flag.Literals("unit", ["segment", "turn"]).pipe(Flag.withDefault("segment"), Flag.withDescription("one example per segment between compactions, or per turn")),
 		jitter: Flag.Int("jitter").pipe(Flag.withDefault(0), Flag.withDescription("the most turns each summary lands after its compaction starts, drawn per compaction from the run id")),
 		window: Flag.Int("window").pipe(
 			Flag.withDefault(65_536),
@@ -82,8 +83,11 @@ const command = Command.make(
 		Effect.gen(function* () {
 			if (flags.summaryShare < 0 || flags.summaryShare > 1) return yield* fail("distill-export", "--summary-share must be between 0 and 1");
 
-			if (flags.unit === "segment" && flags.thinking === "thinking")
-				return yield* fail("distill-export", "--unit segment takes --thinking actions: Inkling's history never holds thinking, so a segment's earlier turns would show it what it never sees");
+			if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking)
+				return yield* fail("distill-export", "--thinking thinking with --unit segment requires --history-thinking, for the thinking-preserving proxy");
+
+			if (flags.unit === "segment" && flags.historyThinking && flags.thinking === "actions")
+				return yield* fail("distill-export", "--history-thinking with --unit segment requires --thinking thinking, because a segment trains whole assistant messages");
 			const baseUrl = process.env["ANTHROPIC_BASE_URL"];
 			const apiKey = process.env["ANTHROPIC_API_KEY"];
 
@@ -104,6 +108,7 @@ const command = Command.make(
 
 			const options: ExportOptions = {
 				thinking: flags.thinking,
+				historyThinking: flags.historyThinking,
 				unit: flags.unit,
 				jitter: flags.jitter,
 				window: flags.window,

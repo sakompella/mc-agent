@@ -520,7 +520,7 @@ nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]              
 - `--summary-share` caps the summary-writing examples at a share of loss-bearing tokens, 0.25 by default. Every compaction summary still conditions the action examples. Use 0 for actions alone or 1 for every summary example.
 - `--require-completion-check` leaves explicit completion claims untrained unless one of the preceding three messages is a successful tool result with game-state fields. This is a text heuristic, not a correctness verifier.
 - `false_claim` checks explicit digging-count and climbed-back-out claims in server chat and main-loop note writes against the same player's preceding server block breaks and height, and the run's final height. Other claims are not assessed; no server data enters the examples.
-- Inkling's history never holds thinking (the proxy returns none), so `--thinking thinking` takes `--unit turn`: only the target carries Claude's thinking.
+- The cookbook proxy drops thinking from history. For that proxy use `--thinking thinking --unit turn`, so only the target carries Claude's thinking. The thinking-preserving proxy keeps earlier thinking: use `--history-thinking --thinking thinking --unit segment` for that history contract. The history switch is off by default so older exports remain reproducible.
 - `OUT` gets `examples.jsonl` (cookbook conversations, each message marked `trainable`, with a `meta` of run, kind and tokens), `turns.jsonl`, `runs.jsonl` and `stats.json` (runs, turns, the flagged rate, tokens and the training cost at Tinker's price).
 
 ## Reset

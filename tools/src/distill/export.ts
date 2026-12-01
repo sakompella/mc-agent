@@ -12,6 +12,7 @@ import type { Tokens } from "./tokens.ts";
 /** How the export cuts examples: Claude's thinking in the target or not, one example per turn or per segment between compactions, and the compaction points' jitter. */
 export type ExportOptions = {
 	readonly thinking: ThinkingTarget;
+	readonly historyThinking?: boolean;
 	readonly unit: "turn" | "segment";
 	/** The most turns a summary lands after its compaction starts; 0 lands each at once. */
 	readonly jitter: number;
@@ -49,7 +50,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	const { messages } = transcript;
 	const play = readPlay(run.agentDir);
 	const open = opening(transcript.system, transcript.tools);
-	const history = messages.map(historyMessage);
+	const history = messages.map((message) => historyMessage(message, options.historyThinking));
 	const targets = messages.map((message) => (message.role === "assistant" ? assistantMessage(message, options.thinking === "thinking") : []));
 	const { base, counts: all } = await tokens.messages([...open, ...history.flatMap((forms) => forms ?? []), ...targets.flat()]);
 	let next = 0;

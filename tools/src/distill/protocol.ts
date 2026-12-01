@@ -58,8 +58,7 @@ const toolMessage = (message: ToolResultMessage): CookbookMessage[] | undefined 
 };
 
 /**
- * An assistant message: its words joined as the proxy joins them, and its tool calls. Thinking is never in Inkling's history (the proxy returns none to the client), so only
- * a target with `thinking` carries Claude's, ahead of the words.
+ * An assistant message: its words joined and its tool calls, optionally carrying Claude's thinking ahead of the words.
  */
 export const assistantMessage = (message: AssistantMessage, thinking: boolean): CookbookMessage[] => {
 	const words = message.content.flatMap((part) => (part.type === "text" && kept(part.text) ? [part.text] : [])).join("");
@@ -75,15 +74,15 @@ export const assistantMessage = (message: AssistantMessage, thinking: boolean): 
 	return [calls.length === 0 ? { role: "assistant", content } : { role: "assistant", content, tool_calls: calls }];
 };
 
-/** A message of the main conversation in Inkling's request, without thinking; undefined for one the proxy refuses (an image). System messages are the opening's. */
-export const historyMessage = (message: Message): CookbookMessage[] | undefined => {
+/** A message of the main conversation in Inkling's request, optionally with thinking; undefined for one the proxy refuses (an image). System messages are the opening's. */
+export const historyMessage = (message: Message, thinking = false): CookbookMessage[] | undefined => {
 	switch (message.role) {
 		case "user":
 			return userMessage(message);
 		case "toolResult":
 			return toolMessage(message);
 		case "assistant":
-			return assistantMessage(message, false);
+			return assistantMessage(message, thinking);
 		case "system":
 			return [];
 	}
