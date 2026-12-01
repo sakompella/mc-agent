@@ -390,3 +390,24 @@ test("property: once the runtime closes game input, the holder's keys are releas
 		await run.stop();
 	}
 }, 60_000);
+
+test("a fork cannot start a fork of its own, and while the run is paused no execution's chat is sent until it resumes", async () => {
+	const run = await simRun();
+
+	try {
+		const fork = await rawExecution(`${run.layout.socket}.fork`);
+
+		expect(await fork.send({ id: "f", kind: "ai.fork", task: "look around" })).toMatchObject({ ok: false, error: { code: "no-control" } });
+		fork.socket.destroy();
+		const sdk = connect(run.layout.socket);
+
+		expect(await run.runtime({ kind: "control.pause" })).toMatchObject({ ok: true });
+		expect(await sdk.core.send({ kind: "say", text: "while paused" })).toMatchObject({ status: "error", error: { code: "no-control" } });
+		expect(run.sim.chat.sent).toEqual([]);
+		expect(await run.runtime({ kind: "control.resume" })).toMatchObject({ ok: true });
+		expect(await sdk.core.send({ kind: "say", text: "after the pause" })).toMatchObject({ status: "ok" });
+		expect(run.sim.chat.sent).toHaveLength(1);
+	} finally {
+		await run.stop();
+	}
+});

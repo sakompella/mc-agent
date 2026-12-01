@@ -30,6 +30,11 @@ export class Ownership<Execution extends { readonly id: string }> {
 		return this.input === "closed";
 	}
 
+	/** Whether game input is held back by `pause` until `resume`. */
+	get paused(): boolean {
+		return this.input === "paused";
+	}
+
 	holds(execution: Execution): boolean {
 		return this.input === "open" && this.holder === execution;
 	}

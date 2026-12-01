@@ -1,12 +1,15 @@
-import { type Answered, refused } from "./broker-answer.ts";
+import type { Answered } from "./broker-answer.ts";
 import type { Execution } from "./broker-executions.ts";
 import type { Ownership } from "./control.ts";
 import type { Forks } from "./fork.ts";
 import type { RuntimeRequest, RuntimeResults } from "./protocol.ts";
 import type { Json } from "./trace.ts";
 
-/** What the runtime socket's handlers work with: control, the forks and the run's log quota. */
-export type RuntimeBroker = { readonly control: Ownership<Execution>; readonly forks: Forks; readonly reserveLog: (text: string) => boolean };
+/**
+ * What the runtime socket's handlers work with: control and the forks. The runtime's trace lines never count against the run's log quota, which the sandbox's `log` can use up;
+ * `reserveLog` is that quota, which the broker still passes in and no runtime handler uses.
+ */
+export type RuntimeBroker = { readonly control: Ownership<Execution>; readonly forks: Forks; readonly reserveLog?: (text: string) => boolean };
 
 type RuntimeKind = RuntimeRequest["kind"];
 
@@ -44,10 +47,8 @@ const answerRuntimeKind: RuntimeHandlers = {
 		return { response: { id: request.id, ok: true, result: { closed: true } }, kind: "event", name: request.kind, status: "ok", attrs: {} };
 	},
 
-	"trace.write": async (request, { reserveLog }) => {
+	"trace.write": async (request) => {
 		const { id, line } = request;
-
-		if (!reserveLog(JSON.stringify(line))) return refused(id, { code: "quota", message: "the run log record or text limit was reached" }, request.kind);
 
 		// SAFETY: the line was parsed from JSON, so its attributes are JSON.
 		return {
