@@ -27,6 +27,7 @@
               pkgs.bun
               pkgs.ktfmt
               pkgs.shellcheck
+              pkgs.uv
             ];
             env = pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
               LD_LIBRARY_PATH = pkgs.lib.makeLibraryPath [ pkgs.stdenv.cc.cc.lib ];
@@ -36,13 +37,17 @@
         }
       );
 
-      packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (
+      # The JDKs of the Gradle builds on every system; the sandbox images only on Linux, where Podman runs them.
+      packages = forAllSystems (
         system:
         let
           pkgs = import nixpkgs { inherit system; };
           images = import ./sandbox/image.nix { inherit pkgs; };
         in
         {
+          inherit (pkgs) jdk21 jdk25;
+        }
+        // pkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           sandbox-image = images.runtime;
           sandbox-probe-image = images.probe;
           default = images.runtime;

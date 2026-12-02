@@ -28,7 +28,9 @@
     "format": "oxfmt '**/*.ts' '**/*.tsx'",
     "verify": "tools/verify.sh",
     "check": "bun run --workspaces check",
-    "test": "bun run --workspaces test"
+    "test": "bun run --workspaces test",
+    "check:all": "bun run --workspaces check && bun run --cwd sandbox check && bun run --cwd testbots check",
+    "test:all": "bun run --workspaces test && bun test --cwd sandbox --timeout 60000 && bun run --cwd testbots test"
   },
   "devDependencies": {
     "@foldkit/oxlint-plugin": "0.15.3",

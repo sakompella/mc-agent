@@ -1,19 +1,24 @@
 #!/usr/bin/env bash
+# install-deps OLD NEW: bun install in each package whose package.json or bun.lock differs between the two commits.
 root=$(git rev-parse --show-toplevel) || exit 0
 cd "$root" || exit 0
 for dir in . sandbox mcsdk testbots; do
     [[ -f "$dir/package.json" ]] || continue
-    git diff --quiet "$1" "$2" -- "$dir/package.json" "$dir/bun.lock" && continue
+    # A new checkout (a clone, git worktree add) has no previous commit: git passes the null object name, and every package installs.
+    if [[ ! $1 =~ ^0+$ ]] && git diff --quiet "$1" "$2" -- "$dir/package.json" "$dir/bun.lock"; then
+        continue
+    fi
     printf 'git hooks: bun install in %s\n' "$dir"
+    status=0
     if command -v bun >/dev/null 2>&1; then
-        (cd "$dir" && bun install)
+        (cd "$dir" && bun install) || status=$?
     elif command -v nix >/dev/null 2>&1; then
-        nix develop "$root" -c bun install --cwd "$root/$dir"
+        nix develop "$root" -c bun install --cwd "$root/$dir" || status=$?
     else
         printf 'git hooks: Bun and Nix unavailable; run bun install in %s\n' "$dir" >&2
         continue
     fi
-    if [[ $? != 0 ]]; then
+    if (( status != 0 )); then
         printf 'git hooks: install failed in %s; retry bun install there\n' "$dir" >&2
     fi
 done

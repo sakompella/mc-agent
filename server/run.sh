@@ -13,7 +13,8 @@ cd "$SERVER_DIR"
 # A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
 # cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
 user_scope() {
-  local fd manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
+  local fd manager keep=(-u XDG_RUNTIME_DIR)
+  manager=/run/user/$(id -u)
   # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
   for fd in /proc/$BASHPID/fd/*; do
     fd=${fd##*/}
@@ -29,15 +30,17 @@ case $(uname -s) in
   Darwin)  # -F: fail when there is no JDK 21, instead of printing the default JDK
     default_java() { local home; home=$(/usr/libexec/java_home -F -v 21) && echo "$home/bin/java"; }
     default_bun() { echo bun; }
-    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; } ;;
+    sha256() { shasum -a 256 "$1" | cut -d' ' -f1; }
+    cwd_of() { lsof -a -p "$1" -d cwd -Fn 2>/dev/null | sed -n 's/^n//p'; } ;;
   Linux)  # Use pinned Nix builds when available, otherwise tools on PATH.
     default_java() { if command -v nix >/dev/null; then pinned_nix_tool jdk21_headless java; else echo java; fi; }
     default_bun() { if command -v nix >/dev/null; then pinned_nix_tool bun bun; else echo bun; fi; }
-    sha256() { sha256sum "$1" | cut -d' ' -f1; } ;;
+    sha256() { sha256sum "$1" | cut -d' ' -f1; }
+    cwd_of() { readlink "/proc/$1/cwd"; } ;;
   *) echo "unsupported OS $(uname -s)" >&2; exit 2 ;;
 esac
-# nixos-unstable of 2026-09-13: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds.
-NIXPKGS=github:NixOS/nixpkgs/02f5696b0e6097e589076d886b317b83ff0437d7
+# nixos-unstable of 2026-10-20: OpenJDK 21.0.12.1, Bun 1.4.2. A fixed revision, so every host runs the same builds; the pin of flake.nix and client/linux/run.sh.
+NIXPKGS=github:NixOS/nixpkgs/e513db7b0a65def6f6e17bb55195dfe510871944
 # attribute, program: the program's path in the pinned build. The out-link in .nix/ is the GC root that keeps the build.
 pinned_nix_tool() { nix --extra-experimental-features 'nix-command flakes' build --out-link ".nix/$1" "$NIXPKGS#$1" && echo "$SERVER_DIR/.nix/$1/bin/$2"; }
 PIDFILE=run.pid
@@ -114,7 +117,14 @@ render_config() {
   "$bun" "$setup" "$SERVER_DIR"
 }
 
-is_running() { [[ -f $PIDFILE ]] && kill -0 "$(cat $PIDFILE)" 2>/dev/null; }
+# The server runs in this directory. A pid file whose process runs elsewhere is stale: the system has given its pid to another process.
+# If cwd cannot be read (e.g. missing lsof on macOS), fall back to kill -0 so stop never drops a live server.
+is_running() {
+  local pid cwd
+  [[ -f $PIDFILE ]] && pid=$(<"$PIDFILE") && kill -0 "$pid" 2>/dev/null || return 1
+  cwd=$(cwd_of "$pid" 2>/dev/null || true)
+  [[ -z $cwd || $cwd == "$(pwd -P)" ]]
+}
 
 # A new map (--fresh, or no world yet) starts CoreProtect's database over; the old one is archived.
 reset_map_data() {

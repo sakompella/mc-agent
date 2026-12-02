@@ -94,8 +94,8 @@ TOOLS=$GCROOT/tools
 JDK=$GCROOT/jdk
 
 build_tools() {
-  nix --extra-experimental-features 'nix-command flakes' build --out-link "$GCROOT" --expr "
-    let pkgs = (builtins.getFlake \"$NIXPKGS\").legacyPackages.x86_64-linux; in
+  nix --extra-experimental-features 'nix-command flakes' build --impure --out-link "$GCROOT" --expr "
+    let pkgs = (builtins.getFlake \"$NIXPKGS\").legacyPackages.\${builtins.currentSystem}; in
     pkgs.linkFarm \"lamo-client\" [
       { name = \"jdk\"; path = pkgs.jdk21_headless; }
       { name = \"tools\"; path = pkgs.symlinkJoin { name = \"lamo-client-tools\"; paths = with pkgs; [
@@ -107,7 +107,8 @@ build_tools() {
 # A detached process goes into a scope of the user's systemd manager when the host has one, so it does not belong to the
 # cgroup of whatever started this script and does not stop when that service stops or is killed for memory.
 user_scope() {
-  local fd manager=/run/user/$(id -u) keep=(-u XDG_RUNTIME_DIR)
+  local fd manager keep=(-u XDG_RUNTIME_DIR)
+  manager=/run/user/$(id -u)
   # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
   for fd in /proc/$BASHPID/fd/*; do
     fd=${fd##*/}

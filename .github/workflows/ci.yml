@@ -1,0 +1,66 @@
+# The checks that need neither the game nor Podman: tools/verify.sh is the merge gate, this is its subset for every push.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  typescript-and-shell:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: 1.4.2  # the Bun of flake.nix's nixpkgs
+      - name: Install
+        run: |
+          for dir in . sandbox mcsdk testbots; do
+            bun install --frozen-lockfile --cwd "$dir"
+          done
+      - name: Lint
+        run: bun run lint
+      - name: Format
+        run: bunx oxfmt --check '**/*.ts' '**/*.tsx'
+      - name: Type check
+        run: bun run check:all
+      - name: ShellCheck
+        run: git ls-files -z -- '*.sh' 'tools/git-hooks/*' | xargs -0 shellcheck --severity=warning
+      # Without the pinned Podman the sandbox's container tests skip; tools/verify.sh runs them.
+      - name: Test
+        run: bun run test:all
+
+  jvm:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      # The last JDK listed is JAVA_HOME, which runs Gradle; the tests run on JDK 25 through a toolchain.
+      - uses: actions/setup-java@v4
+        id: java
+        with:
+          distribution: temurin
+          java-version: |
+            25
+            21
+          cache: gradle
+          cache-dependency-path: |
+            mod/*.gradle
+            mod/gradle.properties
+            mod/gradle/wrapper/gradle-wrapper.properties
+            server-plugin/lamo-telemetry/*.gradle
+            server-plugin/lamo-telemetry/gradle.properties
+            server-plugin/lamo-telemetry/gradle/wrapper/gradle-wrapper.properties
+      # build runs check, which runs the detekt tasks, the tests and the mod's offline Mixin probe.
+      - name: Mod
+        working-directory: mod
+        run: ./gradlew --no-daemon -Porg.gradle.java.installations.paths="$JAVA_HOME_25_X64" -Pkotlin.compiler.execution.strategy=in-process build
+      - name: Server plugin
+        working-directory: server-plugin/lamo-telemetry
+        run: ./gradlew --no-daemon -Porg.gradle.java.installations.paths="$JAVA_HOME_25_X64" -Pkotlin.compiler.execution.strategy=in-process build

@@ -122,6 +122,17 @@ test("a merge installs once in each package whose manifest or lockfile changed",
 	expect(calls()).toEqual([`${repo} install`, `${repo}/sandbox install`, `${repo}/mcsdk install`, `${repo}/testbots install`]);
 });
 
+test("a new worktree installs in every package", () => {
+	const worktree = join(base, "worktree");
+
+	tool("bun", logInstalls);
+	const result = run("git", "worktree", "add", "-q", worktree);
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).not.toContain("fatal");
+	expect(calls()).toEqual(packageDirs.map((dir) => (dir === "." ? `${worktree} install` : `${worktree}/${dir} install`)));
+});
+
 test("workspace packages install through the root, not on their own", () => {
 	tool("bun", logInstalls);
 	git("checkout", "-b", "dependency");
@@ -284,11 +295,13 @@ test("a missing linter is reported and fast", () => {
 	expect(result.seconds).toBeLessThan(5);
 });
 
-test("the merge gate checks and tests every package the branch touched, with the sandbox images built and loaded first", () => {
+/** A branch off main that changes the sandbox and testbots while main moves on, checked out with no calls logged yet. */
+function sandboxBranch(system: string): void {
 	tool("bun", logDirAndArgs);
 	tool("nix", logDirAndArgs);
 	tool("oxlint", "exit 0\n");
 	tool("oxfmt", "exit 0\n");
+	tool("uname", `echo ${system}\n`);
 	git("checkout", "-b", "feature");
 	write("mcsdk/src/a.ts", "x\n");
 	write("testbots/b.ts", "x\n");
@@ -298,6 +311,10 @@ test("the merge gate checks and tests every package the branch touched, with the
 	commit();
 	git("checkout", "feature");
 	clearCalls();
+}
+
+test("the merge gate checks and tests every package the branch touched, with the sandbox images built and loaded first", () => {
+	sandboxBranch("Linux");
 	const result = run("bash", "tools/verify.sh", "main");
 
 	expect(result.code, result.output).toBe(0);
@@ -305,14 +322,29 @@ test("the merge gate checks and tests every package the branch touched, with the
 		"repo tools/src/test-packages.ts",
 		"repo run --cwd sandbox check",
 		"repo run --cwd testbots check",
-		"repo build .#sandbox-image --out-link .scratch/sandbox-image",
-		"repo sandbox/src/cli.ts load .scratch/sandbox-image",
-		"repo build .#sandbox-probe-image --out-link .scratch/sandbox-probe-image",
-		"repo sandbox/src/cli.ts load .scratch/sandbox-probe-image",
+		"repo build .#sandbox-image --out-link .verify/sandbox-image",
+		"repo sandbox/src/cli.ts load .verify/sandbox-image",
+		"repo build .#sandbox-probe-image --out-link .verify/sandbox-probe-image",
+		"repo sandbox/src/cli.ts load .verify/sandbox-probe-image",
 		"repo test --cwd sandbox --timeout 60000",
 		"repo run --cwd testbots test",
 	]);
 	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
+});
+
+test("on a Mac the merge gate skips the Linux-only sandbox images and runs the sandbox tests that need none", () => {
+	sandboxBranch("Darwin");
+	const result = run("bash", "tools/verify.sh", "main");
+
+	expect(result.code, result.output).toBe(0);
+	expect(result.output).toMatch(/^skip images +the sandbox images are Linux only$/m);
+	expect(calls()).toEqual([
+		"repo tools/src/test-packages.ts",
+		"repo run --cwd sandbox check",
+		"repo run --cwd testbots check",
+		"repo test --cwd sandbox --timeout 60000",
+		"repo run --cwd testbots test",
+	]);
 });
 
 test("a branch that only deletes or moves modules checks and tests their packages, and lints no deleted file", () => {

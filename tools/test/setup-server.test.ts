@@ -139,7 +139,7 @@ test("an offline player's UUID is the one Java makes from its name", () => {
 test("BlueMap listens on each set's address and port, and a second run changes nothing", async () => {
 	for (const [host, gamePort, mapPort] of [
 		["127.0.0.1", "25565", "8100"],
-		["100.64.0.7", "25566", "8101"],
+		["100.64.1.2", "25566", "8101"],
 		["::1", "25567", "8102"],
 	] as const) {
 		const dir = freshDir();

@@ -330,7 +330,7 @@ test("stop sends SIGTERM to the pid in the server directory and waits for it", a
 	const server = temporary();
 	const script = `trap "touch ${server}/got-sigterm; exit 0" TERM; touch ${server}/ready; while :; do sleep 0.1; done`;
 
-	run(["sh", "-c", `(sh -c '${script}' </dev/null >/dev/null 2>&1 & echo $! > ${server}/run.pid)`], cleanEnvironment());
+	run(["sh", "-c", `(sh -c '${script}' </dev/null >/dev/null 2>&1 & echo $! > run.pid)`], cleanEnvironment(), server);
 
 	for (let tries = 0; tries < 100 && !existsSync(join(server, "ready")); tries += 1) await Bun.sleep(50);
 	const stop = run(["bash", RUN_SH, "stop"], { ...cleanEnvironment(), SERVER_DIR: server });
@@ -338,4 +338,21 @@ test("stop sends SIGTERM to the pid in the server directory and waits for it", a
 	expect(stop.code).toBe(0);
 	expect(existsSync(join(server, "got-sigterm"))).toBe(true);
 	expect(existsSync(join(server, "run.pid"))).toBe(false);
+});
+
+test("a pid file whose process runs outside the server directory is stale: status and stop leave that process alone and remove the file", () => {
+	const server = temporary();
+	const env = { ...cleanEnvironment(), SERVER_DIR: server };
+
+	run(["sh", "-c", `(sleep 30 </dev/null >/dev/null 2>&1 & echo $! > ${server}/run.pid)`], cleanEnvironment());
+	const stranger = Number(readFileSync(join(server, "run.pid"), "utf8"));
+
+	try {
+		expect(run(["bash", RUN_SH, "status"], env)).toMatchObject({ code: 1, stdout: "stopped\n" });
+		expect(run(["bash", RUN_SH, "stop"], env)).toMatchObject({ code: 0, stdout: "not running\n" });
+		expect(() => process.kill(stranger, 0)).not.toThrow();
+		expect(existsSync(join(server, "run.pid"))).toBe(false);
+	} finally {
+		process.kill(stranger, "SIGKILL");
+	}
 });
