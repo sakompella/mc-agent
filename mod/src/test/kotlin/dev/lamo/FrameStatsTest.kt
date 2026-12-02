@@ -1,5 +1,6 @@
 package dev.lamo
 
+import kotlin.concurrent.thread
 import org.junit.jupiter.api.Assertions.assertEquals
 import org.junit.jupiter.api.Test
 import org.junit.jupiter.api.assertThrows
@@ -92,6 +93,24 @@ class FrameStatsTest {
         stats.reset()
         assertEquals(0L, stats.snapshot()["dropped_samples"])
         assertEquals(0L, stats.droppedSamples())
+    }
+
+    @Test
+    fun aSnapshotTakenWhileFramesAreRecordedIsConsistent() {
+        val stats = FrameStats()
+        val frames = 200_000L
+        val recorder = thread {
+            for (i in 0..frames) stats.record(i * MS)
+        }
+        val snapshots = generateSequence { stats.snapshot().takeIf { recorder.isAlive } }.toList() + stats.snapshot()
+        recorder.join()
+        for (s in snapshots) {
+            val counted = s["frames"] as Long
+            assertEquals(counted / 1000.0, s.double("wall_seconds"), 1e-9, "the totals are of one moment")
+            assertEquals(if (counted == 0L) 0.0 else 1.0, s.double("frame_time_p50_ms"), 1e-9, "the sample is of the same moment")
+            assertEquals(0L, s["dropped_samples"])
+        }
+        assertEquals(frames, snapshots.last()["frames"])
     }
 
     private companion object {
