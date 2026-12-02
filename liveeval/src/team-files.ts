@@ -1,4 +1,5 @@
-import { appendFileSync, chmodSync, copyFileSync, lstatSync, mkdirSync, readdirSync } from "node:fs";
+import { appendFileSync, chmodSync, mkdirSync, readdirSync } from "node:fs";
+import { copyTree } from "@lamo/core/copy-tree";
 import { dirname, join } from "node:path";
 import { Effect, FileSystem, Predicate, Ref, Schema } from "effect";
 import type { RosterEntry } from "./team.ts";
@@ -55,19 +56,19 @@ export class HomeNotCopied extends Schema.TaggedError<HomeNotCopied>()("HomeNotC
 	}
 }
 
-/** Copies `from` to `to`: folders and regular files only. A container writes the shared folder, so a symlink, FIFO, socket or device it left there is skipped, never followed or opened, and `from` itself only counts when it is a folder. */
-const copyTree = (from: string, to: string): void => {
-	mkdirSync(to, { recursive: true });
+/**
+ * Copies a player's folder `from` to `to`, which must not exist yet: folders and regular files only. A container writes the shared folder, so a symlink, FIFO, socket or device
+ * it left there is skipped, never followed or opened; a `from` that is no folder itself gives an empty one.
+ */
+const copyHome = (from: string, to: string) =>
+	Effect.try({
+		try: () => {
+			mkdirSync(dirname(to), { recursive: true });
 
-	if (!lstatSync(from).isDirectory()) return;
-
-	for (const entry of readdirSync(from, { withFileTypes: true })) {
-		if (entry.isDirectory()) copyTree(join(from, entry.name), join(to, entry.name));
-		else if (entry.isFile()) copyFileSync(join(from, entry.name), join(to, entry.name));
-	}
-};
-
-const copyHome = (from: string, to: string) => Effect.try({ try: () => copyTree(from, to), catch: (error) => new HomeNotCopied({ from, reason: String(error) }) });
+			if (copyTree(from, to).includes(".")) mkdirSync(to, { mode: 0o700 });
+		},
+		catch: (error) => new HomeNotCopied({ from, reason: String(error) }),
+	});
 
 /** Where team home `name` keeps each player's folder between runs: beside the runs directory. */
 export const teamHomeDir = (runsDir: string, name: string): string => join(dirname(runsDir), "team-homes", name);

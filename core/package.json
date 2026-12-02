@@ -3,6 +3,7 @@
   "private": true,
   "type": "module",
   "exports": {
+    "./copy-tree": "./src/copy-tree.ts",
     "./json": "./src/json.ts",
     "./lines": "./src/lines.ts",
     "./python-json": "./src/python-json.ts",
