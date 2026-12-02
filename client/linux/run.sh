@@ -148,7 +148,8 @@ prepare() {
 }
 
 # Installs and checks the game in client/main, which every set shares, one set at a time: a check rewrites a version or asset file
-# when Mojang's manifest changed it, and another set reading it then fails. The game's own start then only reads it (--fetch-exclude-all).
+# when Mojang's manifest changed it, and another set reading it then fails. The game's own start passes --fetch-exclude-all, so it
+# neither fetches the manifest nor checks or rewrites the version files against it.
 install_game() {
   mkdir -p "$ROOT/client/main"
   flock "$ROOT/client/main" "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --dry "$FABRIC"

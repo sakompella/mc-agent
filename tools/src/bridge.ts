@@ -4,12 +4,13 @@ import type { GameSet } from "./site.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(5);
 
+/** `url` is absent when the set has no client, so no bridge. */
 export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()("BridgeUnavailable", {
-	url: Schema.String,
+	url: Schema.optional(Schema.String),
 	reason: Schema.String,
 }) {
 	override get message(): string {
-		return `bridge ${this.url}: ${this.reason}`;
+		return this.url === undefined ? this.reason : `bridge ${this.url}: ${this.reason}`;
 	}
 }
 
@@ -90,7 +91,7 @@ export class Bridge extends Context.Service<
 			Effect.gen(function* () {
 				const { bridgeUrl: url, bridgeTokenFile: tokenFile } = set;
 
-				if (url === undefined || tokenFile === undefined) return yield* new BridgeUnavailable({ url: "none", reason: `set ${set.name} has no client (no MC_CLIENT_PORT)` });
+				if (url === undefined || tokenFile === undefined) return yield* new BridgeUnavailable({ reason: `set ${set.name} has no client (no MC_CLIENT_PORT)` });
 
 				const unavailable = (reason: string): BridgeUnavailable => new BridgeUnavailable({ url, reason });
 				const fs = yield* FileSystem.FileSystem;

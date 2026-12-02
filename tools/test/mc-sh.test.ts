@@ -251,19 +251,22 @@ test("restart-client stops and starts a named set's client on this host", async 
 	expect(host.starting(["launchctl", "pkill", "ssh"])).toEqual([]);
 });
 
-test("where install-units enabled the set's client unit, start-client, restart-client and stop-client go through systemctl, never run.sh", async () => {
+test("where install-units enabled the set's client unit, the client starts only through systemctl, and a stop also ends a client run.sh started outside the unit", async () => {
 	const host = await namedSet();
+	const stop = `client/linux/run.sh stop --name lamo_b --port 8767 ${SET_B_TOKEN}`;
 
 	host.enableUnit("lamo-client@lamo_b.service");
 
 	for (const verb of ["start-client", "restart-client", "stop-client"]) expect((await host.mc([verb], "lamo_b")).code).toBe(0);
 
-	expect(host.starting(["systemctl"]).filter((call) => !call.includes("is-enabled"))).toEqual([
+	expect(host.recorded().filter((call) => call.startsWith("systemctl --user start ") || call.startsWith("systemctl --user stop ") || /run\.sh (start|stop)/.test(call))).toEqual([
 		"systemctl --user start lamo-client@lamo_b.service",
-		"systemctl --user restart lamo-client@lamo_b.service",
 		"systemctl --user stop lamo-client@lamo_b.service",
+		stop,
+		"systemctl --user start lamo-client@lamo_b.service",
+		"systemctl --user stop lamo-client@lamo_b.service",
+		stop,
 	]);
-	expect(host.recorded().filter((call) => /run\.sh (start|stop)/.test(call))).toEqual([]);
 	expect((await host.mc(["status"], "lamo_b")).stdout).toContain("== client (lamo-client@lamo_b.service on this host)");
 });
 
