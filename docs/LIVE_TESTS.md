@@ -61,7 +61,7 @@ A continuation spec names the stopped segment's run directory, relative to the s
 { "continue": "../../logs/runs/20261106-120000-lamo_c" }
 ```
 
-Everything else comes from that segment's `spec.json`, so `--ai-config` is refused. The new segment loads the checkpoint world instead of the template, puts the player back with what they carried, and starts the agent with the earlier workspace and the carried conversation, its first event saying the run was continued. Its time cap is what the earlier segments left. Health, food, advancements and a bed spawn are not carried. Its run id is the first segment's with `-cN`, and its record's `segment` (`index`, `first`, `previous`) links the segments; the run viewer shows them as one run. Continuing a segment that was itself continued gives the next index.
+Everything else comes from that segment's `spec.json`, so `--ai-config` is refused. A `spec.json` whose AI config still has `spendUsd` is refused, so a segment stopped before the spend cap was removed cannot be continued as it is. The new segment loads the checkpoint world instead of the template, puts the player back with what they carried, and starts the agent with the earlier workspace and the carried conversation, its first event saying the run was continued. Its time cap is what the earlier segments left. Health, food, advancements and a bed spawn are not carried. Its run id is the first segment's with `-cN`, and its record's `segment` (`index`, `first`, `previous`) links the segments; the run viewer shows them as one run. Continuing a segment that was itself continued gives the next index.
 
 ## Team runs
 

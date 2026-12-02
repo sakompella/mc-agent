@@ -142,7 +142,7 @@ export const configuredAiOptions = (
 
 	/**
 	 * The run's id as `X-Session-ID` on every request of every model, the main loop's, its task children's, its summaries' and the SDK's
-	 * `ai.*` calls alike: the session affinity header of gateways such as OpenRouter, so that one run's requests keep one backend and its prompt cache.
+	 * `ai.*` calls alike: the session affinity header some gateways read, so that one run's requests keep one backend and its prompt cache.
 	 */
 	const session = Object.fromEntries(run === undefined ? [] : [["X-Session-ID", run]]);
 	const models = createModels();
