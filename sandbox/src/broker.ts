@@ -224,7 +224,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	const onRuntimeLine = async (line: string): Promise<string> => {
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
-		const answered = request.isOk() ? await answerRuntime(request.value, { control, forks, reserveLog }) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
+		const answered = request.isOk() ? await answerRuntime(request.value, { control, forks }) : refused<RuntimeResults>(request.error.id, refusalFields(request.error), "request");
 
 		const traced = write(
 			answered.line ?? { execution: null, span: spanId(), parent: null, kind: answered.kind, name: answered.name, start, end: now().toISOString(), status: answered.status, attrs: answered.attrs },
