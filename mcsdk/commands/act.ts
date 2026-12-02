@@ -3,7 +3,7 @@
  * The warm runtime behind the main loop's `act` tool: one execution, kept for the run, that runs each snippet the main loop drops into DIR as `N.json`
  * (`{ code }`, N counting from 1) and answers it on stdout as one JSON line, `{ act: N, ok, result, output, state, ms }`. It writes `{ ready: true }` once it holds control.
  * A snippet is the body of an async function with `mcsdk`, `core`, `bot`, `waitFor`, `state` (the state before it ran, read only when the snippet names `state`, as each read waits for a frame) and `kept` (one object kept across snippets) in scope;
- * a snippet that is one expression answers its value. Its console output is its `output`, not this process's.
+ * a snippet that is one expression answers its value. Its console output is its `output`, not this process's. It ends within a second of its parent ending.
  */
 import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
 import { format } from "node:util";
@@ -22,6 +22,13 @@ if (dir === undefined) {
 	console.error("usage: act.ts DIR");
 	process.exit(2);
 }
+
+const parent = process.ppid;
+
+// Nothing reads this process's answers once its parent is gone, and its watch would keep it alive for good.
+setInterval(() => {
+	if (process.ppid !== parent) process.exit(1);
+}, 1000).unref();
 
 const { core } = mcsdk;
 
