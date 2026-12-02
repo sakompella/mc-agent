@@ -66,7 +66,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: a loop of Jev-style decisions that choose and hold the movement, as the controller agent's instinct did. Everything else the agent writes itself.
 - **papercut**: the one supplied utility, a `papercut` command in the sandbox that files a report about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **post-run turn**: the main loop's last turn, after a run ends at its time cap or is finished: game input is closed and the agent is asked to file papercuts and to leave programs in `/work/skills` and lessons in `/work/notes` for its later runs. It is bounded, and nothing it does is scored.
-- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and render node, so several runs can go on in parallel. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
+- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and render node, so several runs can go on in parallel; a set without a client is a server only. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
 
 ## Testing
 

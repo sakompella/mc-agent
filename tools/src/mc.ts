@@ -36,7 +36,7 @@ const SCENE = [
 	`setworldspawn ${SPAWN_XYZ}`,
 ];
 
-/** The set, its server and its client, as one command of tools/mc.sh sees them. The client is found on first use, so a command that needs none asks no host about it. */
+/** The set, its server and its client, as one command of tools/mc.sh sees them. The client is found on first use, so a command that needs none asks no host about it; a set without one refuses it. */
 interface Stack {
 	readonly set: McSet;
 	readonly server: ServerSide;
@@ -96,9 +96,7 @@ const clientJoined = async (stack: Stack): Promise<void> => {
 	throw new Exit(1, `mc.sh: ${set.player} did not join set ${set.name}'s server after ${JOIN_TRIES} client starts`);
 };
 
-const up = async (stack: Stack): Promise<void> => {
-	const { server } = stack;
-	const client = await stack.client();
+const prepareClient = async (client: ClientSide): Promise<void> => {
 	const breach = join(client.runDir, "guard-breach.json");
 
 	mkdirSync(join(client.runDir, "logs"), { recursive: true });
@@ -111,10 +109,20 @@ const up = async (stack: Stack): Promise<void> => {
 	}
 
 	await client.prepare();
+};
+
+const up = async (stack: Stack): Promise<void> => {
+	const { set, server } = stack;
+	const client = set.hasClient ? await stack.client() : undefined;
+
+	if (client !== undefined) await prepareClient(client);
+
 	await serverStart(stack);
 	surely(await waitFor(240, "server Done", async () => (await server.log())?.includes("Done (") === true));
 
 	for (const command of SCENE) out(`rcon: ${command} -> ${await said(stack, command)}\n`);
+
+	if (client === undefined) return out(`up. set ${set.name} has no client\n`);
 
 	await client.start();
 	surely(await waitFor(180, "bridge /health", async () => healthy(await client.health())));
@@ -127,7 +135,7 @@ const down = async (stack: Stack): Promise<void> => {
 	let clientCode = 0;
 
 	try {
-		await (await stack.client()).stop();
+		if (stack.set.hasClient) await (await stack.client()).stop();
 	} catch (failure) {
 		if (!(failure instanceof Exit)) throw failure;
 
@@ -189,14 +197,22 @@ const guardStatus = async (set: McSet, client: ClientSide): Promise<void> => {
 
 const status = async (stack: Stack): Promise<void> => {
 	const { set, server } = stack;
-	const client = await stack.client();
+	const client = set.hasClient ? await stack.client() : undefined;
 	const serverStatus = server.runSh("status");
 
-	out(`== client (${client.where})\n`);
-	await client.state();
+	if (client === undefined) {
+		out("== client\n  none: the set is a server only\n");
+	} else {
+		out(`== client (${client.where})\n`);
+		await client.state();
+	}
+
 	out(`== server (${server.where})\n`);
 	out(`  ${chomp((await run(serverStatus.argv, { env: serverStatus.env, stdout: "pipe" })).stdout)}\n`);
 	out(`== server address\n  ${set.value("MC_SERVER_HOST") || "127.0.0.1"}:${set.value("MC_SERVER_PORT") || "25565"}\n`);
+
+	if (client === undefined) return;
+
 	out("== bridge /health\n");
 
 	const health = await client.health();
@@ -211,7 +227,7 @@ const logs = async (stack: Stack, args: ReadonlyArray<string>): Promise<number> 
 	const follow = args[0] === "-f";
 	const which = args[follow ? 1 : 0] || "all";
 
-	if (which === "server") return server.tail(follow);
+	if (which === "server" || (which === "all" && !set.hasClient)) return server.tail(follow);
 
 	const client = await stack.client();
 
@@ -306,7 +322,14 @@ export const runMc = async (argv: ReadonlyArray<string>, env: Environment = proc
 		if (serverOf && SERVER_VERBS.has(verb)) throw new Exit(2, `set ${set.name} is a player of ${serverOf}'s server; run '${verb}' on set ${serverOf}`);
 
 		let client: Promise<ClientSide> | undefined;
-		const stack = { set, server: serverSide(set), client: () => (client ??= clientSide(set)) };
+
+		const clientOf = (): Promise<ClientSide> => {
+			if (!set.hasClient) throw new Exit(2, `set ${set.name} has no client (no MC_CLIENT_PORT): it is a server only`);
+
+			return (client ??= clientSide(set));
+		};
+
+		const stack = { set, server: serverSide(set), client: clientOf };
 		const command = VERBS.get(verb);
 
 		if (command === undefined) throw new Exit(2, USAGE);

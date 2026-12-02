@@ -88,13 +88,16 @@ export class Bridge extends Context.Service<
 		Layer.effect(
 			Bridge,
 			Effect.gen(function* () {
-				const url = set.bridgeUrl;
+				const { bridgeUrl: url, bridgeTokenFile: tokenFile } = set;
+
+				if (url === undefined || tokenFile === undefined) return yield* new BridgeUnavailable({ url: "none", reason: `set ${set.name} has no client (no MC_CLIENT_PORT)` });
+
 				const unavailable = (reason: string): BridgeUnavailable => new BridgeUnavailable({ url, reason });
 				const fs = yield* FileSystem.FileSystem;
 
-				const token = yield* fs.readFileString(set.bridgeTokenFile).pipe(
+				const token = yield* fs.readFileString(tokenFile).pipe(
 					Effect.map((text) => Redacted.make(text.trim())),
-					Effect.mapError((error) => unavailable(`token file ${set.bridgeTokenFile}: ${error.message}`)),
+					Effect.mapError((error) => unavailable(`token file ${tokenFile}: ${error.message}`)),
 				);
 
 				const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest((request) => HttpClientRequest.bearerToken(request, token)));

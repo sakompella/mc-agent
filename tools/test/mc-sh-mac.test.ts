@@ -114,7 +114,7 @@ test("on the Mac itself, stop-client of a named set is scoped to its launchd lab
 	const host = macClientHost();
 
 	host.uname("Darwin");
-	writeFileSync(join(host.root, "run", "sets", "lamo_c.env"), "MC_PLAYER=lamo_c\n");
+	writeFileSync(join(host.root, "run", "sets", "lamo_c.env"), "MC_PLAYER=lamo_c\nMC_CLIENT_PORT=8768\n");
 
 	expect((await host.mc(["--set", "lamo_c", "stop-client"])).code).toBe(0);
 	expect(host.recorded()).toEqual([`launchctl print gui/${UID}/dev.lamo.mc.lamo_c.client`, `launchctl bootout gui/${UID}/dev.lamo.mc.lamo_c.client`]);

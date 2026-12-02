@@ -107,12 +107,12 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | Unit | Runs | For |
 | --- | --- | --- |
 | `lamo-server@SET.service` | `tools/mc.sh --set SET run-server` (`run.sh setup`, then `server/run.sh run`); up once the server answers RCON | each set whose server runs on this host (no `MC_SERVER_SSH`) |
-| `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set whose client runs on this host (no `MC_CLIENT_SSH`) |
+| `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set with a client that runs on this host (no `MC_CLIENT_SSH`) |
 | `lamo-replay@SET.service` | `tools/mc.sh --set SET run-replay`, the recording proxy (`tools/src/replay-proxy.ts serve`) | each set whose server runs on this host and has `MC_REPLAY_PORT` ("Replays of a set") |
-| `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
+| `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with a client and `MC_CLIENT_PLATFORM=Darwin` |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
-`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. A set whose client runs on a Mac gets a server unit and a tunnel unit on the server host; its client stays a LaunchAgent on the Mac.
+`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. A set whose client runs on a Mac gets a server unit and a tunnel unit on the server host; its client stays a LaunchAgent on the Mac. A named set has a client when its file sets `MC_CLIENT_PORT` (the default set always has one); a set without it is a server only and gets no client or tunnel unit ("Several sets on one host").
 
 ```sh
 tools/mc.sh install-units          # writes the files, daemon-reload, enable; starts nothing. Run again after a pull that changes a unit
@@ -284,7 +284,7 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+A set is one Paper server with its own world, ports, RCON password and arena, and, unless it is a server only, one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
@@ -309,6 +309,8 @@ Make a new set (here `lamo_c`):
 2. `tools/mc.sh --set lamo_c up`. It builds the server directory from git (`sync-server`: jar, config, whitelist with the set's player, the telemetry plugin tracking that player), starts Paper, which makes the world from seed 424242, then starts the client and places the player.
 
 Each set's world, logs and arena are its own. A set's client files are in `run/client/<player>/` of the checkout whose `client/linux/run.sh` started it.
+
+A named set without `MC_CLIENT_PORT` is a server only, for example one whose players are other sets (`MC_PLAYER_OF`) or whose client host is gone: leave out all its `MC_CLIENT_*` keys. `mc.sh up`, `down` and `status` then leave the client out, `start-client`, `stop-client`, `restart-client` and `logs client` refuse, and the tools that read the set need no client settings; a run on it fails with "has no client".
 
 ### A set with its client on a Mac
 
