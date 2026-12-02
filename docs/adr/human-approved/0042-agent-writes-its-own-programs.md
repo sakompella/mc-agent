@@ -7,7 +7,7 @@
 
 The agent before this one, the controller agent (tag `controller-agent-final`), was a mind over two action modes. Its controllers chose each input, and its tools were a fixed list. Live tests showed where it failed: it reached a target and never claimed it, it turned in place at doorways, its search drifted, and water and drops wrecked long sessions (issues #42 to #48).
 
-RuneBench showed another shape: an agent that writes and runs code against a stable SDK, sees its program fail, and improves it. This project takes that shape. The point is to see what an agent builds for itself when the harness gives it reliable plumbing and little else. The measured failures are its first test cases, not reasons to wait. The specs are issues #75 to #78, and #117 for the main loop's tools.
+RuneBench showed another shape: an agent that writes and runs code against a stable SDK, sees its program fail, and improves it. This project takes that shape. The point is to see what an agent builds for itself when the harness gives it reliable plumbing and little else. The measured failures are its first test cases. The specs are issues #75 to #78, and #117 for the main loop's tools.
 
 ## Decision
 

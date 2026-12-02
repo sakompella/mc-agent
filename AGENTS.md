@@ -15,11 +15,11 @@ Where code is, beyond `docs/ARCHITECTURE.md`:
 - `mcsdk/` is the SDK that agent code imports; `sandbox/` type-checks and tests it.
 - `core/` (`@lamo/core`) has no dependencies, so `sandbox/` and `testbots/` may import it by relative path (`core/README.md`).
 - `tools/src/` holds the host tools, each run as `bun tools/src/NAME.ts` (`--help` lists its flags; `mc.sh`, `server/run.sh` and `client/linux/run.sh` run them), and the set settings reader and RCON client they share: `site.ts`, `rcon.ts`, `remote.ts`, `bridge.ts`, Effect services with fakes in `tools/src/testing/`.
-- Tags keep what left the tree: `controller-agent-final` the controller agent (`agent-ts/`), `harnesses-final` the earlier harnesses (ADR-0020), `viewer-final` the 3D viewer and the mod's viewer feed (ADR-0020), `spatial-probe-final` the offline spatial probe and the controller agent's scene families, `eval-final` the offline eval set (`eval/`, ADR-0015) and its generators, `v0.1` the Python loop, `python-final` the last commit with Python (ADR-0046).
+- Tags keep what left the tree: `controller-agent-final` the controller agent (`agent-ts/`), `harnesses-final` the earlier harnesses (ADR-0020), `viewer-final` the 3D viewer and the mod's viewer feed (ADR-0020), `spatial-probe-final` the offline spatial probe and the controller agent's scene families, `eval-final` the offline eval set (`eval/`, ADR-0015) and its generators, `v0.1` the Python loop, `python-final` the Python evaluator, run viewer and host tools and `python-draws` the Python that drew the earlier task and scene revisions (ADR-0046), `repl-era-readers-final` the readers of run records from before the REPL was removed (`docs/LOGS.md`).
 
 Setup each clone with `git config core.hooksPath tools/git-hooks` from the repo root. See `RUNBOOK.md`, "Git hooks", for dependency refresh and staged checks.
 
-Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun, ktfmt and ShellCheck. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed. Run `bun install` at the root and in `sandbox/`, `mcsdk/` and `testbots/` first.
+Checks, from the repo root. None needs the game. Run `nix develop` first for the pinned Bun, ktfmt and ShellCheck, and `uv` for `training/`. On Linux it also supplies libstdc++ for Hegel; no manual `LD_LIBRARY_PATH` is needed. Run `bun install` at the root and in `sandbox/`, `mcsdk/` and `testbots/` first.
 
 ```sh
 nix develop -c tools/verify.sh [BASE]   # the merge gate; BASE defaults to origin/main
