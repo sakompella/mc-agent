@@ -1,4 +1,4 @@
-import type { ActionLatency } from "./game.ts";
+import type { ActionLatency } from "./action-latency.ts";
 import type { ActionOutcome, GameAction, ProtocolError, Received, Refusal, Response, SandboxRequest } from "./protocol.ts";
 import type { Json, TraceLine } from "./trace.ts";
 

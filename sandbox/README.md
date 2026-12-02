@@ -14,6 +14,7 @@ src/protocol.ts    the broker's closed request schemas, for the sandbox socket a
 src/trace.ts       the run's trace file: one TraceLine per span or event
 src/events.ts      bridge polling and the bounded cursor event journal
 src/game.ts        the game side of the broker: the bridge port and the input controller
+src/action-latency.ts when an applied input went through each stage, as its trace line's `latency`
 src/observation.ts the observation of a bridge frame, with the helper reads a run asks for
 src/input-outcome.ts what became of an input, as the SDK's outcome
 src/bridge/        the game's I/O: the bridge port over the mod's HTTP API, the input controller's leases and fences, ids, screen and chat records

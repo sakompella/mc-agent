@@ -43,7 +43,7 @@ The controller agent (tag `controller-agent-final`) wrote its files into the sam
 
 ## Latency
 
-An applied game action's trace line has `attrs.sentAt`, when the SDK sent it (the program's claim), and `attrs.latency`, when it passed each later stage, every time in milliseconds since the epoch on the broker's clock. The bridge's times come over through the clock offset the bridge port measures, so they are as good as that offset (a few ms); a stage the broker never learned, as on a mod too old to report it, is null.
+An applied game action's trace line has `attrs.sentAt`, when the SDK sent it (the program's claim), and `attrs.latency`, when it passed each later stage, every time in milliseconds since the epoch on the broker's clock. The bridge's times come over through the clock offset the bridge port measures, so they are as good as that offset: each may be off against `bridgeSentAt` by up to `clockUncertaintyMs`, half the round trip of the clock comparison (a few ms, more on a loaded host). A stage the broker never learned, as on a mod too old to report it, is null.
 
 | Field | When |
 |---|---|
@@ -52,6 +52,7 @@ An applied game action's trace line has `attrs.sentAt`, when the SDK sent it (th
 | `appliedAt` | the client tick applied it |
 | `firstFrame` | `{frame, at}`: the first frame captured after it was applied, and when; null when none was named within 500 ms of the answer |
 | `fps`, `tickIntervalMs` | the client's pace then: frames drawn in the last second and the time between its last two ticks |
+| `clockUncertaintyMs` | not a stage: the error bound of the bridge's times, null before the clocks were compared |
 
 The line's `start` is when the broker got the request and its `end` when it answered. A hold (a move or a held button) answers when it ends, so its end says nothing of latency. An observation's line has `sentAt` and `frameCapturedAt`, when its frame was captured. Its time includes its wait for the frame that shows the latest input, up to 500 ms (`mcsdk/README.md`, `observe`), and the bridge's wait for a frame from after the latest client tick, at most 100 ms (`mod/README.md`, "Frames drawn on demand").
 
