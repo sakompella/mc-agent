@@ -58,6 +58,13 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 	const { kill } = ending;
 	let limit: InfrastructureResult | null = null;
 	let sampling: Promise<void> | null = null;
+	/** The sampling failure last reported on stderr, until a sample succeeds: the same failure again, every second, is not reported again. */
+	let reported: string | null = null;
+
+	const report = (failure: string): void => {
+		if (failure !== reported) console.error(`launcher: ${failure}`);
+		reported = failure;
+	};
 
 	const checkLimits = async (): Promise<InfrastructureResult | null> => {
 		for (const [file, event, resource] of [
@@ -72,7 +79,7 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 		return limit;
 	};
 
-	/** Reads the cgroup's events and measures the workspace, and kills the container past a limit. A measurement that fails is reported on stderr and kills nothing. */
+	/** Reads the cgroup's events and measures the workspace, and kills the container past a limit. A measurement that fails is reported on stderr, once while it keeps failing the same way, and kills nothing. */
 	const sample = async (): Promise<void> => {
 		await checkLimits();
 
@@ -80,8 +87,11 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 			Result.try(() => JSON.parse(text)).andThen((parsed) => (Value.Check(WorkspaceUsage, parsed) ? Result.ok(parsed) : Result.err(new Error(`workspace-usage printed ${text.trim()}`)))),
 		);
 
-		if (usage.isErr()) console.error(`launcher: cannot measure the workspace of ${started.name}: ${usage.error.message}`);
-		else if (usage.value.bytes > RESOURCE_LIMITS.workspaceSoftBytes || usage.value.entries > RESOURCE_LIMITS.workspaceSoftEntries) limit = { kind: "ResourceLimit", resource: "workspace" };
+		if (usage.isErr()) report(`cannot measure the workspace of ${started.name}: ${usage.error.message}`);
+		else reported = null;
+
+		if (usage.isOk() && (usage.value.bytes > RESOURCE_LIMITS.workspaceSoftBytes || usage.value.entries > RESOURCE_LIMITS.workspaceSoftEntries))
+			limit = { kind: "ResourceLimit", resource: "workspace" };
 
 		if (limit !== null) await kill();
 	};
@@ -89,7 +99,7 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 	const timer = setInterval(() => {
 		if (sampling || proc.exitCode !== null) return;
 		sampling = sample()
-			.catch((error) => console.error(`launcher: sampling the limits of ${started.name} failed: ${String(error)}`))
+			.catch((error) => report(`sampling the limits of ${started.name} failed: ${String(error)}`))
 			.finally(() => {
 				sampling = null;
 			});
