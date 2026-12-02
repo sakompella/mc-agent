@@ -34,14 +34,14 @@ const host = () => {
 		fakeSha(bin, hashes);
 	};
 
-	const env = (extra: Readonly<Record<string, string>> = {}): Environment => ({
-		...cleanEnvironment(),
-		...SITE,
-		PATH: `${bin}:${process.env["PATH"] ?? ""}`,
-		CALLS: calls,
-		SERVER_DIR: server,
-		...extra,
-	});
+	/** Without the host's JAVA_HOME, which CI runners set, so each test picks the JDK run.sh sees. */
+	const env = (extra: Readonly<Record<string, string>> = {}): Environment => {
+		const outside = cleanEnvironment();
+
+		delete outside["JAVA_HOME"];
+
+		return { ...outside, ...SITE, PATH: `${bin}:${process.env["PATH"] ?? ""}`, CALLS: calls, SERVER_DIR: server, ...extra };
+	};
 
 	const runSh = (args: ReadonlyArray<string>, extra?: Readonly<Record<string, string>>) => run(["bash", RUN_SH, ...args], env(extra));
 	const called = (): string => readFileSync(calls, "utf8");
