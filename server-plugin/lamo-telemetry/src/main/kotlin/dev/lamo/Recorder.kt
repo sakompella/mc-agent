@@ -132,11 +132,17 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
         } catch (@Suppress("SwallowedException") e: ExecutionException) { // its cause is what gets thrown; the wrapper adds nothing
             throw e.cause as? IOException ?: IOException(e.cause)
         } catch (e: TimeoutException) {
-            throw IOException("writer thread did not answer in $CONTROL_TIMEOUT_S s", e)
+            giveUp(IOException("writer thread did not answer in $CONTROL_TIMEOUT_S s", e))
         } catch (e: InterruptedException) {
             Thread.currentThread().interrupt()
-            throw IOException("interrupted", e)
+            giveUp(IOException("interrupted", e))
         }
+
+    /** Fails with [failure] unless the writer answered first. The writer then finds its answer refused, and undoes what it did for it. */
+    private fun <T> CompletableFuture<T>.giveUp(failure: IOException): T {
+        completeExceptionally(failure)
+        return awaitWriter()
+    }
 
     private fun writeLoop() {
         val sinks = Sinks()
@@ -208,12 +214,21 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
     }
 
     private fun openRun(sinks: Sinks, open: Open) {
+        // A run's Close comes before the next Open, so no run should be open here; if one is, its writer must not leak.
+        sinks.run?.writer.closeQuietly()
+        sinks.run = null
         try {
-            sinks.run = OpenRun(open.file, Files.newBufferedWriter(open.file, UTF_8, CREATE_NEW, WRITE))
-            runEventCount.set(0)
-            open.done.complete(Unit)
+            val run = OpenRun(open.file, Files.newBufferedWriter(open.file, UTF_8, CREATE_NEW, WRITE))
+            if (open.done.complete(Unit)) {
+                sinks.run = run
+                runEventCount.set(0)
+            } else {
+                // startRun gave up waiting, so no run is active: its file goes, and its id stays free.
+                run.writer.close()
+                Files.delete(open.file)
+            }
         } catch (e: IOException) {
-            open.done.completeExceptionally(e)
+            if (!open.done.completeExceptionally(e)) failed(e)
         }
     }
 
@@ -239,7 +254,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
         }
     }
 
-    /** The server is shutting down; nothing useful is left to do with a close error. */
+    /** The server is shutting down, or the run it ends was already lost; nothing useful is left to do with a close error. */
     private fun BufferedWriter?.closeQuietly() {
         try {
             this?.close()
