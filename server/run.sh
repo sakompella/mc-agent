@@ -118,9 +118,12 @@ render_config() {
 }
 
 # The server runs in this directory. A pid file whose process runs elsewhere is stale: the system has given its pid to another process.
+# If cwd cannot be read (e.g. missing lsof on macOS), fall back to kill -0 so stop never drops a live server.
 is_running() {
-  local pid
-  [[ -f $PIDFILE ]] && pid=$(<"$PIDFILE") && kill -0 "$pid" 2>/dev/null && [[ $(cwd_of "$pid") == "$(pwd -P)" ]]
+  local pid cwd
+  [[ -f $PIDFILE ]] && pid=$(<"$PIDFILE") && kill -0 "$pid" 2>/dev/null || return 1
+  cwd=$(cwd_of "$pid" 2>/dev/null || true)
+  [[ -z $cwd || $cwd == "$(pwd -P)" ]]
 }
 
 # A new map (--fresh, or no world yet) starts CoreProtect's database over; the old one is archived.
