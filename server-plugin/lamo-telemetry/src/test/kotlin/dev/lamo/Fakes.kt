@@ -75,5 +75,5 @@ internal object Fakes {
     fun block(at: IntArray, typeAt: (IntArray) -> Material): Block = fake(mapOf("getType" to typeAt(at), "getX" to at[0], "getY" to at[1], "getZ" to at[2]))
 
     /** Java annotations make some parameters non-null in Kotlin, though the events accept null. */
-    @Suppress("UNCHECKED_CAST") fun <T> absent(): T = null as T
+    @Suppress("UNCHECKED_CAST") fun <T> absent(): T = null as T // T is erased, so the cast never runs; null reaches Java as the null it accepts
 }

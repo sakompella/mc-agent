@@ -23,6 +23,8 @@ detekt { config.setFrom(file('../detekt.yml')); buildUponDefaultConfig = true; a
 // `check` runs the per-source-set tasks, which resolve types; the plain `detekt` task does not.
 check.dependsOn 'detektMain', 'detektTest', 'detektProbe'
 tasks.withType(JavaCompile).configureEach { options.release = 21 }
+// Same inputs, same jar: no timestamps, fixed entry order.
+tasks.withType(AbstractArchiveTask).configureEach { preserveFileTimestamps = false; reproducibleFileOrder = true }
 test { useJUnitPlatform(); jvmArgs '--enable-native-access=ALL-UNNAMED'; javaLauncher = javaToolchains.launcherFor { languageVersion = JavaLanguageVersion.of(25) } }
 
 // Offline Mixin apply probe (no game): `./gradlew offlineMixinProbe`, also run by `check`. Needs no Fabric on its classpath.
