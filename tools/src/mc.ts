@@ -36,11 +36,11 @@ const SCENE = [
 	`setworldspawn ${SPAWN_XYZ}`,
 ];
 
-/** The set, its server and its client, as one command of tools/mc.sh sees them. */
+/** The set, its server and its client, as one command of tools/mc.sh sees them. The client is found on first use, so a command that needs none asks no host about it. */
 interface Stack {
 	readonly set: McSet;
 	readonly server: ServerSide;
-	readonly client: ClientSide;
+	readonly client: () => Promise<ClientSide>;
 }
 
 const said = async (stack: Stack, command: string): Promise<string> => {
@@ -79,7 +79,8 @@ const serverStart = async (stack: Stack): Promise<void> => {
 
 /** Only the host that has the server's RCON settings checks that the player joined; a Mac's own run of tools/mc.sh, over ssh, does not. */
 const clientJoined = async (stack: Stack): Promise<void> => {
-	const { set, client } = stack;
+	const { set } = stack;
+	const client = await stack.client();
 
 	if (!set.value("MC_RCON_PASSWORD")) return;
 
@@ -96,7 +97,8 @@ const clientJoined = async (stack: Stack): Promise<void> => {
 };
 
 const up = async (stack: Stack): Promise<void> => {
-	const { server, client } = stack;
+	const { server } = stack;
+	const client = await stack.client();
 	const breach = join(client.runDir, "guard-breach.json");
 
 	mkdirSync(join(client.runDir, "logs"), { recursive: true });
@@ -125,7 +127,7 @@ const down = async (stack: Stack): Promise<void> => {
 	let clientCode = 0;
 
 	try {
-		await stack.client.stop();
+		await (await stack.client()).stop();
 	} catch (failure) {
 		if (!(failure instanceof Exit)) throw failure;
 
@@ -150,8 +152,7 @@ const guardLog = (root: string): string => {
 const lastLines = (text: string, count: number): ReadonlyArray<string> => text.replace(/\n$/, "").split("\n").slice(-count);
 
 /** The memory log and the guard of a client on this Mac. */
-const guardStatus = async (stack: Stack): Promise<void> => {
-	const { set, client } = stack;
+const guardStatus = async (set: McSet, client: ClientSide): Promise<void> => {
 	const rss = join(client.runDir, "logs", "client-rss.log");
 	const log = guardLog(set.root);
 	const breach = join(client.runDir, "guard-breach.json");
@@ -187,7 +188,8 @@ const guardStatus = async (stack: Stack): Promise<void> => {
 };
 
 const status = async (stack: Stack): Promise<void> => {
-	const { set, server, client } = stack;
+	const { set, server } = stack;
+	const client = await stack.client();
 	const serverStatus = server.runSh("status");
 
 	out(`== client (${client.where})\n`);
@@ -201,15 +203,17 @@ const status = async (stack: Stack): Promise<void> => {
 
 	out(`${health.body}${health.answered ? "" : "unreachable\n"}\n`);
 
-	if (client.guarded) await guardStatus(stack);
+	if (client.guarded) await guardStatus(set, client);
 };
 
 const logs = async (stack: Stack, args: ReadonlyArray<string>): Promise<number> => {
-	const { set, server, client } = stack;
+	const { set, server } = stack;
 	const follow = args[0] === "-f";
 	const which = args[follow ? 1 : 0] || "all";
 
 	if (which === "server") return server.tail(follow);
+
+	const client = await stack.client();
 
 	if (which === "client" || (which === "all" && !client.guarded)) return client.tail(follow);
 
@@ -267,17 +271,19 @@ const VERBS: ReadonlyMap<string, Verb> = new Map<string, Verb>([
 	[
 		"start-client",
 		async (stack) => {
-			await stack.client.prepare();
-			await stack.client.start();
+			const client = await stack.client();
+
+			await client.prepare();
+			await client.start();
 			await clientJoined(stack);
 		},
 	],
-	["stop-client", (stack) => stack.client.stop()],
-	["client-status", (stack) => stack.client.state()],
+	["stop-client", async (stack) => (await stack.client()).stop()],
+	["client-status", async (stack) => (await stack.client()).state()],
 	[
 		"restart-client",
 		async (stack) => {
-			await stack.client.restart();
+			await (await stack.client()).restart();
 			await clientJoined(stack);
 		},
 	],
@@ -299,7 +305,8 @@ export const runMc = async (argv: ReadonlyArray<string>, env: Environment = proc
 
 		if (serverOf && SERVER_VERBS.has(verb)) throw new Exit(2, `set ${set.name} is a player of ${serverOf}'s server; run '${verb}' on set ${serverOf}`);
 
-		const stack = { set, server: serverSide(set), client: await clientSide(set) };
+		let client: Promise<ClientSide> | undefined;
+		const stack = { set, server: serverSide(set), client: () => (client ??= clientSide(set)) };
 		const command = VERBS.get(verb);
 
 		if (command === undefined) throw new Exit(2, USAGE);

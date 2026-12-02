@@ -48,14 +48,14 @@ tools/mc.sh status       # client launchd state, server state, bridge /health, c
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on this machine)
 tools/mc.sh reset        # put lamo back at the spawn
 tools/mc.sh stop-client     # stop only the hidden client; start-client starts it again without touching the server
-tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
+tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac; on Linux systemctl --user restart lamo-client@SET where that unit is enabled, else client/linux/run.sh stop and start
                             # start-client and restart-client then wait for the player to join, restart a client that did not (3 starts in all), and fail if it never joins
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
 `mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the local machine; see "Server on a Mac" for the native Mac setup and "Mac client with a Lima sandbox" for `lamo_m`.
 
-On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on a Linux host" and the named-set instructions below.
+On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses the set's boot unit `lamo-client@SET` when `install-units` enabled it ("Boot units"), else `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on a Linux host" and the named-set instructions below.
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
@@ -124,7 +124,7 @@ A new set's units are enabled by running `install-units` again after its setting
 
 Servers and clients have `CPUWeight=400` (the default is 100) so that other jobs saturating the host's CPU do not drop the clients' fps (it fell to 22 to 29 without it). The tunnel and the viewer keep the default.
 
-The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` and `down` end the process a unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts; cage exits 0); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. Mac clients survive a reboot of the server host but keep a dead server connection: run `tools/mc.sh --set SET restart-client` for each after it.
+The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). Where a set's client unit is enabled, `mc.sh start-client`, `stop-client`, `restart-client`, `up` and `down` start, stop and restart the client with `systemctl --user`, so the unit's client is the set's only one. `mc.sh down` ends the server process its unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. Mac clients survive a reboot of the server host but keep a dead server connection: run `tools/mc.sh --set SET restart-client` for each after it.
 
 ## Run viewer
 

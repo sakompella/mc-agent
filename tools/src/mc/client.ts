@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { quote } from "../shell.ts";
 import { bridgeGet, type Health } from "./game.ts";
 import { launchdClient } from "./launchd.ts";
-import { chomp, must, out, run, words } from "./process.ts";
+import { chomp, type Environment, must, out, run, words } from "./process.ts";
 import { type McSet, required } from "./settings.ts";
 
 /** The hidden client of a set, wherever it runs: what tools/mc.sh starts, stops and reads it with. */
@@ -112,11 +112,33 @@ const linuxClient = (set: McSet): ClientSide => {
 	return client;
 };
 
-/** The client of `set` as tools/mc.sh finds it: a Mac over ssh, a Linux host (over ssh, or this one), else a LaunchAgent on this Mac. */
+/** The environment for the user manager's systemctl, whatever XDG_RUNTIME_DIR the caller has. */
+const userManager = (set: McSet): Environment => ({ ...set.env, XDG_RUNTIME_DIR: `/run/user/${process.getuid?.() ?? 0}` });
+
+/** The set's client unit `lamo-client@SET` (tools/src/boot-units.ts), when install-units enabled it on this host. */
+const enabledUnit = async (set: McSet): Promise<string | undefined> => {
+	const unit = `lamo-client@${set.name}.service`;
+	const enabled = await run(["systemctl", "--user", "is-enabled", "--quiet", unit], { env: userManager(set), stdout: "ignore", stderr: "ignore" });
+
+	return enabled.code === 0 ? unit : undefined;
+};
+
+/** A client on this Linux host whose boot unit supervises it: starting it any other way would leave a second client of the set holding its bridge port. */
+const unitClient = (set: McSet, unit: string, linux: ClientSide): ClientSide => {
+	const manage = async (verb: string): Promise<void> => void (await must(["systemctl", "--user", verb, unit], { env: userManager(set), stdout: "inherit" }));
+
+	return { ...linux, where: `${unit} on this host`, start: () => manage("start"), stop: () => manage("stop"), restart: () => manage("restart") };
+};
+
+/** The client of `set` as tools/mc.sh finds it: a Mac over ssh, a Linux host (over ssh, or this one, through its boot unit when it has one), else a LaunchAgent on this Mac. */
 export const clientSide = async (set: McSet): Promise<ClientSide> => {
 	if (set.value("MC_CLIENT_SSH") && (set.value("MC_CLIENT_PLATFORM") || "Linux") === "Darwin") return macOverSsh(set);
 
-	if (set.value("MC_CLIENT_SSH") || chomp(await must(["uname", "-s"], { env: set.env })) === "Linux") return linuxClient(set);
+	if (set.value("MC_CLIENT_SSH")) return linuxClient(set);
 
-	return launchdClient(set);
+	if (chomp(await must(["uname", "-s"], { env: set.env })) !== "Linux") return launchdClient(set);
+
+	const unit = await enabledUnit(set);
+
+	return unit === undefined ? linuxClient(set) : unitClient(set, unit, linuxClient(set));
 };

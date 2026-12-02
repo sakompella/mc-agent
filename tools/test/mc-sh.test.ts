@@ -251,6 +251,22 @@ test("restart-client stops and starts a named set's client on this host", async 
 	expect(host.starting(["launchctl", "pkill", "ssh"])).toEqual([]);
 });
 
+test("where install-units enabled the set's client unit, start-client, restart-client and stop-client go through systemctl, never run.sh", async () => {
+	const host = await namedSet();
+
+	host.enableUnit("lamo-client@lamo_b.service");
+
+	for (const verb of ["start-client", "restart-client", "stop-client"]) expect((await host.mc([verb], "lamo_b")).code).toBe(0);
+
+	expect(host.starting(["systemctl"]).filter((call) => !call.includes("is-enabled"))).toEqual([
+		"systemctl --user start lamo-client@lamo_b.service",
+		"systemctl --user restart lamo-client@lamo_b.service",
+		"systemctl --user stop lamo-client@lamo_b.service",
+	]);
+	expect(host.recorded().filter((call) => /run\.sh (start|stop)/.test(call))).toEqual([]);
+	expect((await host.mc(["status"], "lamo_b")).stdout).toContain("== client (lamo-client@lamo_b.service on this host)");
+});
+
 test("on a Linux host without MC_CLIENT_SSH the client is the checkout's client/linux/run.sh, with the token file of the settings", async () => {
 	const host = checkout(`${LOCAL}MC_CLIENT_TOKEN_FILE=/t/token\n`);
 
