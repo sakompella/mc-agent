@@ -20,12 +20,22 @@ describe("bash commands, their answer and their end event", () => {
 
 	test("a command that ends before the wait still answers by the wait when reading its log stalls, and its end then arrives once", async () => {
 		const dir = realpathSync(mkdtempSync(join(tmpdir(), "bash-wait-")));
+		const reading = Promise.withResolvers<void>();
 		const reader = Promise.withResolvers<Awaited<ReturnType<ExecutionEnv["openBinaryReader"]>>>();
-		const env = Object.assign(await hostEnv(dir), { openBinaryReader: () => reader.promise });
+
+		const env = Object.assign(await hostEnv(dir), {
+			openBinaryReader: () => {
+				reading.resolve();
+
+				return reader.promise;
+			},
+		});
+
 		const heard: EndedBash[] = [];
 		const { commands, record } = commandsIn(dir, 50, async (ended) => heard.push(ended) > 0);
 		const answer = commands.run({ command: "true" }, "call", env, undefined);
 
+		await reading.promise;
 		expect(await Promise.race([answer, Bun.sleep(2_000).then(() => "no answer")])).toMatchObject({ kind: "running", record: { id: 1 } });
 		reader.resolve({ ok: false, error: new FileError("unknown", "gated") });
 		await commands.stop();

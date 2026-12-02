@@ -100,7 +100,7 @@ test.each([undefined, "low", "medium", "high"] as const)(
 	60_000,
 );
 
-/** A run of the programming agent for a few seconds on `bridge` over real HTTP, its lease kept by the worker thread, against a model that answers "ok". */
+/** A run of the programming agent for a few seconds on `bridge` over real HTTP, its lease kept by the worker thread, against a model that answers "ok". Its `outages` leave out the losses heard after input closed, which are only noted. */
 const runOn = async (bridge: ModBridge, seconds: number, controlOutageMs?: number) => {
 	const service = Bun.serve({ port: 0, fetch: () => reply({ type: "text", text: "ok" }) });
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "lease-loss-test-")));
@@ -132,7 +132,7 @@ const runOn = async (bridge: ModBridge, seconds: number, controlOutageMs?: numbe
 			ran,
 			tookMs: performance.now() - start,
 			manifest: JSON.parse(readFileSync(join(records, "manifest.json"), "utf8")),
-			trace: readTrace(join(root, "run-1", "control", "trace.jsonl")).filter((line) => line.name === "control.lost" || line.name === "control.regained"),
+			outages: readTrace(join(root, "run-1", "control", "trace.jsonl")).filter((line) => (line.name === "control.lost" && line.attrs.afterInputClosed === false) || line.name === "control.regained"),
 			pauses: readFileSync(join(records, "rate-limits.jsonl"), "utf8")
 				.trim()
 				.split("\n")
@@ -155,11 +155,11 @@ test("a lost bridge lease pauses the run, which takes control back and plays to 
 		}
 	}
 
-	const { ran, manifest, trace, pauses } = await runOn(new FirstSessionExpires("test-token"), 4);
+	const { ran, manifest, outages, pauses } = await runOn(new FirstSessionExpires("test-token"), 4);
 
 	expect(ran.isOk()).toBe(true);
 	expect(manifest.outcome).toMatchObject({ ended: "time" });
-	expect(trace.map(({ name, attrs }) => [name, attrs.session])).toEqual([
+	expect(outages.map(({ name, attrs }) => [name, attrs.session])).toEqual([
 		["control.lost", "session-1"],
 		["control.regained", "session-2"],
 	]);
@@ -174,7 +174,7 @@ test("a bridge that does not give control back within the outage limit fails the
 		protected override async handle(request: Request): Promise<Response> {
 			const path = new URL(request.url).pathname;
 
-			if (path === "/control/renew" || (path === "/control/acquire" && this.session === null && this.acquired)) return new Response("unavailable", { status: 503 });
+			if (path === "/control/renew" || (path === "/control/acquire" && this.acquired)) return new Response("unavailable", { status: 503 });
 
 			if (path === "/control/acquire") this.acquired = true;
 
@@ -184,13 +184,13 @@ test("a bridge that does not give control back within the outage limit fails the
 		private acquired = false;
 	}
 
-	const { ran, tookMs, manifest, trace, pauses } = await runOn(new NoControlBack("test-token"), 15, 1500);
+	const { ran, tookMs, manifest, outages, pauses } = await runOn(new NoControlBack("test-token"), 15, 1500);
 
 	expect(ran.isErr()).toBe(true);
 	expect(tookMs).toBeLessThan(12000);
 	expect(manifest.outcome).toMatchObject({ failed: expect.stringContaining("control session lost"), infrastructure: { kind: "control-lost", session: "session-1", gaveUp: "limit" } });
 	expect(manifest.limits.controlOutageMs).toBe(1500);
 	expect(manifest.stopFailures).toEqual([]);
-	expect(trace).toMatchObject([{ name: "control.lost", status: "error", attrs: { session: "session-1", reason: expect.any(String), expiresAt: expect.any(Number) } }]);
+	expect(outages).toMatchObject([{ name: "control.lost", status: "error", attrs: { session: "session-1", reason: expect.any(String), expiresAt: expect.any(Number) } }]);
 	expect(pauses.map(({ kind }) => kind)).toEqual(["control-lost", "control-give-up"]);
 }, 30_000);
