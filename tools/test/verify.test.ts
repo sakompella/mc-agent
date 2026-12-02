@@ -20,9 +20,11 @@ let bin = "";
 
 let log = "";
 
-/** Steps that record each step's commands instead of running them; `jdk25` answers the one command a step reads. */
+/** Steps that record each step's commands instead of running them; `read` answers each command a step reads, null as a failed command. */
 class Recorder implements Steps {
 	readonly calls: string[] = [];
+
+	constructor(private readonly read: string | null = "/nix/store/jdk25") {}
 
 	async step(name: string, body: StepBody): Promise<void> {
 		const record = async (argv: readonly string[], options: RunOptions = {}): Promise<boolean> => {
@@ -34,7 +36,7 @@ class Recorder implements Steps {
 			return true;
 		};
 
-		await body({ run: record, read: async (argv) => ((await record(argv)) ? "/nix/store/jdk25" : undefined) });
+		await body({ run: record, read: async (argv) => ((await record(argv)) ? (this.read ?? undefined) : undefined) });
 	}
 
 	async tool(name: string, tool: string, args: readonly string[]): Promise<void> {
@@ -142,7 +144,7 @@ test("in the merge gate any file selects its package, the root manifests the wor
 test("on Linux the sandbox images are built into the run's scratch, loaded and required; on a Mac they are skipped", async () => {
 	const linux = new Recorder();
 
-	await testSteps(linux, ["core", "sandbox"], "linux", ".verify/run.x");
+	await testSteps(linux, "/r", ["core", "sandbox"], "linux", ".verify/run.x");
 	expect(linux.calls).toEqual([
 		"test core: timeout 900 bun run --cwd core test",
 		"images: nix build .#sandbox-image --out-link .verify/run.x/sandbox-image",
@@ -150,11 +152,26 @@ test("on Linux the sandbox images are built into the run's scratch, loaded and r
 		"images: nix build .#sandbox-probe-image --out-link .verify/run.x/sandbox-probe-image",
 		"images: bun sandbox/src/cli.ts load .verify/run.x/sandbox-probe-image",
 		"test sandbox: timeout 1800 bun test --cwd sandbox --timeout 60000 requiring images",
+		"act runtimes: ps -axww -o pid=,args=",
 	]);
 	const mac = new Recorder();
 
-	await testSteps(mac, ["sandbox"], "darwin", ".verify/run.x");
-	expect(mac.calls).toEqual(["skip images: the sandbox images are Linux only", "test sandbox: timeout 1800 bun test --cwd sandbox --timeout 60000"]);
+	await testSteps(mac, "/r", ["sandbox"], "darwin", ".verify/run.x");
+	expect(mac.calls).toEqual(["skip images: the sandbox images are Linux only", "test sandbox: timeout 1800 bun test --cwd sandbox --timeout 60000", "act runtimes: ps -axww -o pid=,args="]);
+});
+
+test("act runtimes of the checkout still running after the sandbox's tests fail the gate and are ended; another checkout's, and other programs naming the runtime, are left alone", async () => {
+	const listed = ["   41 /nix/store/bun/bin/bun /r/mcsdk/commands/act.ts /tmp/lamo-act-a", "   42 bun /other/mcsdk/commands/act.ts /tmp/lamo-act-b", "   43 nvim /r/mcsdk/commands/act.ts"];
+	const steps = new Recorder(listed.join("\n"));
+	const failed = await testSteps(steps, "/r", ["sandbox"], "darwin", ".verify/run.x").catch((error: Error) => error.message);
+
+	expect(failed).toContain("41 /nix/store/bun/bin/bun /r/mcsdk/commands/act.ts");
+	expect(failed).not.toContain("nvim");
+	expect(steps.calls.at(-1)).toBe("act runtimes: kill 41");
+});
+
+test("a failing ps fails the act runtimes step", async () => {
+	await expect(testSteps(new Recorder(null), "/r", ["sandbox"], "darwin", ".verify/run.x")).rejects.toThrow("ps failed");
 });
 
 test("detekt runs for every Gradle project before any build, with the flake's JDKs and no daemons", async () => {
