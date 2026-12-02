@@ -2,6 +2,7 @@ import { expect, test } from "bun:test";
 import type { Context, FetchFunction } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
+import { CLAUDE_PROVIDER } from "../src/models/claude.ts";
 import { createAi } from "../src/ai.ts";
 import { createImages } from "../src/images.ts";
 
@@ -69,6 +70,19 @@ test("an alias with imageInput false is a model without image input, and no requ
 	}
 
 	expect(await sentBody("vision", READ_AN_IMAGE)).toContain(PNG);
+});
+
+test("the main loop's model is the main alias's, whatever Anthropic aliases follow it", () => {
+	const mainModel = (aliases: AiConfig["aliases"]) => configuredAiOptions({ aliases }, "/unused", () => fetch, ENV).models.getModel(CLAUDE_PROVIDER, "claude-haiku-5-5");
+	const haiku: AiConfig["aliases"][string] = { route: "anthropic", model: "claude-haiku-5-5", imageInput: false };
+
+	expect(mainModel({ main: haiku, opus: { route: "anthropic", model: "claude-opus-5-5" } })?.input).toEqual(["text"]);
+	expect(mainModel({ main: haiku, haiku })?.input).toEqual(["text"]);
+	expect(() => mainModel({ main: haiku, haiku: { ...haiku, imageInput: true } })).toThrow("disagree on imageInput");
+
+	const custom = configuredAiOptions(config, "/unused", () => fetch, ENV).models.getModel(CLAUDE_PROVIDER, "inkling");
+
+	expect(custom?.input).toEqual(["text"]);
 });
 
 test("ai.generate with images to an alias whose model takes none is refused before any image is resolved", async () => {

@@ -1,8 +1,8 @@
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
-import { createProvider, type Provider } from "@earendil-works/pi-ai";
+import { createProvider, type Api, type Model, type Provider } from "@earendil-works/pi-ai";
 import { NO_PRICE, type Price } from "./prices.ts";
 
-const CLAUDE_PROVIDER = "claude";
+export const CLAUDE_PROVIDER = "claude";
 
 /** The Anthropic-compatible endpoint every Claude call goes through. The key stays inside closures and never reaches a log. */
 type ClaudeEndpoint = { baseUrl: string; apiKey: string };
@@ -27,17 +27,22 @@ const CLAUDE_MODELS = [
 ] as const;
 
 /**
- * The endpoint as a pi-ai provider, with `modelId` among its models when it is not a built-in one, each model at the price `priceOf` gives it and with `headers` on its requests.
- * `modelId` takes `input`; the others take text and images.
+ * The endpoint as a pi-ai provider: the built-in models and every model of `inputs`, each taking the input `inputs` gives it (text and images if
+ * none), at the price `priceOf` gives it, and with `headers` on its requests.
  */
 export function claudeProvider(
 	endpoint: ClaudeEndpoint,
-	modelId?: string,
+	inputs: ReadonlyMap<string, Model<Api>["input"]> = new Map(),
 	priceOf: (model: string) => Price = () => NO_PRICE,
 	headers: Record<string, string> = {},
-	input: ("text" | "image")[] = ["text", "image"],
 ): Provider {
-	const models = modelId === undefined || CLAUDE_MODELS.some(({ id }) => id === modelId) ? CLAUDE_MODELS : [...CLAUDE_MODELS, { id: modelId, name: modelId }];
+	const models = [
+		...CLAUDE_MODELS,
+		...inputs
+			.keys()
+			.filter((id) => !CLAUDE_MODELS.some((model) => model.id === id))
+			.map((id) => ({ id, name: id })),
+	];
 
 	return createProvider({
 		id: CLAUDE_PROVIDER,
@@ -51,7 +56,7 @@ export function claudeProvider(
 			provider: CLAUDE_PROVIDER,
 			baseUrl: endpoint.baseUrl,
 			reasoning: true,
-			input: id === modelId ? input : ["text", "image"],
+			input: inputs.get(id) ?? ["text", "image"],
 			cost: priceOf(id),
 			headers,
 			contextWindow: 1_000_000,

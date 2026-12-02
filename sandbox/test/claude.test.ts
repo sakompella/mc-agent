@@ -10,7 +10,7 @@ const CONTEXT = normalizeContext({ messages: [{ role: "user", content: "hello", 
 test("any model id an alias names reaches the Anthropic request unchanged, thinking adaptively at the main loop's effort", async () => {
 	await hegel.testAsync(async (tc) => {
 		const id = tc.draw(gs.text({ minSize: 1, maxSize: 120 }));
-		const provider = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" }, id);
+		const provider = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" }, new Map([[id, ["text", "image"]]]));
 		const model = provider.getModels().find((candidate) => candidate.id === id);
 
 		if (model === undefined) throw new Error("the alias's model was not registered");
@@ -54,7 +54,7 @@ const answerWithWrites = (cacheWrite: number, write1h: number): Response => {
 };
 
 const sonnet = () => {
-	const provider = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" }, undefined, (model) => listPrice(model) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
+	const provider = claudeProvider({ baseUrl: "http://claude.test", apiKey: "not-a-key" }, new Map(), (model) => listPrice(model) ?? { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 });
 	const model = provider.getModels().find((candidate) => candidate.id === "claude-sonnet-5-5");
 
 	if (model === undefined) throw new Error("sonnet is built in");

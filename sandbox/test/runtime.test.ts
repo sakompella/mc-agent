@@ -137,7 +137,11 @@ describe("the frame format", () => {
 		});
 
 	test("HARNESS.md says when the main model takes no image input, and which aliases take none", async () => {
-		const t = await simRuntime({ aiConfig: { aliases: { main: { ...main, imageInput: false }, vision: main } }, env: ENV, about: { ...SIM_ABOUT, mainModel: "main" } });
+		const t = await simRuntime({
+			aiConfig: { aliases: { main: { ...main, imageInput: false }, vision: { ...main, model: "claude-sonnet-5-5" } } },
+			env: ENV,
+			about: { ...SIM_ABOUT, mainModel: "main" },
+		});
 
 		try {
 			const harness = readFileSync(join(t.runtime.layout.workspace, "docs", "HARNESS.md"), "utf8");

@@ -1,9 +1,9 @@
-import { createModels, createProvider, type Model, type Provider } from "@earendil-works/pi-ai";
+import { createModels, createProvider, type Api, type Model, type Provider } from "@earendil-works/pi-ai";
 import { openAIResponsesApi } from "@earendil-works/pi-ai/api/openai-responses.lazy";
 import { Type, type Static } from "typebox";
 import { Value } from "typebox/value";
 import defaults from "../ai-defaults.json";
-import { claudeProvider } from "./models/claude.ts";
+import { CLAUDE_PROVIDER, claudeProvider } from "./models/claude.ts";
 import { deciderProvider } from "./models/decider.ts";
 import { listPrice, NO_PRICE, type Price } from "./models/prices.ts";
 import { AI_LIMITS, type AiOptions, type ModelAlias } from "./ai.ts";
@@ -72,6 +72,26 @@ export const DEFAULT_AI_CONFIG: AiConfig = Value.Parse(AiConfig, defaults);
 
 /** What an alias's model takes as input: text, and images unless the alias has `imageInput: false`. No request to a model without image input carries an image: pi-ai sends each image to it as a line of text. */
 export const modelInput = (alias: Pick<AiConfig["aliases"][string], "imageInput">): ("text" | "image")[] => (alias.imageInput === false ? ["text"] : ["text", "image"]);
+
+/**
+ * Each model the aliases of `route` name, with what it takes as input. The route's provider holds one model per id, which every alias of that id
+ * and a main loop on it share, so a table whose aliases of one model disagree on `imageInput` is refused.
+ */
+const modelInputsOf = (raw: AiConfig, route: Route): Map<string, Model<Api>["input"]> => {
+	const named = new Map<string, { alias: string; input: Model<Api>["input"] }>();
+
+	for (const [alias, { route: aliasRoute, model, imageInput }] of Object.entries(raw.aliases)) {
+		if (aliasRoute !== route) continue;
+		const input = modelInput({ imageInput });
+		const earlier = named.get(model);
+
+		if (earlier !== undefined && earlier.input.includes("image") !== input.includes("image"))
+			throw new Error(`the aliases ${earlier.alias} and ${alias} name ${route} model ${model} but disagree on imageInput`);
+		named.set(model, earlier ?? { alias, input });
+	}
+
+	return new Map([...named].map(([model, { input }]) => [model, input]));
+};
 
 /** The run's AI limits, as the manifest records them: the configured ones, or the broker's defaults. */
 export const aiLimits = (raw: Static<typeof AiConfig> | undefined) => ({
@@ -156,44 +176,43 @@ export const configuredAiOptions = (
 	const session = Object.fromEntries(run === undefined ? [] : [["X-Session-ID", run]]);
 	const models = createModels();
 	const mainLoop = fetchAs(MAIN_LOOP_SERVICE, { attemptMs: mainLoopAttemptMs });
-	const aliases: Record<string, ModelAlias> = {};
+	const claudeInputs = modelInputsOf(raw, "anthropic");
+	const openaiInputs = modelInputsOf(raw, "openai");
 
-	for (const [name, alias] of Object.entries(raw.aliases)) {
-		if (alias.route === "anthropic") {
-			const provider = claudeProvider(endpoint("anthropic"), alias.model, price, { ...customHeaders("anthropic", env), ...session }, modelInput(alias));
-			models.setProvider(sendingBy(provider, mainLoop));
-			const target = provider.getModels().find((model) => model.id === alias.model);
+	if (claudeInputs.size > 0) {
+		const provider = claudeProvider(endpoint("anthropic"), claudeInputs, price, { ...customHeaders("anthropic", env), ...session });
+		models.setProvider(sendingBy(provider, mainLoop));
+	}
 
-			if (target === undefined) throw new Error("Claude alias model is missing");
-			aliases[name] = { ...alias, kind: "llm", priced: priceOf(alias.model) !== undefined, target };
-		} else if (alias.route === "openai") {
-			const { baseUrl, apiKey } = endpoint("openai");
+	if (openaiInputs.size > 0) {
+		const { baseUrl, apiKey } = endpoint("openai");
 
-			const limits = OPENAI_LIMITS.get(alias.model) ?? UNLISTED_OPENAI_LIMITS;
+		const gpts = [...openaiInputs].map(([id, input]): Model<"openai-responses"> => {
+			const limits = OPENAI_LIMITS.get(id) ?? UNLISTED_OPENAI_LIMITS;
 
-			const target: Model<"openai-responses"> = {
-				id: alias.model,
-				name: alias.model,
+			return {
+				id,
+				name: id,
 				provider: "openai",
 				api: "openai-responses",
 				baseUrl,
 				reasoning: true,
-				input: modelInput(alias),
-				cost: price(alias.model),
+				input,
+				cost: price(id),
 				contextWindow: limits.maxInput,
 				maxTokens: limits.maxTokens,
 				headers: { ...customHeaders("openai", env), ...session },
 			};
+		});
 
-			const previous = models.getModels("openai");
-			models.setProvider(
-				sendingBy(
-					createProvider({ id: "openai", models: [...previous, target], auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() }),
-					mainLoop,
-				),
-			);
-			aliases[name] = { ...alias, kind: "llm", priced: priceOf(alias.model) !== undefined, target };
-		} else {
+		const provider = createProvider({ id: "openai", models: gpts, auth: { apiKey: { name: "OPENAI_API_KEY", resolve: async () => ({ auth: { apiKey } }) } }, api: openAIResponsesApi() });
+		models.setProvider(sendingBy(provider, mainLoop));
+	}
+
+	const aliases: Record<string, ModelAlias> = {};
+
+	for (const [name, alias] of Object.entries(raw.aliases)) {
+		if (alias.route === "typesafeai") {
 			const provider = deciderProvider({ endpoint: () => endpoint("typesafeai") });
 			models.setProvider(provider);
 			const known = models.getModelOfType("classifier", provider.id, alias.model);
@@ -201,6 +220,11 @@ export const configuredAiOptions = (
 			if (known === undefined) throw new Error("unknown decision model in AI config");
 			const target = { ...known, cost: raw.prices?.[alias.model] ?? known.cost, input: modelInput(alias) };
 			aliases[name] = { ...alias, kind: "decision", priced: true, target };
+		} else {
+			const target = models.getModel(alias.route === "anthropic" ? CLAUDE_PROVIDER : "openai", alias.model);
+
+			if (target === undefined) throw new Error(`the ${alias.route} provider is missing ${alias.model}`);
+			aliases[name] = { ...alias, kind: "llm", priced: priceOf(alias.model) !== undefined, target };
 		}
 	}
 
