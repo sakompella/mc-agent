@@ -17,6 +17,6 @@ Kotlin mixins follow the rules in `mod/README.md` ("Kotlin mixins"), which keep 
 
 ## Consequences
 
-- All Java is gone: the 23 mixins (#17), the `lamo-telemetry` plugin (#2) and the timing probes in `tools/probe/`. The plugin port kept the scoring data ADR-0015 relies on byte-compatible.
+- No JVM file is Java: the mixins, the `lamo-telemetry` plugin and the timing probes in `tools/probe/` are Kotlin. The plugin's records keep the format ADR-0015's scoring reads.
 - Kotlin mixins work in this setup, not with support from Fabric or Mixin. `./gradlew offlineMixinProbe` (part of `check`) applies every mixin except the VulkanMod one without the game, so a break shows in the build. Mixin merges a Kotlin mixin's `kotlin.Metadata` into the target class, so Kotlin reflection on a patched Minecraft class may see it; the mod does not use Kotlin reflection on Minecraft classes.
 - `@Unique` and `@ModifyVariable` without `argsOnly` are unused here and so untested.

@@ -67,7 +67,7 @@ The agent may get structured data about what is on screen, added one read at a t
 
 A fluid stops a ray but gives no height, so without names a lava or water cell reads `?`, and a `?` beside a pool the player can see misleads.
 
-With the height grid, each cell may carry the game id (without the namespace) of the highest drawn block or fluid the grid's rays met on top of its column. The rules are the crosshair's: the game id only, matching `^[a-z][a-z0-9_]{0,47}$`; fluids are `water` and `lava`; a block the game does not draw (barrier, structure void) is never named, and an entity never names a cell. A cell whose top is a fluid gives its name in place of a height. Names never change a height, and labels such as "danger" stay forbidden. A name comes only from what the screen draws. The agent always gets names with the grid; the heights-only form was measured against them in an A/B of 2026-10-18. How the mod picks each name is in `mod/README.md` ("Height grid", "Names"; `ColumnNames.kt`).
+With the height grid, each cell may carry the game id (without the namespace) of the highest drawn block or fluid the grid's rays met on top of its column. The rules are the crosshair's: the game id only, matching `^[a-z][a-z0-9_]{0,47}$`; fluids are `water` and `lava`; a block the game does not draw (barrier, structure void) is never named, and an entity never names a cell. A cell whose top is a fluid gives its name in place of a height. Names never change a height, and labels such as "danger" stay forbidden. A name comes only from what the screen draws. The agent always gets names with the grid; the heights-only form was measured against them in an A/B. How the mod picks each name is in `mod/README.md` ("Height grid", "Names"; `ColumnNames.kt`).
 
 ### Near ground
 

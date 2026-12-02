@@ -86,13 +86,13 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 ssh <target> cat $MC_SERVER_DIR/server/plugins/LamoTelemetry/runs/<id>.jsonl
 ```
 
-`MC_SERVER_DIR` is the one in `run/site.env` (`RUNBOOK.md` has today's value). When the server runs on the client machine, liveeval reads the file from disk.
+`MC_SERVER_DIR` is the one in `run/site.env` (`RUNBOOK.md`). When the server runs on the client machine, liveeval reads the file from disk.
 
 This adds no listener, port or token. RCON replies are cut at 4096 bytes, too small for a minute of 20 Hz samples, so RCON carries only the commands and short JSON replies.
 
 ## Overhead
 
-Capture takes about 55 us of main-thread time per tick (0.11% of the 50 ms tick) and a 60 s run writes about 400 KB. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking (measured 2026-10-09). `bun tools/src/plugin-overhead.ts idle|moving` measures it again: it turns recording on and off every 10 s and compares the mean of 5 s `tick query` windows.
+Capture takes about 55 us of main-thread time per tick (0.11% of the 50 ms tick) and a 60 s run writes about 400 KB. Inside one server process, tick time with recording on minus off was +0.04 +/- 0.03 ms with the player idle and 0.00 +/- 0.06 ms with an agent walking. `bun tools/src/plugin-overhead.ts idle|moving` measures it again: it turns recording on and off every 10 s and compares the mean of 5 s `tick query` windows.
 
 With no run open, the sampler returns at its first line and the handlers return before reading anything.
 

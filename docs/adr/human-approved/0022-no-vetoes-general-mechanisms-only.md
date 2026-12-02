@@ -15,4 +15,4 @@ The SDK's bot steps that hold the move keys have guards: they stop by default wh
 
 ## Consequences
 
-Live tests still count falls, lava entries and deaths as outcomes; they no longer block anything.
+Live tests count falls, lava entries and deaths as outcomes to measure, not events to prevent.

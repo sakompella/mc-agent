@@ -25,7 +25,7 @@ An agent plays Minecraft from what a player sees on screen, read first as text, 
 ## One run
 
 1. `liveeval` saves the arena, builds the scene over RCON, opens a telemetry run on the server and starts `sandbox/src/cli.ts agent` with the objective and a time cap.
-2. The agent's main loop, one durable conversation on the host, calls the model. Its tools are `read`, `write`, `edit` and `bash`, which act inside a rootless container that has only the workspace, the SDK and the broker's socket.
+2. The agent's main loop, one durable conversation on the host, calls the model. Its tools are `read`, `write`, `edit` and `bash`, which act inside an isolated container that has only the workspace, the SDK and the broker's socket.
 3. The agent writes TypeScript files and runs them with `bash`. A program imports `mcsdk`, which talks to the broker over that socket.
 4. The broker is the only process that holds the bridge token and the model keys. It carries out game actions (`observe`, `move`, `look`, `aim`, `interact`, `gui.click`, `say`) and AI calls for the program that holds control, and traces every request.
 5. The bridge in the client mod serves frames and applies input on the game thread; the hidden client is `lamo`, a player on the Paper server.
@@ -48,6 +48,7 @@ The agent gets only what a player's screen shows (ADR-0030): no coordinates, F3 
 | Evaluator | `liveeval/` | Scenes, bench tasks, scoring, run records and the readers of them (`LIVE_TESTS.md`, `LOGS.md`) |
 | Run viewer | `run-viewer/` | Read-only page that shows a run live or replayed (`../run-viewer/README.md`) |
 | Tools | `tools/` | `mc.sh` (the stack), host tools in `tools/src/`, `verify.sh` (the merge gate) |
+| Training | `training/` | A separate uv project in the training service's Python: token counts, the render check and fine-tuning on the examples `tools/src/distill-export.ts` makes from recorded runs (`../training/README.md`, ADR-0046) |
 | Shared and test code | `core/`, `testbots/` | JSON, numbers and text the TypeScript packages share; scripted players for live tests |
 
 Which machine holds which role (client machine, server host, inference host) is in `../RUNBOOK.md`; the server, client and bridge settings are in `STACK.md`.

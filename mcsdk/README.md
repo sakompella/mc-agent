@@ -123,7 +123,7 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 
 Each execution may be refused 32 times in a fixed 1000 ms window; refusals of the protocol and failed game actions count alike. The next request in that window is `Busy`, and the broker disconnects the execution and releases its control. The SDK does not reconnect: every later call is `ClientGone`. Other executions are unaffected.
 
-A request is one line of at most 65 536 characters. The broker refuses a longer one as `too-large` and hangs up. The call that sent it gets that refusal: `send` resolves with it as an `Err`, an `ai` call is `ModelError` with its message, and any other call throws an `Error` that names it. Every later call is `ClientGone`, as after any hang-up.
+A request is one line of at most 65 536 characters. The broker refuses a longer one as `too-large` and hangs up. Every call in flight at hang-up gets that refusal: `send` resolves with it as an `Err`, an `ai` call is `ModelError` with its message, and any other call throws an `Error` that names it. Every later call is `ClientGone`, as after any hang-up.
 
 ## Events
 

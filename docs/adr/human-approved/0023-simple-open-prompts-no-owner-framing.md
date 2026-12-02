@@ -5,7 +5,7 @@
 
 ## Context
 
-The controller agent's first prompt (`agent-ts/src/agent-prompt.ts` at an early commit: about 900 words, naming gold and lava) cast the user as its "owner" and told it to take up their requests. Model sycophancy already pushes it to help, and the project wants to see what the agent does on its own.
+The controller agent's first prompt (about 900 words, naming gold and lava; the agent is at tag `controller-agent-final`) cast the user as its "owner" and told it to take up their requests. Model sycophancy already pushes it to help, and the project wants to see what the agent does on its own.
 
 ## Decision
 

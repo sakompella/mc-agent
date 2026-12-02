@@ -4,7 +4,7 @@
 
 ## Context
 
-The project began vision first: the frame was the agent's main input, and structured reads were hints beside it. The reads then grew one at a time under ADR-0030: the open screen and HUD, menu slots, the hotbar, the camera's pitch and yaw, the feet's position within their block, the turn and displacement an action reports and whether a move was blocked, events, and the helper reads, on by default. By then the project had moved from vision first to keyboard-and-mouse play from text, in the style of RuneBench, whose agent plays from the game's state as text through a small set of actions. The project orients around code with no vision; frames are a crutch at most (#245).
+The fair text reads of ADR-0030 cover what a player sees on screen: the open screen and HUD, menu slots, the hotbar, the camera's pitch and yaw, the feet's position within their block, the turn and displacement an action reports and whether a move was blocked, events, and the helper reads, on by default. With them agent code can play from text at keyboard-and-mouse level, in the style of RuneBench, whose agent plays from the game's state as text through a small set of actions. The project orients around code with no vision; frames are a crutch at most.
 
 ## Decision
 
@@ -16,9 +16,9 @@ The agent plays from text first, RuneBench style, with input at keyboard-and-mou
 - **Core reports plumbing; porcelain may report state.** ADR-0044's rule, that an action reports that its input went out and not its effect, covers `mcsdk.core`. Results in two stages, the input and then the state and changes that followed, are porcelain, in their own tier, `mcsdk.bot`.
 - **The fairness line is unchanged** (ADR-0030): only what a player sees on screen. No coordinates, nothing out of view or behind what is drawn, and nothing F3 shows beyond the camera's pitch and yaw and the in-block position. A new text read passes ADR-0030's structured-read tests and needs the user's approval.
 
-Apart from `mcsdk.bot`, this changes no production default; it states the stance the defaults already have. The human-approved ADRs it touches (ADR-0012, ADR-0030, ADR-0042, ADR-0044) say the same.
+Of the production defaults, only the `mcsdk.bot` tier rests on this ADR; the human-approved ADRs it touches (ADR-0012, ADR-0030, ADR-0042, ADR-0044) carry the rest.
 
 ## Consequences
 
 - A gap the agent reports in what it can know is answered with a fair text read where one passes ADR-0030, not with advice to look harder at frames. A capability that only a frame gives is a missing read.
-- Pixel perception stays measurable (the offline set at tag `eval-final`, ADR-0015) but is no longer the main question.
+- Pixel perception stays measurable (the offline set at tag `eval-final`, ADR-0015) but is not the main question.

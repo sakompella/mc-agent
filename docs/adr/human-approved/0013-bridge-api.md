@@ -1,6 +1,6 @@
 # 0013. Bridge HTTP API with expiring input
 
-- Status: accepted for now
+- Status: accepted
 - Approved: the user, 2026-11-29
 
 ## Context
@@ -19,4 +19,4 @@ A stalled agent leaves the player still, not running.
 
 `mod/README.md` lists every endpoint, field and refusal (clicks: ADR-0039); `mod/src/main/kotlin/dev/lamo/BridgeHttp.kt` routes them.
 
-The API is an implementation detail, not a hard rule, and can be improved: replace it if something better comes along, such as a WebSocket connection.
+The API is an implementation detail, not a fixed rule: something better, such as a WebSocket connection, may replace it.
