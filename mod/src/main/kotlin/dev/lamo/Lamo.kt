@@ -10,12 +10,9 @@ import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
@@ -161,7 +158,7 @@ object Lamo : ClientModInitializer {
         try {
             val config = BridgeConfig.load(FabricLoader.getInstance().configDir.resolve(BridgeConfig.FILE), JSON)
             val server = HttpServer.create(InetSocketAddress(config.bindAddress, config.port), 16)
-            val http = ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), { daemon(it, "lamo-http") }, ThreadPoolExecutor.AbortPolicy())
+            val http = BridgeHttp.executor()
             server.executor = http
             server.createContext("/") { BridgeHttp.handle(it, config) }
             server.start()
