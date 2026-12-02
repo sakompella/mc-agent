@@ -52,6 +52,16 @@ const checkout = () => {
 	return { directory, root, env, launcher, stop, setDir, sourced };
 };
 
+/** A port nothing listens on, so the launcher's check for a second client's bridge passes whatever runs on this host. */
+const freePort = (): number => {
+	const server = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+	const { port } = server;
+
+	server.stop(true);
+
+	return port;
+};
+
 const sessionIsEmpty = (session: number): boolean => run(["pgrep", "-s", String(session)], cleanEnvironment()).code !== 0;
 
 /** A session leader with a child, as cage is with the game under it; `inSet`: its environment names the set's directory, as cage's does. */
@@ -135,6 +145,7 @@ test.skipIf(!existsSync("/dev/dri/renderD128"))("a cage that fails at start keep
 	const instance = join(host.directory, "instance-args");
 
 	executable(join(fakeBin, "nix"), "#!/bin/sh\nexit 0\n");
+	executable(join(tools, "portablemc"), "#!/bin/sh\nexit 0\n");
 	executable(join(tools, "cage"), "#!/bin/sh\necho Starting cage\necho Cage failed >&2\nexit 1\n");
 	symlinkSync(process.execPath, join(tools, "bun"));
 	mkdirSync(join(host.root, "tools", "src"), { recursive: true });
@@ -142,7 +153,13 @@ test.skipIf(!existsSync("/dev/dri/renderD128"))("a cage that fails at start keep
 	mkdirSync(join(host.root, "mod", "build", "libs"), { recursive: true });
 	writeFileSync(join(host.root, "mod", "build", "libs", "lamo-0.1.0.jar"), "");
 
-	const start = run(["bash", join(host.root, "client", "linux", "run.sh"), "start", "--world", "w", "--fps-limit", "60"], { ...host.env, PATH: `${fakeBin}:${process.env["PATH"] ?? ""}` });
+	const port = freePort();
+
+	const start = run(["bash", join(host.root, "client", "linux", "run.sh"), "start", "--world", "w", "--port", String(port), "--fps-limit", "60"], {
+		...host.env,
+		PATH: `${fakeBin}:${process.env["PATH"] ?? ""}`,
+	});
+
 	const log = readFileSync(join(host.setDir("lamo"), "cage.log"), "utf8");
 
 	expect(start.code).toBe(1);
@@ -151,7 +168,7 @@ test.skipIf(!existsSync("/dev/dri/renderD128"))("a cage that fails at start keep
 	expect(log).toContain("Starting cage");
 	expect(log).toContain("Cage failed");
 	expect(readFileSync(join(host.root, "run", "bridge-token"), "utf8")).toMatch(/^[A-Za-z0-9_-]{43}\n$/);
-	expect(readFileSync(instance, "utf8")).toBe(`--instance sodium-min --dest ${host.setDir("lamo")}/instance --port 8766 --token-file ${host.root}/run/bridge-token --fps-limit 60`);
+	expect(readFileSync(instance, "utf8")).toBe(`--instance sodium-min --dest ${host.setDir("lamo")}/instance --port ${port} --token-file ${host.root}/run/bridge-token --fps-limit 60`);
 });
 
 test("cage runs the game at the requested resolution", () => {
@@ -168,6 +185,66 @@ test("cage runs the game at the requested resolution", () => {
 	expect(readFileSync(log, "utf8").trim()).toBe("game started");
 });
 
+test("cage ends when the game exits before its window shows: the focus helper that waits for the window does not keep it", async () => {
+	const host = checkout();
+	const tools = join(host.root, "fake-tools");
+	const helper = join(host.root, "xdotool.pid");
+
+	executable(join(tools, "bin", "wlr-randr"), "#!/bin/sh\n");
+	executable(join(tools, "bin", "xdotool"), `#!/bin/sh\necho $$ > '${helper}'\nexec sleep 30\n`);
+
+	const done = run(["bash", join(host.root, "client", "linux", "in_cage.sh"), join(host.root, "game.log"), "sh", "-c", "sleep 0.2; exit 3"], {
+		...host.env,
+		LAMO_TOOLS: tools,
+		LAMO_CLIENT_RESOLUTION: "854x480",
+	});
+
+	const pid = Number(readFileSync(helper, "utf8"));
+
+	for (let tries = 0; tries < 40 && run(["kill", "-0", String(pid)], host.env).code === 0; tries += 1) await Bun.sleep(50);
+
+	expect(done.code).toBe(3);
+	expect(run(["kill", "-0", String(pid)], host.env).code).not.toBe(0);
+});
+
+test("the game is installed and checked in client/main under its lock, so two sets starting at once do not rewrite it under each other", () => {
+	const host = checkout();
+	const tools = join(host.root, "fake-tools");
+	const main = join(host.root, "client", "main");
+
+	executable(join(tools, "bin", "portablemc"), `#!/bin/sh\nflock -n '${main}' true && echo unlocked || echo locked\n`);
+
+	expect(host.sourced(["install_game"], `ROOT=${host.root}; TOOLS=${tools}; install_game`).stdout.trim()).toBe("locked");
+});
+
+test("start and run refuse a second client of a set: while processes of the set run that run.pid does not name, or while its bridge port is taken", async () => {
+	const host = checkout();
+	const tools = join(host.env["LAMO"] ?? "", "gcroots", "lamo-client", "tools", "bin");
+	const cageRan = join(host.root, "cage-ran");
+
+	executable(join(tools, "cage"), `#!/bin/sh\ntouch '${cageRan}'\n`);
+	await startSession(host, "lamo_a");
+	writeFileSync(join(host.setDir("lamo_a"), "run.pid"), "1\n");
+
+	for (const verb of ["start", "run"]) {
+		const refused = host.launcher([verb, "--name", "lamo_a", "--world", "w"]);
+
+		expect([verb, refused.code, refused.stderr]).toEqual([verb, 2, expect.stringContaining("already has processes")]);
+	}
+
+	const bridge = Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { data: () => undefined } });
+
+	try {
+		const refused = host.launcher(["run", "--name", "lamo_b", "--port", String(bridge.port), "--world", "w"]);
+
+		expect([refused.code, refused.stderr]).toEqual([2, expect.stringContaining(`bridge port ${bridge.port} is in use`)]);
+	} finally {
+		bridge.stop(true);
+	}
+
+	expect(existsSync(cageRan)).toBe(false);
+});
+
 test("run is cage itself: the pid file names the process that runs cage, which joins the set's server as its player", async () => {
 	const host = checkout();
 	const tools = join(host.env["LAMO"] ?? "", "gcroots", "lamo-client", "tools", "bin");
@@ -176,7 +253,7 @@ test("run is cage itself: the pid file names the process that runs cage, which j
 	mkdirSync(host.setDir("lamo_b"), { recursive: true });
 	executable(join(tools, "cage"), `#!/bin/sh\necho "$$ $*" > '${seen}'\nexec sleep 30\n`);
 
-	const supervised = Bun.spawn(["bash", join(host.root, "client", "linux", "run.sh"), "run", "--name", "lamo_b", "--port", "8767", "--server", "100.1.2.3:25566"], {
+	const supervised = Bun.spawn(["bash", join(host.root, "client", "linux", "run.sh"), "run", "--name", "lamo_b", "--port", String(freePort()), "--server", "100.1.2.3:25566"], {
 		env: host.env,
 		stdout: "pipe",
 		stderr: "pipe",
@@ -330,6 +407,15 @@ test("stop ends the whole session and removes the pid file, and status follows",
 	expect(sessionIsEmpty(leader.pid)).toBe(true);
 	expect(existsSync(join(host.setDir("lamo_a"), "run.pid"))).toBe(false);
 	expect(host.launcher(["status", "--name", "lamo_a"]).code).toBe(1);
+});
+
+test("stop ends every process of the set, also those of a session that run.pid no longer names", async () => {
+	const host = checkout();
+	const first = await startSession(host, "lamo_a");
+	const second = await startSession(host, "lamo_a");
+
+	expect((await host.stop("lamo_a")).stdout.trim()).toBe("stopped");
+	expect([sessionIsEmpty(first.pid), sessionIsEmpty(second.pid)]).toEqual([true, true]);
 });
 
 test("stop leaves other sets running", async () => {
