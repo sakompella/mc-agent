@@ -81,7 +81,7 @@ potential-bugs:
       - 'java.io.DataInputStream' # both Data streams wrap a byte array
       - 'java.io.DataOutputStream'
       - 'net.minecraft.client.Minecraft' # the game's singleton is AutoCloseable; the game closes it
-      - 'java.util.concurrent.ThreadPoolExecutor' # the bridge's executor is shut down in Lamo.stop, not scoped to a block
+      - 'java.util.concurrent.ThreadPoolExecutor' # the bridge's executor is shut down in Lamo.close, not scoped to a block
       - 'dev.lamo.MacFrameTimer' # lives as long as the render thread
       - 'dev.lamo.Recorder' # closed in the plugin's onDisable
 

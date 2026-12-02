@@ -52,6 +52,16 @@ class ControlSessionTest {
     }
 
     @Test
+    fun retryHistoryKeepsTheNewestIds() {
+        val machine = ControlSession(capacity = ControlSession.RETAINED_RECEIPTS + 1)
+        val grant = machine.acquire(0)
+        val commands = (1..ControlSession.RETAINED_RECEIPTS + 1L).map { command(grant, it) }
+        for (sent in commands) assertTrue(machine.admit(sent, 1) is ControlSession.Receipt.Admitted)
+        assertTrue(machine.admit(commands.last(), 2).duplicate)
+        assertEquals(BAD_SEQUENCE, machine.admit(commands.first(), 2).reason, "the oldest id is forgotten, so its retry is a new command")
+    }
+
+    @Test
     fun stopFencesQueuedOneShotsAndLateRenewalsBeforeApplyingNewGeneration() {
         val machine = ControlSession()
         val grant = machine.acquire(0)

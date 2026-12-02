@@ -8,7 +8,7 @@ description: Writes what happens to the tracked player to JSONL files, for the e
 commands:
   lamo:
     description: Mark telemetry runs
-    usage: /lamo run start <id> | run stop | run status
+    usage: /lamo run start <id> [<player>...] | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard
     permission: lamo.admin
 permissions:
   lamo.admin:

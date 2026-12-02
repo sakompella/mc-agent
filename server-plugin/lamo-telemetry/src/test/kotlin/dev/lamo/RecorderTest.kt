@@ -1,10 +1,13 @@
 package dev.lamo
 
+import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
+import java.util.concurrent.CountDownLatch
 import java.util.logging.Logger
 import org.junit.jupiter.api.AfterEach
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertNotEquals
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.BeforeEach
@@ -74,6 +77,34 @@ class RecorderTest {
             assertEquals(200_000L, summary.events + small.dropped)
             assertNotEquals(0L, summary.events)
         }
+    }
+
+    @Test
+    fun aStartGivenUpOnOpensNoRunFile() {
+        val writerBusy = CountDownLatch(1)
+        val writerMayGoOn = CountDownLatch(1)
+        // The writer formats this event's field while the start below waits for it.
+        val slow =
+            object {
+                override fun toString(): String {
+                    writerBusy.countDown()
+                    writerMayGoOn.await()
+                    return "slow"
+                }
+            }
+        recorder.emit(Event(1, 1_000, "lamo", "damage", mapOf("slow" to slow)))
+        writerBusy.await()
+        val id = RunId("r1")
+        Thread.currentThread().interrupt()
+        assertThrows<IOException> { recorder.startRun(id) }
+        assertTrue(Thread.interrupted())
+        writerMayGoOn.countDown()
+        recorder.startRun(RunId("r2"))
+        recorder.emit(event(2, "damage"))
+        assertEquals(1L, recorder.stopRun().events)
+        assertFalse(Files.exists(recorder.runFile(id)), "no run file for the start that was given up on")
+        recorder.startRun(id)
+        recorder.stopRun()
     }
 
     @Test

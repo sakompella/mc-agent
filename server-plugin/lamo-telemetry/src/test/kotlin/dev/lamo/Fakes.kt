@@ -7,6 +7,7 @@ import org.bukkit.Bukkit
 import org.bukkit.Location
 import org.bukkit.Material
 import org.bukkit.Server
+import org.bukkit.UnsafeValues
 import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
@@ -21,11 +22,13 @@ internal object Fakes {
     const val TICK = 4242
     val online = CopyOnWriteArrayList<Player>()
 
-    /** Bukkit.setServer wants Paper's build info, which only a real server has. */
+    /** Bukkit.setServer wants Paper's build info, which only a real server has. A WorldCreator asks the server's unsafe values for the main world's name. */
     init {
         Bukkit::class.java.getDeclaredField("server").apply {
             isAccessible = true
-            set(null, fake<Server>(mapOf("getOnlinePlayers" to online, "getCurrentTick" to TICK)))
+            @Suppress("DEPRECATION") // WorldCreator reads the main world's name through Bukkit.getUnsafe, so the fake server must answer it
+            val unsafe = fake<UnsafeValues>(mapOf("getMainLevelName" to "world"))
+            set(null, fake<Server>(mapOf("getOnlinePlayers" to online, "getCurrentTick" to TICK, "getUnsafe" to unsafe)))
         }
     }
 
@@ -72,5 +75,5 @@ internal object Fakes {
     fun block(at: IntArray, typeAt: (IntArray) -> Material): Block = fake(mapOf("getType" to typeAt(at), "getX" to at[0], "getY" to at[1], "getZ" to at[2]))
 
     /** Java annotations make some parameters non-null in Kotlin, though the events accept null. */
-    @Suppress("UNCHECKED_CAST") fun <T> absent(): T = null as T
+    @Suppress("UNCHECKED_CAST") fun <T> absent(): T = null as T // T is erased, so the cast never runs; null reaches Java as the null it accepts
 }

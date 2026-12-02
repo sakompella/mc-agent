@@ -66,22 +66,25 @@ class FrameStats {
      * dropped_samples (Long). frames, wall_seconds, mean_fps and frame_time_max_ms cover all intervals; see the class doc for the rest. Percentiles use nearest
      * rank. one_percent_low_fps is 1000 / mean of the slowest ceil(n * 0.01) frame times in ms. All values are 0 when no interval exists or total time is 0.
      */
-    @Synchronized
     fun snapshot(): Map<String, Any> {
-        val sorted = intervals.copyOf(stored).apply { sort() }
-        val wallSeconds = totalNanos / NANOS_PER_SECOND.toDouble()
+        // Copied under the lock and sorted outside it, so a snapshot of a full sample never holds up the render thread's record.
+        val taken = synchronized(this) { Taken(intervals.copyOf(stored), count, totalNanos, maxNanos) }
+        val sorted = taken.sample.apply { sort() }
+        val wallSeconds = taken.totalNanos / NANOS_PER_SECOND.toDouble()
         return linkedMapOf(
-            "frames" to count,
+            "frames" to taken.count,
             "wall_seconds" to wallSeconds,
-            "mean_fps" to if (totalNanos > 0) count / wallSeconds else 0.0,
+            "mean_fps" to if (taken.totalNanos > 0) taken.count / wallSeconds else 0.0,
             "frame_time_p50_ms" to percentileMs(sorted, 0.50),
             "frame_time_p95_ms" to percentileMs(sorted, P95),
             "frame_time_p99_ms" to percentileMs(sorted, P99),
-            "frame_time_max_ms" to maxNanos / NANOS_PER_MS,
+            "frame_time_max_ms" to taken.maxNanos / NANOS_PER_MS,
             "one_percent_low_fps" to onePercentLowFps(sorted),
-            "dropped_samples" to count - stored,
+            "dropped_samples" to taken.count - sorted.size,
         )
     }
+
+    private class Taken(val sample: LongArray, val count: Long, val totalNanos: Long, val maxNanos: Long)
 
     companion object {
         const val MAX_SAMPLES = 1_000_000

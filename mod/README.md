@@ -120,8 +120,8 @@ Control lifecycle refusals return HTTP 200 with `{result:"rejected",reason,boot,
 A repeated id returns the original receipt with `duplicate:true`, without applying
 again. This includes rejected receipts. After `queue-full` or a stop, use a new command id to retry.
 A duplicate keeps the original `nowMs`; the response header carries the current time.
-Retry history lasts until acquire and grows with every new id; status history is limited
-to 256 records. Long-lived holders should acquire a fresh session to bound retry memory.
+Retry history lasts until acquire and keeps the newest 1024 ids; a retry of an older id
+is checked as a new command, so an admitted one is refused as `bad-sequence`. Status history is limited to 256 records.
 
 Lease expiry on a tick revokes queued commands, ends the session and releases keys.
 Hold duration and the 3 s watchdog still apply independently. Refusals and lease

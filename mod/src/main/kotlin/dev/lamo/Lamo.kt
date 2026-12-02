@@ -10,12 +10,9 @@ import java.net.InetSocketAddress
 import java.nio.file.Files
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.ExecutorService
 import java.util.concurrent.Executors
 import java.util.concurrent.RejectedExecutionException
-import java.util.concurrent.ThreadPoolExecutor
-import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import javax.imageio.ImageIO
@@ -65,6 +62,9 @@ object Lamo : ClientModInitializer {
     /** The client's pace at its latest tick: frames drawn per second and the time since the tick before, in ms. Null before two ticks. */
     @Volatile internal var pace: Map<String, Int>? = null
     @Volatile private var lastTickAt: Long? = null
+
+    /** Client ticks since the bridge started. A frame keeps the count it was captured at: a tick and a frame drawn before it can share a millisecond. */
+    private val ticks = AtomicLong()
 
     /** Whether this loop cycle draws a frame. Render thread only. */
     @JvmField var drawThisCycle = true
@@ -133,7 +133,7 @@ object Lamo : ClientModInitializer {
      */
     internal class FrameMeta(
         val id: Long,
-        val capturedAt: Long,
+        val captured: Captured,
         val size: FrameSize,
         val screenId: Long,
         val screen: ScreenReport?,
@@ -141,6 +141,9 @@ object Lamo : ClientModInitializer {
         val inBlock: InBlock?,
         val position: Position?,
     )
+
+    /** When a frame was captured: the epoch time in ms, and the number of client ticks before it. */
+    internal class Captured(val atMs: Long, val tick: Long)
 
     /** A frame's size in pixels. */
     internal class FrameSize(val width: Int, val height: Int)
@@ -161,7 +164,7 @@ object Lamo : ClientModInitializer {
         try {
             val config = BridgeConfig.load(FabricLoader.getInstance().configDir.resolve(BridgeConfig.FILE), JSON)
             val server = HttpServer.create(InetSocketAddress(config.bindAddress, config.port), 16)
-            val http = ThreadPoolExecutor(2, 4, 30, TimeUnit.SECONDS, ArrayBlockingQueue(16), { daemon(it, "lamo-http") }, ThreadPoolExecutor.AbortPolicy())
+            val http = BridgeHttp.executor()
             server.executor = http
             server.createContext("/") { BridgeHttp.handle(it, config) }
             server.start()
@@ -218,14 +221,9 @@ object Lamo : ClientModInitializer {
      */
     internal fun awaitFreshFrame(): Double {
         val onDemand = demand ?: return 0.0
-        val tickAt = lastTickAt ?: return 0.0
-        val before = newest
-        if (before != null && before.capturedAt >= tickAt) return 0.0
-        onDemand.want()
-        val start = System.nanoTime()
-        while (newest === before && System.nanoTime() - start < FRESH_FRAME_WAIT_NANOS) Thread.sleep(1)
-        val waited = System.nanoTime() - start
-        onDemand.waited(waited)
+        val tick = ticks.get().takeIf { it > 0 } ?: return 0.0
+        val waited = awaitFrameAfterTick(tick, { newest?.captured?.tick }, onDemand::want, FRESH_FRAME_WAIT_NANOS)
+        if (waited > 0) onDemand.waited(waited)
         return waited / NANOS_PER_MS
     }
 
@@ -329,7 +327,7 @@ object Lamo : ClientModInitializer {
         val position = mc.player?.let { player -> mc.level?.respawnData?.pos()?.let { Position.of(Feet(player.x, player.y, player.z), it.x, it.z) } }
         publishReads(id)
         val target = mc.mainRenderTarget
-        val meta = FrameMeta(id, capturedAt, FrameSize(target.width, target.height), screenId, screen, camera, inBlock, position)
+        val meta = FrameMeta(id, Captured(capturedAt, ticks.get()), FrameSize(target.width, target.height), screenId, screen, camera, inBlock, position)
         newest = meta
         try {
             if (pixelsWanted.getAndSet(false)) readPixels(mc, meta, now)
@@ -440,6 +438,7 @@ object Lamo : ClientModInitializer {
         val now = System.currentTimeMillis()
         lastTickAt?.let { pace = mapOf("fps" to drawnFps(), "tickIntervalMs" to (now - it).toInt()) }
         lastTickAt = now
+        ticks.incrementAndGet()
         val mc = Minecraft.getInstance()
         GameEventCapture.tick(mc)
         Reconnector.tick(mc, now)

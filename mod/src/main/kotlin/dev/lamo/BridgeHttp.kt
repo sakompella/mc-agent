@@ -20,7 +20,10 @@ import java.net.HttpURLConnection.HTTP_UNSUPPORTED_TYPE
 import java.net.URLDecoder
 import java.security.MessageDigest
 import java.util.Locale
+import java.util.concurrent.ArrayBlockingQueue
 import java.util.concurrent.Semaphore
+import java.util.concurrent.ThreadPoolExecutor
+import java.util.concurrent.TimeUnit
 import java.util.regex.Pattern
 import javax.imageio.IIOImage
 import javax.imageio.ImageIO
@@ -42,6 +45,27 @@ internal object BridgeHttp {
 
     // java.lang.String.split semantics: trailing empty parts are dropped, so "width=1&" is valid.
     private val queryParts = Pattern.compile("&")
+
+    /** Enough for several slow requests at once, such as a `/frame` waiting for its picture or a `/chat` waiting for the client thread. */
+    private const val THREADS = 8
+    private const val QUEUED_REQUESTS = 32
+    private const val IDLE_THREAD_SECONDS = 30L
+
+    /**
+     * The server's executor. A ThreadPoolExecutor starts threads past its core size only once its queue is full, so the core size is the pool: slow requests
+     * must not leave `/control/renew` and `/health` waiting in the queue.
+     */
+    fun executor(): ThreadPoolExecutor =
+        ThreadPoolExecutor(
+                THREADS,
+                THREADS,
+                IDLE_THREAD_SECONDS,
+                TimeUnit.SECONDS,
+                ArrayBlockingQueue(QUEUED_REQUESTS),
+                { Thread(it, "lamo-http").apply { isDaemon = true } },
+                ThreadPoolExecutor.AbortPolicy(),
+            )
+            .apply { allowCoreThreadTimeOut(true) }
 
     fun handle(x: HttpExchange, config: BridgeConfig, control: ControlSession = Lamo.INPUT) {
         val received = System.nanoTime()
@@ -467,8 +491,8 @@ internal object BridgeHttp {
         }
         meta.inBlock?.let { headers.set("X-In-Block", it.header) }
         if (withPosition) meta.position?.let { headers.set("X-Position", it.header) }
-        headers.set("X-Captured-At-Ms", meta.capturedAt.toString())
-        headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - meta.capturedAt).toString())
+        headers.set("X-Captured-At-Ms", meta.captured.atMs.toString())
+        headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - meta.captured.atMs).toString())
     }
 
     private fun jpeg(image: BufferedImage, quality: Int): ByteArray {
