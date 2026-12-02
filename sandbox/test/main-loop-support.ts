@@ -35,15 +35,16 @@ export const scriptedModel = (answer: (heard: string) => Call[], input: ("text" 
 		for (const message of context.messages) if (message.role === "system") for (const tool of message.toolsAdded ?? []) listed.add(tool.name);
 		const last = context.messages.at(-1);
 
+		for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1))
+			if (message.role === "toolResult")
+				results.push({
+					tool: message.toolName,
+					text: textOf(message),
+					images: message.content.flatMap((block) => (block.type === "image" ? [{ mimeType: block.mimeType, data: block.data }] : [])),
+					isError: message.isError,
+				});
+
 		if (last?.role === "toolResult") {
-			for (const message of context.messages.slice(context.messages.findLastIndex((m) => m.role === "assistant") + 1))
-				if (message.role === "toolResult")
-					results.push({
-						tool: message.toolName,
-						text: textOf(message),
-						images: message.content.flatMap((block) => (block.type === "image" ? [{ mimeType: block.mimeType, data: block.data }] : [])),
-						isError: message.isError,
-					});
 			answers += 1;
 
 			return fauxAssistantMessage(fauxText("ok"));

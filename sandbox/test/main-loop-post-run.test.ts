@@ -2,8 +2,6 @@ import { describe, expect, test } from "bun:test";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, createModels, fauxAssistantMessage, fauxProvider, fauxToolCall } from "@earendil-works/pi-ai";
-import * as hegel from "@hegeldev/hegel";
-import * as gs from "@hegeldev/hegel/generators";
 import { RUN_OVER } from "../src/main-loop/prompts.ts";
 import { MCSDK_DIR, readTrace, type SimRuntime, simRuntime, testerSays } from "./support.ts";
 import { ABOUT, MODEL, WALK, open, scriptedModel, until } from "./main-loop-support.ts";
@@ -111,30 +109,28 @@ console.log(\`take \${taken.isOk() ? "held" : taken.error.kind}, move \${moved.i
 		}
 	}, 60_000);
 
-	test("property: a conversation that never ends its turn is cut at the time limit or at the output token cap, whichever comes first, or when the run is stopped", async () => {
-		await hegel.testAsync(
-			async (tc) => {
-				const bound = tc.draw(gs.sampledFrom(["time", "tokens", "stopped"] as const));
-				const t = await simRuntime({ about: ABOUT });
-				const loop = await open(t, endlessModel());
-				const stopping = new AbortController();
-				const limits = { ms: bound === "time" ? 300 : 60_000, outputTokens: bound === "tokens" ? 1 : 1_000_000 };
+	test.each(["time", "tokens", "stopped"] as const)(
+		"a conversation that never ends its turn is cut at the post-run turn's %s bound",
+		async (bound) => {
+			const t = await simRuntime({ about: ABOUT });
+			const loop = await open(t, endlessModel());
+			const stopping = new AbortController();
+			const limits = { ms: bound === "time" ? 300 : 60_000, outputTokens: bound === "tokens" ? 1 : 1_000_000 };
 
-				try {
-					const started = performance.now();
-					const postRun = loop.postRun(limits, stopping.signal);
+			try {
+				const started = performance.now();
+				const postRun = loop.postRun(limits, stopping.signal);
 
-					if (bound === "stopped") setTimeout(() => stopping.abort(), 300);
-					await postRun;
+				if (bound === "stopped") setTimeout(() => stopping.abort(), 300);
+				await postRun;
 
-					expect(performance.now() - started).toBeLessThan(10_000);
-					expect(phases(t)).toEqual([expect.objectContaining({ name: "post-run", attrs: expect.objectContaining({ ended: bound }) })]);
-				} finally {
-					await loop.stop();
-					await t.stop();
-				}
-			},
-			{ testCases: 6 },
-		);
-	}, 120_000);
+				expect(performance.now() - started).toBeLessThan(10_000);
+				expect(phases(t)).toEqual([expect.objectContaining({ name: "post-run", attrs: expect.objectContaining({ ended: bound }) })]);
+			} finally {
+				await loop.stop();
+				await t.stop();
+			}
+		},
+		60_000,
+	);
 });
