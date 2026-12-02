@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
@@ -122,6 +122,38 @@ test("a player's own folder comes from the team home, open to the containers' us
 	expect(readFileSync(join(home, "Juniper", "notes.md"), "utf8")).toBe("trees north, iron east");
 	expect(existsSync(join(home, "Juniper", "maps"))).toBe(false);
 	expect(existsSync(join(home, "Rowan"))).toBe(true);
+	rmSync(root, { recursive: true });
+});
+
+test("a player's folder keeps only folders and regular files: a FIFO or symlink the container left there is skipped, and a folder that is a symlink copies nothing", async () => {
+	const root = mkdtempSync(join(tmpdir(), "team-home-"));
+	const home = join(root, "home");
+	const shared = join(root, "shared");
+	const outside = join(root, "outside");
+	const run = <A, E>(effect: Effect.Effect<A, E, BunServices.BunServices>) => Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
+
+	mkdirSync(outside);
+	writeFileSync(join(outside, "secret"), "host only");
+	await run(bringHomes(undefined, shared, ["Juniper", "Rowan"]));
+	const juniper = join(shared, "home", "Juniper");
+
+	mkdirSync(join(juniper, "maps"));
+	writeFileSync(join(juniper, "maps", "north.txt"), "trees");
+	expect(Bun.spawnSync(["mkfifo", join(juniper, "maps", "pipe")]).exitCode).toBe(0);
+	symlinkSync(join(outside, "secret"), join(juniper, "secret"));
+	symlinkSync(outside, join(juniper, "outside"));
+	rmSync(join(shared, "home", "Rowan"), { recursive: true });
+	symlinkSync(outside, join(shared, "home", "Rowan"));
+
+	await run(keepHome(home, shared, "Juniper"));
+	await run(keepHome(home, shared, "Rowan"));
+	expect(readdirSync(join(home, "Juniper"), { recursive: true }).sort()).toEqual(["maps", "maps/north.txt"]);
+	expect(readdirSync(join(home, "Rowan"))).toEqual([]);
+	expect(lstatSync(join(home, "Rowan")).isDirectory()).toBe(true);
+
+	rmSync(shared, { recursive: true });
+	await run(bringHomes(home, shared, ["Juniper"]));
+	expect(readFileSync(join(shared, "home", "Juniper", "maps", "north.txt"), "utf8")).toBe("trees");
 	rmSync(root, { recursive: true });
 });
 

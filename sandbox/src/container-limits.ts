@@ -32,12 +32,20 @@ export const containerCgroup = async (proc: PodmanProcess, { podman, env, name }
 	return cgroupPath;
 };
 
-/** Whether the cgroup enforces the container's memory and process limits. */
+/** The cgroup's CPU period podman sets, in microseconds; `--cpus` sets the quota to that many periods. */
+const CPU_PERIOD_US = 100_000;
+
+/** Whether the cgroup enforces the container's memory, process and CPU limits. */
 export const limitsEnforced = (cgroupPath: string): boolean =>
-	Result.try(
-		() =>
-			readFileSync(join(cgroupPath, "memory.max"), "utf8").trim() === String(RESOURCE_LIMITS.memoryBytes) && readFileSync(join(cgroupPath, "pids.max"), "utf8").trim() === String(RESOURCE_LIMITS.pids),
-	).unwrapOr(false);
+	Result.try(() => {
+		const read = (file: string): string => readFileSync(join(cgroupPath, file), "utf8").trim();
+
+		return (
+			read("memory.max") === String(RESOURCE_LIMITS.memoryBytes) && read("pids.max") === String(RESOURCE_LIMITS.pids) && read("cpu.max") === `${RESOURCE_LIMITS.cpus * CPU_PERIOD_US} ${CPU_PERIOD_US}`
+		);
+	}).unwrapOr(false);
+
+const WorkspaceUsage = Type.Object({ bytes: Type.Number(), entries: Type.Number() });
 
 /** How a running container is ended and cleaned up after: `kill` ends it at once, `killedByLauncher` says whether `kill` was called, and `configDir` is removed once it exits. */
 type Ending = { kill: () => Promise<void>; killedByLauncher: () => boolean; configDir: string };
@@ -50,6 +58,13 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 	const { kill } = ending;
 	let limit: InfrastructureResult | null = null;
 	let sampling: Promise<void> | null = null;
+	/** The sampling failure last reported on stderr, until a sample succeeds: the same failure again, every second, is not reported again. */
+	let reported: string | null = null;
+
+	const report = (failure: string): void => {
+		if (failure !== reported) console.error(`launcher: ${failure}`);
+		reported = failure;
+	};
 
 	const checkLimits = async (): Promise<InfrastructureResult | null> => {
 		for (const [file, event, resource] of [
@@ -64,25 +79,27 @@ export const watchLimits = (proc: PodmanProcess, cgroupPath: string, workspace: 
 		return limit;
 	};
 
+	/** Reads the cgroup's events and measures the workspace, and kills the container past a limit. A measurement that fails is reported on stderr, once while it keeps failing the same way, and kills nothing. */
+	const sample = async (): Promise<void> => {
+		await checkLimits();
+
+		const usage = (await podmanOutput(started.podman, started.env, ["unshare", process.execPath, resolve(import.meta.dir, "workspace-usage.ts"), workspace])).andThen((text) =>
+			Result.try(() => JSON.parse(text)).andThen((parsed) => (Value.Check(WorkspaceUsage, parsed) ? Result.ok(parsed) : Result.err(new Error(`workspace-usage printed ${text.trim()}`)))),
+		);
+
+		if (usage.isErr()) report(`cannot measure the workspace of ${started.name}: ${usage.error.message}`);
+		else reported = null;
+
+		if (usage.isOk() && (usage.value.bytes > RESOURCE_LIMITS.workspaceSoftBytes || usage.value.entries > RESOURCE_LIMITS.workspaceSoftEntries))
+			limit = { kind: "ResourceLimit", resource: "workspace" };
+
+		if (limit !== null) await kill();
+	};
+
 	const timer = setInterval(() => {
 		if (sampling || proc.exitCode !== null) return;
-		sampling = (async () => {
-			await checkLimits();
-			const usage = await podmanOutput(started.podman, started.env, ["unshare", process.execPath, resolve(import.meta.dir, "workspace-usage.ts"), workspace]);
-
-			if (usage.isOk()) {
-				const parsed: unknown = JSON.parse(usage.value);
-
-				if (
-					Value.Check(Type.Object({ bytes: Type.Number(), entries: Type.Number() }), parsed) &&
-					(parsed.bytes > RESOURCE_LIMITS.workspaceSoftBytes || parsed.entries > RESOURCE_LIMITS.workspaceSoftEntries)
-				)
-					limit = { kind: "ResourceLimit", resource: "workspace" };
-			}
-
-			if (limit !== null) await kill();
-		})()
-			.catch(() => kill())
+		sampling = sample()
+			.catch((error) => report(`sampling the limits of ${started.name} failed: ${String(error)}`))
 			.finally(() => {
 				sampling = null;
 			});

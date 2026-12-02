@@ -30,8 +30,8 @@ const noControlRefusal = (preempted: { by: Execution; at: Date } | null, bashOf:
 const readOffMessage = (off: HelperRead, on: readonly HelperRead[]): string =>
 	`the helper read ${off} is off in this run. A run's helper reads are fixed when the run starts, and nothing inside the run can turn one on. On in this run: ${on.length === 0 ? "none" : on.join(", ")}`;
 
-/** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs or speak for it. */
-const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify", "heartbeat", "heartbeat.list", "heartbeat.cancel"]);
+/** What the fork socket, which forks and task children connect to, refuses: they read the game and observe it, and never move the player away from the main agent's programs, speak for it or start forks of their own. */
+const FORK_REFUSED: ReadonlySet<string> = new Set(["control.take", "control.release", "say", "notify", "heartbeat", "heartbeat.list", "heartbeat.cancel", "ai.fork"]);
 
 /** The kinds refused once game input is closed. */
 const INPUT_KINDS: ReadonlySet<string> = new Set(["control.take", "say", "move", "look", "aim", "stop", "interact", "gui.click"]);
@@ -299,7 +299,8 @@ const answerBound: BoundHandlers = {
 		return { response: ok<"control.release">(request.id, { held: false }), kind: "event", name: request.kind, status: "ok", attrs: { released } };
 	},
 
-	say: async (request, execution, { broker: { game } }) => {
+	say: async (request, execution, { broker: { game, control } }) => {
+		if (control.paused) return refused(request.id, { code: "no-control", message: "the run is paused: no chat is sent until it resumes" }, request.kind);
 		const outcome = await game.say(`${execution.id}.say${++execution.said}`, request.text);
 
 		return {
@@ -354,7 +355,7 @@ export const answerSandbox = async (request: Received<SandboxRequest>, broker: S
 	if (execution === null) return refused(request.id, { code: "not-bound", message: "send hello first" }, request.kind);
 
 	if (connection.capability === "fork" && FORK_REFUSED.has(request.kind))
-		return refused(request.id, { code: "no-control", message: "this socket cannot control the player, send chat, or notify or wake the main conversation" }, request.kind);
+		return refused(request.id, { code: "no-control", message: "this socket cannot control the player, send chat, start a fork, or notify or wake the main conversation" }, request.kind);
 
 	if (broker.control.closed && INPUT_KINDS.has(request.kind)) return refused(request.id, { code: "no-control", message: "the run is over: game input is closed" }, request.kind);
 

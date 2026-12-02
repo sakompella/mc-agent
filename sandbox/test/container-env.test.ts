@@ -459,12 +459,12 @@ describe.skipIf(!available)("container resource limits", () => {
 			if (!result.ok) expect(result.error.message).toContain("workspace");
 		}));
 
-	test("cgroups enforce memory and process limits before adversarial workloads", async () =>
+	test("cgroups enforce memory, process and CPU limits before adversarial workloads", async () =>
 		withEnv(async (env) => {
 			let output = "";
 
 			const result = await env.exec(
-				"cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max",
+				"cat /sys/fs/cgroup/memory.max /sys/fs/cgroup/memory.swap.max /sys/fs/cgroup/pids.max /sys/fs/cgroup/cpu.max; ulimit -n",
 				{
 					onOutput: (text) => {
 						output += text;
@@ -474,7 +474,7 @@ describe.skipIf(!available)("container resource limits", () => {
 			);
 
 			expect(result).toMatchObject({ ok: true, value: { exitCode: 0 } });
-			expect(output.trim().split("\n")).toEqual(["536870912", "0", "128"]);
+			expect(output.trim().split("\n")).toEqual(["536870912", "0", "128", "200000 100000", "1024"]);
 		}));
 
 	test("memory exhaustion ends the environment with a typed infrastructure error", async () =>

@@ -97,9 +97,10 @@ export class EventStream {
 
 	private schedule(): void {
 		if (this.stopped) return;
-		this.timer = setTimeout(async () => {
-			await this.poll();
-			this.schedule();
+		this.timer = setTimeout(() => {
+			this.poll()
+				.catch((error) => console.error(`events: a poll failed: ${String(error)}`))
+				.finally(() => this.schedule());
 		}, POLL_MS);
 	}
 
@@ -159,7 +160,7 @@ export class EventStream {
 		// A new boot may have lower sequence numbers than the request's old cursor.
 		const current: Result<ChatRead, PortError> = this.chat !== null && this.chat.boot !== read.boot ? await this.port.readChat(0) : Result.ok(read);
 
-		if (current.isErr()) return;
+		if (this.stopped || current.isErr()) return;
 		const intake = chatIntake(this.chat, current.value);
 
 		if (intake.sync?.kind === "chat-gap") this.append(present({ kind: "chat.gap", lost: intake.sync.lost ?? undefined }));

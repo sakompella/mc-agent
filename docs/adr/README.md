@@ -37,7 +37,7 @@ An ADR describes the current decision only. It holds no log of who approved or a
 | [0005](human-approved/0005-player-name.md) | The agent player's name is per set; the default set's is `lamo` |
 | [0007](human-approved/0007-model-route.md) | Model calls go through three configured endpoints |
 | [0012](human-approved/0012-hidden-fabric-client.md) | Hidden Fabric client with a bridge mod |
-| [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input and fenced control sessions (accepted for now) |
+| [0013](human-approved/0013-bridge-api.md) | Bridge HTTP API with expiring input and fenced control sessions |
 | [0015](human-approved/0015-live-eval.md) | Live runs rank agents and choose models, scored from server telemetry in a restored arena; the offline eval set is a diagnostic |
 | [0016](human-approved/0016-keep-adaptive-thinking.md) | Keep adaptive thinking at medium effort |
 | [0019](human-approved/0019-decisions-use-decider.md) | Decisions use Decider v1.2 through the `decision` alias |
@@ -54,7 +54,7 @@ An ADR describes the current decision only. It holds no log of who approved or a
 | [0042](human-approved/0042-agent-writes-its-own-programs.md) | The agent writes its own programs over fair plumbing |
 | [0043](human-approved/0043-three-ai-apis.md) | Three AI APIs for agent code: clean-context LLM, typed decision, fork |
 | [0044](human-approved/0044-actions-report-input-not-effect.md) | Core actions report that input was sent, never its effect |
-| [0045](human-approved/0045-agent-code-in-rootless-container-with-broker.md) | Agent code runs in a rootless container; a broker holds every secret |
+| [0045](human-approved/0045-agent-code-in-container-with-broker.md) | Agent code runs in a container; a broker holds every secret |
 | [0052](human-approved/0052-relaxed-sight.md) | Relaxed sight: an `around` read (blocks and entities in every direction with a line of sight, within 48 blocks) behind `agent.sight: "around"`, which is the default; knowing is not acting: breaks, uses and attacks still land only on what the crosshair meets |
 | [0053](human-approved/0053-lost-control-pauses-the-run.md) | A lost control session pauses the run while the broker takes control back; only outages past a bounded total fail it |
 

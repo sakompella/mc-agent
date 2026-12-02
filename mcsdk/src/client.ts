@@ -20,16 +20,18 @@ type Answer = { id: string; ok: true; result: unknown } | { id: string | null; o
 /**
  * One execution's connection to the broker at `socketPath`: the broker makes the execution when the connection says `hello`, and ends it when the connection closes.
  * It opens on the first exchange and holds the process open only while an exchange waits, unless that exchange is `idle`: one that waits for an event nobody needs.
- * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`. A broker that refuses `hello` makes every exchange throw. The broker and the SDK come from one checkout (the runtime copies the SDK into each run), so they speak the same requests.
+ * A broker that cannot be reached or that hangs up leaves a closed socket, so that exchange and every later one is `client-gone`; the exchanges waiting when the broker hangs up after a refusal that names no request (a line too large) get that refusal. A broker that refuses `hello` makes every exchange throw. The broker and the SDK come from one checkout (the runtime copies the SDK into each run), so they speak the same requests.
  */
 const brokerConnection = (socketPath: string, hello: () => Hello) => {
 	const waiting = new Map<string, (answer: Answer) => void>();
 	const holding = new Set<string>();
 	let sent = 0;
 	let opened: Promise<Socket> | null = null;
+	/** The broker's refusal of a line too large to read, which names no request since the broker never read its id; it closes the connection after it, and the line is one of those still waiting. An ended execution's last line names none either, and its waiters stay `client-gone`. */
+	let closedWith: Refusal | null = null;
 
 	const hangUp = (): void => {
-		for (const [id, settle] of waiting) settle({ id, ok: false, error: { code: "client-gone", message: "the broker connection closed" } });
+		for (const [id, settle] of waiting) settle({ id, ok: false, error: closedWith ?? { code: "client-gone", message: "the broker connection closed" } });
 		waiting.clear();
 		holding.clear();
 	};
@@ -71,6 +73,7 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 					const answer: Answer = JSON.parse(line);
 
 					if (answer.id !== null) waiting.get(answer.id)?.(answer);
+					else if (!answer.ok && answer.error.code === "too-large") closedWith = answer.error;
 				}
 			});
 			socket.on("close", hangUp);
