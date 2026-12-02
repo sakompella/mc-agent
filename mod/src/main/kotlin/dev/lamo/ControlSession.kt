@@ -115,7 +115,7 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     private var held = emptyList<String>()
     private val queue = ArrayDeque<ControlCommand>()
     private val records = linkedMapOf<String, Record>()
-    private val receipts = hashMapOf<String, Receipt>()
+    private val receipts = linkedMapOf<String, Receipt>()
     private var span: Span? = null
     private val unframed = mutableListOf<Record>()
 
@@ -213,13 +213,17 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
                 Receipt.Rejected(command.commandId, boot, false, now, reason)
             }
         // Only this session's commands belong to its retry history.
-        if (grant?.session == command.session && command.generation == generation) {
-            receipts.putIfAbsent(command.commandId, receipt)
-            records[command.commandId] =
-                Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
-            while (records.size > RETAINED_COMMANDS) records.remove(records.keys.first { it != span?.command })
-        }
+        if (grant?.session == command.session && command.generation == generation) remember(command.commandId, receipt, reason, now)
         return receipt
+    }
+
+    /** Keeps [receipt] to answer a retry of [commandId], and its record for the status, each history dropping its oldest past its size. */
+    private fun remember(commandId: String, receipt: Receipt, reason: Refusal?, now: Long) {
+        receipts.putIfAbsent(commandId, receipt)
+        if (receipts.size > RETAINED_RECEIPTS) receipts.remove(receipts.keys.first())
+        records[commandId] =
+            Record(receipt, if (reason == null) CommandState.QUEUED else CommandState.REJECTED, reason, endedAtMs = now.takeIf { reason != null })
+        while (records.size > RETAINED_COMMANDS) records.remove(records.keys.first { it != span?.command })
     }
 
     private fun end(command: ControlCommand, state: CommandState, now: Long, reason: Refusal? = null, turn: Turn? = null) {
@@ -352,6 +356,9 @@ internal class ControlSession(private val capacity: Int = 128, private val log: 
     companion object {
         /** How many commands the status keeps, and how many applied ones wait for their first frame. */
         private const val RETAINED_COMMANDS = 256
+
+        /** How many command ids the session remembers to answer a retry as a duplicate; a retry of an older one is checked as a new command. */
+        const val RETAINED_RECEIPTS = 1024
 
         /**
          * Blocks the feet move in one tick under which the player counts as at rest: vanilla zeroes a speed under 0.003 a tick, and what is left to slide then
