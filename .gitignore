@@ -103,7 +103,7 @@ sandbox/.podman/
 .audit
 .scratch
 
-# tools/verify.sh: staged checkouts and the GC roots of the sandbox images
+# tools/src/verify.ts (via tools/verify.sh): per-run scratch directories
 /.verify/
 
 # The training project's environment (training/README.md)

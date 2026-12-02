@@ -41,7 +41,7 @@ export const die = (reason: string): Exit => new Exit(2, `clients.sh: ${reason}`
 
 /** `value`, which the command line must give; without it clients.sh ends as the shell's `${N:?message}` does. */
 export const given = (value: string | undefined, message: string): string => {
-	if (!value) throw new Exit(127, `clients.sh: ${message}`);
+	if (!value) throw new Exit(1, `clients.sh: ${message}`);
 
 	return value;
 };

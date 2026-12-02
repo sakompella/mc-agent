@@ -141,10 +141,16 @@ const landBranch = async (branch: string, summary: string, push: boolean): Promi
 
 /** Lands the branch `args` name; the exit status. */
 export const land = async (args: readonly string[]): Promise<number> => {
+	if (args[0] === "--help" || args[0] === "-h") {
+		console.log(USAGE);
+
+		return 0;
+	}
+
 	const push = args[0] === "--push";
 	const [branch, summary = "", ...extra] = push ? args.slice(1) : args;
 
-	if (branch === undefined || extra.length > 0) {
+	if (branch === undefined || branch.startsWith("-") || extra.length > 0) {
 		console.error(USAGE);
 
 		return 2;

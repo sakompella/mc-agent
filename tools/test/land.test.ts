@@ -67,10 +67,22 @@ afterEach(() => {
 	rmSync(base, { recursive: true, force: true });
 });
 
-test("usage errors exit 2", () => {
+test("usage errors exit 2 and --help prints usage", () => {
 	expect(land([])).toEqual({ code: 2, output: "usage: tools/land.sh [--push] BRANCH [SUMMARY]\n" });
 	expect(land(["--push"]).code).toBe(2);
+	expect(land(["--bogus"]).code).toBe(2);
+	expect(land(["--push", "--bogus"]).code).toBe(2);
 	expect(land(["a", "b", "c"]).code).toBe(2);
+	expect(land(["--help"])).toEqual({ code: 0, output: "usage: tools/land.sh [--push] BRANCH [SUMMARY]\n" });
+});
+
+test("lamo --help lists every command", () => {
+	const help = Bun.spawnSync([process.execPath, lamo, "--help"], { cwd: main, env: env() });
+
+	expect(help.exitCode).toBe(0);
+	const out = help.stdout.toString();
+
+	for (const name of ["verify", "land", "mc", "clients"]) expect(out).toContain(`  ${name} `);
 });
 
 test("landing refuses a checkout without main, a dirty main, a branch with no worktree or main's own, and a dirty worktree", () => {

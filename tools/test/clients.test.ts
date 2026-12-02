@@ -113,7 +113,7 @@ test("add refuses a bad name, option or set before it touches anything", async (
 	const refusals: ReadonlyArray<readonly [ReadonlyArray<string>, number, string]> = [
 		[["add", "ab", "--server", "srv", "--host", "mac"], 2, "add NAME --server SET --host SET: NAME is 3 to 16 letters, digits or _"],
 		[["add", "lamo_p", "--server", "srv", "--host", "mac", "--port", "1"], 2, "unknown option --port"],
-		[["add", "lamo_p", "--host", "mac", "--server"], 127, "--server needs a set"],
+		[["add", "lamo_p", "--host", "mac", "--server"], 1, "--server needs a set"],
 		[["add", "lamo_p", "--server", "srv"], 2, "add needs --server SET and --host SET"],
 		[["add", "lamo_p", "--server", "srv", "--host", "mac", "--player", "a-b"], 2, "--player is 3 to 16 letters, digits or _"],
 		[["add", "lamo_p", "--server", "srv", "--host", "mac", "--player", "lamo_taken"], 2, "another set plays as lamo_taken"],
@@ -230,7 +230,7 @@ test("game-forward to a Mac behind a VM installs a socket proxy for the game por
 	);
 	expect(host.sent()).toContain("ExecStart=/usr/lib/systemd/systemd-socket-proxyd 127.0.0.1:25570\nMemoryMax=64M\nNice=10\n");
 	expect(host.recorded()).toContain("ssh -i /k mac systemctl --user daemon-reload && systemctl --user enable --now lamo-game-25570.socket");
-	expect((await host.clients(["game-forward", "srv"])).code).toBe(127);
+	expect((await host.clients(["game-forward", "srv"])).code).toBe(1);
 });
 
 /** A set made by `add`: player lamo_p of srv, its bridge the given one. */

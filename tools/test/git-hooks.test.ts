@@ -1,10 +1,9 @@
 import { afterEach, beforeEach, expect, test } from "bun:test";
-import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
 const hooks = resolve(import.meta.dir, "../git-hooks");
-
-const repoRoot = resolve(import.meta.dir, "../..");
 
 const packageDirs = [".", "sandbox", "mcsdk", "testbots"];
 
@@ -71,8 +70,7 @@ function clearCalls(): void {
 const logInstalls = '[[ $1 == install ]] || exit 0\nprintf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n';
 
 beforeEach(() => {
-	mkdirSync(join(repoRoot, ".scratch"), { recursive: true });
-	base = mkdtempSync(join(repoRoot, ".scratch", "hooks-"));
+	base = realpathSync(mkdtempSync(join(tmpdir(), "hooks-")));
 	repo = join(base, "repo");
 	bin = join(base, "bin");
 	log = join(base, "calls");

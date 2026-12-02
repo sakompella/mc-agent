@@ -16,6 +16,20 @@ const COMMANDS = new Map<string, Command>([
 			run: async (args) => (await import("./land.ts")).land(args),
 		},
 	],
+	[
+		"mc",
+		{
+			summary: "[--set NAME] COMMAND [ARG...]  manage a set's persistent server and client stack",
+			run: async (args) => (await import("./mc.ts")).runMc(args),
+		},
+	],
+	[
+		"clients",
+		{
+			summary: "COMMAND [ARG...]  add, sync, list or remove client sets on one server",
+			run: async (args) => (await import("./clients.ts")).runClients(args),
+		},
+	],
 ]);
 
 const usage = (): string => ["usage: bun tools/src/lamo.ts COMMAND [ARG...]", ...[...COMMANDS].map(([name, command]) => `  ${name} ${command.summary}`)].join("\n");

@@ -64,7 +64,7 @@ export const selectSet = (root: string, argv: ReadonlyArray<string>, env: Enviro
 export const required = (set: McSet, key: string, message = "parameter null or not set"): string => {
 	const value = set.value(key);
 
-	if (!value) throw new Exit(127, `${key}: ${message}`);
+	if (!value) throw new Exit(1, `${key}: ${message}`);
 
 	return value;
 };
