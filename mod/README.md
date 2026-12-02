@@ -18,7 +18,7 @@ Fabric and Mixin don't support Kotlin mixins, so these shapes are the ones known
 
 ## Install
 
-Build the jar with `client/linux/run.sh build-mod` on Linux; `./gradlew build` also runs the tests, which need a Java 25 toolchain (`gradle_run` in `tools/verify.sh` has the command). The dev game directory is `~/lamo-run`, not the mounted source folder. `bun tools/src/setup-instances.ts` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
+Build the jar with `client/linux/run.sh build-mod` on Linux; `./gradlew build` also runs the tests, which need a Java 25 toolchain (`gradle` in `tools/src/verify/gate.ts` has the command). The dev game directory is `~/lamo-run`, not the mounted source folder. `bun tools/src/setup-instances.ts` copies `build/libs/lamo-0.1.0.jar` and Fabric Language Kotlin into each client instance (`client/README.md`). To install by hand, put both jars (versions in `client/mods.json`) in the `mods` folder of a Minecraft 1.21.11 instance with Fabric Loader 0.19.5. Run vanilla, Sodium, or VulkanMod separately. Do not combine Sodium and VulkanMod.
 
 ## Config
 
