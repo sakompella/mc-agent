@@ -4,7 +4,6 @@ import java.io.IOException
 import java.nio.file.Files
 import java.nio.file.Path
 import net.kyori.adventure.util.TriState
-import org.bukkit.Bukkit
 import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.WorldCreator
@@ -83,10 +82,21 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
         return checkNotNull(server.createWorld(creator)) { "world $world did not load" }
     }
 
-    /** Opens the base world first, so the Nether and End take its seed when they are new. */
+    /**
+     * Opens the base world first, so the Nether and End take its seed when they are new. When one fails to open, those already open are unloaded unsaved, so
+     * the trio can be created or loaded again.
+     */
     private fun openTrio(name: WorldName, seed: Long?): Map<String, Any?> {
-        val base = open(name.value, Dimension.OVERWORLD, seed)
-        (Dimension.entries - Dimension.OVERWORLD).forEach { open(name.of(it), it, base.seed) }
+        val opened = mutableListOf<World>()
+        var complete = false
+        try {
+            opened += open(name.value, Dimension.OVERWORLD, seed)
+            (Dimension.entries - Dimension.OVERWORLD).forEach { opened += open(name.of(it), it, opened.first().seed) }
+            complete = true
+        } finally {
+            if (!complete) opened.forEach { server.unloadWorld(it, false) }
+        }
+        val base = opened.first()
         val spawn = base.spawnLocation
         return mapOf(
             "ok" to true,
@@ -123,7 +133,7 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
         if (loaded.isEmpty()) return mapOf("ok" to true, "world" to name.value, "was_loaded" to false)
         val inside = loaded.flatMap { it.players }.map { it.name }.sorted()
         check(inside.isEmpty()) { "players are in ${name.value}'s worlds: $inside" }
-        loaded.forEach { check(Bukkit.unloadWorld(it, save)) { "the server refused to unload ${it.name}" } }
+        loaded.forEach { check(server.unloadWorld(it, save)) { "the server refused to unload ${it.name}" } }
         return mapOf("ok" to true, "world" to name.value, "was_loaded" to true, "saved" to save)
     }
 
