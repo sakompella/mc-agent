@@ -1,8 +1,8 @@
-// bun tools/src/test-packages.ts < PATHS: prints, one per line, the packages tools/verify.sh tests whose TypeScript in the git index imports one of PATHS (repo paths, NUL-separated), directly or through other modules.
+// The packages tools/src/verify.ts tests whose TypeScript in the git index imports one of a set of repo paths, directly or through other modules.
 import { dirname, relative, resolve } from "node:path";
 
-/** The packages `tools/verify.sh` tests, by their top directory; `mcsdk` is tested by `sandbox`. */
-const PACKAGES = new Map([
+/** The packages `tools/src/verify.ts` tests, by their top directory; `mcsdk` is tested by `sandbox`. */
+export const PACKAGES: ReadonlyMap<string, string> = new Map([
 	["core", "core"],
 	["liveeval", "liveeval"],
 	["run-viewer", "run-viewer"],
@@ -12,7 +12,7 @@ const PACKAGES = new Map([
 	["mcsdk", "sandbox"],
 ]);
 
-const packageOf = (path: string): string | undefined => PACKAGES.get(path.slice(0, path.indexOf("/")));
+export const packageOf = (path: string): string | undefined => PACKAGES.get(path.slice(0, path.indexOf("/")));
 
 /** The packages with a module that imports one of `changed`, directly or through other modules. `imports` maps each module to the modules it imports, all as paths from the repo root. */
 export const importingPackages = (imports: ReadonlyMap<string, readonly string[]>, changed: Iterable<string>): Set<string> => {
@@ -91,9 +91,3 @@ export const indexImports = (root: string): Map<string, string[]> => {
 		}),
 	);
 };
-
-if (import.meta.main) {
-	const changed = (await Bun.stdin.text()).split("\0").filter((file) => file !== "");
-
-	for (const name of importingPackages(indexImports(resolve(import.meta.dir, "..", "..")), changed)) console.log(name);
-}

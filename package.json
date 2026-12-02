@@ -24,6 +24,7 @@
   },
   "scripts": {
     "liveeval": "bun liveeval/src/cli.ts",
+    "lamo": "bun tools/src/lamo.ts",
     "lint": "oxlint core liveeval tools run-viewer sandbox mcsdk testbots",
     "format": "oxfmt '**/*.ts' '**/*.tsx'",
     "verify": "tools/verify.sh",

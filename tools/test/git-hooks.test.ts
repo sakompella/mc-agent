@@ -8,7 +8,7 @@ const repoRoot = resolve(import.meta.dir, "../..");
 
 const packageDirs = [".", "sandbox", "mcsdk", "testbots"];
 
-const linkedTools = ["git", "bash", "dirname", "mkdir", "mktemp", "rm", "cat", "sort", "env", "timeout"];
+const linkedTools = ["git", "bash", "dirname"];
 
 let base = "";
 
@@ -68,16 +68,7 @@ function clearCalls(): void {
 	if (existsSync(log)) unlinkSync(log);
 }
 
-function commitTakes(message: string) {
-	const started = performance.now();
-	const result = run("git", "commit", "-qm", message);
-
-	return { ...result, seconds: (performance.now() - started) / 1000 };
-}
-
 const logInstalls = '[[ $1 == install ]] || exit 0\nprintf "%s %s\\n" "$PWD" "$*" >> "$HOOK_LOG"\n';
-
-const logDirAndArgs = 'printf "%s %s\\n" "${PWD##*/}" "$*" >> "$HOOK_LOG"\n';
 
 beforeEach(() => {
 	mkdirSync(join(repoRoot, ".scratch"), { recursive: true });
@@ -98,7 +89,9 @@ beforeEach(() => {
 	}
 
 	cpSync(hooks, join(repo, "tools/git-hooks"), { recursive: true });
-	cpSync(join(repoRoot, "tools/verify.sh"), join(repo, "tools/verify.sh"));
+	tool("verify-result", "exit 0\n");
+	write("tools/verify.sh", '#!/usr/bin/env bash\nprintf "%s\\n" "$*" >> "$HOOK_LOG.verify"\nexec verify-result\n');
+	chmodSync(join(repo, "tools/verify.sh"), 0o755);
 	commit();
 	git("config", "core.hooksPath", "tools/git-hooks");
 });
@@ -177,224 +170,12 @@ test("missing install tools do not fail the checkout", () => {
 	expect(result.output).toContain("Bun and Nix unavailable");
 });
 
-test("pre-commit lints the index and skips deleted and unstaged files", () => {
-	tool("oxlint", 'shift 2\nfor file in "$@"; do printf "%s\\n" "${file##*/}" >> "$HOOK_LOG"; cat "$file" >> "$HOOK_LOG"; done\n');
-	write("space name.ts", "staged\n");
-	write("deleted.ts", "old\n");
-	commit();
-	clearCalls();
-	write("space name.ts", "index\n");
-	git("add", "space name.ts");
-	write("space name.ts", "unstaged\n");
-	git("rm", "deleted.ts");
-	write("unstaged.ts", "ignored\n");
-	const result = commitTakes("staged only");
-
-	expect(result.code, result.output).toBe(0);
-	expect(result.seconds).toBeLessThan(5);
-	expect(calls()).toEqual(["space name.ts", "index"]);
-});
-
-test("pre-commit lints with the staged Oxlint config", () => {
-	tool("oxlint", 'cat "$2" >> "$HOOK_LOG"\n');
-	write(".oxlintrc.json", "staged config\n");
-	git("add", ".oxlintrc.json");
-	write(".oxlintrc.json", "unstaged config\n");
+test("pre-commit runs the staged checks and a failure blocks the commit", () => {
+	tool("verify-result", "exit 1\n");
 	write("a.ts", "x\n");
 	git("add", "a.ts");
-	git("commit", "-qm", "config");
-	expect(calls()).toEqual(["staged config"]);
-});
-
-test("pre-commit blocks staged whitespace and lint errors", () => {
-	write("bad.ts", "bad  \n");
-	git("add", "bad.ts");
-	expect(run("git", "commit", "-qm", "bad whitespace").code).not.toBe(0);
-	write("bad.ts", "bad\n");
-	git("add", "bad.ts");
-	tool("oxlint", "exit 1\n");
-	expect(run("git", "commit", "-qm", "bad lint").code).not.toBe(0);
-	tool("oxlint", "exit 0\n");
-	tool("oxfmt", "exit 1\n");
-	expect(run("git", "commit", "-qm", "bad format").code).not.toBe(0);
-	write("bad.kt", "bad\n");
-	git("add", "bad.kt");
-	tool("oxfmt", "exit 0\n");
-	tool("ktfmt", "exit 1\n");
-	expect(run("git", "commit", "-qm", "bad Kotlin format").code).not.toBe(0);
-});
-
-test("the type check runs once in each package with staged sources", () => {
-	tool("bun", logDirAndArgs);
-
-	const sources = ["sandbox/a.ts", "sandbox/b.ts", "mcsdk/src/c.ts", "testbots/d.ts", "run-viewer/README.md", "liveeval/src/e.ts", "tools/src/f.ts", "tools/oxlint/anti-slop/g.ts"];
-
-	for (const name of sources) write(name, "x\n");
-	git("add", ...sources);
-	git("commit", "-qm", "sources");
-	expect(calls()).toEqual(["repo tools/src/test-packages.ts", "repo run --cwd liveeval check", "repo run --cwd sandbox check", "repo run --cwd testbots check", "repo run --cwd tools check"]);
-});
-
-test("the type check skips unrelated changes and blocks failures", () => {
-	tool("bun", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nexit 1\n');
-	write("sandbox/notes.md", "x\n");
-	write("testbots/notes.txt", "x\n");
-	git("add", ".");
-	git("commit", "-qm", "no sources");
-	expect(calls()).toEqual([]);
-	write("run-viewer/src/a.ts", "x\n");
-	git("add", ".");
-	expect(run("git", "commit", "-qm", "broken types").code).not.toBe(0);
-});
-
-test("a missing Bun skips the type check", () => {
-	write("sandbox/a.ts", "x\n");
-	git("add", ".");
-	const result = run("git", "commit", "-qm", "no bun");
-
-	expect(result.code, result.output).toBe(0);
-	expect(result.output).toContain("skip typecheck sandbox");
-});
-
-test.skipIf(Bun.which("shellcheck") === null)("ShellCheck checks staged shell only", () => {
-	linkTool("shellcheck");
-	write("tools/space name.sh", "#!/bin/bash\nif true; then\n");
-	git("add", "tools/space name.sh");
-	write("tools/space name.sh", "#!/bin/bash\necho valid\n");
-	const bad = run("git", "commit", "-qm", "bad shell");
-
-	expect(bad.code).not.toBe(0);
-	expect(bad.output).toContain("SC");
-	git("add", "tools/space name.sh");
-	write("tools/space name.sh", "#!/bin/bash\nif true; then\n");
-	const good = commitTakes("valid staged shell");
-
-	expect(good.code, good.output).toBe(0);
-	expect(good.seconds).toBeLessThan(5);
-});
-
-test("Nix resolves the shell linter once", () => {
-	tool("nix", 'printf "%s\\n" "$*" >> "$HOOK_LOG"\nprintf "%s\\n" "$PWD/shellcheck-stub"\n');
-	write("shellcheck-stub", "#!/usr/bin/env bash\nexit 0\n");
-	chmodSync(join(repo, "shellcheck-stub"), 0o755);
-	write("tools/a.sh", "echo 1\n");
-	write("tools/b.sh", "echo 2\n");
-	git("add", "tools/a.sh", "tools/b.sh");
-	git("commit", "-qm", "Nix lint");
-	expect(calls()).toHaveLength(1);
-	expect(calls()[0]).toContain("develop");
-});
-
-test("a missing linter is reported and fast", () => {
-	write("good.ts", "fine\n");
-	git("add", "good.ts");
-	const result = commitTakes("no lint installed");
-
-	expect(result.code, result.output).toBe(0);
-	expect(result.output).toContain("skip oxlint");
-	expect(result.seconds).toBeLessThan(5);
-});
-
-/** A branch off main that changes the sandbox and testbots while main moves on, checked out with no calls logged yet. */
-function sandboxBranch(system: string): void {
-	tool("bun", logDirAndArgs);
-	tool("nix", logDirAndArgs);
-	tool("oxlint", "exit 0\n");
-	tool("oxfmt", "exit 0\n");
-	tool("uname", `echo ${system}\n`);
-	git("checkout", "-b", "feature");
-	write("mcsdk/src/a.ts", "x\n");
-	write("testbots/b.ts", "x\n");
-	commit();
-	git("checkout", "main");
-	write("core/c.ts", "x\n");
-	commit();
-	git("checkout", "feature");
-	clearCalls();
-}
-
-test("the merge gate checks and tests every package the branch touched, with the sandbox images built and loaded first", () => {
-	sandboxBranch("Linux");
-	const result = run("bash", "tools/verify.sh", "main");
-
-	expect(result.code, result.output).toBe(0);
-	expect(calls()).toEqual([
-		"repo tools/src/test-packages.ts",
-		"repo run --cwd sandbox check",
-		"repo run --cwd testbots check",
-		"repo build .#sandbox-image --out-link .verify/sandbox-image",
-		"repo sandbox/src/cli.ts load .verify/sandbox-image",
-		"repo build .#sandbox-probe-image --out-link .verify/sandbox-probe-image",
-		"repo sandbox/src/cli.ts load .verify/sandbox-probe-image",
-		"repo test --cwd sandbox --timeout 60000",
-		"repo run --cwd testbots test",
-	]);
-	expect(result.output).toMatch(/^pass test testbots +\d+\.\ds$/m);
-});
-
-test("on a Mac the merge gate skips the Linux-only sandbox images and runs the sandbox tests that need none", () => {
-	sandboxBranch("Darwin");
-	const result = run("bash", "tools/verify.sh", "main");
-
-	expect(result.code, result.output).toBe(0);
-	expect(result.output).toMatch(/^skip images +the sandbox images are Linux only$/m);
-	expect(calls()).toEqual([
-		"repo tools/src/test-packages.ts",
-		"repo run --cwd sandbox check",
-		"repo run --cwd testbots check",
-		"repo test --cwd sandbox --timeout 60000",
-		"repo run --cwd testbots test",
-	]);
-});
-
-test("a branch that only deletes or moves modules checks and tests their packages, and lints no deleted file", () => {
-	tool("bun", logDirAndArgs);
-	tool("oxlint", 'printf "oxlint %s\\n" "${*:3}" >> "$HOOK_LOG"\n');
-	tool("oxfmt", "exit 0\n");
-	write("core/src/gone.ts", "x\n");
-	write("liveeval/src/moved.ts", "x\n");
-	commit();
-	git("checkout", "-b", "removal");
-	git("rm", "-q", "core/src/gone.ts");
-	git("mv", "liveeval/src/moved.ts", "tools/moved.ts");
-	git("commit", "-qm", "remove", "--no-verify");
-	clearCalls();
-	const result = run("bash", "tools/verify.sh", "main");
-
-	expect(result.code, result.output).toBe(0);
-	expect(calls()).toEqual([
-		"repo tools/src/test-packages.ts",
-		`oxlint ${repo}/tools/moved.ts`,
-		"repo run --cwd core check",
-		"repo run --cwd liveeval check",
-		"repo run --cwd tools check",
-		"repo run --cwd core test",
-		"repo run --cwd liveeval test",
-		"repo run --cwd tools test",
-	]);
-});
-
-test("pre-commit type-checks the package of a staged deletion", () => {
-	tool("bun", logDirAndArgs);
-	write("core/src/gone.ts", "x\n");
-	commit();
-	clearCalls();
-	git("rm", "-q", "core/src/gone.ts");
-	git("commit", "-qm", "remove");
-	expect(calls()).toEqual(["repo tools/src/test-packages.ts", "repo run --cwd core check"]);
-});
-
-test("the merge gate fails on a failing test, a missing tool or a dirty tree", () => {
-	tool("bun", "[[ ${*: -1} == test ]] && exit 1\nexit 0\n");
-	tool("oxlint", "exit 0\n");
-	git("checkout", "-b", "feature");
-	write("testbots/b.ts", "x\n");
-	commit();
-	const result = run("bash", "tools/verify.sh", "main");
-
-	expect(result.code).not.toBe(0);
-	expect(result.output).toContain("fail test testbots");
-	expect(result.output).toContain("fail oxfmt");
-	write("testbots/b.ts", "y\n");
-	expect(run("bash", "tools/verify.sh", "main").output).toContain("commit or stash");
+	expect(run("git", "commit", "-qm", "blocked").code).not.toBe(0);
+	tool("verify-result", "exit 0\n");
+	git("commit", "-qm", "checked");
+	expect(readFileSync(`${log}.verify`, "utf8")).toBe("--staged\n--staged\n");
 });
