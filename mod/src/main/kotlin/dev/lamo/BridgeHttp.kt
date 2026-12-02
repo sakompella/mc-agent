@@ -491,8 +491,8 @@ internal object BridgeHttp {
         }
         meta.inBlock?.let { headers.set("X-In-Block", it.header) }
         if (withPosition) meta.position?.let { headers.set("X-Position", it.header) }
-        headers.set("X-Captured-At-Ms", meta.capturedAt.toString())
-        headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - meta.capturedAt).toString())
+        headers.set("X-Captured-At-Ms", meta.captured.atMs.toString())
+        headers.set("X-Age-Ms", maxOf(0L, System.currentTimeMillis() - meta.captured.atMs).toString())
     }
 
     private fun jpeg(image: BufferedImage, quality: Int): ByteArray {

@@ -41,7 +41,7 @@ class SourceFrameTest {
                 val meta =
                     Lamo.FrameMeta(
                         42,
-                        System.currentTimeMillis(),
+                        Lamo.Captured(System.currentTimeMillis(), 0),
                         Lamo.FrameSize(width, height),
                         9,
                         ScreenReport(ScreenKind.DEATH, "You Died!", null, null, screenId = 9),
