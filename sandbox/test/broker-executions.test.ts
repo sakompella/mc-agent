@@ -281,12 +281,14 @@ describe("the broker on real sockets, against the game simulator", () => {
 			// SAFETY: an applied action's line carries the request's sentAt and the stages, all known against the simulator.
 			const { sentAt, latency } = line.attrs as {
 				sentAt: number;
-				latency: { bridgeSentAt: number; modReceivedAt: number; appliedAt: number; firstFrame: { frame: string; at: number }; fps: number; tickIntervalMs: number };
+				latency: { bridgeSentAt: number; modReceivedAt: number; appliedAt: number; firstFrame: { frame: string; at: number }; fps: number; tickIntervalMs: number; clockUncertaintyMs: number };
 			};
 
-			const stages = [sentAt, ms(line.start), latency.bridgeSentAt, latency.modReceivedAt, latency.appliedAt, latency.firstFrame.at];
+			const inOrder = (stages: number[], slackMs: number) => stages.every((at, i) => i === 0 || at >= (stages[i - 1] ?? 0) - slackMs);
 
-			expect(stages.every((at, i) => i === 0 || at >= (stages[i - 1] ?? 0) - CLOCK_SLACK_MS)).toBe(true);
+			expect(inOrder([sentAt, ms(line.start), latency.bridgeSentAt], CLOCK_SLACK_MS)).toBe(true);
+			expect(inOrder([latency.bridgeSentAt, latency.modReceivedAt], latency.clockUncertaintyMs + CLOCK_SLACK_MS)).toBe(true);
+			expect(inOrder([latency.modReceivedAt, latency.appliedAt, latency.firstFrame.at], CLOCK_SLACK_MS)).toBe(true);
 			expect(latency.firstFrame.frame).toMatch(/:\d+$/);
 			expect(latency).toMatchObject({ fps: 20, tickIntervalMs: 50 });
 		}

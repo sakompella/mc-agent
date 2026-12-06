@@ -138,12 +138,17 @@ for (const closeFirst of [false, true]) {
 		try {
 			if (closeFirst) await runtime.closeGame();
 			const paused: boolean[] = [];
-			runtime.pause.listen((now) => paused.push(now));
+			const resumed = Promise.withResolvers<void>();
+
+			runtime.pause.listen((now) => {
+				paused.push(now);
+
+				if (!now) resumed.resolve();
+			});
 			sim.loseControl("test lease loss");
 
 			if (!closeFirst) {
-				await runtime.pause.resumed();
-				await Bun.sleep(50);
+				await resumed.promise;
 				expect(paused).toEqual([true, false]);
 				await runtime.closeGame();
 			}

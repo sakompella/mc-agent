@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { BridgePort, type BridgePortOptions } from "./bridge/bridge-port.ts";
+import { type ActionLatency, actionLatency } from "./action-latency.ts";
 import { EventStream } from "./events.ts";
 import type { Clock } from "./bridge/clock.ts";
 import type { AcceptedAction, CancelReason, EventBody, MotorIntent } from "./bridge/domain.ts";
@@ -79,20 +80,6 @@ export const ENCODER_BUSY = "encoder-busy";
 
 /** How many inputs' send times the game keeps for `latency`. */
 const KEPT_SENDS = 256;
-
-/**
- * When one input went through each stage, in milliseconds since the epoch on the broker's clock: sent to the bridge, taken by it, applied at
- * a client tick, and shown first by the frame `firstFrame` (its observation name and capture time), with the client's pace at the time.
- * A stage the bridge did not report is null.
- */
-export type ActionLatency = {
-	bridgeSentAt: number;
-	modReceivedAt: number | null;
-	appliedAt: number | null;
-	firstFrame: { frame: string; at: number } | null;
-	fps: number | null;
-	tickIntervalMs: number | null;
-};
 
 type Waiting = { slot: "hold" | "pulse"; walks: boolean; command: CommandId; appliedAt: BridgeInstant | null; settle: (outcome: Outcome) => void };
 
@@ -271,19 +258,8 @@ export class Game {
 		if (sentAt === undefined || this.input.inspect().session === null) return null;
 		this.sentAt.delete(command);
 		const read = await this.statusShowing(command, this.clock.now() + FIRST_FRAME_WAIT_MS);
-		const status = read?.commands.find((c) => c.commandId === command);
-		const stamp = (at: BridgeInstant | undefined) => (at === undefined ? null : this.fromBridge(at));
-		const shown = status?.firstFrame;
-		const shownAt = shown === undefined ? null : stamp(shown.at);
 
-		return {
-			bridgeSentAt: this.toEpoch(sentAt),
-			modReceivedAt: stamp(status?.receivedAt),
-			appliedAt: stamp(status?.appliedAt),
-			firstFrame: shown === undefined || shownAt === null || read === null ? null : { frame: `${read.boot}:${shown.seq}`, at: shownAt },
-			fps: read?.pace?.fps ?? null,
-			tickIntervalMs: read?.pace?.tickIntervalMs ?? null,
-		};
+		return actionLatency(command, sentAt, read, this.input.inspect().clock, this.toEpoch(0));
 	}
 
 	/**

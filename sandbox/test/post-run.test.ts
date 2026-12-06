@@ -2,10 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, realpathSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import * as hegel from "@hegeldev/hegel";
-import * as gs from "@hegeldev/hegel/generators";
 import { systemClock } from "../src/bridge/clock.ts";
-import { type AgentOutcome, runAgent } from "../src/agent.ts";
+import { runAgent } from "../src/agent.ts";
 import { imageRef } from "../src/launcher.ts";
 import { RUN_OVER } from "../src/main-loop/prompts.ts";
 import { GameSim } from "./sim/game-sim.ts";
@@ -31,66 +29,64 @@ const ok = (): Response =>
 		{ headers: { "content-type": "text/event-stream" } },
 	);
 
-test("property: a run that reaches its time cap or that its caller finishes sends the end of the run to the model once, in one post-run phase; a stopped run sends nothing more", async () => {
-	await hegel.testAsync(
-		async (tc) => {
-			const end = tc.draw(gs.sampledFrom<AgentOutcome["ended"]>(["time", "finished", "stopped"]));
-			const bodies: string[] = [];
+test.each(["time", "finished", "stopped"] as const)(
+	"a run that ends by %s sends the end of the run to the model once, in one post-run phase, unless it was stopped, which sends nothing more",
+	async (end) => {
+		const bodies: string[] = [];
 
-			const service = Bun.serve({
-				port: 0,
-				fetch: async (request) => {
-					bodies.push(await request.text());
+		const service = Bun.serve({
+			port: 0,
+			fetch: async (request) => {
+				bodies.push(await request.text());
 
-					return ok();
+				return ok();
+			},
+		});
+
+		const root = realpathSync(mkdtempSync(join(tmpdir(), "post-run-test-")));
+		const sim = new GameSim({ clock: systemClock, world: new World() });
+
+		void sim.start();
+
+		try {
+			const ran = await runAgent(
+				{
+					runsRoot: root,
+					run: "run-1",
+					image: imageRef("unused.test/image:1").unwrap(),
+					port: sim,
+					clock: systemClock,
+					aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
+					env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
+					unshare: hostUnshare,
+					objective: "wait",
+					model: "main",
+					seconds: end === "time" ? 1 : 60,
+					set: SIM_SET,
+					disabled: [],
+					startEnv: (layout) => hostEnv(layout.workspace),
 				},
-			});
+				({ finish, stop }) => {
+					if (end === "finished") setTimeout(finish, 500);
+					else if (end === "stopped") setTimeout(stop, 500);
+				},
+			);
 
-			const root = realpathSync(mkdtempSync(join(tmpdir(), "post-run-test-")));
-			const sim = new GameSim({ clock: systemClock, world: new World() });
+			const { outcome, layout, failures } = ran.unwrap();
 
-			void sim.start();
-
-			try {
-				const ran = await runAgent(
-					{
-						runsRoot: root,
-						run: "run-1",
-						image: imageRef("unused.test/image:1").unwrap(),
-						port: sim,
-						clock: systemClock,
-						aiConfig: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } } },
-						env: { ANTHROPIC_BASE_URL: `http://127.0.0.1:${service.port}`, ANTHROPIC_API_KEY: "test-key" },
-						unshare: hostUnshare,
-						objective: "wait",
-						model: "main",
-						seconds: end === "time" ? 1 : 60,
-						set: SIM_SET,
-						disabled: [],
-						startEnv: (layout) => hostEnv(layout.workspace),
-					},
-					({ finish, stop }) => {
-						if (end === "finished") setTimeout(finish, 500);
-						else if (end === "stopped") setTimeout(stop, 500);
-					},
-				);
-
-				const { outcome, layout, failures } = ran.unwrap();
-
-				expect(outcome).toMatchObject({ ended: end });
-				expect(failures).toEqual([]);
-				expect(bodies.filter((body) => body.includes(RUN_OVER))).toHaveLength(end === "stopped" ? 0 : 1);
-				expect(
-					readTrace(layout.trace)
-						.filter((line) => line.kind === "phase")
-						.map((line) => [line.name, line.attrs.ended]),
-				).toEqual(end === "stopped" ? [] : [["post-run", "turn-ended"]]);
-			} finally {
-				sim.stop();
-				await service.stop(true);
-				rmSync(root, { recursive: true, force: true });
-			}
-		},
-		{ testCases: 6 },
-	);
-}, 120_000);
+			expect(outcome).toMatchObject({ ended: end });
+			expect(failures).toEqual([]);
+			expect(bodies.filter((body) => body.includes(RUN_OVER))).toHaveLength(end === "stopped" ? 0 : 1);
+			expect(
+				readTrace(layout.trace)
+					.filter((line) => line.kind === "phase")
+					.map((line) => [line.name, line.attrs.ended]),
+			).toEqual(end === "stopped" ? [] : [["post-run", "turn-ended"]]);
+		} finally {
+			sim.stop();
+			await service.stop(true);
+			rmSync(root, { recursive: true, force: true });
+		}
+	},
+	60_000,
+);
