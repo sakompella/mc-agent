@@ -55,6 +55,9 @@ const TaskArgs = Type.Object({
 
 type TaskArgs = Static<typeof TaskArgs>;
 
+/** The task tool's name, description and parameters. */
+export const TASK_DECLARATION = { name: "task", description: TASK_DESCRIPTION, parameters: TaskArgs };
+
 /** A foreground task call's answer: the end of the child's turn, which an abort of the call cancels. */
 const answerOf = async (loop: LoopContext, child: TaskChild, turn: Promise<TaskEnd>, attrs: ToolDone["attrs"], signal: AbortSignal | undefined): Promise<ToolDone> => {
 	const cancel = () => void aborting(loop, child.conversation);
@@ -118,9 +121,7 @@ export const openTaskTool = (loop: LoopContext, tools: readonly ToolRegistration
 	};
 
 	const taskTool: ToolRegistration<typeof TaskArgs, JsonValue> = defineTool({
-		name: "task",
-		description: TASK_DESCRIPTION,
-		parameters: TaskArgs,
+		...TASK_DECLARATION,
 		executionMode: "parallel",
 		execute: (args, api, { abortSignal }) =>
 			traced(

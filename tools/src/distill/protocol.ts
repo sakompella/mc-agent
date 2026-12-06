@@ -29,16 +29,15 @@ const kept = (text: string): boolean => text.trim().length > 0;
  */
 export const opening = (system: string, tools: readonly ToolDeclaration[]): CookbookMessage[] => [
 	{ role: "system", content: system },
-	{
-		role: "tool_declare",
-		content: JSON.stringify(
-			tools.map((tool) => ({
-				type: "function",
-				function: { name: tool.name, description: tool.description, parameters: { type: "object", properties: tool.parameters.properties ?? {}, required: tool.parameters.required ?? [] } },
-			})),
-		),
-	},
+	{ role: "tool_declare", content: JSON.stringify(declared(tools)) },
 ];
+
+/** The tools as the `tool_declare` message lists them. */
+export const declared = (tools: readonly ToolDeclaration[]) =>
+	tools.map((tool) => ({
+		type: "function",
+		function: { name: tool.name, description: tool.description, parameters: { type: "object", properties: tool.parameters.properties ?? {}, required: tool.parameters.required ?? [] } },
+	}));
 
 /** A user message, or none when the request would carry no text of it. An image is refused by the proxy, so a message with one has no Inkling form: undefined. */
 const userMessage = (message: UserMessage): CookbookMessage[] | undefined => {
