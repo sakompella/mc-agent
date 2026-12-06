@@ -276,6 +276,9 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 		const start = (objective: string, seconds: number, dir: string): Effect.Effect<void, RunFailed, Scope.Scope | Bridge | FileSystem.FileSystem> =>
 			Effect.gen(function* () {
 				if (sourceFrameSize === null) return yield* new RunFailed({ reason: "client did not report its source frame size" });
+				const { bridgeUrl, bridgeTokenFile } = options.set;
+
+				if (bridgeUrl === undefined || bridgeTokenFile === undefined) return yield* new RunFailed({ reason: `set ${options.set.name} has no client` });
 				const agentSpec = `${dir}/${AGENT_SPEC}`;
 
 				const { play } = options.spec;
@@ -297,9 +300,9 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 					"--image",
 					image,
 					"--bridge",
-					options.set.bridgeUrl,
+					bridgeUrl,
 					"--token-file",
-					options.set.bridgeTokenFile,
+					bridgeTokenFile,
 					"--config",
 					agentSpec,
 					"--player",

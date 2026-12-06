@@ -48,14 +48,14 @@ tools/mc.sh status       # client launchd state, server state, bridge /health, c
 tools/mc.sh logs [-f] [server|client|guard]   # server logs: console-paper.log in the server directory (over ssh, or on this machine)
 tools/mc.sh reset        # put lamo back at the spawn
 tools/mc.sh stop-client     # stop only the hidden client; start-client starts it again without touching the server
-tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac, client/linux/run.sh stop and start on Linux
+tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstart -k on the Mac; on Linux systemctl --user restart lamo-client@SET where that unit is enabled, else client/linux/run.sh stop and start
                             # start-client and restart-client then wait for the player to join, restart a client that did not (3 starts in all), and fail if it never joins
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
 `mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the local machine; see "Server on a Mac" for the native Mac setup and "Mac client with a Lima sandbox" for `lamo_m`.
 
-On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on a Linux host" and the named-set instructions below.
+On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses the set's boot unit `lamo-client@SET` when `install-units` enabled it ("Boot units"), else `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on a Linux host" and the named-set instructions below.
 
 `up` is safe to repeat. It sets noon, clear weather, `spawn_mobs false`, `advance_time false`, `advance_weather false`.
 
@@ -107,12 +107,12 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | Unit | Runs | For |
 | --- | --- | --- |
 | `lamo-server@SET.service` | `tools/mc.sh --set SET run-server` (`run.sh setup`, then `server/run.sh run`); up once the server answers RCON | each set whose server runs on this host (no `MC_SERVER_SSH`) |
-| `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set whose client runs on this host (no `MC_CLIENT_SSH`) |
+| `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set with a client that runs on this host (no `MC_CLIENT_SSH`) |
 | `lamo-replay@SET.service` | `tools/mc.sh --set SET run-replay`, the recording proxy (`tools/src/replay-proxy.ts serve`) | each set whose server runs on this host and has `MC_REPLAY_PORT` ("Replays of a set") |
-| `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with `MC_CLIENT_PLATFORM=Darwin` |
+| `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with a client and `MC_CLIENT_PLATFORM=Darwin` |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
-`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. A set whose client runs on a Mac gets a server unit and a tunnel unit on the server host; its client stays a LaunchAgent on the Mac.
+`tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. A set whose client runs on a Mac gets a server unit and a tunnel unit on the server host; its client stays a LaunchAgent on the Mac. A named set has a client when its file sets `MC_CLIENT_PORT` (the default set always has one); a set without it is a server only and gets no client or tunnel unit ("Several sets on one host").
 
 ```sh
 tools/mc.sh install-units          # writes the files, daemon-reload, enable; starts nothing. Run again after a pull that changes a unit
@@ -124,7 +124,7 @@ A new set's units are enabled by running `install-units` again after its setting
 
 Servers and clients have `CPUWeight=400` (the default is 100) so that other jobs saturating the host's CPU do not drop the clients' fps (it fell to 22 to 29 without it). The tunnel and the viewer keep the default.
 
-The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). `mc.sh stop-client` and `down` end the process a unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts; cage exits 0); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. Mac clients survive a reboot of the server host but keep a dead server connection: run `tools/mc.sh --set SET restart-client` for each after it.
+The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s). Where a set's client unit is enabled, `mc.sh start-client`, `stop-client`, `restart-client`, `up` and `down` start, stop and restart the client with `systemctl --user`, so the unit's client is the set's only one; a stop also runs `client/linux/run.sh stop`, which ends a client started outside the unit. `mc.sh down` ends the server process its unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. Mac clients survive a reboot of the server host but keep a dead server connection: run `tools/mc.sh --set SET restart-client` for each after it.
 
 ## Run viewer
 
@@ -262,7 +262,7 @@ client/linux/run.sh status --name lamo     # running pid N, or stopped (exit 1)
 client/linux/run.sh stop --name lamo       # ends everything the set started; leaves other sets alone
 ```
 
-`--name` defaults to `client/player_name.txt`, `--port` to 8766, `--node` to 128 (`/dev/dri/renderD128`; the second card is 129). `start` needs `--server HOST:PORT` (quick play into that server) or `--world NAME` (a singleplayer world in `run/client/<name>/instance/saves/`). A second set is a second call with another `--name`, `--port` and `--node`. Run `setup` before starting sets at the same time, so they do not install the game together. `--token-file FILE` uses a token you made yourself; it must exist (a relative path is taken from the current directory). `start` on a running set does nothing and exits 0. `stop` ends the set's session only when one of its processes names the set's directory in its environment, so a stale `run.pid` never reaches another session. It also ends what is left of a set whose cage died. A second `start` of the same set while the first is still starting is refused.
+`--name` defaults to `client/player_name.txt`, `--port` to 8766, `--node` to 128 (`/dev/dri/renderD128`; the second card is 129). `start` needs `--server HOST:PORT` (quick play into that server) or `--world NAME` (a singleplayer world in `run/client/<name>/instance/saves/`). A second set is a second call with another `--name`, `--port` and `--node`. Sets that start at the same time install and check the game in `client/main` one at a time, under a lock on that directory (`prepare`). The game's own start passes `--fetch-exclude-all`, so it neither fetches Mojang's manifest nor checks the version files against it. `--token-file FILE` uses a token you made yourself; it must exist (a relative path is taken from the current directory). `start` on a running set does nothing and exits 0. A set's processes are those whose environment names the set's directory (cage's `XDG_RUNTIME_DIR`), whatever `run.pid` says: `stop` ends all of them, also what is left of a set whose cage died or a client started a second time, and never a session a stale `run.pid` names. `start` and `run` refuse while the set has processes without a running cage in `run.pid`, or while its bridge port is taken. A second `start` of the same set while the first is still starting is refused. Cage ends when the game does, also when it exits before its window shows, so a unit whose game died fails and restarts.
 
 `start --resolution WIDTHxHEIGHT` overrides `MC_CLIENT_RESOLUTION` in a set's env file; without either the size stays 854x480. FOV stays 90. Programming-agent liveeval results record `source_frame_size` from the mod's `X-Source-Width` and `X-Source-Height` headers before the agent starts, not from the requested window size.
 
@@ -284,10 +284,10 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+A set is one Paper server with its own world, ports, RCON password and arena, and, unless it is a server only, one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
-tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (client/linux/run.sh on a Linux host)
+tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (on a Linux host systemctl --user on lamo-client@lamo_b where that unit is enabled, else client/linux/run.sh)
 client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
 bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs on the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
 ```
@@ -309,6 +309,8 @@ Make a new set (here `lamo_c`):
 2. `tools/mc.sh --set lamo_c up`. It builds the server directory from git (`sync-server`: jar, config, whitelist with the set's player, the telemetry plugin tracking that player), starts Paper, which makes the world from seed 424242, then starts the client and places the player.
 
 Each set's world, logs and arena are its own. A set's client files are in `run/client/<player>/` of the checkout whose `client/linux/run.sh` started it.
+
+A named set without `MC_CLIENT_PORT` is a server only, for example one whose players are other sets (`MC_PLAYER_OF`) or whose client host is gone: leave out all its `MC_CLIENT_*` keys. `mc.sh up`, `down` and `status` then leave the client out, `start-client`, `stop-client`, `restart-client` and `logs client` refuse, and the tools that read the set need no client settings; a run on it fails with "has no client".
 
 ### A set with its client on a Mac
 

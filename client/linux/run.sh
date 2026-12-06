@@ -77,18 +77,28 @@ parse_set() {
   PIDFILE=$SET_DIR/run.pid
 }
 
-# The pid file holds cage's pid, which is also its session id. Setsid made that session, so everything in it is this set's. But a pid
-# file can outlive its set and the pid can be reused, so a member counts only if its environment shows this set's XDG_RUNTIME_DIR.
-session_members() {
-  [[ -f $PIDFILE ]] || return 0
-  local member
-  for member in $(pgrep -s "$(cat "$PIDFILE")" || true); do
-    tr '\0' '\n' 2>/dev/null < "/proc/$member/environ" | grep -Fx "XDG_RUNTIME_DIR=$SET_DIR" > /dev/null && echo "$member"
-  done
-  return 0
+# The set's processes: cage and everything under it have the set's directory as XDG_RUNTIME_DIR, whoever started them and whatever
+# run.pid says. A pid file can outlive its set, be overwritten by a second start, and its pid can be reused, so it never decides this.
+set_members() {
+  grep -lsFxz "XDG_RUNTIME_DIR=$SET_DIR" /proc/[0-9]*/environ | cut -d/ -f3 || true
 }
 
-is_running() { [[ -f $PIDFILE ]] && session_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
+# The pid file holds the pid of the set's cage.
+is_running() { [[ -f $PIDFILE ]] && set_members | grep -Fx "$(cat "$PIDFILE")" > /dev/null; }
+
+signal_members() {
+  local members
+  mapfile -t members < <(set_members)
+  ((${#members[@]} == 0)) || kill -s "$1" "${members[@]}" 2>/dev/null || true
+}
+
+# A second client of a set would find its bridge port held by the first and run without a bridge.
+refuse_second_client() {
+  local members
+  members=$(set_members)
+  [[ -z $members ]] || die "set $NAME already has processes (${members//$'\n'/ }) without a running cage in $PIDFILE; run: $0 stop --name $NAME"
+  ! (: < "/dev/tcp/127.0.0.1/$PORT") 2>/dev/null || die "bridge port $PORT is in use; is another client of $NAME running from another checkout?"
+}
 
 TOOLS=$GCROOT/tools
 JDK=$GCROOT/jdk
@@ -110,7 +120,7 @@ user_scope() {
   local fd manager keep=(-u XDG_RUNTIME_DIR)
   manager=/run/user/$(id -u)
   # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
-  for fd in /proc/$BASHPID/fd/*; do
+  for fd in "/proc/$BASHPID/fd/"*; do
     fd=${fd##*/}
     [[ -e /proc/$BASHPID/fd/$fd ]] && ((fd > 2)) && eval "exec $fd>&-"  # a caller's lock fd must not live on in the game
   done
@@ -127,6 +137,7 @@ prepare() {
   [[ -c /dev/dri/renderD$NODE ]] || die "no render node /dev/dri/renderD$NODE"
   [[ -f $MOD_JAR ]] || die "no $MOD_JAR; build it with: $0 build-mod"
   build_tools
+  install_game
   if [[ ! -f $TOKEN_FILE ]]; then
     [[ $TOKEN_FILE == "$DEFAULT_TOKEN_FILE" ]] || die "no token file $TOKEN_FILE"
     (umask 077; head -c 32 /dev/urandom | base64 | tr '+/' '-_' | tr -d '=' > "$TOKEN_FILE")
@@ -136,8 +147,12 @@ prepare() {
   "$TOOLS/bin/bun" "$ROOT/tools/src/setup-instances.ts" --instance "$INSTANCE" --dest "$SET_DIR/instance" --port "$PORT" --token-file "$TOKEN_FILE" "${fps_args[@]}"
 }
 
+# Installs and checks the game in client/main, which every set shares, one set at a time: a check rewrites a version or asset file
+# when Mojang's manifest changed it, and another set reading it then fails. The game's own start passes --fetch-exclude-all, so it
+# neither fetches the manifest nor checks or rewrites the version files against it.
 install_game() {
-  "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --dry "$FABRIC"
+  mkdir -p "$ROOT/client/main"
+  flock "$ROOT/client/main" "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --dry "$FABRIC"
 }
 
 case "${1:-}" in
@@ -157,7 +172,7 @@ case "${1:-}" in
     exec 9> "$SET_DIR/start.lock"
     flock -n 9 || die "another start of $NAME is running"
     is_running && { echo "already running ($(cat "$PIDFILE"))"; exit 0; }
-    [[ -z $(session_members) ]] || die "cage is gone but its session $(cat "$PIDFILE") still has processes; run: $0 stop --name $NAME"
+    refuse_second_client
     prepare "$@"
     user_scope setsid "$HERE/run.sh" run "$@" 9>&- &
     pid=$!
@@ -173,6 +188,7 @@ case "${1:-}" in
   run)
     shift; parse_set "$@"
     [[ -n $SERVER || -n $WORLD ]] || die "run needs --server HOST:PORT or --world NAME"
+    refuse_second_client
     if [[ -n $WORLD ]]; then join=(--join-world "$WORLD"); else join=(--join-server "${SERVER%:*}" --join-server-port "${SERVER##*:}"); fi
     export XDG_RUNTIME_DIR=$SET_DIR WLR_BACKENDS=headless WLR_RENDERER=gles2 WLR_LIBINPUT_NO_DEVICES=1 WLR_HEADLESS_OUTPUTS=1
     export WLR_RENDER_DRM_DEVICE=/dev/dri/renderD$NODE
@@ -182,23 +198,22 @@ case "${1:-}" in
     export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xlog:gc*:file=$GC_LOG:time,uptime,level,tags:filecount=3,filesize=10m"
     echo "$$" > "$PIDFILE"
     exec "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
-      "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
+      "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --fetch-exclude-all --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \
       --jvm-arg="$(IFS=,; echo "${CLIENT_JVM[*]}")" -u "$NAME" --resolution "$RESOLUTION" "${join[@]}" "$FABRIC" \
       > "$SET_DIR/cage.log" 2>&1 < /dev/null
     ;;
   stop)
     shift; parse_set "$@"
-    [[ -n $(session_members) ]] || { echo "not running"; rm -f "$PIDFILE"; exit 0; }
-    pid=$(cat "$PIDFILE")
-    pkill -TERM -s "$pid" || true
-    for _ in $(seq 20); do pgrep -s "$pid" >/dev/null || break; sleep 1; done
-    pkill -KILL -s "$pid" || true
+    [[ -n $(set_members) ]] || { echo "not running"; rm -f "$PIDFILE"; exit 0; }
+    signal_members TERM
+    for _ in $(seq 20); do [[ -n $(set_members) ]] || break; sleep 1; done
+    signal_members KILL
     rm -f "$PIDFILE"; echo stopped
     ;;
   status)
     shift; parse_set "$@"
     if is_running; then echo "running pid $(cat "$PIDFILE")"
-    elif [[ -n $(session_members) ]]; then echo "cage gone, session $(cat "$PIDFILE") still has processes; run stop"; exit 1
+    elif [[ -n $(set_members) ]]; then echo "cage of $PIDFILE gone, but the set still has processes; run stop"; exit 1
     else echo "stopped"; exit 1; fi
     ;;
   health)

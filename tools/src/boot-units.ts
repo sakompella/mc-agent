@@ -2,7 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Console, Effect, FileSystem } from "effect";
 import { Command } from "effect/cli";
-import { type Settings, Sets } from "./site.ts";
+import { hasClient, type Settings, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool, type ToolFailed } from "./tool.ts";
 
 const TOOL = "boot-units";
@@ -108,14 +108,15 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 
 /**
  * The unit instances a set needs on this host: its server when the server runs here (not for a player of another set's server, MC_PLAYER_OF), with its recording proxy when it has
- * MC_REPLAY_PORT, its client when the client does, a tunnel when the client is on a Mac.
+ * MC_REPLAY_PORT; and when the set has a client, that client when it runs here, or a tunnel when it is on a Mac.
  */
 export const instancesOf = (set: string, settings: Settings): ReadonlyArray<string> => {
 	const replay = settings.get("MC_REPLAY_PORT") ? [`lamo-replay@${set}.service`] : [];
 	const server = settings.get("MC_SERVER_SSH") || settings.get("MC_PLAYER_OF") ? [] : [`lamo-server@${set}.service`, ...replay];
-	const clientHost = settings.get("MC_CLIENT_SSH") ? (settings.get("MC_CLIENT_PLATFORM") === "Darwin" ? [`lamo-tunnel@${set}.service`] : []) : [`lamo-client@${set}.service`];
+	const tunnel = settings.get("MC_CLIENT_PLATFORM") === "Darwin" ? [`lamo-tunnel@${set}.service`] : [];
+	const client = settings.get("MC_CLIENT_SSH") ? tunnel : [`lamo-client@${set}.service`];
 
-	return [...server, ...clientHost];
+	return [...server, ...(hasClient(set, settings) ? client : [])];
 };
 
 export interface Manager {

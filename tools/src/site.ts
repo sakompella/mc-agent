@@ -36,8 +36,9 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	replayPort: Schema.optional(Schema.Int),
 	rconPort: Schema.Int,
 	rconPassword: Schema.optional(Schema.Redacted(Schema.String)),
-	bridgeUrl: Schema.String,
-	bridgeTokenFile: Schema.String,
+	/** The client's bridge and its token file; both absent for a set without a client (`hasClient`). */
+	bridgeUrl: Schema.optional(Schema.String),
+	bridgeTokenFile: Schema.optional(Schema.String),
 	serverSsh: Schema.optional(Schema.NonEmptyArray(Schema.String)),
 	clientSsh: Schema.optional(Schema.NonEmptyArray(Schema.String)),
 	serverDir: Schema.optional(Schema.String),
@@ -55,6 +56,9 @@ export const clientGcLog = (root: string, set: GameSet): string => (set.isDefaul
 
 /** Where the recording proxy of `set` writes each connection's replay: `replays/` in its MC_SERVER_DIR, or in the checkout `root` when that is unset, as for `tools/mc.sh`. */
 export const replaySpool = (root: string, set: GameSet): string => join(set.serverDir ?? root, "replays");
+
+/** Whether set `name` has a client: the default set always has one, any other set when it names the client's bridge port. A set without one is a server only. */
+export const hasClient = (name: string, settings: Settings): boolean => name === DEFAULT_SET || Boolean(settings.get("MC_CLIENT_PORT"));
 
 export const settingsFile = (root: string, name: string): string => (name === DEFAULT_SET ? join(root, "run", "site.env") : join(root, "run", "sets", `${name}.env`));
 
@@ -244,10 +248,9 @@ export class Sets extends Context.Service<
 					const bridge =
 						name === DEFAULT_SET
 							? { url: `http://127.0.0.1:${DEFAULT_BRIDGE_PORT}`, tokenFile: settings.get("MC_CLIENT_TOKEN_FILE") ?? join(root, "run", "bridge-token") }
-							: {
-									url: `http://127.0.0.1:${yield* portOf(name, settings, "MC_CLIENT_PORT", undefined)}`,
-									tokenFile: yield* needs("MC_CLIENT_TOKEN_FILE"),
-								};
+							: hasClient(name, settings)
+								? { url: `http://127.0.0.1:${yield* portOf(name, settings, "MC_CLIENT_PORT", undefined)}`, tokenFile: yield* needs("MC_CLIENT_TOKEN_FILE") }
+								: undefined;
 
 					const password = settings.get("MC_RCON_PASSWORD");
 
@@ -273,8 +276,8 @@ export class Sets extends Context.Service<
 						replayPort: settings.get("MC_REPLAY_PORT") === undefined ? undefined : yield* portOf(name, settings, "MC_REPLAY_PORT", undefined),
 						rconPort: yield* portOf(name, settings, "MC_RCON_PORT", DEFAULT_RCON_PORT),
 						rconPassword: password === undefined ? undefined : Redacted.make(password),
-						bridgeUrl: bridge.url,
-						bridgeTokenFile: bridge.tokenFile,
+						bridgeUrl: bridge?.url,
+						bridgeTokenFile: bridge?.tokenFile,
 						serverSsh: words("MC_SERVER_SSH"),
 						clientSsh: words("MC_CLIENT_SSH"),
 						serverDir: settings.get("MC_SERVER_DIR"),

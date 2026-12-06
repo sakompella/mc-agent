@@ -86,7 +86,7 @@ test("without LAMO_SET the set is the default one, from run/site.env, with the b
 		bridgeUrl: "http://127.0.0.1:8766",
 		serverSsh: ["ssh", "-o", "ConnectTimeout=10", "me@host"],
 	});
-	expect(set.bridgeTokenFile.endsWith("/run/bridge-token")).toBe(true);
+	expect(set.bridgeTokenFile?.endsWith("/run/bridge-token")).toBe(true);
 	expect(set.rconPassword === undefined ? undefined : Redacted.value(set.rconPassword)).toBe("a b");
 });
 
@@ -98,6 +98,18 @@ test("a named set has its player and bridge from its own file, and nothing from 
 
 	expect(set).toMatchObject({ name: "lamo_b", player: "lamo_b", serverHost: "127.0.0.1", serverPort: 25566, bridgeUrl: "http://127.0.0.1:8767", bridgeTokenFile: "/t/b.token" });
 	expect(set.rconPassword).toBeUndefined();
+});
+
+test("a named set without MC_CLIENT_PORT is a server only: it has no bridge and needs no client settings", async () => {
+	const root = fixtureCheckout(new Map([["run/sets/lamo_f.env", "MC_SERVER_PORT=25571\nMC_PLAYER=lamo_f\nMC_REPLAY_PORT=35571\n"]]));
+
+	const set = await withSets(
+		{},
+		Effect.flatMap(Sets, (sets) => sets.named("lamo_f")),
+		root,
+	);
+
+	expect(set).toMatchObject({ name: "lamo_f", serverPort: 25571, replayPort: 35571, bridgeUrl: undefined, bridgeTokenFile: undefined });
 });
 
 test("LAMO_SET names the default set as well as leaving it out", async () => {

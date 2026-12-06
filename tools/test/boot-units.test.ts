@@ -121,12 +121,17 @@ const settingsOf = (text: string) => Effect.runSync(parseSettings("x", "x.env", 
 
 test("a set gets a server where its server runs, a client where its client runs, and a tunnel when that is a Mac", () => {
 	expect(instancesOf("lamo", settingsOf("MC_SERVER_HOST=1.2.3.4\n"))).toEqual(["lamo-server@lamo.service", "lamo-client@lamo.service"]);
-	expect(instancesOf("lamo_c", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_c.service", "lamo-tunnel@lamo_c.service"]);
-	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_CLIENT_SSH="ssh linux"\n'))).toEqual([]);
+	expect(instancesOf("lamo_c", settingsOf('MC_CLIENT_PORT=8768\nMC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_c.service", "lamo-tunnel@lamo_c.service"]);
+	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_CLIENT_PORT=8768\nMC_CLIENT_SSH="ssh linux"\n'))).toEqual([]);
 	expect(instancesOf("lamo", settingsOf("MC_REPLAY_PORT=35565\n"))).toEqual(["lamo-server@lamo.service", "lamo-replay@lamo.service", "lamo-client@lamo.service"]);
-	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_REPLAY_PORT=35565\n'))).toEqual(["lamo-client@far.service"]);
-	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\n'))).toEqual(["lamo-client@far.service"]);
-	expect(instancesOf("lamo_e2", settingsOf('MC_PLAYER_OF=lamo_e\nMC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-tunnel@lamo_e2.service"]);
+	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_REPLAY_PORT=35565\nMC_CLIENT_PORT=8768\n'))).toEqual(["lamo-client@far.service"]);
+	expect(instancesOf("far", settingsOf('MC_SERVER_SSH="ssh host"\nMC_CLIENT_PORT=8768\n'))).toEqual(["lamo-client@far.service"]);
+	expect(instancesOf("lamo_e2", settingsOf('MC_PLAYER_OF=lamo_e\nMC_CLIENT_PORT=8768\nMC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-tunnel@lamo_e2.service"]);
+});
+
+test("a named set without MC_CLIENT_PORT is a server only: it gets its server and recording proxy, and neither a client nor a tunnel", () => {
+	expect(instancesOf("lamo_f", settingsOf("MC_PLAYER=lamo_f\nMC_REPLAY_PORT=35571\n"))).toEqual(["lamo-server@lamo_f.service", "lamo-replay@lamo_f.service"]);
+	expect(instancesOf("lamo_f", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_f.service"]);
 });
 
 test("install writes the unit files, reloads the user manager, then enables the viewer and each set's instances, and starts nothing", async () => {

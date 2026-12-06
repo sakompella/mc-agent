@@ -4,12 +4,13 @@ import type { GameSet } from "./site.ts";
 
 const DEFAULT_TIMEOUT = Duration.seconds(5);
 
+/** `url` is absent when the set has no client, so no bridge. */
 export class BridgeUnavailable extends Schema.TaggedError<BridgeUnavailable>()("BridgeUnavailable", {
-	url: Schema.String,
+	url: Schema.optional(Schema.String),
 	reason: Schema.String,
 }) {
 	override get message(): string {
-		return `bridge ${this.url}: ${this.reason}`;
+		return this.url === undefined ? this.reason : `bridge ${this.url}: ${this.reason}`;
 	}
 }
 
@@ -88,13 +89,16 @@ export class Bridge extends Context.Service<
 		Layer.effect(
 			Bridge,
 			Effect.gen(function* () {
-				const url = set.bridgeUrl;
+				const { bridgeUrl: url, bridgeTokenFile: tokenFile } = set;
+
+				if (url === undefined || tokenFile === undefined) return yield* new BridgeUnavailable({ reason: `set ${set.name} has no client (no MC_CLIENT_PORT)` });
+
 				const unavailable = (reason: string): BridgeUnavailable => new BridgeUnavailable({ url, reason });
 				const fs = yield* FileSystem.FileSystem;
 
-				const token = yield* fs.readFileString(set.bridgeTokenFile).pipe(
+				const token = yield* fs.readFileString(tokenFile).pipe(
 					Effect.map((text) => Redacted.make(text.trim())),
-					Effect.mapError((error) => unavailable(`token file ${set.bridgeTokenFile}: ${error.message}`)),
+					Effect.mapError((error) => unavailable(`token file ${tokenFile}: ${error.message}`)),
 				);
 
 				const client = (yield* HttpClient.HttpClient).pipe(HttpClient.mapRequest((request) => HttpClientRequest.bearerToken(request, token)));

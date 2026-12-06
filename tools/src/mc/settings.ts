@@ -1,7 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { DEFAULT_SET, parseSettings, settingsFile } from "../site.ts";
+import { DEFAULT_SET, hasClient, parseSettings, settingsFile } from "../site.ts";
 import { chomp, type Environment, Exit } from "./process.ts";
 
 const SET_NAME = /^[A-Za-z0-9_]{1,16}$/;
@@ -12,6 +12,8 @@ export interface McSet {
 	readonly name: string;
 	readonly file: string;
 	readonly player: string;
+	/** Whether the set has a client (`hasClient` in tools/src/site.ts); without one it is a server only. */
+	readonly hasClient: boolean;
 	/** What the programs it starts run with: this process's environment and the set's name in LAMO_SET, which the TypeScript tools and client/linux/run.sh read. */
 	readonly env: Environment;
 	/** The setting `key`, empty when it is unset. */
@@ -57,7 +59,7 @@ export const selectSet = (root: string, argv: ReadonlyArray<string>, env: Enviro
 
 	const player = value("MC_PLAYER") || chomp(readFileSync(playerFile, "utf8"));
 
-	return { set: { root, name, file, player, env: { ...env, LAMO_SET: name }, value }, args: argv.slice(named ? 2 : 0) };
+	return { set: { root, name, file, player, hasClient: hasClient(name, settings), env: { ...env, LAMO_SET: name }, value }, args: argv.slice(named ? 2 : 0) };
 };
 
 /** The setting `key` of `set`; a missing one ends the script, as the shell's `${KEY:?message}` does. */

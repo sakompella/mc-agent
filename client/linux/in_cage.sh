@@ -8,4 +8,10 @@ wlr-randr --output HEADLESS-1 --custom-mode "$LAMO_CLIENT_RESOLUTION"
 # The JDK is on the pinned glibc, so it loads /run/opengl-driver (Mesa). LWJGL's GLFW dlopens libX11 and libGL.so.1, which NixOS has no global lib dir for.
 export LD_LIBRARY_PATH=/run/opengl-driver/lib:$LAMO_TOOLS/lib
 xdotool search --sync --onlyvisible --class Minecraft windowfocus > /dev/null 2>&1 &
-exec "$@" > "$log" 2>&1
+focus=$!
+# Cage ends when every process it started, this one's children too, has let go of it. A game that exits before its window shows
+# would otherwise leave xdotool waiting for that window, and cage running with no game.
+"$@" > "$log" 2>&1
+status=$?
+kill "$focus" 2> /dev/null
+exit "$status"

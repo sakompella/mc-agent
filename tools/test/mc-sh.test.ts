@@ -251,6 +251,25 @@ test("restart-client stops and starts a named set's client on this host", async 
 	expect(host.starting(["launchctl", "pkill", "ssh"])).toEqual([]);
 });
 
+test("where install-units enabled the set's client unit, the client starts only through systemctl, and a stop also ends a client run.sh started outside the unit", async () => {
+	const host = await namedSet();
+	const stop = `client/linux/run.sh stop --name lamo_b --port 8767 ${SET_B_TOKEN}`;
+
+	host.enableUnit("lamo-client@lamo_b.service");
+
+	for (const verb of ["start-client", "restart-client", "stop-client"]) expect((await host.mc([verb], "lamo_b")).code).toBe(0);
+
+	expect(host.recorded().filter((call) => call.startsWith("systemctl --user start ") || call.startsWith("systemctl --user stop ") || /run\.sh (start|stop)/.test(call))).toEqual([
+		"systemctl --user start lamo-client@lamo_b.service",
+		"systemctl --user stop lamo-client@lamo_b.service",
+		stop,
+		"systemctl --user start lamo-client@lamo_b.service",
+		"systemctl --user stop lamo-client@lamo_b.service",
+		stop,
+	]);
+	expect((await host.mc(["status"], "lamo_b")).stdout).toContain("== client (lamo-client@lamo_b.service on this host)");
+});
+
 test("on a Linux host without MC_CLIENT_SSH the client is the checkout's client/linux/run.sh, with the token file of the settings", async () => {
 	const host = checkout(`${LOCAL}MC_CLIENT_TOKEN_FILE=/t/token\n`);
 
@@ -262,6 +281,33 @@ test("on a Linux host without MC_CLIENT_SSH the client is the checkout's client/
 	expect(status).not.toContain("== guard");
 	expect(host.recorded()).toContain("client/linux/run.sh health --name lamo --port 8766 --token-file /t/token");
 	expect(host.starting(["launchctl", "ssh"])).toEqual([]);
+});
+
+test("a set without MC_CLIENT_PORT is a server only: up, status and down leave the client out, and the client commands refuse it", async () => {
+	const host = checkout(LOCAL);
+
+	host.uname("Linux");
+	host.enableUnit("lamo-client@lamo_f.service");
+	mkdirSync(join(host.root, "run", "sets"));
+	writeFileSync(join(host.root, "run", "sets", "lamo_f.env"), `${LOCAL.replace("$SERVER_DIR", host.serverDir)}MC_PLAYER=lamo_f\n`);
+	executable(join(host.root, "client", "linux", "run.sh"), FAKE_CLIENT_RUN_SH);
+
+	const up = await host.mc(["--set", "lamo_f", "up"]);
+	const status = await host.mc(["--set", "lamo_f", "status"]);
+
+	expect([up.code, up.stdout]).toEqual([0, expect.stringContaining("up. set lamo_f has no client")]);
+	expect(status.stdout).toContain("== client\n  none: the set is a server only\n");
+	expect(status.stdout).not.toContain("bridge");
+	expect((await host.mc(["--set", "lamo_f", "down"])).code).toBe(0);
+
+	for (const verb of ["start-client", "stop-client", "restart-client"]) {
+		const refused = await host.mc(["--set", "lamo_f", verb]);
+
+		expect([verb, refused.code, refused.stderr]).toEqual([verb, 2, "set lamo_f has no client (no MC_CLIENT_PORT): it is a server only\n"]);
+	}
+
+	expect(host.recorded().filter((call) => call.startsWith("client/linux/run.sh") || call.startsWith("systemctl"))).toEqual([]);
+	expect(host.recorded()).toContain("run.sh stop");
 });
 
 test("the player is online only when the list names it exactly, not a test bot whose name holds it", () => {

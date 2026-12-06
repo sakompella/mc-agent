@@ -14,6 +14,9 @@ const RCON_PASSWORD = "test-rcon";
 
 const FAKE_RUN_SH = `${RECORDING}echo "SERVER_DIR=$SERVER_DIR" >> "$CALLS"\necho "running pid 4242"\n`;
 
+/** The user manager: a unit is enabled when the checkout's enabled-units file lists it. A real systemctl would reach this host's own units. */
+const FAKE_SYSTEMCTL = `${RECORDING}case "$2" in is-enabled) grep -qx "$4" "$(dirname "$CALLS")/enabled-units" 2>/dev/null ;; esac\n`;
+
 const scratch: Array<string> = [];
 
 /** What stops the fake servers a test started. */
@@ -91,7 +94,7 @@ export const bridgeServer = (body: string, port = 0) => {
 	return { port: server.port ?? 0, requests, stop };
 };
 
-/** A temporary checkout holding the tools, its run/site.env and a fake server/run.sh, a separate server directory, and fake launchctl, curl, ssh and pkill (a real pkill would end the live game). */
+/** A temporary checkout holding the tools, its run/site.env and a fake server/run.sh, a separate server directory, and fake launchctl, curl, ssh, pkill and systemctl (a real pkill or systemctl would reach the live game). */
 export const checkout = (siteEnv: string) => {
 	const directory = scratchDirectory();
 	const root = join(directory, "checkout");
@@ -110,6 +113,8 @@ export const checkout = (siteEnv: string) => {
 	writeFileSync(join(serverDir, "server", "logs", "console-paper.log"), "[Server thread/INFO]: Done (3.1s)!\n");
 
 	for (const tool of ["launchctl", "curl", "ssh", "pkill"]) executable(join(bin, tool), RECORDING);
+
+	executable(join(bin, "systemctl"), FAKE_SYSTEMCTL);
 
 	const uname = (system: string): void => executable(join(bin, "uname"), `#!/bin/sh\necho ${system}\n`);
 
@@ -132,7 +137,9 @@ export const checkout = (siteEnv: string) => {
 
 	const starting = (prefixes: ReadonlyArray<string>): ReadonlyArray<string> => recorded().filter((call) => prefixes.some((prefix) => call.startsWith(prefix)));
 
-	return { directory, root, serverDir, calls, bin, uname, env, mc, recorded, starting };
+	const enableUnit = (unit: string): void => writeFileSync(join(directory, "enabled-units"), `${unit}\n`);
+
+	return { directory, root, serverDir, calls, bin, uname, env, mc, recorded, starting, enableUnit };
 };
 
 export const LOCAL = "MC_SERVER_HOST=127.0.0.1\nMC_SERVER_DIR=$SERVER_DIR\n";
