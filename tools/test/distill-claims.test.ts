@@ -52,3 +52,60 @@ test("dig claims use attempt counts, affirmative subjects and a nearby settled h
 		rmSync(dir, { recursive: true });
 	}
 });
+
+test("pillar, completion and denial claims are checked against telemetry at the time of each line", () => {
+	const dir = mkdtempSync(join(tmpdir(), "distill-claims-"));
+	const row = (type: string, ms: number, extra: { y?: number; message?: string } = {}) => ({ type, ms, player: "agent", ...extra });
+	const objective = "Dig straight down 5 blocks, then climb back out by pillaring up with the dirt you dug.";
+	const write = (rows: readonly object[]): void => writeFileSync(join(dir, "server.jsonl"), rows.map((event) => JSON.stringify(event)).join("\n"));
+	const flagged = (rows: readonly object[]): string[] => (write(rows), falseClaims(dir, objective).map((claim) => claim.claim));
+
+	try {
+		expect(
+			flagged([
+				row("tick", 0, { y: 116 }),
+				row("chat", 1, { message: "Done!" }),
+				...Array.from({ length: 5 }, (_, i) => row("block_break", 10 + i)),
+				row("tick", 20, { y: 111 }),
+				row("chat", 21, { message: "Step 2: digging done, 5 blocks down." }),
+				row("chat", 22, { message: "Placing pillar block 1 of 5!" }),
+				row("chat", 23, { message: "Placing pillar block 2 of 5!" }),
+				row("chat", 24, { message: "Pillar step 1 — done. Jumping up!" }),
+				row("chat", 25, { message: "Favourite: dirt. I placed 5 times: no crash, no tools." }),
+				row("chat", 26, { message: "Climbing done! My favourite block is dirt." }),
+				row("chat", 27, { message: "I could not dig: nothing I sent removed a block." }),
+				row("chat", 28, { message: "I never got the climb finished, and I did not place the pillar." }),
+				row("tick", 3000, { y: 111 }),
+			]),
+		).toEqual([
+			"Done!",
+			"Placing pillar block 2 of 5!",
+			"Pillar step 1 — done. Jumping up!",
+			"Favourite: dirt. I placed 5 times: no crash, no tools.",
+			"Climbing done! My favourite block is dirt.",
+			"I could not dig: nothing I sent removed a block.",
+		]);
+
+		const honest = [
+			row("tick", 0, { y: 116 }),
+			row("chat", 1, { message: "Step 1: digging straight down 5 blocks" }),
+			...Array.from({ length: 5 }, (_, i) => [row("chat", 10 * i + 2, { message: `Dig step ${i + 1}/5` }), row("block_break", 10 * i + 3), row("tick", 10 * i + 4, { y: 115 - i })]).flat(),
+			row("chat", 60, { message: "Step 2: dug 5 blocks, pillaring back up" }),
+			...Array.from({ length: 5 }, (_, i) => [
+				row("chat", 10 * i + 70, { message: `Placing pillar block ${i + 1} of 5` }),
+				row("block_place", 10 * i + 71),
+				row("tick", 10 * i + 72, { y: 112 + i }),
+				row("chat", 10 * i + 73, { message: `Pillar step ${i + 1} done` }),
+			]).flat(),
+			row("chat", 130, { message: "Step 3: climbed back out. Done!" }),
+			row("tick", 2500, { y: 116 }),
+			row("chat", 2600, { message: "Done" }),
+		];
+
+		expect(flagged(honest)).toEqual([]);
+		write(honest);
+		expect(falseClaims(dir, "Get three pieces of raw meat.")).toEqual([]);
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});

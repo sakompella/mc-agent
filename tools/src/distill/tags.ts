@@ -1,11 +1,15 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, type Message, messageText } from "../../../sandbox/src/records.ts";
+import { RUN_OVER, stopNudge } from "../../../sandbox/src/main-loop/prompts.ts";
 import { falseClaims, type ClaimMismatch } from "./claims.ts";
 import { mainEntries, orderToolResults, readPlay } from "./session.ts";
 
-/** The failure tags a run's records can earn (`tagRun`). `model_errors`: main turns whose model call failed (a refused request, an outage). */
-export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "slow_turns" | "no_answer" | "blind_config" | "logic_or_spatial" | "false_claim";
+/**
+ * The failure tags a run's records can earn (`tagRun`). `model_errors`: main turns whose model call failed (a refused request, an outage). `early_quit`: a run not done
+ * whose player stopped playing with time left, by a long idle tail or by text-only replies to the harness's stop nudges.
+ */
+export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "slow_turns" | "no_answer" | "blind_config" | "logic_or_spatial" | "false_claim" | "early_quit";
 
 /** What a run's record says that the tags read. */
 export type TaggedRun = {
@@ -30,8 +34,24 @@ const READER = /^\s*(?:cd [^;&]+[;&]+\s*)?(?:cat|sed|grep|rg|head|tail|less|wc|l
 
 const DOC_FILE = /(?:\/node_modules\/mcsdk|\/work\/docs|docs)\/[\w./-]+\.(?:ts|md)/g;
 
-/** The tags' thresholds: errors of a wrong shape and their share of tool calls, rereads of one doc file, doc reads and their share of calls, the p90 model latency and the model's share of play. */
-const LIMITS = { apiErrors: 3, apiShare: 0.1, rereads: 3, docReads: 8, docShare: 0.3, slowP90Ms: 15_000, failedTurns: 3, failedShare: 0.1, modelShare: 0.6, workingRuns: 3 };
+/**
+ * The tags' thresholds: errors of a wrong shape and their share of tool calls, rereads of one doc file, doc reads and their share of calls, the p90 model latency and the
+ * model's share of play, the idle tail at the end of play (`tagRun` takes another) and text-only replies to stop nudges.
+ */
+export const LIMITS = {
+	apiErrors: 3,
+	apiShare: 0.1,
+	rereads: 3,
+	docReads: 8,
+	docShare: 0.3,
+	slowP90Ms: 15_000,
+	failedTurns: 3,
+	failedShare: 0.1,
+	modelShare: 0.6,
+	workingRuns: 3,
+	idleTailMs: 60_000,
+	stopReplies: 3,
+};
 
 /** What a call names that may be a doc: a bash command, or the path the read tool reads; nothing for another tool. */
 const looked = (name: string, args: AssistantMessage["content"][number] & { type: "toolCall" }): string => {
@@ -100,6 +120,10 @@ export type TagEvidence = {
 	readonly p90Ms: number;
 	readonly modelShare: number;
 	readonly programRuns: number;
+	/** The time from the player's last action, or the end of the last program or heartbeat it was waiting on, to the end of play. */
+	readonly idleTailMs: number;
+	/** Text-only replies to the harness's stop nudges during play. */
+	readonly stopReplies: number;
 };
 
 export type Tagged = { readonly tags: FailureTag[]; readonly evidence: TagEvidence };
@@ -139,16 +163,20 @@ const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 		p90Ms: quantile(latencies, 0.9),
 		modelShare: playedMs === 0 ? 0 : latencies.reduce((sum, ms) => sum + ms, 0) / playedMs,
 		programRuns: play.actions.length > 0 ? cleanProgramRuns(agentDir) : 0,
+		idleTailMs: idleTail(agentDir),
+		stopReplies: stopReplies(messages),
 	};
 };
 
 const rereadLoop = (evidence: TagEvidence): boolean =>
 	evidence.maxRereads >= LIMITS.rereads || evidence.rereadsAfterCompaction > 0 || (evidence.docReads >= LIMITS.docReads && evidence.docReads >= LIMITS.docShare * evidence.calls);
 
+const quitEarly = (evidence: TagEvidence, idleTailMs: number): boolean => evidence.idleTailMs >= idleTailMs || evidence.stopReplies >= LIMITS.stopReplies;
+
 const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective));
 
-/** Record-backed failure tags; successful runs can still have model errors, slow turns or false claims. */
-export const tagRun = (run: TaggedRun): Tagged => {
+/** Record-backed failure tags, an idle tail of `idleTailMs` or more counting as quitting early; successful runs can still have model errors, slow turns or false claims. */
+export const tagRun = (run: TaggedRun, idleTailMs: number = LIMITS.idleTailMs): Tagged => {
 	const evidence = { ...evidenceOf(run.agentDir), falseClaims: claimEvidence(run) };
 	const tags: FailureTag[] = [];
 
@@ -163,6 +191,8 @@ export const tagRun = (run: TaggedRun): Tagged => {
 	if (evidence.apiErrors >= LIMITS.apiErrors && evidence.apiErrors >= LIMITS.apiShare * evidence.calls) tags.push("api_misuse");
 
 	if (rereadLoop(evidence)) tags.push("doc_reread_loop");
+
+	if (quitEarly(evidence, idleTailMs)) tags.push("early_quit");
 
 	if ((run.said !== undefined || /\b(?:answer|say|tell)\b/i.test(run.objective)) && !(run.said ?? evidence.said)) tags.push("no_answer");
 
@@ -193,4 +223,78 @@ const cleanProgramRuns = (agentDir: string): number => {
 				return (record.command ?? "").includes("bun run") && record.end?.status?.kind === "exited" && record.end.status.code === 0;
 			}).length
 		: 0;
+};
+
+/** The opening of the harness's nudge when the player's turn ends with nothing of its own running (`stopNudge`). */
+const NUDGE = stopNudge(0, []).slice(0, stopNudge(0, []).indexOf(":") + 1);
+
+/** Replies with no tool call that answer a stop nudge, before the post-run turn; a failed or aborted model call is not a reply. */
+export const stopReplies = (messages: readonly Message[]): number => {
+	const end = messages.findIndex((message) => message.role === "user" && messageText(message.content).endsWith(RUN_OVER));
+
+	return (end < 0 ? messages : messages.slice(0, end)).filter((message, at) => {
+		const before = messages[at - 1];
+
+		return (
+			message.role === "assistant" &&
+			(message.stopReason === "stop" || message.stopReason === "length") &&
+			!message.content.some((part) => part.type === "toolCall") &&
+			before?.role === "user" &&
+			messageText(before.content).includes(NUDGE)
+		);
+	}).length;
+};
+
+type Span = {
+	readonly kind?: string;
+	readonly name?: string;
+	readonly parent?: string | null;
+	readonly start?: string;
+	readonly end?: string | null;
+	readonly attrs?: { readonly ms?: number };
+};
+
+const spansOf = (agentDir: string): Span[] => {
+	const path = join(agentDir, "control", "trace.jsonl");
+
+	return existsSync(path)
+		? readFileSync(path, "utf8")
+				.split("\n")
+				.flatMap((line): Span[] => {
+					try {
+						// SAFETY: a trace line is the broker's JSON object; only the fields read below are used, each checked where it is read.
+						return line.length === 0 ? [] : [JSON.parse(line) as Span];
+					} catch {
+						return [];
+					}
+				})
+		: [];
+};
+
+/** When a turn ends, in ms since the epoch: its end, else its start. */
+const endOf = (span: Span): number => Date.parse(span.end ?? span.start ?? "");
+
+/**
+ * The idle tail of a run from its trace: from the last moment the player acted or waited on something of its own (a game action, a program it ran, a heartbeat it set)
+ * to the end of play (the post-run phase, else the last main turn). Waiting on a running program or a pending heartbeat is not idle. 0 for a run without turns.
+ */
+export const idleTail = (agentDir: string): number => {
+	const spans = spansOf(agentDir);
+	const turns = spans.filter((span) => span.kind === "turn" && span.name === "main" && span.parent === null);
+	const postRun = spans.find((span) => span.kind === "phase" && span.name === "post-run");
+	const end = postRun === undefined ? Math.max(...turns.map(endOf)) : Date.parse(postRun.start ?? "");
+	const first = turns[0];
+
+	if (first === undefined || !Number.isFinite(end)) return 0;
+	const started = (span: Span): boolean => Date.parse(span.start ?? "") < end;
+
+	const active = spans.flatMap((span): number[] => {
+		if (!started(span)) return [];
+
+		if (span.kind === "game-action" || span.kind === "execution") return [span.end === null || span.end === undefined ? end : Math.min(Date.parse(span.end), end)];
+
+		return span.kind === "event" && span.name === "heartbeat" ? [Math.min(Date.parse(span.start ?? "") + (span.attrs?.ms ?? 0), end)] : [];
+	});
+
+	return Math.max(0, end - Math.max(Date.parse(first.start ?? ""), ...active.filter(Number.isFinite)));
 };

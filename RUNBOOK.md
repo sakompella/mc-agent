@@ -513,7 +513,7 @@ Recorded runs become supervised examples for Inkling 2 Mini on Tinker. `distill-
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE [RUN_DIR...]   # Claude's actions, one example per segment between compactions
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE --thinking thinking --unit turn --slice 40 [RUN_DIR...]  # Claude's thinking in Inkling's thinking channel, one example per turn
 (cd training && uv run python check.py OUT/examples.jsonl)                                                    # render every example in Inkling's tokenizer
-nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]                                            # tag runs' failure modes from their records (model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial, false_claim); no model call
+nix develop -c bun tools/src/failure-tags.ts [--json] [--idle-tail S] [RUN_DIR...]                             # tag runs' failure modes from their records (model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial, false_claim, early_quit); no model call
 ```
 
 - It takes runs with a valid score (`validity.status` `ok`) whose main model's name has `--main-model` (default `sonnet`) and that reached a milestone or met the objective. A run with the compact tool (`shelley` compaction) is left out: its turns follow another protocol.
@@ -522,7 +522,8 @@ nix develop -c bun tools/src/failure-tags.ts [--json] [RUN_DIR...]              
 - Summary-writing examples are sampled in a seeded hash order. Their share is measured in loss-bearing tokens, and `training/train.py` uses `reduction="none"` so each such token has unit weight rather than normalizing each example. Untrained context is still included in the token cost.
 - The default history omits thinking. For a history contract that retains earlier thinking, use `--history-thinking --thinking thinking`; this permits segment examples with thinking in history and targets. The per-turn form without history thinking remains available for a history contract that drops it.
 - Image-bearing teacher runs are excluded, even if a serving endpoint substitutes a text note for an image: the recorded teacher's later actions depended on that image. Replay ends before death-spiral or stall tails, including summary requests.
-- `false_claim` checks affirmative chat about digging against nearby same-player server records. It does not assess notes or every kind of claim, and no server data enters the examples.
+- `false_claim` checks progress and completion chat about digging, pillaring and climbing out against the same player's server telemetry at the time of each line: blocks broken since the attempt started, blocks placed, and the height a few seconds later. Hedged lines (negations, plans) are not assessed, nor are notes or other kinds of claim, and no server data enters the examples.
+- `early_quit` marks a run not done whose player stopped with time left: an idle tail of `--idle-tail` seconds (default 60) from its last game action, or the end of the last program or heartbeat it was waiting on, to the end of play, or three or more text-only replies to the harness's stop nudges.
 - `OUT` gets `examples.jsonl` (cookbook conversations, each message marked `trainable`, with a `meta` of run, kind and tokens), `turns.jsonl`, `runs.jsonl` and `stats.json` (runs, turns, the flagged rate, tokens and the training cost at Tinker's price).
 
 ## Reset
