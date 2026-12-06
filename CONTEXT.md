@@ -30,7 +30,8 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **milestone**: an item in an early-game task's chain (log, planks, crafting table, wooden pickaxe, cobblestone, stone pickaxe) whose first-seen time the evaluator records; for a micro-skill task, a step of its `Milestones` verifier.
 - **pulse**: a one-shot input: a look, a tap or a click. It runs beside the **hold**. In v0.1 the word meant a control's bounded press of 250, 500 or 1000 ms.
 - **hold**: held keys: a move or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
-- **look**: a relative camera turn, yaw -180 to 180 and pitch -90 to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn of the main loop.
+- **aim**: an absolute camera direction, the direction to face as the frame's `camera` gives it, as a pulse; the client turns to it from where the camera points when it applies it. **look** is the relative one.
+- **look**: a relative camera turn, a delta from where the camera points now, yaw -180 to 180 and pitch -90 to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn of the main loop.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
 - **input controller**: the code that sends input to the bridge as short leases, under the newest fence, in a hold slot and a pulse slot (`sandbox/src/bridge/input-controller.ts`).
 - **chat event**: one chat message the game client receives, from any sender, put into the run's events once. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).

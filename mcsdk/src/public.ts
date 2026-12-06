@@ -7,7 +7,7 @@ import type { Events, HotbarCount, WaitFor } from "./public-events.ts";
 /** The bridge's name for one input the SDK sent: a move, a look, a chat line or a stop. */
 export type CommandId = string;
 
-/** A turn of the camera in degrees: positive yaw turns right, positive pitch looks down. */
+/** A turn of the camera in degrees, a delta from where it points: positive yaw turns right, positive pitch looks down. `look` takes one; `look` and `aim` answer with the one they made. */
 export type Turn = { yaw: number; pitch: number };
 
 /**
@@ -67,10 +67,10 @@ export type Gait = "walk" | "sprint" | "sneak";
 /** Keys held for `durationMs` (1 to 30 000). A newer move replaces a running one. Sprint needs `forward` 1. */
 export type MoveArgs = { forward: Axis; strafe: Axis; gait?: Gait; jump?: boolean; durationMs: number };
 
-/** A turn of the camera by relative degrees: yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). */
+/** A delta to turn the camera by, from where it points now: `look({ yaw: 90, pitch: 0 })` turns a quarter turn right. Yaw -180 to 180 (positive turns right), pitch -90 to 90 (positive looks down). To face an absolute direction, use `aim`. */
 export type LookArgs = Turn;
 
-/** Where `aim` points the camera, as `Observation.camera` gives it: pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
+/** The absolute direction `aim` points the camera, as `Observation.camera` gives it: `aim({ yaw: 90, pitch: 0 })` faces west. Pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
 export type AimArgs = Camera;
 
 /** `pixels: true` adds the frame's decoded `pixels` to the observation; a run with frames off refuses it. */
