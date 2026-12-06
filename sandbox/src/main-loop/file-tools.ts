@@ -40,10 +40,13 @@ const IMAGE_REFUSALS = {
 
 type ImageRefusal = keyof typeof IMAGE_REFUSALS;
 
+/** `read`'s description when it refuses images for `why`. */
+const refusingDescription = (description: string, why: ImageRefusal): string => `${description} ${IMAGE_REFUSALS[why].described}`;
+
 /** `read` that refuses a file it would show as an image, which it tells by the file's content, for `why`, and traces the refusal. */
 const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>, why: ImageRefusal): ToolRegistration<P, D> => ({
 	...registration,
-	description: `${registration.description} ${IMAGE_REFUSALS[why].described}`,
+	description: refusingDescription(registration.description, why),
 	execute: async (args, api, context) => {
 		const result = await registration.execute(args, api, context);
 
@@ -92,7 +95,7 @@ export const fileToolDeclarations = (frames: boolean, seesImages: boolean) => {
 	const refusal = refusalOf(frames, seesImages);
 	const read = createReadTool();
 
-	return [{ ...read, description: refusal === null ? read.description : `${read.description} ${IMAGE_REFUSALS[refusal].described}` }, createWriteTool(), createEditTool()].map((tool) => ({
+	return [{ ...read, description: refusal === null ? read.description : refusingDescription(read.description, refusal) }, createWriteTool(), createEditTool()].map((tool) => ({
 		name: tool.name,
 		description: pathsDescribed(tool.description),
 		parameters: tool.parameters,

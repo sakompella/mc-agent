@@ -14,7 +14,8 @@ export const TOOLS_JSON = join(CHECKOUT, "training", "scenes", "tools.json");
 
 /**
  * The tool declaration of a teacher run's main conversation, as the exporter writes it (`declared`): `read`, `write`, `edit`, `bash` and `task` as the main loop
- * declares them for a run with frames off, the default bash wait and no act tool. Indented, so a change reads as a diff.
+ * declares them for a run with frames off, the default bash wait and no act tool. The list and its order mirror `mainTools` in `sandbox/src/main-loop.ts`;
+ * the descriptions and parameters are the tools' own. Indented, so a change reads as a diff.
  */
 export const toolsJson = (): string => `${JSON.stringify(declared([...fileToolDeclarations(false, true), bashDeclaration(BASH_WAIT_MS), TASK_DECLARATION]), null, 1)}\n`;
 
