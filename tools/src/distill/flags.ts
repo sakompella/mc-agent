@@ -15,7 +15,7 @@ const CAMEL = /\b[A-Z][a-z]+(?:[A-Z][a-z0-9]*)+\b/g;
 const DEFINED = [/(?:>|\btee\s+(?:-a\s+)?)\s*([\w./-]+)/g, /\b(?:type|interface|class|function|const|let|enum)\s+([A-Za-z_]\w*)/g];
 
 /** A tool call argument as it reads: a string as itself, not as JSON text, which escapes its newlines and quotes. */
-const valueText = (value: Json): string => {
+export const valueText = (value: Json): string => {
 	const json = (): string => JSON.stringify(value);
 
 	return matchJson(value, { null: json, boolean: json, number: json, bigint: json, float: json, string: (text) => text, list: json, fields: json });

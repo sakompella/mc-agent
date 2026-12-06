@@ -19,13 +19,9 @@ uv run python check.py OUT/validation.jsonl --sample tinker://RUN/sampler_weight
 
 Training preserves unit loss weights per target token (`reduction="none"`), rather than normalizing each example. Only assistant messages may be marked `trainable`. Oversized examples and examples with no trainable targets fail before training operations.
 
-## Prepare the split
+## The split
 
-The exporter writes `OUT/examples.jsonl`, not `train.jsonl` or `validation.jsonl`. Prepare those files before the training command:
-
-1. Group examples by `meta.run`. Select a held-out set of run IDs and save that list beside the dataset, outside the repository.
-2. Write every example from a held-out run to `OUT/validation.jsonl` and all other examples to `OUT/train.jsonl`. Do not split individual examples at random: segments from the same run share prefixes.
-3. For recipe comparisons, use the same held-out run IDs for each variant. Confirm that train and validation have disjoint `meta.run` values and that neither file is empty.
+The exporter writes `OUT/train.jsonl` and `OUT/validation.jsonl` beside `OUT/examples.jsonl`, split by run within each task (`--validation-share`, `--split-seed`), and each run's side in `OUT/runs.jsonl`. `--task-share` defaults to 1, which caps no task; `--task-share 0.5` caps each task at half of the trained tokens. Runs stay whole, so the cap is a best effort that can miss the share: check `audit.taskShare.met` in `stats.json`. The exporter warns whenever one task has over half of the trained tokens, with or without `--task-share`. Segments from the same run share prefixes, so a run's examples all go to one side. For recipe comparisons, export each variant with the same seed over the same runs, so the held-out runs match, and confirm that neither file is empty.
 
 ## Recipe
 

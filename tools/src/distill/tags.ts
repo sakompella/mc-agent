@@ -1,9 +1,9 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { type AssistantMessage, type Message, messageText } from "../../../sandbox/src/records.ts";
-import { RUN_OVER, stopNudge } from "../../../sandbox/src/main-loop/prompts.ts";
 import { falseClaims, type ClaimMismatch } from "./claims.ts";
-import { mainEntries, orderToolResults, readPlay } from "./session.ts";
+import { answersNudge } from "./nudge.ts";
+import { type Span, busySpans, duringPlay, mainEntries, orderToolResults, readPlay, readTrace, spanEnd, startOf } from "./session.ts";
 
 /**
  * The failure tags a run's records can earn (`tagRun`). `model_errors`: main turns whose model call failed (a refused request, an outage). `early_quit`: a run not done
@@ -164,7 +164,7 @@ const evidenceOf = (agentDir: string): Omit<TagEvidence, "falseClaims"> => {
 		modelShare: playedMs === 0 ? 0 : latencies.reduce((sum, ms) => sum + ms, 0) / playedMs,
 		programRuns: play.actions.length > 0 ? cleanProgramRuns(agentDir) : 0,
 		idleTailMs: idleTail(agentDir),
-		stopReplies: stopReplies(messages),
+		stopReplies: stopReplies(messages, play.postRun),
 	};
 };
 
@@ -225,76 +225,28 @@ const cleanProgramRuns = (agentDir: string): number => {
 		: 0;
 };
 
-/** The opening of the harness's nudge when the player's turn ends with nothing of its own running (`stopNudge`). */
-const NUDGE = stopNudge(0, []).slice(0, stopNudge(0, []).indexOf(":") + 1);
+/** Replies with no tool call that answer a stop nudge, before the post-run turn (`duringPlay`; `postRunAt` is when the trace says the phase started). */
+export const stopReplies = (messages: readonly Message[], postRunAt?: number): number => {
+	const played = duringPlay(messages, postRunAt);
 
-/** Replies with no tool call that answer a stop nudge, before the post-run turn; a failed or aborted model call is not a reply. */
-export const stopReplies = (messages: readonly Message[]): number => {
-	const end = messages.findIndex((message) => message.role === "user" && messageText(message.content).endsWith(RUN_OVER));
-
-	return (end < 0 ? messages : messages.slice(0, end)).filter((message, at) => {
-		const before = messages[at - 1];
-
-		return (
-			message.role === "assistant" &&
-			(message.stopReason === "stop" || message.stopReason === "length") &&
-			!message.content.some((part) => part.type === "toolCall") &&
-			before?.role === "user" &&
-			messageText(before.content).includes(NUDGE)
-		);
-	}).length;
+	return played.filter((_, at) => answersNudge(played, at)).length;
 };
-
-type Span = {
-	readonly kind?: string;
-	readonly name?: string;
-	readonly parent?: string | null;
-	readonly start?: string;
-	readonly end?: string | null;
-	readonly attrs?: { readonly ms?: number };
-};
-
-const spansOf = (agentDir: string): Span[] => {
-	const path = join(agentDir, "control", "trace.jsonl");
-
-	return existsSync(path)
-		? readFileSync(path, "utf8")
-				.split("\n")
-				.flatMap((line): Span[] => {
-					try {
-						// SAFETY: a trace line is the broker's JSON object; only the fields read below are used, each checked where it is read.
-						return line.length === 0 ? [] : [JSON.parse(line) as Span];
-					} catch {
-						return [];
-					}
-				})
-		: [];
-};
-
-/** When a turn ends, in ms since the epoch: its end, else its start. */
-const endOf = (span: Span): number => Date.parse(span.end ?? span.start ?? "");
 
 /**
- * The idle tail of a run from its trace: from the last moment the player acted or waited on something of its own (a game action, a program it ran, a heartbeat it set)
- * to the end of play (the post-run phase, else the last main turn). Waiting on a running program or a pending heartbeat is not idle. 0 for a run without turns.
+ * The idle tail of a run from its trace: from the last moment the player acted or waited on something of its own (a game action, a bash command, a program it ran,
+ * a heartbeat it set: `busySpans`, the stops the harness nudges at) to the end of play (the post-run phase, else the last main turn). A span the trace never closed
+ * lasts to the end. Waiting on a running program or a pending heartbeat is not idle. 0 for a run without turns.
  */
 export const idleTail = (agentDir: string): number => {
-	const spans = spansOf(agentDir);
-	const turns = spans.filter((span) => span.kind === "turn" && span.name === "main" && span.parent === null);
-	const postRun = spans.find((span) => span.kind === "phase" && span.name === "post-run");
-	const end = postRun === undefined ? Math.max(...turns.map(endOf)) : Date.parse(postRun.start ?? "");
+	const lines = readTrace(agentDir);
+	const turns = lines.filter((line) => line.kind === "turn" && line.name === "main" && line.parent === null);
+	const postRun = lines.find((line) => line.kind === "phase" && line.name === "post-run");
+	const end = postRun === undefined ? Math.max(...turns.map((turn) => Date.parse(turn.end ?? turn.start ?? ""))) : startOf(postRun);
 	const first = turns[0];
 
 	if (first === undefined || !Number.isFinite(end)) return 0;
-	const started = (span: Span): boolean => Date.parse(span.start ?? "") < end;
+	const actions = lines.flatMap((line): Span[] => (line.kind === "game-action" ? [[startOf(line), spanEnd(line)]] : []));
+	const active = [...actions, ...busySpans(lines)].flatMap(([start, stop]) => (start < end ? [Math.min(stop, end)] : []));
 
-	const active = spans.flatMap((span): number[] => {
-		if (!started(span)) return [];
-
-		if (span.kind === "game-action" || span.kind === "execution") return [span.end === null || span.end === undefined ? end : Math.min(Date.parse(span.end), end)];
-
-		return span.kind === "event" && span.name === "heartbeat" ? [Math.min(Date.parse(span.start ?? "") + (span.attrs?.ms ?? 0), end)] : [];
-	});
-
-	return Math.max(0, end - Math.max(Date.parse(first.start ?? ""), ...active.filter(Number.isFinite)));
+	return Math.max(0, end - Math.max(startOf(first), ...active.filter(Number.isFinite)));
 };

@@ -4,17 +4,26 @@ import { missingContext, windowText } from "./flags.ts";
 import { historyMessage, type CookbookMessage } from "./protocol.ts";
 import type { Window } from "./replay.ts";
 import { recovers } from "./select.ts";
+import { isTextOnly } from "./nudge.ts";
+import { thinkingChars } from "./targets.ts";
 
 export type Example = {
 	readonly messages: CookbookMessage[];
 	readonly meta: { readonly run: string; readonly kind: "turn" | "segment" | "summary"; readonly turns: readonly number[]; readonly tokens: number; readonly trained: number };
 };
 
-/** A target turn and what became of it: an example's (`kept`), dropped for naming what its window lacks (`flagged`), after the run's useful part (`tail`), or too big (`unfit`). */
+/**
+ * A target turn and what became of it: an example's (`kept`), dropped for naming what its window lacks (`flagged`), for a completion claim nothing checked
+ * (`unchecked`), for giving up in text while nothing of the agent's ran (`idle`) or for only chatting (`chatter`), after the run's useful part (`tail`), or too big
+ * (`unfit`). Flagged, unchecked, idle and chatter turns stay in a segment's history, untrained. `textOnly` says it called no tool, `thinking` how many characters
+ * its thinking has.
+ */
 export type TurnNote = {
 	readonly run: string;
 	readonly at: number;
-	readonly fate: "kept" | "flagged" | "tail" | "unfit" | "unchecked";
+	readonly fate: "kept" | "flagged" | "tail" | "unfit" | "unchecked" | "idle" | "chatter";
+	readonly textOnly: boolean;
+	readonly thinking: number;
 	readonly recovery: boolean;
 	readonly missing: readonly string[];
 	/** For a turn that names something its window lacks: its target, and the summary and newest messages its window held, cut short. */
@@ -36,6 +45,8 @@ export type Replayed = {
 	readonly summaries: readonly { readonly message: CookbookMessage; readonly tokens: number }[];
 	/** When the run's useful part ends (`tailStart`), in ms since the epoch. */
 	readonly tail: number | undefined;
+	/** Target turns left untrained for what they do (`withheldTurns`): giving up in text while nothing ran, or only chatting. */
+	readonly withheld?: ReadonlyMap<number, "idle" | "chatter"> | undefined;
 };
 
 const SAMPLE_CHARS = 1500;
@@ -57,25 +68,30 @@ const uncheckedCompletion = (replayed: Replayed, at: number): boolean => {
 
 type Fit = Extract<Window, { start: number }>;
 
+/** Why the turn of message `at` is left untrained for what it does, if it is: it gave up or only chatted (`withheld`), or claims a completion nothing checked. */
+const untrainedFate = (replayed: Replayed, at: number, requireCompletionCheck: boolean): TurnNote["fate"] | undefined =>
+	replayed.withheld?.get(at) ?? (requireCompletionCheck && uncheckedCompletion(replayed, at) ? "unchecked" : undefined);
+
 /** The note on the turn of `window`, and the messages before it, when it has a window that fits. */
 type Noted = { readonly note: TurnNote; readonly before?: CookbookMessage[] };
 
 const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string, maxTokens: number, keepFlagged: boolean, requireCompletionCheck: boolean): Noted => {
 	const { run, messages, history, open, summaries } = replayed;
 	const at = window.at;
-	const recovery = recovers(messages, at);
 	const message = messages[at];
+	const base = { run, at, textOnly: isTextOnly(message), thinking: thinkingChars(message), recovery: recovers(messages, at), missing: [] };
 
-	if (replayed.tail !== undefined && (message?.timestamp ?? 0) >= replayed.tail) return { note: { run, at, fate: "tail", recovery, missing: [] } };
+	if (replayed.tail !== undefined && (message?.timestamp ?? 0) >= replayed.tail) return { note: { ...base, fate: "tail" } };
 
-	if ("unfit" in window || window.tokens + (replayed.targetCounts[at] ?? 0) > maxTokens || message?.role !== "assistant") return { note: { run, at, fate: "unfit", recovery, missing: [] } };
+	if ("unfit" in window || window.tokens + (replayed.targetCounts[at] ?? 0) > maxTokens || message?.role !== "assistant") return { note: { ...base, fate: "unfit" } };
+	const untrained = untrainedFate(replayed, at, requireCompletionCheck);
 
-	if (requireCompletionCheck && uncheckedCompletion(replayed, at)) return { note: { run, at, fate: "unchecked", recovery, missing: [] } };
+	if (untrained !== undefined) return { note: { ...base, fate: untrained } };
 	const summary = window.compaction === null ? undefined : summaries[window.compaction]?.message;
 	const before = [...open, ...(summary === undefined ? [] : [summary]), ...history.slice(window.start, at).flatMap((forms) => forms ?? [])];
 	const missing = missingContext(message, windowText(before), seen(at));
 
-	if (missing.length === 0) return { note: { run, at, fate: "kept", recovery, missing }, before };
+	if (missing.length === 0) return { note: { ...base, fate: "kept" }, before };
 
 	const sample = {
 		target: short(windowText(replayed.targets[at] ?? [])),
@@ -83,7 +99,7 @@ const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string
 		recent: short(windowText(before.slice(-3)).slice(-SAMPLE_CHARS)),
 	};
 
-	return { note: { run, at, fate: keepFlagged ? "kept" : "flagged", recovery, missing, sample }, before };
+	return { note: { ...base, fate: keepFlagged ? "kept" : "flagged", missing, sample }, before };
 };
 
 /** One example per kept turn: its window, then its target, the only message it trains on. */

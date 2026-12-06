@@ -3,17 +3,47 @@ import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
-import { capSummaryShare, type TurnNote } from "./distill/examples.ts";
+import { type AuditedRun, auditLines, corpusAudit } from "./distill/audit.ts";
+import { capTaskShare, splitRuns, taskOf } from "./distill/balance.ts";
+import { capSummaryShare, type Example, type TurnNote } from "./distill/examples.ts";
 import { exportRun, type ExportOptions, type RunExport, type RunSkipped } from "./distill/export.ts";
 import { leftOut, readRun, type Run } from "./distill/select.ts";
 import { tokenStats, turnStats } from "./distill/stats.ts";
-import { anthropicWriter } from "./distill/summary.ts";
+import { anthropicWriter, type Writer } from "./distill/summary.ts";
 import { openTokens } from "./distill/tokens.ts";
 import { CHECKOUT, fail, runTool } from "./tool.ts";
 import { createHash } from "node:crypto";
 
 /** Runs in the order a slice takes them: by the hash of their id, so a slice is a fixed sample across tasks and dates. */
 const sliceOrder = (runs: readonly Run[]): Run[] => runs.toSorted((a, b) => createHash("sha256").update(a.id).digest("hex").localeCompare(createHash("sha256").update(b.id).digest("hex")));
+
+/** A dry run's writer: a dry run replays nothing, so no summary is asked for. */
+const noWriter: Writer = () => Promise.reject(new Error("a dry run asks for no summary"));
+
+/** The exported runs, balanced: each with its task, whether the task cap kept it and its side of the split. */
+const balance = (exported: readonly (RunExport & { readonly run: Run })[], taskShare: number, validationShare: number, seed: string): AuditedRun[] => {
+	const weighed = exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), trained: result.examples.reduce((sum, example) => sum + example.meta.trained, 0), result }));
+	const kept = capTaskShare(weighed, taskShare, seed);
+
+	const validation = splitRuns(
+		weighed.filter((run) => kept.has(run.id)),
+		validationShare,
+		seed,
+	);
+
+	return weighed.map(({ id, task, result }) => ({ id, task, kept: kept.has(id), validation: validation.has(id), examples: result.examples, notes: result.notes }));
+};
+
+/** Where each run went: `train`, `validation`, `capped` (exported, then cut by the task cap), or null when it was not exported. */
+const sideOf = (audited: ReadonlyMap<string, AuditedRun>, id: string): string | null => {
+	const run = audited.get(id);
+
+	if (run === undefined) return null;
+
+	if (!run.kept) return "capped";
+
+	return run.validation ? "validation" : "train";
+};
 
 /** Exports `runs` `concurrency` at a time; each run's summaries are asked for in order, as each starts from the one before. */
 const exportAll = async (
@@ -48,11 +78,56 @@ const outcome = (result: RunExport | RunSkipped | undefined): string | null => {
 
 const lines = (rows: readonly unknown[]): string => rows.map((row) => `${JSON.stringify(row)}\n`).join("");
 
+const between = (value: number, flag: string): string | undefined => (value < 0 || value > 1 ? `${flag} must be between 0 and 1` : undefined);
+
+/** Why the flags cannot run together, or undefined when they can. */
+const refusal = (flags: {
+	readonly summaryShare: number;
+	readonly taskShare: number;
+	readonly validationShare: number;
+	readonly unit: string;
+	readonly thinking: string;
+	readonly historyThinking: boolean;
+	readonly dryRun: boolean;
+	readonly summaryCache: Option.Option<string>;
+}): string | undefined => {
+	const share = between(flags.summaryShare, "--summary-share") ?? between(flags.taskShare, "--task-share") ?? between(flags.validationShare, "--validation-share");
+
+	if (share !== undefined) return share;
+
+	if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking) return "--thinking thinking with --unit segment requires --history-thinking";
+
+	if (flags.historyThinking && flags.thinking !== "thinking") return "--history-thinking requires --thinking thinking";
+
+	return !flags.dryRun && Option.isNone(flags.summaryCache) ? "--summary-cache is needed unless --dry-run" : undefined;
+};
+
 const command = Command.make(
 	"distill-export",
 	{
-		out: Flag.String("out").pipe(Flag.withDescription("directory for examples.jsonl, turns.jsonl, runs.jsonl and stats.json; keep it out of the repo")),
-		summaryCache: Flag.String("summary-cache").pipe(Flag.withDescription("directory of the summaries Claude wrote, by request hash; shared by exports so none is asked for twice")),
+		out: Flag.String("out").pipe(
+			Flag.withDescription("directory for examples.jsonl, train.jsonl, validation.jsonl, turns.jsonl, runs.jsonl and stats.json (with the corpus audit); keep it out of the repo"),
+		),
+		summaryCache: Flag.String("summary-cache").pipe(
+			Flag.optional,
+			Flag.withDescription("directory of the summaries Claude wrote, by request hash; shared by exports so none is asked for twice; needed unless --dry-run"),
+		),
+		dryRun: Flag.Boolean("dry-run").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("audit the corpus without compaction: no summary is asked for and no example file is written; turns.jsonl, runs.jsonl and stats.json are"),
+		),
+		keepIdle: Flag.Boolean("keep-idle").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("train text-only turns written while nothing of the agent's ran (replies to stop nudges among them) and turns that only chat"),
+		),
+		taskShare: Flag.Finite("task-share").pipe(
+			Flag.withDefault(1),
+			Flag.withDescription(
+				"most fraction of trained tokens from any one task (0 to 1), cut by whole runs in seeded order; the default 1 caps nothing, and the audit warns of a task over half (pass 0.5 to cap)",
+			),
+		),
+		validationShare: Flag.Finite("validation-share").pipe(Flag.withDefault(0.1), Flag.withDescription("fraction of exported runs held out for validation (0 to 1), split per task")),
+		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's and the split's run order")),
 		thinking: Flag.Literals("thinking", ["actions", "thinking"]).pipe(
 			Flag.withDefault("actions"),
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),
@@ -81,16 +156,13 @@ const command = Command.make(
 	},
 	(flags) =>
 		Effect.gen(function* () {
-			if (flags.summaryShare < 0 || flags.summaryShare > 1) return yield* fail("distill-export", "--summary-share must be between 0 and 1");
+			const refused = refusal(flags);
 
-			if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking)
-				return yield* fail("distill-export", "--thinking thinking with --unit segment requires --history-thinking");
-
-			if (flags.historyThinking && flags.thinking !== "thinking") return yield* fail("distill-export", "--history-thinking requires --thinking thinking");
+			if (refused !== undefined) return yield* fail("distill-export", refused);
 			const baseUrl = process.env["ANTHROPIC_BASE_URL"];
 			const apiKey = process.env["ANTHROPIC_API_KEY"];
 
-			if (baseUrl === undefined || apiKey === undefined) return yield* fail("distill-export", "ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set (bun --env-file=.env)");
+			if (!flags.dryRun && (baseUrl === undefined || apiKey === undefined)) return yield* fail("distill-export", "ANTHROPIC_BASE_URL and ANTHROPIC_API_KEY must be set (bun --env-file=.env)");
 			const runsDir = join(CHECKOUT, "logs", "runs");
 
 			const dirs =
@@ -113,13 +185,18 @@ const command = Command.make(
 				window: flags.window,
 				keepFlagged: flags.keepFlagged,
 				requireCompletionCheck: flags.requireCompletionCheck,
+				keepIdle: flags.keepIdle,
+				dryRun: flags.dryRun,
 			};
 
 			const tokens = openTokens(join(CHECKOUT, "training"));
 			const policy = compactionFor(flags.window);
-			const writer = anthropicWriter(baseUrl, apiKey, flags.summaryModel, Math.floor(0.8 * policy.reserveTokens), resolve(flags.summaryCache));
+			const cache = Option.getOrUndefined(flags.summaryCache);
 
-			yield* Console.log(`${runs.length} runs with a record, ${chosen.length} selected, exporting ${selected.length}`);
+			const writer =
+				baseUrl === undefined || apiKey === undefined || cache === undefined ? noWriter : anthropicWriter(baseUrl, apiKey, flags.summaryModel, Math.floor(0.8 * policy.reserveTokens), resolve(cache));
+
+			yield* Console.log(`${runs.length} runs with a record, ${chosen.length} selected, ${flags.dryRun ? "auditing" : "exporting"} ${selected.length}`);
 
 			const results = yield* Effect.promise(() =>
 				exportAll(
@@ -135,16 +212,44 @@ const command = Command.make(
 			const exported = selected.flatMap((run) => {
 				const result = results.get(run.id);
 
-				return result?.kind === "exported" ? [result] : [];
+				return result?.kind === "exported" ? [{ ...result, run }] : [];
 			});
 
-			const candidates = exported.flatMap((result) => result.examples);
-			const examples = capSummaryShare(candidates, flags.summaryShare);
+			const sampled = new Set(
+				capSummaryShare(
+					exported.flatMap((result) => result.examples),
+					flags.summaryShare,
+				),
+			);
+
+			const audited = balance(
+				exported.map((result) => ({ ...result, examples: result.examples.filter((example) => sampled.has(example)) })),
+				flags.taskShare,
+				flags.validationShare,
+				flags.splitSeed,
+			);
+
+			const side = (validation: boolean): Example[] => audited.flatMap((run) => (run.kept && run.validation === validation ? run.examples : []));
+			const [train, validation] = [side(false), side(true)];
+			const examples = [...train, ...validation];
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
+			const audit = corpusAudit(audited, flags.taskShare);
+			const sides = new Map(audited.map((run) => [run.id, run]));
 			const out = resolve(flags.out);
+			const replayed = !flags.dryRun;
 
 			const stats = {
-				options: { ...options, mainModel: flags.mainModel, summaryModel: flags.summaryModel, slice: Option.getOrNull(flags.slice), summaryShare: flags.summaryShare, policy },
+				options: {
+					...options,
+					mainModel: flags.mainModel,
+					summaryModel: flags.summaryModel,
+					slice: Option.getOrNull(flags.slice),
+					summaryShare: flags.summaryShare,
+					taskShare: flags.taskShare,
+					validationShare: flags.validationShare,
+					splitSeed: flags.splitSeed,
+					policy,
+				},
 				runs: {
 					withRecord: runs.length,
 					selected: chosen.length,
@@ -158,7 +263,14 @@ const command = Command.make(
 							.map(([why, list]) => [why, list.length]),
 					),
 				},
-				tails: { deathSpiral: exported.filter((result) => result.tail === "death-spiral").length, stall: exported.filter((result) => result.tail === "stall").length },
+				tails: Object.fromEntries(
+					Map.groupBy(
+						exported.flatMap((result) => result.tail ?? []),
+						(why) => why,
+					)
+						.entries()
+						.map(([why, list]) => [why, list.length]),
+				),
 				compactions: exported.reduce((sum, result) => sum + result.compactions, 0),
 				summaryCalls: exported.reduce((sum, result) => ({ input: sum.input + result.summaries.input, output: sum.output + result.summaries.output, cached: sum.cached + result.summaries.cached }), {
 					input: 0,
@@ -166,24 +278,39 @@ const command = Command.make(
 					cached: 0,
 				}),
 				turns: turnStats(notes),
-				all: tokenStats(examples),
+				audit,
+				all: tokenStats(examples, replayed),
+				train: tokenStats(train, replayed),
+				validation: tokenStats(validation, replayed),
 				byKind: Object.fromEntries(
 					Map.groupBy(examples, (example) => example.meta.kind)
 						.entries()
-						.map(([kind, list]) => [kind, tokenStats(list)]),
+						.map(([kind, list]) => [kind, tokenStats(list, replayed)]),
 				),
 			};
 
 			mkdirSync(out, { recursive: true });
-			writeFileSync(join(out, "examples.jsonl"), lines(examples));
+
+			if (!flags.dryRun) {
+				writeFileSync(join(out, "examples.jsonl"), lines(examples));
+				writeFileSync(join(out, "train.jsonl"), lines(train));
+				writeFileSync(join(out, "validation.jsonl"), lines(validation));
+			}
+
 			writeFileSync(join(out, "turns.jsonl"), lines(notes));
-			writeFileSync(join(out, "runs.jsonl"), lines(runs.map((run) => ({ ...run, leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)) }))));
+			writeFileSync(
+				join(out, "runs.jsonl"),
+				lines(runs.map((run) => ({ ...run, taskKey: taskOf(run), leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)), side: sideOf(sides, run.id) }))),
+			);
 			writeFileSync(join(out, "stats.json"), `${JSON.stringify(stats, null, 2)}\n`);
+			yield* Console.log(auditLines(audit).join("\n"));
+
+			for (const warning of audit.warnings) yield* Console.error(`warning: ${warning}`);
 			yield* Console.log(JSON.stringify(stats.all));
 		}),
 ).pipe(
 	Command.withDescription(
-		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt. Needs the training project (training/) synced.",
+		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share, splits train and validation by run per task, and prints a corpus audit. Needs the training project (training/) synced.",
 	),
 );
 

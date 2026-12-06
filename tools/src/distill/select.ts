@@ -2,16 +2,27 @@ import { existsSync, readFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { Option, Schema } from "effect";
 import { type Message, messageText } from "../../../sandbox/src/records.ts";
+import { type Checked, checkCompletion } from "./completion.ts";
 import type { Play } from "./session.ts";
+
+/** What a bench verifier adds that the export reads: the right answer of an answer task, and a team player's team run. */
+const Bench = Schema.Struct({ answer: Schema.optionalKey(Schema.NullOr(Schema.Number)), team_run: Schema.optionalKey(Schema.NullOr(Schema.String)) });
 
 /** The parts of a run record (`run.json`) the export reads. */
 const RunRecord = Schema.Struct({
 	outcome: Schema.String,
 	task: Schema.Struct({ id: Schema.String, objective: Schema.String, cap_s: Schema.Number }),
 	agent: Schema.Struct({ models: Schema.Record(Schema.String, Schema.String), run_dir: Schema.String }),
+	trial: Schema.optionalKey(Schema.Struct({ player: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 	validity: Schema.optionalKey(Schema.NullOr(Schema.Struct({ status: Schema.String }))),
 	verifier: Schema.optionalKey(
-		Schema.NullOr(Schema.Struct({ done: Schema.optionalKey(Schema.NullOr(Schema.Boolean)), milestones: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))) })),
+		Schema.NullOr(
+			Schema.Struct({
+				done: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
+				milestones: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.Unknown))),
+				bench: Schema.optionalKey(Schema.NullOr(Bench)),
+			}),
+		),
 	),
 });
 
@@ -26,6 +37,10 @@ export type Run = {
 	readonly valid: boolean;
 	readonly done: boolean;
 	readonly milestones: number;
+	/** Whether the player was one of a team, whose milestones are the team's. */
+	readonly team: boolean;
+	/** The telemetry check of a run the harness did not score done (`checkCompletion`), when one fits it. */
+	readonly checked: Checked | null;
 };
 
 const decode = Schema.decodeUnknownOption(RunRecord);
@@ -39,6 +54,10 @@ export const readRun = (runDir: string): Run | undefined => {
 
 	if (Option.isNone(found)) return undefined;
 	const record = found.value;
+	const done = record.verifier?.done === true;
+	const valid = record.outcome === "scored" && record.validity?.status === "ok";
+	const answer = record.verifier?.bench?.answer ?? undefined;
+	const checkable = { runDir, player: record.trial?.player ?? "", objective: record.task.objective, answer };
 
 	return {
 		id: basename(runDir),
@@ -47,19 +66,24 @@ export const readRun = (runDir: string): Run | undefined => {
 		objective: record.task.objective,
 		capS: record.task.cap_s,
 		mainModel: record.agent.models["main"] ?? "",
-		valid: record.outcome === "scored" && record.validity?.status === "ok",
-		done: record.verifier?.done === true,
+		valid,
+		done,
 		milestones: Object.keys(record.verifier?.milestones ?? {}).length,
+		team: (record.verifier?.bench?.team_run ?? null) !== null,
+		checked: done || !valid ? null : (checkCompletion(checkable) ?? null),
 	};
 };
 
-/** Why a run is left out of the export, or undefined for one it takes: a valid score whose agent reached a milestone or met the objective. */
+/**
+ * Why a run is left out of the export, or undefined for one it takes: a valid score whose agent reached a milestone or met the objective, as the harness scored it
+ * or as its telemetry check found (a bench answer whispered before whispers counted, a free play run no verifier scores).
+ */
 export const leftOut = (run: Run, mainModel: string): string | undefined => {
 	if (!run.mainModel.includes(mainModel)) return `main model ${run.mainModel}`;
 
 	if (!run.valid) return "not a valid score";
 
-	if (!run.done && run.milestones === 0) return "no milestone";
+	if (!run.done && run.milestones === 0 && run.checked?.done !== true) return run.checked === null ? "no milestone" : `failed its ${run.checked.check} check`;
 
 	return undefined;
 };
@@ -75,11 +99,27 @@ const STALL_MS = 120_000;
 /** Grace after the last game action, for the turns that read its outcome. */
 const STALL_GRACE_MS = 30_000;
 
+/** Why a run's useful part ends early (`tailStart`). */
+export type TailWhy = "death-spiral" | "stall" | "team-tail";
+
+/** When a team player's useful part ends: half a minute after its last productive game action, when it took turns after that; at its first turn when it took none. */
+const teamTail = (play: Play): number | undefined => {
+	const last = (play.productive ?? play.actions).reduce((latest, at) => Math.max(latest, at), Number.NEGATIVE_INFINITY);
+	const lastTurn = play.turns.at(-1)?.start;
+
+	if (lastTurn === undefined) return undefined;
+
+	if (!Number.isFinite(last)) return play.turns[0]?.start;
+
+	return lastTurn > last + STALL_GRACE_MS ? last + STALL_GRACE_MS : undefined;
+};
+
 /**
  * When the run's useful part ends, in ms since the epoch, and why; undefined when it plays to the end. A death spiral ends it at the death that makes it one (the
- * third within two minutes); a long stall, no game action in the last two minutes or more of turns, ends it half a minute after the last game action.
+ * third within two minutes); a long stall, no game action in the last two minutes or more of turns, ends it half a minute after the last game action. A team
+ * player's ends half a minute after its own last productive game action (any but chat): the team's milestones say nothing of what it did after that.
  */
-export const tailStart = (play: Play): { readonly at: number; readonly why: "death-spiral" | "stall" } | undefined => {
+export const tailStart = (play: Play, team = false): { readonly at: number; readonly why: TailWhy } | undefined => {
 	const deaths = play.deaths.toSorted((a, b) => a - b);
 
 	const spiral = deaths.find((death, index) => {
@@ -93,9 +133,13 @@ export const tailStart = (play: Play): { readonly at: number; readonly why: "dea
 	const stall = lastTurn !== undefined && Number.isFinite(lastAction) && lastTurn - lastAction >= STALL_MS ? lastAction + STALL_GRACE_MS : undefined;
 	const spiralAt = spiral === undefined ? undefined : deaths[deaths.indexOf(spiral) + SPIRAL_DEATHS - 1];
 
-	if (spiralAt !== undefined && (stall === undefined || spiralAt <= stall)) return { at: spiralAt, why: "death-spiral" };
+	const cuts = [
+		{ at: spiralAt, why: "death-spiral" as const },
+		{ at: stall, why: "stall" as const },
+		{ at: team ? teamTail(play) : undefined, why: "team-tail" as const },
+	].flatMap(({ at, why }) => (at === undefined ? [] : [{ at, why }]));
 
-	return stall === undefined ? undefined : { at: stall, why: "stall" };
+	return cuts.reduce<{ readonly at: number; readonly why: TailWhy } | undefined>((first, cut) => (first === undefined || cut.at < first.at ? cut : first), undefined);
 };
 
 const ERROR_TEXT = /^exit code [1-9]|\b(?:TypeError|ReferenceError|SyntaxError|RangeError|error TS\d+|BadArgument|ReadOff|NoTarget|WrongScreen|NoItem)\b|ended: ran [\d.]+ s, exit code [1-9]/;

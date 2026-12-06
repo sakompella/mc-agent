@@ -3,17 +3,23 @@ import type { Example, TurnNote } from "./examples.ts";
 /** Tinker's training price for Inkling 2 Mini at a 64K window, in dollars per million tokens. */
 export const TRAINING_USD_PER_MTOK = 0.75;
 
-const quantile = (sorted: readonly number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
+export const quantile = (sorted: readonly number[], q: number): number => sorted[Math.min(sorted.length - 1, Math.floor(q * sorted.length))] ?? 0;
 
-/** The token distribution of `examples`. */
-export const tokenStats = (examples: readonly Example[]) => {
+/**
+ * The token distribution of `examples`. A dry run (`replayed` false) puts each turn's whole run before it as its window, so the tokens of an example and the cost of
+ * training it are not what an export would give: those are null, and only the count and the trained tokens, which do not depend on the window, are reported.
+ */
+export const tokenStats = (examples: readonly Example[], replayed = true) => {
+	const trained = examples.reduce((sum, example) => sum + example.meta.trained, 0);
+
+	if (!replayed) return { examples: examples.length, tokens: null, trained, perExample: null, costUsd: null };
 	const tokens = examples.map((example) => example.meta.tokens).toSorted((a, b) => a - b);
 	const total = tokens.reduce((sum, count) => sum + count, 0);
 
 	return {
 		examples: examples.length,
 		tokens: total,
-		trained: examples.reduce((sum, example) => sum + example.meta.trained, 0),
+		trained,
 		perExample: {
 			mean: Math.round(total / Math.max(1, tokens.length)),
 			p10: quantile(tokens, 0.1),
@@ -40,6 +46,8 @@ export const turnStats = (notes: readonly TurnNote[]) => {
 		tail: count("tail"),
 		unfit: count("unfit"),
 		unchecked: count("unchecked"),
+		idle: count("idle"),
+		chatter: count("chatter"),
 		recoveryShare: kept === 0 ? 0 : notes.filter((note) => note.fate === "kept" && note.recovery).length / kept,
 		flaggedRate: named / Math.max(1, notes.filter((note) => note.fate === "kept" || note.fate === "flagged").length),
 	};

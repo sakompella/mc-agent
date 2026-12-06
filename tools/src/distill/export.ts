@@ -1,11 +1,13 @@
 import { createHash } from "node:crypto";
+import type { Message } from "../../../sandbox/src/records.ts";
 import { compactionFor, gameSummaryRequest } from "../../../sandbox/src/compaction.ts";
 import { duration } from "../../../sandbox/src/main-loop/prompts.ts";
 import { cutExamples, type Example, type TurnNote } from "./examples.ts";
 import { assistantMessage, type CookbookMessage, historyMessage, opening, type ThinkingTarget } from "./protocol.ts";
-import { replay, summaryMessage } from "./replay.ts";
-import { type Run, tailStart } from "./select.ts";
-import { playedAt, readPlay, readTranscript, statedPlayedMs } from "./session.ts";
+import { replay, summaryMessage, type Window } from "./replay.ts";
+import { type Run, type TailWhy, tailStart } from "./select.ts";
+import { type Play, playedAt, readPlay, readTranscript, statedPlayedMs } from "./session.ts";
+import { chatsOnly, idles } from "./targets.ts";
 import type { Writer } from "./summary.ts";
 import type { Tokens } from "./tokens.ts";
 
@@ -20,6 +22,10 @@ export type ExportOptions = {
 	readonly window: number;
 	readonly keepFlagged: boolean;
 	readonly requireCompletionCheck?: boolean;
+	/** Train text-only turns that gave up while nothing ran, and turns that only chat, instead of leaving them untrained (`withheldTurns`). */
+	readonly keepIdle?: boolean;
+	/** Cut and count every turn without compaction or summaries: each turn's window is the run so far, and no summary is asked for. For an audit of the targets. */
+	readonly dryRun?: boolean;
 };
 
 export type RunExport = {
@@ -28,7 +34,7 @@ export type RunExport = {
 	readonly notes: TurnNote[];
 	readonly compactions: number;
 	readonly summaries: { readonly input: number; readonly output: number; readonly cached: number };
-	readonly tail: "death-spiral" | "stall" | null;
+	readonly tail: TailWhy | null;
 };
 
 /** A number in [0, 1) fixed by `text`. */
@@ -37,22 +43,37 @@ const seeded = (text: string): number => createHash("sha256").update(text).diges
 /** A run the export takes nothing from, and why. */
 export type RunSkipped = { readonly kind: "skipped"; readonly why: string };
 
+/** The target turns of `messages` left untrained for what they do: a text-only turn that gave up while nothing of the agent's ran, or one that only chats. */
+export const withheldTurns = (messages: readonly Message[], play: Play, objective: string): Map<number, "idle" | "chatter"> =>
+	new Map(
+		messages.flatMap((message, at): [number, "idle" | "chatter"][] => {
+			if (idles(messages, play, at)) return [[at, "idle"]];
+
+			return chatsOnly(message, objective) ? [[at, "chatter"]] : [];
+		}),
+	);
+
+/** A dry run's windows: each assistant message's turn sees the whole run before it, uncompacted and uncounted. */
+const wholeWindows = (messages: readonly Message[]): Window[] => messages.flatMap((message, at) => (message.role === "assistant" ? [{ at, compaction: null, start: 0, tokens: 0 }] : []));
+
 /**
  * The run replayed as Inkling would have played it, compacting at the harness's thresholds for `options.window` with summaries `writer` writes from the game summary's
  * prompt, and cut into examples, the summary requests among them. A run with nothing to export is skipped, with why.
  */
 export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens, writer: Writer): Promise<RunExport | RunSkipped> => {
-	const transcript = readTranscript(run.agentDir);
+	const play = readPlay(run.agentDir);
+	const transcript = readTranscript(run.agentDir, play.postRun);
 
 	if (transcript === undefined) return { kind: "skipped", why: "no main conversation" };
 
 	if (transcript.tools.some((tool) => tool.name === "compact")) return { kind: "skipped", why: "it has the compact tool (shelley compaction)" };
 
 	if (transcript.messages.some((message) => historyMessage(message) === undefined)) return { kind: "skipped", why: "main conversation contains images: teacher actions depend on unseen input" };
-	const play = readPlay(run.agentDir);
-	const tail = tailStart(play);
+	const tail = tailStart(play, run.team);
 	const tailAt = transcript.messages.findIndex((message) => message.role === "assistant" && tail !== undefined && message.timestamp >= tail.at);
 	const messages = tailAt < 0 ? transcript.messages : transcript.messages.slice(0, tailAt);
+
+	if (!messages.some((message) => message.role === "assistant")) return { kind: "skipped", why: `nothing before its ${tail?.why ?? "tail"}` };
 	const open = opening(transcript.system, transcript.tools);
 	const history = messages.map((message) => historyMessage(message, options.historyThinking));
 	const targets = messages.map((message) => (message.role === "assistant" ? assistantMessage(message, options.thinking === "thinking") : []));
@@ -66,41 +87,47 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	const summaries: { readonly message: CookbookMessage; readonly tokens: number }[] = [];
 	const summaryExamples: Example[] = [];
 
-	const { windows } = await replay({
-		messages,
-		counts,
-		openingTokens,
-		window: options.window,
-		policy: compactionFor(options.window),
-		delay: (compaction) => Math.floor(seeded(`${run.id}/${compaction}`) * (options.jitter + 1)),
-		summarize: async (summarized, at) => {
-			const left = Math.max(0, run.capS * 1000 - Math.max(playedAt(play, messages[at]?.timestamp ?? 0), statedPlayedMs(messages, at)));
-			const request = gameSummaryRequest(summarized, run.objective, duration(Math.ceil(left / 1000)) || "none");
-			const summary = await writer(request);
-			const head = historyMessage(summaryMessage(summary.text, 0)) ?? [];
+	const replayed = async (): Promise<readonly Window[]> =>
+		(
+			await replay({
+				messages,
+				counts,
+				openingTokens,
+				window: options.window,
+				policy: compactionFor(options.window),
+				delay: (compaction) => Math.floor(seeded(`${run.id}/${compaction}`) * (options.jitter + 1)),
+				summarize: async (summarized, at) => {
+					const left = Math.max(0, run.capS * 1000 - Math.max(playedAt(play, messages[at]?.timestamp ?? 0), statedPlayedMs(messages, at)));
+					const request = gameSummaryRequest(summarized, run.objective, duration(Math.ceil(left / 1000)) || "none");
+					const summary = await writer(request);
+					const head = historyMessage(summaryMessage(summary.text, 0)) ?? [];
 
-			const written: CookbookMessage[] = [
-				{ role: "system", content: request.system, trainable: false },
-				{ role: "user", content: request.prompt, trainable: false },
-				{ role: "assistant", content: summary.text, trainable: true },
-			];
+					const written: CookbookMessage[] = [
+						{ role: "system", content: request.system, trainable: false },
+						{ role: "user", content: request.prompt, trainable: false },
+						{ role: "assistant", content: summary.text, trainable: true },
+					];
 
-			const counted = await tokens.messages([...head, ...written]);
-			const [headTokens = 0, ...writtenTokens] = counted.counts;
-			const trained = writtenTokens[2] ?? 0;
+					const counted = await tokens.messages([...head, ...written]);
+					const [headTokens = 0, ...writtenTokens] = counted.counts;
+					const trained = writtenTokens[2] ?? 0;
 
-			spent.input += summary.inputTokens;
-			spent.output += summary.outputTokens;
-			spent.cached += summary.cached ? 1 : 0;
-			summaries.push(...head.map((message) => ({ message, tokens: headTokens })));
-			summaryExamples.push({ messages: written, meta: { run: run.id, kind: "summary", turns: [at], tokens: counted.base + writtenTokens.reduce((total, count) => total + count, 0), trained } });
+					spent.input += summary.inputTokens;
+					spent.output += summary.outputTokens;
+					spent.cached += summary.cached ? 1 : 0;
+					summaries.push(...head.map((message) => ({ message, tokens: headTokens })));
+					summaryExamples.push({ messages: written, meta: { run: run.id, kind: "summary", turns: [at], tokens: counted.base + writtenTokens.reduce((total, count) => total + count, 0), trained } });
 
-			return { text: summary.text, tokens: headTokens };
-		},
-	});
+					return { text: summary.text, tokens: headTokens };
+				},
+			})
+		).windows;
+
+	const windows = options.dryRun === true ? wholeWindows(messages) : await replayed();
+	const withheld = options.keepIdle === true ? undefined : withheldTurns(messages, play, run.objective);
 
 	const { examples, notes } = cutExamples(
-		{ run: run.id, messages, history, targets, counts, targetCounts, open, windows, summaries, tail: tail?.at },
+		{ run: run.id, messages, history, targets, counts, targetCounts, open, windows, summaries, tail: tail?.at, withheld },
 		options.unit,
 		options.window,
 		options.keepFlagged,

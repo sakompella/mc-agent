@@ -1,0 +1,154 @@
+import { createHash } from "node:crypto";
+
+/** What balancing needs of an exported run: its id, its task (`taskOf`) and its trained tokens. */
+export type Weighed = { readonly id: string; readonly task: string; readonly trained: number };
+
+/**
+ * The task a run counts toward: its task id, and for a free play run the first words of its objective too, as every free play run on one template shares one
+ * task id (`free/T3` holds dig-and-pillar runs and soak runs alike).
+ */
+export const taskOf = (run: { readonly task: string; readonly objective: string }): string => {
+	if (!run.task.startsWith("free/")) return run.task;
+	const words = run.objective.toLowerCase().match(/[a-z0-9]+/g) ?? [];
+
+	return `${run.task}:${words.slice(0, 4).join("-")}`;
+};
+
+/** Runs in a fixed order drawn from `seed`: by the hash of the seed and each run's id. */
+export const seededOrder = <T extends { readonly id: string }>(runs: readonly T[], seed: string): T[] => {
+	const key = (run: T): string => createHash("sha256").update(`${seed}:${run.id}`).digest("hex");
+
+	return runs.toSorted((a, b) => key(a).localeCompare(key(b)));
+};
+
+const sum = (values: readonly number[]): number => values.reduce((total, value) => total + value, 0);
+
+/**
+ * The most trained tokens one task may keep so that no task has more than `share` of the total: the largest `c` with `c = share × Σ min(task, c)`. With too few
+ * tasks for the share (share × tasks ≤ 1) no such cap exists above 0, and every task is cut to the smallest one's tokens instead. Infinite when nothing needs a cap.
+ */
+export const taskCap = (totals: readonly number[], share: number): number => {
+	const largest = Math.max(0, ...totals);
+	const over = (cap: number): number => share * sum(totals.map((total) => Math.min(total, cap))) - cap;
+
+	if (share >= 1 || totals.length < 2 || over(largest) >= 0) return Number.POSITIVE_INFINITY;
+
+	if (share * totals.length <= 1) return Math.min(...totals);
+	let [low, high] = [0, largest];
+
+	for (let step = 0; step < 60; step++) {
+		const middle = (low + high) / 2;
+
+		if (over(middle) >= 0) low = middle;
+		else high = middle;
+	}
+
+	return low;
+};
+
+/** Distinct sums `fullest` tracks at most before it merges neighbours, so that a long list of runs stays cheap. */
+const SUM_LIMIT = 4096;
+
+/** The sums reached, each bucket of `width` tokens keeping only its largest. */
+const thinned = (reached: ReadonlyMap<number, bigint>, width: number): Map<number, bigint> => {
+	const buckets = new Map<number, readonly [number, bigint]>();
+
+	for (const entry of [...reached].toSorted(([a], [b]) => a - b)) buckets.set(Math.floor(entry[0] / width), entry);
+
+	return new Map(buckets.values());
+};
+
+/** Whether subset `a` of the runs, as a bit mask over their places in the list, comes before `b` of the same sum: at the lowest place where they differ, it has the run. */
+const earlier = (a: bigint, b: bigint): boolean => {
+	const differing = a ^ b;
+
+	return (a & differing & -differing) !== 0n;
+};
+
+/**
+ * The runs of one task whose tokens add up to the most that fits under `cap`, and among subsets of that total the one whose places in the list are lexicographically
+ * earliest. Runs that train nothing are kept. Exact while at most `SUM_LIMIT` distinct sums are reached; past that, sums within cap/`SUM_LIMIT` tokens of each other
+ * merge into the larger, so the total is a bounded best fit that can fall short of the maximum.
+ */
+const fullest = (runs: readonly Weighed[], cap: number): Weighed[] => {
+	if (cap === Number.POSITIVE_INFINITY) return [...runs];
+	const heavy = runs.filter((run) => run.trained > 0);
+	let reached = new Map<number, bigint>([[0, 0n]]);
+
+	for (const [index, run] of heavy.entries()) {
+		const next = new Map(reached);
+
+		for (const [total, chosen] of reached) {
+			const [sumWith, withRun] = [total + run.trained, chosen | (1n << BigInt(index))];
+			const rival = next.get(sumWith);
+
+			if (sumWith <= cap && (rival === undefined || earlier(withRun, rival))) next.set(sumWith, withRun);
+		}
+
+		reached = next.size > SUM_LIMIT ? thinned(next, cap / SUM_LIMIT) : next;
+	}
+
+	const chosen = reached.get(Math.max(...reached.keys())) ?? 0n;
+
+	return runs.filter((run) => run.trained === 0 || (chosen >> BigInt(heavy.indexOf(run))) % 2n === 1n);
+};
+
+type Retained = ReadonlyMap<string, readonly Weighed[]>;
+
+const totalOf = (list: readonly Weighed[]): number => sum(list.map((run) => run.trained));
+
+const totalsOf = (retained: Retained): number[] => [...retained.values()].map(totalOf);
+
+const idsOf = (retained: Retained): Set<string> => new Set([...retained.values()].flatMap((list) => list.map((run) => run.id)));
+
+/** Each task cut, from all its runs, to the cap that `taskCap` finds for the totals `retained` has. */
+const trimmed = (all: Retained, retained: Retained, share: number): Retained => {
+	const cap = taskCap(totalsOf(retained), share);
+
+	return new Map([...all].map(([task, list]) => [task, fullest(list, cap)]));
+};
+
+const emptied = (retained: Retained): number => totalsOf(retained).filter((total) => total === 0).length;
+
+/**
+ * The runs kept under a cap on each task's share of trained tokens (`taskCap`). A task over the cap keeps the whole runs that add up to the most under it (`fullest`,
+ * the earlier in seeded order on a tie), so the same corpus and seed always keep the same ones. The shares that count are those of the tokens kept, and a task that
+ * cannot fill its cap with whole runs leaves the others over their share, so the cut is checked against the totals kept and repeated: the cap of the totals kept,
+ * applied to each task's original runs, until no task is over its share. When whole runs cannot meet the share, or the cut that would meet it empties a task, the
+ * first cut stands and the audit reports the share it leaves (`corpusAudit`). A corpus of one task is not capped.
+ */
+export const capTaskShare = (runs: readonly Weighed[], share: number, seed: string): Set<string> => {
+	const all: Retained = new Map([...Map.groupBy(runs, (run) => run.task)].map(([task, list]) => [task, seededOrder(list, seed)]));
+	const first = trimmed(all, all, share);
+
+	const settle = (retained: Retained): Retained => {
+		if (taskCap(totalsOf(retained), share) === Number.POSITIVE_INFINITY) return retained;
+		const next = trimmed(all, retained, share);
+
+		return emptied(next) > emptied(first) || sum(totalsOf(next)) >= sum(totalsOf(retained)) ? first : settle(next);
+	};
+
+	return idsOf(settle(first));
+};
+
+/**
+ * The validation runs of a split that keeps each task's share of runs: `share` of all runs, rounded, held out, each task giving its proportional part (largest
+ * remainders first, never every run of a task) in seeded order. A run's examples all go to one side.
+ */
+export const splitRuns = (runs: readonly { readonly id: string; readonly task: string }[], share: number, seed: string): Set<string> => {
+	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()].toSorted(([a], [b]) => a.localeCompare(b));
+	const wanted = Math.round(share * runs.length);
+	const exact = byTask.map(([, list]) => share * list.length);
+	const parts = exact.map(Math.floor);
+	const spare = byTask.map((_, index) => index).toSorted((a, b) => (exact[b] ?? 0) - (parts[b] ?? 0) - ((exact[a] ?? 0) - (parts[a] ?? 0)) || a - b);
+
+	for (const index of spare.slice(0, Math.max(0, wanted - sum(parts)))) parts[index] = (parts[index] ?? 0) + 1;
+
+	return new Set(
+		byTask.flatMap(([, list], index) =>
+			seededOrder(list, seed)
+				.slice(0, Math.min(parts[index] ?? 0, list.length - 1))
+				.map((run) => run.id),
+		),
+	);
+};

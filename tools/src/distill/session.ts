@@ -61,7 +61,21 @@ export const orderToolResults = (messages: readonly Message[]): Message[] =>
 		];
 	});
 
-const isPostRun = (message: Message): boolean => message.role === "user" && messageText(message.content).endsWith(RUN_OVER);
+/** The post-run event's first sentence, which every version of it has kept while the rest of its text changed. */
+const POST_RUN_OPENING = RUN_OVER.slice(0, RUN_OVER.indexOf(".") + 1);
+
+/** An event's text without the time in front of it (`timed`). */
+export const unstamped = (text: string): string => text.replace(/^\[[^\]]*\] /, "");
+
+const isPostRun = (message: Message, postRunAt: number | undefined): boolean =>
+	(message.role === "user" && unstamped(messageText(message.content)).startsWith(POST_RUN_OPENING)) || (postRunAt !== undefined && message.timestamp >= postRunAt);
+
+/** The messages of play: those before the post-run event, or before the first message at or after `postRunAt`, when the trace says the post-run phase started. */
+export const duringPlay = <T extends Message>(messages: readonly T[], postRunAt?: number): T[] => {
+	const end = messages.findIndex((message) => isPostRun(message, postRunAt));
+
+	return end < 0 ? [...messages] : messages.slice(0, end);
+};
 
 /** The system prompt as pi-ai renders a system message: its content, then its sections, joined by blank lines (`getSystemMessageText`). */
 const systemText = (message: Extract<Message, { role: "system" }>): string =>
@@ -69,9 +83,10 @@ const systemText = (message: Extract<Message, { role: "system" }>): string =>
 
 /**
  * The run's main conversation in order, without its compactions: entries other than system, user, assistant and tool-result ones (summaries, the compact tool's
- * edits) are left out, and so are later system messages, which restate the first. Undefined for a run without a store or a system message.
+ * edits) are left out, and so are later system messages, which restate the first. It ends before the post-run event, or before the first message at or after
+ * `postRunAt`, when the trace says the post-run phase started. Undefined for a run without a store or a system message.
  */
-export const readTranscript = (runDir: string): Transcript | undefined => {
+export const readTranscript = (runDir: string, postRunAt?: number): Transcript | undefined => {
 	const entries = mainEntries(runDir);
 	const first = entries.flatMap((entry) => (entry.kind === "pi.system" ? (entry.model ?? []) : [])).find((message) => message.role === "system");
 
@@ -82,55 +97,107 @@ export const readTranscript = (runDir: string): Transcript | undefined => {
 		.flatMap((entry) => entry.model ?? [])
 		.filter((message) => message.role !== "assistant" || !EXCLUDED_STOP_REASONS.has(message.stopReason));
 
-	const end = all.findIndex(isPostRun);
-
-	return { system: systemText(first), tools: first.toolsAdded ?? [], messages: orderToolResults(end < 0 ? all : all.slice(0, end)) };
+	return { system: systemText(first), tools: first.toolsAdded ?? [], messages: orderToolResults(duringPlay(all, postRunAt)) };
 };
 
-/** What the trace says of a run's play: when each main turn started and how much was played by then, the deaths and the game actions, in ms since the epoch. */
+/** A time span, in ms since the epoch: `[start, end]`. */
+export type Span = readonly [start: number, end: number];
+
+/**
+ * What the trace says of a run's play: when each main turn started and how much was played by then, the deaths and the game actions, in ms since the epoch. A trace
+ * that has them also says which game actions were productive (all but chat, and those that did not fail), when something of the agent's ran (`busy`: a bash
+ * command, a program connected to the broker or a heartbeat it set, which keep the harness from nudging), and when the post-run phase started.
+ */
 export type Play = {
 	readonly turns: readonly { readonly start: number; readonly playedMs: number; readonly latencyMs?: number; readonly failed?: boolean }[];
 	readonly deaths: readonly number[];
 	readonly actions: readonly number[];
 	readonly said?: boolean;
+	readonly productive?: readonly number[];
+	readonly busy?: readonly Span[];
+	readonly postRun?: number;
 };
 
-type TraceLine = {
+/** A line of the broker's trace; only the fields the distill readers use. */
+export type TraceLine = {
 	readonly kind?: string;
 	readonly name?: string;
 	readonly parent?: string | null;
 	readonly start?: string;
+	/** Null or absent for a span the trace never closed (an interrupted execution). */
+	readonly end?: string | null;
 	readonly status?: string;
-	readonly attrs?: { readonly playedMs?: number; readonly latencyMs?: number };
+	readonly attrs?: {
+		readonly playedMs?: number;
+		readonly latencyMs?: number;
+		readonly ms?: number;
+		readonly every?: boolean;
+		readonly id?: string;
+		readonly heartbeat?: string;
+	};
 };
 
-export const readPlay = (runDir: string): Play => {
+/** The run's trace lines in order; none for a run without a trace. */
+export const readTrace = (runDir: string): TraceLine[] => {
 	const path = join(runDir, "control", "trace.jsonl");
 
-	const lines = existsSync(path)
+	return existsSync(path)
 		? readFileSync(path, "utf8")
 				.split("\n")
 				.flatMap((line): TraceLine[] => {
 					try {
-						// SAFETY: a trace line is the broker's JSON object; only the fields read below are used, each checked where it is read.
+						// SAFETY: a trace line is the broker's JSON object; only the fields read by the distill readers are used, each checked where it is read.
 						return line.length === 0 ? [] : [JSON.parse(line) as TraceLine];
 					} catch {
 						return [];
 					}
 				})
 		: [];
+};
 
-	const at = (line: TraceLine): number => Date.parse(line.start ?? "");
+export const startOf = (line: TraceLine): number => Date.parse(line.start ?? "");
+
+/** A span's end; one the trace never closed (no `end`, or a null one) lasted to the end of the run. */
+export const spanEnd = (line: TraceLine): number => (line.end === undefined || line.end === null ? Number.POSITIVE_INFINITY : Date.parse(line.end));
+
+/**
+ * When something of the agent's ran, from the trace's bash and execution spans and every heartbeat it set, from when it was set for its `ms`, or until it was
+ * cancelled when that came first. A recurring heartbeat (`every`) that was cancelled ran until the cancel, however many beats came before it. The harness nudges
+ * only at a stop with none of these, and a run's idle tail ends at the last of them (`idleTail`).
+ */
+export const busySpans = (lines: readonly TraceLine[]): Span[] => {
+	const cancelled = new Map(
+		lines.flatMap((line) => (line.kind === "event" && line.name === "heartbeat.cancel" && line.attrs?.heartbeat !== undefined ? [[line.attrs.heartbeat, startOf(line)] as const] : [])),
+	);
+
+	return lines.flatMap((line): Span[] => {
+		if (line.kind === "bash" || line.kind === "execution") return [[startOf(line), spanEnd(line)]];
+
+		if (line.kind !== "event" || line.name !== "heartbeat") return [];
+		const due = startOf(line) + (line.attrs?.ms ?? 0);
+		const cancel = cancelled.get(line.attrs?.id ?? "");
+
+		return [[startOf(line), line.attrs?.every === true && cancel !== undefined ? cancel : Math.min(due, cancel ?? Number.POSITIVE_INFINITY)]];
+	});
+};
+
+export const readPlay = (runDir: string): Play => {
+	const lines = readTrace(runDir);
+	const busy = busySpans(lines);
+	const postRun = lines.find((line) => line.kind === "phase" && line.name === "post-run");
 
 	return {
 		turns: lines.flatMap((line) =>
 			line.kind === "turn" && line.name === "main" && line.parent === null
-				? [{ start: at(line), playedMs: line.attrs?.playedMs ?? 0, latencyMs: line.attrs?.latencyMs ?? 0, failed: line.status === "error" }]
+				? [{ start: startOf(line), playedMs: line.attrs?.playedMs ?? 0, latencyMs: line.attrs?.latencyMs ?? 0, failed: line.status === "error" }]
 				: [],
 		),
-		deaths: lines.flatMap((line) => (line.kind === "event" && line.name === "death" ? [at(line)] : [])),
+		deaths: lines.flatMap((line) => (line.kind === "event" && line.name === "death" ? [startOf(line)] : [])),
 		said: lines.some((line) => line.kind === "game-action" && line.name === "say"),
-		actions: lines.flatMap((line) => (line.kind === "game-action" ? [at(line)] : [])),
+		actions: lines.flatMap((line) => (line.kind === "game-action" ? [startOf(line)] : [])),
+		productive: lines.flatMap((line) => (line.kind === "game-action" && line.name !== "say" && line.status !== "error" ? [startOf(line)] : [])),
+		busy: busy.length > 0 ? busy : undefined,
+		postRun: postRun === undefined ? undefined : startOf(postRun),
 	};
 };
 
