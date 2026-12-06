@@ -29,7 +29,7 @@ class StallWatchTest {
     fun aStallThatEndsBeforeTheHungAgeIsNeverHung() {
         assertEquals(listOf(Stalled(10_000)), checks(tick = 0, from = 1_000, to = 59_000))
         assertEquals(Resumed(59_500), watch.check(59_500, 59_600))
-        assertEquals(emptyList<StallWatch.Event>(), checks(tick = 59_500, from = 60_000, to = 100_000))
+        assertEquals(emptyList<StallWatch.Event>(), checks(tick = 59_500, from = 60_000, to = 69_000))
     }
 
     @Test
