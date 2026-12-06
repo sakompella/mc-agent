@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory
 
 class TickWatchdogTest {
     private var now = 0L
-    private var lastTick: Long? = 0L
+    private var lastTick = 0L
     private val halts = mutableListOf<Int>()
     private val dumps = mutableListOf<String>()
     private val watchdog = TickWatchdog({ lastTick }, { now }, { "dump".also(dumps::add) }, halts::add, LoggerFactory.getLogger("lamo-test"))
@@ -22,7 +22,7 @@ class TickWatchdogTest {
     fun aClientThatTicksIsNeverHalted() {
         for (second in 1..120) {
             lastTick = second * 1_000L
-            now = lastTick!!
+            now = lastTick
             watchdog.check()
         }
         assertEquals(emptyList<Int>(), halts)
