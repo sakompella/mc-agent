@@ -31,7 +31,21 @@ const fixture = (dir: string, messages: readonly Message[]): void => {
 	db.close();
 };
 
-const run = (agentDir: string) => ({ id: "r", agentDir, task: "test", objective: "test", capS: 100, mainModel: "sonnet", valid: true, done: true, milestones: 0, team: false, checked: null });
+const run = (agentDir: string) => ({
+	id: "r",
+	runDir: agentDir,
+	agentDir,
+	binary: false,
+	task: "test",
+	objective: "test",
+	capS: 100,
+	mainModel: "sonnet",
+	valid: true,
+	done: true,
+	milestones: 0,
+	team: false,
+	checked: null,
+});
 
 const options = { thinking: "actions", unit: "segment", window: 65536, jitter: 0, keepFlagged: false } satisfies Parameters<typeof exportRun>[1];
 

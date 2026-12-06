@@ -1,0 +1,54 @@
+import { expect, test } from "bun:test";
+import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { leftOut, readRun } from "../src/distill/select.ts";
+
+type Verifier = { readonly done: boolean; readonly milestones?: Readonly<Record<string, number>>; readonly bench?: Readonly<Record<string, number | string | null>> };
+
+/** A scored, valid run record of `task` played by Sonnet, with `verifier`, its trace under `../../programming-runs/<id>`. */
+const record = (task: string, verifier: Verifier) => ({
+	outcome: "scored",
+	task: { id: task, objective: "Answer the player's question.", cap_s: 90 },
+	agent: { models: { main: "anthropic/claude-sonnet-5-5" }, run_dir: "/elsewhere/programming-runs/run" },
+	files: { trace: "../../programming-runs/run/control/trace.jsonl" },
+	validity: { status: "ok" },
+	verifier,
+});
+
+const withRun = (run: ReturnType<typeof record>, check: (dir: string, root: string) => void): void => {
+	const root = mkdtempSync(join(tmpdir(), "distill-select-"));
+	const dir = join(root, "logs", "runs", "run");
+
+	try {
+		mkdirSync(dir, { recursive: true });
+		writeFileSync(join(dir, "run.json"), JSON.stringify(run));
+		check(dir, root);
+	} finally {
+		rmSync(root, { recursive: true });
+	}
+};
+
+test("a micro-skill run counts only when done: a wrong answer reaches two milestones and is left out, while a long task's milestone still counts", () => {
+	const wrong = { done: false, milestones: { pen_approached: 3, answered: 9 }, bench: { milestones_reached: 2, milestones_total: 3, said: "there are 5 cows" } };
+	const right = { ...wrong, done: true, milestones: { ...wrong.milestones, answered_right: 9 } };
+	const iron = { done: false, milestones: { stone_age: 300 }, bench: { iron_ingots_held: 0 } };
+
+	const verdicts = [record("bench/M4", wrong), record("bench/M4", right), record("bench/T13", iron)].map((run) => {
+		let verdict: string | undefined;
+
+		withRun(run, (dir) => {
+			const read = readRun(dir);
+
+			verdict = read === undefined ? "unread" : leftOut(read, "sonnet");
+		});
+
+		return verdict;
+	});
+
+	expect(verdicts).toEqual(["not done", undefined, undefined]);
+});
+
+test("the agent directory resolves from the record's trace path, so a record copied off its host still finds its records", () => {
+	withRun(record("bench/M4", { done: true }), (dir, root) => expect(readRun(dir)?.agentDir).toBe(join(root, "logs", "programming-runs", "run")));
+});

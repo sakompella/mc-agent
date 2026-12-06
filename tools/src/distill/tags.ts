@@ -22,6 +22,8 @@ export type TaggedRun = {
 	readonly frames: boolean;
 	readonly reads: readonly string[];
 	readonly agentDir: string;
+	/** The task's time limit, in seconds: a short task's idle tail limit is a third of it. */
+	readonly capS: number;
 };
 
 /** Errors of code written against the SDK with a wrong shape: type errors from `tsc`, runtime type errors, and the SDK's refusals of a wrong argument. */
@@ -175,7 +177,10 @@ const quitEarly = (evidence: TagEvidence, idleTailMs: number): boolean => eviden
 
 const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective));
 
-/** Record-backed failure tags, an idle tail of `idleTailMs` or more counting as quitting early; successful runs can still have model errors, slow turns or false claims. */
+/**
+ * Record-backed failure tags, an idle tail of `idleTailMs` or more, or of a third of the task's cap when that is less, counting as quitting early; successful
+ * runs can still have model errors, slow turns or false claims.
+ */
 export const tagRun = (run: TaggedRun, idleTailMs: number = LIMITS.idleTailMs): Tagged => {
 	const evidence = { ...evidenceOf(run.agentDir), falseClaims: claimEvidence(run) };
 	const tags: FailureTag[] = [];
@@ -192,7 +197,7 @@ export const tagRun = (run: TaggedRun, idleTailMs: number = LIMITS.idleTailMs): 
 
 	if (rereadLoop(evidence)) tags.push("doc_reread_loop");
 
-	if (quitEarly(evidence, idleTailMs)) tags.push("early_quit");
+	if (quitEarly(evidence, Math.min(idleTailMs, (run.capS * 1000) / 3))) tags.push("early_quit");
 
 	if ((run.said !== undefined || /\b(?:answer|say|tell)\b/i.test(run.objective)) && !(run.said ?? evidence.said)) tags.push("no_answer");
 
