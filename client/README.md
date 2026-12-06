@@ -52,10 +52,10 @@ name because the evaluator clears its inventory and advancements.
 
 The options template sets `inactivityFpsLimit:"minimized"`. Idle clients keep their loop rate: 120 cycles a second, drawing frames on demand (`mod/README.md`, "Frames drawn on demand"). Minecraft still limits iconified windows, but cage does not iconify the game. The hidden-mode throttle mixin applies only to launches with `-Dlamo.hidden=true`, not the Linux cage launcher.
 
-`linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of a Linux host, detached with a pid file and logs, with its own player name, bridge port, token file and render node per set. `RUNBOOK.md` ("Client on a Linux host") has the commands, the pinned nixpkgs and `tools/mc.sh`'s `MC_CLIENT_*` keys.
+`linux/run.sh` starts one client under `cage` (headless Wayland, XWayland) on a render node of a Linux host, detached with a pid file and logs, with its own player name, bridge port, token file and render node per set. With `--renderer llvmpipe` (`MC_CLIENT_RENDERER=llvmpipe`) it needs no render node: the game draws with the pinned Mesa's software OpenGL, for a CPU-only host. `RUNBOOK.md` ("Client on a Linux host") has the commands, the pinned nixpkgs and `tools/mc.sh`'s `MC_CLIENT_*` keys.
 
 - Each set gets its own instance in `run/client/<name>/instance/`, built by `setup-instances.ts --instance sodium-min --dest ... --port ... --token-file ...` (the same mods, config and `options.txt` as `sodium-min`) and rebuilt on every start. The token file is `run/client/<name>/bridge-token`, made on the first start; for the default set (the player in `client/player_name.txt`) it is `run/bridge-token`.
-- `client/main/` is shared, and holds Linux natives on the Linux host. `in_cage.sh` is what runs inside cage: it sets the output to 854x480, points the JVM at the system Mesa and focuses the game window, which XWayland input needs.
+- `client/main/` is shared, and holds Linux natives on the Linux host. `in_cage.sh` is what runs inside cage: it sets the output to 854x480, points the JVM at the system Mesa (or, with `--renderer llvmpipe`, the pinned Mesa's llvmpipe) and focuses the game window, which XWayland input needs.
 - Not on Linux: the guard and `-Dlamo.hidden` (macOS only). `make-launch-cmd` is the Mac's command (macOS JDK path and natives); the Linux client is launched through portablemc.
 
 ## Notes

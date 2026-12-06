@@ -91,7 +91,9 @@ const linuxClient = (set: McSet): ClientSide => {
 		start: async () => {
 			if (await running()) return out("client already running\n");
 
-			await must(runSh("start", "--node", set.value("MC_CLIENT_NODE") || "128", "--server", `${set.value("MC_SERVER_HOST") || "127.0.0.1"}:${set.value("MC_SERVER_PORT") || "25565"}`), {
+			const renderer = set.value("MC_CLIENT_RENDERER") ? ["--renderer", set.value("MC_CLIENT_RENDERER")] : [];
+
+			await must(runSh("start", "--node", set.value("MC_CLIENT_NODE") || "128", ...renderer, "--server", `${set.value("MC_SERVER_HOST") || "127.0.0.1"}:${set.value("MC_SERVER_PORT") || "25565"}`), {
 				env: set.env,
 				stdout: "inherit",
 			});

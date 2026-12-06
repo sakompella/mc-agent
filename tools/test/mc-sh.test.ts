@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { playerOnline } from "../src/mc/game.ts";
 import { cleanEnvironment, executable, RECORDING } from "./fake-host.ts";
@@ -98,6 +98,15 @@ const clientHost = async () => {
 
 	return host;
 };
+
+test("with MC_CLIENT_SSH, up passes the set's MC_CLIENT_RENDERER to the client host's run.sh", async () => {
+	const host = await clientHost();
+
+	appendFileSync(join(host.root, "run", "site.env"), "MC_CLIENT_RENDERER=llvmpipe\n");
+	await host.mc(["up"]);
+
+	expect(host.recorded()).toContain(`ssh clienthost . lamo/env.sh && ${CLIENT_RUN_SH} start --name lamo --port 8771 --node 129 --renderer llvmpipe --server 127.0.0.1:25599`);
+});
 
 test("with MC_CLIENT_SSH, up starts the client on its host with its set and server address, and launchd stays out of it", async () => {
 	const host = await clientHost();
