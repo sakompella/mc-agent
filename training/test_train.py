@@ -7,15 +7,148 @@ import unittest
 from contextlib import ExitStack
 from pathlib import Path
 from types import SimpleNamespace
-from typing import cast
+from typing import Any, cast
 from unittest.mock import AsyncMock, patch
 
 import tinker
 import torch
-from tinker_cookbook.renderers import TrainOnWhat
+from tinker_cookbook.renderers.tml_v0 import TmlV0Renderer
+from tinker_cookbook.tokenizer_utils import get_tokenizer
 from tinker_cookbook.utils import ml_log
+from tml_renderers import chat
+from tml_renderers.tinker import token_spans_to_tinker_model_input
 
+import tokens
 import train
+
+TOOLS = [
+    {
+        "name": name,
+        "description": f"Run {name}",
+        "input_schema": {
+            "type": "object",
+            "properties": {"command": {"type": "string"}},
+            "required": ["command"],
+        },
+    }
+    for name in ("bash", "read")
+]
+
+
+def call(id, name, arguments):
+    return {
+        "type": "function",
+        "id": id,
+        "function": {"name": name, "arguments": json.dumps(arguments)},
+    }
+
+
+# An exported conversation, and below it the Anthropic request the main loop sends for it.
+CONVERSATION: list[Any] = [
+    {"role": "system", "content": "You play Minecraft.", "trainable": False},
+    {
+        "role": "tool_declare",
+        "content": json.dumps(
+            [
+                {
+                    "type": "function",
+                    "function": {
+                        "name": tool["name"],
+                        "description": tool["description"],
+                        "parameters": tool["input_schema"],
+                    },
+                }
+                for tool in TOOLS
+            ]
+        ),
+        "trainable": False,
+    },
+    {"role": "user", "content": "Make a crafting table.", "trainable": False},
+    {
+        "role": "assistant",
+        "content": [
+            {"type": "thinking", "thinking": "Look first."},
+            {"type": "text", "text": "Checking."},
+        ],
+        "tool_calls": [
+            call("toolu_1", "bash", {"command": "ls"}),
+            call("toolu_2", "read", {"command": "a.ts"}),
+        ],
+        "trainable": True,
+    },
+    {"role": "tool", "content": "a.ts", "tool_call_id": "toolu_1", "name": "bash"},
+    {"role": "tool", "content": "", "tool_call_id": "toolu_2", "name": "read"},
+    {"role": "assistant", "content": "I'm done.", "trainable": False},
+    {"role": "user", "content": "Keep working.", "trainable": False},
+    {
+        "role": "assistant",
+        "content": [{"type": "thinking", "thinking": "Fine."}],
+        "tool_calls": [call("toolu_3", "bash", {"command": "bun x.ts", "timeout": 5})],
+        "trainable": True,
+    },
+]
+REQUEST: dict[str, Any] = {
+    "system": "You play Minecraft.",
+    "tools": TOOLS,
+    "messages": [
+        {"role": "user", "content": "Make a crafting table."},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "Look first.", "signature": "inkling"},
+                {"type": "text", "text": "Checking."},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_1",
+                    "name": "bash",
+                    "input": {"command": "ls"},
+                },
+                {
+                    "type": "tool_use",
+                    "id": "toolu_2",
+                    "name": "read",
+                    "input": {"command": "a.ts"},
+                },
+            ],
+        },
+        {
+            "role": "user",
+            "content": [
+                {"type": "tool_result", "tool_use_id": "toolu_1", "content": "a.ts"},
+                {"type": "tool_result", "tool_use_id": "toolu_2", "content": ""},
+            ],
+        },
+        {"role": "assistant", "content": [{"type": "text", "text": "I'm done."}]},
+        {"role": "user", "content": "Keep working."},
+        {
+            "role": "assistant",
+            "content": [
+                {"type": "thinking", "thinking": "Fine.", "signature": "inkling"},
+                {
+                    "type": "tool_use",
+                    "id": "toolu_3",
+                    "name": "bash",
+                    "input": {"command": "bun x.ts", "timeout": 5},
+                },
+            ],
+        },
+        {"role": "user", "content": "Go on."},
+    ],
+}
+
+
+def decode(ids, effort=0.9):
+    tokenizer = train.inkling(effort).tokenizer
+    return "".join(
+        f"<{tokenizer.decode_special(i)}>"
+        if tokenizer.is_special_token(i)
+        else tokenizer.decode([i])
+        for i in ids
+    )
+
+
+def trained(model_input, weights):
+    return [i for i, w in zip(model_input.to_ints(), weights.tolist()) if w > 0]
 
 
 def ready(value):
@@ -214,11 +347,8 @@ class DatasetTest(unittest.TestCase):
                 )
                 + "\n"
             )
-            with (
-                patch.object(train, "get_tokenizer"),
-                patch.object(train, "TmlV0Renderer") as renderer,
-            ):
-                renderer.return_value.build_supervised_example.return_value = (
+            with patch.object(train, "render_example") as render:
+                render.return_value = (
                     model_input,
                     torch.tensor([0.0, 0.0, 1.0, 1.0, 1.0]),
                 )
@@ -227,16 +357,9 @@ class DatasetTest(unittest.TestCase):
                 self.assertEqual(
                     dataset.get_batch(0)[0].loss_fn_inputs["weights"].data, [0, 1, 1, 1]
                 )
-                self.assertEqual(
-                    renderer.return_value.build_supervised_example.call_args.args[1],
-                    TrainOnWhat.CUSTOMIZED,
-                )
-                self.assertEqual(
-                    renderer.return_value.build_supervised_example.call_args.kwargs[
-                        "effort"
-                    ],
-                    0.9,
-                )
+                self.assertEqual(render.call_args.args[1:], (0.9, False))
+                train.ConversationsBuilder(file_path=str(source), mask_thinking=True)()
+                self.assertEqual(render.call_args.args[1:], (0.9, True))
                 with self.assertRaisesRegex(ValueError, "above"):
                     train.ConversationsBuilder(file_path=str(source), max_length=4)()
             source.write_text(
@@ -249,11 +372,7 @@ class DatasetTest(unittest.TestCase):
                 )
                 + "\n"
             )
-            with (
-                patch.object(train, "get_tokenizer"),
-                patch.object(train, "TmlV0Renderer"),
-                self.assertRaisesRegex(ValueError, "only assistant"),
-            ):
+            with self.assertRaisesRegex(ValueError, "only assistant"):
                 train.ConversationsBuilder(file_path=str(source))()
 
     def test_optional_validation_and_configurable_cadence(self):
@@ -269,6 +388,18 @@ class DatasetTest(unittest.TestCase):
         )
         self.assertEqual(config.eval_every, 2)
         self.assertEqual(len(config.evaluator_builders), 1)
+        config = train.build_config(
+            train.Run(
+                file_path="train.jsonl",
+                log_path="logs",
+                validation_file_path="validation.jsonl",
+                mask_thinking=True,
+            )
+        )
+        builder = cast(train.ConversationsBuilder, config.dataset_builder)
+        evaluator = cast(train.ForwardValidationBuilder, config.evaluator_builders[0])
+        self.assertTrue(builder.mask_thinking)
+        self.assertTrue(evaluator.dataset_builder.mask_thinking)
         with self.assertRaisesRegex(ValueError, "eval_every"):
             train.build_config(
                 train.Run(
@@ -278,6 +409,76 @@ class DatasetTest(unittest.TestCase):
                     eval_every=0,
                 )
             )
+
+
+class NativeRenderingTest(unittest.TestCase):
+    def test_training_renders_what_serving_renders_for_the_request(self):
+        for effort in (0.6, 0.9):
+            model_input, _ = train.render_example(CONVERSATION, effort)
+            spans, _ = train.inkling(effort).render_for_completion(
+                chat.MessageList.from_anthropic_messages(
+                    REQUEST["messages"],
+                    system=REQUEST["system"],
+                    tools=REQUEST["tools"],
+                )
+            )
+            serving = token_spans_to_tinker_model_input(spans).to_ints()
+            ids = model_input.to_ints()
+            self.assertEqual(ids, serving[: len(ids)])
+            self.assertEqual(
+                decode(serving[len(ids) :], effort),
+                "<message_user><content_text>Go on.<end_message>",
+            )
+            self.assertTrue(
+                decode(ids, effort).startswith("<message_system>tool_declare")
+            )
+
+    def test_trained_tokens_carry_tool_author_names_and_turn_ends(self):
+        self.assertEqual(
+            decode(trained(*train.render_example(CONVERSATION))),
+            "<message_model><content_thinking>Look first.<end_message>"
+            "<message_model><content_text>Checking.<end_message>"
+            '<message_model>bash<content_invoke_tool_json>{"name":"bash","args":{"command":"ls"}}<end_message>'
+            '<message_model>read<content_invoke_tool_json>{"name":"read","args":{"command":"a.ts"}}<end_message>'
+            "<content_model_end_sampling>"
+            "<message_model><content_thinking>Fine.<end_message>"
+            '<message_model>bash<content_invoke_tool_json>{"name":"bash","args":{"command":"bun x.ts","timeout":5}}<end_message>'
+            "<content_model_end_sampling>",
+        )
+
+    def test_mask_thinking_zeroes_thinking_and_keeps_it_in_history(self):
+        plain, weights = train.render_example(CONVERSATION)
+        masked, masked_weights = train.render_example(CONVERSATION, mask_thinking=True)
+        self.assertEqual(masked.to_ints(), plain.to_ints())
+        self.assertIn("Look first.", decode(masked.to_ints()))
+        self.assertTrue(bool((masked_weights <= weights).all()))
+        dropped = [
+            i
+            for i, w, m in zip(
+                plain.to_ints(), weights.tolist(), masked_weights.tolist()
+            )
+            if w > 0 and m == 0
+        ]
+        self.assertEqual(
+            decode(dropped),
+            "<message_model><content_thinking>Look first.<end_message>"
+            "<message_model><content_thinking>Fine.<end_message>",
+        )
+        self.assertNotIn("I'm done.", decode(trained(masked, masked_weights)))
+        self.assertIn("<message_model>bash", decode(trained(masked, masked_weights)))
+
+    def test_exporter_counts_add_up_to_the_native_render(self):
+        renderer = TmlV0Renderer(get_tokenizer(train.MODEL))
+        for effort in (0.6, 0.9):
+            answer = tokens.counts(renderer, CONVERSATION, effort)
+            model_input, _ = train.render_example(CONVERSATION, effort)
+            self.assertEqual(answer["base"] + sum(answer["counts"]), model_input.length)
+
+    def test_refuses_what_serving_cannot_read(self):
+        with self.assertRaisesRegex(ValueError, "effort"):
+            train.render_example(CONVERSATION, 1.0)
+        with self.assertRaisesRegex(ValueError, "unsupported role"):
+            train.render_example([{"role": "developer", "content": "x"}])
 
 
 if __name__ == "__main__":

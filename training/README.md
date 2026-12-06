@@ -1,15 +1,18 @@
 # training
 
-Inkling's side of distillation, in Tinker's own Python (ADR-0046): token counts, the render check and supervised fine-tuning through Tinker. The examples come from `bun tools/src/distill-export.ts` (`RUNBOOK.md`, "Training data for Inkling"). Datasets and checkpoints stay outside the repository.
+Inkling's side of distillation, in Tinker's own Python (ADR-0046): token counts, the render and serving-parity check, supervised fine-tuning through Tinker and the sampled parse check of a checkpoint. The examples come from `bun tools/src/distill-export.ts` (`RUNBOOK.md`, "Training data for Inkling"). Datasets and checkpoints stay outside the repository.
 
 ```sh
 uv sync                                              # once: tinker and tinker-cookbook, pinned in pyproject.toml
-uv run python check.py OUT/examples.jsonl            # render every example as Tinker trains on it; token distribution and cost; exit 1 if one is over 65,536 tokens
+uv run python check.py OUT/examples.jsonl            # render every example as Tinker trains on it; token distribution and cost; exit 1 if one is over 65,536 tokens or differs from serving
 uv run python train.py file_path=OUT/train.jsonl validation_file_path=OUT/validation.jsonl log_path=CHECKPOINT_DIR num_epochs=1   # needs TINKER_API_KEY
+uv run python check.py OUT/validation.jsonl --sample tinker://RUN/sampler_weights/final --effort 0.6   # sample held-out tool-call prompts; exit 1 on any parse error; needs TINKER_API_KEY
 ```
 
 - `tokens.py` serves the exporter's token counts over stdin and stdout. TMLv0 frames each message on its own, so a prompt's tokens are an empty prompt's plus each message's; the exporter sums them, and `check.py` renders the whole example to check the sum.
-- Examples train on the messages marked `trainable` (`TrainOnWhat.CUSTOMIZED`), rendered at thinking effort 0.9 unless `effort=` says otherwise; the effort is one system message, as the proxy sends it.
+- Examples are rendered as native serving (the Inkling proxy's `server.py`) renders the same request: each conversation becomes the main loop's Anthropic request and is read by `tml_renderers`' `MessageList.from_anthropic_messages` and rendered by `renderers.Inkling2`, as serving does. Tool-call author names, the tool declaration ahead of the system prompt, `end_message` and the end-of-turn token are therefore serving's own. The cookbook's `tml_v0` renderer puts the system prompt first, so its prompts are not the prompts serving samples from.
+- Examples train on the assistant messages marked `trainable`, rendered at thinking effort 0.9 unless `effort=` says otherwise; the effort is one system message, as the proxy sends it. Render at the effort the checkpoint will be served at.
+- `mask_thinking=True` gives the thinking of every assistant message weight 0 and keeps it in the rendered history, so an adapter learns words and tool calls without learning the teacher's thinking length. `check.py --mask-thinking` counts trained tokens the same way.
 - `train.py` reads the JSONL with `json`: the cookbook's `FromConversationFileBuilder` loads through an Arrow table, which cannot hold messages whose content is a string in one and a list of parts in another.
 
 Training preserves unit loss weights per target token (`reduction="none"`), rather than normalizing each example. Only assistant messages may be marked `trainable`. Oversized examples and examples with no trainable targets fail before training operations.
@@ -39,4 +42,10 @@ The cookbook writes under `log_path` without an external metrics service:
 - `final_validation.jsonl` records the post-training `validation_mean_nll`, `optimizer_step` equal to the completed update count, and the final `state_path` and `sampler_path`. It is separate from pre-step metrics. Re-running a completed checkpoint skips this pass when its state path and completed update count already have a record.
 - `config.json` records the effective recipe. Use a new `log_path` for an independent run; an existing checkpoint directory resumes its saved training state.
 
-Run the offline checks with `uv run python -m unittest -v test_train`. They do not contact Tinker.
+## Checks before live play
+
+`check.py` without `--sample` also checks each trainable assistant message against serving: the training tokens before it must be the prompt serving renders for the same request, and its trained tokens must parse back, with serving's parser, into the message the teacher sent. `differsFromServing` lists the examples that fail.
+
+`check.py --sample MODEL` checks a checkpoint (a `tinker://` sampler path) or a base model before it reaches live Minecraft. From the held-out file it takes the requests before each trainable assistant message with a tool call, `--limit` of them (64) in a seeded sample, renders each as serving does, samples `--samples` replies per prompt through Tinker with serving's stop token and `--max-tokens` (8192), and parses each with serving's parser. `failures` counts `tool_json` (tool-call JSON syntax), `tool_author` (an author name the parser rejects, or a tool the request does not declare), `unknown_content_type`, `unconvertible` (no Anthropic form, such as a text tool call) and other `parse_error`s; `failed` shows the first `--show` replies. Any failure, or no prompts, exits 1. Replies cut off at `--max-tokens` are counted as `truncated` and do not fail. Pass the `--effort` the checkpoint is served at.
+
+Run the offline checks with `uv run python -m unittest -v test_train test_check`, or `uv run --with pytest pytest`. They render with the real tokenizer and renderer, mock Tinker, and need no network or API key.
