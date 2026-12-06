@@ -1,5 +1,6 @@
 import { existsSync, mkdirSync, readdirSync, readFileSync, renameSync, statSync } from "node:fs";
 import { join } from "node:path";
+import { CLIENT_JOIN_S } from "./client-timing.ts";
 import { type ClientSide, clientSide } from "./mc/client.ts";
 import { playerOnline, rcon, healthy } from "./mc/game.ts";
 import { chomp, type Environment, err, Exit, foreground, out, outBytes, run, waitFor, words } from "./mc/process.ts";
@@ -85,7 +86,7 @@ const clientJoined = async (stack: Stack): Promise<void> => {
 	if (!set.value("MC_RCON_PASSWORD")) return;
 
 	for (let start = 1; start <= JOIN_TRIES; start += 1) {
-		if (await waitFor(90, `${set.player} to join set ${set.name}'s server`, () => isOnline(stack))) return;
+		if (await waitFor(CLIENT_JOIN_S, `${set.player} to join set ${set.name}'s server`, () => isOnline(stack))) return;
 
 		if (start < JOIN_TRIES) {
 			err(`restarting the client of ${set.player} (start ${start + 1} of ${JOIN_TRIES})\n`);

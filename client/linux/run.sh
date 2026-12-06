@@ -235,7 +235,8 @@ case "${1:-}" in
   health)
     shift; parse_set "$@"
     [[ -x $GCROOT/tools/bin/curl ]] || die "no tools in $GCROOT; run: $0 setup"
-    "$GCROOT/tools/bin/curl" -fsS -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
+    # A client whose tick is stale answers 503 with its tick_age_ms; --fail-with-body keeps that body and still exits 22.
+    "$GCROOT/tools/bin/curl" -sS --fail-with-body -m 5 -H @<(printf 'Authorization: Bearer %s\n' "$(cat "$TOKEN_FILE")") "http://127.0.0.1:$PORT/health"
     ;;
   *) echo "usage: $0 setup | build-mod | start | prepare | run | stop | status | health [--set SET] [--name NAME] [--port PORT] [--node N] [--renderer node|llvmpipe] [--token-file FILE] [--server HOST:PORT | --world NAME]" >&2; exit 2 ;;
 esac

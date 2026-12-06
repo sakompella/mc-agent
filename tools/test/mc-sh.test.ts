@@ -224,6 +224,16 @@ test("status of a named set asks its client and has no guard section", async () 
 	expect(host.recorded()).toContain(`client/linux/run.sh health --name lamo_b --port 8767 ${SET_B_TOKEN}`);
 });
 
+test("status prints a stale client's 503 answer as an answer, not as unreachable", async () => {
+	const host = await namedSet();
+
+	executable(join(host.root, "client", "linux", "run.sh"), `#!/bin/sh\necho '{"ok":false,"tick_age_ms":4200}'\nexit 22\n`);
+	const status = (await host.mc(["--set", "lamo_b", "status"])).stdout;
+
+	expect(status).toContain('{"ok":false,"tick_age_ms":4200}');
+	expect(status).not.toContain("unreachable");
+});
+
 test("a set without its file, or with a path for a name, stops before anything runs", async () => {
 	const host = await namedSet();
 	const missing = await host.mc(["--set", "lamo_c", "status"]);

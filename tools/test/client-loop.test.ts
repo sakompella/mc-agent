@@ -6,6 +6,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { BunServices } from "@effect/platform-bun";
 import { Duration, Effect, Fiber } from "effect";
+import { TestClock } from "effect/testing";
 import { Sets } from "../src/site.ts";
 import { buildLaunch } from "../src/make-launch-cmd.ts";
 import { appendRotating, type Client, Exit, keepClientRunning, preparedRun, runGuard, treeRssMb } from "../src/client-loop.ts";
@@ -80,6 +81,14 @@ test("however the client crashes, it is run at most four times, and the loop giv
 			expect(result).toBe(1);
 		}
 	});
+});
+
+test("a client that ran five minutes before it crashed is relaunched however many crashes came before", async () => {
+	const fake = fakeClient([1, 1, 1, 1, 1, 1].map((code) => Exit.Exited({ code })));
+	const steady = { ...fake.client, run: Effect.andThen(TestClock.adjust("5 minutes"), fake.client.run) };
+
+	expect(await Effect.runPromise(keepClientRunning(steady).pipe(Effect.provide(TestClock.layer())))).toBe(0);
+	expect(fake.runs()).toBe(7);
 });
 
 test("the log is rotated past ten megabytes, keeping the newest three older files", () => {

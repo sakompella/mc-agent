@@ -12,6 +12,9 @@ import { CHECKOUT, runTool } from "./tool.ts";
 
 const MAX_RESTARTS = 3;
 
+/** A client that ran this long before it exited was up, so the restarts before it no longer count against MAX_RESTARTS: a client the mod's tick watchdog halts now and then is brought back each time. */
+const STEADY_RUN = Duration.minutes(5);
+
 const BREACH_CODES: ReadonlyArray<number> = [30, 31, 32, 33, 34];
 
 const LOG_LIMIT = 10_000_000;
@@ -40,7 +43,7 @@ export const Verdict = Data.taggedEnum<Verdict>();
 
 /**
  * Guard breach (30 to 34): stop, never relaunch. Clean exit: stop. Killed by a signal: stop, the game may be orphaned.
- * Any other code: relaunch, at most MAX_RESTARTS times.
+ * Any other code: relaunch, at most MAX_RESTARTS times in a row.
  */
 export const verdictOn = (exit: Exit, restarts: number): Verdict =>
 	Exit.$match(exit, {
@@ -70,10 +73,11 @@ export const keepClientRunning = (client: Client): Effect.Effect<number> =>
 		for (let restarts = 0; ; restarts += 1) {
 			while (!(yield* client.serverUp)) yield* client.pause(SERVER_POLL);
 
-			const exit = yield* client.run;
+			const [ran, exit] = yield* Effect.timed(client.run);
 
 			yield* client.log(`[loop] client exited with ${Exit.$match(exit, { Exited: ({ code }) => code, Signalled: ({ signal }) => -signal })}`);
 
+			if (Duration.isGreaterThanOrEqualTo(ran, STEADY_RUN)) restarts = 0;
 			const verdict = verdictOn(exit, restarts);
 
 			if (Verdict.$is("Stop")(verdict)) {

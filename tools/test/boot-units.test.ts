@@ -103,7 +103,7 @@ test("a set's client starts after its server and restarts with it, but does not 
 	expect(unit).not.toMatch(/^(Requires|Wants|BindsTo)=/m);
 });
 
-test("a client restarts on any exit, so a hung JVM that the mod's watchdog halts (#262) or a clean quit comes back; the other units restart on failure only", () => {
+test("a client restarts on any exit, so a hung JVM that the mod's tick watchdog halts (#262) or a clean quit comes back; the other units restart on failure only", () => {
 	const restarts = Object.fromEntries(hostUnits(ENV_FILE).map((file) => [file.name, file.text.split("\n").filter((each) => each.startsWith("Restart="))]));
 
 	expect(restarts).toEqual({

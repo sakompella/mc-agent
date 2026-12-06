@@ -5,6 +5,7 @@
   "exports": {
     "./bridge": "./src/bridge.ts",
     "./bridge-control": "./src/bridge-control.ts",
+    "./client-timing": "./src/client-timing.ts",
     "./gui-state": "./src/gui-state.ts",
     "./rcon": "./src/rcon.ts",
     "./remote": "./src/remote.ts",

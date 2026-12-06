@@ -28,6 +28,9 @@ export interface ClientSide {
 
 const DEFAULT_PORT = "8766";
 
+/** curl's exit code for an HTTP status of 400 or more: `run.sh health` got an answer, such as a stale client's 503, as the Mac's `bridgeGet` counts one. */
+const CURL_HTTP_ERROR = 22;
+
 /** The checkout's own player, whose bridge token is run/bridge-token; empty when client/player_name.txt is unreadable. */
 const defaultPlayer = (root: string): string => {
 	try {
@@ -108,7 +111,7 @@ const linuxClient = (set: McSet): ClientSide => {
 		health: async () => {
 			const ran = await run(runSh("health"), { env: set.env, stdout: "pipe" });
 
-			return { answered: ran.code === 0, body: ran.stdout };
+			return { answered: ran.code === 0 || ran.code === CURL_HTTP_ERROR, body: ran.stdout };
 		},
 	};
 

@@ -119,7 +119,7 @@ const trial = (twist: Twist = {}) => {
 		const began = yield* Deferred.make<void>();
 		const person = yield* contestant(commands, began, twist.stop, screens);
 		const agent = twist.readiesAsAgent === true ? yield* programmingAgentOn(site, restartClient) : undefined;
-		const ordinary = agent === undefined ? person : { ...person, ticking: agent.ticking, ready: agent.ready, clientReady: agent.clientReady };
+		const ordinary = agent === undefined ? person : { ...person, client: agent.client, ticking: agent.ticking, ready: agent.ready, clientReady: agent.clientReady };
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
@@ -415,6 +415,14 @@ test("a client that ticks again after a restart goes on, and the record keeps th
 		lease_rtt_ms: expect.any(Number),
 		failure: null,
 	});
+});
+
+test("a client that has no frame yet is restarted by the probe and recorded as it is after the restart, with its frame size (#263)", async () => {
+	const { exit, restarts, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 20, frameMs: undefined }, restartedAges: { tickMs: 20, frameMs: 30 } });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(restarts).toHaveLength(1);
+	expect(recordOf(runDir).description.client).toMatchObject({ minecraft: "1.21.11", frame: { width: 854, height: 480 } });
 });
 
 test("a run whose agent's client serves only an old frame fails before the agent starts (#256)", async () => {

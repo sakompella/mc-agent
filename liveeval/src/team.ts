@@ -9,9 +9,8 @@ import { arenaLock } from "./arena-lock.ts";
 import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import type { Client, Contestant, Needs } from "./contestant.ts";
-import { isOnline } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
-import { deathCount, PlayerOffline } from "./replies.ts";
+import { deathCount } from "./replies.ts";
 import type { Description } from "./run-record.ts";
 import { runReplay } from "./replays.ts";
 import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec, writeVerifier } from "./run-files.ts";
@@ -138,7 +137,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
 			const { rcon } = yield* GameConnection;
 
-			/** Each player's client as it reports itself before its agent starts, which the agent's start needs (its frame size). */
+			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
 			const clients = new Map<string, Client>();
 
 			const describe = (member: Member) =>
@@ -212,8 +211,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
 				}
 
-				for (const player of players) if (!(yield* isOnline(player))) return yield* new PlayerOffline({ player, reply: "is not on the server: start its client (tools/clients.sh, RUNBOOK.md)" });
-
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				for (const member of members) yield* as(member, member.contestant.ticking);
@@ -233,6 +230,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* as(member, member.contestant.ready);
 					yield* send(`scoreboard players set ${member.set.player} deaths 0`);
 				}
+
+				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				const recording = yield* serverRecording(stage.runId, teamDir, players);
 
