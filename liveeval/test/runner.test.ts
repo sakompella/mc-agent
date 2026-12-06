@@ -80,24 +80,33 @@ interface Twist {
 	readonly readiesAsAgent?: boolean;
 	/** How old the client's latest tick and the frames it serves are. */
 	readonly ages?: Ages;
+	/** What restarting the client changes them to; unset, a restart changes nothing. */
+	readonly restartedAges?: Ages;
 	/** The set's bridge does not answer. */
 	readonly bridgeDown?: boolean;
 	/** How long the server's telemetry file takes to read, and a second Ctrl-C after the first while it is read. */
 	readonly slowTelemetry?: boolean;
 }
 
-const programmingAgentOn = (site: Site) =>
+const programmingAgentOn = (site: Site, restartClient: Effect.Effect<void>) =>
 	Effect.andThen(
 		Effect.sync(() => {
 			mkdirSync(join(site.root, "sandbox"), { recursive: true });
 			writeFileSync(join(site.root, "sandbox", "image.json"), JSON.stringify({ name: "unused.test/image", tag: "1" }));
 		}),
-		programmingAgent({ root: site.root, set: site.set, server: { host: "localhost", port: 25565 }, spec: SPEC }),
+		programmingAgent({ root: site.root, set: site.set, server: { host: "localhost", port: 25565 }, spec: SPEC, restartClient }),
 	);
 
 const trial = (twist: Twist = {}) => {
 	const { site, game, services } = rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.slowTelemetry === true ? 300 : 0);
 	const screens: Array<string> = [];
+	const restarts: Array<string> = [];
+
+	const restartClient = Effect.sync(() => {
+		restarts.push(site.set.name);
+
+		if (twist.restartedAges !== undefined) mod.agesAre(twist.restartedAges);
+	});
 
 	mod.screenIs(twist.screen ?? "world");
 	mod.tickGives(twist.closeIs ?? "applied");
@@ -109,8 +118,8 @@ const trial = (twist: Twist = {}) => {
 		const commands = game.commands as Array<string>;
 		const began = yield* Deferred.make<void>();
 		const person = yield* contestant(commands, began, twist.stop, screens);
-		const agent = twist.readiesAsAgent === true ? yield* programmingAgentOn(site) : undefined;
-		const ordinary = agent === undefined ? person : { ...person, ticking: agent.ticking, ready: agent.ready };
+		const agent = twist.readiesAsAgent === true ? yield* programmingAgentOn(site, restartClient) : undefined;
+		const ordinary = agent === undefined ? person : { ...person, ticking: agent.ticking, ready: agent.ready, clientReady: agent.clientReady };
 		const player = twist.contestant?.(ordinary) ?? ordinary;
 		const drawn = yield* arenaStage(site, scene, TASKS.table, player, { seconds: 30 });
 		const stage = twist.stage?.(drawn) ?? drawn;
@@ -130,7 +139,7 @@ const trial = (twist: Twist = {}) => {
 
 		const exit = yield* Fiber.await(run);
 
-		return { exit, commands, screens, runDir: join(site.runsDir, stage.runId), site };
+		return { exit, commands, screens, restarts, runDir: join(site.runsDir, stage.runId), site };
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
 
@@ -378,12 +387,34 @@ test("a run whose agent's screen will not close fails before the agent starts (#
 	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "ClientNotReady" } });
 });
 
-test("a run whose agent's client has stopped ticking fails before the agent starts (#256)", async () => {
-	const { exit, commands, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 42_000, frameMs: 42_000 } });
+test("a run whose agent's client keeps not ticking restarts it twice, then fails before the agent starts, naming the set and player (#256, #263)", async () => {
+	const { exit, commands, restarts, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 42_000, frameMs: 42_000 } });
 
 	expect(Exit.isFailure(exit)).toBe(true);
 	expect(commands).not.toContain(STARTED);
-	expect(recordOf(runDir)).toMatchObject({ outcome: "failed", failure: { type: "ClientNotReady" } });
+	expect(restarts).toEqual(["lamo_t", "lamo_t"]);
+
+	expect(recordOf(runDir)).toMatchObject({
+		outcome: "failed",
+		failure: { type: "ClientNotReady", message: expect.stringContaining("set lamo_t: the client of lamo_t is not ready after 2 restarts") },
+		client_ready: { attempts: 3, restarts: 2, checks: { ticking: false, in_player_list: null }, failure: expect.stringContaining("has not ticked for 42.0 s") },
+	});
+});
+
+test("a client that ticks again after a restart goes on, and the record keeps the probe's result (#263, #257)", async () => {
+	const { exit, restarts, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 42_000, frameMs: 42_000 }, restartedAges: { tickMs: 20, frameMs: 30 } });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(restarts).toHaveLength(1);
+
+	expect(recordOf(runDir).client_ready).toEqual({
+		attempts: 3,
+		restarts: 1,
+		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true },
+		noop_input_ms: expect.any(Number),
+		lease_rtt_ms: expect.any(Number),
+		failure: null,
+	});
 });
 
 test("a run whose agent's client serves only an old frame fails before the agent starts (#256)", async () => {

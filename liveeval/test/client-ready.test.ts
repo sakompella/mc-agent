@@ -1,0 +1,141 @@
+import { afterAll, expect, test } from "bun:test";
+import { mkdtempSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
+import { Bridge } from "@lamo/tools/bridge";
+import { Remote } from "@lamo/tools/remote";
+import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
+import { fixtureSet } from "@lamo/tools/testing/fixture-set";
+import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
+import { Cause, Effect, Exit, Layer, Scope } from "effect";
+import { FetchHttpClient } from "effect/http";
+import { ClientNotReady, readyProbe } from "../src/client-ready.ts";
+import type { Needs } from "../src/contestant.ts";
+import { GameConnection } from "../src/game.ts";
+
+const modScope = Effect.runSync(Scope.make());
+
+const mod = await Effect.runPromise(fakeMod().pipe(Scope.provide(modScope)));
+
+afterAll(() => Effect.runPromise(Scope.close(modScope, Exit.void)));
+
+const tokenFile = join(mkdtempSync(join(tmpdir(), "client-ready-")), "bridge.token");
+
+writeFileSync(tokenFile, "token");
+
+const set = fixtureSet({ name: "lamo_t", player: "lamo_p", bridgeUrl: mod.url, bridgeTokenFile: tokenFile });
+
+const HEALTHY: Ages = { tickMs: 20, frameMs: 30 };
+
+const STALLED: Ages = { tickMs: 42_000, frameMs: 42_000 };
+
+/** The probe of the fake client, with a restart that `onRestart` acts for and counts, on a server where the player is `listed` or not. */
+const probing = (options: { readonly ages?: Ages; readonly listed?: boolean; readonly onRestart?: () => Effect.Effect<void, ClientNotReady> }) => {
+	mod.agesAre(options.ages ?? HEALTHY);
+	mod.tickGives("applied");
+	mod.screenIs("world");
+	let restarts = 0;
+	const game = scriptedRcon((command) => (command.startsWith("execute if entity @a[name=lamo_p]") && options.listed !== false ? "Test passed" : "Test failed"));
+
+	const services = Layer.mergeAll(Layer.succeed(GameConnection, GameConnection.of({ rcon: game.layer })), Bridge.layer(set).pipe(Layer.provide(FetchHttpClient.layer)), Remote.layer(set)).pipe(
+		Layer.provideMerge(BunServices.layer),
+	);
+
+	const restart = Effect.suspend(() => {
+		restarts += 1;
+
+		return options.onRestart?.() ?? Effect.void;
+	});
+
+	const run = <A, E>(use: (probe: Effect.Success<ReturnType<typeof readyProbe>>) => Effect.Effect<A, E, Needs>) =>
+		Effect.runPromise(
+			Effect.gen(function* () {
+				const probe = yield* readyProbe(set, restart);
+				const exit = yield* Effect.exit(use(probe));
+
+				return { exit, result: yield* probe.result };
+			}).pipe(Effect.provide(services)),
+		);
+
+	return { run, restarts: () => restarts };
+};
+
+test("a ready client passes both steps with its no-op input and lease round trip measured", async () => {
+	const probe = probing({});
+	const { exit, result } = await probe.run((found) => Effect.andThen(found.ticking, found.ready));
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(probe.restarts()).toBe(0);
+
+	expect(result).toEqual({
+		attempts: 2,
+		restarts: 0,
+		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true },
+		noop_input_ms: expect.any(Number),
+		lease_rtt_ms: expect.any(Number),
+		failure: null,
+	});
+	expect(result?.noop_input_ms).toBeLessThan(2000);
+});
+
+test("a probe that has not run has no result", async () => {
+	expect((await probing({}).run(() => Effect.void)).result).toBeNull();
+});
+
+test("a client that does not tick is restarted and checked again", async () => {
+	const probe = probing({ ages: STALLED, onRestart: () => Effect.sync(() => mod.agesAre(HEALTHY)) });
+	const { exit, result } = await probe.run((found) => found.ticking);
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(probe.restarts()).toBe(1);
+	expect(result).toMatchObject({ attempts: 2, restarts: 1, failure: null, checks: { ticking: true, in_player_list: true } });
+});
+
+test("a client that never gets ready is restarted twice, then the probe fails naming the set and the player", async () => {
+	const probe = probing({ ages: STALLED });
+	const { exit, result } = await probe.run((found) => found.ticking);
+	const error = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
+
+	expect(error).toBeInstanceOf(ClientNotReady);
+	expect(error instanceof ClientNotReady && error.reason).toBe("set lamo_t: the client of lamo_p is not ready after 2 restarts: the client has not ticked for 42.0 s");
+	expect(probe.restarts()).toBe(2);
+	expect(result).toMatchObject({ attempts: 3, restarts: 2, failure: error instanceof ClientNotReady ? error.reason : null, checks: { ticking: false, in_player_list: null } });
+});
+
+test("a player missing from the server's player list fails the probe", async () => {
+	const probe = probing({ listed: false });
+	const { result } = await probe.run((found) => found.ticking);
+
+	expect(result?.failure).toContain("lamo_p is not in the player list of set lamo_t's server");
+	expect(result?.checks).toMatchObject({ ticking: true, in_player_list: false, noop_input: null });
+});
+
+test("a no-op input the client tick does not end within 2 s fails that attempt, and a restart that helps lets the probe go on", async () => {
+	const probe = probing({ onRestart: () => Effect.sync(() => mod.tickGives("applied")) });
+
+	mod.tickGives("queued");
+	const { exit, result } = await probe.run((found) => found.ticking);
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(result).toMatchObject({ attempts: 2, restarts: 1, checks: { lease_renewal: true, noop_input: true } });
+}, 10_000);
+
+test("a restart that fails ends the probe with its reason", async () => {
+	const probe = probing({ ages: STALLED, onRestart: () => Effect.fail(new ClientNotReady({ reason: "mc.sh exit 1" })) });
+	const { result } = await probe.run((found) => found.ticking);
+
+	expect(probe.restarts()).toBe(1);
+	expect(result).toMatchObject({ restarts: 1, failure: "set lamo_t: the client of lamo_p is not ready after 1 restart: the client has not ticked for 42.0 s; mc.sh exit 1" });
+});
+
+test("a screen that stays open fails the second step", async () => {
+	const probe = probing({});
+
+	mod.screenIs("inventory");
+	mod.tickGives("rejected");
+	const { result } = await probe.run((found) => found.ready);
+
+	expect(probe.restarts()).toBe(2);
+	expect(result).toMatchObject({ checks: { game_screen: false, frame_fresh: null }, failure: expect.stringContaining("still shows the inventory screen") });
+});

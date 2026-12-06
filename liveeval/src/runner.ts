@@ -253,6 +253,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						description: yield* describe,
 						spec: recorded,
 						segment: stage.segment,
+						clientReady: yield* contestant.clientReady,
 						ending,
 					});
 				});

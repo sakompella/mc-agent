@@ -3,7 +3,19 @@ import { relative } from "node:path";
 import { Effect, FileSystem, Predicate, Schema, type Types } from "effect";
 import { parseRecordedManifest, type RecordedManifest } from "../../sandbox/src/records.ts";
 import { RunFailed, writeAtomic } from "./world-backup.ts";
-import { agentVersion, type Description, type ManifestCode, Described, type RecordJson, RunRecord, ResultRow, SCHEMA_VERSION, type Segment, Verifier as VerifierSection } from "./run-record.ts";
+import {
+	agentVersion,
+	type ClientReady,
+	type Description,
+	type ManifestCode,
+	Described,
+	type RecordJson,
+	RunRecord,
+	ResultRow,
+	SCHEMA_VERSION,
+	type Segment,
+	Verifier as VerifierSection,
+} from "./run-record.ts";
 
 export const RECORD = "run.json";
 
@@ -168,6 +180,8 @@ export const recordOf = (options: {
 	readonly description: Description;
 	readonly spec: Schema.JsonObject;
 	readonly segment?: Segment;
+	/** What the ready probe found of the agent's client; none for a human or when the probe did not run. */
+	readonly clientReady?: ClientReady | null;
 	readonly ending: Ending;
 }) =>
 	Effect.gen(function* () {
@@ -204,7 +218,8 @@ export const recordOf = (options: {
 			spec: options.spec,
 		};
 
-		const placed = options.segment === undefined ? common : { ...common, segment: options.segment };
+		const segmented = options.segment === undefined ? common : { ...common, segment: options.segment };
+		const placed = options.clientReady === undefined || options.clientReady === null ? segmented : { ...segmented, client_ready: options.clientReady };
 
 		if (options.ending.outcome === "failed") return { ...placed, outcome: "failed", failure: options.ending.failure } satisfies Record;
 		const { verifier, validity, usage, recordings, extra } = options.ending;

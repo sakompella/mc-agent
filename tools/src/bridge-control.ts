@@ -59,6 +59,8 @@ export interface ControlOptions {
 export interface ControlSession {
 	/** Sends one input and waits until the client tick has ended it. */
 	apply(input: Json): Effect.Effect<CommandRecord, Refused | InputNotTaken | BridgeUnavailable>;
+	/** Renews the lease now and answers the round trip in ms, which a lease has to outlast (#257). */
+	readonly renewRtt: Effect.Effect<number, Refused | BridgeUnavailable>;
 }
 
 /**
@@ -99,6 +101,13 @@ export const controlSession = (options: ControlOptions = {}): Effect.Effect<Cont
 
 		yield* Effect.acquireRelease(acquire, (held) => Effect.flatMap(Ref.get(grant), (current) => bridge.call("/control/release", Released, { session: (current ?? held).session }).pipe(Effect.ignore)));
 
+		const renewRtt = Effect.gen(function* () {
+			const held = yield* Ref.get(grant);
+			const [took] = yield* Effect.timed(renew(held ?? (yield* acquire)));
+
+			return Duration.toMillis(took);
+		});
+
 		const apply = Effect.fn("ControlSession.apply")(function* (input: Json) {
 			const held = yield* Ref.get(grant);
 			const renewed = yield* renew(held ?? (yield* acquire));
@@ -129,5 +138,5 @@ export const controlSession = (options: ControlOptions = {}): Effect.Effect<Cont
 			return yield* ended.pipe(Effect.timeoutOrElse({ duration: wait, orElse: () => Effect.fail(new InputNotTaken({ commandId })) }));
 		});
 
-		return { apply };
+		return { apply, renewRtt };
 	});

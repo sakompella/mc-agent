@@ -21,7 +21,7 @@ export interface FakeMod {
 	/** What `GET /screen` says is open, and a `close_screen` tap the tick applies closes it, except the death screen, which `respawn` closes. */
 	screenIs(kind: string): void;
 	screen(): string;
-	/** The state the tick gives each input from now on. */
+	/** The state the tick gives each input from now on; an input with nothing in it is never `rejected`, as there is nothing in it to refuse. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
 	agesAre(ages: Ages): void;
 }
@@ -31,6 +31,16 @@ const Body = Schema.Struct({ session: Schema.optional(Schema.String), commandId:
 const Input = Schema.Struct({ session: Schema.String, generation: Schema.Int, sequence: Schema.Int, input: Schema.Unknown });
 
 export type SentInput = Schema.Schema.Type<typeof Input>;
+
+type Tick = "applied" | "queued" | "rejected";
+
+/** The fields of an input the fake reads. */
+interface Input {
+	readonly tap?: ReadonlyArray<string>;
+}
+
+/** An input with nothing in it is never rejected, as there is nothing in it to refuse. */
+const stateGiven = (tick: Tick, input: Input): Tick => (tick === "rejected" && Object.keys(input).length === 0 ? "applied" : tick);
 
 /** The mod's control routes as the evaluator's scripts meet them: acquire, renew, input, status and release, with its health, screen and frames. */
 export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
@@ -81,9 +91,11 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					if (path === "/input") {
 						const receipt = { ...stamp, commandId: body.commandId ?? "", duplicate: false, result: "admitted", seq: 1 };
 
-						commands.push({ receipt, state: tick });
+						const input: Input = JSON.parse(text).input ?? {};
 
-						const taps: ReadonlyArray<string> = JSON.parse(text).input?.tap ?? [];
+						commands.push({ receipt, state: stateGiven(tick, input) });
+
+						const taps = input.tap ?? [];
 
 						if (tick === "applied" && taps.includes("respawn") && screen === "death") screen = "world";
 

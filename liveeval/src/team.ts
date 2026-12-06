@@ -172,6 +172,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 						endedAt: yield* now,
 						description: yield* describe(member),
 						spec: encodeSpec(member.spec),
+						clientReady: yield* member.contestant.clientReady,
 						ending,
 					});
 				});

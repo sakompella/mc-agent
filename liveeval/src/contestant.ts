@@ -7,7 +7,7 @@ import type { AgentPauses } from "./availability.ts";
 import type { ClientNotReady } from "./client-ready.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
-import type { Reconcile } from "./run-record.ts";
+import type { ClientReady, Reconcile } from "./run-record.ts";
 import { type Agent, type AgentSettings, agentRecord, type Scored, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
 import type { RunFailed } from "./world-backup.ts";
 
@@ -37,10 +37,12 @@ export interface Contestant {
 	readonly admitted: (objective: string) => Effect.Effect<void, RconUnavailable | UnexpectedReply | PlayerOffline, Scope.Scope | Rcon | Needs>;
 	/** The client it plays through, as that client reports itself before the run starts. */
 	readonly client: Effect.Effect<Client, never, Needs>;
-	/** Checks, before the set-up, that its client ticks: the agent's through the set's bridge (`client-ready.ts`); a person's is their own. */
-	readonly ticking: Effect.Effect<void, ClientNotReady, Needs>;
-	/** Brings its client to the game screen after the set-up and checks it serves fresh frames: the agent's through the set's bridge (`client-ready.ts`); a person sees to their own. */
+	/** Checks, before the set-up, that its client ticks, is in the server's player list and takes a no-op input, restarting it and trying again when it does not: the agent's through the set's bridge (`client-ready.ts`); a person's is their own. */
+	readonly ticking: Effect.Effect<void, ClientNotReady | RconUnavailable | UnexpectedReply, Needs>;
+	/** Brings its client to the game screen after the set-up and checks it serves fresh frames, restarting it and trying again when it does not: the agent's through the set's bridge (`client-ready.ts`); a person sees to their own. */
 	readonly ready: Effect.Effect<void, ClientNotReady, Needs>;
+	/** What those probes found, for the run record; null for a person, and for an agent whose probe never ran. */
+	readonly clientReady: Effect.Effect<ClientReady | null>;
 	readonly start: (objective: string, seconds: number, runDir: string) => Effect.Effect<void, RunFailed, Scope.Scope | Needs>;
 	/** The file its `rate-limit-wait` and `rate-limit-resume` lines go to (`pause.ts`). */
 	readonly pauseEvents: (runDir: string) => string;
@@ -143,6 +145,7 @@ export const human = (player: string, server: { readonly host: string; readonly 
 				client: Effect.succeed(UNKNOWN_CLIENT),
 				ticking: Effect.void,
 				ready: Effect.void,
+				clientReady: Effect.succeed(null),
 				start: (objective, seconds) => Effect.logInfo(`${player}: ${objective}  (${seconds} s; Ctrl-C ends it early)`),
 				pauseEvents: (runDir) => `${runDir}/events.jsonl`,
 				ended: Effect.succeed(false),

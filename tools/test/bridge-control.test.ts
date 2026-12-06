@@ -47,6 +47,20 @@ test("inputs go in order under the session, and control is given back when the s
 	);
 });
 
+test("a renewal's round trip is answered in ms, after the lease was renewed once", async () => {
+	await withMod((mod) =>
+		Effect.scoped(
+			Effect.gen(function* () {
+				const control = yield* session();
+				const rtt = yield* control.renewRtt;
+
+				expect(rtt).toBeGreaterThanOrEqual(0);
+				expect(mod.sent("/control/renew")).toEqual([{ session: "s1", leaseId: "l", leaseMs: 5000 }]);
+			}),
+		),
+	);
+});
+
 test("a lapsed lease is taken again", async () => {
 	await withMod((mod) =>
 		Effect.scoped(

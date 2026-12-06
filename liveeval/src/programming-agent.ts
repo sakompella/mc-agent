@@ -9,9 +9,10 @@ import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effec
 import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { agentPauses, RATE_LIMITED } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
-import { clientTicking, readyClient } from "./client-ready.ts";
+import { type ClientNotReady, readyProbe } from "./client-ready.ts";
+import { restartClient } from "./client-restart.ts";
 import { agentRunMetrics, GAME_ACTIONS, readTrace } from "./code-metrics.ts";
-import type { AgentReport, Client, Contestant, ManifestRead } from "./contestant.ts";
+import type { AgentReport, Client, Contestant, ManifestRead, Needs } from "./contestant.ts";
 import { AGENT_FILES, AGENT_SPEC, type AgentSettings, agentRecord, agentSettings, MANIFEST_UNREADABLE, readAgentManifest, UNKNOWN_CLIENT, type Usage } from "./run-files.ts";
 import { taskNamed } from "./bench-tasks.ts";
 import { encodeSpec, type LoadedSpec } from "./run-spec.ts";
@@ -191,6 +192,8 @@ export interface ProgrammingAgentOptions {
 	readonly spec: LoadedSpec;
 	readonly command?: ReadonlyArray<string>;
 	readonly reconcileCommand?: ReadonlyArray<string>;
+	/** How a client that fails the ready probe is restarted; by default `tools/mc.sh --set NAME restart-client` (`client-restart.ts`). */
+	readonly restartClient?: Effect.Effect<void, ClientNotReady, Needs>;
 	readonly runsRoot?: string;
 	readonly image?: string;
 	/** The segment of a stopped run this one goes on from (`sandbox/src/cli.ts`, `--continue`): its agent's run directory, why it stopped, the run's play time. */
@@ -213,6 +216,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 		const imageFile = JSON.parse(yield* fs.readFileString(`${sandbox}/image.json`).pipe(Effect.orDie));
 		const image = options.image ?? `${String(imageFile.name)}:${String(imageFile.tag)}`;
 		const player = options.set.player;
+		const probe = yield* readyProbe(options.set, options.restartClient ?? restartClient(options.root, options.set));
 		let child: ChildProcess | undefined;
 		let terminated = false;
 		let killed = false;
@@ -396,8 +400,9 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			player,
 			admitted: () => Effect.void,
 			client,
-			ticking: clientTicking,
-			ready: readyClient,
+			ticking: probe.ticking,
+			ready: probe.ready,
+			clientReady: probe.result,
 			start,
 			pauseEvents: (dir) => `${agentDir(dir)}/${AGENT_FILES.rate_limits}`,
 			ended,
