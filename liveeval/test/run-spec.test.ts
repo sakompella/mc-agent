@@ -43,9 +43,8 @@ const drawSpec = (tc: hegel.TestCase): Encoded => {
 		disabled_tools: maybe(tc.draw(gs.arrays(gs.sampledFrom(["bash", "read", "write", "edit"] as const), { maxSize: 2 }))),
 		max_pause_minutes: maybe(tc.draw(gs.integers({ minValue: 0, maxValue: 60 }))),
 		bash_wait_ms: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 60_000 }))),
-		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } }, spendUsd: tc.draw(gs.integers({ minValue: 0, maxValue: 50 })) }),
+		ai_config: maybe({ aliases: { main: { route: tc.draw(gs.sampledFrom(["anthropic", "openai"] as const)), model: "m" } } }),
 		compaction: maybe({ background_start_tokens: tc.draw(gs.integers({ minValue: 1, maxValue: 900_000 })) }),
-		spend_cap_usd: maybe(tc.draw(gs.integers({ minValue: 1, maxValue: 100 }))),
 	};
 
 	const spec = {
@@ -88,7 +87,10 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 	...(
 		[
 			["ai_config", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5", effort: "high" } } } }],
-			["ai_config spend cap", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } }, spendUsd: 2 } }],
+			[
+				"ai_config prices",
+				{ ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5" } }, prices: { "claude-haiku-5-5": { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 } } } },
+			],
 			["model", { model: "haiku" }],
 			["reads", { reads: ["entities"] }],
 			["reads none", { reads: [] }],
@@ -100,7 +102,6 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 			["library", { library: { repo: "/library" } }],
 			["library refine", { library: { repo: "/library", refine: true } }],
 			["compaction", { compaction: { reserve_tokens: 1000 } }],
-			["spend_cap_usd", { spend_cap_usd: 3 }],
 			["porcelain", { porcelain: false }],
 			["frames", { frames: false }],
 		] as const
@@ -137,38 +138,16 @@ test("a spec that leaves reads out has the entities, crosshair, height grid and 
 
 test("a spec's height grid reach is a condition of its own, left out the same condition as before, and refused without the heightGrid read", () => {
 	const play = { kind: "free", objective: "Make a crafting table." } as const;
-	const plain = specOf({ play, agent: { spend_cap_usd: 1 } }, "plain.json");
-	const wide = specOf({ play, agent: { spend_cap_usd: 1, height_grid: { ahead: 10, own_column: true } } }, "wide.json");
+	const plain = specOf({ play, agent: {} }, "plain.json");
+	const wide = specOf({ play, agent: { height_grid: { ahead: 10, own_column: true } } }, "wide.json");
 
 	if (!Result.isSuccess(plain) || !Result.isSuccess(wide)) throw new Error("specs refused");
 	expect(gridReachOf(plain.success.agent.height_grid)).toEqual({ ahead: 5, ownColumn: false });
 	expect(gridReachOf(wide.success.agent.height_grid)).toEqual({ ahead: 10, ownColumn: true });
 	expect(encodeSpec(plain.success).agent).not.toHaveProperty("height_grid");
 	expect(conditionsDigest(plain.success)).not.toBe(conditionsDigest(wide.success));
-	expect(Result.isFailure(specOf({ play, agent: { spend_cap_usd: 1, reads: ["entities"], height_grid: { own_column: true } } }, "off.json"))).toBe(true);
+	expect(Result.isFailure(specOf({ play, agent: { reads: ["entities"], height_grid: { own_column: true } } }, "off.json"))).toBe(true);
 	expect(() => decode({ play, agent: { height_grid: { ahead: 11 } } })).toThrow();
-});
-
-test("a run's spend cap is the spec's, or the default of its kind of run, and a free play spec without one is refused", () => {
-	const dir = mkdtempSync(join(tmpdir(), "run-spec-"));
-	const file = join(dir, "spec.json");
-
-	const capOf = (spec: Schema.Json) => {
-		writeFileSync(file, JSON.stringify(spec));
-		const loaded = loadSpec(file);
-
-		return Result.isSuccess(loaded) ? loaded.success.agent.spend_cap_usd : undefined;
-	};
-
-	const free = { kind: "free", objective: "Make a crafting table." };
-
-	expect(capOf({ play: free })).toBeUndefined();
-	expect(capOf({ play: free, agent: { spend_cap_usd: 7 } })).toBe(7);
-	expect(capOf({ play: { kind: "early_game", task: "table", seed: 1 } })).toBe(5);
-	expect(capOf({ play: { kind: "reach", seed: 1 } })).toBe(5);
-	expect(capOf({ play: { kind: "bench", task: "T13", seed: 1 } })).toBe(20);
-	expect(capOf({ play: { kind: "bench", task: "T13", seed: 1 }, agent: { spend_cap_usd: 2.5 } })).toBe(2.5);
-	expect(capOf({ play: free, agent: { spend_cap_usd: 0 } })).toBeUndefined();
 });
 
 test("an AI config is decoded with the sandbox's AiConfig when the spec is read, from the spec or a file beside it, and two at once are refused", () => {
@@ -181,12 +160,12 @@ test("an AI config is decoded with the sandbox's AiConfig when the spec is read,
 	};
 
 	const play = { kind: "early_game", task: "table", seed: 1 };
-	const good = write("ai.json", { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 20 });
+	const good = write("ai.json", { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } } });
 	const bad = write("bad-ai.json", { aliases: { main: { route: "nowhere", model: "m" } } });
 
 	const named = loadSpec(write("named.json", { play, agent: { ai_config_file: "ai.json" } }));
 
-	expect(Result.isSuccess(named) && named.success.agent.ai_config).toEqual({ aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 20 });
+	expect(Result.isSuccess(named) && named.success.agent.ai_config).toEqual({ aliases: { main: { route: "openai", model: "gpt-6.1-terra" } } });
 	expect(Result.isFailure(loadSpec(write("bad-named.json", { play, agent: { ai_config_file: "bad-ai.json" } })))).toBe(true);
 	expect(Result.isFailure(loadSpec(write("bad-inline.json", { play, agent: { ai_config: { aliases: { main: { route: "anthropic" } } } } })))).toBe(true);
 	expect(Result.isFailure(loadSpec(write("plain.json", { play }), bad))).toBe(true);

@@ -1,7 +1,6 @@
 import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
 import { createProvider, type Provider } from "@earendil-works/pi-ai";
-import { REQUEST_LABELS } from "./request-labels.ts";
-import { ZERO_PRICE, type Price } from "./prices.ts";
+import { NO_PRICE, type Price } from "./prices.ts";
 
 const CLAUDE_PROVIDER = "claude";
 
@@ -27,8 +26,8 @@ const CLAUDE_MODELS = [
 	{ id: "claude-haiku-5-5", name: "Claude Haiku 5.5" },
 ] as const;
 
-/** The endpoint as a pi-ai provider, with `modelId` among its models when it is not a built-in one, each model at the price `priceOf` gives it and with the request labels and `headers` on its requests. */
-export function claudeProvider(endpoint: ClaudeEndpoint, modelId?: string, priceOf: (model: string) => Price = () => ZERO_PRICE, headers: Record<string, string> = {}): Provider {
+/** The endpoint as a pi-ai provider, with `modelId` among its models when it is not a built-in one, each model at the price `priceOf` gives it and with `headers` on its requests. */
+export function claudeProvider(endpoint: ClaudeEndpoint, modelId?: string, priceOf: (model: string) => Price = () => NO_PRICE, headers: Record<string, string> = {}): Provider {
 	const models = modelId === undefined || CLAUDE_MODELS.some(({ id }) => id === modelId) ? CLAUDE_MODELS : [...CLAUDE_MODELS, { id: modelId, name: modelId }];
 
 	return createProvider({
@@ -45,7 +44,7 @@ export function claudeProvider(endpoint: ClaudeEndpoint, modelId?: string, price
 			reasoning: true,
 			input: ["text", "image"],
 			cost: priceOf(id),
-			headers: { ...REQUEST_LABELS, ...headers },
+			headers,
 			contextWindow: 1_000_000,
 			maxTokens: 128_000,
 			thinkingLevelMap: { off: null, minimal: null, low: "low", medium: "medium", high: "high", xhigh: "xhigh", max: "max" },

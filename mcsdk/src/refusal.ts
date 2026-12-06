@@ -23,7 +23,6 @@ export const REFUSAL_KINDS = {
 	"trace-failed": "TraceFailed",
 	"unknown-alias": "UnknownAlias",
 	"unknown-frame": "UnknownFrame",
-	"spend-cap": "SpendCap",
 	busy: "Busy",
 	quota: "Quota",
 	"model-error": "ModelError",
@@ -47,7 +46,6 @@ const aiRefusalError = (refusal: Refusal): AiError => {
 		case "BadArgument":
 		case "UnknownAlias":
 		case "UnknownFrame":
-		case "SpendCap":
 		case "Busy":
 		case "ModelError":
 		case "ClientGone":

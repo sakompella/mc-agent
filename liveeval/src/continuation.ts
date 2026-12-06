@@ -1,9 +1,7 @@
 import { basename, dirname, resolve } from "node:path";
 import { Effect, FileSystem, Option, Schema } from "effect";
 import { RunFailed } from "./world-backup.ts";
-import { AGENT_FILES, SPEC } from "./run-files.ts";
-import { readTrace } from "./code-metrics.ts";
-import { traceUse } from "./programming-agent.ts";
+import { SPEC } from "./run-files.ts";
 import { PlayerState } from "./player-state.ts";
 import { Segment } from "./run-record.ts";
 import { type LoadedSpec, loadSpec } from "./run-spec.ts";
@@ -16,14 +14,10 @@ export const CHECKPOINT_DIR = "checkpoint";
 
 const CHECKPOINT = `${CHECKPOINT_DIR}/checkpoint.json`;
 
-/**
- * Why the segment stopped, the play time of the run up to the stop and the spend of the segments before this one (its own is in its trace), where it stands among
- * the segments, and the player.
- */
+/** Why the segment stopped, the play time of the run up to the stop, where it stands among the segments, and the player. */
 export const Checkpoint = Schema.Struct({
 	why: Schema.String,
 	played_s: Schema.Number,
-	spent_before_usd: Schema.Number,
 	segment: Schema.NullOr(Segment),
 	player: PlayerState,
 });
@@ -42,8 +36,6 @@ export interface Continuation {
 	readonly checkpoint: Checkpoint;
 	/** This segment's place. */
 	readonly segment: Segment;
-	/** The spend of every segment so far. */
-	readonly spentUsd: number;
 	/** The run's directory of the last segment's programming agent, whose workspace and conversation carry on. */
 	readonly agentRun: string;
 }
@@ -65,7 +57,6 @@ export const continuationOf = (file: string, agentRuns: string) =>
 		const checkpointText = yield* fs.readFileString(`${from}/${CHECKPOINT}`).pipe(Effect.mapError(() => failed(`${from} kept no checkpoint: it ended done or on time, or before it started`)));
 		const checkpoint = yield* Schema.decodeUnknownEffect(Schema.fromJsonString(Checkpoint))(checkpointText).pipe(Effect.mapError((error) => failed(`${from}/${CHECKPOINT}: ${error.message}`)));
 		const agentRun = `${agentRuns}/${basename(from)}`;
-		const trace = yield* readTrace(`${agentRun}/${AGENT_FILES.trace}`).pipe(Effect.orElseSucceed(() => []));
 		const previous = basename(from);
 
 		return {
@@ -73,7 +64,6 @@ export const continuationOf = (file: string, agentRuns: string) =>
 			spec,
 			checkpoint,
 			segment: { index: (checkpoint.segment?.index ?? 0) + 1, first: checkpoint.segment?.first ?? previous, previous },
-			spentUsd: checkpoint.spent_before_usd + (traceUse(trace).usage.cost_usd ?? 0),
 			agentRun,
 		} satisfies Continuation;
 	});

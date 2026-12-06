@@ -9,7 +9,6 @@ import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
 import { openMainLoop } from "../src/main-loop.ts";
-import { createRunSpend, meteredBy, type RunSpend } from "../src/spend.ts";
 import { hostEnv, simRun, simRuntime, readTrace, testerSays } from "./support.ts";
 
 const until = async (predicate: () => boolean) => {
@@ -285,62 +284,3 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 		await run.stop();
 	}
 });
-
-test("a fork's turns count against the run's spend cap and are refused once it is reached, as the main conversation's are", async () => {
-	const run = await simRuntime();
-	const spend = createRunSpend(100);
-	const asked: number[] = [];
-	const watched: RunSpend = { ...spend, begin: (reserveUsd) => (asked.push(reserveUsd), spend.begin(reserveUsd)) };
-	const faux = fauxProvider({ provider: "fork-spend", models: [{ id: "faux", input: ["text"], maxTokens: 100, cost: { input: 1000, output: 1000, cacheRead: 0, cacheWrite: 0 } }] });
-	const models = createModels();
-	models.setProvider(meteredBy(faux.provider, watched));
-	const forkRequests: string[] = [];
-
-	const respond: Parameters<typeof faux.setResponses>[0][number] = (ctx) => {
-		faux.appendResponses([respond]);
-		const text = JSON.stringify(ctx.messages);
-
-		if (text.includes("fork-task")) forkRequests.push(text);
-
-		return text.includes("fork-task") ? fauxAssistantMessage([fauxToolCall("fork_answer", { answer: "done" })], { stopReason: "toolUse" }) : fauxAssistantMessage(fauxText("ok"));
-	};
-
-	faux.setResponses([respond]);
-
-	const loop = await openMainLoop({
-		playedMs: () => 0,
-		segmentPlayedMs: () => 0,
-		leftMs: () => 0,
-		player: null,
-		objective: "Make a crafting table.",
-		runtime: run.runtime,
-		storage: new MemoryStorage(),
-		models,
-		model: { provider: "fork-spend", modelId: "faux" },
-		alias: "main",
-		instructions: "Play.",
-		startEnv: () => hostEnv(run.runtime.layout.workspace),
-		startForkEnv: () => hostEnv(run.runtime.layout.workspace),
-		disabled: [],
-	});
-
-	try {
-		await loop.deliver(testerSays("hello"));
-		await until(() => asked.length > 0);
-		const beforeFork = asked.length;
-		const sdk = connect(run.runtime.layout.socket);
-
-		await sdk.core.takeControl();
-		expect((await sdk.ai.fork({ task: "fork-task" })).isOk()).toBe(true);
-		expect(asked.length).toBeGreaterThan(beforeFork);
-
-		spend.begin(0)?.(100);
-		const sent = forkRequests.length;
-
-		expect((await sdk.ai.fork({ task: "fork-task" })).isErr()).toBe(true);
-		expect(forkRequests).toHaveLength(sent);
-	} finally {
-		await loop.stop();
-		await run.stop();
-	}
-}, 30000);

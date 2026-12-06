@@ -160,7 +160,7 @@ describe("an execution's source", () => {
 });
 
 describe("an execution's spend", () => {
-	test("is what its own paid model calls cost, a billed malformed answer included, and not another execution's", async () => {
+	test("is what its own model calls cost, a billed malformed answer included, and not another execution's", async () => {
 		const decisions = Bun.serve({
 			port: 0,
 			fetch: async (request) => {
@@ -175,10 +175,10 @@ describe("an execution's spend", () => {
 			env: { TYPESAFEAI_API_KEY: "fake-secret", TYPESAFEAI_BASE_URL: `http://127.0.0.1:${decisions.port}` },
 		});
 
-		const paid = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts" } }));
+		const decides = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/decides.ts" } }));
 		const idle = connect(t.runtime.layout.socket, () => ({ program: { path: "/work/idle.ts" } }));
 		const choices = { left: "go left", right: "go right" };
-		const answers = [await paid.ai.decide({ model: "fast", prompt: "well formed", choices }), await paid.ai.decide({ model: "fast", prompt: "malformed", choices })];
+		const answers = [await decides.ai.decide({ model: "fast", prompt: "well formed", choices }), await decides.ai.decide({ model: "fast", prompt: "malformed", choices })];
 
 		await idle.core.observe();
 		await t.runtime.stop();

@@ -30,8 +30,7 @@ const USAGE = `usage:
                                    run the programming agent on the run spec SPEC (liveeval/src/run-spec.ts; a free play spec: its objective
                                    for its seconds of play, default 600), with the AI config the spec names or FILE (default ai-defaults.json).
                                    The other flags say where it runs: the run directory, the bridge, the player and server it plays on.
-                                   Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited. When all its model calls
-                                   together have cost the spec's spend_cap_usd (a free play spec names it), it ends as spend-capped.
+                                   Paused for rate limits for the spec's max_pause_minutes in all, it ends as rate-limited.
                                    SIGUSR1 ends the run as finished; after it or the time cap the agent has a post-run turn to file
                                    papercuts and leave programs and notes for its later runs. SIGINT or SIGTERM stops it at once. --liveeval-set names the evaluator's set, for reconcile.
                                    --continue makes the run the next segment of a stopped one: FILE is JSON { from, why, played_s }, the earlier
@@ -243,7 +242,6 @@ const specSettings = (spec: LoadedSpec, play: Extract<Play, { kind: "free" }>) =
 		library: agent.library,
 		disabled: agent.disabled_tools,
 		compaction: agent.compaction,
-		spendCapUsd: agent.spend_cap_usd,
 		bashWaitMs: agent.bash_wait_ms,
 		stateDump: agent.state_dump,
 		nudgePacing: agent.nudge_pacing === undefined ? undefined : { after: agent.nudge_pacing.after, waitMs: agent.nudge_pacing.wait_s * 1000 },

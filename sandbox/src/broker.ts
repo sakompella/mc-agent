@@ -126,7 +126,16 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		return written.isOk();
 	};
 
-	const executions = openExecutions({ now, forks, control, write, blob: options.blob, spentOn: (execution) => options.ai?.spentOn(execution) ?? 0, onExecutions: options.onExecutions });
+	const executions = openExecutions({
+		now,
+		forks,
+		control,
+		write,
+		blob: options.blob,
+		spentOn: (execution) => (options.ai === undefined ? 0 : options.ai.spentOn(execution)),
+		onExecutions: options.onExecutions,
+	});
+
 	const broker: SandboxBroker = { options, game, control, forks, executions, reserveLog, now };
 
 	/** Closes an execution past its refusal rate limit, after one last refusal and its trace line; answers whether it was. */

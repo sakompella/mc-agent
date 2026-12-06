@@ -74,7 +74,6 @@ test.each([undefined, "low", "medium", "high"] as const)(
 				seconds: 3,
 				set: SIM_SET,
 				disabled: [],
-				spendCapUsd: 10,
 				startEnv: (layout) => hostEnv(layout.workspace),
 			});
 
@@ -123,7 +122,6 @@ const runOn = async (bridge: ModBridge, seconds: number, controlOutageMs?: numbe
 			seconds,
 			set: SIM_SET,
 			disabled: [],
-			spendCapUsd: 10,
 			controlOutageMs,
 			startEnv: (layout) => hostEnv(layout.workspace),
 		});

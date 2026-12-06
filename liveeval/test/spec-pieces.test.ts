@@ -26,7 +26,7 @@ test("a spec is its pieces merged in order under its own keys, and loads as the 
 		write("specs/run.json", {
 			extends: ["../pieces/opus.json", "../pieces/terra.json", "../pieces/t13.json"],
 			play: { kind: "free", objective: "Make a crafting table." },
-			agent: { ai_config: { aliases: { main: { effort: null } }, spendUsd: 2 }, spend_cap_usd: 3 },
+			agent: { ai_config: { aliases: { main: { effort: null } } } },
 		}),
 	);
 
@@ -34,7 +34,7 @@ test("a spec is its pieces merged in order under its own keys, and loads as the 
 		{
 			play: { kind: "free", objective: "Make a crafting table." },
 			seconds: 600,
-			agent: { ai_config: { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } }, spendUsd: 2 }, seed_knowledge: join(dir, "pieces/knowledge"), spend_cap_usd: 3 },
+			agent: { ai_config: { aliases: { main: { route: "openai", model: "gpt-6.1-terra" } } }, seed_knowledge: join(dir, "pieces/knowledge") },
 			team: { players: [{ set: "lamo_b", agent: { wiki: join(dir, "pieces/wiki") } }] },
 		},
 		join(dir, "specs/run.json"),

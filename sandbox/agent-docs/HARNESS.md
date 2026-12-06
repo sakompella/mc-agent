@@ -32,7 +32,7 @@ One program holds control of the player at a time. A program takes it with `core
 
 The task tool starts a subagent: a separate conversation that works on the task you give it and answers you once. It has `read`, `write`, `edit` and `bash`, in a container of its own on the same `/work`. It can read the game's state and observe, but it cannot take control of the player, chat or send notes. By default it starts fresh: its first message is `You are a subagent with task '...'` with your prompt. With `fork: true` it starts with a copy of your conversation up to now, and then that message.
 
-The call answers with the subagent's last reply, inside `<task id="task-N" state="completed">`. To continue the same subagent, call the tool again with its `task_id` and your next prompt. A subagent cannot ask you anything while it works: if it needs something, it says so in its answer. With `background: true` the call answers at once, and the subagent's answer arrives later as a message. A subagent cannot start subagents. When it answers, its container ends, and every process it started is killed. At most 4 subagents and forks run at once. Their model calls count toward the run's spend like yours.
+The call answers with the subagent's last reply, inside `<task id="task-N" state="completed">`. To continue the same subagent, call the tool again with its `task_id` and your next prompt. A subagent cannot ask you anything while it works: if it needs something, it says so in its answer. With `background: true` the call answers at once, and the subagent's answer arrives later as a message. A subagent cannot start subagents. When it answers, its container ends, and every process it started is killed. At most 4 subagents and forks run at once.
 
 ## Messages
 

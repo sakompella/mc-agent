@@ -82,7 +82,7 @@ test("each record becomes a trial with its reward or its error and its tokens", 
 		expect([agent.id, agent.task_name, agent.agent_info.model_info, agent.config.agent.override_timeout_sec]).toEqual([
 			uuid5("5d0f1c7e-8a52-4c1b-9a3e-6f2b7c41d9a0", "agent"),
 			"early_game-3/table",
-			{ name: "claude-opus-5-5", provider: "claude" },
+			{ name: "claude-opus-5-5", provider: "anthropic" },
 			600,
 		]);
 		expect([agent.agent_result.n_input_tokens, agent.agent_result.n_cache_tokens, agent.agent_result.n_output_tokens]).toEqual([902 + 2134 + 10, 2134, 143]);

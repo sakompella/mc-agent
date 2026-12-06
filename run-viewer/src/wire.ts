@@ -88,7 +88,8 @@ export const LlmMoment = Schema.Struct({
 	name: Schema.String,
 	alias: Text,
 	status: Schema.String,
-	cost: Schema.Number,
+	/** Null when unknown: the call's model had no price. */
+	cost: Schema.NullOr(Schema.Number),
 	tokens: Schema.Json,
 	prompt: Text,
 	answer: Text,
@@ -135,7 +136,8 @@ export const TurnMoment = Schema.Struct({
 	end: Ms,
 	model: Text,
 	tokens: Schema.Json,
-	cost: Schema.Number,
+	/** Null when unknown: the turn's model had no price. */
+	cost: Schema.NullOr(Schema.Number),
 	playedMs: Schema.NullOr(Schema.Number),
 	error: Schema.Json,
 	task: Text,

@@ -243,3 +243,11 @@ test("a run whose turns record no play time shows its spend and no spend per pla
 	expect(statsAt(unrecorded, 101)).toContain("spend $0.30");
 	expect(statsAt(unrecorded, 101)).not.toContain("spend/play-min");
 });
+
+test("once a turn's cost is unknown, the stats show the spend as unknown and no spend per play-minute", () => {
+	const unpriced: Run = { ...spending, moments: spending.moments.map((moment, index) => (moment.kind === "turn" && index === 1 ? { ...moment, cost: null } : moment)) };
+
+	expect(statsAt(unpriced, 11)).toContain("spend $0.10");
+	expect(statsAt(unpriced, 101)).toContain("spend unknown");
+	expect(statsAt(unpriced, 101)).not.toContain("spend/play-min");
+});

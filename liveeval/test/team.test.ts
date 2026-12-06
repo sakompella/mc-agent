@@ -18,7 +18,7 @@ const team = (overrides: Partial<typeof RunSpec.Encoded> = {}) =>
 			label: "swarm",
 			set: "lamo_f",
 			play: { kind: "bench", task: "T13", seed: 1, template: "t13-w1" },
-			agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "medium" } }, spendUsd: 5 }, bash_wait_ms: 30_000 },
+			agent: { ai_config: { aliases: { main: { route: "anthropic", model: "claude-sonnet-5-5", effort: "medium" } } }, bash_wait_ms: 30_000 },
 			team: {
 				players: [{ set: "lamo_f" }, { set: "swarm_a", agent: { bash_wait_ms: 5000 } }],
 			},
@@ -42,7 +42,7 @@ test("a team player's spec is the run's on its own set, with its agent settings 
 
 test("a team player's AI config replaces the run's", () => {
 	const spec = Result.getOrThrow(team());
-	const opus = { aliases: { main: { route: "anthropic", model: "claude-opus-5-5", effort: "high" } }, spendUsd: 5 };
+	const opus = { aliases: { main: { route: "anthropic", model: "claude-opus-5-5", effort: "high" } } };
 	const own = Result.getOrThrow(teamPlayerSpec(spec, { set: "swarm_b", agent: { ai_config: opus } }, FILE));
 
 	expect(own.agent.ai_config.aliases["main"]?.model).toBe("claude-opus-5-5");
@@ -51,7 +51,7 @@ test("a team player's AI config replaces the run's", () => {
 test("a team plays one template world, without a human or a kill", () => {
 	expect(Result.isFailure(team({ play: { kind: "early_game", task: "table", seed: 1 } }))).toBe(true);
 	expect(Result.isFailure(team({ kill_at_s: 60 }))).toBe(true);
-	expect(Result.isSuccess(team({ play: { kind: "free", objective: "Build a house.", template: "t13-w1" }, agent: { spend_cap_usd: 3 } }))).toBe(true);
+	expect(Result.isSuccess(team({ play: { kind: "free", objective: "Build a house.", template: "t13-w1" }, agent: {} }))).toBe(true);
 });
 
 test("the team is done when any player is, at the earliest, with each milestone at its first player and the rewards summed", () => {

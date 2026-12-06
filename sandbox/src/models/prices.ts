@@ -2,8 +2,8 @@ import type { Model } from "@earendil-works/pi-ai";
 
 export type Price = Model<"anthropic-messages">["cost"];
 
-/** The price on a route the machine sets to 0. */
-export const ZERO_PRICE: Price = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
+/** The price pi-ai is given for a model that has none, neither a list price nor the AI config's: its calls come out at 0, and the records keep what they cost as unknown. */
+export const NO_PRICE: Price = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
 
 /** The rates of a request over `LONG_PROMPT_TOKENS` input tokens, which OpenAI bills whole at double the input and cache rates and 1.5x the output rate. */
 const LONG_PROMPT_TOKENS = 272_000;

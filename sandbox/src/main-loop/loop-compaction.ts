@@ -112,7 +112,7 @@ export const openCompaction = (loop: LoopContext, mainModel: Model<string>, sent
 					latencyMs: end.getTime() - start.getTime(),
 					playedMs: options.segmentPlayedMs(),
 					tokens: usageAttrs(message),
-					cost: message.usage.cost.total,
+					cost: (writer === undefined ? options.priced : writer.priced) === false ? null : message.usage.cost.total,
 					error: message.errorMessage ?? null,
 				},
 			});

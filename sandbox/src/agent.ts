@@ -26,9 +26,7 @@ import type { CompactionSettings } from "../../liveeval/src/run-spec.ts";
  * A run of the programming agent: its objective, the alias of its main loop's model, its time cap in seconds of play, its set and the tools disabled
  * in its main conversation. The time cap stands still while the run is paused, for a rate limit (`rateLimitPolicy`) or a control outage. `postRun` bounds the post-run turn; `POST_RUN_LIMITS` unless given.
  */
-export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimitGiveUp" | "spendCapUsd" | "carriedWorkspace"> & {
-	/** What all the run's model calls may cost in all, in US dollars at list prices; when it is reached the run ends as `spend-capped`. */
-	spendCapUsd: number;
+export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimitGiveUp" | "carriedWorkspace"> & {
 	objective: string;
 	/** The objective's milestones, which nudges report on (`Milestone`); none for a free play objective. */
 	milestones?: readonly Milestone[];
@@ -49,7 +47,7 @@ export type AgentRun = Omit<RuntimeOptions, "about" | "onRateLimitGiveUp" | "spe
 
 /**
  * What a segment of a run carries from the one before it: why that one stopped, the time played in the segments before, the workspace the last one left
- * and its conversation as `carriedTranscript` wrote it. The segment's `seconds` and `spendCapUsd` are what the run has left; its pause allowance is the policy's afresh.
+ * and its conversation as `carriedTranscript` wrote it. The segment's `seconds` are what the run has left; its pause allowance is the policy's afresh.
  */
 export type Continued = { why: string; playedMs: number; workspace: string; transcript: string };
 
@@ -84,14 +82,14 @@ export const containerEnv =
 		);
 
 /**
- * How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped, it was paused for rate limits for the policy's `maxPauseMs` in all, or its model calls reached the spend cap. `idleS` is the time in which nothing ran, in all, and `lastTurnS` when the main conversation's last reply came; both in seconds from the start of the run, up to its end.
+ * How a run of the programming agent ended: its time cap passed, its caller finished it, it was stopped, or it was paused for rate limits for the policy's `maxPauseMs` in all. `idleS` is the time in which nothing ran, in all, and `lastTurnS` when the main conversation's last reply came; both in seconds from the start of the run, up to its end.
  * `quietS` is the time the run was stopped, its turn ended and nothing of the agent's running, no bash command and no program connected to the broker, in seconds in all;
  * `nudges` is how many nudges the main conversation got at those stops.
  */
-export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited" | "spend-capped"; idleS: number; quietS: number; lastTurnS: number | null; nudges: number };
+export type AgentOutcome = { ended: "time" | "finished" | "stopped" | "rate-limited"; idleS: number; quietS: number; lastTurnS: number | null; nudges: number };
 
-/** The ends after which the main loop gets its post-run turn: the run is over, not cut short. A capped run's turn is sent only if its answer fits under the cap. */
-const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finished", "spend-capped"]);
+/** The ends after which the main loop gets its post-run turn: the run is over, not cut short. */
+const NATURAL_ENDS: ReadonlySet<AgentOutcome["ended"]> = new Set(["time", "finished"]);
 
 const seconds = (ms: number): number => Math.round(ms / 100) / 10;
 
@@ -122,7 +120,7 @@ const summaryWriterOf = (ai: NonNullable<Runtime["ai"]>, writer: string | undefi
 	if (writer === undefined) return undefined;
 	const alias = llmAlias(ai, writer, "compaction summaries'");
 
-	return { model: { provider: alias.target.provider, modelId: alias.target.id }, alias: writer, effort: alias.effort };
+	return { model: { provider: alias.target.provider, modelId: alias.target.id }, alias: writer, effort: alias.effort, priced: alias.priced };
 };
 
 /**
@@ -145,17 +143,15 @@ export const runAgent = async (
 		...options,
 		about: aboutOf(options),
 		onRateLimitGiveUp: () => end("rate-limited"),
-		spendCapUsd: options.spendCapUsd,
 		carriedWorkspace: options.continued?.workspace,
 	});
 
 	if (runtime.isErr()) return Result.err(runtime.error);
-	const { layout, ai, spend } = runtime.value;
+	const { layout, ai } = runtime.value;
 	const unlistenPause = runtime.value.pause.listen((paused) => (paused ? limit.pause() : limit.resume()));
 
 	if (runtime.value.pause.paused()) limit.pause();
 
-	void spend.capped.then(() => end("spend-capped"));
 	const opened: Step[] = [];
 	const idle = openIdleClock();
 	const starting = idle.begin();
@@ -181,6 +177,7 @@ export const runAgent = async (
 			model: { provider: alias.target.provider, modelId: alias.target.id },
 			alias: options.model,
 			effort: alias.effort,
+			priced: alias.priced,
 			instructions: systemPrompt(options.set.player, options.team, folders),
 			subagentInstructions: subagentPrompt(options.set.player, folders),
 			disabled: options.disabled,

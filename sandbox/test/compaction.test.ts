@@ -74,10 +74,8 @@ test("the models with a 1M window start compacting at 500k and block below their
 	const ai = configuredAiOptions(raw, "/unused", () => fetch, {
 		OPENAI_BASE_URL: "http://localhost",
 		OPENAI_API_KEY: "fake",
-		OPENAI_PRICE_ZERO: "1",
 		ANTHROPIC_BASE_URL: "http://localhost",
 		ANTHROPIC_API_KEY: "fake",
-		ANTHROPIC_PRICE_ZERO: "1",
 	});
 
 	const at = (name: string) => thresholds(ai.aliases[name]?.target.contextWindow ?? 0);

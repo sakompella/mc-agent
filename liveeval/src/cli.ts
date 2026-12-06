@@ -320,8 +320,7 @@ const run = Command.make(
 				return yield* onSet(continued.spec.set, (site) =>
 					Effect.gen(function* () {
 						const { kill_at_s: _kill, ...spec } = continued.spec;
-						const left = { ...spec, agent: { ...spec.agent, spend_cap_usd: Math.max(0, spec.agent.spend_cap_usd - continued.spentUsd) } };
-						const contestant = yield* contestantOf(site, left, { from: continued.agentRun, why: continued.checkpoint.why, played_s: continued.checkpoint.played_s });
+						const contestant = yield* contestantOf(site, spec, { from: continued.agentRun, why: continued.checkpoint.why, played_s: continued.checkpoint.played_s });
 						const stage = yield* stageOf(site, spec, contestant, continued);
 
 						return yield* runTrial(site, stage, contestant, { ...spec, seconds: stage.task.cap_s });
