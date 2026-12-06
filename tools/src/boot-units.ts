@@ -2,6 +2,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { Console, Effect, FileSystem } from "effect";
 import { Command } from "effect/cli";
+import { CLIENT_RESTART_S } from "./client-timing.ts";
 import { hasClient, type Settings, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool, type ToolFailed } from "./tool.ts";
 
@@ -78,7 +79,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 					line("ExecStartPre", ...command(join(root, "client", "linux", "run.sh"), "prepare", "--set", SET)),
 					line("ExecStart", ...command(join(root, "client", "linux", "run.sh"), "run", "--set", SET)),
 					// `prepare` may build the Mesa of a llvmpipe set on its first start, past the default 90 s.
-					...supervised("always", 30, `CPUWeight=${PLAY_CPU_WEIGHT}`, "TimeoutStartSec=300", "TimeoutStopSec=30"),
+					...supervised("always", CLIENT_RESTART_S, `CPUWeight=${PLAY_CPU_WEIGHT}`, "TimeoutStartSec=300", "TimeoutStopSec=30"),
 				]),
 				install,
 			].join("\n"),

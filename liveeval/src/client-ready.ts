@@ -1,6 +1,7 @@
 import { Bridge } from "@lamo/tools/bridge";
 import { type ControlSession, controlSession } from "@lamo/tools/bridge-control";
 import type { RconUnavailable } from "@lamo/tools/rcon";
+import { CLIENT_JOIN_S, CLIENT_RESTART_S } from "@lamo/tools/client-timing";
 import type { GameSet } from "@lamo/tools/site";
 import { Clock, Duration, Effect, Ref, Result, Schema } from "effect";
 import { type Needs, isOnline } from "./contestant.ts";
@@ -63,8 +64,14 @@ const servingFrames = Effect.gen(function* () {
 
 const notReady = (error: { readonly message: string }) => new ClientNotReady({ reason: error.message });
 
-/** How long a client that is not up yet gets to come up, and how often it is asked meanwhile, before the probe restarts it. A unit relaunches a client the mod's tick watchdog halted 30 s after it exits, and the client then boots and joins (#262). */
-export const BOOT = { wait: Duration.seconds(60), poll: Duration.seconds(2) } as const;
+/**
+ * How long a client that is not up yet gets to come up, and how often it is asked meanwhile, before the probe restarts it: as long as a unit takes to relaunch a client the mod's tick watchdog
+ * halted, and the client to boot and join in the time `mc.sh restart-client` gives it (#262).
+ */
+export const BOOT = { wait: Duration.seconds(CLIENT_RESTART_S + CLIENT_JOIN_S), poll: Duration.seconds(2) } as const;
+
+/** Bridge answers that a wait does not change: the set's token is wrong. */
+const REFUSED = new Set(["HTTP 401", "HTTP 403"]);
 
 type Checks = ClientReady["checks"];
 
@@ -153,6 +160,8 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			const age = Result.isSuccess(health) ? health.success.tick_age_ms : undefined;
 
 			yield* change((before) => ({ ...before, checks: { ...before.checks, ticking: age !== undefined && age <= STALE_MS, in_player_list: null } }));
+
+			if (Result.isFailure(health) && REFUSED.has(health.failure.reason)) return yield* new ClientNotReady({ reason: health.failure.message });
 
 			if (age === undefined) return Result.isFailure(health) ? health.failure.message : "the client has not ticked, or its mod reports no tick_age_ms in /health: install the current mod";
 

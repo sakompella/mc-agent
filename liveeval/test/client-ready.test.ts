@@ -10,7 +10,7 @@ import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { Cause, Effect, Exit, Layer, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
-import { ClientNotReady, readyProbe } from "../src/client-ready.ts";
+import { ClientNotReady, type ProbeOptions, readyProbe } from "../src/client-ready.ts";
 import type { Needs } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
 
@@ -41,6 +41,7 @@ const probing = (options: {
 	readonly restartAfterSetUp?: boolean;
 	/** How many times the player list is asked before it names the player, when `listed`. */
 	readonly listedAfter?: number;
+	readonly boot?: ProbeOptions["boot"];
 }) => {
 	mod.agesAre(options.ages ?? HEALTHY);
 	mod.tickGives("applied");
@@ -63,7 +64,7 @@ const probing = (options: {
 	const run = <A, E>(use: (probe: Effect.Success<ReturnType<typeof readyProbe>>) => Effect.Effect<A, E, Needs>) =>
 		Effect.runPromise(
 			Effect.gen(function* () {
-				const probe = yield* readyProbe(set, { restart, restartAfterSetUp: options.restartAfterSetUp ?? true, boot: BOOT });
+				const probe = yield* readyProbe(set, { restart, restartAfterSetUp: options.restartAfterSetUp ?? true, boot: options.boot ?? BOOT });
 				const exit = yield* Effect.exit(use(probe));
 
 				return { exit, result: yield* probe.result };
@@ -153,7 +154,7 @@ test("a screen that stays open fails the second step", async () => {
 });
 
 test("a client that has not ticked yet, or whose player has not joined yet, is asked again until it is up, not restarted", async () => {
-	const probe = probing({ ages: { tickMs: undefined, frameMs: 30 }, listedAfter: 3 });
+	const probe = probing({ ages: { tickMs: undefined, frameMs: 30 }, listedAfter: 3, boot: { wait: "5 seconds", poll: "10 millis" } });
 
 	setTimeout(() => mod.agesAre(HEALTHY), 50);
 	const { exit, result } = await probe.run((found) => found.ticking);
