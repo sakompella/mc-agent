@@ -272,9 +272,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* Ref.set(windowStart, yield* Clock.currentTimeMillis);
 						const files = optionsFiles(site.root, site.set);
 
-						const server = yield* serverVersions;
-
-						yield* Ref.update(facts, (known) => ({ ...known, server }));
+						// Read again after the ready probe; this read keeps what the client said of itself in a run the probe fails.
+						yield* Ref.set(facts, { server: yield* serverVersions, client: yield* contestant.client });
 						yield* writeSpec(runDir, recorded);
 						yield* writeDescribed;
 						const bots: Array<TestBot> = [];
@@ -308,7 +307,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
 							yield* contestant.ready;
-							// After the probe, which may have restarted the client: a start rebuilds its options.txt and the agent's start needs its frame size.
+							// The probe may have restarted the client: a start rebuilds its options.txt, and the agent's start needs the frame size of the client it plays.
 							const client = yield* contestant.client;
 
 							yield* Ref.update(facts, (known) => ({ ...known, client }));

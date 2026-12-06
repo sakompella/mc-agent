@@ -137,7 +137,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
 			const { rcon } = yield* GameConnection;
 
-			/** Each player's client as it reports itself after the ready probe, which may restart it, and before its agent starts, which needs its frame size. */
+			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
 			const clients = new Map<string, Client>();
 
 			const describe = (member: Member) =>
@@ -210,6 +210,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* fs.makeDirectory(runDirOf(member), { recursive: true });
 					yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
 				}
+
+				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				for (const member of members) yield* as(member, member.contestant.ticking);
 

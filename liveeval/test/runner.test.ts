@@ -417,8 +417,8 @@ test("a client that ticks again after a restart goes on, and the record keeps th
 	});
 });
 
-test("a client that serves no frame until the probe restarts it is recorded as it is after the restart, with its frame size (#263)", async () => {
-	const { exit, restarts, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 42_000, frameMs: 42_000 }, restartedAges: { tickMs: 20, frameMs: 30 } });
+test("a client that has no frame yet is restarted by the probe and recorded as it is after the restart, with its frame size (#263)", async () => {
+	const { exit, restarts, runDir } = await trial({ readiesAsAgent: true, ages: { tickMs: 20, frameMs: undefined }, restartedAges: { tickMs: 20, frameMs: 30 } });
 
 	expect(Exit.isSuccess(exit)).toBe(true);
 	expect(restarts).toHaveLength(1);

@@ -1,11 +1,11 @@
 import { Effect, Schema, type Scope } from "effect";
 import type { Json } from "../bridge.ts";
-import { healthResponse, STALE_TICK_MS } from "./fake-bridge.ts";
+import { healthResponse } from "./fake-bridge.ts";
 
-/** How old the client's latest tick is in `GET /health` (`tick_age_ms`; undefined before the first tick), and the frame `GET /frame` serves (`X-Age-Ms`). A client whose tick is stale serves no frame. */
+/** How old the client's latest tick is in `GET /health` (`tick_age_ms`), and the frame `GET /frame` serves (`X-Age-Ms`); undefined before the first tick, or the first frame. */
 export interface Ages {
 	readonly tickMs: number | undefined;
-	readonly frameMs: number;
+	readonly frameMs: number | undefined;
 }
 
 export interface FakeMod {
@@ -42,10 +42,10 @@ interface Input {
 /** An input with nothing in it is never rejected, as there is nothing in it to refuse. */
 const stateGiven = (tick: Tick, input: Input): Tick => (tick === "rejected" && Object.keys(input).length === 0 ? "applied" : tick);
 
-/** `GET /frame` of a client with `ages` at `nowMs`: a client whose tick is stale serves none. */
+/** `GET /frame` of a client with `ages` at `nowMs`: its newest frame, whatever its tick's age, or 503 before its first frame, as the mod answers. */
 const frameResponse = (ages: Ages, nowMs: number): Response =>
-	(ages.tickMs ?? 0) > STALE_TICK_MS
-		? new Response("", { status: 503 })
+	ages.frameMs === undefined
+		? new Response("No frame yet", { status: 503 })
 		: new Response("jpeg", {
 				headers: {
 					"X-Frame-Id": "1",
