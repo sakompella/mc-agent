@@ -185,14 +185,14 @@ const benchAt = (startedAt: number): BenchAt => {
 const byPair = (left: readonly [string, string], right: readonly [string, string]): number => byCodePoint(left[0], right[0]) || byCodePoint(left[1], right[1]);
 
 /**
- * Every supplied bench attempt, failed and invalid ones included, counted per condition and task version. Scores use valid runs only. A headline needs a valid score for every
+ * Every supplied attempt at a bench task (`BENCH`; the micro-skill tasks are not in it), failed and invalid ones included, counted per condition and task version. Scores use valid runs only. A headline needs a valid score for every
  * bench task that had joined by the condition's first attempt, each supplied task version included. The records say nothing of a schedule, so `scheduled` is unknown rather than inferred.
  */
 export const benchReport = (records: ReadonlyArray<RunRecord>): BenchReport => {
 	const conditions = new Map<string, { readonly key: readonly [string, string]; readonly tallies: Map<string, { readonly key: readonly [string, string]; readonly tally: Tally }> }>();
 
 	for (const record of records) {
-		if (record.task.family !== "bench") continue;
+		if (record.task.family !== "bench" || !BENCH_TASKS.includes(record.task.name)) continue;
 		const key = conditionOf(record);
 		const condition = conditions.get(JSON.stringify(key)) ?? { key, tallies: new Map() };
 		conditions.set(JSON.stringify(key), condition);
