@@ -21,7 +21,7 @@ Training preserves unit loss weights per target token (`reduction="none"`), rath
 
 ## The split
 
-The exporter writes `OUT/train.jsonl` and `OUT/validation.jsonl` beside `OUT/examples.jsonl`, split by run within each task (`--validation-share`, `--split-seed`), and each run's side in `OUT/runs.jsonl`. No task is capped unless `--task-share` says so (default 1); the exporter warns when one task has over half of the trained tokens, and `--task-share 0.5` caps each task at half. Segments from the same run share prefixes, so a run's examples all go to one side. For recipe comparisons, export each variant with the same seed over the same runs, so the held-out runs match, and confirm that neither file is empty.
+The exporter writes `OUT/train.jsonl` and `OUT/validation.jsonl` beside `OUT/examples.jsonl`, split by run within each task (`--validation-share`, `--split-seed`), and each run's side in `OUT/runs.jsonl`. `--task-share` defaults to 1, which caps no task; `--task-share 0.5` caps each task at half of the trained tokens. Runs stay whole, so the cap is a best effort that can miss the share: check `audit.taskShare.met` in `stats.json`. The exporter warns whenever one task has over half of the trained tokens, with or without `--task-share`. Segments from the same run share prefixes, so a run's examples all go to one side. For recipe comparisons, export each variant with the same seed over the same runs, so the held-out runs match, and confirm that neither file is empty.
 
 ## Recipe
 

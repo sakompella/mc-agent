@@ -127,7 +127,14 @@ export type TraceLine = {
 	/** Null or absent for a span the trace never closed (an interrupted execution). */
 	readonly end?: string | null;
 	readonly status?: string;
-	readonly attrs?: { readonly playedMs?: number; readonly latencyMs?: number; readonly ms?: number; readonly id?: string; readonly heartbeat?: string };
+	readonly attrs?: {
+		readonly playedMs?: number;
+		readonly latencyMs?: number;
+		readonly ms?: number;
+		readonly every?: boolean;
+		readonly id?: string;
+		readonly heartbeat?: string;
+	};
 };
 
 /** The run's trace lines in order; none for a run without a trace. */
@@ -154,9 +161,9 @@ export const startOf = (line: TraceLine): number => Date.parse(line.start ?? "")
 export const spanEnd = (line: TraceLine): number => (line.end === undefined || line.end === null ? Number.POSITIVE_INFINITY : Date.parse(line.end));
 
 /**
- * When something of the agent's ran, from the trace's bash and execution spans and every heartbeat it set, whether one-shot or recurring, from when it was set for
- * its `ms`, or until it was cancelled when that came first. The harness nudges only at a stop with none of these, and a run's idle tail ends at the last of them
- * (`idleTail`).
+ * When something of the agent's ran, from the trace's bash and execution spans and every heartbeat it set, from when it was set for its `ms`, or until it was
+ * cancelled when that came first. A recurring heartbeat (`every`) that was cancelled ran until the cancel, however many beats came before it. The harness nudges
+ * only at a stop with none of these, and a run's idle tail ends at the last of them (`idleTail`).
  */
 export const busySpans = (lines: readonly TraceLine[]): Span[] => {
 	const cancelled = new Map(
@@ -168,8 +175,9 @@ export const busySpans = (lines: readonly TraceLine[]): Span[] => {
 
 		if (line.kind !== "event" || line.name !== "heartbeat") return [];
 		const due = startOf(line) + (line.attrs?.ms ?? 0);
+		const cancel = cancelled.get(line.attrs?.id ?? "");
 
-		return [[startOf(line), Math.min(due, cancelled.get(line.attrs?.id ?? "") ?? Number.POSITIVE_INFINITY)]];
+		return [[startOf(line), line.attrs?.every === true && cancel !== undefined ? cancel : Math.min(due, cancel ?? Number.POSITIVE_INFINITY)]];
 	});
 };
 

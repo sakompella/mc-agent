@@ -11,9 +11,6 @@ export type AuditedRun = {
 	readonly notes: readonly TurnNote[];
 };
 
-/** A task with more of the trained tokens than this earns a warning in the audit: the default `--task-share` caps nothing. */
-const BIG_TASK_SHARE = 0.5;
-
 /** Slack, as a share, for the float error of a cap that lands on exactly the share asked for. */
 const SHARE_TOLERANCE = 1e-9;
 
@@ -86,19 +83,21 @@ export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => 
 	const notes = kept.flatMap((run) => run.notes);
 
 	const over = (limit: number) => Object.entries(tasks).filter(([, row]) => row.trained > limit * after);
+	const majority = Object.entries(tasks).filter(([, row]) => row.trained * 2 > after);
 	const percent = (trained: number): string => ((100 * trained) / after).toFixed(1);
 
 	const capped = requestedShare < 1;
 	const wanted = `${100 * requestedShare}%`;
 
-	const warnings = capped
+	const unmet = capped
 		? over(requestedShare + SHARE_TOLERANCE).map(
 				([task, row]) => `task ${task} keeps ${percent(row.trained)}% of the trained tokens, over the ${wanted} --task-share asked for: the whole runs kept cannot meet it`,
 			)
-		: over(BIG_TASK_SHARE).map(
-				([task, row]) =>
-					`task ${task} is ${percent(row.trained)}% of the trained tokens (${row.shareBeforeCap} before any cap); pass --task-share ${BIG_TASK_SHARE} to cap each task at ${100 * BIG_TASK_SHARE}% on purpose`,
-			);
+		: [];
+
+	const advice = capped ? "" : "; pass --task-share 0.5 to cap each task at 50% on purpose";
+
+	const warnings = [...unmet, ...majority.map(([task, row]) => `task ${task} is ${percent(row.trained)}% of the trained tokens (${row.shareBeforeCap} before any cap)${advice}`)];
 
 	return {
 		runs: { exported: runs.length, kept: kept.length, validation: kept.filter((run) => run.validation).length },

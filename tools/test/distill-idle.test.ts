@@ -100,6 +100,20 @@ test("a heartbeat cancelled at 30 s keeps the player busy only until then, in a 
 	});
 });
 
+test("a recurring heartbeat set at 10 s every 10 s and cancelled at 45 s keeps the player busy from 10 s to 45 s, not only to its first beat", () => {
+	const lines = [
+		span("turn", "main", 0, 5),
+		span("event", "heartbeat", 10, 10, { id: "h1", ms: 10_000, every: true }),
+		span("event", "heartbeat.cancel", 45, 45, { heartbeat: "h1" }),
+		span("phase", "post-run", 180, 200),
+	];
+
+	withTrace(lines, (dir) => {
+		expect(readPlay(dir).busy).toEqual([[ms(10), ms(45)]]);
+		expect(idleTail(dir)).toBe(135_000);
+	});
+});
+
 test("early-quit tagging and idle-turn masking stop at the same post-run event and read the same nudges", () => {
 	const nudge = (timestamp: number): Message => user(stopNudge(240_000, []), timestamp);
 
