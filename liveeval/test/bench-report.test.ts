@@ -71,6 +71,16 @@ test("a headline needs a valid score for every task, and averages the tasks", ()
 	expect([invalid?.headline, invalid?.time_score, invalid?.unscored_tasks]).toEqual(["incomplete", null, ["T1"]]);
 });
 
+test("a micro-skill task's records are not in the bench report", () => {
+	const [plain] = benchReport(everyTask(10)).conditions;
+	const [withMicro] = benchReport([...everyTask(10), bench("M1", 10), bench("M2", null)]).conditions;
+	expect([withMicro?.headline, withMicro?.bench_score, withMicro?.time_score]).toEqual(["complete", plain?.bench_score, plain?.time_score]);
+	expect(withMicro?.unscored_tasks).toEqual([]);
+	expect(Object.keys(withMicro?.tasks ?? {})).toEqual(Object.keys(plain?.tasks ?? {}));
+	expect(withMicro?.counts).toEqual(plain?.counts);
+	expect(benchReport([bench("M1", 10)]).conditions).toEqual([]);
+});
+
 test("one spec played on every bench task is one complete condition, each task at its own time cap", () => {
 	const records = BENCH_TASKS.map((task) => {
 		const spec = Result.getOrThrow(specOf({ play: { kind: "bench", task, seed: 0 } }, "bench.json"));
