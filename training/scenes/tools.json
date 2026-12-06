@@ -1,0 +1,123 @@
+[
+ {
+  "type": "function",
+  "function": {
+   "name": "read",
+   "description": "Read the contents of a file. Supports text files and images (jpg, png, gif, webp). Images are sent as attachments. For text files, output is truncated to 2000 lines or 50KB (whichever is hit first). Use offset/limit for large files. When you need the full file, continue with offset until complete. This run has frames off: an image file is refused. It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "limit": {
+      "description": "Maximum number of lines to read",
+      "type": "number"
+     },
+     "offset": {
+      "description": "Line number to start reading from (1-indexed)",
+      "type": "number"
+     },
+     "path": {
+      "description": "Path to the file to read (relative or absolute)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "write",
+   "description": "Write content to a file. Creates the file if it doesn't exist, overwrites if it does. Automatically creates parent directories. It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "content": {
+      "description": "Content to write to the file",
+      "type": "string"
+     },
+     "path": {
+      "description": "Path to the file to write (relative or absolute)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "content"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "edit",
+   "description": "Edit a single file using exact text replacement. Every edits[].oldText must match a unique, non-overlapping region of the original file. If two changes affect the same block or nearby lines, merge them into one edit instead of emitting overlapping edits. Do not include large unchanged regions just to connect distant changes. It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "edits": {
+      "description": "One or more targeted replacements. Each edit is matched against the original file, not incrementally. Do not include overlapping or nested edits. If two changes touch the same block or nearby lines, merge them into one edit instead.",
+      "items": {
+       "properties": {
+        "newText": {
+         "description": "Replacement text for this targeted edit.",
+         "type": "string"
+        },
+        "oldText": {
+         "description": "Exact text for one targeted replacement. It must be unique in the original file and must not overlap with any other edits[].oldText in the same call.",
+         "type": "string"
+        }
+       },
+       "required": [
+        "oldText",
+        "newText"
+       ],
+       "type": "object"
+      },
+      "type": "array"
+     },
+     "path": {
+      "description": "Path to the file to edit (relative or absolute)",
+      "type": "string"
+     }
+    },
+    "required": [
+     "path",
+     "edits"
+    ]
+   }
+  }
+ },
+ {
+  "type": "function",
+  "function": {
+   "name": "bash",
+   "description": "Runs a bash command in /work in the sandbox and waits up to 15 s. A command that ends by then answers with its exit code and the tail of its output; exit code 1 with no output (a grep that found nothing) answers `no output (exit 1)`. One still running answers `running, id N`, and its end (exit code and output tail) arrives later as a message that wakes you: after starting a long command, end your turn and wait for that message instead of polling with `sleep N; tail`. `async: true` answers `running, id N` at once. A command's whole output goes to /work/.bash/N.log, which you can read while it runs. A process a command starts with `&` or nohup goes on after the command ends; the answer lists its PID. Everything still running ends with the run. Stop a command or such a process with kill or pkill. `timeout` (seconds) kills the command after that long, and its answer says so; everything it wrote is in the log, and a program piped into tail, head or grep gets to write what it has first.",
+   "parameters": {
+    "type": "object",
+    "properties": {
+     "async": {
+      "description": "default false",
+      "type": "boolean"
+     },
+     "command": {
+      "description": "Bash command to execute",
+      "minLength": 1,
+      "type": "string"
+     },
+     "timeout": {
+      "description": "Timeout in seconds (optional, no default timeout)",
+      "exclusiveMinimum": 0,
+      "type": "number"
+     }
+    },
+    "required": [
+     "command"
+    ]
+   }
+  }
+ }
+]

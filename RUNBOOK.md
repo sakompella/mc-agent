@@ -513,6 +513,7 @@ Recorded runs become supervised examples for Inkling 2 Mini on Tinker. `distill-
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE [RUN_DIR...]   # Claude's actions, one example per segment between compactions
 nix develop -c bun --env-file=.env tools/src/distill-export.ts --out OUT --summary-cache CACHE --thinking thinking --unit turn --slice 40 [RUN_DIR...]  # Claude's thinking in Inkling's thinking channel, one example per turn
 (cd training && uv run python check.py OUT/examples.jsonl)                                                    # render every example in Inkling's tokenizer
+(cd training && uv run python synthetic.py --out OUT/synthetic.jsonl [--per-topic 24] [--targets actions])  # synthetic SDK and mechanics examples from the docs, each render-checked; no model call
 nix develop -c bun tools/src/failure-tags.ts [--json] [--idle-tail S] [RUN_DIR...]                             # tag runs' failure modes from their records (model_errors, api_misuse, doc_reread_loop, slow_turns, no_answer, blind_config, logic_or_spatial, false_claim, early_quit); no model call
 ```
 
