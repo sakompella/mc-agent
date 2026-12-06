@@ -216,7 +216,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 		const imageFile = JSON.parse(yield* fs.readFileString(`${sandbox}/image.json`).pipe(Effect.orDie));
 		const image = options.image ?? `${String(imageFile.name)}:${String(imageFile.tag)}`;
 		const player = options.set.player;
-		const probe = yield* readyProbe(options.set, options.restartClient ?? restartClient(options.root, options.set));
+		const probe = yield* readyProbe(options.set, { restart: options.restartClient ?? restartClient(options.root, options.set), restartAfterSetUp: options.spec.play.kind !== "free" });
 		let child: ChildProcess | undefined;
 		let terminated = false;
 		let killed = false;

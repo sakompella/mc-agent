@@ -8,7 +8,7 @@ import { Remote } from "@lamo/tools/remote";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { Cause, Effect, Exit, Layer, Scope } from "effect";
+import { Cause, type Duration, Effect, Exit, Layer, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
 import { ClientNotReady, readyProbe } from "../src/client-ready.ts";
 import type { Needs } from "../src/contestant.ts";
@@ -31,7 +31,13 @@ const HEALTHY: Ages = { tickMs: 20, frameMs: 30 };
 const STALLED: Ages = { tickMs: 42_000, frameMs: 42_000 };
 
 /** The probe of the fake client, with a restart that `onRestart` acts for and counts, on a server where the player is `listed` or not. */
-const probing = (options: { readonly ages?: Ages; readonly listed?: boolean; readonly onRestart?: () => Effect.Effect<void, ClientNotReady> }) => {
+const probing = (options: {
+	readonly ages?: Ages;
+	readonly listed?: boolean;
+	readonly onRestart?: () => Effect.Effect<void, ClientNotReady>;
+	readonly restartAfterSetUp?: boolean;
+	readonly bootWait?: Duration.Input;
+}) => {
 	mod.agesAre(options.ages ?? HEALTHY);
 	mod.tickGives("applied");
 	mod.screenIs("world");
@@ -51,7 +57,7 @@ const probing = (options: { readonly ages?: Ages; readonly listed?: boolean; rea
 	const run = <A, E>(use: (probe: Effect.Success<ReturnType<typeof readyProbe>>) => Effect.Effect<A, E, Needs>) =>
 		Effect.runPromise(
 			Effect.gen(function* () {
-				const probe = yield* readyProbe(set, restart);
+				const probe = yield* readyProbe(set, { restart, restartAfterSetUp: options.restartAfterSetUp ?? true, bootWait: options.bootWait });
 				const exit = yield* Effect.exit(use(probe));
 
 				return { exit, result: yield* probe.result };
@@ -138,4 +144,34 @@ test("a screen that stays open fails the second step", async () => {
 
 	expect(probe.restarts()).toBe(2);
 	expect(result).toMatchObject({ checks: { game_screen: false, frame_fresh: null }, failure: expect.stringContaining("still shows the inventory screen") });
+});
+
+test("a client that has not ticked yet is asked again until it ticks, not restarted", async () => {
+	const probe = probing({ ages: { tickMs: undefined, frameMs: 30 } });
+
+	setTimeout(() => mod.agesAre(HEALTHY), 500);
+	const { exit, result } = await probe.run((found) => found.ticking);
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(probe.restarts()).toBe(0);
+	expect(result).toMatchObject({ attempts: 1, checks: { ticking: true } });
+}, 10_000);
+
+test("a client that has not ticked when the boot wait is over is restarted, and the reason names the wait and the mod", async () => {
+	const probe = probing({ ages: { tickMs: undefined, frameMs: 30 }, bootWait: "1 second" });
+	const { result } = await probe.run((found) => found.ticking);
+
+	expect(probe.restarts()).toBe(2);
+	expect(result?.failure).toEndWith("the client has not ticked in 1.0 s, or its mod reports no tick_age_ms in /health: install the current mod");
+}, 15_000);
+
+test("in free play a client that fails the step after the set-up is not restarted, and the probe says why", async () => {
+	const probe = probing({ restartAfterSetUp: false });
+
+	mod.screenIs("inventory");
+	mod.tickGives("rejected");
+	const { result } = await probe.run((found) => found.ready);
+
+	expect(probe.restarts()).toBe(0);
+	expect(result?.failure).toContain("still shows the inventory screen after close_screen; this run restarts no client after its set-up");
 });

@@ -2,7 +2,7 @@ import { Bridge } from "@lamo/tools/bridge";
 import { type ControlSession, controlSession } from "@lamo/tools/bridge-control";
 import type { RconUnavailable } from "@lamo/tools/rcon";
 import type { GameSet } from "@lamo/tools/site";
-import { Duration, Effect, Ref, Schema } from "effect";
+import { Clock, Duration, Effect, Ref, Result, Schema } from "effect";
 import { type Needs, isOnline } from "./contestant.ts";
 import { overNewConnection } from "./game.ts";
 import type { UnexpectedReply } from "./replies.ts";
@@ -63,14 +63,40 @@ const servingFrames = Effect.gen(function* () {
 
 const notReady = (error: { readonly message: string }) => new ClientNotReady({ reason: error.message });
 
-/** Checks, through the set's bridge, that the client ticked lately, so a wedged client fails the run before its set-up (#256). */
-const clientTicking = Effect.gen(function* () {
-	const { tick_age_ms: age } = yield* (yield* Bridge).health;
+/** How long a client that is not up yet gets to come up before the probe restarts it. A unit relaunches a client the mod's tick watchdog halted 30 s after it exits, and the client then boots (#262). */
+export const BOOT_WAIT = Duration.seconds(60);
 
-	if (age === undefined) return yield* new ClientNotReady({ reason: "the client's mod reports no tick_age_ms in /health: install the current mod" });
+/** How often the probe asks a client that is not up yet. */
+const BOOT_POLL = Duration.seconds(2);
 
-	if (age > STALE_MS) return yield* new ClientNotReady({ reason: `the client has not ticked for ${seconds(age)} s` });
-});
+/**
+ * Checks, through the set's bridge, that the client ticked lately, so a wedged client fails the run before its set-up (#256). A client that is not up yet, whose bridge does not answer or whose mod
+ * has not ticked (no `tick_age_ms` before the first tick), is asked again until `bootWait` has passed, so a client that is still booting is not restarted.
+ */
+const clientTicking = (bootWait: Duration.Input) =>
+	Effect.gen(function* () {
+		const bridge = yield* Bridge;
+		const until = (yield* Clock.currentTimeMillis) + Duration.toMillis(bootWait);
+
+		while (true) {
+			const health = yield* Effect.result(bridge.health);
+			const age = Result.isSuccess(health) ? health.success.tick_age_ms : undefined;
+
+			if (age !== undefined) return age > STALE_MS ? yield* new ClientNotReady({ reason: `the client has not ticked for ${seconds(age)} s` }) : undefined;
+
+			if ((yield* Clock.currentTimeMillis) >= until) {
+				const waited = seconds(Duration.toMillis(bootWait));
+
+				return yield* new ClientNotReady({
+					reason: Result.isFailure(health)
+						? `${health.failure.message}, for ${waited} s`
+						: `the client has not ticked in ${waited} s, or its mod reports no tick_age_ms in /health: install the current mod`,
+				});
+			}
+
+			yield* Effect.sleep(BOOT_POLL);
+		}
+	});
 
 type Checks = ClientReady["checks"];
 
@@ -80,7 +106,7 @@ const START: ClientReady = { attempts: 0, restarts: 0, checks: NOT_REACHED, noop
 
 /** The probe of an agent's client, in the two steps of a run, and what it found. */
 export interface ReadyProbe {
-	/** Before the set-up: the client ticks, its player is in the server's player list, its control lease renews and its tick takes a no-op input. */
+	/** Before the set-up: the client ticks (a client that is not up yet gets `BOOT_WAIT` to come up), its player is in the server's player list, its control lease renews and its tick takes a no-op input. */
 	readonly ticking: Effect.Effect<void, ClientNotReady | RconUnavailable | UnexpectedReply, Needs>;
 	/** After the set-up: the client shows the game screen and serves a fresh frame. */
 	readonly ready: Effect.Effect<void, ClientNotReady, Needs>;
@@ -88,11 +114,20 @@ export interface ReadyProbe {
 	readonly result: Effect.Effect<ClientReady | null>;
 }
 
+/** How a probe restarts the client and when. */
+export interface ProbeOptions {
+	readonly restart: Effect.Effect<void, ClientNotReady, Needs>;
+	/** Whether the second step may restart the client. A restart there does not redo the set-up, and it can take minutes: free play, whose day goes on from the set-up, fails instead. */
+	readonly restartAfterSetUp: boolean;
+	/** How long the first step waits for a client that is not up yet; `BOOT_WAIT` by default. */
+	readonly bootWait?: Duration.Input;
+}
+
 /**
  * The probe of `set`'s client. A step that finds the client not ready restarts it with `restart` and runs again, up to `MAX_RESTARTS` restarts in all, and then fails with `ClientNotReady`,
  * naming the set and its player and why. A fault that is not the client's (the server's RCON) is not retried.
  */
-export const readyProbe = (set: GameSet, restart: Effect.Effect<void, ClientNotReady, Needs>): Effect.Effect<ReadyProbe> =>
+export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, bootWait = BOOT_WAIT }: ProbeOptions): Effect.Effect<ReadyProbe> =>
 	Effect.gen(function* () {
 		const state = yield* Ref.make(START);
 		const change = (update: (before: ClientReady) => ClientReady) => Ref.update(state, update);
@@ -115,8 +150,8 @@ export const readyProbe = (set: GameSet, restart: Effect.Effect<void, ClientNotR
 				return yield* new ClientNotReady({ reason: message });
 			});
 
-		/** Runs `probe` with the checks of `names` cleared, and after a restart again when it finds the client not ready. */
-		const attempts = <E>(names: ReadonlyArray<keyof Checks>, probe: Effect.Effect<void, E | ClientNotReady, Needs>): Effect.Effect<void, E | ClientNotReady, Needs> => {
+		/** Runs `probe` with the checks of `names` cleared, and, where `restarts` lets it, after a restart again when it finds the client not ready. */
+		const attempts = <E>(names: ReadonlyArray<keyof Checks>, restarts: boolean, probe: Effect.Effect<void, E | ClientNotReady, Needs>): Effect.Effect<void, E | ClientNotReady, Needs> => {
 			const attempt: Effect.Effect<void, E | ClientNotReady, Needs> = Effect.suspend(() =>
 				Effect.andThen(
 					change((before) => ({ ...before, attempts: before.attempts + 1, checks: { ...before.checks, ...Object.fromEntries(names.map((name) => [name, null])) } })),
@@ -126,9 +161,9 @@ export const readyProbe = (set: GameSet, restart: Effect.Effect<void, ClientNotR
 						if (!(error instanceof ClientNotReady)) return Effect.fail(error);
 
 						return Effect.gen(function* () {
-							const { restarts } = yield* Ref.get(state);
+							if (!restarts) return yield* giveUp(`${error.reason}; this run restarts no client after its set-up`);
 
-							if (restarts >= MAX_RESTARTS) return yield* giveUp(error.reason);
+							if ((yield* Ref.get(state)).restarts >= MAX_RESTARTS) return yield* giveUp(error.reason);
 							yield* change((before) => ({ ...before, restarts: before.restarts + 1 }));
 							yield* restart.pipe(Effect.catch((failed) => giveUp(`${error.reason}; ${failed.reason}`)));
 
@@ -171,10 +206,10 @@ export const readyProbe = (set: GameSet, restart: Effect.Effect<void, ClientNotR
 		);
 
 		const early = Effect.gen(function* () {
-			yield* checked("ticking", clientTicking);
+			yield* checked("ticking", clientTicking(bootWait));
 			yield* checked("in_player_list", listed);
 			yield* controlled;
-		}).pipe(Effect.catchTag("BridgeUnavailable", notReady));
+		});
 
 		const late = Effect.gen(function* () {
 			yield* checked("game_screen", closeScreen);
@@ -182,8 +217,8 @@ export const readyProbe = (set: GameSet, restart: Effect.Effect<void, ClientNotR
 		}).pipe(Effect.catchTags({ BridgeUnavailable: notReady, BridgeBusy: notReady, Refused: notReady, InputNotTaken: notReady }));
 
 		return {
-			ticking: attempts(["ticking", "in_player_list", "lease_renewal", "noop_input"], early),
-			ready: attempts(["game_screen", "frame_fresh"], late),
+			ticking: attempts(["ticking", "in_player_list", "lease_renewal", "noop_input"], true, early),
+			ready: attempts(["game_screen", "frame_fresh"], restartAfterSetUp, late),
 			result: Effect.map(Ref.get(state), (found) => (found.attempts === 0 ? null : found)),
 		} satisfies ReadyProbe;
 	});
