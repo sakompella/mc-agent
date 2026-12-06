@@ -5,11 +5,8 @@ import type { Forks } from "./fork.ts";
 import type { RuntimeRequest, RuntimeResults } from "./protocol.ts";
 import type { Json } from "./trace.ts";
 
-/**
- * What the runtime socket's handlers work with: control and the forks. The runtime's trace lines never count against the run's log quota, which the sandbox's `log` can use up;
- * `reserveLog` is that quota, which the broker still passes in and no runtime handler uses.
- */
-export type RuntimeBroker = { readonly control: Ownership<Execution>; readonly forks: Forks; readonly reserveLog?: (text: string) => boolean };
+/** What the runtime socket's handlers work with: control and the forks. The runtime's trace lines never count against the run's log quota, which the sandbox's `log` can use up. */
+export type RuntimeBroker = { readonly control: Ownership<Execution>; readonly forks: Forks };
 
 type RuntimeKind = RuntimeRequest["kind"];
 
