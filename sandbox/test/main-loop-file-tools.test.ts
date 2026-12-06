@@ -79,4 +79,31 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(readTrace(t.runtime.layout.trace).filter((line) => line.name === "frames-off")).toMatchObject([{ status: "refused", attrs: { tool: "read", path: "notes.txt" } }]);
 		await t.stop();
 	}, 60_000);
+	test("with a main model that takes no image input, read answers an image file with a short refusal and still reads text; frames stay on for agent code", async () => {
+		const t = await simRuntime({ about: ABOUT }, new World(), FRAME_PNG);
+
+		t.write("save.ts", `import { mcsdk } from "mcsdk";\n\nconst seen = await mcsdk.core.observe();\n\nif (seen.isOk()) await Bun.write("frame.png", Buffer.from(seen.value.png ?? "", "base64"));\n`);
+		t.write("plan.txt", "find a tree");
+
+		const model = scriptedModel(
+			(heard) =>
+				heard === "Chat from tester: look"
+					? [fauxToolCall("bash", { command: `${process.execPath} run save.ts` }), fauxToolCall("read", { path: "frame.png" }), fauxToolCall("read", { path: "plan.txt" })]
+					: [],
+			["text"],
+		);
+
+		const loop = await open(t, model);
+
+		await loop.deliver(testerSays("look"));
+		await until(() => model.results.filter((result) => result.tool === "read").length === 2);
+		await loop.stop();
+
+		expect(model.results.filter((result) => result.tool === "read").map(({ text, images, isError }) => ({ text, images: images.length, isError }))).toEqual([
+			{ text: expect.stringMatching(/^NoImageInput: frame\.png is an image; this run's model takes no image input/), images: 0, isError: true },
+			{ text: "find a tree", images: 0, isError: false },
+		]);
+		expect(readTrace(t.runtime.layout.trace).filter((line) => line.name === "no-image-input")).toMatchObject([{ status: "refused", attrs: { tool: "read", path: "frame.png" } }]);
+		await t.stop();
+	}, 60_000);
 });

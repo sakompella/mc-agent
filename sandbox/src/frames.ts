@@ -4,6 +4,13 @@ import type { Context, Models } from "@earendil-works/pi-ai";
 export const FRAMES_OFF_MESSAGE =
 	"this run has frames off: no image of the game screen or any other image reaches agent code or a model. A run's frames switch is fixed when it starts. Observations, helper reads and text files work as usual";
 
+/** What the main conversation is told when its model, which takes no image input, reads an image file. */
+export const NO_IMAGE_INPUT_MESSAGE = 'this run\'s model takes no image input, so it cannot see images (docs/HARNESS.md, "Frames")';
+
+/** The section of the workspace's HARNESS.md for a run whose main loop's model takes no image input. */
+export const NO_IMAGE_INPUT_DOC =
+	"This run's model takes no image input. `read` reads text files and refuses image files, in the main conversation, its forks and its task children. Agent code still gets the game's frames: `observe` gives each frame's `png`, and `mcsdk.ai.generate` can send one to an alias whose model takes images.";
+
 /** The section of the workspace's HARNESS.md for a run with frames off. */
 export const FRAMES_OFF_DOC =
 	"This run has frames off. `observe` gives each frame's id, its size and every text read the run has on, but no image: `png` is absent, and `pixels: true` is refused. `mcsdk.ai.generate` and `mcsdk.ai.decide` refuse `images`. `read` reads text files and refuses image files. A death's message names no frame. The README's parts on looking at a frame do not apply.";

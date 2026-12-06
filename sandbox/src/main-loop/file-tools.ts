@@ -3,7 +3,7 @@ import type { ToolRegistration } from "@earendil-works/pi-durable";
 import { createEditTool, createReadTool, createWriteTool } from "@earendil-works/pi-durable/tools";
 import type { TObject, TString } from "typebox";
 import { imageProcessorFor } from "../frame-format.ts";
-import { FRAMES_OFF_MESSAGE } from "../frames.ts";
+import { FRAMES_OFF_MESSAGE, NO_IMAGE_INPUT_MESSAGE } from "../frames.ts";
 import { spanId } from "../trace.ts";
 import { type LoopContext, turnOf } from "./context.ts";
 import { traceToolCall } from "./tool-call.ts";
@@ -28,10 +28,18 @@ const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(loo
 	},
 });
 
-/** `read` for a run with frames off: a file it would show as an image, which it tells by the file's content, is refused instead, and the refusal traced. */
-const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
+/** Why `read` refuses image files: the run has frames off, or the main loop's model takes no image input. Each names its trace event and the refusal's first word. */
+const IMAGE_REFUSALS = {
+	"frames-off": { error: "FramesOff", described: "This run has frames off: an image file is refused.", says: FRAMES_OFF_MESSAGE },
+	"no-image-input": { error: "NoImageInput", described: "This model takes no image input: an image file is refused.", says: NO_IMAGE_INPUT_MESSAGE },
+} as const;
+
+type ImageRefusal = keyof typeof IMAGE_REFUSALS;
+
+/** `read` that refuses a file it would show as an image, which it tells by the file's content, for `why`, and traces the refusal. */
+const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>, why: ImageRefusal): ToolRegistration<P, D> => ({
 	...registration,
-	description: `${registration.description} This run has frames off: an image file is refused.`,
+	description: `${registration.description} ${IMAGE_REFUSALS[why].described}`,
 	execute: async (args, api, context) => {
 		const result = await registration.execute(args, api, context);
 
@@ -43,23 +51,27 @@ const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loo
 			span: spanId(),
 			parent: turnOf(loop, api.conversationId),
 			kind: "event",
-			name: "frames-off",
+			name: why,
 			start: at,
 			end: at,
 			status: "refused",
 			attrs: { tool: "read", path: args.path },
 		});
 
-		return { output: [{ type: "text", text: `FramesOff: ${args.path} is an image; ${FRAMES_OFF_MESSAGE}` }], isError: true };
+		return { output: [{ type: "text", text: `${IMAGE_REFUSALS[why].error}: ${args.path} is an image; ${IMAGE_REFUSALS[why].says}` }], isError: true };
 	},
 });
 
-/** `read`, `write` and `edit`; `read` shows images in the run's frame format, or with frames off refuses them. */
-export const fileTools = (loop: LoopContext) => {
+/**
+ * `read`, `write` and `edit`; `read` shows images in the run's frame format, or refuses them with frames off or when the main loop's model takes no image input (`seesImages` false).
+ * Forks and task children use the main loop's model and these tools.
+ */
+export const fileTools = (loop: LoopContext, seesImages: boolean) => {
 	const { frames, frameFormat } = loop.options;
+	const refusal: ImageRefusal | null = frames === false ? "frames-off" : seesImages ? null : "no-image-input";
 
 	return [
-		fileTool(loop, frames === false ? textRead(loop, createReadTool()) : createReadTool({ images: imageProcessorFor(frameFormat ?? { kind: "png" }) })),
+		fileTool(loop, refusal === null ? createReadTool({ images: imageProcessorFor(frameFormat ?? { kind: "png" }) }) : textRead(loop, createReadTool(), refusal)),
 		fileTool(loop, createWriteTool()),
 		fileTool(loop, createEditTool()),
 	];

@@ -79,7 +79,7 @@ const fixture = async (policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: 
 
 	const baseUrl = `http://127.0.0.1:${server.port}`;
 	const models = createModels();
-	const claude = claudeProvider({ baseUrl, apiKey: "fake-secret" }, "claude-haiku-5-5");
+	const claude = claudeProvider({ baseUrl, apiKey: "fake-secret" });
 	models.setProvider(claude);
 	models.setProvider(deciderProvider({ endpoint: () => ({ baseUrl, apiKey: "fake-secret" }) }));
 	const target = claude.getModels().find((model) => model.id === "claude-haiku-5-5");

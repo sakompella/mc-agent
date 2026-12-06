@@ -3,7 +3,7 @@ import { cpSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } fr
 import { join, resolve } from "node:path";
 import type { AiConfig } from "./ai-config.ts";
 import { helperReadsFact } from "./helper-reads.ts";
-import { FRAMES_OFF_DOC } from "./frames.ts";
+import { FRAMES_OFF_DOC, NO_IMAGE_INPUT_DOC } from "./frames.ts";
 import { CODE_DIR, KNOWLEDGE_DIR, WIKI_DIR, WIKI_POINTER } from "./knowledge.ts";
 import { SDK_SOURCE } from "./run-sdk.ts";
 import type { NudgePacing } from "./stops.ts";
@@ -40,17 +40,24 @@ const aliasesFact = (aliases: AiConfig["aliases"]): string => {
 			.map(([name]) => name)
 			.join(", ") || "none";
 
-	return `The model aliases for \`mcsdk.ai.generate\` are: ${named(false)}. For \`mcsdk.ai.decide\`: ${named(true)}.`;
+	const textOnly = Object.entries(aliases)
+		.filter(([, alias]) => alias.imageInput === false)
+		.map(([name]) => name);
+
+	const noImages = textOnly.length === 0 ? "" : ` These take no image input, so a call to them with \`images\` is refused: ${textOnly.join(", ")}.`;
+
+	return `The model aliases for \`mcsdk.ai.generate\` are: ${named(false)}. For \`mcsdk.ai.decide\`: ${named(true)}.${noImages}`;
 };
 
 /**
- * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool, whether the agent
+ * Fills the workspace after seeding: the SDK's readme and the harness doc, with the run's helper reads, its model aliases, whether it has frames off or a main model (`mainModel`, an alias) without image input, whether it has the state dump or `mcsdk.bot` off, whether it has the `act` tool, whether the agent
  * compacts its own context, its team and whether it has a library snapshot at `/library`, in `docs`; the `skills` and `notes` folders, and the example programs in `code` unless a seed gave one.
  */
 export const fillWorkspace = (
 	workspace: string,
 	reads: readonly HelperRead[],
 	aliases: AiConfig["aliases"],
+	mainModel: string | null,
 	stateDump: boolean,
 	compacting: boolean,
 	porcelain: boolean,
@@ -67,7 +74,8 @@ export const fillWorkspace = (
 	writeFileSync(join(workspace, KNOWLEDGE_DIR, "README.md"), hasWiki ? readme.replace("\n## ", `\n${WIKI_POINTER}\n\n## `) : readme);
 	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
-	const framesOff = frames ? "" : `\n## Frames\n\n${FRAMES_OFF_DOC}\n`;
+	const framesDoc = !frames ? FRAMES_OFF_DOC : mainModel !== null && aliases[mainModel]?.imageInput === false ? NO_IMAGE_INPUT_DOC : null;
+	const framesOff = framesDoc === null ? "" : `\n## Frames\n\n${framesDoc}\n`;
 	const actDoc = act ? `\n${readFileSync(HARNESS_ACT_DOC, "utf8")}` : "";
 	const compact = compacting ? `\n${readFileSync(HARNESS_COMPACT_DOC, "utf8")}` : "";
 

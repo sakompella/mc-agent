@@ -48,7 +48,7 @@ test.skipIf(!available)(
 	"fork containers share work, isolate tmp, refuse raw control and chat, and end on answer, caller exit or stop",
 	async () => {
 		const run = await simRuntime();
-		const faux = fauxProvider({ provider: "fork-container", models: [{ id: "faux", input: ["text"] }] });
+		const faux = fauxProvider({ provider: "fork-container", models: [{ id: "faux", input: ["text", "image"] }] });
 		const models = createModels();
 		const envs: ContainerExecutionEnv[] = [];
 		const fileResults: ToolResultMessage[] = [];

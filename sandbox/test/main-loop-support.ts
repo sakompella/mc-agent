@@ -20,10 +20,10 @@ export const textOf = (message: Message): string =>
 
 /**
  * The main loop's model, scripted: each user message it is sent goes to `answer`, which returns the tool calls it makes; after their results it answers "ok" and ends its turn.
- * It keeps what it heard, the tool results it got with their images, and the tools each request listed.
+ * It keeps what it heard, the tool results it got with their images, and the tools each request listed. Its model takes `input`.
  */
-export const scriptedModel = (answer: (heard: string) => Call[]) => {
-	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input: ["text", "image"] }] });
+export const scriptedModel = (answer: (heard: string) => Call[], input: ("text" | "image")[] = ["text", "image"]) => {
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, input }] });
 	const heard: string[] = [];
 	const results: { tool: string; text: string; images: { mimeType: string; data: string }[]; isError: boolean }[] = [];
 	const listed = new Set<string>();

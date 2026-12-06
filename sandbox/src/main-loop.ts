@@ -85,7 +85,7 @@ export type MainLoopOptions = {
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max"; priced?: boolean } | undefined;
 	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
 	stateDump?: boolean;
-	/** False for a run with frames off: `read` refuses a file that is an image. On unless false. */
+	/** False for a run with frames off: `read` refuses a file that is an image, as it does when the main model's `input` has no images. On unless false. */
 	frames?: boolean;
 	/** The program of the warm runtime the `act` tool runs snippets in (`openActs`, `ACT_PROGRAM` in the container); the main conversation has the tool only when it is given. */
 	act?: string;
@@ -352,7 +352,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	if (mainModel === undefined) throw new Error(`the main loop's model ${options.model.provider}/${options.model.modelId} is not among the models`);
 	const sent = windowImagesIn(options.requestBytes ?? Infinity);
 	const compaction = openCompaction(loop, mainModel, sent);
-	const tools = [...fileTools(loop), bash.tool];
+	const tools = [...fileTools(loop, mainModel.input.includes("image")), bash.tool];
 	const answerTool = forkAnswerTool(loop);
 	const actTool = openActTool(loop);
 	const mainTools = [...tools, ...compaction.tools, openTaskTool(loop, tools), ...(options.act === undefined ? [] : [actTool])];
