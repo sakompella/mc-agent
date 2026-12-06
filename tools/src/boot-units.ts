@@ -46,7 +46,12 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 	const command = (...words: ReadonlyArray<Word>): ReadonlyArray<Word> => (envFile === undefined ? ["/usr/bin/env", ...words] : [join(root, "tools", "with-env.sh"), envFile, ...words]);
 	const mc = (...verb: ReadonlyArray<Word>) => command(join(root, "tools", "mc.sh"), "--set", SET, ...verb);
 
-	const supervised = (restartSeconds: number, ...more: ReadonlyArray<string>): ReadonlyArray<string> => [line("WorkingDirectory", root), "Restart=on-failure", `RestartSec=${restartSeconds}`, ...more];
+	const supervised = (restart: "on-failure" | "always", restartSeconds: number, ...more: ReadonlyArray<string>): ReadonlyArray<string> => [
+		line("WorkingDirectory", root),
+		`Restart=${restart}`,
+		`RestartSec=${restartSeconds}`,
+		...more,
+	];
 
 	const install = section("Install", ["WantedBy=default.target"]);
 
@@ -59,7 +64,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 					"Type=exec",
 					line("ExecStart", ...mc("run-server")),
 					line("ExecStartPost", ...mc("wait-server")),
-					...supervised(30, `CPUWeight=${PLAY_CPU_WEIGHT}`, "SuccessExitStatus=143", "TimeoutStartSec=300", "TimeoutStopSec=120"),
+					...supervised("on-failure", 30, `CPUWeight=${PLAY_CPU_WEIGHT}`, "SuccessExitStatus=143", "TimeoutStartSec=300", "TimeoutStopSec=120"),
 				]),
 				install,
 			].join("\n"),
@@ -72,7 +77,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 					"Type=exec",
 					line("ExecStartPre", ...command(join(root, "client", "linux", "run.sh"), "prepare", "--set", SET)),
 					line("ExecStart", ...command(join(root, "client", "linux", "run.sh"), "run", "--set", SET)),
-					...supervised(30, `CPUWeight=${PLAY_CPU_WEIGHT}`, "TimeoutStopSec=30"),
+					...supervised("always", 30, `CPUWeight=${PLAY_CPU_WEIGHT}`, "TimeoutStopSec=30"),
 				]),
 				install,
 			].join("\n"),
@@ -81,15 +86,17 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 			name: "lamo-replay@.service",
 			text: [
 				section("Unit", ["Description=Recording proxy of set %i (replays)", "After=lamo-server@%i.service"]),
-				section("Service", ["Type=exec", line("ExecStart", ...mc("run-replay")), ...supervised(10, "SuccessExitStatus=130 143", "TimeoutStopSec=30")]),
+				section("Service", ["Type=exec", line("ExecStart", ...mc("run-replay")), ...supervised("on-failure", 10, "SuccessExitStatus=130 143", "TimeoutStopSec=30")]),
 				install,
 			].join("\n"),
 		},
 		{
 			name: "lamo-tunnel@.service",
-			text: [section("Unit", ["Description=SSH tunnel to the bridge of set %i on its Mac"]), section("Service", ["Type=exec", line("ExecStart", ...mc("tunnel")), ...supervised(15)]), install].join(
-				"\n",
-			),
+			text: [
+				section("Unit", ["Description=SSH tunnel to the bridge of set %i on its Mac"]),
+				section("Service", ["Type=exec", line("ExecStart", ...mc("tunnel")), ...supervised("on-failure", 15)]),
+				install,
+			].join("\n"),
 		},
 		{
 			name: "lamo-viewer.service",
@@ -98,7 +105,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 				section("Service", [
 					"Type=exec",
 					line("ExecStart", ...command("nix", "develop", "--command", "bun", "run-viewer/src/server/main.ts", ...viewerHosts.flatMap((host) => ["--host", host]))),
-					...supervised(10),
+					...supervised("on-failure", 10),
 				]),
 				install,
 			].join("\n"),

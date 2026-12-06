@@ -108,17 +108,18 @@ export class Bridge extends Context.Service<
 				const withinTimeout = <A, E>(effect: Effect.Effect<A, E>): Effect.Effect<A, E | BridgeUnavailable> =>
 					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
 
-				const answered = Effect.fn("Bridge.answered")(function* (path: string) {
+				const answered = Effect.fn("Bridge.answered")(function* (path: string, accepted: ReadonlyArray<number> = [200]) {
 					const response = yield* get(path);
 
 					if (response.status === 429) return yield* new BridgeBusy({ url });
 
-					if (response.status !== 200) return yield* unavailable(`HTTP ${response.status}`);
+					if (!accepted.includes(response.status)) return yield* unavailable(`HTTP ${response.status}`);
 
 					return response;
 				});
 
-				const health = answered("/health").pipe(
+				// A client whose tick is stale answers 503 with the same fields and `ok: false`: the readers need its tick_age_ms.
+				const health = answered("/health", [200, 503]).pipe(
 					Effect.flatMap(HttpClientResponse.schemaBodyJson(Health)),
 					Effect.catchTag(["HttpClientError", "SchemaError"], (error) => Effect.fail(unavailable(error.message))),
 					Effect.catchTag("BridgeBusy", () => Effect.fail(unavailable("HTTP 429"))),

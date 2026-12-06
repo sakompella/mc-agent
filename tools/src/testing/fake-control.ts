@@ -1,6 +1,6 @@
 import { Effect, Schema, type Scope } from "effect";
 import type { Json } from "../bridge.ts";
-import { FAKE_HEALTH } from "./fake-bridge.ts";
+import { healthResponse } from "./fake-bridge.ts";
 
 /** How old the client's latest tick is in `GET /health` (`tick_age_ms`), and the frame `GET /frame` serves (`X-Age-Ms`). */
 export interface Ages {
@@ -55,7 +55,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					if (request.method === "GET") {
 						if (path === "/stats") return Response.json(stats);
 
-						if (path === "/health") return Response.json({ ...FAKE_HEALTH, tick_age_ms: ages.tickMs });
+						if (path === "/health") return healthResponse(ages.tickMs);
 
 						if (path === "/frame")
 							return new Response("jpeg", {

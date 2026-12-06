@@ -12,6 +12,13 @@ export const FAKE_HEALTH = {
 	gamma: 1,
 };
 
+/** The tick age past which the mod answers `/health` with 503 and `ok: false`. */
+export const STALE_TICK_MS = 2000;
+
+/** `GET /health` as the mod answers it for a client whose latest tick is `tickAgeMs` old. */
+export const healthResponse = (tickAgeMs: number): Response =>
+	tickAgeMs > STALE_TICK_MS ? Response.json({ ...FAKE_HEALTH, ok: false, tick_age_ms: tickAgeMs }, { status: 503 }) : Response.json({ ...FAKE_HEALTH, tick_age_ms: tickAgeMs });
+
 export interface FakeBridgeRequest {
 	readonly path: string;
 	readonly authorization: string | null;
@@ -27,9 +34,9 @@ export type FakeFrameAnswer = readonly [status: number, frame: number];
 
 /**
  * The bridge's `/health` and `/frame` as the evaluator meets them. Frame answers come from `answers`, one per frame request and the last
- * repeated once they run out. A 200 carries `jpeg of frame N` and the headers the mod sends; `stall` makes every request hang, or, as "body", answers 200 with the start of a body that never ends.
+ * repeated once they run out. With `tickAgeMs`, `/health` carries it and answers as the mod does. A 200 carries `jpeg of frame N` and the headers the mod sends; `stall` makes every request hang, or, as "body", answers 200 with the start of a body that never ends.
  */
-export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boolean | "body" = false): Effect.Effect<FakeBridge, never, Scope.Scope> =>
+export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boolean | "body" = false, tickAgeMs: number | undefined = undefined): Effect.Effect<FakeBridge, never, Scope.Scope> =>
 	Effect.acquireRelease(
 		Effect.sync(() => {
 			const requests: Array<FakeBridgeRequest> = [];
@@ -51,7 +58,7 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boole
 
 					if (stall) await new Promise(() => undefined);
 
-					if (url.pathname === "/health") return Response.json(FAKE_HEALTH);
+					if (url.pathname === "/health") return tickAgeMs === undefined ? Response.json(FAKE_HEALTH) : healthResponse(tickAgeMs);
 
 					const [status, frame] = answers[Math.min(polls++, answers.length - 1)] ?? [503, 0];
 

@@ -103,6 +103,18 @@ test("a set's client starts after its server and restarts with it, but does not 
 	expect(unit).not.toMatch(/^(Requires|Wants|BindsTo)=/m);
 });
 
+test("a client restarts on any exit, so a hung JVM that the mod's watchdog halts (#262) or a clean quit comes back; the other units restart on failure only", () => {
+	const restarts = Object.fromEntries(hostUnits(ENV_FILE).map((file) => [file.name, file.text.split("\n").filter((each) => each.startsWith("Restart="))]));
+
+	expect(restarts).toEqual({
+		"lamo-server@.service": ["Restart=on-failure"],
+		"lamo-client@.service": ["Restart=always"],
+		"lamo-replay@.service": ["Restart=on-failure"],
+		"lamo-tunnel@.service": ["Restart=on-failure"],
+		"lamo-viewer.service": ["Restart=on-failure"],
+	});
+});
+
 test("servers and clients get CPUWeight=400, the tunnel and the viewer the default", () => {
 	const weighted = hostUnits(ENV_FILE)
 		.filter((file) => file.text.includes("CPUWeight=400"))

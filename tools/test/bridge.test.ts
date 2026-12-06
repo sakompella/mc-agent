@@ -24,9 +24,9 @@ const against = <A, E>(bridge: FakeBridge, program: Effect.Effect<A, E, Bridge>,
 		Effect.runPromise,
 	);
 
-const withFake = <A>(answers: ReadonlyArray<FakeFrameAnswer>, use: (bridge: FakeBridge) => Promise<A>, stall: boolean | "body" = false): Promise<A> =>
+const withFake = <A>(answers: ReadonlyArray<FakeFrameAnswer>, use: (bridge: FakeBridge) => Promise<A>, stall: boolean | "body" = false, tickAgeMs?: number): Promise<A> =>
 	Effect.gen(function* () {
-		const bridge = yield* fakeBridge(answers, stall);
+		const bridge = yield* fakeBridge(answers, stall, tickAgeMs);
 
 		return yield* Effect.promise(() => use(bridge));
 	}).pipe(Effect.scoped, Effect.runPromise);
@@ -86,6 +86,22 @@ test("health is the client's own account of itself", async () => {
 
 		expect(health).toEqual(FAKE_HEALTH);
 	});
+});
+
+test("a client whose tick is stale answers health with 503 and ok false, and the tick age still reads", async () => {
+	await withFake(
+		[],
+		async (bridge) => {
+			const health = await against(
+				bridge,
+				Effect.flatMap(Bridge, (client) => client.health),
+			);
+
+			expect(health).toEqual({ ...FAKE_HEALTH, ok: false, tick_age_ms: 42_000 });
+		},
+		false,
+		42_000,
+	);
 });
 
 test("a bridge that stops answering is BridgeUnavailable after the timeout", async () => {
