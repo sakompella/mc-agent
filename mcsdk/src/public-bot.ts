@@ -134,7 +134,9 @@ export type Bot = {
 	/** The newest frame's id and what it shows a player, with every helper read the run has on. */
 	observe(): Promise<BotOutcome<{ frame: string; state: FairState }>>;
 	move(args: MoveArgs): Promise<BotOutcome<BotResult<Held, HeldAfter>>>;
+	/** `core.look`'s relative turn, then `after`. */
 	look(args: LookArgs): Promise<BotOutcome<BotResult<Applied>>>;
+	/** `core.aim`'s absolute direction, then `after`. */
 	aim(args: AimArgs): Promise<BotOutcome<BotResult<Applied>>>;
 	interact<I extends InteractInput>(input: I): Promise<BotOutcome<I extends { hold: Button } ? BotResult<Held, HeldAfter> : BotResult<Applied>>>;
 	readonly gui: { click(args: ClickArgs): Promise<BotOutcome<BotResult<Applied>>> };
