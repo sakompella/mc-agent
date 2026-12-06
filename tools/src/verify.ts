@@ -135,7 +135,7 @@ export const verify = async (args: readonly string[], platform: NodeJS.Platform)
 		await checks(steps, run, selection, contents);
 
 		if (!run.staged) {
-			await testSteps(steps, [...selection.packages], platform, scratch);
+			await testSteps(steps, root, [...selection.packages], platform, scratch);
 			await gradleSteps(steps, root, [...selection.gradle]);
 		}
 	} finally {

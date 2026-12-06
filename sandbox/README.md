@@ -96,7 +96,7 @@ bun test --timeout 60000              # properties, the broker on a real socket,
 
 `RUN` is one run's directory and `RUNS` the one directory that holds the runs.
 
-The test suite labels its containers `lamo.test=<suite pid>` and cleans up only its own: `test/sweep.ts` (preloaded by `bunfig.toml`) removes them before the suite, after it and when the suite gets SIGINT or SIGTERM, together with those of earlier suites whose process is gone (a SIGKILLed suite's). Containers of a run in the same checkout are not touched.
+The test suite labels its containers `lamo.test=<suite pid>` and cleans up only its own: `test/sweep.ts` (preloaded by `bunfig.toml`) removes them before the suite, after it and when the suite gets SIGINT or SIGTERM, together with those of earlier suites whose process is gone (a SIGKILLed suite's). Containers of a run in the same checkout are not touched. The suite's tests get their own `TMPDIR`, a `lamo-*` directory that `test/sweep.ts` removes after the suite and on SIGINT or SIGTERM, with `podman unshare rm -rf` for what containers' subordinate users own there.
 
 ## Images
 

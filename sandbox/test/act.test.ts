@@ -1,4 +1,7 @@
 import { afterEach, describe, expect, test } from "bun:test";
+import { BACKGROUND_CONTEXT } from "@earendil-works/chord/context";
+import { mkdtempSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ActAnswer, openActs } from "../src/act.ts";
 import { hostEnv, MCSDK_DIR, type SimRuntime, simRuntime } from "./support.ts";
@@ -7,7 +10,11 @@ const PROGRAM = join(MCSDK_DIR, "commands", "act.ts");
 
 let t: SimRuntime | null = null;
 
+let env: Awaited<ReturnType<typeof hostEnv>> | null = null;
+
 afterEach(async () => {
+	await env?.cleanup(BACKGROUND_CONTEXT);
+	env = null;
 	await t?.stop();
 	t = null;
 });
@@ -18,12 +25,30 @@ const replied = (answer: ActAnswer) => {
 	return answer.reply;
 };
 
+/** Acts in a host environment of a runtime against the simulator; the environment's cleanup, after each test, ends the act runtimes it started. */
+const openSimActs = async () => {
+	t = await simRuntime();
+	const actsEnv = await hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket);
+	const acts = openActs(PROGRAM);
+
+	env = actsEnv;
+
+	return (code: string, timeoutMs = 20_000) => acts.run(code, { env: actsEnv, span: "act-span", timeoutMs, signal: undefined });
+};
+
+const alive = (pid: number): boolean => {
+	try {
+		process.kill(pid, 0);
+
+		return true;
+	} catch {
+		return false;
+	}
+};
+
 describe("acts in a warm runtime, against the game simulator", () => {
 	test("one runtime answers each snippet with its value, output and the state after it, keeps `kept` between snippets, and answers a throw as not ok", async () => {
-		t = await simRuntime();
-		const env = await hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket);
-		const acts = openActs(PROGRAM);
-		const act = (code: string, timeoutMs = 20_000) => acts.run(code, { env, span: "act-span", timeoutMs, signal: undefined });
+		const act = await openSimActs();
 
 		const first = await act("kept.n = 41; console.log('hello'); return kept.n + 1;");
 
@@ -43,10 +68,7 @@ describe("acts in a warm runtime, against the game simulator", () => {
 	});
 
 	test("a snippet past its timeout kills the runtime, and the next act starts a new one without `kept`", async () => {
-		t = await simRuntime();
-		const env = await hostEnv(t.runtime.layout.workspace, t.runtime.layout.socket);
-		const acts = openActs(PROGRAM);
-		const act = (code: string, timeoutMs = 20_000) => acts.run(code, { env, span: "act-span", timeoutMs, signal: undefined });
+		const act = await openSimActs();
 
 		replied(await act("kept.left = true"));
 		const stuck = await act("await new Promise(() => undefined)", 500);
@@ -58,4 +80,33 @@ describe("acts in a warm runtime, against the game simulator", () => {
 		expect(after).toMatchObject({ kind: "replied", started: true });
 		expect(replied(after).result).toBe("gone");
 	});
+});
+
+test("a runtime whose parent dies without ending it ends by itself", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "act-orphan-"));
+	const starter = `console.log(Bun.spawn(["bun", ${JSON.stringify(PROGRAM)}, ${JSON.stringify(dir)}], { stdout: "inherit", detached: true }).pid);`;
+	const parent = Bun.spawn(["bun", "-e", starter], { stdout: "pipe" });
+	const reader = parent.stdout.getReader();
+	let seen = "";
+
+	while (!seen.includes('{"ready":true}')) {
+		const chunk = await reader.read();
+
+		if (chunk.done) break;
+		seen += new TextDecoder().decode(chunk.value);
+	}
+
+	const runtime = Number.parseInt(seen, 10);
+
+	try {
+		expect(seen).toContain('{"ready":true}');
+		parent.kill("SIGKILL");
+		await parent.exited;
+		const deadline = performance.now() + 3000;
+
+		while (alive(runtime) && performance.now() < deadline) await Bun.sleep(50);
+		expect(alive(runtime)).toBe(false);
+	} finally {
+		if (alive(runtime)) process.kill(runtime, "SIGKILL");
+	}
 });
