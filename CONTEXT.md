@@ -32,6 +32,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **hold**: held keys: a move or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
 - **look**: a relative camera turn, yaw -180 to 180 and pitch -90 to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn of the main loop.
 - **watchdog**: the bridge's 3 s timer that releases every key if input stops.
+- **tick watchdog**: the mod's thread that logs the stacks of a client whose tick is 10 s old and halts the client at 60 s, so it can be started again. _Avoid_: watchdog, which is the input timer.
 - **input controller**: the code that sends input to the bridge as short leases, under the newest fence, in a hold slot and a pulse slot (`sandbox/src/bridge/input-controller.ts`).
 - **chat event**: one chat message the game client receives, from any sender, put into the run's events once. The agent may answer or ignore it. _Avoid_: steering (the old inbox-file messages).
 - **chat gap**: chat the agent cannot have: the game client restarted, or its buffer dropped messages before they were read. It is an event of its own (ADR-0024).
@@ -66,7 +67,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: a loop of Jev-style decisions that choose and hold the movement, as the controller agent's instinct did. Everything else the agent writes itself.
 - **papercut**: the one supplied utility, a `papercut` command in the sandbox that files a report about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **post-run turn**: the main loop's last turn, after a run ends at its time cap or is finished: game input is closed and the agent is asked to file papercuts and to leave programs in `/work/skills` and lessons in `/work/notes` for its later runs. It is bounded, and nothing it does is scored.
-- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and render node, so several runs can go on in parallel; a set without a client is a server only. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
+- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and, on a host with a GPU, render node, so several runs can go on in parallel; a set without a client is a server only. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
 
 ## Testing
 
