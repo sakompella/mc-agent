@@ -418,7 +418,7 @@ const cowCount = (random: DrawRandom): Draw => {
 /** Flat grass with no water round the start, as T8 has. */
 const MICRO_GROUND = [surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)];
 
-/** Short tasks, each a few steps whose milestones are a dense score beside the pass: the rejection fine-tuning and RL sets (#289). Not in the bench report's headline. */
+/** Short tasks, each a few steps whose milestones are a dense score beside the pass: the rejection fine-tuning and RL sets (#289). Not in the bench report. */
 const MICRO_TASKS: ReadonlyArray<BenchTask & { readonly name: MicroTask }> = [
 	{ name: "M1", cap_s: 90, criteria: MICRO_GROUND, rules: RULES, revision: 1, play: drawn(tableByTree) },
 	{ name: "M2", cap_s: 90, criteria: MICRO_GROUND, rules: { ...RULES, kit: ["minecraft:stone_sword 1"] }, revision: 1, play: drawn(cowHunt) },
