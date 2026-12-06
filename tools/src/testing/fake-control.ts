@@ -1,10 +1,10 @@
 import { Effect, Schema, type Scope } from "effect";
 import type { Json } from "../bridge.ts";
-import { healthResponse } from "./fake-bridge.ts";
+import { healthResponse, STALE_TICK_MS } from "./fake-bridge.ts";
 
-/** How old the client's latest tick is in `GET /health` (`tick_age_ms`), and the frame `GET /frame` serves (`X-Age-Ms`). */
+/** How old the client's latest tick is in `GET /health` (`tick_age_ms`; undefined before the first tick), and the frame `GET /frame` serves (`X-Age-Ms`). A client whose tick is stale serves no frame. */
 export interface Ages {
-	readonly tickMs: number;
+	readonly tickMs: number | undefined;
 	readonly frameMs: number;
 }
 
@@ -42,6 +42,22 @@ interface Input {
 /** An input with nothing in it is never rejected, as there is nothing in it to refuse. */
 const stateGiven = (tick: Tick, input: Input): Tick => (tick === "rejected" && Object.keys(input).length === 0 ? "applied" : tick);
 
+/** `GET /frame` of a client with `ages` at `nowMs`: a client whose tick is stale serves none. */
+const frameResponse = (ages: Ages, nowMs: number): Response =>
+	(ages.tickMs ?? 0) > STALE_TICK_MS
+		? new Response("", { status: 503 })
+		: new Response("jpeg", {
+				headers: {
+					"X-Frame-Id": "1",
+					"X-Screen-Id": "1",
+					"X-Captured-At-Ms": String(nowMs - ages.frameMs),
+					"X-Age-Ms": String(ages.frameMs),
+					"X-Encode-Ms": "1",
+					"X-Source-Width": "854",
+					"X-Source-Height": "480",
+				},
+			});
+
 /** The mod's control routes as the evaluator's scripts meet them: acquire, renew, input, status and release, with its health, screen and frames. */
 export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 	Effect.acquireRelease(
@@ -67,10 +83,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 
 						if (path === "/health") return healthResponse(ages.tickMs);
 
-						if (path === "/frame")
-							return new Response("jpeg", {
-								headers: { "X-Frame-Id": "1", "X-Screen-Id": "1", "X-Captured-At-Ms": String(stamp.nowMs - ages.frameMs), "X-Age-Ms": String(ages.frameMs), "X-Encode-Ms": "1" },
-							});
+						if (path === "/frame") return frameResponse(ages, stamp.nowMs);
 
 						return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
 					}

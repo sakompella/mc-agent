@@ -15,9 +15,13 @@ export const FAKE_HEALTH = {
 /** The tick age past which the mod answers `/health` with 503 and `ok: false`. */
 export const STALE_TICK_MS = 2000;
 
-/** `GET /health` as the mod answers it for a client whose latest tick is `tickAgeMs` old. */
-export const healthResponse = (tickAgeMs: number): Response =>
-	tickAgeMs > STALE_TICK_MS ? Response.json({ ...FAKE_HEALTH, ok: false, tick_age_ms: tickAgeMs }, { status: 503 }) : Response.json({ ...FAKE_HEALTH, tick_age_ms: tickAgeMs });
+/** `GET /health` as the mod answers it for a client whose latest tick is `tickAgeMs` old, or that has not ticked yet. */
+export const healthResponse = (tickAgeMs: number | undefined): Response =>
+	tickAgeMs === undefined
+		? Response.json(FAKE_HEALTH)
+		: tickAgeMs > STALE_TICK_MS
+			? Response.json({ ...FAKE_HEALTH, ok: false, tick_age_ms: tickAgeMs }, { status: 503 })
+			: Response.json({ ...FAKE_HEALTH, tick_age_ms: tickAgeMs });
 
 export interface FakeBridgeRequest {
 	readonly path: string;
@@ -58,7 +62,7 @@ export const fakeBridge = (answers: ReadonlyArray<FakeFrameAnswer>, stall: boole
 
 					if (stall) await new Promise(() => undefined);
 
-					if (url.pathname === "/health") return tickAgeMs === undefined ? Response.json(FAKE_HEALTH) : healthResponse(tickAgeMs);
+					if (url.pathname === "/health") return healthResponse(tickAgeMs);
 
 					const [status, frame] = answers[Math.min(polls++, answers.length - 1)] ?? [503, 0];
 

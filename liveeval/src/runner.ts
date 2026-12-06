@@ -272,9 +272,9 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* Ref.set(windowStart, yield* Clock.currentTimeMillis);
 						const files = optionsFiles(site.root, site.set);
 
-						yield* Ref.set(facts, { server: yield* serverVersions, client: yield* contestant.client });
-						const optionsBefore = yield* expected(files);
+						const server = yield* serverVersions;
 
+						yield* Ref.update(facts, (known) => ({ ...known, server }));
 						yield* writeSpec(runDir, recorded);
 						yield* writeDescribed;
 						const bots: Array<TestBot> = [];
@@ -308,6 +308,11 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
 							yield* contestant.ready;
+							// After the probe, which may have restarted the client: a start rebuilds its options.txt and the agent's start needs its frame size.
+							const client = yield* contestant.client;
+
+							yield* Ref.update(facts, (known) => ({ ...known, client }));
+							const optionsBefore = yield* expected(files);
 							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
 
 							yield* Ref.set(pausesRef, Option.some(pauses));
