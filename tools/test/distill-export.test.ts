@@ -31,7 +31,7 @@ const fixture = (dir: string, messages: readonly Message[]): void => {
 	db.close();
 };
 
-const run = (agentDir: string) => ({ id: "r", agentDir, task: "test", objective: "test", capS: 100, mainModel: "sonnet", valid: true, done: true, milestones: 0 });
+const run = (agentDir: string) => ({ id: "r", agentDir, task: "test", objective: "test", capS: 100, mainModel: "sonnet", valid: true, done: true, milestones: 0, team: false, checked: null });
 
 const options = { thinking: "actions", unit: "segment", window: 65536, jitter: 0, keepFlagged: false } satisfies Parameters<typeof exportRun>[1];
 
@@ -117,4 +117,63 @@ test("api misuse pairs failed results to non-documentation calls by id", () => {
 	const repeated = assistant([{ type: "toolCall", id: "bad", name: "bash", arguments: { command: "cat /node_modules/mcsdk/README.md" } }]);
 	expect(apiMisuse([calls, result("bad", stack), repeated, result("bad", stack)])).toBe(1);
 	expect(apiMisuse([calls, result("doc", outcome), result("doc", stack), result("ok", "pos: undefined")])).toBe(0);
+});
+
+test("quit replies to stop nudges stay in a segment's history untrained, a team player's turns after its last productive action go, and nothing after the post-run event is a target", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "distill-quit-"));
+	const said = (text: string, timestamp: number): Message => ({ role: "user", content: [{ type: "text", text: `[00:00:00 UTC, 0:00:00 elapsed] ${text}` }], timestamp });
+	const act = (id: string, timestamp: number) => assistant([{ type: "toolCall", id, name: "bash", arguments: { command: "bun run code/mine.ts" } }], timestamp);
+	const result = (id: string, timestamp: number): Message => ({ role: "toolResult", toolCallId: id, toolName: "bash", content: [{ type: "text", text: "mined 3" }], isError: false, timestamp });
+	const quit = (timestamp: number) => assistant([{ type: "text", text: "I'm stopping: nothing more I can do." }], timestamp);
+	const nudge = (timestamp: number) => said("The run is still going: 9 minutes left. Keep working.", timestamp);
+
+	try {
+		fixture(dir, [
+			act("a", 1000),
+			result("a", 2000),
+			quit(3000),
+			nudge(4000),
+			quit(5000),
+			nudge(6000),
+			act("b", 7000),
+			result("b", 8000),
+			quit(9000),
+			nudge(10_000),
+			act("c", 200_000),
+			result("c", 201_000),
+			said("The run is over, and game input is closed. If the SDK got in your way, file it with papercut.", 300_000),
+			assistant([{ type: "text", text: "I felt the run went badly." }], 301_000),
+		]);
+
+		const trace = [
+			...[1000, 7000, 200_000].map((at) => ({ kind: "game-action", name: at === 200_000 ? "say" : "move", start: new Date(at + 100).toISOString() })),
+			...[1000, 3000, 5000, 7000, 9000, 200_000].map((at) => ({ kind: "turn", name: "main", parent: null, start: new Date(at).toISOString(), attrs: { playedMs: at } })),
+			{ kind: "bash", name: "bash", start: new Date(1000).toISOString(), end: new Date(2000).toISOString() },
+		];
+
+		writeFileSync(join(dir, "control", "trace.jsonl"), trace.map((line) => JSON.stringify(line)).join("\n"));
+		const never = async (): Promise<never> => Promise.reject(new Error("must not summarize"));
+		const tokens = { messages: async (messages: readonly unknown[]) => ({ base: 0, counts: messages.map(() => 10) }), close: () => {} };
+		const solo = await exportRun(run(dir), { ...options, dryRun: true }, tokens, never);
+
+		if (solo.kind !== "exported") throw new Error(solo.why);
+		expect(solo.notes.map((note) => [note.at, note.fate])).toEqual([
+			[0, "kept"],
+			[2, "idle"],
+			[4, "idle"],
+			[6, "kept"],
+			[8, "idle"],
+			[10, "kept"],
+		]);
+		expect(solo.examples[0]?.meta.turns).toEqual([0, 6, 10]);
+		const team = await exportRun({ ...run(dir), team: true }, { ...options, dryRun: true }, tokens, never);
+
+		if (team.kind !== "exported") throw new Error(team.why);
+		expect(team.tail).toBe("team-tail");
+		expect(team.notes.map((note) => note.at)).toEqual([0, 2, 4, 6, 8]);
+		const kept = await exportRun(run(dir), { ...options, dryRun: true, keepIdle: true }, tokens, never);
+		expect(kept.kind === "exported" && kept.notes.every((note) => note.fate === "kept")).toBe(true);
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
 });
