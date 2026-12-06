@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
-import { freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
+import { benchStage, freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
+import { drawTask, taskNamed } from "../src/bench-tasks.ts";
 import { human } from "../src/contestant.ts";
 import { PLAYER, rig } from "./runner-rig.ts";
 
@@ -72,4 +73,31 @@ test("task-world teardown evacuates players from every paired dimension before u
 		expect(evacuation).toBeGreaterThanOrEqual(0);
 		expect(evacuation).toBeLessThan(unload);
 	}
+});
+
+test("a micro task is restored from its template, builds its draw and milestone objectives, and putting back removes them and unloads the world unsaved", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "M3", task: "M3", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-05T00:00:00Z", paper: null, scan: {} };
+	const task = taskNamed("M3");
+
+	if (task === undefined) throw new RangeError("no task M3");
+
+	const observed = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const draw = yield* drawTask(task, 0);
+		const stage = yield* benchStage(site, { task, seed: 0, draw, template, templates: site.root, server: site.root }, person, {});
+
+		yield* stage.build(PLAYER, site.root, () => Effect.void);
+		const built = [...game.commands];
+
+		for (const [, step] of stage.putBack(PLAYER)) yield* step;
+
+		return { stage, built, putBack: game.commands.slice(built.length) };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect([observed.stage.seconds, observed.stage.restoration.method]).toEqual([120, "world-template"]);
+	expect(observed.built).toContain('execute in minecraft:bench_task positioned 0 0 0 positioned over motion_blocking_no_leaves run summon minecraft:marker ~ ~ ~ {Tags:["bench_surface"]}');
+	expect(observed.built).toContain("scoreboard objectives add bench_m3_0 minecraft.used:minecraft.dirt");
+	expect(observed.putBack).toContain("scoreboard objectives remove bench_m3_0");
+	expect(observed.putBack).toContain("lamo world unload bench_task discard");
 });

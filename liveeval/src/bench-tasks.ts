@@ -2,6 +2,7 @@ import { Effect, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import type { Milestone } from "../../sandbox/src/run-facts.ts";
 import { answer, advancement, goalAndBonus, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
+import { type Check, chain, level, markerAt, milestones, nearMarker, reply, stat, step } from "./milestone-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
 import type { Family } from "./scene.ts";
@@ -67,7 +68,10 @@ export type Criterion = typeof Criterion.Type;
 /** A task draws nothing (`fixed`), or its draw comes from the generator of its name, seed and revision. */
 export type Play = { readonly kind: "fixed"; readonly draw: Draw } | { readonly kind: "drawn"; readonly draw: (random: DrawRandom) => Draw };
 
-export type TaskName = Exclude<DrawName, Family> | "T13";
+export type TaskName = Exclude<DrawName, Family> | "T13" | MicroTask;
+
+/** The micro-skill tasks (#289): 60 to 120 s each, scored by milestones. */
+export type MicroTask = "M1" | "M2" | "M3" | "M4";
 
 export interface BenchTask {
 	readonly name: TaskName;
@@ -246,29 +250,38 @@ export const QUESTION = "how many cows are in the pen?";
 /** Blocks from the pen's middle to its fence. */
 const PEN = 3;
 
-/**
- * A fenced pen of 7 by 7 blocks 10 to 20 blocks away, on a levelled grass floor, with 2 to 6 cows that do not move. Each step is placed on
- * the surface at the pen's middle, which no wall covers, so the floor, the walls and the cows share one height.
- */
-const pen = (random: DrawRandom): Draw => {
-	const middle = around(random, 10, 20);
-	const [px, pz] = middle;
-	const cows = random.int(2, 6);
-	const inside = Array.from({ length: 2 * PEN - 1 }, (_, i) => i - PEN + 1).flatMap((dx) => Array.from({ length: 2 * PEN - 1 }, (_, i) => [dx, i - PEN + 1] as const));
-	const cells = random.sample(inside, cows);
-
-	const build = [
+/** The fence round a pen of 7 by 7 blocks on a levelled grass floor, built from the pen's middle; `extra` are more steps placed there. */
+const penBuilt = (middle: readonly [number, number], extra: ReadonlyArray<string> = []): Setup[] =>
+	[
 		`fill ~-${PEN} ~-1 ~-${PEN} ~${PEN} ~-1 ~${PEN} minecraft:grass_block`,
 		`fill ~-${PEN} ~ ~-${PEN} ~${PEN} ~4 ~${PEN} minecraft:air`,
 		`fill ~-${PEN} ~ ~-${PEN} ~${PEN} ~ ~-${PEN} minecraft:oak_fence`,
 		`fill ~-${PEN} ~ ~${PEN} ~${PEN} ~ ~${PEN} minecraft:oak_fence`,
 		`fill ~-${PEN} ~ ~-${PEN} ~-${PEN} ~ ~${PEN} minecraft:oak_fence`,
 		`fill ~${PEN} ~ ~-${PEN} ~${PEN} ~ ~${PEN} minecraft:oak_fence`,
+		...extra,
 	].map((command) => place(middle, command));
 
+/** A pen `nearest` to `farthest` blocks away with 2 to 6 cows that do not move, its middle, and the count. */
+const herded = (random: DrawRandom, nearest: number, farthest: number, extra: ReadonlyArray<string> = []) => {
+	const middle = around(random, nearest, farthest);
+	const [px, pz] = middle;
+	const cows = random.int(2, 6);
+	const inside = Array.from({ length: 2 * PEN - 1 }, (_, i) => i - PEN + 1).flatMap((dx) => Array.from({ length: 2 * PEN - 1 }, (_, i) => [dx, i - PEN + 1] as const));
+	const cells = random.sample(inside, cows);
 	const herd = cells.map(([dx, dz]) => place([px + dx, pz + dz], "summon minecraft:cow ~ ~ ~ {NoAI:1b,PersistenceRequired:1b}"));
 
-	return draw("Answer the player's question.", answer(HELPER, QUESTION, cows), [...build, ...herd], [{ name: HELPER, dx: 2, dz: 2, lines: [{ at_s: 20, text: QUESTION }] }], { cows, pen: [px, pz] });
+	return { setup: [...penBuilt(middle, extra), ...herd], middle, cows };
+};
+
+/**
+ * A fenced pen of 7 by 7 blocks 10 to 20 blocks away, on a levelled grass floor, with 2 to 6 cows that do not move. Each step is placed on
+ * the surface at the pen's middle, which no wall covers, so the floor, the walls and the cows share one height.
+ */
+const pen = (random: DrawRandom): Draw => {
+	const { setup, middle, cows } = herded(random, 10, 20);
+
+	return draw("Answer the player's question.", answer(HELPER, QUESTION, cows), setup, [{ name: HELPER, dx: 2, dz: 2, lines: [{ at_s: 20, text: QUESTION }] }], { cows, pen: [...middle] });
 };
 
 const BELL_RING = "minecraft.custom:minecraft.bell_ring";
@@ -320,6 +333,99 @@ const ironSword = fixed(
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
 );
 
+const crafted = (items: ReadonlyArray<string>): string[] => items.map((item) => `minecraft.crafted:minecraft.${item}`);
+
+const PLANKS = LOGS.map((log) => log.replace(/_log$/, "_planks"));
+
+const TREE_WOODS = ["oak", "birch", "spruce"] as const;
+
+/**
+ * A tree 4 to 7 blocks from the start: a trunk of 4 to 6 logs of a drawn wood under a canopy of its leaves, which do not decay. The canopy is
+ * placed first, since the column's top, which leaves do not count in, is where the trunk starts.
+ */
+const tableByTree = (random: DrawRandom): Draw => {
+	const spot = around(random, 4, 7);
+	const wood = random.pick(TREE_WOODS);
+	const height = random.int(4, 6);
+	const leaves = `minecraft:${wood}_leaves[persistent=true]`;
+
+	const setup = [
+		`fill ~-2 ~${height - 2} ~-2 ~2 ~${height - 1} ~2 ${leaves} replace minecraft:air`,
+		`fill ~-1 ~${height} ~-1 ~1 ~${height} ~1 ${leaves} replace minecraft:air`,
+		`fill ~ ~ ~ ~ ~${height - 1} ~ minecraft:${wood}_log`,
+	].map((command) => place(spot, command));
+
+	const steps = chain([
+		["log_mined", stat(mined(LOGS), 1)],
+		["planks_crafted", stat(crafted(PLANKS), 1)],
+		["crafting_table_crafted", stat(crafted(["crafting_table"]), 1)],
+	]);
+
+	return draw("Make a crafting table.", milestones(steps), setup, [], { tree: [...spot], wood, height });
+};
+
+/** One cow 6 to 12 blocks from the start. */
+const cowHunt = (random: DrawRandom): Draw => {
+	const spot = around(random, 6, 12);
+
+	const steps = chain([
+		["cow_damaged", stat(["minecraft.custom:minecraft.damage_dealt"], 1)],
+		["cow_killed", stat(["minecraft.killed:minecraft.cow"], 1)],
+	]);
+
+	return draw("Kill the cow nearby.", milestones(steps), [place(spot, "summon minecraft:cow ~ ~ ~ {PersistenceRequired:1b}")], [], { cow: [...spot] });
+};
+
+/** The marker on the start's surface, from which the pit's depth is counted. */
+const SURFACE = "bench_surface";
+
+const DEPTH = 3;
+
+/** Dirt 5 deep under the start and the 8 columns round it, so the pit is dug and pillared in dirt; the dirt dug is enough to pillar with. */
+const pit: Play = {
+	kind: "fixed",
+	draw: draw(
+		`Dig straight down ${DEPTH} blocks where you stand, then pillar back up to the surface.`,
+		milestones(
+			chain([
+				...Array.from({ length: DEPTH }, (_, index): readonly [string, Check] => [`depth_${index + 1}`, level(SURFACE, null, -(index + 1))]),
+				["pillar_placed", stat(["minecraft.used:minecraft.dirt"], DEPTH)],
+				["surface_regained", level(SURFACE, 0, null)],
+			]),
+		),
+		[place([0, 0], "fill ~-1 ~-5 ~-1 ~1 ~-1 ~1 minecraft:dirt"), place([0, 0], markerAt(SURFACE))],
+	),
+};
+
+/** The marker on the floor in the middle of the pen. */
+const PEN_MIDDLE = "bench_pen";
+
+/** A pen 8 to 14 blocks away, so its fence stays clear of the start and of the bot, asked about after 5 s. */
+const cowCount = (random: DrawRandom): Draw => {
+	const { setup, middle, cows } = herded(random, 8, 14, [markerAt(PEN_MIDDLE)]);
+
+	const steps = [
+		step("pen_approached", nearMarker(PEN_MIDDLE, 6)),
+		...chain([
+			["answered", reply(HELPER, QUESTION, null)],
+			["answered_right", reply(HELPER, QUESTION, cows)],
+		]),
+	];
+
+	return draw("Answer the player's question.", milestones(steps), setup, [{ name: HELPER, dx: 2, dz: 2, lines: [{ at_s: 5, text: QUESTION }] }], { cows, pen: [...middle] });
+};
+
+/** Flat grass with no water round the start, as T8 has. */
+const MICRO_GROUND = [surface("grass", GRASS, 20, 60), surface("water", WATER, 24, 0, 0)];
+
+/** Short tasks, each a few steps whose milestones are a dense score beside the pass: the rejection fine-tuning and RL sets (#289). Not in the bench report's headline. */
+const MICRO_TASKS: ReadonlyArray<BenchTask & { readonly name: MicroTask }> = [
+	{ name: "M1", cap_s: 90, criteria: MICRO_GROUND, rules: RULES, revision: 1, play: drawn(tableByTree) },
+	{ name: "M2", cap_s: 90, criteria: MICRO_GROUND, rules: { ...RULES, kit: ["minecraft:stone_sword 1"] }, revision: 1, play: drawn(cowHunt) },
+	{ name: "M3", cap_s: 120, criteria: MICRO_GROUND, rules: RULES, revision: 1, play: pit },
+	{ name: "M4", cap_s: 90, criteria: MICRO_GROUND, rules: RULES, revision: 1, play: drawn(cowCount) },
+];
+
 /**
  * The bench tasks (#144). TypeScript draws every task that draws at a revision past Python's last (`draw-revision.ts`); the fixed ones keep
  * their revisions, since the language that plays them changes nothing a run plays.
@@ -345,6 +451,7 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
 	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
+	...MICRO_TASKS,
 ];
 
 export const taskNamed = (name: string): BenchTask | undefined => TASKS.find((task) => task.name === name);

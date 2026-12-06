@@ -3,7 +3,8 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
-import { answer, benchScoring, type ChatLine, clear, goalAndBonus, numbersIn, peakRate, peakRateOf, prepare, score, scoringOf, spokenIn, verifierId } from "../src/bench-scoring.ts";
+import { answer, benchScoring, clear, goalAndBonus, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
+import { type ChatLine, numbersIn, spokenIn } from "../src/chat.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
 const noChat = Effect.succeed([]);

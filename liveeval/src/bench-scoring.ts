@@ -1,10 +1,11 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { Effect, Match, Predicate, Schema } from "effect";
+import { Effect, Match, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
+import { type Chat, numbersIn } from "./chat.ts";
+import { Milestones, milestoneObjectives, milestoneScoring } from "./milestone-scoring.ts";
 import { countItem, deathCount, hasAdvancement, readPosition, readScore } from "./replies.ts";
 import { digest } from "./run-record.ts";
 import type { Scoring } from "./scoring.ts";
-import type { ServerEvent } from "./telemetry.ts";
 
 /** Bump when how bench verifiers poll changes; a task's own changes bump its revision. */
 const VERIFIER_REVISION = 1;
@@ -58,8 +59,8 @@ const GoalAndBonus = Schema.Struct({
 /** Never done: free play of an objective with nothing to check, played to its cap. */
 const Unscored = Schema.Struct({ kind: Schema.Literal("Unscored"), poll_s: Schema.Number });
 
-/** A bench verifier as data, as `python_draws.py` exports it, and free play's `Unscored`. */
-export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate, GoalAndBonus, Unscored]);
+/** A bench verifier as data, as `python_draws.py` exports it, free play's `Unscored`, and the micro-skill tasks' `Milestones`. */
+export const VerifierSpec = Schema.Union([Advancement, Holds, Score, Near, Answer, PeakRate, GoalAndBonus, Unscored, Milestones]);
 
 export type VerifierSpec = typeof VerifierSpec.Type;
 
@@ -99,42 +100,6 @@ export const goalAndBonus = (
 	milestones,
 });
 
-/** A line of chat in server order, from the run's telemetry. */
-export interface ChatLine {
-	readonly player: string;
-	readonly message: string;
-}
-
-const WHISPER = /^\/(?:minecraft:)?(?:msg|tell|w)\s+\S+\s+(\S.*)$/is;
-
-/**
- * What a player said, from one server event: a chat line, or the text of a whisper (`/msg`, `/tell` or `/w`, to anyone) the plugin records as a command. Nothing for
- * another event or command.
- */
-export const spokenIn = (event: ServerEvent): ChatLine | undefined => {
-	const { player } = event;
-	const message = event["message"];
-	const command = event["command"];
-
-	if (player === null) return undefined;
-
-	if (event.type === "chat") return Predicate.isString(message) ? { player, message } : undefined;
-
-	if (event.type !== "command" || !Predicate.isString(command)) return undefined;
-	const whisper = WHISPER.exec(command);
-
-	return whisper?.[1] === undefined ? undefined : { player, message: whisper[1].trim() };
-};
-
-/** The run's chat so far, whispers included; none before the recording starts. */
-export type Chat = Effect.Effect<ReadonlyArray<ChatLine>>;
-
-const NUMBER_WORDS = ["zero", "one", "two", "three", "four", "five", "six", "seven", "eight", "nine", "ten", "eleven", "twelve"];
-
-/** The whole numbers a chat line says, as digits or as words up to twelve. */
-export const numbersIn = (text: string): ReadonlySet<number> =>
-	new Set((text.toLowerCase().match(/[a-z]+|\d+/g) ?? []).flatMap((word) => (/^\d+$/.test(word) ? [Number(word)] : NUMBER_WORDS.includes(word) ? [NUMBER_WORDS.indexOf(word)] : [])));
-
 /** The most counted in any `windowS` of play, per minute: a gain over two samples at most a window apart, divided by the whole window. */
 export const peakRateOf = (samples: ReadonlyArray<readonly [number, number]>, windowS: number = WINDOW_S): number => {
 	let best = 0;
@@ -157,6 +122,7 @@ const objectivesOf = (criteria: ReadonlyArray<string>): string[] => criteria.map
 const objectives = Match.type<VerifierSpec>().pipe(
 	Match.discriminator("kind")("Score", (spec): ReadonlyArray<readonly [string, string]> => [[spec.objective, spec.criterion]]),
 	Match.discriminator("kind")("PeakRate", (spec): ReadonlyArray<readonly [string, string]> => objectivesOf(spec.criteria).map((objective, index) => [objective, spec.criteria[index] ?? ""] as const)),
+	Match.discriminator("kind")("Milestones", milestoneObjectives),
 	Match.orElse((): ReadonlyArray<readonly [string, string]> => []),
 );
 
@@ -336,6 +302,7 @@ export const scoringOf = (spec: VerifierSpec, chat: Chat): Scoring =>
 			PeakRate: (rateSpec) => peakRateScoring(rateSpec),
 			GoalAndBonus: (bonusSpec) => goalAndBonusScoring(bonusSpec),
 			Unscored: (unscoredSpec) => unscoredScoring(unscoredSpec),
+			Milestones: (milestonesSpec) => milestoneScoring(milestonesSpec, chat),
 		}),
 	);
 

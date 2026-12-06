@@ -19,7 +19,25 @@ const drawn = (name: string, seed: number): Draw => Effect.runSync(drawTask(task
 const OWN_CHANGES = new Map([["T8", 1]]);
 
 test("TypeScript draws each drawing task one revision past Python's plus its own changes, and keeps the fixed tasks' revisions", () => {
-	expect(Object.fromEntries(TASKS.map((each) => [each.name, each.revision]))).toEqual({ T1: 1, T3: 2, T4: 2, T5: 2, T6: 2, T7: 3, T8: 5, T9a: 1, T9b: 2, T10: 2, T11: 2, T12: 2, T13: 2 });
+	expect(Object.fromEntries(TASKS.map((each) => [each.name, each.revision]))).toEqual({
+		T1: 1,
+		T3: 2,
+		T4: 2,
+		T5: 2,
+		T6: 2,
+		T7: 3,
+		T8: 5,
+		T9a: 1,
+		T9b: 2,
+		T10: 2,
+		T11: 2,
+		T12: 2,
+		T13: 2,
+		M1: 1,
+		M2: 1,
+		M3: 1,
+		M4: 1,
+	});
 
 	const python = new Map<string, number>(Object.entries(lastPythonRevision));
 
@@ -139,4 +157,86 @@ test("T13's milestones are the advancements on the way to the sword in order, th
 	expect(milestones?.map(({ title }) => title)).toEqual(["Stone Age", "Getting an Upgrade", "Acquire Hardware", "an iron sword"]);
 	expect(milestones?.at(-1)?.item).toBe("iron_sword");
 	expect(TASKS.filter((each) => each.milestones !== undefined).map((each) => each.name)).toEqual(["T13"]);
+});
+
+const MICRO = ["M1", "M2", "M3", "M4"];
+
+/** A micro task's verifier, which is always milestones. */
+const stepsOf = (draw: Draw) => {
+	if (draw.verifier.kind !== "Milestones") throw new RangeError(`not milestones: ${draw.verifier.kind}`);
+
+	return draw.verifier;
+};
+
+test("each micro task has a cap of 60 to 120 s and a milestone verifier whose goal is its last step, each step after an earlier one", () => {
+	for (const name of MICRO) {
+		const each = task(name);
+		const verifier = stepsOf(drawn(name, 3));
+		const names = verifier.steps.map((one) => one.name);
+
+		expect(each.cap_s >= 60 && each.cap_s <= 120).toBe(true);
+		expect(verifier.goal).toBe(names.at(-1) ?? "");
+		expect(new Set(names).size).toBe(names.length);
+		expect(verifier.steps.every((one, index) => one.after === null || names.slice(0, index).includes(one.after))).toBe(true);
+	}
+
+	expect(MICRO.map((name) => stepsOf(drawn(name, 3)).steps.map((one) => one.name))).toEqual([
+		["log_mined", "planks_crafted", "crafting_table_crafted"],
+		["cow_damaged", "cow_killed"],
+		["depth_1", "depth_2", "depth_3", "pillar_placed", "surface_regained"],
+		["pen_approached", "answered", "answered_right"],
+	]);
+});
+
+/** A pen's middle `[px, pz]` keeps the column `[x, z]` outside its fence. */
+const outsidePen = ([px, pz]: readonly [number, number], [x, z]: readonly [number, number]) => Math.max(Math.abs(x - px), Math.abs(z - pz)) > 3;
+
+test("the micro tasks draw the same for a seed every time, inside their rings, and build what their milestones read", () => {
+	hegel.test(
+		(tc) => {
+			const s = tc.draw(seed);
+
+			for (const name of MICRO) expect(drawn(name, s)).toEqual(drawn(name, s));
+
+			const table = drawn("M1", s);
+			const [tx = 0, tz = 0] = Array.isArray(table.drawn["tree"]) ? table.drawn["tree"].map(Number) : [];
+			const wood = String(table.drawn["wood"]);
+			const height = Number(table.drawn["height"]);
+
+			expect(inRing(tx, tz, 4, 7) && ["oak", "birch", "spruce"].includes(wood) && height >= 4 && height <= 6).toBe(true);
+			expect(places(table).every((step) => step.dx === tx && step.dz === tz)).toBe(true);
+			expect(places(table).map((step) => step.command.split(" ").at(-1) === "minecraft:air")).toEqual([true, true, false]);
+			expect(places(table).at(-1)?.command).toBe(`fill ~ ~ ~ ~ ~${height - 1} ~ minecraft:${wood}_log`);
+			expect(JSON.stringify(stepsOf(table).steps)).toContain(`minecraft.mined:minecraft.${wood}_log`);
+			expect(JSON.stringify(stepsOf(table).steps)).toContain(`minecraft.crafted:minecraft.${wood}_planks`);
+
+			const hunt = drawn("M2", s);
+			const [cow] = places(hunt);
+
+			expect(places(hunt)).toHaveLength(1);
+			expect(cow !== undefined && inRing(cow.dx, cow.dz, 6, 12) && cow.command.startsWith("summon minecraft:cow ~ ~ ~")).toBe(true);
+
+			const count = drawn("M4", s);
+			const [px = 0, pz = 0] = Array.isArray(count.drawn["pen"]) ? count.drawn["pen"].map(Number) : [];
+			const cows = places(count).filter((step) => step.command.startsWith("summon minecraft:cow"));
+			const marker = places(count).findIndex((step) => step.command.startsWith("summon minecraft:marker"));
+
+			expect(inRing(px, pz, 8, 14) && outsidePen([px, pz], [0, 0]) && outsidePen([px, pz], [2, 2])).toBe(true);
+			expect(cows.length >= 2 && cows.length <= 6 && cows.length === Number(count.drawn["cows"])).toBe(true);
+			expect([marker, places(count)[marker]?.dx, places(count)[marker]?.dz]).toEqual([6, px, pz]);
+			expect(stepsOf(count).steps.at(-1)?.check).toEqual({ kind: "Reply", asker: "tb_helper", question: "how many cows are in the pen?", answer: cows.length });
+			expect(count.bots.map((bot) => bot.lines)).toEqual([[{ at_s: 5, text: "how many cows are in the pen?" }]]);
+		},
+		{ testCases: 60 },
+	);
+});
+
+test("the pit is fixed: dirt under the start, the surface marked, and a stone sword only for the hunt", () => {
+	expect(drawn("M3", 0).setup).toEqual([
+		{ kind: "place", dx: 0, dz: 0, command: "fill ~-1 ~-5 ~-1 ~1 ~-1 ~1 minecraft:dirt" },
+		{ kind: "place", dx: 0, dz: 0, command: 'summon minecraft:marker ~ ~ ~ {Tags:["bench_surface"]}' },
+	]);
+	expect(MICRO.map((name) => task(name).rules.kit)).toEqual([[], ["minecraft:stone_sword 1"], [], []]);
+	expect(new Set(MICRO.map((name) => drawn(name, 1).objective)).size).toBe(4);
+	expect(new Set(Array.from({ length: 20 }, (_, s) => JSON.stringify(drawn("M1", s).setup))).size).toBeGreaterThan(1);
 });

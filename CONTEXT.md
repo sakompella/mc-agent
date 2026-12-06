@@ -27,7 +27,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **harness**: the loop around the model: the programming agent's main loop (`sandbox/src/main-loop.ts`). The goal-first and blocking harnesses are at tag `harnesses-final` (ADR-0020), and the Python harness at tag `v0.1`.
 - **evaluator**: the code that builds scenes, runs an agent and scores it from server state: `liveeval/`. It runs the programming agent, or seats a human, and reads the agent's records afterwards.
 - **early-game task**: one of the two tasks of the `early_game` scene family, "Make a crafting table." and "Make a stone pickaxe.". The objective is those words and nothing else. The evaluator scores it from what the player carries; the agent or a human may play it (`docs/LIVE_TESTS.md`, "Early-game tasks").
-- **milestone**: an item in an early-game task's chain (log, planks, crafting table, wooden pickaxe, cobblestone, stone pickaxe) whose first-seen time the evaluator records.
+- **milestone**: an item in an early-game task's chain (log, planks, crafting table, wooden pickaxe, cobblestone, stone pickaxe) whose first-seen time the evaluator records; for a micro-skill task, a step of its `Milestones` verifier.
 - **pulse**: a one-shot input: a look, a tap or a click. It runs beside the **hold**. In v0.1 the word meant a control's bounded press of 250, 500 or 1000 ms.
 - **hold**: held keys: a move or a held interaction, renewed in short leases. A new hold replaces the old one, and a stop ends the hold and the pulse.
 - **look**: a relative camera turn, yaw -180 to 180 and pitch -90 to 90 degrees, as a pulse. In v0.1 a camera turn was a **turn** of 15, 45 or 90 degrees; today **turn** means one model turn of the main loop.
@@ -81,7 +81,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **intervention**: a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Kills mid-run").
 - **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
 - **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `bun run liveeval`.
-- **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T13), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
+- **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T13, and the micro-skill tasks M1 to M4), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
 - **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.
 - **template**: a task's saved world from a scored seed, with the start, the border and the area round the start generated, and the sha256 of its files.
 - **draw**: what a bench run's seed chose for it: a colour, a count, a request, where a bot stands. The same task and run seed give the same draw.
