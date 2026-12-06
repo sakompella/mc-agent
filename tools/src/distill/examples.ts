@@ -119,7 +119,7 @@ const perTurn = (replayed: Replayed, notes: readonly Noted[]): Example[] =>
 		return [
 			{
 				messages: [...marked(before, false), ...marked(replayed.targets[note.at] ?? [], true)],
-				meta: { run: replayed.run, kind: "turn", turns: [note.at], tokens: (window?.tokens ?? 0) + trained, trained },
+				meta: { run: replayed.run, kind: "turn", turns: [note.at], tokens: (window?.tokens ?? 0) + (replayed.targetCounts[note.at] ?? 0), trained },
 			},
 		];
 	});

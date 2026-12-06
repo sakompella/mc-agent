@@ -159,9 +159,9 @@ const observe = (state: DigState, event: Event): void => {
 /**
  * Progress and completion claims in server chat about digging, pillaring and climbing out, each checked against the player's telemetry at the time of its line: blocks
  * broken since the attempt started, blocks placed, and the height a few seconds later. Hedged lines (negations, plans) are not assessed. No server data enters training
- * examples.
+ * examples. Only `player`'s lines are judged, every player's when it is undefined (a record that does not name its player).
  */
-export const falseClaims = (runDir: string, objective: string): ClaimMismatch[] => {
+export const falseClaims = (runDir: string, objective: string, player: string | undefined): ClaimMismatch[] => {
 	const path = join(runDir, "server.jsonl");
 
 	if (!existsSync(path) || !/dig/i.test(objective)) return [];
@@ -181,7 +181,7 @@ export const falseClaims = (runDir: string, objective: string): ClaimMismatch[] 
 		observe(state, event);
 		players.set(event.player, state);
 
-		if (event.type !== "chat" || event.message === undefined) continue;
+		if (event.type !== "chat" || event.message === undefined || (player !== undefined && event.player !== player)) continue;
 		const claims = claimsOf(event.message, goal);
 
 		if (claims.length === 0 && ATTEMPT.test(event.message)) {

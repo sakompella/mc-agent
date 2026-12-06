@@ -15,6 +15,7 @@ const TagRecord = Schema.Struct({
 		switches: Schema.optionalKey(Schema.NullOr(Schema.Record(Schema.String, Schema.NullOr(Schema.Union([Schema.Boolean, Schema.Number, Schema.String]))))),
 	}),
 	files: Schema.optionalKey(Schema.NullOr(Schema.Struct({ trace: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
+	trial: Schema.optionalKey(Schema.Struct({ player: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 	verifier: Schema.optionalKey(
 		Schema.NullOr(
 			Schema.Struct({
@@ -31,6 +32,7 @@ const decode = Schema.decodeUnknownOption(TagRecord);
 export const taggedRunOf = (dir: string, record: typeof TagRecord.Type): TaggedRun => ({
 	objective: record.task.objective,
 	runDir: dir,
+	player: record.trial?.player ?? undefined,
 	done: record.verifier?.done === true,
 	said: record.verifier?.bench?.said === undefined ? undefined : record.verifier.bench.said !== null,
 	frames: record.agent.switches?.["frames"] !== false,

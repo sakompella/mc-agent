@@ -44,6 +44,8 @@ export type Run = {
 	readonly objective: string;
 	readonly capS: number;
 	readonly mainModel: string;
+	/** The player the agent played, when the record names it. */
+	readonly player: string | undefined;
 	readonly valid: boolean;
 	readonly done: boolean;
 	readonly milestones: number;
@@ -97,6 +99,7 @@ export const readRun = (runDir: string): Run | undefined => {
 		objective: record.task.objective,
 		capS: record.task.cap_s,
 		mainModel: record.agent.models["main"] ?? "",
+		player: record.trial?.player ?? undefined,
 		valid,
 		done,
 		milestones: Object.keys(record.verifier?.milestones ?? {}).length,

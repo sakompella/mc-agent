@@ -132,7 +132,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		).windows;
 
 	const windows = options.dryRun === true ? wholeWindows(messages) : await replayed();
-	const claimed = options.keepFalseClaims === true ? [] : [...claimTurns(messages, falseClaims(run.runDir, run.objective))].map((at): [number, Withheld] => [at, "false-claim"]);
+	const claimed = options.keepFalseClaims === true ? [] : [...claimTurns(messages, play, falseClaims(run.runDir, run.objective, run.player))].map((at): [number, Withheld] => [at, "false-claim"]);
 	const withheld = new Map<number, Withheld>([...claimed, ...(options.keepIdle === true ? [] : withheldTurns(messages, play, run.objective))]);
 
 	const { examples, notes } = cutExamples(

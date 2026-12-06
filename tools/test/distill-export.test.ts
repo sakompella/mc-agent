@@ -5,6 +5,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import type { AssistantMessage, Message } from "../../sandbox/src/records.ts";
 import { exportRun } from "../src/distill/export.ts";
+import type { Run } from "../src/distill/select.ts";
 import { apiMisuse } from "../src/distill/tags.ts";
 
 const assistant = (content: AssistantMessage["content"], timestamp = 0): AssistantMessage => ({
@@ -31,8 +32,9 @@ const fixture = (dir: string, messages: readonly Message[]): void => {
 	db.close();
 };
 
-const run = (agentDir: string) => ({
+const run = (agentDir: string): Run => ({
 	id: "r",
+	player: undefined,
 	runDir: agentDir,
 	agentDir,
 	binary: false,
@@ -192,40 +194,70 @@ test("quit replies to stop nudges stay in a segment's history untrained, a team 
 	}
 });
 
-test("a turn with no token that would train is left out, thinking counts as untrained under --mask-thinking, and a contradicted chat claim is untrained unless kept", async () => {
+test("a contradicted claim untrains the turn that started the program saying it, not a later poll; an empty turn is left out; masked thinking trains less but costs the same", async () => {
 	const dir = mkdtempSync(join(tmpdir(), "distill-export-"));
+	const start = "const run = async () => { for (let i = 1; i <= 3; i++) { await bot.dig(); await core.say(`Dug block ${i} of 3.`); } };";
 
 	try {
 		fixture(dir, [
-			assistant([{ type: "toolCall", id: "a", name: "bash", arguments: { command: "bun run code/look.ts" } }], 1000),
+			assistant(
+				[
+					{ type: "thinking", thinking: "Write the dig program and start it." },
+					{ type: "toolCall", id: "a", name: "bash", arguments: { command: `cat > code/run.ts <<'EOF'\n${start}\nEOF\nbun run code/run.ts > out.log &` } },
+				],
+				1000,
+			),
 			{ role: "toolResult", toolCallId: "a", toolName: "bash", content: [{ type: "text", text: "exit code 0" }], isError: false, timestamp: 1500 },
 			assistant([{ type: "thinking", thinking: "The pit is next." }], 2000),
 			{ role: "user", content: "[event] a heartbeat", timestamp: 2500 },
-			assistant([{ type: "toolCall", id: "b", name: "bash", arguments: { command: "bun -e 'bot.dig(); core.say(\"I dug 3 blocks\")'" } }], 3000),
+			assistant([{ type: "toolCall", id: "b", name: "bash", arguments: { command: "sleep 5; cat out.log" } }], 3000),
 			{ role: "toolResult", toolCallId: "b", toolName: "bash", content: [{ type: "text", text: "exit code 0" }], isError: false, timestamp: 3500 },
 		]);
 
+		const span = (span: string, parent: string | null, kind: string, name: string, at: number, attrs: Record<string, string> = {}, lasts = 400) =>
+			JSON.stringify({ span, parent, kind, name, start: new Date(at).toISOString(), end: new Date(at + lasts).toISOString(), status: "ok", attrs });
+
+		const trace = [
+			span("t0", null, "turn", "main", 1000),
+			span("c0", "t0", "tool-call", "bash", 1100),
+			span("b0", "c0", "bash", "bash", 1100),
+			span("x0", "b0", "execution", "execution", 1200, {}, 2300),
+			span("t1", null, "turn", "main", 2000),
+			span("t2", null, "turn", "main", 3000),
+			span("s3", "x0", "game-action", "say", 3150, { text: "Dug block 3 of 3." }),
+		];
+
+		writeFileSync(join(dir, "control", "trace.jsonl"), trace.join("\n"));
+
 		const server = [
 			{ tick: 1, type: "tick", ms: 900, player: "lamo", y: 64 },
-			{ tick: 2, type: "chat", ms: 3200, player: "lamo", message: "I dug 3 blocks" },
+			{ tick: 2, type: "chat", ms: 3250, player: "lamo", message: "Dug block 3 of 3." },
+			{ tick: 3, type: "chat", ms: 3260, player: "teammate", message: "Dug block 3 of 3." },
 		];
 
 		writeFileSync(join(dir, "server.jsonl"), server.map((event) => JSON.stringify(event)).join("\n"));
 		const never = async (): Promise<never> => Promise.reject(new Error("must not summarize"));
-		const tokens = { messages: async (messages: readonly unknown[]) => ({ base: 0, counts: messages.map(() => 10) }), close: () => {} };
-		const digging = { ...run(dir), objective: "Dig straight down 3 blocks, then pillar back up." };
+		const tokens = { messages: async (messages: readonly unknown[]) => ({ base: 0, counts: messages.map((message) => JSON.stringify(message).length) }), close: () => {} };
+		const digging = { ...run(dir), player: "lamo", objective: "Dig straight down 3 blocks, then pillar back up." };
 
-		const fates = async (extra: Partial<Parameters<typeof exportRun>[1]>) => {
+		const exported = async (extra: Partial<Parameters<typeof exportRun>[1]>) => {
 			const result = await exportRun(digging, { ...options, unit: "turn", dryRun: true, ...extra }, tokens, never);
 
 			if (result.kind !== "exported") throw new Error(result.why);
 
-			return result.notes.map((note) => note.fate);
+			return { fates: result.notes.map((note) => note.fate), examples: result.examples.map((example) => example.meta) };
 		};
 
-		expect(await fates({})).toEqual(["kept", "empty", "false-claim"]);
-		expect(await fates({ thinking: "thinking" })).toEqual(["kept", "kept", "false-claim"]);
-		expect(await fates({ thinking: "thinking", maskThinking: true, keepFalseClaims: true })).toEqual(["kept", "empty", "kept"]);
+		expect((await exported({})).fates).toEqual(["false-claim", "empty", "kept"]);
+		const thinking = await exported({ thinking: "thinking", keepFalseClaims: true });
+		const masked = await exported({ thinking: "thinking", maskThinking: true, keepFalseClaims: true });
+
+		expect([thinking.fates, masked.fates]).toEqual([
+			["kept", "kept", "kept"],
+			["kept", "empty", "kept"],
+		]);
+		expect(masked.examples.map((meta) => meta.tokens)).toEqual(thinking.examples.filter((meta) => meta.turns[0] !== 2).map((meta) => meta.tokens));
+		expect(masked.examples[0]?.trained).toBeLessThan(thinking.examples[0]?.trained ?? 0);
 	} finally {
 		rmSync(dir, { recursive: true });
 	}

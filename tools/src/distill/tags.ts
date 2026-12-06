@@ -15,6 +15,8 @@ export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "sl
 export type TaggedRun = {
 	readonly objective: string;
 	readonly runDir?: string;
+	/** The player the agent played, whose chat the false-claim check judges; every player's when the record names none. */
+	readonly player?: string | undefined;
 	readonly done: boolean;
 	/** For a bench task that asks a question, whether the player said an answer; undefined for a task that asks none. */
 	readonly said: boolean | undefined;
@@ -175,7 +177,7 @@ const rereadLoop = (evidence: TagEvidence): boolean =>
 
 const quitEarly = (evidence: TagEvidence, idleTailMs: number): boolean => evidence.idleTailMs >= idleTailMs || evidence.stopReplies >= LIMITS.stopReplies;
 
-const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective));
+const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective, run.player));
 
 /**
  * Record-backed failure tags, an idle tail of `idleTailMs` or more, or of a third of the task's cap when that is less, counting as quitting early; successful

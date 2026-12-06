@@ -50,15 +50,15 @@ export const chatsOnly = (message: Message | undefined, objective: string): bool
 };
 
 /**
- * The assistant turns that said `claims` in chat: for each, the last turn at or before its time whose tool calls hold its words, else, for words a program
- * built, the last turn at or before its time.
+ * The assistant turns whose code said `claims` in chat: for each, the `say` of the same words nearest its time (the server's clock and the agent host's may
+ * differ), traced back through its execution and bash call to the main turn that started it. A claim the trace does not lead to a turn marks none.
  */
-export const claimTurns = (messages: readonly Message[], claims: readonly { readonly claim: string; readonly at: number }[]): Set<number> =>
+export const claimTurns = (messages: readonly Message[], play: Play, claims: readonly { readonly claim: string; readonly at: number }[]): Set<number> =>
 	new Set(
 		claims.flatMap((claim) => {
-			const before = messages.flatMap((message, at) => (message.role === "assistant" && message.timestamp <= claim.at ? [{ at, text: callText(message) }] : []));
-			const turn = before.findLast(({ text }) => text.includes(claim.claim)) ?? before.at(-1);
+			const said = (play.says ?? []).filter((say) => say.text === claim.claim).toSorted((a, b) => Math.abs(a.at - claim.at) - Math.abs(b.at - claim.at))[0];
+			const turn = said?.turn === undefined ? -1 : messages.findIndex((message) => message.role === "assistant" && message.timestamp === said.turn);
 
-			return turn === undefined ? [] : [turn.at];
+			return turn < 0 ? [] : [turn];
 		}),
 	);

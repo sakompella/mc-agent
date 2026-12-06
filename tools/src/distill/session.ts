@@ -116,10 +116,15 @@ export type Play = {
 	readonly productive?: readonly number[];
 	readonly busy?: readonly Span[];
 	readonly postRun?: number;
+	/** Each chat line the agent's code said, when, and the start of the main turn whose call ran that code; undefined where the trace does not lead to one. */
+	readonly says?: readonly Say[];
 };
+
+export type Say = { readonly text: string; readonly at: number; readonly turn: number | undefined };
 
 /** A line of the broker's trace; only the fields the distill readers use. */
 export type TraceLine = {
+	readonly span?: string;
 	readonly kind?: string;
 	readonly name?: string;
 	readonly parent?: string | null;
@@ -134,6 +139,7 @@ export type TraceLine = {
 		readonly every?: boolean;
 		readonly id?: string;
 		readonly heartbeat?: string;
+		readonly text?: string;
 	};
 };
 
@@ -181,6 +187,30 @@ export const busySpans = (lines: readonly TraceLine[]): Span[] => {
 	});
 };
 
+/** The main turn a span descends from, through its execution, bash and tool-call spans; undefined for one that leads to none. */
+const mainTurnOf = (line: TraceLine, bySpan: ReadonlyMap<string, TraceLine>): TraceLine | undefined => {
+	const seen = new Set<TraceLine>();
+
+	for (let at: TraceLine | undefined = line; at !== undefined && !seen.has(at); at = at.parent === null || at.parent === undefined ? undefined : bySpan.get(at.parent)) {
+		if (at.kind === "turn" && at.name === "main" && at.parent === null) return at;
+		seen.add(at);
+	}
+
+	return undefined;
+};
+
+/** The chat lines the agent's code said (`say` game actions), each with the start of the main turn that ran it. */
+const saysOf = (lines: readonly TraceLine[]): Say[] => {
+	const bySpan = new Map(lines.flatMap((line) => (line.span === undefined ? [] : [[line.span, line] as const])));
+
+	return lines.flatMap((line) => {
+		if (line.kind !== "game-action" || line.name !== "say" || line.attrs?.text === undefined) return [];
+		const turn = mainTurnOf(line, bySpan);
+
+		return [{ text: line.attrs.text, at: startOf(line), turn: turn === undefined ? undefined : startOf(turn) }];
+	});
+};
+
 export const readPlay = (runDir: string): Play => {
 	const lines = readTrace(runDir);
 	const busy = busySpans(lines);
@@ -198,6 +228,7 @@ export const readPlay = (runDir: string): Play => {
 		productive: lines.flatMap((line) => (line.kind === "game-action" && line.name !== "say" && line.status !== "error" ? [startOf(line)] : [])),
 		busy: busy.length > 0 ? busy : undefined,
 		postRun: postRun === undefined ? undefined : startOf(postRun),
+		says: saysOf(lines),
 	};
 };
 
