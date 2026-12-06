@@ -147,8 +147,13 @@ class Invalid(ValueError):
     pass
 
 
-def validate(messages: list[dict], effort: float, window: int) -> Rendered:
-    """Renders an example as training does and checks it: within the window, unit weights, and each trainable assistant message identical to what native serving renders and parses."""
+def validate(
+    messages: list[dict], effort: float, window: int, mask_thinking: bool = False
+) -> Rendered:
+    """Renders an example as training does and checks it: within the window, unit weights, and each trainable assistant message identical to what native serving renders and parses.
+
+    `trained` counts the tokens `train.py` trains with `mask_thinking`, as `check.py` compares them.
+    """
     if any(
         message.get("trainable") and message["role"] != "assistant"
         for message in messages
@@ -157,7 +162,7 @@ def validate(messages: list[dict], effort: float, window: int) -> Rendered:
     if not any(message.get("trainable") for message in messages):
         raise Invalid("no trainable message")
     try:
-        model_input, weights = train.render_example(messages, effort)
+        model_input, weights = train.render_example(messages, effort, mask_thinking)
     except ValueError as error:
         raise Invalid(str(error)) from error
     tokens = model_input.to_ints()
@@ -181,8 +186,13 @@ def main() -> None:
     parser.add_argument(
         "--targets",
         choices=("thinking", "actions"),
-        default="thinking",
-        help="assistant targets with the reasoning in the thinking channel, or only words and tool calls",
+        default="actions",
+        help="assistant targets with the reasoning in the thinking channel, or only words and tool calls, as the exporter's --thinking",
+    )
+    parser.add_argument(
+        "--mask-thinking",
+        action="store_true",
+        help="count thinking as untrained in meta.trained, as train.py's mask_thinking=True weighs it",
     )
     parser.add_argument("--effort", type=float, default=0.9)
     parser.add_argument("--window", type=int, default=65_536)
@@ -205,7 +215,9 @@ def main() -> None:
     sizes: dict[str, list[Rendered]] = {}
     for example in examples:
         try:
-            rendered = validate(example["messages"], args.effort, args.window)
+            rendered = validate(
+                example["messages"], args.effort, args.window, args.mask_thinking
+            )
         except Invalid as error:
             failed += 1
             print(f"{example['meta']['run']}: {error}", file=sys.stderr)

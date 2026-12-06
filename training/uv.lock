@@ -825,6 +825,7 @@ source = { virtual = "." }
 dependencies = [
     { name = "tinker" },
     { name = "tinker-cookbook" },
+    { name = "tml-renderers" },
 ]
 
 [package.dev-dependencies]
@@ -836,6 +837,7 @@ dev = [
 requires-dist = [
     { name = "tinker", specifier = "==0.40.1" },
     { name = "tinker-cookbook", specifier = "==0.7.1" },
+    { name = "tml-renderers", specifier = "==0.5.0" },
 ]
 
 [package.metadata.requires-dev]

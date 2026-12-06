@@ -113,19 +113,27 @@ class ParityTest(unittest.TestCase):
     def test_render_check_reports_serving_parity(self):
         with tempfile.TemporaryDirectory() as tmp:
             source = Path(tmp) / "examples.jsonl"
-            size = train.render_example(CONVERSATION)[0].length
-            example = {
-                "messages": CONVERSATION,
-                "meta": {"kind": "segment", "tokens": size},
-            }
-            source.write_text(json.dumps(example) + "\n")
             reports = []
             for mask in (False, True):
+                model_input, weights = train.render_example(CONVERSATION, 0.9, mask)
+                meta = {
+                    "kind": "segment",
+                    "tokens": model_input.length,
+                    "trained": int((weights > 0).sum()),
+                }
+                source.write_text(
+                    json.dumps({"messages": CONVERSATION, "meta": meta}) + "\n"
+                )
                 out = io.StringIO()
                 with contextlib.redirect_stdout(out):
                     code = check.render_check(options(str(source), mask_thinking=mask))
                 self.assertEqual(code, 0)
                 reports.append(json.loads(out.getvalue()))
+                with contextlib.redirect_stdout(io.StringIO()):
+                    code = check.render_check(
+                        options(str(source), mask_thinking=not mask)
+                    )
+                self.assertEqual(code, 1)
             self.assertEqual(reports[0]["differsFromServing"], {})
             self.assertEqual(reports[0]["countDiffersFromExporter"], 0)
             self.assertLess(reports[1]["trainedTokens"], reports[0]["trainedTokens"])

@@ -1,9 +1,11 @@
 """Checks a distillation export (`examples.jsonl` of `bun tools/src/distill-export.ts`) against native Inkling serving.
 
 Without `--sample`, renders every example as `train.py` trains on it, in Inkling's tokenizer. Prints the token distribution, the
-examples over the window, those whose count differs from the exporter's, and the trainable assistant messages whose rendering differs
-from native serving's: the training prefix must be the prompt serving renders for the same request, and the trained tokens must parse
-back, with serving's parser, into the message the teacher sent. Exits 1 if any example is over the window or differs from serving.
+examples over the window, those whose count differs from the exporter's, the trained tokens beside the sum of the examples' `meta.trained`,
+and the trainable assistant messages whose rendering differs from native serving's: the training prefix must be the prompt serving renders
+for the same request, and the trained tokens must parse back, with serving's parser, into the message the teacher sent. Exits 1 if any
+example is over the window or differs from serving, or if the trained tokens differ from `meta.trained`: pass `--mask-thinking` exactly
+when the export (or `synthetic.py`) had it.
 
 With `--sample MODEL`, samples a checkpoint (`tinker://` sampler path) or base model through Tinker on held-out prompts whose teacher
 answered with a tool call, as inkling-proxy serves them, and parses each reply with serving's parser. Exits 1 on any tool-call JSON
@@ -87,6 +89,7 @@ def parity(messages: list[dict], effort: float) -> list[str]:
 def render_check(args: argparse.Namespace) -> int:
     sizes: list[int] = []
     trained = 0
+    exported = 0
     over: list[int] = []
     differ = 0
     unlike: dict[int, list[str]] = {}
@@ -106,6 +109,7 @@ def render_check(args: argparse.Namespace) -> int:
             sizes.append(size)
             kinds.setdefault(example["meta"]["kind"], []).append(size)
             trained += int((weights > 0).sum())
+            exported += example["meta"]["trained"]
             differ += size != example["meta"]["tokens"]
             if size > args.window:
                 over.append(number)
@@ -130,6 +134,7 @@ def render_check(args: argparse.Namespace) -> int:
         "all": spread(sizes),
         "byKind": {kind: spread(values) for kind, values in kinds.items()},
         "trainedTokens": trained,
+        "trainedByExporter": exported,
         "overWindow": over,
         "countDiffersFromExporter": differ,
         "differsFromServing": unlike,
@@ -139,7 +144,7 @@ def render_check(args: argparse.Namespace) -> int:
         },
     }
     print(json.dumps(report, indent=2))
-    return 1 if over or unlike else 0
+    return 1 if over or unlike or trained != exported else 0
 
 
 @dataclass(frozen=True)
