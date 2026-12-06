@@ -250,8 +250,11 @@ object Lamo : ClientModInitializer {
 
     private fun pictured(frame: Long) = (newestPicture?.meta?.id ?: 0) >= frame
 
-    /** The time from the latest client tick to [now], in ms, for `/health`: the render loop's [health] stays as it was when the client thread stalls. */
-    internal fun tickAge(now: Long): Map<String, Long> = lastTickAt?.let { mapOf("tick_age_ms" to now - it) }.orEmpty()
+    /**
+     * The time from the latest client tick to [now], in ms, for `/health`: the render loop's [health] stays as it was when the client thread stalls. Null
+     * before the first tick.
+     */
+    internal fun tickAgeMs(now: Long): Long? = lastTickAt?.let { now - it }
 
     internal fun demandStats(): Map<String, Any> = demand?.snapshot().orEmpty()
 
