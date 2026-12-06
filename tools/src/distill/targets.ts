@@ -48,3 +48,17 @@ export const chatsOnly = (message: Message | undefined, objective: string): bool
 
 	return calls.includes("say") && calls.every((call) => QUIET_CALLS.has(call));
 };
+
+/**
+ * The assistant turns that said `claims` in chat: for each, the last turn at or before its time whose tool calls hold its words, else, for words a program
+ * built, the last turn at or before its time.
+ */
+export const claimTurns = (messages: readonly Message[], claims: readonly { readonly claim: string; readonly at: number }[]): Set<number> =>
+	new Set(
+		claims.flatMap((claim) => {
+			const before = messages.flatMap((message, at) => (message.role === "assistant" && message.timestamp <= claim.at ? [{ at, text: callText(message) }] : []));
+			const turn = before.findLast(({ text }) => text.includes(claim.claim)) ?? before.at(-1);
+
+			return turn === undefined ? [] : [turn.at];
+		}),
+	);

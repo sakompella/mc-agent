@@ -111,6 +111,7 @@ test("completion-check filtering masks an unsupported claim, but keeps one after
 		targets: [[], [{ role: "assistant", content: "I have completed the objective" }]],
 		counts: [10, 10],
 		targetCounts: [0, 10],
+		trained: [10, 10],
 		open: [],
 		windows: [{ at: 1, start: 0, compaction: null, tokens: 10 }],
 		summaries: [],

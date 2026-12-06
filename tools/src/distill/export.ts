@@ -2,12 +2,13 @@ import { createHash } from "node:crypto";
 import type { Message } from "../../../sandbox/src/records.ts";
 import { compactionFor, gameSummaryRequest } from "../../../sandbox/src/compaction.ts";
 import { duration } from "../../../sandbox/src/main-loop/prompts.ts";
-import { cutExamples, type Example, type TurnNote } from "./examples.ts";
+import { falseClaims } from "./claims.ts";
+import { cutExamples, type Example, type TurnNote, type Withheld } from "./examples.ts";
 import { assistantMessage, type CookbookMessage, historyMessage, opening, type ThinkingTarget } from "./protocol.ts";
 import { replay, summaryMessage, type Window } from "./replay.ts";
 import { type Run, type TailWhy, tailStart } from "./select.ts";
 import { type Play, playedAt, readPlay, readTranscript, statedPlayedMs } from "./session.ts";
-import { chatsOnly, idles } from "./targets.ts";
+import { chatsOnly, claimTurns, idles } from "./targets.ts";
 import type { Writer } from "./summary.ts";
 import type { Tokens } from "./tokens.ts";
 
@@ -24,6 +25,10 @@ export type ExportOptions = {
 	readonly requireCompletionCheck?: boolean;
 	/** Train text-only turns that gave up while nothing ran, and turns that only chat, instead of leaving them untrained (`withheldTurns`). */
 	readonly keepIdle?: boolean;
+	/** Train turns whose chat claims the server telemetry contradicts (`falseClaims`), instead of leaving them untrained. */
+	readonly keepFalseClaims?: boolean;
+	/** Count a target's thinking as untrained, as `train.py` with `mask_thinking=True` weighs it, so trained tokens, task shares and empty turns count what trains. */
+	readonly maskThinking?: boolean;
 	/** Cut and count every turn without compaction or summaries: each turn's window is the run so far, and no summary is asked for. For an audit of the targets. */
 	readonly dryRun?: boolean;
 };
@@ -77,12 +82,15 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	const open = opening(transcript.system, transcript.tools);
 	const history = messages.map((message) => historyMessage(message, options.historyThinking));
 	const targets = messages.map((message) => (message.role === "assistant" ? assistantMessage(message, options.thinking === "thinking") : []));
-	const { base, counts: all } = await tokens.messages([...open, ...history.flatMap((forms) => forms ?? []), ...targets.flat()]);
+	const bare = options.maskThinking === true ? messages.map((message) => (message.role === "assistant" ? assistantMessage(message, false) : [])) : [];
+	const { base, counts: all } = await tokens.messages([...open, ...history.flatMap((forms) => forms ?? []), ...targets.flat(), ...bare.flat()]);
 	let next = 0;
 	const take = (forms: readonly CookbookMessage[]): number => forms.reduce((total) => total + (all[next++] ?? 0), 0);
 	const openingTokens = base + take(open);
 	const counts = history.map((forms) => take(forms ?? []));
 	const targetCounts = targets.map(take);
+	const bareCounts = bare.map(take);
+	const trained = options.maskThinking === true ? bareCounts : options.unit === "turn" ? targetCounts : counts;
 	const spent = { input: 0, output: 0, cached: 0 };
 	const summaries: { readonly message: CookbookMessage; readonly tokens: number }[] = [];
 	const summaryExamples: Example[] = [];
@@ -124,17 +132,18 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		).windows;
 
 	const windows = options.dryRun === true ? wholeWindows(messages) : await replayed();
-	const withheld = options.keepIdle === true ? undefined : withheldTurns(messages, play, run.objective);
+	const claimed = options.keepFalseClaims === true ? [] : [...claimTurns(messages, falseClaims(run.runDir, run.objective))].map((at): [number, Withheld] => [at, "false-claim"]);
+	const withheld = new Map<number, Withheld>([...claimed, ...(options.keepIdle === true ? [] : withheldTurns(messages, play, run.objective))]);
 
 	const { examples, notes } = cutExamples(
-		{ run: run.id, messages, history, targets, counts, targetCounts, open, windows, summaries, tail: tail?.at, withheld },
+		{ run: run.id, messages, history, targets, counts, targetCounts, trained, open, windows, summaries, tail: tail?.at, withheld },
 		options.unit,
 		options.window,
 		options.keepFlagged,
 		options.requireCompletionCheck,
 	);
 
-	const fitting = summaryExamples.filter((example) => example.meta.tokens <= options.window);
+	const fitting = summaryExamples.filter((example) => example.meta.tokens <= options.window && example.meta.trained > 0);
 
 	return { kind: "exported", examples: [...fitting, ...examples], notes, compactions: summaries.length, summaries: spent, tail: tail?.why ?? null };
 };

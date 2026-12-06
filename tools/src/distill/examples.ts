@@ -7,6 +7,9 @@ import { recovers } from "./select.ts";
 import { isTextOnly } from "./nudge.ts";
 import { thinkingChars } from "./targets.ts";
 
+/** Why a target turn is left untrained for what it does (`withheldTurns`). */
+export type Withheld = "idle" | "chatter" | "false-claim";
+
 export type Example = {
 	readonly messages: CookbookMessage[];
 	readonly meta: { readonly run: string; readonly kind: "turn" | "segment" | "summary"; readonly turns: readonly number[]; readonly tokens: number; readonly trained: number };
@@ -14,14 +17,14 @@ export type Example = {
 
 /**
  * A target turn and what became of it: an example's (`kept`), dropped for naming what its window lacks (`flagged`), for a completion claim nothing checked
- * (`unchecked`), for giving up in text while nothing of the agent's ran (`idle`) or for only chatting (`chatter`), after the run's useful part (`tail`), or too big
- * (`unfit`). Flagged, unchecked, idle and chatter turns stay in a segment's history, untrained. `textOnly` says it called no tool, `thinking` how many characters
- * its thinking has.
+ * (`unchecked`), for giving up in text while nothing of the agent's ran (`idle`), for only chatting (`chatter`), for saying in chat what the telemetry contradicts
+ * (`false-claim`) or for having no token that would train (`empty`), after the run's useful part (`tail`), or too big (`unfit`). All but tail and unfit turns stay
+ * in a segment's history, untrained. `textOnly` says it called no tool, `thinking` how many characters its thinking has.
  */
 export type TurnNote = {
 	readonly run: string;
 	readonly at: number;
-	readonly fate: "kept" | "flagged" | "tail" | "unfit" | "unchecked" | "idle" | "chatter";
+	readonly fate: "kept" | "flagged" | "tail" | "unfit" | "unchecked" | "idle" | "chatter" | "false-claim" | "empty";
 	readonly textOnly: boolean;
 	readonly thinking: number;
 	readonly recovery: boolean;
@@ -39,14 +42,16 @@ export type Replayed = {
 	readonly targets: readonly (readonly CookbookMessage[])[];
 	readonly counts: readonly number[];
 	readonly targetCounts: readonly number[];
+	/** Each message's tokens that train when it is a target: its target's, or its history form's in a segment, without its thinking when thinking is masked. */
+	readonly trained: readonly number[];
 	readonly open: readonly CookbookMessage[];
 	readonly windows: readonly Window[];
 	/** Each compaction's summary as the user message that heads the context after it, with its tokens. */
 	readonly summaries: readonly { readonly message: CookbookMessage; readonly tokens: number }[];
 	/** When the run's useful part ends (`tailStart`), in ms since the epoch. */
 	readonly tail: number | undefined;
-	/** Target turns left untrained for what they do (`withheldTurns`): giving up in text while nothing ran, or only chatting. */
-	readonly withheld?: ReadonlyMap<number, "idle" | "chatter"> | undefined;
+	/** Target turns left untrained for what they do (`withheldTurns`): giving up in text while nothing ran, only chatting, or a claim the telemetry contradicts. */
+	readonly withheld?: ReadonlyMap<number, Withheld> | undefined;
 };
 
 const SAMPLE_CHARS = 1500;
@@ -87,6 +92,8 @@ const noteOf = (replayed: Replayed, window: Window, seen: (at: number) => string
 	const untrained = untrainedFate(replayed, at, requireCompletionCheck);
 
 	if (untrained !== undefined) return { note: { ...base, fate: untrained } };
+
+	if ((replayed.trained[at] ?? 0) === 0) return { note: { ...base, fate: "empty" } };
 	const summary = window.compaction === null ? undefined : summaries[window.compaction]?.message;
 	const before = [...open, ...(summary === undefined ? [] : [summary]), ...history.slice(window.start, at).flatMap((forms) => forms ?? [])];
 	const missing = missingContext(message, windowText(before), seen(at));
@@ -107,7 +114,7 @@ const perTurn = (replayed: Replayed, notes: readonly Noted[]): Example[] =>
 	notes.flatMap(({ note, before }) => {
 		if (note.fate !== "kept" || before === undefined) return [];
 		const window = replayed.windows.find((candidate): candidate is Fit => candidate.at === note.at && "start" in candidate);
-		const trained = replayed.targetCounts[note.at] ?? 0;
+		const trained = replayed.trained[note.at] ?? 0;
 
 		return [
 			{
@@ -146,7 +153,7 @@ const perSegment = (replayed: Replayed, notes: readonly { readonly note: TurnNot
 		const summary = first.compaction === null ? undefined : summaries[first.compaction];
 		const body = history.slice(first.start, last.at + 1).flatMap((forms, offset) => marked(forms ?? [], trained.has(first.start + offset)));
 		const tokens = last.tokens + (counts[last.at] ?? 0);
-		const trainedTokens = [...trained].reduce((total, at) => total + (counts[at] ?? 0), 0);
+		const trainedTokens = [...trained].reduce((total, at) => total + (replayed.trained[at] ?? 0), 0);
 
 		return [
 			{

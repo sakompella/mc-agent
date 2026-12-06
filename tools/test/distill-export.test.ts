@@ -191,3 +191,42 @@ test("quit replies to stop nudges stay in a segment's history untrained, a team 
 		rmSync(dir, { recursive: true });
 	}
 });
+
+test("a turn with no token that would train is left out, thinking counts as untrained under --mask-thinking, and a contradicted chat claim is untrained unless kept", async () => {
+	const dir = mkdtempSync(join(tmpdir(), "distill-export-"));
+
+	try {
+		fixture(dir, [
+			assistant([{ type: "toolCall", id: "a", name: "bash", arguments: { command: "bun run code/look.ts" } }], 1000),
+			{ role: "toolResult", toolCallId: "a", toolName: "bash", content: [{ type: "text", text: "exit code 0" }], isError: false, timestamp: 1500 },
+			assistant([{ type: "thinking", thinking: "The pit is next." }], 2000),
+			{ role: "user", content: "[event] a heartbeat", timestamp: 2500 },
+			assistant([{ type: "toolCall", id: "b", name: "bash", arguments: { command: "bun -e 'bot.dig(); core.say(\"I dug 3 blocks\")'" } }], 3000),
+			{ role: "toolResult", toolCallId: "b", toolName: "bash", content: [{ type: "text", text: "exit code 0" }], isError: false, timestamp: 3500 },
+		]);
+
+		const server = [
+			{ type: "tick", ms: 900, player: "lamo", y: 64 },
+			{ type: "chat", ms: 3200, player: "lamo", message: "I dug 3 blocks" },
+		];
+
+		writeFileSync(join(dir, "server.jsonl"), server.map((event) => JSON.stringify(event)).join("\n"));
+		const never = async (): Promise<never> => Promise.reject(new Error("must not summarize"));
+		const tokens = { messages: async (messages: readonly unknown[]) => ({ base: 0, counts: messages.map(() => 10) }), close: () => {} };
+		const digging = { ...run(dir), objective: "Dig straight down 3 blocks, then pillar back up." };
+
+		const fates = async (extra: Partial<Parameters<typeof exportRun>[1]>) => {
+			const result = await exportRun(digging, { ...options, unit: "turn", dryRun: true, ...extra }, tokens, never);
+
+			if (result.kind !== "exported") throw new Error(result.why);
+
+			return result.notes.map((note) => note.fate);
+		};
+
+		expect(await fates({})).toEqual(["kept", "empty", "false-claim"]);
+		expect(await fates({ thinking: "thinking" })).toEqual(["kept", "kept", "false-claim"]);
+		expect(await fates({ thinking: "thinking", maskThinking: true, keepFalseClaims: true })).toEqual(["kept", "empty", "kept"]);
+	} finally {
+		rmSync(dir, { recursive: true });
+	}
+});

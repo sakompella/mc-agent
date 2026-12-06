@@ -48,6 +48,8 @@ export const turnStats = (notes: readonly TurnNote[]) => {
 		unchecked: count("unchecked"),
 		idle: count("idle"),
 		chatter: count("chatter"),
+		falseClaim: count("false-claim"),
+		empty: count("empty"),
 		recoveryShare: kept === 0 ? 0 : notes.filter((note) => note.fate === "kept" && note.recovery).length / kept,
 		flaggedRate: named / Math.max(1, notes.filter((note) => note.fate === "kept" || note.fate === "flagged").length),
 	};

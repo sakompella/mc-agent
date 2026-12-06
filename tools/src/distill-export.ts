@@ -88,6 +88,7 @@ const refusal = (flags: {
 	readonly unit: string;
 	readonly thinking: string;
 	readonly historyThinking: boolean;
+	readonly maskThinking: boolean;
 	readonly dryRun: boolean;
 	readonly summaryCache: Option.Option<string>;
 }): string | undefined => {
@@ -98,6 +99,8 @@ const refusal = (flags: {
 	if (flags.unit === "segment" && flags.thinking === "thinking" && !flags.historyThinking) return "--thinking thinking with --unit segment requires --history-thinking";
 
 	if (flags.historyThinking && flags.thinking !== "thinking") return "--history-thinking requires --thinking thinking";
+
+	if (flags.maskThinking && flags.thinking !== "thinking") return "--mask-thinking requires --thinking thinking";
 
 	return !flags.dryRun && Option.isNone(flags.summaryCache) ? "--summary-cache is needed unless --dry-run" : undefined;
 };
@@ -120,6 +123,10 @@ const command = Command.make(
 			Flag.withDefault(false),
 			Flag.withDescription("train text-only turns written while nothing of the agent's ran (replies to stop nudges among them) and turns that only chat"),
 		),
+		keepFalseClaims: Flag.Boolean("keep-false-claims").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("train turns that said in chat a dig, pillar or climb claim the server telemetry contradicts (the failure tags' false_claim)"),
+		),
 		taskShare: Flag.Finite("task-share").pipe(
 			Flag.withDefault(1),
 			Flag.withDescription(
@@ -133,6 +140,10 @@ const command = Command.make(
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),
 		),
 		historyThinking: Flag.Boolean("history-thinking").pipe(Flag.withDefault(false), Flag.withDescription("retain earlier assistant thinking in history")),
+		maskThinking: Flag.Boolean("mask-thinking").pipe(
+			Flag.withDefault(false),
+			Flag.withDescription("count thinking as untrained, as train.py's mask_thinking=True weighs it, so trained tokens and task shares count what trains; needs --thinking thinking"),
+		),
 		unit: Flag.Literals("unit", ["segment", "turn"]).pipe(Flag.withDefault("segment"), Flag.withDescription("one example per segment between compactions, or per turn")),
 		jitter: Flag.Int("jitter").pipe(Flag.withDefault(0), Flag.withDescription("the most turns each summary lands after its compaction starts, drawn per compaction from the run id")),
 		window: Flag.Int("window").pipe(
@@ -186,6 +197,8 @@ const command = Command.make(
 				keepFlagged: flags.keepFlagged,
 				requireCompletionCheck: flags.requireCompletionCheck,
 				keepIdle: flags.keepIdle,
+				keepFalseClaims: flags.keepFalseClaims,
+				maskThinking: flags.maskThinking,
 				dryRun: flags.dryRun,
 			};
 
@@ -310,7 +323,7 @@ const command = Command.make(
 		}),
 ).pipe(
 	Command.withDescription(
-		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share, splits train and validation by run per task, and prints a corpus audit. Needs the training project (training/) synced.",
+		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share when --task-share asks, splits train and validation by run per task, and prints a corpus audit. Needs the training project (training/) synced.",
 	),
 );
 

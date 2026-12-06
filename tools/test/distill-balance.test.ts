@@ -138,7 +138,7 @@ test("the corpus audit counts tasks, text-only turns in play and trained, untrai
 	expect(audit.runs).toEqual({ exported: 3, kept: 2, validation: 1 });
 	expect(audit.trained).toEqual({ beforeCap: 700, kept: 400 });
 	expect(audit.tasks["bench/T13"]).toMatchObject({ exported: 2, kept: 1, train: 1, validation: 0, trained: 300, share: 0.75, textOnlyShare: 0.5 });
-	expect(audit.turns).toEqual({ played: 4, textOnlyShare: 0.5, kept: 3, keptTextOnlyShare: 0.333, idle: 1, chatter: 0, tail: 1 });
+	expect(audit.turns).toEqual({ played: 4, textOnlyShare: 0.5, kept: 3, keptTextOnlyShare: 0.333, idle: 1, chatter: 0, falseClaim: 0, tail: 1 });
 	expect(audit.thinking).toMatchObject({ turns: 3, emptyShare: 0.333, p50: 40, max: 200 });
 });
 
