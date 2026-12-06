@@ -14,6 +14,9 @@ export type AuditedRun = {
 /** A task with more of the trained tokens than this earns a warning in the audit: the default `--task-share` caps nothing. */
 const BIG_TASK_SHARE = 0.5;
 
+/** Slack, as a share, for the float error of a cap that lands on exactly the share asked for. */
+const SHARE_TOLERANCE = 1e-9;
+
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : Math.round((1000 * part) / whole) / 1000);
 
 const trainedOf = (runs: readonly AuditedRun[]): number => runs.reduce((total, run) => total + run.examples.reduce((sum, example) => sum + example.meta.trained, 0), 0);
@@ -53,7 +56,7 @@ const thinkingAudit = (notes: readonly TurnNote[]) => {
  * The corpus audit, before training: per task the runs exported, kept under the task cap and split, the trained tokens and their share before and after the cap;
  * the turns in play that call no tool, of all and of those trained, and those left untrained for giving up or chatting; and the trained turns' thinking length.
  */
-export const corpusAudit = (runs: readonly AuditedRun[]) => {
+export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => {
 	const kept = runs.filter((run) => run.kept);
 	const [before, after] = [trainedOf(runs), trainedOf(kept)];
 
@@ -82,13 +85,20 @@ export const corpusAudit = (runs: readonly AuditedRun[]) => {
 
 	const notes = kept.flatMap((run) => run.notes);
 
-	const warnings = Object.entries(tasks).flatMap(([task, row]) =>
-		row.share > BIG_TASK_SHARE
-			? [
-					`task ${task} is ${Math.round(100 * row.share)}% of the trained tokens (${row.shareBeforeCap} before any cap); pass --task-share ${BIG_TASK_SHARE} to cap each task at ${100 * BIG_TASK_SHARE}% on purpose`,
-				]
-			: [],
-	);
+	const over = (limit: number) => Object.entries(tasks).filter(([, row]) => row.trained > limit * after);
+	const percent = (trained: number): string => ((100 * trained) / after).toFixed(1);
+
+	const capped = requestedShare < 1;
+	const wanted = `${100 * requestedShare}%`;
+
+	const warnings = capped
+		? over(requestedShare + SHARE_TOLERANCE).map(
+				([task, row]) => `task ${task} keeps ${percent(row.trained)}% of the trained tokens, over the ${wanted} --task-share asked for: the whole runs kept cannot meet it`,
+			)
+		: over(BIG_TASK_SHARE).map(
+				([task, row]) =>
+					`task ${task} is ${percent(row.trained)}% of the trained tokens (${row.shareBeforeCap} before any cap); pass --task-share ${BIG_TASK_SHARE} to cap each task at ${100 * BIG_TASK_SHARE}% on purpose`,
+			);
 
 	return {
 		runs: { exported: runs.length, kept: kept.length, validation: kept.filter((run) => run.validation).length },
@@ -96,6 +106,7 @@ export const corpusAudit = (runs: readonly AuditedRun[]) => {
 		tasks,
 		turns: turnAudit(notes),
 		thinking: thinkingAudit(notes),
+		taskShare: { requested: requestedShare, met: !capped || over(requestedShare + SHARE_TOLERANCE).length === 0 },
 		warnings,
 	};
 };

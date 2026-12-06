@@ -2,7 +2,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Predicate } from "effect";
 import { HELPER, QUESTION } from "@lamo/liveeval/bench-tasks";
-import { numbersIn, spokenIn } from "@lamo/liveeval/bench-scoring";
+import { numbersIn, spokenIn } from "@lamo/liveeval/chat";
 import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
 
 /** A completion check of a run the harness did not score done, by its server telemetry (`server.jsonl`): the name of the check, and whether the run passed it. */

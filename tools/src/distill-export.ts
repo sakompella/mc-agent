@@ -233,7 +233,7 @@ const command = Command.make(
 			const [train, validation] = [side(false), side(true)];
 			const examples = [...train, ...validation];
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
-			const audit = corpusAudit(audited);
+			const audit = corpusAudit(audited, flags.taskShare);
 			const sides = new Map(audited.map((run) => [run.id, run]));
 			const out = resolve(flags.out);
 			const replayed = !flags.dryRun;

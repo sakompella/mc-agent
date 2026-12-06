@@ -127,7 +127,7 @@ export type TraceLine = {
 	/** Null or absent for a span the trace never closed (an interrupted execution). */
 	readonly end?: string | null;
 	readonly status?: string;
-	readonly attrs?: { readonly playedMs?: number; readonly latencyMs?: number; readonly ms?: number };
+	readonly attrs?: { readonly playedMs?: number; readonly latencyMs?: number; readonly ms?: number; readonly id?: string; readonly heartbeat?: string };
 };
 
 /** The run's trace lines in order; none for a run without a trace. */
@@ -155,17 +155,27 @@ export const spanEnd = (line: TraceLine): number => (line.end === undefined || l
 
 /**
  * When something of the agent's ran, from the trace's bash and execution spans and every heartbeat it set, whether one-shot or recurring, from when it was set for
- * its `ms`. The harness nudges only at a stop with none of these, and a run's idle tail ends at the last of them (`idleTail`).
+ * its `ms`, or until it was cancelled when that came first. The harness nudges only at a stop with none of these, and a run's idle tail ends at the last of them
+ * (`idleTail`).
  */
-export const busySpans = (lines: readonly TraceLine[]): Span[] =>
-	lines.flatMap((line): Span[] => {
+export const busySpans = (lines: readonly TraceLine[]): Span[] => {
+	const cancelled = new Map(
+		lines.flatMap((line) => (line.kind === "event" && line.name === "heartbeat.cancel" && line.attrs?.heartbeat !== undefined ? [[line.attrs.heartbeat, startOf(line)] as const] : [])),
+	);
+
+	return lines.flatMap((line): Span[] => {
 		if (line.kind === "bash" || line.kind === "execution") return [[startOf(line), spanEnd(line)]];
 
-		return line.kind === "event" && line.name === "heartbeat" ? [[startOf(line), startOf(line) + (line.attrs?.ms ?? 0)]] : [];
+		if (line.kind !== "event" || line.name !== "heartbeat") return [];
+		const due = startOf(line) + (line.attrs?.ms ?? 0);
+
+		return [[startOf(line), Math.min(due, cancelled.get(line.attrs?.id ?? "") ?? Number.POSITIVE_INFINITY)]];
 	});
+};
 
 export const readPlay = (runDir: string): Play => {
 	const lines = readTrace(runDir);
+	const busy = busySpans(lines);
 	const postRun = lines.find((line) => line.kind === "phase" && line.name === "post-run");
 
 	return {
@@ -178,7 +188,7 @@ export const readPlay = (runDir: string): Play => {
 		said: lines.some((line) => line.kind === "game-action" && line.name === "say"),
 		actions: lines.flatMap((line) => (line.kind === "game-action" ? [startOf(line)] : [])),
 		productive: lines.flatMap((line) => (line.kind === "game-action" && line.name !== "say" && line.status !== "error" ? [startOf(line)] : [])),
-		busy: lines.some((line) => line.kind === "bash" || line.kind === "execution") ? busySpans(lines) : undefined,
+		busy: busy.length > 0 ? busy : undefined,
 		postRun: postRun === undefined ? undefined : startOf(postRun),
 	};
 };

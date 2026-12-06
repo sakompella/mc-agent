@@ -19,6 +19,52 @@ test("the task cap keeps whole runs in seeded order until no task has more than 
 	expect(capTaskShare(runs("bench/T13", 5), 0.2, "seed").size).toBe(5);
 });
 
+test("--task-share is met by the runs kept, not only by the cap before the cut: 100 and 100 tokens, whichever seed orders the runs", () => {
+	const corpus = [...[80, 40, 60].map((trained, index) => ({ id: `a-${index}`, task: "bench/A", trained })), { id: "b-0", task: "bench/B", trained: 100 }];
+
+	for (const seed of ["a", "b", "c", "d", "e", "f"]) {
+		const kept = capTaskShare(corpus, 0.5, seed);
+		const tokens = (task: string): number => corpus.filter((run) => run.task === task && kept.has(run.id)).reduce((total, run) => total + run.trained, 0);
+
+		expect([tokens("bench/A"), tokens("bench/B")]).toEqual([100, 100]);
+	}
+});
+
+test("a task that cannot fill its cap with whole runs cuts the others again, until the tokens kept meet the share", () => {
+	const corpus = [
+		...[100, 100, 100].map((trained, index) => ({ id: `a-${index}`, task: "bench/A", trained })),
+		...[70, 70].map((trained, index) => ({ id: `b-${index}`, task: "bench/B", trained })),
+		...[50, 50, 50].map((trained, index) => ({ id: `c-${index}`, task: "bench/C", trained })),
+	];
+
+	const kept = capTaskShare(corpus, 0.4, "seed");
+	const tokens = corpus.filter((run) => kept.has(run.id)).reduce((total, run) => total + run.trained, 0);
+	const a = corpus.filter((run) => run.task === "bench/A" && kept.has(run.id)).reduce((total, run) => total + run.trained, 0);
+
+	expect(a).toBeLessThanOrEqual(0.4 * tokens);
+	expect(a).toBeGreaterThan(0);
+});
+
+test("when whole runs cannot meet the share, the first cut stands and the audit says the share was not met", () => {
+	const corpus = [
+		{ id: "a-0", task: "bench/A", trained: 100 },
+		{ id: "b-0", task: "bench/B", trained: 80 },
+	];
+
+	const kept = capTaskShare(corpus, 0.5, "seed");
+	const example = (trained: number): Example => ({ messages: [], meta: { run: "a", kind: "segment", turns: [0], tokens: trained, trained } });
+
+	const audit = corpusAudit(
+		corpus.map(({ id, task, trained }) => ({ id, task, validation: false, kept: kept.has(id), examples: [example(trained)], notes: [] })),
+		0.5,
+	);
+
+	expect(kept).toEqual(new Set(["b-0"]));
+	expect(audit.taskShare).toEqual({ requested: 0.5, met: false });
+	expect(audit.warnings).toHaveLength(1);
+	expect(audit.warnings[0]).toContain("bench/B");
+});
+
 test("the cap is the largest that keeps every task within the share, and the smallest task's tokens when the share is too small for the tasks", () => {
 	expect(taskCap([300, 100, 100], 0.5)).toBeCloseTo(200);
 	expect(taskCap([300, 100], 0.5)).toBe(100);
@@ -74,6 +120,18 @@ test("a share of 1 caps nothing, and the audit warns of a task over half of the 
 	expect(warned[0]).toContain("bench/T13");
 	expect(warned[0]).toContain("--task-share 0.5");
 	expect(capped.warnings).toEqual([]);
+});
+
+test("a task with 10,001 of 20,000 trained tokens is over half, though its share rounds to 0.5", () => {
+	const example = (trained: number): Example => ({ messages: [], meta: { run: "a", kind: "segment", turns: [0], tokens: trained, trained } });
+
+	const audited = (big: number, small: number) => [
+		{ id: "a", task: "bench/T13", validation: false, kept: true, examples: [example(big)], notes: [] },
+		{ id: "b", task: "bench/T1", validation: false, kept: true, examples: [example(small)], notes: [] },
+	];
+
+	expect(corpusAudit(audited(10_001, 9_999)).warnings).toHaveLength(1);
+	expect(corpusAudit(audited(10_000, 10_000)).warnings).toEqual([]);
 });
 
 test("a dry run's token stats leave out the tokens and the cost, which its whole-run windows would overstate", () => {

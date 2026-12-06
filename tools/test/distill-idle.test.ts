@@ -29,7 +29,7 @@ const bash = (timestamp: number): AssistantMessage => assistant([{ type: "toolCa
 const BASE = Date.UTC(2026, 11, 2, 10, 0, 0);
 
 /** A trace line of a span from `start` to `end` seconds into the run; a null `end` is a span the trace never closed. */
-const span = (kind: string, name: string, start: number, end: number | null, attrs: Record<string, number | boolean> = {}) =>
+const span = (kind: string, name: string, start: number, end: number | null, attrs: Record<string, number | boolean | string> = {}) =>
 	JSON.stringify({ kind, name, parent: kind === "turn" ? null : "p", start: new Date(BASE + start * 1000).toISOString(), end: end === null ? null : new Date(BASE + end * 1000).toISOString(), attrs });
 
 const withTrace = (lines: readonly string[], check: (dir: string) => void): void => {
@@ -63,9 +63,9 @@ test("an execution the trace never closed keeps the player busy to the end of th
 
 test("every heartbeat counts as something the player waits on, one-shot or recurring and whether or not the trace says which", () => {
 	const quiet = [text("Waiting for the heartbeat.", ms(100))];
-	const lines = (attrs: Record<string, number | boolean>): string[] => [...turns, span("bash", "bash", 20, 40), span("event", "heartbeat", 90, 90, { ms: 60_000, ...attrs })];
+	const lines = (attrs: Record<string, number | boolean | string>): string[] => [...turns, span("bash", "bash", 20, 40), span("event", "heartbeat", 90, 90, { ms: 60_000, ...attrs })];
 
-	const variants: Record<string, number | boolean>[] = [{ every: false }, { every: true }, {}];
+	const variants: Record<string, number | boolean | string>[] = [{ every: false }, { every: true }, {}];
 
 	for (const attrs of variants) {
 		withTrace(lines(attrs), (dir) => {
@@ -77,6 +77,26 @@ test("every heartbeat counts as something the player waits on, one-shot or recur
 	withTrace([...turns, span("bash", "bash", 20, 40)], (dir) => {
 		expect(idles(quiet, readPlay(dir), 0)).toBe(true);
 		expect(idleTail(dir)).toBe(260_000);
+	});
+});
+
+test("a heartbeat cancelled at 30 s keeps the player busy only until then, in a trace that has no bash or execution span", () => {
+	const [late, early] = [text("Nothing left to wait for.", ms(100)), text("Waiting for the heartbeat.", ms(20))];
+
+	const lines = [
+		span("turn", "main", 0, 5),
+		span("event", "heartbeat", 10, 10, { id: "h1", ms: 600_000 }),
+		span("event", "heartbeat.cancel", 30, 30, { heartbeat: "h1" }),
+		span("phase", "post-run", 180, 200),
+	];
+
+	withTrace(lines, (dir) => {
+		const play = readPlay(dir);
+
+		expect(play.busy).toEqual([[ms(10), ms(30)]]);
+		expect(idles([early], play, 0)).toBe(false);
+		expect(idles([late], play, 0)).toBe(true);
+		expect(idleTail(dir)).toBe(150_000);
 	});
 });
 
