@@ -6,7 +6,7 @@ import { falseClaims } from "../src/distill/claims.ts";
 
 test("dig claims use attempt counts, affirmative subjects and a nearby settled height, not end height", () => {
 	const dir = mkdtempSync(join(tmpdir(), "distill-claims-"));
-	const row = (type: string, ms: number, extra: { y?: number; message?: string }) => ({ type, ms, player: "agent", ...extra });
+	const row = (type: string, ms: number, extra: { y?: number; message?: string }) => ({ tick: ms, type, ms, player: "agent", ...extra });
 
 	try {
 		const rows = [
@@ -55,7 +55,7 @@ test("dig claims use attempt counts, affirmative subjects and a nearby settled h
 
 test("pillar, completion and denial claims are checked against telemetry at the time of each line", () => {
 	const dir = mkdtempSync(join(tmpdir(), "distill-claims-"));
-	const row = (type: string, ms: number, extra: { y?: number; message?: string } = {}) => ({ type, ms, player: "agent", ...extra });
+	const row = (type: string, ms: number, extra: { y?: number; message?: string } = {}) => ({ tick: ms, type, ms, player: "agent", ...extra });
 	const objective = "Dig straight down 5 blocks, then climb back out by pillaring up with the dirt you dug.";
 	const write = (rows: readonly object[]): void => writeFileSync(join(dir, "server.jsonl"), rows.map((event) => JSON.stringify(event)).join("\n"));
 	const flagged = (rows: readonly object[]): string[] => (write(rows), falseClaims(dir, objective).map((claim) => claim.claim));

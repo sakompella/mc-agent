@@ -1,18 +1,18 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
-import { Schema, Option } from "effect";
+import { Predicate } from "effect";
+import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
 
-const Event = Schema.Struct({
-	type: Schema.String,
-	ms: Schema.Number,
-	player: Schema.NullOr(Schema.String),
-	y: Schema.optionalKey(Schema.Number),
-	message: Schema.optionalKey(Schema.String),
+/** What the claim check reads of a server event: its type, time, player, height and chat line. */
+type Event = { readonly type: string; readonly ms: number; readonly player: string | null; readonly y: number | undefined; readonly message: string | undefined };
+
+const eventOf = (event: ServerEvent): Event => ({
+	type: event.type,
+	ms: event.ms,
+	player: event.player,
+	y: Predicate.isNumber(event["y"]) ? event["y"] : undefined,
+	message: Predicate.isString(event["message"]) ? event["message"] : undefined,
 });
-
-const decode = Schema.decodeUnknownOption(Event);
-
-type Event = typeof Event.Type;
 
 export type ClaimMismatch = { readonly claim: string; readonly at: number; readonly observed: string };
 
@@ -60,14 +60,6 @@ const DENIAL = /\b(?:nothing|no\s+blocks?)\b[^.;]*?\b(?:removed|broke|mined|dug)
 
 /** A line that starts an attempt, when it claims nothing: the dig is counted again from here. */
 const ATTEMPT = /\bstarting over\b|\bdigging\b/i;
-
-const parseEvent = (line: string): Event[] => {
-	try {
-		return Option.match(decode(JSON.parse(line)), { onNone: () => [], onSome: (event) => [event] });
-	} catch {
-		return [];
-	}
-};
 
 /** The sentences of a chat line; a sentence ends at `.`, `!`, `?` or `;` before a capital. */
 const sentences = (message: string): string[] => message.split(/(?<=[.!?;])\s+(?=[A-Z])/);
@@ -175,9 +167,8 @@ export const falseClaims = (runDir: string, objective: string): ClaimMismatch[] 
 	if (!existsSync(path) || !/dig/i.test(objective)) return [];
 	const goal = goalOf(objective);
 
-	const events = readFileSync(path, "utf8")
-		.split("\n")
-		.flatMap(parseEvent)
+	const events = serverEvents(readFileSync(path, "utf8"))
+		.map(eventOf)
 		.toSorted((a, b) => a.ms - b.ms);
 
 	const players = new Map<string, DigState>();

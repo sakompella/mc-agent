@@ -206,8 +206,8 @@ test("a turn with no token that would train is left out, thinking counts as untr
 		]);
 
 		const server = [
-			{ type: "tick", ms: 900, player: "lamo", y: 64 },
-			{ type: "chat", ms: 3200, player: "lamo", message: "I dug 3 blocks" },
+			{ tick: 1, type: "tick", ms: 900, player: "lamo", y: 64 },
+			{ tick: 2, type: "chat", ms: 3200, player: "lamo", message: "I dug 3 blocks" },
 		];
 
 		writeFileSync(join(dir, "server.jsonl"), server.map((event) => JSON.stringify(event)).join("\n"));
