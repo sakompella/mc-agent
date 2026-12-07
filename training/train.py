@@ -218,6 +218,7 @@ class ConversationsBuilder(SupervisedDatasetBuilder):
         if self.batch_size < 1:
             raise ValueError("batch_size must be positive")
         datums = []
+        skipped = 0
         with open(self.file_path) as lines:
             for line in lines:
                 model_input, weights = render_example(
@@ -230,16 +231,21 @@ class ConversationsBuilder(SupervisedDatasetBuilder):
                 )
                 if size > self.max_length:
                     raise ValueError(
-                        f"example {len(datums) + 1} has {size} tokens, above {self.max_length}"
+                        f"example {len(datums) + skipped + 1} has {size} tokens, above {self.max_length}"
                     )
                 datum = datum_from_model_input_weights(
                     model_input, weights, self.max_length, reduction="none"
                 )
                 if sum(datum.loss_fn_inputs["weights"].data) == 0:
-                    raise ValueError(
-                        f"example {len(datums) + 1} has no trainable targets"
-                    )
+                    skipped += 1
+                    continue
                 datums.append(datum)
+        if skipped:
+            logger.warning(
+                "%s: skipped %d examples with no trainable targets",
+                self.file_path,
+                skipped,
+            )
         if not datums:
             raise ValueError(f"empty dataset: {self.file_path}")
         # Returning a test dataset would install the cookbook's sampling evaluator.
@@ -321,6 +327,7 @@ def build_config(run: Run) -> train.Config:
         log_path=run.log_path,
         model_name=run.base_model,
         recipe_name="lamo_distill",
+        # Recorded in config.json only: examples render with Inkling2 (`render_example`), not the cookbook's renderer.
         renderer_name="tml_v0",
         dataset_builder=ConversationsBuilder(
             file_path=run.file_path,

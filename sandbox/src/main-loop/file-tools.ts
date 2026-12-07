@@ -8,10 +8,14 @@ import { spanId } from "../trace.ts";
 import { type LoopContext, turnOf } from "./context.ts";
 import { traceToolCall } from "./tool-call.ts";
 
+/** A file tool's description, saying where paths lead. */
+const pathsDescribed = (description: string): string =>
+	`${description} It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.`;
+
 /** One of pi's file tools as pi-durable ships it, its description saying where paths lead, and each call traced as a tool-call span with the path it named. */
 const fileTool = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>): ToolRegistration<P, D> => ({
 	...registration,
-	description: `${registration.description} It acts in the sandbox container as its user: a relative path resolves against /work, and an absolute one names any file the container lets it reach, /node_modules/mcsdk and /tmp included.`,
+	description: pathsDescribed(registration.description),
 	execute: async (args, api, context) => {
 		const start = new Date().toISOString();
 		let ok = false;
@@ -36,10 +40,13 @@ const IMAGE_REFUSALS = {
 
 type ImageRefusal = keyof typeof IMAGE_REFUSALS;
 
+/** `read`'s description when it refuses images for `why`. */
+const refusingDescription = (description: string, why: ImageRefusal): string => `${description} ${IMAGE_REFUSALS[why].described}`;
+
 /** `read` that refuses a file it would show as an image, which it tells by the file's content, for `why`, and traces the refusal. */
 const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loop: LoopContext, registration: ToolRegistration<P, D>, why: ImageRefusal): ToolRegistration<P, D> => ({
 	...registration,
-	description: `${registration.description} ${IMAGE_REFUSALS[why].described}`,
+	description: refusingDescription(registration.description, why),
 	execute: async (args, api, context) => {
 		const result = await registration.execute(args, api, context);
 
@@ -62,17 +69,35 @@ const textRead = <P extends TObject<{ path: TString }>, D extends JsonValue>(loo
 	},
 });
 
+const refusalOf = (frames: boolean | undefined, seesImages: boolean): ImageRefusal | null => {
+	if (frames === false) return "frames-off";
+
+	return seesImages ? null : "no-image-input";
+};
+
 /**
  * `read`, `write` and `edit`; `read` shows images in the run's frame format, or refuses them with frames off or when the main loop's model takes no image input (`seesImages` false).
  * Forks and task children use the main loop's model and these tools.
  */
 export const fileTools = (loop: LoopContext, seesImages: boolean) => {
 	const { frames, frameFormat } = loop.options;
-	const refusal: ImageRefusal | null = frames === false ? "frames-off" : seesImages ? null : "no-image-input";
+	const refusal = refusalOf(frames, seesImages);
 
 	return [
 		fileTool(loop, refusal === null ? createReadTool({ images: imageProcessorFor(frameFormat ?? { kind: "png" }) }) : textRead(loop, createReadTool(), refusal)),
 		fileTool(loop, createWriteTool()),
 		fileTool(loop, createEditTool()),
 	];
+};
+
+/** The names, descriptions and parameters `fileTools` declares for a run with `frames` whose main loop's model sees images or not. */
+export const fileToolDeclarations = (frames: boolean, seesImages: boolean) => {
+	const refusal = refusalOf(frames, seesImages);
+	const read = createReadTool();
+
+	return [{ ...read, description: refusal === null ? read.description : refusingDescription(read.description, refusal) }, createWriteTool(), createEditTool()].map((tool) => ({
+		name: tool.name,
+		description: pathsDescribed(tool.description),
+		parameters: tool.parameters,
+	}));
 };

@@ -48,3 +48,25 @@ export const chatsOnly = (message: Message | undefined, objective: string): bool
 
 	return calls.includes("say") && calls.every((call) => QUIET_CALLS.has(call));
 };
+
+/** How far an assistant message's timestamp may be from its turn's start in the trace: two clock reads on one host, a few ms apart; turns are seconds apart. */
+const TURN_STAMP_MS = 50;
+
+/**
+ * The assistant turns whose code said `claims` in chat: for each, the `say` of the same words nearest its time (the server's clock and the agent host's may
+ * differ), traced back through its execution and bash call to the main turn that started it: the assistant message stamped nearest that turn's start, within
+ * `TURN_STAMP_MS`. A claim the trace does not lead to a turn marks none.
+ */
+export const claimTurns = (messages: readonly Message[], play: Play, claims: readonly { readonly claim: string; readonly at: number }[]): Set<number> =>
+	new Set(
+		claims.flatMap((claim) => {
+			const said = (play.says ?? []).filter((say) => say.text === claim.claim).toSorted((a, b) => Math.abs(a.at - claim.at) - Math.abs(b.at - claim.at))[0];
+			const start = said?.turn;
+
+			if (start === undefined) return [];
+			const near = messages.flatMap((message, at) => (message.role === "assistant" && Math.abs(message.timestamp - start) <= TURN_STAMP_MS ? [at] : []));
+			const turn = near.toSorted((a, b) => Math.abs((messages[a]?.timestamp ?? 0) - start) - Math.abs((messages[b]?.timestamp ?? 0) - start))[0];
+
+			return turn === undefined ? [] : [turn];
+		}),
+	);

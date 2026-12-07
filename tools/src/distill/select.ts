@@ -1,18 +1,26 @@
 import { existsSync, readFileSync } from "node:fs";
-import { basename, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { Option, Schema } from "effect";
 import { type Message, messageText } from "../../../sandbox/src/records.ts";
 import { type Checked, checkCompletion } from "./completion.ts";
 import type { Play } from "./session.ts";
 
-/** What a bench verifier adds that the export reads: the right answer of an answer task, and a team player's team run. */
-const Bench = Schema.Struct({ answer: Schema.optionalKey(Schema.NullOr(Schema.Number)), team_run: Schema.optionalKey(Schema.NullOr(Schema.String)) });
+/**
+ * What a bench verifier adds that the export reads: the right answer of an answer task, a team player's team run, and the step count of a task scored by
+ * milestones (`Milestones`), whose goal step is a pass.
+ */
+const Bench = Schema.Struct({
+	answer: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+	team_run: Schema.optionalKey(Schema.NullOr(Schema.String)),
+	milestones_total: Schema.optionalKey(Schema.NullOr(Schema.Number)),
+});
 
 /** The parts of a run record (`run.json`) the export reads. */
 const RunRecord = Schema.Struct({
 	outcome: Schema.String,
 	task: Schema.Struct({ id: Schema.String, objective: Schema.String, cap_s: Schema.Number }),
 	agent: Schema.Struct({ models: Schema.Record(Schema.String, Schema.String), run_dir: Schema.String }),
+	files: Schema.optionalKey(Schema.NullOr(Schema.Struct({ trace: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
 	trial: Schema.optionalKey(Schema.Struct({ player: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
 	validity: Schema.optionalKey(Schema.NullOr(Schema.Struct({ status: Schema.String }))),
 	verifier: Schema.optionalKey(
@@ -28,15 +36,21 @@ const RunRecord = Schema.Struct({
 
 export type Run = {
 	readonly id: string;
+	/** The evaluator's run directory, with the run record and the server telemetry. */
+	readonly runDir: string;
 	/** The agent's run directory, with its records and trace. */
 	readonly agentDir: string;
 	readonly task: string;
 	readonly objective: string;
 	readonly capS: number;
 	readonly mainModel: string;
+	/** The player the agent played, when the record names it. */
+	readonly player: string | undefined;
 	readonly valid: boolean;
 	readonly done: boolean;
 	readonly milestones: number;
+	/** Whether the task is scored by milestones toward a goal step (a micro-skill task), so that reaching a milestone without the goal is a failure. */
+	readonly binary: boolean;
 	/** Whether the player was one of a team, whose milestones are the team's. */
 	readonly team: boolean;
 	/** The telemetry check of a run the harness did not score done (`checkCompletion`), when one fits it. */
@@ -44,6 +58,23 @@ export type Run = {
 };
 
 const decode = Schema.decodeUnknownOption(RunRecord);
+
+/**
+ * The agent's run directory: from the record's trace path, relative to the evaluator's run directory `dir`, so records copied off their host resolve; else the
+ * directory the record names.
+ */
+export const agentDirOf = (dir: string, record: { readonly agent: { readonly run_dir: string }; readonly files?: { readonly trace?: string | null } | null }): string => {
+	const trace = record.files?.trace;
+
+	return trace === undefined || trace === null ? record.agent.run_dir : dirname(dirname(resolve(dir, trace)));
+};
+
+/** What the export reads of a verifier's bench fields: the right answer, whether the task is scored by milestones toward a goal step, and whether the run was a team's. */
+const benchOf = (bench: typeof Bench.Type | null | undefined) => ({
+	answer: bench?.answer ?? undefined,
+	binary: (bench?.milestones_total ?? null) !== null,
+	team: (bench?.team_run ?? null) !== null,
+});
 
 /** The run of an evaluator's run directory (`logs/runs/<id>`), from its record; undefined without one an agent played. */
 export const readRun = (runDir: string): Run | undefined => {
@@ -56,36 +87,44 @@ export const readRun = (runDir: string): Run | undefined => {
 	const record = found.value;
 	const done = record.verifier?.done === true;
 	const valid = record.outcome === "scored" && record.validity?.status === "ok";
-	const answer = record.verifier?.bench?.answer ?? undefined;
+	const bench = benchOf(record.verifier?.bench);
+	const answer = bench.answer;
 	const checkable = { runDir, player: record.trial?.player ?? "", objective: record.task.objective, answer };
 
 	return {
 		id: basename(runDir),
-		agentDir: record.agent.run_dir,
+		runDir,
+		agentDir: agentDirOf(runDir, record),
 		task: record.task.id,
 		objective: record.task.objective,
 		capS: record.task.cap_s,
 		mainModel: record.agent.models["main"] ?? "",
+		player: record.trial?.player ?? undefined,
 		valid,
 		done,
 		milestones: Object.keys(record.verifier?.milestones ?? {}).length,
-		team: (record.verifier?.bench?.team_run ?? null) !== null,
+		binary: bench.binary,
+		team: bench.team,
 		checked: done || !valid ? null : (checkCompletion(checkable) ?? null),
 	};
 };
 
 /**
- * Why a run is left out of the export, or undefined for one it takes: a valid score whose agent reached a milestone or met the objective, as the harness scored it
- * or as its telemetry check found (a bench answer whispered before whispers counted, a free play run no verifier scores).
+ * Why a run is left out of the export, or undefined for one it takes: a valid score whose agent met the objective, as the harness scored it or as its telemetry
+ * check found (a bench answer whispered before whispers counted, a free play run no verifier scores), or reached a milestone of a long task, where one marks real
+ * progress (T13's iron milestones, the early-game tasks). A micro-skill task's milestones are easy steps toward its pass, so its runs count only when done: a
+ * wrong answer reaches two of them.
  */
 export const leftOut = (run: Run, mainModel: string): string | undefined => {
 	if (!run.mainModel.includes(mainModel)) return `main model ${run.mainModel}`;
 
 	if (!run.valid) return "not a valid score";
 
-	if (!run.done && run.milestones === 0 && run.checked?.done !== true) return run.checked === null ? "no milestone" : `failed its ${run.checked.check} check`;
+	if (run.done || run.checked?.done === true || (!run.binary && run.milestones > 0)) return undefined;
 
-	return undefined;
+	if (run.checked !== null) return `failed its ${run.checked.check} check`;
+
+	return run.binary ? "not done" : "no milestone";
 };
 
 /** Deaths that make a spiral: this many within `SPIRAL_MS`. */

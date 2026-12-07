@@ -30,6 +30,7 @@ const turnAudit = (notes: readonly TurnNote[]) => {
 		keptTextOnlyShare: share(kept.filter((note) => note.textOnly).length, kept.length),
 		idle: played.filter((note) => note.fate === "idle").length,
 		chatter: played.filter((note) => note.fate === "chatter").length,
+		falseClaim: played.filter((note) => note.fate === "false-claim").length,
 		tail: notes.length - played.length,
 	};
 };
@@ -51,7 +52,7 @@ const thinkingAudit = (notes: readonly TurnNote[]) => {
 
 /**
  * The corpus audit, before training: per task the runs exported, kept under the task cap and split, the trained tokens and their share before and after the cap;
- * the turns in play that call no tool, of all and of those trained, and those left untrained for giving up or chatting; and the trained turns' thinking length.
+ * the turns in play that call no tool, of all and of those trained, and those left untrained for giving up, chatting or a false claim; and the trained turns' thinking length.
  */
 export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => {
 	const kept = runs.filter((run) => run.kept);
@@ -119,6 +120,6 @@ export const auditLines = (audit: CorpusAudit): string[] => [
 	...Object.entries(audit.tasks).map(([task, row]) =>
 		[task, row.exported, row.kept, row.train, row.validation, row.examples, row.trained, row.shareBeforeCap, row.share, row.textOnlyShare].join(" | "),
 	),
-	`turns in play: ${audit.turns.played}, text-only ${audit.turns.textOnlyShare}; trained ${audit.turns.kept}, text-only ${audit.turns.keptTextOnlyShare}; untrained idle ${audit.turns.idle}, chatter ${audit.turns.chatter}; after a tail ${audit.turns.tail}`,
+	`turns in play: ${audit.turns.played}, text-only ${audit.turns.textOnlyShare}; trained ${audit.turns.kept}, text-only ${audit.turns.keptTextOnlyShare}; untrained idle ${audit.turns.idle}, chatter ${audit.turns.chatter}, false claims ${audit.turns.falseClaim}; after a tail ${audit.turns.tail}`,
 	`thinking chars of trained turns: none ${audit.thinking.emptyShare}, mean ${audit.thinking.mean}, p10 ${audit.thinking.p10}, p50 ${audit.thinking.p50}, p90 ${audit.thinking.p90}, max ${audit.thinking.max}`,
 ];

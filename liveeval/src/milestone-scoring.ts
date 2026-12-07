@@ -172,11 +172,15 @@ const read = (spec: Milestones, progress: Progress, player: string, chat: Chat):
 		return { sums, markers, replies };
 	});
 
-/** The score of a `Milestones` verifier. `milestone_fraction`, the share of the steps reached, is the dense reward beside `done`. */
+/**
+ * The score of a `Milestones` verifier. `milestone_fraction`, the share of the steps reached, is the dense reward beside `done`. `bench.said` is there only for a
+ * task with a `Reply` step: readers take its absence for a task that asks no question.
+ */
 export const milestoneScoring = (spec: Milestones, chat: Chat, progress: Progress = START): Scoring => {
 	const reached = Object.keys(progress.reached).length;
 	const doneAt = progress.reached[spec.goal] ?? null;
 	const said = Object.values(progress.seen.replies)[0] ?? null;
+	const counts = { milestones_reached: reached, milestones_total: spec.steps.length };
 
 	return {
 		pollS: spec.poll_s,
@@ -191,7 +195,7 @@ export const milestoneScoring = (spec: Milestones, chat: Chat, progress: Progres
 			time_to_done_s: doneAt,
 			milestones: progress.reached,
 			rewards: { milestone_fraction: spec.steps.length === 0 ? 0 : round(reached / spec.steps.length, 3) },
-			bench: { milestones_reached: reached, milestones_total: spec.steps.length, said },
+			bench: spec.steps.some((each) => each.check.kind === "Reply") ? { ...counts, said } : counts,
 		},
 	};
 };

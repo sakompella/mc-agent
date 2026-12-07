@@ -3,21 +3,31 @@
 Inkling's side of distillation, in Tinker's own Python (ADR-0046): token counts, the render and serving-parity check, supervised fine-tuning through Tinker and the sampled parse check of a checkpoint. The examples come from `bun tools/src/distill-export.ts` (`RUNBOOK.md`, "Training data for Inkling"). Datasets and checkpoints stay outside the repository.
 
 ```sh
-uv sync                                              # once: tinker and tinker-cookbook, pinned in pyproject.toml
-uv run python check.py OUT/examples.jsonl            # render every example as Tinker trains on it; token distribution and cost; exit 1 if one is over 65,536 tokens or differs from serving
+uv sync                                              # once: tinker, tinker-cookbook and tml-renderers, pinned in pyproject.toml
+uv run python check.py OUT/examples.jsonl            # render every example as Tinker trains on it; token distribution and cost; exit 1 if one is over 65,536 tokens, differs from serving or trains other tokens than meta.trained says
 uv run python synthetic.py --out OUT/synthetic.jsonl   # synthetic SDK and mechanics examples from the repository's docs, each checked with the same render and serving-parity check; exit 1 if one fails
 uv run python train.py file_path=OUT/train.jsonl validation_file_path=OUT/validation.jsonl log_path=CHECKPOINT_DIR num_epochs=1   # needs TINKER_API_KEY
-uv run python check.py OUT/validation.jsonl --sample tinker://RUN/sampler_weights/final --effort 0.6   # sample held-out tool-call prompts; exit 1 on any parse error; needs TINKER_API_KEY
+uv run python check.py OUT/validation.jsonl --sample tinker://RUN/sampler_weights/final   # sample held-out tool-call prompts; exit 1 on any parse error; needs TINKER_API_KEY
 ```
 
-- `synthetic.py` writes `examples.jsonl`-shaped conversations from the scenes in `scenes/` on SDK idioms and game mechanics. Each scene rests on phrases of the docs, and the generator stops if one is gone. Each example must pass `train.render_example` and `check.parity` before it is written. The programs read only what a player sees, never `coordinates` (ADR-0030).
+- `synthetic.py` writes `examples.jsonl`-shaped conversations from the scenes in `scenes/` on SDK idioms and game mechanics. Each scene rests on phrases of the docs, and the generator stops if one is gone. Each example must pass `train.render_example` and `check.parity` before it is written. The programs read only what a player sees, never `coordinates` (ADR-0030). Its tool declaration, `scenes/tools.json`, is the main loop's tools as a teacher run declares them; `bun tools/src/synthetic-tools.ts` writes it from the sandbox's tool definitions, and a test fails when they drift apart.
 - `tokens.py` serves the exporter's token counts over stdin and stdout. TMLv0 frames each message on its own, so a prompt's tokens are an empty prompt's plus each message's; the exporter sums them, and `check.py` renders the whole example to check the sum.
 - Examples are rendered as native serving (the Inkling proxy's `server.py`) renders the same request: each conversation becomes the main loop's Anthropic request and is read by `tml_renderers`' `MessageList.from_anthropic_messages` and rendered by `renderers.Inkling2`, as serving does. Tool-call author names, the tool declaration ahead of the system prompt, `end_message` and the end-of-turn token are therefore serving's own. The cookbook's `tml_v0` renderer puts the system prompt first, so its prompts are not the prompts serving samples from.
-- Examples train on the assistant messages marked `trainable`, rendered at thinking effort 0.9 unless `effort=` says otherwise; the effort is one system message, as the proxy sends it. Render at the effort the checkpoint will be served at.
-- `mask_thinking=True` gives the thinking of every assistant message weight 0 and keeps it in the rendered history, so an adapter learns words and tool calls without learning the teacher's thinking length. `check.py --mask-thinking` counts trained tokens the same way.
+- Examples train on the assistant messages marked `trainable`, rendered at thinking effort 0.9 unless `effort=` says otherwise; the effort is one system message, as the proxy sends it. Render at the effort the checkpoint will be served at, and pass the same `--effort` to `check.py`. The exporter counts tokens at 0.9.
+- `mask_thinking=True` gives the thinking of every assistant message weight 0 and keeps it in the rendered history, so an adapter learns words and tool calls without learning the teacher's thinking length. Pass `--mask-thinking` to the exporter (or `synthetic.py`) and to `check.py` whenever training masks thinking: `meta.trained` then counts what trains, and `check.py` fails when its trained tokens differ from the sum of `meta.trained`.
 - `train.py` reads the JSONL with `json`: the cookbook's `FromConversationFileBuilder` loads through an Arrow table, which cannot hold messages whose content is a string in one and a list of parts in another.
 
-Training preserves unit loss weights per target token (`reduction="none"`), rather than normalizing each example. Only assistant messages may be marked `trainable`. Oversized examples and examples with no trainable targets fail before training operations.
+Training preserves unit loss weights per target token (`reduction="none"`), rather than normalizing each example. Only assistant messages may be marked `trainable`. Oversized examples fail before training operations; examples with no trainable targets (all thinking under `mask_thinking`, say) are skipped, and their count is logged.
+
+## The synthetic pack beside an export
+
+The pack has no validation side: train on it beside an export's `train.jsonl` and validate on the export's `validation.jsonl` alone. Pair the flags so both files train the same tokens: `synthetic.py --targets actions` (the default) with an export at `--thinking actions` (its default), or `synthetic.py --targets thinking` with `--thinking thinking`, both with `--mask-thinking` when training sets `mask_thinking=True`. `train.py` reads one file, so concatenate them:
+
+```sh
+cat OUT/train.jsonl OUT/synthetic.jsonl > OUT/train-with-synthetic.jsonl
+uv run python check.py OUT/train-with-synthetic.jsonl
+uv run python train.py file_path=OUT/train-with-synthetic.jsonl validation_file_path=OUT/validation.jsonl log_path=CHECKPOINT_DIR
+```
 
 ## The split
 

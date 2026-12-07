@@ -15,6 +15,9 @@ const BashArgs = Type.Object({
 	async: Type.Optional(Type.Boolean({ description: "default false" })),
 });
 
+/** The bash tool's name, description and parameters, for a run whose bash calls wait `waitMs` for their command. */
+export const bashDeclaration = (waitMs: number) => ({ name: "bash", description: bashDescription(waitMs / 1000), parameters: BashArgs });
+
 /** Where the end of a bash command goes: into the main conversation as an event, or into the fork or task child that ran it while its turn runs; answers whether it went in. */
 const endedIn = async (loop: LoopContext, conversation: ConversationId | undefined, record: EndedBash, left: readonly number[]): Promise<boolean> => {
 	if (conversation === loop.root().id) return loop.submit({ kind: "bash-ended", record, left });
@@ -101,9 +104,7 @@ export const openBashTool = (loop: LoopContext) => {
 	};
 
 	const tool = defineTool({
-		name: "bash",
-		description: bashDescription(bashWaitMs / 1000),
-		parameters: BashArgs,
+		...bashDeclaration(bashWaitMs),
 		executionMode: "sequential",
 		execute: (args, api, { abortSignal }) => traced(loop, "bash", (span) => run(args, span, api, abortSignal), api.conversationId),
 	});

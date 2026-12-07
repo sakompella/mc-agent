@@ -57,7 +57,7 @@ test("the table's steps are reached in order, each at the first poll that counts
 		time_to_done_s: 8,
 		milestones: { log_mined: 3, planks_crafted: 5, crafting_table_crafted: 8 },
 		rewards: { milestone_fraction: 1 },
-		bench: { milestones_reached: 3, milestones_total: 3, said: null },
+		bench: { milestones_reached: 3, milestones_total: 3 },
 	});
 });
 

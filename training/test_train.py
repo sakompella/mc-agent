@@ -362,6 +362,15 @@ class DatasetTest(unittest.TestCase):
                 self.assertEqual(render.call_args.args[1:], (0.9, True))
                 with self.assertRaisesRegex(ValueError, "above"):
                     train.ConversationsBuilder(file_path=str(source), max_length=4)()
+                source.write_text(source.read_text() * 2)
+                render.side_effect = [
+                    (model_input, torch.tensor([1.0, 0.0, 0.0, 0.0, 0.0])),
+                    (model_input, torch.tensor([0.0, 0.0, 1.0, 1.0, 1.0])),
+                ]
+                with self.assertLogs(train.logger, "WARNING") as logs:
+                    dataset, _ = train.ConversationsBuilder(file_path=str(source))()
+                self.assertEqual(len(dataset.datums), 1)
+                self.assertIn("skipped 1 examples", logs.output[0])
             source.write_text(
                 json.dumps(
                     {
