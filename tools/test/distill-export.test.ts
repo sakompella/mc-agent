@@ -218,7 +218,7 @@ test("a contradicted claim untrains the turn that started the program saying it,
 			JSON.stringify({ span, parent, kind, name, start: new Date(at).toISOString(), end: new Date(at + lasts).toISOString(), status: "ok", attrs });
 
 		const trace = [
-			span("t0", null, "turn", "main", 1000),
+			span("t0", null, "turn", "main", 1001),
 			span("c0", "t0", "tool-call", "bash", 1100),
 			span("b0", "c0", "bash", "bash", 1100),
 			span("x0", "b0", "execution", "execution", 1200, {}, 2300),
