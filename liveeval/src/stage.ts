@@ -63,7 +63,7 @@ const parkAndHeal = (player: string) =>
 	});
 
 /** Survival, noon, peaceful, full health, nothing carried, no advancement. Fails with StartNotClean when the clear did not take. */
-export const preparePlayer = (player: string) =>
+const preparePlayer = (player: string) =>
 	Effect.gen(function* () {
 		yield* parkAndHeal(player);
 		yield* sendAll([...WORLD_SETTINGS, `gamemode survival ${player}`, `clear ${player}`, `advancement revoke ${player} everything`]);
