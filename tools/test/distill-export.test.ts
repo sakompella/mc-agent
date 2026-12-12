@@ -6,6 +6,7 @@ import { tmpdir } from "node:os";
 import type { AssistantMessage, Message } from "../../sandbox/src/records.ts";
 import { exportRun } from "../src/distill/export.ts";
 import type { Run } from "../src/distill/select.ts";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import { apiMisuse } from "../src/distill/tags.ts";
 
 const assistant = (content: AssistantMessage["content"], timestamp = 0): AssistantMessage => ({
@@ -36,6 +37,7 @@ const run = (agentDir: string): Run => ({
 	id: "r",
 	player: undefined,
 	runDir: agentDir,
+	serverDir: agentDir,
 	agentDir,
 	binary: false,
 	task: "test",
@@ -45,7 +47,7 @@ const run = (agentDir: string): Run => ({
 	valid: true,
 	done: true,
 	milestones: 0,
-	team: false,
+	teamRun: undefined,
 	checked: null,
 });
 
@@ -182,7 +184,7 @@ test("quit replies to stop nudges stay in a segment's history untrained, a team 
 			[10, "kept"],
 		]);
 		expect(solo.examples[0]?.meta.turns).toEqual([0, 6, 10]);
-		const team = await exportRun({ ...run(dir), team: true }, { ...options, dryRun: true }, tokens, never);
+		const team = await exportRun({ ...run(dir), teamRun: "team" }, { ...options, dryRun: true }, tokens, never);
 
 		if (team.kind !== "exported") throw new Error(team.why);
 		expect(team.tail).toBe("team-tail");
@@ -194,11 +196,14 @@ test("quit replies to stop nudges stay in a segment's history untrained, a team 
 	}
 });
 
-test("a contradicted claim untrains the turn that started the program saying it, not a later poll; an empty turn is left out; masked thinking trains less but costs the same", async () => {
-	const dir = mkdtempSync(join(tmpdir(), "distill-export-"));
+test("a contradicted claim in the team's telemetry untrains the player's turn that started the program saying it, not a later poll nor for a teammate's words; an empty turn is left out; masked thinking trains less but costs the same", async () => {
+	const root = mkdtempSync(join(tmpdir(), "distill-export-"));
+	const dir = join(root, "member");
 	const start = "const run = async () => { for (let i = 1; i <= 3; i++) { await bot.dig(); await core.say(`Dug block ${i} of 3.`); } };";
 
 	try {
+		mkdirSync(join(root, "team"));
+		mkdirSync(dir);
 		fixture(dir, [
 			assistant(
 				[
@@ -222,6 +227,7 @@ test("a contradicted claim untrains the turn that started the program saying it,
 			span("c0", "t0", "tool-call", "bash", 1100),
 			span("b0", "c0", "bash", "bash", 1100),
 			span("x0", "b0", "execution", "execution", 1200, {}, 2300),
+			span("d0", "x0", "game-action", "dig", 1300),
 			span("t1", null, "turn", "main", 2000),
 			span("t2", null, "turn", "main", 3000),
 			span("s3", "x0", "game-action", "say", 3150, { text: "Dug block 3 of 3." }),
@@ -235,20 +241,23 @@ test("a contradicted claim untrains the turn that started the program saying it,
 			{ tick: 3, type: "chat", ms: 3260, player: "teammate", message: "Dug block 3 of 3." },
 		];
 
-		writeFileSync(join(dir, "server.jsonl"), server.map((event) => JSON.stringify(event)).join("\n"));
+		const telemetry = (events: readonly object[]) => writeFileSync(join(root, "team", "server.jsonl"), events.map((event) => JSON.stringify(event)).join("\n"));
+
+		telemetry(server);
 		const never = async (): Promise<never> => Promise.reject(new Error("must not summarize"));
 		const tokens = { messages: async (messages: readonly unknown[]) => ({ base: 0, counts: messages.map((message) => JSON.stringify(message).length) }), close: () => {} };
-		const digging = { ...run(dir), player: "lamo", objective: "Dig straight down 3 blocks, then pillar back up." };
+		const digging = { ...run(dir), player: "lamo", teamRun: "team", serverDir: serverDirOf(dir, "team"), objective: "Dig straight down 3 blocks, then pillar back up." };
 
-		const exported = async (extra: Partial<Parameters<typeof exportRun>[1]>) => {
-			const result = await exportRun(digging, { ...options, unit: "turn", dryRun: true, ...extra }, tokens, never);
+		const exported = async (extra: Partial<Parameters<typeof exportRun>[1]>, played: Partial<Run> = {}) => {
+			const result = await exportRun({ ...digging, ...played }, { ...options, unit: "turn", dryRun: true, ...extra }, tokens, never);
 
 			if (result.kind !== "exported") throw new Error(result.why);
 
-			return { fates: result.notes.map((note) => note.fate), examples: result.examples.map((example) => example.meta) };
+			return { fates: result.notes.map((note) => note.fate), examples: result.examples.map((example) => example.meta), unchecked: result.claimsUnchecked };
 		};
 
-		expect((await exported({})).fates).toEqual(["false-claim", "empty", "kept"]);
+		expect(await exported({})).toMatchObject({ fates: ["false-claim", "empty", "kept"], unchecked: false });
+		expect(await exported({}, { player: undefined })).toMatchObject({ fates: ["kept", "empty", "kept"], unchecked: true });
 		const thinking = await exported({ thinking: "thinking", keepFalseClaims: true });
 		const masked = await exported({ thinking: "thinking", maskThinking: true, keepFalseClaims: true });
 
@@ -258,7 +267,9 @@ test("a contradicted claim untrains the turn that started the program saying it,
 		]);
 		expect(masked.examples.map((meta) => meta.tokens)).toEqual(thinking.examples.filter((meta) => meta.turns[0] !== 2).map((meta) => meta.tokens));
 		expect(masked.examples[0]?.trained).toBeLessThan(thinking.examples[0]?.trained ?? 0);
+		telemetry(server.filter((event) => event.player !== "lamo"));
+		expect((await exported({})).fates).toEqual(["kept", "empty", "kept"]);
 	} finally {
-		rmSync(dir, { recursive: true });
+		rmSync(root, { recursive: true });
 	}
 });

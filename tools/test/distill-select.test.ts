@@ -16,13 +16,16 @@ const record = (task: string, verifier: Verifier) => ({
 	verifier,
 });
 
-const withRun = (run: ReturnType<typeof record>, check: (dir: string, root: string) => void): void => {
+/** `run` in `logs/runs/run` of a temporary tree, with `server` as the server telemetry of its team run `logs/runs/team` beside it. */
+const withRun = (run: ReturnType<typeof record>, check: (dir: string, root: string) => void, server: readonly object[] = []): void => {
 	const root = mkdtempSync(join(tmpdir(), "distill-select-"));
 	const dir = join(root, "logs", "runs", "run");
 
 	try {
 		mkdirSync(dir, { recursive: true });
+		mkdirSync(join(root, "logs", "runs", "team"));
 		writeFileSync(join(dir, "run.json"), JSON.stringify(run));
+		writeFileSync(join(root, "logs", "runs", "team", "server.jsonl"), server.map((event) => JSON.stringify({ tick: 0, ...event })).join("\n"));
 		check(dir, root);
 	} finally {
 		rmSync(root, { recursive: true });
@@ -51,4 +54,21 @@ test("a micro-skill run counts only when done: a wrong answer reaches two milest
 
 test("the agent directory resolves from the record's trace path, so a record copied off its host still finds its records", () => {
 	withRun(record("bench/M4", { done: true }), (dir, root) => expect(readRun(dir)?.agentDir).toBe(join(root, "logs", "programming-runs", "run")));
+});
+
+test("a team player's answer is checked in its team run's telemetry, and only its own words count", () => {
+	const asked = { ms: 1, player: "tb_helper", type: "chat", message: "how many cows are in the pen?" };
+	const answer = (player: string, message: string, ms: number) => ({ ms, player, type: "chat", message });
+	const member = { ...record("bench/M4", { done: false, bench: { answer: 3, team_run: "team" } }), trial: { player: "lamo" } };
+
+	const checked = (server: readonly object[]) => {
+		let found: unknown;
+
+		withRun(member, (dir) => (found = readRun(dir)?.checked), server);
+
+		return found;
+	};
+
+	expect(checked([asked, answer("lamo", "3", 2)])).toEqual({ check: "answer", done: true });
+	expect(checked([asked, answer("teammate", "3", 2), answer("lamo", "4", 3)])).toEqual({ check: "answer", done: false });
 });

@@ -1,6 +1,7 @@
 import { existsSync, readFileSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Option, Schema } from "effect";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import { type Message, messageText } from "../../../sandbox/src/records.ts";
 import { type Checked, checkCompletion } from "./completion.ts";
 import type { Play } from "./session.ts";
@@ -36,8 +37,10 @@ const RunRecord = Schema.Struct({
 
 export type Run = {
 	readonly id: string;
-	/** The evaluator's run directory, with the run record and the server telemetry. */
+	/** The evaluator's run directory, with the run record. */
 	readonly runDir: string;
+	/** The directory with the run's server telemetry (`serverDirOf`): the team run's for a team player. */
+	readonly serverDir: string;
 	/** The agent's run directory, with its records and trace. */
 	readonly agentDir: string;
 	readonly task: string;
@@ -51,8 +54,8 @@ export type Run = {
 	readonly milestones: number;
 	/** Whether the task is scored by milestones toward a goal step (a micro-skill task), so that reaching a milestone without the goal is a failure. */
 	readonly binary: boolean;
-	/** Whether the player was one of a team, whose milestones are the team's. */
-	readonly team: boolean;
+	/** The team run of a player who was one of a team, whose milestones are the team's. */
+	readonly teamRun: string | undefined;
 	/** The telemetry check of a run the harness did not score done (`checkCompletion`), when one fits it. */
 	readonly checked: Checked | null;
 };
@@ -69,11 +72,11 @@ export const agentDirOf = (dir: string, record: { readonly agent: { readonly run
 	return trace === undefined || trace === null ? record.agent.run_dir : dirname(dirname(resolve(dir, trace)));
 };
 
-/** What the export reads of a verifier's bench fields: the right answer, whether the task is scored by milestones toward a goal step, and whether the run was a team's. */
+/** What the export reads of a verifier's bench fields: the right answer, whether the task is scored by milestones toward a goal step, and the team run of a team's player. */
 const benchOf = (bench: typeof Bench.Type | null | undefined) => ({
 	answer: bench?.answer ?? undefined,
 	binary: (bench?.milestones_total ?? null) !== null,
-	team: (bench?.team_run ?? null) !== null,
+	teamRun: bench?.team_run ?? undefined,
 });
 
 /** The run of an evaluator's run directory (`logs/runs/<id>`), from its record; undefined without one an agent played. */
@@ -89,11 +92,13 @@ export const readRun = (runDir: string): Run | undefined => {
 	const valid = record.outcome === "scored" && record.validity?.status === "ok";
 	const bench = benchOf(record.verifier?.bench);
 	const answer = bench.answer;
-	const checkable = { runDir, player: record.trial?.player ?? "", objective: record.task.objective, answer };
+	const serverDir = serverDirOf(runDir, bench.teamRun);
+	const checkable = { serverDir, player: record.trial?.player ?? "", objective: record.task.objective, answer };
 
 	return {
 		id: basename(runDir),
 		runDir,
+		serverDir,
 		agentDir: agentDirOf(runDir, record),
 		task: record.task.id,
 		objective: record.task.objective,
@@ -104,7 +109,7 @@ export const readRun = (runDir: string): Run | undefined => {
 		done,
 		milestones: Object.keys(record.verifier?.milestones ?? {}).length,
 		binary: bench.binary,
-		team: bench.team,
+		teamRun: bench.teamRun,
 		checked: done || !valid ? null : (checkCompletion(checkable) ?? null),
 	};
 };

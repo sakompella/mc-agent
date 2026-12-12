@@ -267,6 +267,7 @@ const command = Command.make(
 					withRecord: runs.length,
 					selected: chosen.length,
 					exported: exported.length,
+					claimsUnchecked: exported.filter((result) => result.claimsUnchecked).length,
 					leftOut: Object.fromEntries(
 						Map.groupBy(
 							[...reasons.values()].flatMap((why) => (why === undefined ? [] : [why.startsWith("main model ") ? "main model" : why])),
@@ -319,6 +320,8 @@ const command = Command.make(
 			yield* Console.log(auditLines(audit).join("\n"));
 
 			for (const warning of audit.warnings) yield* Console.error(`warning: ${warning}`);
+
+			if (stats.runs.claimsUnchecked > 0) yield* Console.error(`warning: ${stats.runs.claimsUnchecked} exported runs had dig claims no server telemetry could check`);
 			yield* Console.log(JSON.stringify(stats.all));
 		}),
 ).pipe(

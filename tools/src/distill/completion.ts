@@ -8,8 +8,8 @@ import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
 /** A completion check of a run the harness did not score done, by its server telemetry (`server.jsonl`): the name of the check, and whether the run passed it. */
 export type Checked = { readonly check: "answer" | "dig-pillar"; readonly done: boolean };
 
-/** What a check needs of a run: its directory, its player, its objective and, for a bench answer, the right answer. */
-export type Checkable = { readonly runDir: string; readonly player: string; readonly objective: string; readonly answer: number | undefined };
+/** What a check needs of a run: the directory with its server telemetry (`serverDirOf`), its player, its objective and, for a bench answer, the right answer. */
+export type Checkable = { readonly serverDir: string; readonly player: string; readonly objective: string; readonly answer: number | undefined };
 
 /**
  * Whether the player answered the asker's question right, as the current bench verifier judges it: its first chat line or whisper after the question is the answer,
@@ -49,8 +49,8 @@ const dugAndPillared = (events: readonly ServerEvent[], player: string, depth: n
 	return !favourite || own.some((event) => event.ms >= back.ms && FAVOURITE.test(spokenIn(event)?.message ?? ""));
 };
 
-const readEvents = (runDir: string): readonly ServerEvent[] | undefined => {
-	const path = join(runDir, "server.jsonl");
+const readEvents = (serverDir: string): readonly ServerEvent[] | undefined => {
+	const path = join(serverDir, "server.jsonl");
 
 	return existsSync(path) ? serverEvents(readFileSync(path, "utf8")) : undefined;
 };
@@ -60,7 +60,7 @@ export const checkCompletion = (run: Checkable): Checked | undefined => {
 	const dig = DIG_PILLAR.exec(run.objective);
 
 	if (run.answer === undefined && dig === null) return undefined;
-	const events = readEvents(run.runDir);
+	const events = readEvents(run.serverDir);
 
 	if (events === undefined) return undefined;
 

@@ -14,9 +14,11 @@ export type FailureTag = "model_errors" | "api_misuse" | "doc_reread_loop" | "sl
 /** What a run's record says that the tags read. */
 export type TaggedRun = {
 	readonly objective: string;
-	readonly runDir?: string;
-	/** The player the agent played, whose chat the false-claim check judges; every player's when the record names none. */
+	/** The directory with the run's server telemetry (`serverDirOf`). */
+	readonly serverDir?: string;
+	/** The player the agent played, whose chat the false-claim check judges; every player's when a record alone names none. */
 	readonly player?: string | undefined;
+	readonly teamRun?: string | undefined;
 	readonly done: boolean;
 	/** For a bench task that asks a question, whether the player said an answer; undefined for a task that asks none. */
 	readonly said: boolean | undefined;
@@ -110,7 +112,8 @@ export const apiMisuse = (messages: readonly Message[]): number =>
 
 /** What the tags were decided from, beside the tags. */
 export type TagEvidence = {
-	readonly falseClaims: readonly ClaimMismatch[];
+	/** Null when the check could not judge the run (`falseClaims`). */
+	readonly falseClaims: readonly ClaimMismatch[] | null;
 	readonly apiErrors: number;
 	readonly apiErrorRate: number;
 	readonly said: boolean;
@@ -177,7 +180,10 @@ const rereadLoop = (evidence: TagEvidence): boolean =>
 
 const quitEarly = (evidence: TagEvidence, idleTailMs: number): boolean => evidence.idleTailMs >= idleTailMs || evidence.stopReplies >= LIMITS.stopReplies;
 
-const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] => (run.runDir === undefined ? [] : falseClaims(run.runDir, run.objective, run.player));
+const claimEvidence = (run: TaggedRun): readonly ClaimMismatch[] | null =>
+	run.serverDir === undefined ? [] : (falseClaims({ serverDir: run.serverDir, objective: run.objective, player: run.player, teamRun: run.teamRun }) ?? null);
+
+const claimed = (evidence: TagEvidence): boolean => (evidence.falseClaims?.length ?? 0) > 0;
 
 /**
  * Record-backed failure tags, an idle tail of `idleTailMs` or more, or of a third of the task's cap when that is less, counting as quitting early; successful
@@ -191,7 +197,7 @@ export const tagRun = (run: TaggedRun, idleTailMs: number = LIMITS.idleTailMs): 
 
 	if (evidence.p90Ms >= LIMITS.slowP90Ms || evidence.modelShare >= LIMITS.modelShare) tags.push("slow_turns");
 
-	if (evidence.falseClaims.length > 0) tags.push("false_claim");
+	if (claimed(evidence)) tags.push("false_claim");
 
 	if (run.done) return { tags, evidence };
 

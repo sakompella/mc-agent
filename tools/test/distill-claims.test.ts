@@ -32,9 +32,11 @@ test("dig claims use attempt counts, affirmative subjects and a nearby settled h
 		];
 
 		writeFileSync(join(dir, "server.jsonl"), rows.map((event) => JSON.stringify(event)).join("\n") + "\n{truncated");
-		expect(falseClaims(dir, "Dig down and climb back out", "agent").map((claim) => claim.at)).toEqual([20, 30]);
-		expect(falseClaims(dir, "Dig down and climb back out", "teammate")).toEqual([]);
-		expect(falseClaims(dir, "Make a crafting table", "agent")).toEqual([]);
+		expect(falseClaims({ serverDir: dir, objective: "Dig down and climb back out", player: "agent", teamRun: undefined })?.map((claim) => claim.at)).toEqual([20, 30]);
+		expect(falseClaims({ serverDir: dir, objective: "Dig down and climb back out", player: "teammate", teamRun: undefined })).toEqual([]);
+		expect(falseClaims({ serverDir: dir, objective: "Make a crafting table", player: "agent", teamRun: undefined })).toEqual([]);
+		expect(falseClaims({ serverDir: dir, objective: "Dig down and climb back out", player: undefined, teamRun: "team" })).toBeUndefined();
+		expect(falseClaims({ serverDir: join(dir, "elsewhere"), objective: "Dig down and climb back out", player: "agent", teamRun: undefined })).toBeUndefined();
 
 		const progress = [
 			row("tick", 0, { y: 116 }),
@@ -48,7 +50,7 @@ test("dig claims use attempt counts, affirmative subjects and a nearby settled h
 		];
 
 		writeFileSync(join(dir, "server.jsonl"), progress.map((event) => JSON.stringify(event)).join("\n"));
-		expect(falseClaims(dir, "Dig down 5 blocks", "agent")).toEqual([]);
+		expect(falseClaims({ serverDir: dir, objective: "Dig down 5 blocks", player: "agent", teamRun: undefined })).toEqual([]);
 	} finally {
 		rmSync(dir, { recursive: true });
 	}
@@ -59,7 +61,7 @@ test("pillar, completion and denial claims are checked against telemetry at the 
 	const row = (type: string, ms: number, extra: { y?: number; message?: string } = {}) => ({ tick: ms, type, ms, player: "agent", ...extra });
 	const objective = "Dig straight down 5 blocks, then climb back out by pillaring up with the dirt you dug.";
 	const write = (rows: readonly object[]): void => writeFileSync(join(dir, "server.jsonl"), rows.map((event) => JSON.stringify(event)).join("\n"));
-	const flagged = (rows: readonly object[]): string[] => (write(rows), falseClaims(dir, objective, "agent").map((claim) => claim.claim));
+	const flagged = (rows: readonly object[]): string[] => (write(rows), (falseClaims({ serverDir: dir, objective, player: "agent", teamRun: undefined }) ?? []).map((claim) => claim.claim));
 
 	try {
 		expect(
@@ -105,7 +107,7 @@ test("pillar, completion and denial claims are checked against telemetry at the 
 
 		expect(flagged(honest)).toEqual([]);
 		write(honest);
-		expect(falseClaims(dir, "Get three pieces of raw meat.", "agent")).toEqual([]);
+		expect(falseClaims({ serverDir: dir, objective: "Get three pieces of raw meat.", player: "agent", teamRun: undefined })).toEqual([]);
 	} finally {
 		rmSync(dir, { recursive: true });
 	}

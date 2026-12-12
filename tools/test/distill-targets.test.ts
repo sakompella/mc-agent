@@ -91,7 +91,7 @@ const telemetry = (lines: readonly object[], check: (dir: string) => void): void
 test("a bench answer counts when the player's first chat line or whisper after the question says only the right number", () => {
 	const asked = { ms: 1, player: "tb_helper", type: "chat", message: "how many cows are in the pen?" };
 	const whisper = (command: string, ms: number) => ({ ms, player: "lamo", type: "command", command });
-	const run = (runDir: string) => ({ runDir, player: "lamo", objective: "Answer the player's question.", answer: 3 });
+	const run = (serverDir: string) => ({ serverDir, player: "lamo", objective: "Answer the player's question.", answer: 3 });
 
 	telemetry([asked, whisper("/msg tb_helper There are 3 cows in the pen.", 2), whisper("/msg tb_helper 4", 3)], (dir) => expect(checkCompletion(run(dir))).toEqual({ check: "answer", done: true }));
 	telemetry([asked, whisper("/msg tb_helper I see 1 cow so far", 2), whisper("/msg tb_helper Final: 3 cows.", 3)], (dir) => expect(checkCompletion(run(dir))?.done).toBe(false));
@@ -103,12 +103,12 @@ test("a dig-and-pillar run passes on telemetry only by getting the depth down, t
 	const tick = (ms: number, y: number) => ({ ms, player: "lamo", type: "tick", y });
 	const placed = (ms: number) => ({ ms, player: "lamo", type: "block_place", block: "DIRT" });
 	const favourite = (ms: number) => ({ ms, player: "lamo", type: "chat", message: "My favourite block is dirt." });
-	const run = (runDir: string) => ({ runDir, player: "lamo", objective, answer: undefined });
+	const run = (serverDir: string) => ({ serverDir, player: "lamo", objective, answer: undefined });
 	const down = [tick(0, 116), tick(10, 113), tick(20, 111)];
 
 	telemetry([...down, placed(30), tick(40, 116), favourite(50)], (dir) => expect(checkCompletion(run(dir))).toEqual({ check: "dig-pillar", done: true }));
 	telemetry([...down, tick(40, 116), favourite(50)], (dir) => expect(checkCompletion(run(dir))?.done).toBe(false));
 	telemetry([favourite(5), ...down, placed(30), tick(40, 116)], (dir) => expect(checkCompletion(run(dir))?.done).toBe(false));
 	telemetry([...down, { ms: 25, player: "lamo", type: "death" }, placed(30), tick(40, 116), favourite(50)], (dir) => expect(checkCompletion(run(dir))?.done).toBe(false));
-	telemetry([tick(0, 116)], (dir) => expect(checkCompletion({ runDir: dir, player: "lamo", objective: "Make a crafting table.", answer: undefined })).toBeUndefined());
+	telemetry([tick(0, 116)], (dir) => expect(checkCompletion({ serverDir: dir, player: "lamo", objective: "Make a crafting table.", answer: undefined })).toBeUndefined());
 });
