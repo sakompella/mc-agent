@@ -131,24 +131,40 @@ export const capTaskShare = (runs: readonly Weighed[], share: number, seed: stri
 	return idsOf(settle(first));
 };
 
-/**
- * The validation runs of a split that keeps each task's share of runs: `share` of all runs, rounded, held out, each task giving its proportional part (largest
- * remainders first, never every run of a task) in seeded order. A run's examples all go to one side.
- */
-export const splitRuns = (runs: readonly { readonly id: string; readonly task: string }[], share: number, seed: string): Set<string> => {
-	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()].toSorted(([a], [b]) => a.localeCompare(b));
-	const wanted = Math.round(share * runs.length);
-	const exact = byTask.map(([, list]) => share * list.length);
+/** What the split needs of a run: its id, its task and its episode (`Run.episode`). */
+export type Splittable = { readonly id: string; readonly task: string; readonly episode: string };
+
+/** How many episodes each task of `sizes` episodes holds out for `share`: its proportional part of the rounded total, largest remainders first, never every episode. */
+const apportion = (sizes: readonly number[], share: number): number[] => {
+	const wanted = Math.round(share * sum(sizes));
+	const exact = sizes.map((size) => share * size);
 	const parts = exact.map(Math.floor);
-	const spare = byTask.map((_, index) => index).toSorted((a, b) => (exact[b] ?? 0) - (parts[b] ?? 0) - ((exact[a] ?? 0) - (parts[a] ?? 0)) || a - b);
+	const spare = sizes.map((_, index) => index).toSorted((a, b) => (exact[b] ?? 0) - (parts[b] ?? 0) - ((exact[a] ?? 0) - (parts[a] ?? 0)) || a - b);
 
 	for (const index of spare.slice(0, Math.max(0, wanted - sum(parts)))) parts[index] = (parts[index] ?? 0) + 1;
 
+	return parts.map((part, index) => Math.min(part, (sizes[index] ?? 0) - 1));
+};
+
+/**
+ * The validation runs of a split that keeps each task's share of episodes: each task holds out its part (`apportion`) of its episodes in seeded order, and every run
+ * of an episode goes to the episode's side, so teammates and the segments of a continued run are never split apart. A run's examples all go to one side.
+ */
+export const splitRuns = (runs: readonly Splittable[], share: number, seed: string): Set<string> => {
+	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()]
+		.toSorted(([a], [b]) => a.localeCompare(b))
+		.map(([, list]) => [...Map.groupBy(list, (run) => run.episode).entries()].map(([id, members]) => ({ id, members })));
+
+	const parts = apportion(
+		byTask.map((episodes) => episodes.length),
+		share,
+	);
+
 	return new Set(
-		byTask.flatMap(([, list], index) =>
-			seededOrder(list, seed)
-				.slice(0, Math.min(parts[index] ?? 0, list.length - 1))
-				.map((run) => run.id),
+		byTask.flatMap((episodes, index) =>
+			seededOrder(episodes, seed)
+				.slice(0, parts[index] ?? 0)
+				.flatMap((episode) => episode.members.map((run) => run.id)),
 		),
 	);
 };

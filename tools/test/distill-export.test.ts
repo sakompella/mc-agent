@@ -48,6 +48,7 @@ const run = (agentDir: string): Run => ({
 	done: true,
 	milestones: 0,
 	teamRun: undefined,
+	episode: "r",
 	checked: null,
 });
 

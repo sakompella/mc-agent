@@ -23,6 +23,7 @@ const RunRecord = Schema.Struct({
 	agent: Schema.Struct({ models: Schema.Record(Schema.String, Schema.String), run_dir: Schema.String }),
 	files: Schema.optionalKey(Schema.NullOr(Schema.Struct({ trace: Schema.optionalKey(Schema.NullOr(Schema.String)) }))),
 	trial: Schema.optionalKey(Schema.Struct({ player: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+	segment: Schema.optionalKey(Schema.Struct({ first: Schema.String })),
 	validity: Schema.optionalKey(Schema.NullOr(Schema.Struct({ status: Schema.String }))),
 	verifier: Schema.optionalKey(
 		Schema.NullOr(
@@ -56,6 +57,8 @@ export type Run = {
 	readonly binary: boolean;
 	/** The team run of a player who was one of a team, whose milestones are the team's. */
 	readonly teamRun: string | undefined;
+	/** The attempt the run was part of, which the split keeps on one side: a team player's team run, a continued segment's first segment, else the run itself. */
+	readonly episode: string;
 	/** The telemetry check of a run the harness did not score done (`checkCompletion`), when one fits it. */
 	readonly checked: Checked | null;
 };
@@ -110,6 +113,7 @@ export const readRun = (runDir: string): Run | undefined => {
 		milestones: Object.keys(record.verifier?.milestones ?? {}).length,
 		binary: bench.binary,
 		teamRun: bench.teamRun,
+		episode: bench.teamRun ?? record.segment?.first ?? basename(runDir),
 		checked: done || !valid ? null : (checkCompletion(checkable) ?? null),
 	};
 };

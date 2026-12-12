@@ -22,7 +22,14 @@ const noWriter: Writer = () => Promise.reject(new Error("a dry run asks for no s
 
 /** The exported runs, balanced: each with its task, whether the task cap kept it and its side of the split. */
 const balance = (exported: readonly (RunExport & { readonly run: Run })[], taskShare: number, validationShare: number, seed: string): AuditedRun[] => {
-	const weighed = exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), trained: result.examples.reduce((sum, example) => sum + example.meta.trained, 0), result }));
+	const weighed = exported.map((result) => ({
+		id: result.run.id,
+		task: taskOf(result.run),
+		episode: result.run.episode,
+		trained: result.examples.reduce((sum, example) => sum + example.meta.trained, 0),
+		result,
+	}));
+
 	const kept = capTaskShare(weighed, taskShare, seed);
 
 	const validation = splitRuns(
@@ -31,7 +38,7 @@ const balance = (exported: readonly (RunExport & { readonly run: Run })[], taskS
 		seed,
 	);
 
-	return weighed.map(({ id, task, result }) => ({ id, task, kept: kept.has(id), validation: validation.has(id), examples: result.examples, notes: result.notes }));
+	return weighed.map(({ id, task, episode, result }) => ({ id, task, episode, kept: kept.has(id), validation: validation.has(id), examples: result.examples, notes: result.notes }));
 };
 
 /** Where each run went: `train`, `validation`, `capped` (exported, then cut by the task cap), or null when it was not exported. */
@@ -133,7 +140,10 @@ const command = Command.make(
 				"most fraction of trained tokens from any one task (0 to 1), cut by whole runs in seeded order; the default 1 caps nothing, and the audit warns of a task over half (pass 0.5 to cap)",
 			),
 		),
-		validationShare: Flag.Finite("validation-share").pipe(Flag.withDefault(0.1), Flag.withDescription("fraction of exported runs held out for validation (0 to 1), split per task")),
+		validationShare: Flag.Finite("validation-share").pipe(
+			Flag.withDefault(0.1),
+			Flag.withDescription("fraction of episodes held out for validation (0 to 1), split per task; a team's players, or a continued run's segments, are one episode"),
+		),
 		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's and the split's run order")),
 		thinking: Flag.Literals("thinking", ["actions", "thinking"]).pipe(
 			Flag.withDefault("actions"),
@@ -326,7 +336,7 @@ const command = Command.make(
 		}),
 ).pipe(
 	Command.withDescription(
-		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share when --task-share asks, splits train and validation by run per task, and prints a corpus audit. Needs the training project (training/) synced.",
+		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share when --task-share asks, splits train and validation by episode per task, and prints a corpus audit. Needs the training project (training/) synced.",
 	),
 );
 

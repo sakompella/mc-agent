@@ -1,10 +1,11 @@
 import type { Example, TurnNote } from "./examples.ts";
 import { quantile } from "./stats.ts";
 
-/** An exported run as the audit counts it: its id, task (`taskOf`), side of the split, whether the task cap kept it (`!kept` is capped), its examples and its turn notes. */
+/** An exported run as the audit counts it: its id, task (`taskOf`), episode (`Run.episode`), side of the split, whether the task cap kept it (`!kept` is capped), its examples and its turn notes. */
 export type AuditedRun = {
 	readonly id: string;
 	readonly task: string;
+	readonly episode: string;
 	readonly validation: boolean;
 	readonly kept: boolean;
 	readonly examples: readonly Example[];
@@ -15,6 +16,8 @@ export type AuditedRun = {
 const SHARE_TOLERANCE = 1e-9;
 
 const share = (part: number, whole: number): number => (whole === 0 ? 0 : Math.round((1000 * part) / whole) / 1000);
+
+const episodesOf = (runs: readonly AuditedRun[]): number => new Set(runs.map((run) => run.episode)).size;
 
 const trainedOf = (runs: readonly AuditedRun[]): number => runs.reduce((total, run) => total + run.examples.reduce((sum, example) => sum + example.meta.trained, 0), 0);
 
@@ -102,6 +105,7 @@ export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => 
 
 	return {
 		runs: { exported: runs.length, kept: kept.length, validation: kept.filter((run) => run.validation).length },
+		episodes: { kept: episodesOf(kept), validation: episodesOf(kept.filter((run) => run.validation)) },
 		trained: { beforeCap: before, kept: after },
 		tasks,
 		turns: turnAudit(notes),
@@ -115,7 +119,7 @@ export type CorpusAudit = ReturnType<typeof corpusAudit>;
 
 /** The audit as lines to print: one per task, then the turns and the thinking length. */
 export const auditLines = (audit: CorpusAudit): string[] => [
-	`runs: ${audit.runs.exported} exported, ${audit.runs.kept} kept under the task cap, ${audit.runs.validation} for validation; trained tokens ${audit.trained.kept} of ${audit.trained.beforeCap}`,
+	`runs: ${audit.runs.exported} exported, ${audit.runs.kept} kept under the task cap, ${audit.runs.validation} for validation; episodes: ${audit.episodes.kept} kept, ${audit.episodes.validation} for validation; trained tokens ${audit.trained.kept} of ${audit.trained.beforeCap}`,
 	"task | exported | kept | train | validation | examples | trained | share before cap | share | text-only share",
 	...Object.entries(audit.tasks).map(([task, row]) =>
 		[task, row.exported, row.kept, row.train, row.validation, row.examples, row.trained, row.shareBeforeCap, row.share, row.textOnlyShare].join(" | "),

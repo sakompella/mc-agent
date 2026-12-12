@@ -72,3 +72,19 @@ test("a team player's answer is checked in its team run's telemetry, and only it
 	expect(checked([asked, answer("lamo", "3", 2)])).toEqual({ check: "answer", done: true });
 	expect(checked([asked, answer("teammate", "3", 2), answer("lamo", "4", 3)])).toEqual({ check: "answer", done: false });
 });
+
+test("a run's episode is its team run, else its first segment, else the run itself", () => {
+	const episodes = [
+		record("bench/T13", { done: true, bench: { team_run: "team" } }),
+		{ ...record("bench/T13", { done: true }), segment: { index: 1, first: "first", previous: "first" } },
+		record("bench/T13", { done: true }),
+	].map((run) => {
+		let episode: string | undefined;
+
+		withRun(run, (dir) => (episode = readRun(dir)?.episode));
+
+		return episode;
+	});
+
+	expect(episodes).toEqual(["team", "first", "run"]);
+});
