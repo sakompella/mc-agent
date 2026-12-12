@@ -1,5 +1,6 @@
 import { Clock, Deferred, Effect, Ref, Result } from "effect";
 import { round } from "@lamo/core/python-numbers";
+import type { VerifierSpec } from "./bench-scoring.ts";
 import { deathCount, readPosition } from "./replies.ts";
 import { Stop } from "./runner.ts";
 import type { Scoring } from "./scoring.ts";
@@ -10,11 +11,11 @@ import { teamEnd, teamFields } from "./team-score.ts";
 import { writeAtomic } from "./world-backup.ts";
 
 /**
- * Polls every player's score each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
+ * Polls every player's score, by `verifier`, each `pollS` until a player's score ends the run, `seconds` have passed, every agent stopped by itself, or Ctrl-C. Times are wall-clock
  * seconds from `start`. After each poll it appends the players' new chat to the chat log and rewrites `live.json` in the team's directory, for whoever watches the run: the time played and the cap, the team's score so far,
  * each player's and its deaths, how many lines the chat log holds, and `ended`, false until the poll that ends the run, then why it ended (Ctrl-C is not written).
  */
-export const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string, chatHeard: Ref.Ref<number>) =>
+export const watchTeam = (stage: Stage, verifier: VerifierSpec, members: ReadonlyArray<Member>, scores: Ref.Ref<Record<string, Scoring>>, start: number, teamDir: string, chatHeard: Ref.Ref<number>) =>
 	Effect.gen(function* () {
 		const { requested } = yield* Stop;
 		const elapsed = Effect.map(Clock.currentTimeMillis, (ms) => (ms - start) / 1000);
@@ -52,7 +53,7 @@ export const watchTeam = (stage: Stage, members: ReadonlyArray<Member>, scores: 
 				run_id: stage.runId,
 				elapsed_s: round(at, 1),
 				seconds: stage.seconds,
-				score: teamFields(byPlayer),
+				score: teamFields(verifier, byPlayer),
 				by_player: byPlayer,
 				deaths,
 				ended: end ?? false,

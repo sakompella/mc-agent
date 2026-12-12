@@ -1,5 +1,5 @@
 import { afterAll, expect, test } from "bun:test";
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
 import { Bridge } from "@lamo/tools/bridge";
@@ -7,10 +7,12 @@ import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { round } from "@lamo/core/python-numbers";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human, type Needs } from "../src/contestant.ts";
 import { arenaStage } from "../src/arena-stage.ts";
 import { runTrial, Stop } from "../src/runner.ts";
+import { RunDirTaken } from "../src/run-leaf.ts";
 import type { Site } from "../src/stage.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
 import { drawScene } from "../src/scene-draw.ts";
@@ -86,6 +88,10 @@ interface Twist {
 	readonly bridgeDown?: boolean;
 	/** How long the server's telemetry file takes to read, and a second Ctrl-C after the first while it is read. */
 	readonly slowTelemetry?: boolean;
+	/** How long the server's telemetry file takes to read, in milliseconds, without the second Ctrl-C. */
+	readonly telemetryMs?: number;
+	/** The site, server and services of an earlier trial, played again; a new site by default. */
+	readonly rigged?: ReturnType<typeof rig>;
 }
 
 const programmingAgentOn = (site: Site, restartClient: Effect.Effect<void>) =>
@@ -98,7 +104,8 @@ const programmingAgentOn = (site: Site, restartClient: Effect.Effect<void>) =>
 	);
 
 const trial = (twist: Twist = {}) => {
-	const { site, game, services } = rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.slowTelemetry === true ? 300 : 0);
+	const rigged = twist.rigged ?? rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.telemetryMs ?? (twist.slowTelemetry === true ? 300 : 0));
+	const { site, game, services } = rigged;
 	const screens: Array<string> = [];
 	const restarts: Array<string> = [];
 
@@ -139,22 +146,25 @@ const trial = (twist: Twist = {}) => {
 
 		const exit = yield* Fiber.await(run);
 
-		return { exit, commands, screens, restarts, runDir: join(site.runsDir, stage.runId), site };
+		return { exit, commands, screens, restarts, runDir: join(site.runsDir, stage.runId), site, rigged };
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
+
+/** The stage with a checkpoint that keeps why and how long was played in `checkpoints`. */
+const checkpointing = (checkpoints: Array<{ why: string; playedS: number }>) => (stage: Stage) => ({
+	...stage,
+	checkpoint: (_player: string, _dir: string, why: string, playedS: number) =>
+		Effect.sync(() => {
+			checkpoints.push({ why, playedS });
+		}),
+});
 
 test("a contestant that loses bridge control fails scoring and checkpoints before world restoration", async () => {
 	const checkpoints: Array<{ why: string; playedS: number }> = [];
 
 	const { exit, runDir } = await trial({
 		contestant: (person) => ({ ...person, report: () => Effect.fail(new RunFailed({ reason: "bridge control session lost" })) }),
-		stage: (stage) => ({
-			...stage,
-			checkpoint: (_player: string, _dir: string, why: string, playedS: number) =>
-				Effect.sync(() => {
-					checkpoints.push({ why, playedS });
-				}),
-		}),
+		stage: checkpointing(checkpoints),
 	});
 
 	expect(Exit.isFailure(exit)).toBe(true);
@@ -164,6 +174,24 @@ test("a contestant that loses bridge control fails scoring and checkpoints befor
 });
 
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
+
+test("a checkpoint charges the play the verifier recorded, not the time the server's telemetry took to read after it", async () => {
+	const checkpoints: Array<{ why: string; playedS: number }> = [];
+	const { exit, runDir } = await trial({ stage: checkpointing(checkpoints), telemetryMs: 400 });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(checkpoints.map(({ playedS }) => round(playedS, 1))).toEqual([recordOf(runDir).verifier.run_s]);
+});
+
+test("an interrupted run's checkpoint charges the play up to the interrupt, not the cleanup after it", async () => {
+	const checkpoints: Array<{ why: string; playedS: number }> = [];
+	const playsOn = (person: Contestant): Contestant => ({ ...person, ended: Effect.succeed(false) });
+	const { exit } = await trial({ contestant: playsOn, interruptOnStart: true, stage: checkpointing(checkpoints), telemetryMs: 1000 });
+
+	expect(Exit.hasInterrupts(exit)).toBe(true);
+	expect(checkpoints).toEqual([{ why: "failed", playedS: expect.any(Number) }]);
+	expect(checkpoints[0]?.playedS).toBeLessThan(1);
+});
 
 /** A programming agent that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
 const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>) =>
@@ -276,6 +304,26 @@ test("the player's deaths are reset after the set-up and before the contestant s
 	expect(reset).toBeGreaterThan(commands.findLastIndex((command) => command.startsWith(`tp ${PLAYER} `) && !command.includes("900.5")));
 	expect(reset).toBeLessThan(commands.indexOf(STARTED));
 	expect(recordOf(runDir).verifier.deaths).toBe(2);
+});
+
+/** Each file under `dir`, by its path there, with its bytes. */
+const filesIn = (dir: string) =>
+	Object.fromEntries(
+		readdirSync(dir, { recursive: true, encoding: "utf8" })
+			.filter((path) => statSync(join(dir, path)).isFile())
+			.map((path) => [path, readFileSync(join(dir, path))]),
+	);
+
+test("an attempt under the run id of an earlier one is refused before the world is touched, and leaves the earlier run's files as they were", async () => {
+	const first = await trial();
+	const before = filesIn(first.runDir);
+	const played = first.commands.length;
+	const again = await trial({ rigged: first.rigged });
+
+	expect(Exit.isSuccess(first.exit)).toBe(true);
+	expect(Exit.isFailure(again.exit) ? Cause.squash(again.exit.cause) : undefined).toBeInstanceOf(RunDirTaken);
+	expect(filesIn(first.runDir)).toEqual(before);
+	expect(again.commands.slice(played).filter((command) => command.startsWith("clone ") || command === STARTED)).toEqual([]);
 });
 
 test("a scored run puts the arena and the spawnpoint back and drops their recovery records", async () => {

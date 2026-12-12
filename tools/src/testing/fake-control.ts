@@ -24,6 +24,8 @@ export interface FakeMod {
 	/** The state the tick gives each input from now on; an input with nothing in it is never `rejected`, as there is nothing in it to refuse. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
 	agesAre(ages: Ages): void;
+	/** Answers every request to `path` with `status` from now on, as the mod answers a wrong token or a request it does not take; none answers them all again. */
+	refuses(refusal: { readonly path: string; readonly status: number } | undefined): void;
 }
 
 const Body = Schema.Struct({ session: Schema.optional(Schema.String), commandId: Schema.optional(Schema.String) });
@@ -70,7 +72,19 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 			let stats: Json = {};
 			let screen = "world";
 			let ages: Ages = { tickMs: 20, frameMs: 30 };
+			let refusal: { readonly path: string; readonly status: number } | undefined;
 			const stamp = { boot: "b", nowMs: 1000 };
+
+			/** What a GET of `path` answers. */
+			const read = (path: string): Response => {
+				if (path === "/stats") return Response.json(stats);
+
+				if (path === "/health") return healthResponse(ages.tickMs);
+
+				if (path === "/frame") return frameResponse(ages, stamp.nowMs);
+
+				return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
+			};
 
 			const server = Bun.serve({
 				port: 0,
@@ -78,15 +92,9 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 				async fetch(request) {
 					const path = new URL(request.url).pathname;
 
-					if (request.method === "GET") {
-						if (path === "/stats") return Response.json(stats);
+					if (path === refusal?.path) return new Response("refused", { status: refusal.status });
 
-						if (path === "/health") return healthResponse(ages.tickMs);
-
-						if (path === "/frame") return frameResponse(ages, stamp.nowMs);
-
-						return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
-					}
+					if (request.method === "GET") return read(path);
 
 					const text = await request.text();
 					const body = Schema.decodeUnknownSync(Schema.fromJsonString(Body))(text);
@@ -133,6 +141,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					screen: () => screen,
 					tickGives: (state: "applied" | "queued" | "rejected") => void (tick = state),
 					agesAre: (answer: Ages) => void (ages = answer),
+					refuses: (answer: { readonly path: string; readonly status: number } | undefined) => void (refusal = answer),
 					statsAre: (answer: Json) => void (stats = answer),
 					resets: () => calls.filter((call) => call.path === "/stats/reset").length,
 				} satisfies FakeMod,

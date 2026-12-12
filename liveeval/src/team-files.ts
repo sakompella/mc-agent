@@ -15,12 +15,11 @@ export const TEAM_FILES = { roster: "roster.json", chat: "chat.jsonl", shared: "
 
 const SHARED_DIRS = ["plans", "notes", "tools", "home"] as const;
 
-/** The team's run directory: the roster (names only: a personality is told only to its own player), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
+/** Fills the team's run directory, made empty for this run: the roster (names only: a personality is told only to its own player), an empty chat log, and the shared folder with its first subfolders, open to the containers' user, which is not this one. */
 export const setUpTeamDir = (dir: string, roster: ReadonlyArray<RosterEntry>) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
-		yield* fs.makeDirectory(dir, { recursive: true });
 		yield* fs.writeFileString(
 			`${dir}/${TEAM_FILES.roster}`,
 			`${JSON.stringify(

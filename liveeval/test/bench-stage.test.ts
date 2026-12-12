@@ -1,8 +1,9 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { benchStage, freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
-import { drawTask, taskNamed } from "../src/bench-tasks.ts";
+import { drawTask, startAt, taskNamed, WORLD_KEY } from "../src/bench-tasks.ts";
 import { human } from "../src/contestant.ts";
+import { respawnAt, respawnCommand } from "../src/world-backup.ts";
 import { PLAYER, rig } from "./runner-rig.ts";
 
 /** Nothing listens on port 9: a stage's set-up and build use no bridge. */
@@ -19,11 +20,11 @@ test("free play applies its rules, defaults to normal/noon, and versions differe
 		const ordinary = yield* freeStage(site, free, person, { seconds: 10800 });
 		const custom = yield* freeStage(site, { ...free, rules }, person, { seconds: 10800 });
 
-		yield* ordinary.build(PLAYER, site.root, () => Effect.void);
+		yield* ordinary.build([PLAYER], site.root, () => Effect.void);
 		yield* ordinary.started;
 		const defaults = [...game.commands];
 
-		yield* custom.build(PLAYER, site.root, () => Effect.void);
+		yield* custom.build([PLAYER], site.root, () => Effect.void);
 		yield* custom.started;
 
 		return { defaults, custom: game.commands.slice(defaults.length), ordinary, overridden: custom };
@@ -87,7 +88,7 @@ test("a micro task is restored from its template, builds its draw and milestone 
 		const draw = yield* drawTask(task, 0);
 		const stage = yield* benchStage(site, { task, seed: 0, draw, template, templates: site.root, server: site.root }, person, {});
 
-		yield* stage.build(PLAYER, site.root, () => Effect.void);
+		yield* stage.build([PLAYER], site.root, () => Effect.void);
 		const built = [...game.commands];
 
 		for (const [, step] of stage.putBack(PLAYER)) yield* step;
@@ -100,4 +101,34 @@ test("a micro task is restored from its template, builds its draw and milestone 
 	expect(observed.built).toContain("scoreboard objectives add bench_m3_0 minecraft.used:minecraft.dirt");
 	expect(observed.putBack).toContain("scoreboard objectives remove bench_m3_0");
 	expect(observed.putBack).toContain("lamo world unload bench_task discard");
+});
+
+test("a team's build prepares every player first, then sets the task's world up once and puts each player on the start with the kit and the start as spawnpoint", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "T7", task: "T7", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-05T00:00:00Z", paper: null, scan: {} };
+	const task = taskNamed("T7");
+	const players = [PLAYER, "human_u"];
+
+	if (task === undefined) throw new RangeError("no task T7");
+
+	const { draw, built } = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const drawn = yield* drawTask(task, 0);
+		const stage = yield* benchStage(site, { task, seed: 0, draw: drawn, template, templates: site.root, server: site.root }, person, {});
+
+		yield* stage.build(players, site.root, () => Effect.void);
+
+		return { draw: drawn, built: [...game.commands] };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	const summons = built.flatMap((command, index) => (command.includes("summon") ? [index] : []));
+
+	expect(summons).toHaveLength(draw.setup.filter((step) => step.command.includes("summon")).length);
+	expect(Math.min(...summons)).toBeGreaterThan(built.findLastIndex((command) => command.startsWith("advancement revoke")));
+
+	for (const player of players) {
+		expect(built).toContain(startAt(template.start, player));
+		expect(built).toContain(respawnCommand(respawnAt({ x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0 }, player, WORLD_KEY)));
+		expect(built.filter((command) => command.startsWith(`give ${player} `))).toEqual(task.rules.kit.map((item) => `give ${player} ${item}`));
+	}
 });

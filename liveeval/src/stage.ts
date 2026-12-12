@@ -1,6 +1,7 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { GameSet } from "@lamo/tools/site";
 import { Clock, type Duration, Effect, type FileSystem, type PlatformError, Schema } from "effect";
+import type { VerifierSpec } from "./bench-scoring.ts";
 import type { Bot } from "./bench-tasks.ts";
 import type { ClientNotReady } from "./client-ready.ts";
 import type { PartialCleanup, Step } from "./cleanup-steps.ts";
@@ -62,13 +63,21 @@ const parkAndHeal = (player: string) =>
 	});
 
 /** Survival, noon, peaceful, full health, nothing carried, no advancement. Fails with StartNotClean when the clear did not take. */
-export const preparePlayer = (player: string) =>
+const preparePlayer = (player: string) =>
 	Effect.gen(function* () {
 		yield* parkAndHeal(player);
 		yield* sendAll([...WORLD_SETTINGS, `gamemode survival ${player}`, `clear ${player}`, `advancement revoke ${player} everything`]);
 		const held = yield* seeMilestones(player, {}, 0);
 
 		if (Object.keys(held).length > 0) return yield* new StartNotClean({ player, held: Object.keys(held).toSorted() });
+	});
+
+/** Parks the set's player `main` out of the way when it does not play, then prepares each player, so the world's settings are reset before a task's rules or its mobs. */
+export const preparePlayers = (main: string, players: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		if (!players.includes(main)) yield* send(`tp ${main} ${PARK_POSE}`);
+
+		for (const player of players) yield* preparePlayer(player);
 	});
 
 /** Why setting up or playing a run stopped it. */
@@ -92,6 +101,8 @@ export interface Stage {
 	readonly runId: string;
 	readonly task: TaskSection;
 	readonly verifier: string;
+	/** The bench verifier its scoring polls, which a team's score is made with (`team-score.ts`); none for an arena's. */
+	readonly verifierSpec?: VerifierSpec;
 	readonly restoration: Description["restoration"];
 	readonly scoring: Scoring;
 	readonly region: Box | undefined;
@@ -100,13 +111,14 @@ export interface Stage {
 	/** The world-change record a freeze is marked in, so a restore after a crash unfreezes the server. */
 	readonly frozenMark: string;
 	readonly setUp: (runDir: string) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
-	readonly build: (player: string, runDir: string, started: (bot: TestBot) => Effect.Effect<void>) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem | TestBots>;
+	/** Builds the world once for `players`, one alone or a team, and puts each on the start; `started` gets each test bot as soon as it is started. */
+	readonly build: (players: ReadonlyArray<string>, runDir: string, started: (bot: TestBot) => Effect.Effect<void>) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem | TestBots>;
 	/** The steps over the cleanup connection that put this kind's world back. */
 	readonly putBack: (player: string) => ReadonlyArray<Step<Rcon | FileSystem.FileSystem>>;
 	readonly settle: Duration.Input;
 	/** Run once the contestant has started. */
 	readonly started: Effect.Effect<void, RconUnavailable | TelemetryUnavailable, Rcon>;
-	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. */
+	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. `playedS` is the play up to the stop, the verifier's `run_s` before rounding. */
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
 	readonly segment?: Segment;

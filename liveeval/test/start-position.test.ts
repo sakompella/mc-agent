@@ -127,7 +127,7 @@ const started = (start: readonly [number, number], world: World) => {
 	return Effect.gen(function* () {
 		const stage = yield* freeStage(site, free, yield* human(PLAYER, { host: "localhost", port: 25565 }), { seconds: 600 });
 
-		yield* stage.build(PLAYER, root, () => Effect.void);
+		yield* stage.build([PLAYER], root, () => Effect.void);
 
 		return state;
 	}).pipe(

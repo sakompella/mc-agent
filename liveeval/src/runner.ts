@@ -16,6 +16,7 @@ import type { Description } from "./run-record.ts";
 import { hostRoots, recordResources, type Targets } from "./resources.ts";
 import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
 import { runReplay } from "./replays.ts";
+import { reserveRunDirs } from "./run-leaf.ts";
 import {
 	type Ending,
 	recordOf,
@@ -267,7 +268,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* contestant.admitted(stage.objective);
 
 						if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
-						yield* fs.makeDirectory(runDir, { recursive: true });
+						yield* reserveRunDirs([runDir]);
 						yield* Ref.set(startedAt, yield* now);
 						yield* Ref.set(windowStart, yield* Clock.currentTimeMillis);
 						const files = optionsFiles(site.root, site.set);
@@ -278,16 +279,17 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* writeDescribed;
 						const bots: Array<TestBot> = [];
 						const pausesRef = yield* Ref.make<Option.Option<Effect.Success<ReturnType<typeof followPauses>>>>(Option.none());
-						const endRef = yield* Ref.make<string | undefined>(undefined);
+						/** How play ended and the seconds played, kept once as play stops, before telemetry and the other finalizers; none when its clock never started. */
+						const playEnd = yield* Ref.make<{ readonly end: string | undefined; readonly playedS: number } | undefined>(undefined);
 
 						const putBack = Effect.gen(function* () {
 							const stopped = yield* attemptAll<Needs>([["contestant stop", contestant.stop], ...bots.map((bot): Step<never> => [`bot ${bot.name} stop`, bot.stop])]);
 							const pauses = yield* Ref.get(pausesRef);
-							const end = yield* Ref.get(endRef);
+							const ended = yield* Ref.get(playEnd);
 
 							const checkpoint: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> =
-								stage.checkpoint !== undefined && Option.isSome(pauses) && (end === undefined || !FINISHED_ENDS.has(end))
-									? [["checkpoint", Effect.flatMap(pauses.value.played, (playedS) => stage.checkpoint?.(player, runDir, end ?? "failed", playedS) ?? Effect.void)]]
+								stage.checkpoint !== undefined && ended !== undefined && (ended.end === undefined || !FINISHED_ENDS.has(ended.end))
+									? [["checkpoint", stage.checkpoint(player, runDir, ended.end ?? "failed", ended.playedS)]]
 									: [];
 
 							const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [...(Option.isSome(pauses) ? [["pause end", pauses.value.end] as const] : []), ...checkpoint, ...stage.putBack(player)];
@@ -304,7 +306,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						const played = Effect.gen(function* () {
 							yield* stage.setUp(runDir);
 							yield* sendAll(["scoreboard objectives add deaths deathCount", "gamerule immediate_respawn false"]);
-							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
+							yield* stage.build([player], runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
 							yield* contestant.ready;
 							// The probe may have restarted the client: a start rebuilds its options.txt, and the agent's start needs the frame size of the client it plays.
@@ -313,42 +315,45 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 							yield* Ref.update(facts, (known) => ({ ...known, client }));
 							const optionsBefore = yield* expected(files);
 							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
+							const stopClock = Effect.flatMap(pauses.played, (playedS) => Ref.update(playEnd, (known) => known ?? { end: undefined, playedS }));
 
 							yield* Ref.set(pausesRef, Option.some(pauses));
-							yield* send(`scoreboard players set ${player} deaths 0`);
-							const recording = yield* serverRecording(stage.runId, runDir);
 
 							return yield* Effect.gen(function* () {
-								const resources = yield* recordResources(
-									runDir,
-									hostRoots(site.root),
-									resourceTargets(site, contestant),
-									site.set.clientSsh === undefined ? clientGcLog(site.root, site.set) : undefined,
-								);
+								yield* send(`scoreboard players set ${player} deaths 0`);
+								const recording = yield* serverRecording(stage.runId, runDir);
 
-								const watched = yield* Effect.gen(function* () {
-									yield* contestant.start(stage.objective, stage.seconds, runDir);
-									yield* stage.started;
-									yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
-									yield* writeDescribed;
+								return yield* Effect.gen(function* () {
+									const resources = yield* recordResources(
+										runDir,
+										hostRoots(site.root),
+										resourceTargets(site, contestant),
+										site.set.clientSsh === undefined ? clientGcLog(site.root, site.set) : undefined,
+									);
 
-									return yield* watch(stage, contestant, pauses, spec.reminder_every_s);
-								}).pipe(Effect.exit);
+									const watched = yield* Effect.gen(function* () {
+										yield* contestant.start(stage.objective, stage.seconds, runDir);
+										yield* stage.started;
+										yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
+										yield* writeDescribed;
 
-								const server = yield* recording.server;
-								const resourceUse = yield* resources.stop;
-								const result = yield* watched;
-								const windowEnd = yield* Clock.currentTimeMillis;
+										return yield* watch(stage, contestant, pauses, spec.reminder_every_s);
+									}).pipe(Effect.exit);
 
-								yield* Ref.set(endRef, result.end);
-								const deaths = yield* overNewConnection(deathCount(player));
-								const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
-								const unresumed = yield* pauses.unresumed;
+									yield* Exit.isSuccess(watched) ? Ref.set(playEnd, { end: watched.value.end, playedS: watched.value.runS }) : stopClock;
+									const server = yield* recording.server;
+									const resourceUse = yield* resources.stop;
+									const result = yield* watched;
+									const windowEnd = yield* Clock.currentTimeMillis;
+									const deaths = yield* overNewConnection(deathCount(player));
+									const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
+									const unresumed = yield* pauses.unresumed;
 
-								if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
+									if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-								return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits, windowEnd };
-							}).pipe(Effect.onExit(() => recording.server));
+									return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits, windowEnd };
+								}).pipe(Effect.onExit(() => Effect.andThen(stopClock, recording.server)));
+							}).pipe(Effect.onExit(() => stopClock));
 						});
 
 						return yield* Effect.onExit(played, () => putBack);
