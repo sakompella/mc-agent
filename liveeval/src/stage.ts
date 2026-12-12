@@ -106,7 +106,7 @@ export interface Stage {
 	readonly settle: Duration.Input;
 	/** Run once the contestant has started. */
 	readonly started: Effect.Effect<void, RconUnavailable | TelemetryUnavailable, Rcon>;
-	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. */
+	/** Keeps what a later segment continues from (`continuation.ts`), run before the world is put back when the run stopped short of its end; none where runs do not continue. `playedS` is the play up to the stop, the verifier's `run_s` before rounding. */
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
 	readonly segment?: Segment;

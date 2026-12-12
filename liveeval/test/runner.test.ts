@@ -7,6 +7,7 @@ import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
 import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { round } from "@lamo/core/python-numbers";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human, type Needs } from "../src/contestant.ts";
 import { arenaStage } from "../src/arena-stage.ts";
@@ -87,6 +88,8 @@ interface Twist {
 	readonly bridgeDown?: boolean;
 	/** How long the server's telemetry file takes to read, and a second Ctrl-C after the first while it is read. */
 	readonly slowTelemetry?: boolean;
+	/** How long the server's telemetry file takes to read, in milliseconds, without the second Ctrl-C. */
+	readonly telemetryMs?: number;
 	/** The site, server and services of an earlier trial, played again; a new site by default. */
 	readonly rigged?: ReturnType<typeof rig>;
 }
@@ -101,7 +104,7 @@ const programmingAgentOn = (site: Site, restartClient: Effect.Effect<void>) =>
 	);
 
 const trial = (twist: Twist = {}) => {
-	const rigged = twist.rigged ?? rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.slowTelemetry === true ? 300 : 0);
+	const rigged = twist.rigged ?? rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.telemetryMs ?? (twist.slowTelemetry === true ? 300 : 0));
 	const { site, game, services } = rigged;
 	const screens: Array<string> = [];
 	const restarts: Array<string> = [];
@@ -147,18 +150,21 @@ const trial = (twist: Twist = {}) => {
 	}).pipe(Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provide(services), Effect.runPromise);
 };
 
+/** The stage with a checkpoint that keeps why and how long was played in `checkpoints`. */
+const checkpointing = (checkpoints: Array<{ why: string; playedS: number }>) => (stage: Stage) => ({
+	...stage,
+	checkpoint: (_player: string, _dir: string, why: string, playedS: number) =>
+		Effect.sync(() => {
+			checkpoints.push({ why, playedS });
+		}),
+});
+
 test("a contestant that loses bridge control fails scoring and checkpoints before world restoration", async () => {
 	const checkpoints: Array<{ why: string; playedS: number }> = [];
 
 	const { exit, runDir } = await trial({
 		contestant: (person) => ({ ...person, report: () => Effect.fail(new RunFailed({ reason: "bridge control session lost" })) }),
-		stage: (stage) => ({
-			...stage,
-			checkpoint: (_player: string, _dir: string, why: string, playedS: number) =>
-				Effect.sync(() => {
-					checkpoints.push({ why, playedS });
-				}),
-		}),
+		stage: checkpointing(checkpoints),
 	});
 
 	expect(Exit.isFailure(exit)).toBe(true);
@@ -168,6 +174,24 @@ test("a contestant that loses bridge control fails scoring and checkpoints befor
 });
 
 const recordOf = (runDir: string) => JSON.parse(readFileSync(join(runDir, "run.json"), "utf8"));
+
+test("a checkpoint charges the play the verifier recorded, not the time the server's telemetry took to read after it", async () => {
+	const checkpoints: Array<{ why: string; playedS: number }> = [];
+	const { exit, runDir } = await trial({ stage: checkpointing(checkpoints), telemetryMs: 400 });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(checkpoints.map(({ playedS }) => round(playedS, 1))).toEqual([recordOf(runDir).verifier.run_s]);
+});
+
+test("an interrupted run's checkpoint charges the play up to the interrupt, not the cleanup after it", async () => {
+	const checkpoints: Array<{ why: string; playedS: number }> = [];
+	const playsOn = (person: Contestant): Contestant => ({ ...person, ended: Effect.succeed(false) });
+	const { exit } = await trial({ contestant: playsOn, interruptOnStart: true, stage: checkpointing(checkpoints), telemetryMs: 1000 });
+
+	expect(Exit.hasInterrupts(exit)).toBe(true);
+	expect(checkpoints).toEqual([{ why: "failed", playedS: expect.any(Number) }]);
+	expect(checkpoints[0]?.playedS).toBeLessThan(1);
+});
 
 /** A programming agent that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
 const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>) =>
