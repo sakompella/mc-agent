@@ -40,7 +40,7 @@ export type Held = Applied & { readonly settled: Promise<Outcome<Settled>> };
  */
 export type HelperRead = "heightGrid" | "crosshair" | "entities" | "visibleSurfaces" | "itemNames" | "screenCues" | "subtitles" | "coordinates" | "around";
 
-/** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit has none. */
+/** Why the client refused an input as `Busy`: its deadline passed before the client could apply it (`expired`), or the client cannot take the input (`unsupported`). A `Busy` for a rate limit, or for input that reached the client out of order, has none. */
 export type BusyReason = "expired" | "unsupported";
 
 export type PlumbingError =

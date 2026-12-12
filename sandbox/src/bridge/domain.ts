@@ -40,7 +40,7 @@ export type AcceptedAction = {
 
 export type CancelReason = "operator-stop" | "safety" | "request";
 
-export type Rejection = "stale-fence" | "stale-frame" | "wrong-screen" | "screen-not-clickable" | "capability" | "expired" | "unsupported" | "unknown-input" | "clock-uncertain";
+export type Rejection = "stale-fence" | "stale-frame" | "wrong-screen" | "screen-not-clickable" | "capability" | "expired" | "unsupported" | "unknown-input" | "clock-uncertain" | "bad-sequence";
 
 export type ActionOutcome =
 	| { kind: "expired" }

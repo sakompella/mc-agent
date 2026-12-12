@@ -380,7 +380,7 @@ export class BridgePort implements GamePort {
 		return control.isErr() ? Result.err(control.error) : control.value.retake(lost);
 	}
 
-	async submit(command: SubmitCommand): PortResult<AdmissionReceipt> {
+	async submit(command: SubmitCommand, signal?: AbortSignal): PortResult<AdmissionReceipt> {
 		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
@@ -390,7 +390,7 @@ export class BridgePort implements GamePort {
 
 		if (body === null) return Result.ok({ commandId: command.commandId, boot: this.boot, duplicate: false, result: "rejected", reason: "unsupported" });
 
-		return control.value.submit(command, body);
+		return control.value.submit(command, body, signal);
 	}
 
 	/**

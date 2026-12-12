@@ -1,4 +1,5 @@
 import { Type } from "@earendil-works/pi-ai";
+import type { Static } from "typebox";
 import { Value } from "typebox/value";
 import { expect, test } from "bun:test";
 import { systemClock } from "../src/bridge/clock.ts";
@@ -295,14 +296,22 @@ test("a measured hold that ended is read from the status with how far the mod sa
 	}
 });
 
-test("concurrent hold and pulse use one ordered sender without status reads", async () => {
+test("concurrent hold and pulse use one ordered sender without status reads, and a send that fails in transit goes again, resized, before the next", async () => {
 	let unblock: () => void = () => undefined;
 
 	const blocked = new Promise<void>((resolve) => {
 		unblock = resolve;
 	});
 
-	const posted: number[] = [];
+	const Posted = Type.Object({
+		generation: Type.Integer(),
+		sequence: Type.Integer(),
+		commandId: Type.String(),
+		deadlineMs: Type.Number(),
+		input: Type.Object({ hold_ms: Type.Optional(Type.Number()) }),
+	});
+
+	const posted: Static<typeof Posted>[] = [];
 	let reads = 0;
 
 	const port = new BridgePort({
@@ -324,10 +333,13 @@ test("concurrent hold and pulse use one ordered sender without status reads", as
 			if (path === "/input") {
 				const body: unknown = JSON.parse(String(options?.body));
 
-				if (!Value.Check(Type.Object({ sequence: Type.Integer(), commandId: Type.String() }), body)) throw new Error("invalid input");
-				posted.push(body.sequence);
+				if (!Value.Check(Posted, body)) throw new Error("invalid input");
+				posted.push(body);
 
-				if (body.sequence === 1) await blocked;
+				if (posted.length === 1) {
+					await blocked;
+					throw new Error("connection reset");
+				}
 
 				return Response.json({ ...stamp, commandId: body.commandId, duplicate: false, result: "admitted" });
 			}
@@ -342,13 +354,82 @@ test("concurrent hold and pulse use one ordered sender without status reads", as
 		const base = { session: control.id, generation: 1, sourceFrame: { boot: control.boot, seq: 1 }, deadline: bridgeInstant(Date.now() + 500) };
 		const hold = port.submit({ ...base, sequence: 1, commandId: commandId("hold"), input: { kind: "hold", keys: ["forward"] } });
 		const pulse = port.submit({ ...base, sequence: 2, commandId: commandId("tap"), input: { kind: "tap", key: "inventory" } });
-		await new Promise<void>((resolve) => setImmediate(resolve));
-		expect(posted).toEqual([1]);
+		await Bun.sleep(30);
+		expect(posted.map((p) => p.sequence)).toEqual([1]);
 		unblock();
 		expect((await hold).unwrap().result).toBe("admitted");
 		expect((await pulse).unwrap().result).toBe("admitted");
-		expect(posted).toEqual([1, 2]);
+		expect(posted.map((p) => [p.sequence, p.commandId])).toEqual([
+			[1, "hold"],
+			[1, "hold"],
+			[2, "tap"],
+		]);
+		const [first, again] = posted;
+		expect({ ...again, input: {} }).toEqual({ ...first, input: {} });
+		expect(again!.input.hold_ms!).toBeLessThan(first!.input.hold_ms! - 20);
 		expect(reads).toBe(before);
+	} finally {
+		unblock();
+		await port.close();
+	}
+});
+
+test("a submission whose action ended sends no retry, and a revoke goes out while it is pending", async () => {
+	let unblock: () => void = () => undefined;
+
+	const blocked = new Promise<void>((resolve) => {
+		unblock = resolve;
+	});
+
+	const paths: string[] = [];
+	const stamp = () => ({ boot: "boot", nowMs: Date.now() });
+
+	const port = new BridgePort({
+		baseUrl: "http://mod",
+		token: "test",
+		clock: systemClock,
+		fetch: async (url) => {
+			const path = new URL(String(url)).pathname;
+			paths.push(path);
+
+			if (path === "/control/status") return Response.json({ ...stamp(), generation: 1, commands: [], heldKeys: [] });
+
+			if (path === "/control/acquire") return Response.json({ ...stamp(), session: "s", generation: 1, lease: { id: "l", expiresAtMs: Date.now() + 1000 } });
+
+			if (path === "/control/stop") return Response.json({ ...stamp(), generation: 2, fencedAtMs: Date.now() });
+
+			if (path === "/input") {
+				await blocked;
+				throw new Error("connection reset");
+			}
+
+			return Response.json(stamp());
+		},
+	});
+
+	try {
+		const control = (await port.acquire(sessionId("test"))).unwrap();
+		const ended = new AbortController();
+
+		const hold = port.submit(
+			{
+				session: control.id,
+				generation: 1,
+				sequence: 1,
+				commandId: commandId("hold"),
+				sourceFrame: { boot: control.boot, seq: 1 },
+				deadline: bridgeInstant(Date.now() + 500),
+				input: { kind: "hold", keys: ["forward"] },
+			},
+			ended.signal,
+		);
+
+		await Bun.sleep(10);
+		ended.abort();
+		expect((await port.revoke(control.id, 2)).unwrap().generation).toBe(2);
+		unblock();
+		expect((await hold).isErr()).toBe(true);
+		expect(paths.filter((path) => path === "/input")).toHaveLength(1);
 	} finally {
 		unblock();
 		await port.close();

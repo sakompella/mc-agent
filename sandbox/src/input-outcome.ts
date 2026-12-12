@@ -16,6 +16,7 @@ const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	"screen-not-clickable": { kind: "ScreenNotClickable", phase: "application" },
 	expired: { kind: "Busy", phase: "dispatch", reason: "expired" },
 	unsupported: { kind: "Busy", phase: "dispatch", reason: "unsupported" },
+	"bad-sequence": { kind: "Busy", phase: "dispatch" },
 	"unknown-input": { kind: "BadArgument", phase: "validation", field: "input", message: "the client's mod is older than this broker and does not know the input" },
 	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
 	capability: { kind: "ClientGone", phase: "dispatch" },

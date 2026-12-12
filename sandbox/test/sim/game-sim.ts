@@ -18,6 +18,7 @@ import type {
 	SubmitRefusal,
 } from "../../src/bridge/port.ts";
 import { PortError } from "../../src/bridge/port.ts";
+import { OrderedSender } from "../../src/bridge/ordered-sender.ts";
 import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
 import type { GameEventRead } from "../../src/bridge/game-events.ts";
@@ -82,6 +83,7 @@ export class GameSim implements GamePort {
 	private handedOut: ControlSessionId | null = null;
 	private hearLoss: (loss: ControlLoss) => void = () => undefined;
 	private lastSequence = 0;
+	private readonly sender = new OrderedSender();
 	private readonly commands = new SimCommands();
 	private readonly frames: SimFrames;
 	private held: { keys: readonly BridgeKey[]; until: number; commandId: CommandId; interval: HoldInterval } | null = null;
@@ -117,9 +119,7 @@ export class GameSim implements GamePort {
 	private nowBridge = (): number => this.options.clock.now() + this.offset;
 
 	/** The bridge's clock now. A hold that has not ended yet is checked against it. */
-	bridgeNow(): number {
-		return this.nowBridge();
-	}
+	readonly bridgeNow = (): number => this.nowBridge();
 	private latency = (): Promise<void> => this.options.clock.sleep(this.transport + this.faults.extraTransportMs);
 
 	/** The bridge's game loop: world, held keys, queue and frames, every tick. */
@@ -352,7 +352,13 @@ export class GameSim implements GamePort {
 		return this.session;
 	}
 
-	async submit(args: SubmitCommand): PortResult<AdmissionReceipt> {
+	submit(args: SubmitCommand, signal?: AbortSignal): PortResult<AdmissionReceipt> {
+		const owner = this.handedOut;
+
+		return this.sender.submit(() => this.send(args), { signal, lost: () => this.handedOut !== owner });
+	}
+
+	private async send(args: SubmitCommand): PortResult<AdmissionReceipt> {
 		if (this.faults.dropSubmits > 0) {
 			this.faults.dropSubmits -= 1;
 			await this.latency();

@@ -125,7 +125,11 @@ export interface GamePort {
 	acquire(session: SessionId): PortResult<ControlSession>;
 	/** Takes a new control session after `lost` was lost, unless another holds the bridge now, which is null: that sender's acquire won and stays its own. */
 	retake(lost: ControlSessionId): PortResult<ControlSession | null>;
-	submit(command: SubmitCommand): PortResult<AdmissionReceipt>;
+	/**
+	 * Sends one command through the session's one ordered sender, and when a send fails in transit sends it once more, unchanged, before any
+	 * later submit. Nothing more is sent once `signal` aborts or the session is lost. An error means the bridge may or may not have it.
+	 */
+	submit(command: SubmitCommand, signal?: AbortSignal): PortResult<AdmissionReceipt>;
 	revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt>;
 	status(session: ControlSessionId): PortResult<InputStatus>;
 	/** The chat messages the game client received after sequence number `after` of its current boot. A read removes nothing. */

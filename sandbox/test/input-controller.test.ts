@@ -189,6 +189,26 @@ describe("the input controller", () => {
 });
 
 describe("the input controller's two slots", () => {
+	test.each(["dropSubmits", "loseResponses"] as const)("a hold refresh whose send fails (%s) is sent again before a look submitted meanwhile, and the hold lasts to its end", async (fault) => {
+		const b = new Bench();
+		await b.boot();
+		const walk = b.action(hold(), 1000);
+		await b.clock.until(b.replace(walk));
+		b.sim.faults[fault] = 1;
+
+		while (b.sim.faults[fault] > 0) await b.clock.advance(1);
+		const turn = b.action(look(), 600);
+		await b.clock.until(b.replace(turn));
+		await b.clock.advance(1100);
+		const applied: string[] = b.sim.applied.map((a) => a.commandId);
+		expect(applied).toContain(`${walk.id}.2`);
+		expect(applied.indexOf(`${walk.id}.2`)).toBeLessThan(applied.indexOf(`${turn.id}.1`));
+		expect(new Set(applied).size).toBe(applied.length);
+		expect(b.terminal(turn.id)).toEqual([{ kind: "expired" }]);
+		expect(b.terminal(walk.id)).toEqual([{ kind: "expired" }]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+
 	test("a look goes out once beside a running hold, and the hold keeps its keys and its lease loop", async () => {
 		const b = new Bench();
 		await b.boot();
