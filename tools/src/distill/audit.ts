@@ -1,22 +1,6 @@
-import type { SplitCount } from "./balance.ts";
-import type { Example, TurnNote } from "./examples.ts";
+import type { AuditedRun, Side, SplitCount } from "./balance.ts";
+import type { TurnNote } from "./examples.ts";
 import { quantile } from "./stats.ts";
-
-/**
- * Where an exported run went: a side of the split, `capped` (cut by the task cap), `untrained` (no trained tokens once summaries were sampled, so neither capped
- * nor split, kept here for its turn notes), or `trimmed` (split, then left with no trained tokens when its side's summaries were trimmed to their share).
- */
-export type Side = "train" | "validation" | "capped" | "untrained" | "trimmed";
-
-/** An exported run as the audit counts it: its id, task (`taskOf`), episode (`Run.episode`), where it went, its examples and its turn notes. */
-export type AuditedRun = {
-	readonly id: string;
-	readonly task: string;
-	readonly episode: string;
-	readonly side: Side;
-	readonly examples: readonly Example[];
-	readonly notes: readonly TurnNote[];
-};
 
 /** Whether the run is in the train or validation file. */
 const split = (run: AuditedRun): boolean => run.side === "train" || run.side === "validation";
@@ -30,6 +14,8 @@ const share = (part: number, whole: number): number => (whole === 0 ? 0 : Math.r
 const tokenShare = (part: number, whole: number): number | null => (whole === 0 ? null : share(part, whole));
 
 const episodesOf = (runs: readonly AuditedRun[]): number => new Set(runs.map((run) => run.episode)).size;
+
+const beforeCapOf = (runs: readonly AuditedRun[]): number => runs.reduce((total, run) => total + run.trainedBeforeCap, 0);
 
 const trainedOf = (runs: readonly AuditedRun[]): number => runs.reduce((total, run) => total + run.examples.reduce((sum, example) => sum + example.meta.trained, 0), 0);
 
@@ -116,7 +102,8 @@ const shareWarnings = (
 
 	return [
 		...(trainedOf(all) === 0 ? ["no trained tokens are kept, so no task share was measured"] : []),
-		...(heldOut < requested ? [`${requested} validation episodes asked for, ${heldOut} held out: ${attainable} possible, as each task keeps one of its episodes for training`] : []),
+		...(attainable < requested ? [`${requested} validation episodes asked for, ${attainable} possible: each task keeps one of its episodes for training`] : []),
+		...(heldOut < attainable ? [`${attainable - heldOut} validation episodes lost every trained token to the summary trim: ${heldOut} held out`] : []),
 		...(capped
 			? overShare(all, asked.taskShare + SHARE_TOLERANCE).map(
 					({ task, percent }) => `task ${task} keeps ${percent}% of the trained tokens, over the ${wanted} --task-share asked for: the whole runs kept cannot meet it`,
@@ -138,7 +125,7 @@ const shareWarnings = (
  */
 export const corpusAudit = (runs: readonly AuditedRun[], asked: Asked) => {
 	const kept = runs.filter(split);
-	const [before, after] = [trainedOf(runs), trainedOf(kept)];
+	const [before, after] = [beforeCapOf(runs), trainedOf(kept)];
 	const sided = (list: readonly AuditedRun[], side: Side): AuditedRun[] => list.filter((run) => run.side === side);
 	const files = { train: sided(runs, "train"), validation: sided(runs, "validation") };
 
@@ -159,7 +146,7 @@ export const corpusAudit = (runs: readonly AuditedRun[], asked: Asked) => {
 						trimmed: sided(list, "trimmed").length,
 						examples: keptRuns.reduce((total, run) => total + run.examples.length, 0),
 						trained: trainedOf(keptRuns),
-						shareBeforeCap: tokenShare(trainedOf(list), before),
+						shareBeforeCap: tokenShare(beforeCapOf(list), before),
 						share: tokenShare(trainedOf(keptRuns), after),
 						textOnlyShare: turnAudit(keptRuns.flatMap((run) => run.notes)).textOnlyShare,
 					},

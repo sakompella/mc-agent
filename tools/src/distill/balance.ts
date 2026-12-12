@@ -1,6 +1,25 @@
 import { createHash } from "node:crypto";
-import type { AuditedRun, Side } from "./audit.ts";
 import { capSummaryShare, type Example, type TurnNote } from "./examples.ts";
+
+/**
+ * Where an exported run went: a side of the split, `capped` (cut by the task cap), `untrained` (no trained tokens once summaries were sampled, so neither capped
+ * nor split, kept here for its turn notes), or `trimmed` (split, then left with no trained tokens when its side's summaries were trimmed to their share).
+ */
+export type Side = "train" | "validation" | "capped" | "untrained" | "trimmed";
+
+/**
+ * An exported run as the audit counts it: its id, task (`taskOf`), episode (`Run.episode`), where it went, its trained tokens after the first summary sample (what
+ * the task cap weighed), its examples as written and its turn notes.
+ */
+export type AuditedRun = {
+	readonly id: string;
+	readonly task: string;
+	readonly episode: string;
+	readonly side: Side;
+	readonly trainedBeforeCap: number;
+	readonly examples: readonly Example[];
+	readonly notes: readonly TurnNote[];
+};
 
 /** What the task cap needs of an exported run: its id, its task (`taskOf`) and its trained tokens, more than none. */
 export type Weighed = { readonly id: string; readonly task: string; readonly trained: number };
@@ -248,7 +267,7 @@ export const chooseCorpus = (exported: readonly Exported[], choice: Choice) => {
 		const examples = file === undefined ? run.examples : run.examples.filter((example) => file.has(example));
 		const side = file !== undefined && trainedIn(examples) === 0 ? "trimmed" : run.side;
 
-		return { id: run.id, task: run.task, episode: run.episode, side, examples, notes: run.notes };
+		return { id: run.id, task: run.task, episode: run.episode, side, trainedBeforeCap: run.trained, examples, notes: run.notes };
 	});
 
 	return { runs, split: split.count };

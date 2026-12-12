@@ -3,8 +3,8 @@ import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
-import { auditLines, corpusAudit, type Side } from "./distill/audit.ts";
-import { chooseCorpus, taskOf } from "./distill/balance.ts";
+import { auditLines, corpusAudit } from "./distill/audit.ts";
+import { chooseCorpus, type Side, taskOf } from "./distill/balance.ts";
 import type { Example, TurnNote } from "./distill/examples.ts";
 import { exportRun, type ExportOptions, type RunExport, type RunSkipped } from "./distill/export.ts";
 import { leftOut, readRun, type Run } from "./distill/select.ts";
@@ -112,7 +112,7 @@ const command = Command.make(
 			Flag.withDefault(0.1),
 			Flag.withDescription("fraction of episodes held out for validation (0 to 1), split per task; a team's players, or a continued run's segments, are one episode"),
 		),
-		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's and the split's run order")),
+		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's run order and the split's episode order")),
 		thinking: Flag.Literals("thinking", ["actions", "thinking"]).pipe(
 			Flag.withDefault("actions"),
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),

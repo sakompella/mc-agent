@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
-import { type AuditedRun, corpusAudit } from "../src/distill/audit.ts";
-import { capTaskShare, chooseCorpus, type Exported, seededOrder, splitRuns, taskCap, taskOf } from "../src/distill/balance.ts";
+import { corpusAudit } from "../src/distill/audit.ts";
+import { type AuditedRun, capTaskShare, chooseCorpus, type Exported, seededOrder, splitRuns, taskCap, taskOf } from "../src/distill/balance.ts";
 import type { Example, TurnNote } from "../src/distill/examples.ts";
 import { tokenStats } from "../src/distill/stats.ts";
 
@@ -58,7 +58,7 @@ test("when whole runs cannot meet the share, the first cut stands and the audit 
 	const example = (trained: number): Example => ({ messages: [], meta: { run: "a", kind: "segment", turns: [0], tokens: trained, trained } });
 
 	const audit = corpusAudit(
-		corpus.map(({ id, task, trained }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", examples: [example(trained)], notes: [] })),
+		corpus.map(({ id, task, trained }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", trainedBeforeCap: trained, examples: [example(trained)], notes: [] })),
 		asked(0.5),
 	);
 
@@ -83,7 +83,7 @@ test("a re-cut chooses from each task's original runs: 90 and 80 against 80 and 
 		const kept = capTaskShare(corpus, 0.5, seed);
 
 		const audit = corpusAudit(
-			corpus.map(({ id, task, trained }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", examples: [example(trained)], notes: [] })),
+			corpus.map(({ id, task, trained }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", trainedBeforeCap: trained, examples: [example(trained)], notes: [] })),
 			asked(0.5),
 		);
 
@@ -212,6 +212,15 @@ test("summaries are trimmed to their share in each file after the task cap and t
 		[0.444, 0, 0.333],
 	]);
 
+	const beforeCap = [0, 0.4].map((validationShare) => {
+		const choice = { summaryShare: 0.25, taskShare: 0.5, validationShare, seed: "seed" };
+		const chosen = chooseCorpus(corpus, choice);
+
+		return corpusAudit(chosen.runs, { ...choice, split: chosen.split }).trained.beforeCap;
+	});
+
+	expect(beforeCap).toEqual([420, 420]);
+
 	const alone = chooseCorpus([exportedRun("x0", "bench/X", [100]), exportedRun("x1", "bench/X", [20], "summary")], { summaryShare: 0.25, taskShare: 1, validationShare: 0.5, seed: "seed" });
 	const audit = corpusAudit(alone.runs, { summaryShare: 0.25, taskShare: 1, split: alone.split });
 
@@ -231,9 +240,9 @@ test("the corpus audit counts tasks, text-only turns in play and trained, untrai
 
 	const audit = corpusAudit(
 		[
-			{ id: "a", episode: "a", task: "bench/T13", side: "train", examples: [example], notes },
-			{ id: "b", episode: "b", task: "bench/T13", side: "capped", examples: [example], notes: [] },
-			{ id: "c", episode: "c", task: "bench/T1", side: "validation", examples: [{ ...example, meta: { ...example.meta, run: "c", trained: 100 } }], notes: [] },
+			{ id: "a", episode: "a", task: "bench/T13", side: "train", trainedBeforeCap: 300, examples: [example], notes },
+			{ id: "b", episode: "b", task: "bench/T13", side: "capped", trainedBeforeCap: 300, examples: [example], notes: [] },
+			{ id: "c", episode: "c", task: "bench/T1", side: "validation", trainedBeforeCap: 100, examples: [{ ...example, meta: { ...example.meta, run: "c", trained: 100 } }], notes: [] },
 		],
 		asked(),
 	);
@@ -248,7 +257,9 @@ test("the corpus audit counts tasks, text-only turns in play and trained, untrai
 test("a share of 1 caps nothing, and the audit warns of a task over half of the trained tokens", () => {
 	const corpus = [...runs("bench/T13", 16), ...runs("bench/T1", 1)];
 	const example: Example = { messages: [], meta: { run: "a", kind: "segment", turns: [0], tokens: 500, trained: 100 } };
-	const audited = (kept: ReadonlySet<string>) => corpus.map(({ id, task }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", examples: [example], notes: [] }));
+
+	const audited = (kept: ReadonlySet<string>) =>
+		corpus.map(({ id, task }): AuditedRun => ({ id, task, episode: id, side: kept.has(id) ? "train" : "capped", trainedBeforeCap: 100, examples: [example], notes: [] }));
 
 	const uncapped = capTaskShare(corpus, 1, "seed");
 	const warned = corpusAudit(audited(uncapped), asked()).warnings;
@@ -265,8 +276,8 @@ test("a task with 10,001 of 20,000 trained tokens is over half, though its share
 	const example = (trained: number): Example => ({ messages: [], meta: { run: "a", kind: "segment", turns: [0], tokens: trained, trained } });
 
 	const audited = (big: number, small: number): AuditedRun[] => [
-		{ id: "a", episode: "a", task: "bench/T13", side: "train", examples: [example(big)], notes: [] },
-		{ id: "b", episode: "b", task: "bench/T1", side: "train", examples: [example(small)], notes: [] },
+		{ id: "a", episode: "a", task: "bench/T13", side: "train", trainedBeforeCap: big, examples: [example(big)], notes: [] },
+		{ id: "b", episode: "b", task: "bench/T1", side: "train", trainedBeforeCap: small, examples: [example(small)], notes: [] },
 	];
 
 	expect(corpusAudit(audited(10_001, 9_999), asked()).warnings).toHaveLength(1);
