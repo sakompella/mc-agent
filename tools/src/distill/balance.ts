@@ -1,6 +1,27 @@
 import { createHash } from "node:crypto";
+import { capSummaryShare, type Example, type TurnNote } from "./examples.ts";
 
-/** What balancing needs of an exported run: its id, its task (`taskOf`) and its trained tokens. */
+/**
+ * Where an exported run went: a side of the split, `capped` (cut by the task cap), `untrained` (no trained tokens once summaries were sampled, so neither capped
+ * nor split, kept here for its turn notes), or `trimmed` (split, then left with no trained tokens when its side's summaries were trimmed to their share).
+ */
+export type Side = "train" | "validation" | "capped" | "untrained" | "trimmed";
+
+/**
+ * An exported run as the audit counts it: its id, task (`taskOf`), episode (`Run.episode`), where it went, its trained tokens after the first summary sample (what
+ * the task cap weighed), its examples as written and its turn notes.
+ */
+export type AuditedRun = {
+	readonly id: string;
+	readonly task: string;
+	readonly episode: string;
+	readonly side: Side;
+	readonly trainedBeforeCap: number;
+	readonly examples: readonly Example[];
+	readonly notes: readonly TurnNote[];
+};
+
+/** What the task cap needs of an exported run: its id, its task (`taskOf`) and its trained tokens, more than none. */
 export type Weighed = { readonly id: string; readonly task: string; readonly trained: number };
 
 /**
@@ -67,15 +88,14 @@ const earlier = (a: bigint, b: bigint): boolean => {
 
 /**
  * The runs of one task whose tokens add up to the most that fits under `cap`, and among subsets of that total the one whose places in the list are lexicographically
- * earliest. Runs that train nothing are kept. Exact while at most `SUM_LIMIT` distinct sums are reached; past that, sums within cap/`SUM_LIMIT` tokens of each other
+ * earliest. Exact while at most `SUM_LIMIT` distinct sums are reached; past that, sums within cap/`SUM_LIMIT` tokens of each other
  * merge into the larger, so the total is a bounded best fit that can fall short of the maximum.
  */
 const fullest = (runs: readonly Weighed[], cap: number): Weighed[] => {
 	if (cap === Number.POSITIVE_INFINITY) return [...runs];
-	const heavy = runs.filter((run) => run.trained > 0);
 	let reached = new Map<number, bigint>([[0, 0n]]);
 
-	for (const [index, run] of heavy.entries()) {
+	for (const [index, run] of runs.entries()) {
 		const next = new Map(reached);
 
 		for (const [total, chosen] of reached) {
@@ -90,7 +110,7 @@ const fullest = (runs: readonly Weighed[], cap: number): Weighed[] => {
 
 	const chosen = reached.get(Math.max(...reached.keys())) ?? 0n;
 
-	return runs.filter((run) => run.trained === 0 || (chosen >> BigInt(heavy.indexOf(run))) % 2n === 1n);
+	return runs.filter((_, index) => (chosen >> BigInt(index)) % 2n === 1n);
 };
 
 type Retained = ReadonlyMap<string, readonly Weighed[]>;
@@ -131,24 +151,124 @@ export const capTaskShare = (runs: readonly Weighed[], share: number, seed: stri
 	return idsOf(settle(first));
 };
 
+/** What the split needs of a run: its id, its task and its episode (`Run.episode`). */
+export type Splittable = { readonly id: string; readonly task: string; readonly episode: string };
+
+/** How many validation episodes a split asked for (`share` of all, rounded) and how many it could hold out, as each task keeps one for training. */
+export type SplitCount = { readonly requested: number; readonly attainable: number };
+
 /**
- * The validation runs of a split that keeps each task's share of runs: `share` of all runs, rounded, held out, each task giving its proportional part (largest
- * remainders first, never every run of a task) in seeded order. A run's examples all go to one side.
+ * How many episodes each task of `sizes` episodes holds out for `share`: never every episode of a task, so each holds out at most all but one. The rounded total, as
+ * far as that room allows, is shared out from each task's proportional part rounded down, then a seat at a time to the task with room whose part is furthest below
+ * its proportional one (the first task on a tie).
  */
-export const splitRuns = (runs: readonly { readonly id: string; readonly task: string }[], share: number, seed: string): Set<string> => {
-	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()].toSorted(([a], [b]) => a.localeCompare(b));
-	const wanted = Math.round(share * runs.length);
-	const exact = byTask.map(([, list]) => share * list.length);
-	const parts = exact.map(Math.floor);
-	const spare = byTask.map((_, index) => index).toSorted((a, b) => (exact[b] ?? 0) - (parts[b] ?? 0) - ((exact[a] ?? 0) - (parts[a] ?? 0)) || a - b);
+const apportion = (sizes: readonly number[], share: number) => {
+	const room = sizes.map((size) => Math.max(0, size - 1));
+	const exact = sizes.map((size) => share * size);
+	const parts = exact.map((part, index) => Math.min(Math.floor(part), room[index] ?? 0));
+	const requested = Math.round(share * sum(sizes));
+	const attainable = Math.min(requested, sum(room));
+	const deficit = (index: number): number => (exact[index] ?? 0) - (parts[index] ?? 0);
 
-	for (const index of spare.slice(0, Math.max(0, wanted - sum(parts)))) parts[index] = (parts[index] ?? 0) + 1;
+	while (sum(parts) < attainable) {
+		const next = parts.flatMap((part, index) => (part < (room[index] ?? 0) ? [index] : [])).toSorted((a, b) => deficit(b) - deficit(a) || a - b)[0] ?? 0;
 
-	return new Set(
-		byTask.flatMap(([, list], index) =>
-			seededOrder(list, seed)
-				.slice(0, Math.min(parts[index] ?? 0, list.length - 1))
-				.map((run) => run.id),
+		parts[next] = (parts[next] ?? 0) + 1;
+	}
+
+	return { parts, count: { requested, attainable } satisfies SplitCount };
+};
+
+/**
+ * The validation runs of a split that keeps each task's share of episodes, and how many episodes it asked for and could hold out: each task holds out its part
+ * (`apportion`) of its episodes in seeded order, and every run of an episode goes to the episode's side, so teammates and the segments of a continued run are never
+ * split apart. A run's examples all go to one side.
+ */
+export const splitRuns = (runs: readonly Splittable[], share: number, seed: string) => {
+	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()]
+		.toSorted(([a], [b]) => a.localeCompare(b))
+		.map(([, list]) => [...Map.groupBy(list, (run) => run.episode).entries()].map(([id, members]) => ({ id, members })));
+
+	const { parts, count } = apportion(
+		byTask.map((episodes) => episodes.length),
+		share,
+	);
+
+	const validation = new Set(
+		byTask.flatMap((episodes, index) =>
+			seededOrder(episodes, seed)
+				.slice(0, parts[index] ?? 0)
+				.flatMap((episode) => episode.members.map((run) => run.id)),
 		),
 	);
+
+	return { validation, count };
+};
+
+/** An exported run as the corpus is chosen from it: its id, task (`taskOf`), episode (`Run.episode`), examples and turn notes. */
+export type Exported = Splittable & { readonly examples: readonly Example[]; readonly notes: readonly TurnNote[] };
+
+/** How the corpus is chosen: the most share of summary-writing and of any one task's trained tokens, the share of episodes held out, and the seed of both cuts. */
+export type Choice = { readonly summaryShare: number; readonly taskShare: number; readonly validationShare: number; readonly seed: string };
+
+const trainedIn = (examples: readonly Example[]): number => sum(examples.map((example) => example.meta.trained));
+
+/**
+ * Where each exported run goes, and the validation episodes asked for and attainable (`splitRuns`). Summary-writing examples are sampled to their share
+ * (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for the audit but neither capped nor split; the others are cut to the task share
+ * (`capTaskShare`) and split by episode (`splitRuns`). Each side's summaries are then sampled again to their share of that side's tokens, as the cut and the split
+ * change what the first sample measured against; a run left with no trained tokens is `trimmed`, in neither file.
+ */
+export const chooseCorpus = (exported: readonly Exported[], choice: Choice) => {
+	const sampled = new Set(
+		capSummaryShare(
+			exported.flatMap((run) => run.examples),
+			choice.summaryShare,
+		),
+	);
+
+	const weighed = exported.map((run) => {
+		const examples = run.examples.filter((example) => sampled.has(example));
+
+		return { ...run, examples, trained: trainedIn(examples) };
+	});
+
+	const trained = weighed.filter((run) => run.trained > 0);
+	const kept = capTaskShare(trained, choice.taskShare, choice.seed);
+
+	const split = splitRuns(
+		trained.filter((run) => kept.has(run.id)),
+		choice.validationShare,
+		choice.seed,
+	);
+
+	const sideOf = (run: (typeof weighed)[number]): Side => {
+		if (run.trained === 0) return "untrained";
+
+		if (!kept.has(run.id)) return "capped";
+
+		return split.validation.has(run.id) ? "validation" : "train";
+	};
+
+	const sided = weighed.map((run) => ({ ...run, side: sideOf(run) }));
+
+	const trimmed = (side: Side): Set<Example> =>
+		new Set(
+			capSummaryShare(
+				sided.flatMap((run) => (run.side === side ? run.examples : [])),
+				choice.summaryShare,
+			),
+		);
+
+	const files = { train: trimmed("train"), validation: trimmed("validation") };
+
+	const runs = sided.map((run): AuditedRun => {
+		const file = run.side === "train" || run.side === "validation" ? files[run.side] : undefined;
+		const examples = file === undefined ? run.examples : run.examples.filter((example) => file.has(example));
+		const side = file !== undefined && trainedIn(examples) === 0 ? "trimmed" : run.side;
+
+		return { id: run.id, task: run.task, episode: run.episode, side, trainedBeforeCap: run.trained, examples, notes: run.notes };
+	});
+
+	return { runs, split: split.count };
 };

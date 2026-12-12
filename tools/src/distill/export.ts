@@ -40,6 +40,8 @@ export type RunExport = {
 	readonly compactions: number;
 	readonly summaries: { readonly input: number; readonly output: number; readonly cached: number };
 	readonly tail: TailWhy | null;
+	/** Whether the false-claim check could not judge the run's dig claims (`falseClaims`), which is not the same as finding none. */
+	readonly claimsUnchecked: boolean;
 };
 
 /** A number in [0, 1) fixed by `text`. */
@@ -74,7 +76,7 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 	if (transcript.tools.some((tool) => tool.name === "compact")) return { kind: "skipped", why: "it has the compact tool (shelley compaction)" };
 
 	if (transcript.messages.some((message) => historyMessage(message) === undefined)) return { kind: "skipped", why: "main conversation contains images: teacher actions depend on unseen input" };
-	const tail = tailStart(play, run.team);
+	const tail = tailStart(play, run.teamRun !== undefined);
 	const tailAt = transcript.messages.findIndex((message) => message.role === "assistant" && tail !== undefined && message.timestamp >= tail.at);
 	const messages = tailAt < 0 ? transcript.messages : transcript.messages.slice(0, tailAt);
 
@@ -132,7 +134,8 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 		).windows;
 
 	const windows = options.dryRun === true ? wholeWindows(messages) : await replayed();
-	const claimed = options.keepFalseClaims === true ? [] : [...claimTurns(messages, play, falseClaims(run.runDir, run.objective, run.player))].map((at): [number, Withheld] => [at, "false-claim"]);
+	const claims = options.keepFalseClaims === true ? [] : falseClaims(run);
+	const claimed = [...claimTurns(messages, play, claims ?? [])].map((at): [number, Withheld] => [at, "false-claim"]);
 	const withheld = new Map<number, Withheld>([...claimed, ...(options.keepIdle === true ? [] : withheldTurns(messages, play, run.objective))]);
 
 	const { examples, notes } = cutExamples(
@@ -145,5 +148,5 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 
 	const fitting = summaryExamples.filter((example) => example.meta.tokens <= options.window && example.meta.trained > 0);
 
-	return { kind: "exported", examples: [...fitting, ...examples], notes, compactions: summaries.length, summaries: spent, tail: tail?.why ?? null };
+	return { kind: "exported", examples: [...fitting, ...examples], notes, compactions: summaries.length, summaries: spent, tail: tail?.why ?? null, claimsUnchecked: claims === undefined };
 };

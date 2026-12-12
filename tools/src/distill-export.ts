@@ -3,9 +3,9 @@ import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
-import { type AuditedRun, auditLines, corpusAudit } from "./distill/audit.ts";
-import { capTaskShare, splitRuns, taskOf } from "./distill/balance.ts";
-import { capSummaryShare, type Example, type TurnNote } from "./distill/examples.ts";
+import { auditLines, corpusAudit } from "./distill/audit.ts";
+import { chooseCorpus, type Side, taskOf } from "./distill/balance.ts";
+import type { Example, TurnNote } from "./distill/examples.ts";
 import { exportRun, type ExportOptions, type RunExport, type RunSkipped } from "./distill/export.ts";
 import { leftOut, readRun, type Run } from "./distill/select.ts";
 import { tokenStats, turnStats } from "./distill/stats.ts";
@@ -19,31 +19,6 @@ const sliceOrder = (runs: readonly Run[]): Run[] => runs.toSorted((a, b) => crea
 
 /** A dry run's writer: a dry run replays nothing, so no summary is asked for. */
 const noWriter: Writer = () => Promise.reject(new Error("a dry run asks for no summary"));
-
-/** The exported runs, balanced: each with its task, whether the task cap kept it and its side of the split. */
-const balance = (exported: readonly (RunExport & { readonly run: Run })[], taskShare: number, validationShare: number, seed: string): AuditedRun[] => {
-	const weighed = exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), trained: result.examples.reduce((sum, example) => sum + example.meta.trained, 0), result }));
-	const kept = capTaskShare(weighed, taskShare, seed);
-
-	const validation = splitRuns(
-		weighed.filter((run) => kept.has(run.id)),
-		validationShare,
-		seed,
-	);
-
-	return weighed.map(({ id, task, result }) => ({ id, task, kept: kept.has(id), validation: validation.has(id), examples: result.examples, notes: result.notes }));
-};
-
-/** Where each run went: `train`, `validation`, `capped` (exported, then cut by the task cap), or null when it was not exported. */
-const sideOf = (audited: ReadonlyMap<string, AuditedRun>, id: string): string | null => {
-	const run = audited.get(id);
-
-	if (run === undefined) return null;
-
-	if (!run.kept) return "capped";
-
-	return run.validation ? "validation" : "train";
-};
 
 /** Exports `runs` `concurrency` at a time; each run's summaries are asked for in order, as each starts from the one before. */
 const exportAll = async (
@@ -133,8 +108,11 @@ const command = Command.make(
 				"most fraction of trained tokens from any one task (0 to 1), cut by whole runs in seeded order; the default 1 caps nothing, and the audit warns of a task over half (pass 0.5 to cap)",
 			),
 		),
-		validationShare: Flag.Finite("validation-share").pipe(Flag.withDefault(0.1), Flag.withDescription("fraction of exported runs held out for validation (0 to 1), split per task")),
-		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's and the split's run order")),
+		validationShare: Flag.Finite("validation-share").pipe(
+			Flag.withDefault(0.1),
+			Flag.withDescription("fraction of episodes held out for validation (0 to 1), split per task; a team's players, or a continued run's segments, are one episode"),
+		),
+		splitSeed: Flag.String("split-seed").pipe(Flag.withDefault("distill-split-v1"), Flag.withDescription("seed of the task cap's run order and the split's episode order")),
 		thinking: Flag.Literals("thinking", ["actions", "thinking"]).pipe(
 			Flag.withDefault("actions"),
 			Flag.withDescription("targets with Claude's thinking in Inkling's thinking channel, or only its words and tool calls"),
@@ -228,26 +206,17 @@ const command = Command.make(
 				return result?.kind === "exported" ? [{ ...result, run }] : [];
 			});
 
-			const sampled = new Set(
-				capSummaryShare(
-					exported.flatMap((result) => result.examples),
-					flags.summaryShare,
-				),
+			const { runs: audited, split } = chooseCorpus(
+				exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), episode: result.run.episode, examples: result.examples, notes: result.notes })),
+				{ summaryShare: flags.summaryShare, taskShare: flags.taskShare, validationShare: flags.validationShare, seed: flags.splitSeed },
 			);
 
-			const audited = balance(
-				exported.map((result) => ({ ...result, examples: result.examples.filter((example) => sampled.has(example)) })),
-				flags.taskShare,
-				flags.validationShare,
-				flags.splitSeed,
-			);
-
-			const side = (validation: boolean): Example[] => audited.flatMap((run) => (run.kept && run.validation === validation ? run.examples : []));
-			const [train, validation] = [side(false), side(true)];
+			const side = (name: Side): Example[] => audited.flatMap((run) => (run.side === name ? run.examples : []));
+			const [train, validation] = [side("train"), side("validation")];
 			const examples = [...train, ...validation];
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
-			const audit = corpusAudit(audited, flags.taskShare);
-			const sides = new Map(audited.map((run) => [run.id, run]));
+			const audit = corpusAudit(audited, { taskShare: flags.taskShare, summaryShare: flags.summaryShare, split });
+			const sides = new Map(audited.map((run) => [run.id, run.side]));
 			const out = resolve(flags.out);
 			const replayed = !flags.dryRun;
 
@@ -267,6 +236,7 @@ const command = Command.make(
 					withRecord: runs.length,
 					selected: chosen.length,
 					exported: exported.length,
+					claimsUnchecked: exported.filter((result) => result.claimsUnchecked).length,
 					leftOut: Object.fromEntries(
 						Map.groupBy(
 							[...reasons.values()].flatMap((why) => (why === undefined ? [] : [why.startsWith("main model ") ? "main model" : why])),
@@ -302,6 +272,12 @@ const command = Command.make(
 				),
 			};
 
+			if (!flags.dryRun && train.length === 0) {
+				yield* Console.log(auditLines(audit).join("\n"));
+
+				return yield* fail("distill-export", `no run has a trained token on the train side, so ${out} is left as it was`);
+			}
+
 			mkdirSync(out, { recursive: true });
 
 			if (!flags.dryRun) {
@@ -313,17 +289,19 @@ const command = Command.make(
 			writeFileSync(join(out, "turns.jsonl"), lines(notes));
 			writeFileSync(
 				join(out, "runs.jsonl"),
-				lines(runs.map((run) => ({ ...run, taskKey: taskOf(run), leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)), side: sideOf(sides, run.id) }))),
+				lines(runs.map((run) => ({ ...run, taskKey: taskOf(run), leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)), side: sides.get(run.id) ?? null }))),
 			);
 			writeFileSync(join(out, "stats.json"), `${JSON.stringify(stats, null, 2)}\n`);
 			yield* Console.log(auditLines(audit).join("\n"));
 
 			for (const warning of audit.warnings) yield* Console.error(`warning: ${warning}`);
+
+			if (stats.runs.claimsUnchecked > 0) yield* Console.error(`warning: ${stats.runs.claimsUnchecked} exported runs had dig claims no server telemetry could check`);
 			yield* Console.log(JSON.stringify(stats.all));
 		}),
 ).pipe(
 	Command.withDescription(
-		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share when --task-share asks, splits train and validation by run per task, and prints a corpus audit. Needs the training project (training/) synced.",
+		"Exports recorded runs as Tinker cookbook conversations in the main loop's protocol as Inkling's proxy renders it, each run replayed under Inkling's compaction with summaries Claude writes from the game summary's prompt, then caps each task's share when --task-share asks, splits train and validation by episode per task, and prints a corpus audit. Needs the training project (training/) synced.",
 	),
 );
 

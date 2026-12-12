@@ -47,6 +47,21 @@ test("a run that failed after play because its manifest was misread is scored ag
 	expect((await rescored(runDir)).row.after.failure).toStartWith("ScoreNotRecorded: the agent's records read now (outcome finished)");
 });
 
+test("a team player whose run failed after play reads the server telemetry of the team run its recovered score names", async () => {
+	const failure = { type: "RunFailed", message: "agent exit 0 without an outcome in /elsewhere/records/manifest.json" };
+	const runDir = recorded("member-258", { runId: "member-258", family: "bench", task: "T13", failure }, { outcome: { ended: "finished", idleS: 0, quietS: 0, lastTurnS: 880, nudges: 0 } });
+	const teamDir = join(root, "logs", "runs", "team-258");
+
+	mkdirSync(teamDir, { recursive: true });
+	writeFileSync(join(teamDir, "server.jsonl"), `${JSON.stringify({ tick: 1, type: "tick", ms: 0, player: "lamo", world: "world" })}\n`);
+	writeFileSync(
+		join(runDir, "verifier.json"),
+		JSON.stringify({ rewards: { done: 1 }, end: "time", done: true, time_to_done_s: 610.2, run_s: 900, milestones: {}, deaths: 0, bench: { team_run: "team-258" } }),
+	);
+
+	expect((await rescored(runDir)).row.after.status).toBe("off-world");
+});
+
 test("a team player that spent its run in a rate-limit cooldown, scored ok when recorded, is unavailable now (#5)", async () => {
 	const pauses = [32, 64, 128, 256, 512].map((wait, index) => ({ t: iso(10 + index * 160), kind: "rate-limit-wait", service: "main", status: 429, wait_ms: wait * 1000, retry_after_ms: null }));
 

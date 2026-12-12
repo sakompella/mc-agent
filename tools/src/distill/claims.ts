@@ -156,15 +156,21 @@ const observe = (state: DigState, event: Event): void => {
 	if (event.type === "block_place") state.placed += 1;
 };
 
+/** What the claim check reads of a run: the directory with its server telemetry (`serverDirOf`), its objective, its player, and its team run when it played in one. */
+export type ClaimSource = { readonly serverDir: string; readonly objective: string; readonly player: string | undefined; readonly teamRun: string | undefined };
+
 /**
  * Progress and completion claims in server chat about digging, pillaring and climbing out, each checked against the player's telemetry at the time of its line: blocks
  * broken since the attempt started, blocks placed, and the height a few seconds later. Hedged lines (negations, plans) are not assessed. No server data enters training
- * examples. Only `player`'s lines are judged, every player's when it is undefined (a record that does not name its player).
+ * examples. Only `player`'s lines are judged, every player's when it is undefined (a record alone that does not name its player). Undefined when a dig is not checked:
+ * the run has no telemetry, or it is a team record that names no player, as its team's telemetry holds every player's chat.
  */
-export const falseClaims = (runDir: string, objective: string, player: string | undefined): ClaimMismatch[] => {
-	const path = join(runDir, "server.jsonl");
+export const falseClaims = ({ serverDir, objective, player, teamRun }: ClaimSource): ClaimMismatch[] | undefined => {
+	const path = join(serverDir, "server.jsonl");
 
-	if (!existsSync(path) || !/dig/i.test(objective)) return [];
+	if (!/dig/i.test(objective)) return [];
+
+	if (!existsSync(path) || (teamRun !== undefined && player === undefined)) return undefined;
 	const goal = goalOf(objective);
 
 	const events = serverEvents(readFileSync(path, "utf8"))

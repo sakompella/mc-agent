@@ -2,6 +2,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { basename, join, resolve } from "node:path";
 import { Console, Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import { agentDirOf } from "./distill/select.ts";
 import { type FailureTag, LIMITS, type TaggedRun, tagRun } from "./distill/tags.ts";
 import { CHECKOUT, runTool } from "./tool.ts";
@@ -20,7 +21,9 @@ const TagRecord = Schema.Struct({
 		Schema.NullOr(
 			Schema.Struct({
 				done: Schema.optionalKey(Schema.NullOr(Schema.Boolean)),
-				bench: Schema.optionalKey(Schema.NullOr(Schema.Struct({ said: Schema.optionalKey(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))) }))),
+				bench: Schema.optionalKey(
+					Schema.NullOr(Schema.Struct({ said: Schema.optionalKey(Schema.NullOr(Schema.Union([Schema.String, Schema.Number]))), team_run: Schema.optionalKey(Schema.NullOr(Schema.String)) })),
+				),
 			}),
 		),
 	),
@@ -31,8 +34,9 @@ const decode = Schema.decodeUnknownOption(TagRecord);
 /** What the tags read of the run in `dir`, from its record. */
 export const taggedRunOf = (dir: string, record: typeof TagRecord.Type): TaggedRun => ({
 	objective: record.task.objective,
-	runDir: dir,
+	serverDir: serverDirOf(dir, record.verifier?.bench?.team_run ?? undefined),
 	player: record.trial?.player ?? undefined,
+	teamRun: record.verifier?.bench?.team_run ?? undefined,
 	done: record.verifier?.done === true,
 	said: record.verifier?.bench?.said === undefined ? undefined : record.verifier.bench.said !== null,
 	frames: record.agent.switches?.["frames"] !== false,

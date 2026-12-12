@@ -1,5 +1,5 @@
 import { hostname } from "node:os";
-import { relative } from "node:path";
+import { dirname, join, relative, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Schema, type Types } from "effect";
 import { parseRecordedManifest, type RecordedManifest } from "../../sandbox/src/records.ts";
 import { RunFailed, writeAtomic } from "./world-backup.ts";
@@ -38,6 +38,9 @@ export const SPEC = "spec.json";
 export const AGENT_SPEC = "agent-spec.json";
 
 export const CLIENT_FRAMES_DIR = "client-frames";
+
+/** The directory with a run's server telemetry (`server.jsonl`): for a team player, its team run's (`teamRun`, the verifier's `bench.team_run`) beside `runDir`; else `runDir`. */
+export const serverDirOf = (runDir: string, teamRun: string | undefined): string => (teamRun === undefined ? runDir : join(dirname(resolve(runDir)), teamRun));
 
 const CLIENT_FRAMES = `${CLIENT_FRAMES_DIR}/index.jsonl`;
 

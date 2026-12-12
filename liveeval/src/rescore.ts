@@ -5,7 +5,7 @@ import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedO
 import type { AgentReport } from "./contestant.ts";
 import { agentReport, RECORDS_FAILURES } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
-import { RECORD, type Scored, type Validity, type Verifier, VERIFIER, writeRescored } from "./run-files.ts";
+import { RECORD, type Scored, serverDirOf, type Validity, type Verifier, VERIFIER, writeRescored } from "./run-files.ts";
 import { readRecord, RecordUnreadable } from "./run-records.ts";
 import { WORLD } from "./worlds.ts";
 
@@ -51,11 +51,11 @@ const agentDirOf = (runDir: string, record: RunRecord): string => {
 	return manifest === undefined ? join(dirname(dirname(resolve(runDir))), "programming-runs", basename(resolve(runDir))) : dirname(dirname(resolve(runDir, manifest)));
 };
 
-/** Where the run's server telemetry is: its own directory, or a team player's team run's beside it. */
-const serverDirOf = (runDir: string, record: RunRecord): string => {
-	const teamRun = record.outcome === "scored" ? record.verifier.bench?.["team_run"] : undefined;
+/** The team run a team player's score names. */
+const teamRunOf = (verifier: Verifier): string | undefined => {
+	const teamRun = verifier.bench?.["team_run"];
 
-	return Predicate.isString(teamRun) ? join(dirname(resolve(runDir)), teamRun) : runDir;
+	return Predicate.isString(teamRun) ? teamRun : undefined;
 };
 
 const decodeVerifier = Schema.decodeUnknownEffect(VerifierSection);
@@ -198,7 +198,8 @@ export const rescoreRun = (runDir: string) =>
 
 		const availability = availabilityOf(report.pauses.outages, !team);
 		const recorded: Validity | undefined = record.outcome === "scored" ? record.validity : undefined;
-		const telemetry = yield* serverTelemetryIn(serverDirOf(runDir, record)).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDirOf(runDir, record), reason: error.message })));
+		const serverDir = serverDirOf(runDir, teamRunOf(verifier));
+		const telemetry = yield* serverTelemetryIn(serverDir).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDir, reason: error.message })));
 		const offWorld = startedOffWorld(telemetry, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
 		const validity = validityAgain(report, { live: team ? undefined : recorded, team, offWorld, availability, optionsChanged: recorded?.client_options_changed ?? [] });
 		const scored = scoredAgain(record, verifier, validity, report);
