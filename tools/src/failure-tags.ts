@@ -34,7 +34,7 @@ const decode = Schema.decodeUnknownOption(TagRecord);
 /** What the tags read of the run in `dir`, from its record. */
 export const taggedRunOf = (dir: string, record: typeof TagRecord.Type): TaggedRun => ({
 	objective: record.task.objective,
-	serverDir: serverDirOf(dir, record.verifier?.bench?.team_run),
+	serverDir: serverDirOf(dir, record.verifier?.bench?.team_run ?? undefined),
 	player: record.trial?.player ?? undefined,
 	teamRun: record.verifier?.bench?.team_run ?? undefined,
 	done: record.verifier?.done === true,

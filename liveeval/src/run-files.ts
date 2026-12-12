@@ -40,7 +40,7 @@ export const AGENT_SPEC = "agent-spec.json";
 export const CLIENT_FRAMES_DIR = "client-frames";
 
 /** The directory with a run's server telemetry (`server.jsonl`): for a team player, its team run's (`teamRun`, the verifier's `bench.team_run`) beside `runDir`; else `runDir`. */
-export const serverDirOf = (runDir: string, teamRun: string | null | undefined): string => (teamRun === undefined || teamRun === null ? runDir : join(dirname(resolve(runDir)), teamRun));
+export const serverDirOf = (runDir: string, teamRun: string | undefined): string => (teamRun === undefined ? runDir : join(dirname(resolve(runDir)), teamRun));
 
 const CLIENT_FRAMES = `${CLIENT_FRAMES_DIR}/index.jsonl`;
 

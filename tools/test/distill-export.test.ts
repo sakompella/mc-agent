@@ -3,10 +3,10 @@ import { Database } from "bun:sqlite";
 import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import type { AssistantMessage, Message } from "../../sandbox/src/records.ts";
 import { exportRun } from "../src/distill/export.ts";
 import type { Run } from "../src/distill/select.ts";
-import { serverDirOf } from "@lamo/liveeval/run-files";
 import { apiMisuse } from "../src/distill/tags.ts";
 
 const assistant = (content: AssistantMessage["content"], timestamp = 0): AssistantMessage => ({
