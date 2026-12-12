@@ -19,6 +19,7 @@ import type { BridgeKey } from "./port.ts";
 import type { InputBody } from "./bridge-port.ts";
 import { ControlRefusal, LeaseBody, Reasons, Stamp, type ControlRequest } from "./control-wire.ts";
 import { LeaseKeeper, type LeaseFactory, type Lease, type RenewalEvent } from "./lease.ts";
+import { OrderedSender } from "./ordered-sender.ts";
 
 const Stopped = Type.Object({ ...Stamp, generation: Type.Integer(), fencedAtMs: Type.Number() });
 
@@ -75,7 +76,7 @@ const refusal = (reason: string | undefined): SubmitRefusal => {
 
 /** The mod's control session: its clock, ordered input and stop, and the lease, which `lease` keeps (by default on this thread). A lost session can be taken again with `retake`. */
 export class ModControl {
-	private current: { session: ControlSession; sender: Promise<void> } | null = null;
+	private current: { session: ControlSession; sender: OrderedSender } | null = null;
 	private offset = 0;
 	private readonly lease: Lease;
 
@@ -125,7 +126,7 @@ export class ModControl {
 		const { session, offset } = acquired.value;
 		this.setBoot(session.boot);
 		this.offset = offset;
-		this.current = { session, sender: Promise.resolve() };
+		this.current = { session, sender: new OrderedSender() };
 
 		return Result.ok(session);
 	}
@@ -150,22 +151,15 @@ export class ModControl {
 		return this.clock.now() + this.offset;
 	}
 
-	submit(command: SubmitCommand, input: InputBody): PortResult<AdmissionReceipt> {
+	/** Sends `command` through the session's ordered sender. Each send sizes a hold from the time left to the deadline. */
+	submit(command: SubmitCommand, input: InputBody, signal?: AbortSignal): PortResult<AdmissionReceipt> {
 		const current = this.current;
 
 		if (current === null) return Promise.resolve(this.error("session lost"));
 
-		const sent = current.sender.then(() => {
-			if (this.current !== current) return this.error<AdmissionReceipt>("session lost");
+		const send = () => this.send(command, input.hold === undefined ? input : { ...input, hold_ms: Math.min(input.hold_ms ?? 5000, Math.max(1, Math.floor(command.deadline - this.now()))) });
 
-			if (input.hold !== undefined) input.hold_ms = Math.min(input.hold_ms ?? 5000, Math.max(1, Math.floor(command.deadline - this.now())));
-
-			return this.send(command, input);
-		});
-
-		current.sender = sent.then(() => undefined);
-
-		return sent;
+		return current.sender.submit(send, { signal, lost: () => this.current !== current });
 	}
 
 	private async send(command: SubmitCommand, input: InputBody): PortResult<AdmissionReceipt> {

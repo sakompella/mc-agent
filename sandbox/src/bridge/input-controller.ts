@@ -54,7 +54,7 @@ const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput =>
 const REFUSAL: Record<SubmitRefusal, Rejection> = {
 	expired: "expired",
 	"stale-generation": "stale-fence",
-	"bad-sequence": "unsupported",
+	"bad-sequence": "bad-sequence",
 	"boot-mismatch": "stale-frame",
 	"queue-full": "unsupported",
 	unsupported: "unsupported",
@@ -79,7 +79,7 @@ const commandSeen = (mine: CommandStatus | undefined, command: CommandId, leaseO
 	return { kind: "waiting" };
 };
 
-/** `sentAt` is when the first attempt went to the bridge. */
+/** `sentAt` is when the command went to the port. */
 type Submitted = { receipt: AdmissionReceipt; sentAt: Instant } | { unknown: CommandId };
 
 const SLOTS: readonly InputSlot[] = ["hold", "pulse"];
@@ -277,15 +277,10 @@ export class InputController {
 		if (control === null || sync === null) return { unknown: commandId };
 		const sequence = ++this.sequence;
 		const sentAt = instant(this.deps.clock.now());
+		const command = { session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input };
+		const sent = await this.deps.port.submit(command, entry.abort.signal);
 
-		// An entry that a stop ended sends no retry: the revoke may already have moved the generation it would be sent under.
-		for (let attempt = 0; attempt < 2 && !entry.abort.signal.aborted; attempt++) {
-			const sent = await this.deps.port.submit({ session: control.id, generation: this.generation, sequence, commandId, sourceFrame: frame, deadline: this.toBridge(deadline, sync), input });
-
-			if (sent.isOk()) return { receipt: sent.value, sentAt };
-		}
-
-		return { unknown: commandId };
+		return sent.isOk() ? { receipt: sent.value, sentAt } : { unknown: commandId };
 	}
 
 	private runOneShot(entry: Running, input: BridgeInput, frame: BridgeFrameRef) {

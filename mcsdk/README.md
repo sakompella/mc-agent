@@ -116,7 +116,7 @@ A plumbing `error` is a `PlumbingError` with a `kind` and the `phase` it failed 
 | `StaleCommand` | ownership | the broker refused the input as older than its fence |
 | `StaleScreen` | application | the screen a `gui.click` was chosen on is gone |
 | `ScreenNotClickable` | application | the open screen takes no click there: only item menus take clicks, the death screen none. Do not retry it |
-| `Busy` | dispatch | the input could not be sent in time, a rate limit was reached, or this execution exceeded the refusal rate limit. An input the client refused carries a `reason`: `expired` (its deadline passed before the client could apply it) or `unsupported` (the client cannot take it); a rate limit has none |
+| `Busy` | dispatch | the input could not be sent in time, a rate limit was reached, or this execution exceeded the refusal rate limit. An input the client refused carries a `reason`: `expired` (its deadline passed before the client could apply it) or `unsupported` (the client cannot take it); a rate limit, or an input that reached the client out of order, has none |
 | `ClientGone` | dispatch | the game client or the broker does not answer |
 | `ApplicationUnknown` | application | the input may or may not have been applied; `command` names it |
 | `Cancelled` | ownership | another execution took control (`preempted`) or this one lost it (`control-lost`) |

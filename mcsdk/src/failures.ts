@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import type { BusyReason, Failure } from "./public.ts";
 import type { BotError, BotProblem, BotRefusal } from "./public-bot.ts";
 
-/** What a `Busy` error is told, by why the client refused the input: no `reason` is a rate limit. */
+/** What a `Busy` error is told, by why the client refused the input: no `reason` is a rate limit, or an input that reached the client out of order. */
 const busyFailure = (reason: BusyReason | undefined): Failure => {
 	if (reason === "expired") return { code: "timeout", hint: "the client did not apply the input in time: observe to see where things are, then call again" };
 
