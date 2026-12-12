@@ -135,39 +135,55 @@ export const capTaskShare = (runs: readonly Weighed[], share: number, seed: stri
 /** What the split needs of a run: its id, its task and its episode (`Run.episode`). */
 export type Splittable = { readonly id: string; readonly task: string; readonly episode: string };
 
-/** How many episodes each task of `sizes` episodes holds out for `share`: its proportional part of the rounded total, largest remainders first, never every episode. */
-const apportion = (sizes: readonly number[], share: number): number[] => {
-	const wanted = Math.round(share * sum(sizes));
+/** How many validation episodes a split asked for (`share` of all, rounded) and how many it could hold out, as each task keeps one for training. */
+export type SplitCount = { readonly requested: number; readonly attainable: number };
+
+/**
+ * How many episodes each task of `sizes` episodes holds out for `share`: never every episode of a task, so each holds out at most all but one. The rounded total, as
+ * far as that room allows, is shared out from each task's proportional part rounded down, then a seat at a time to the task with room whose part is furthest below
+ * its proportional one (the first task on a tie).
+ */
+const apportion = (sizes: readonly number[], share: number) => {
+	const room = sizes.map((size) => Math.max(0, size - 1));
 	const exact = sizes.map((size) => share * size);
-	const parts = exact.map(Math.floor);
-	const spare = sizes.map((_, index) => index).toSorted((a, b) => (exact[b] ?? 0) - (parts[b] ?? 0) - ((exact[a] ?? 0) - (parts[a] ?? 0)) || a - b);
+	const parts = exact.map((part, index) => Math.min(Math.floor(part), room[index] ?? 0));
+	const requested = Math.round(share * sum(sizes));
+	const attainable = Math.min(requested, sum(room));
+	const deficit = (index: number): number => (exact[index] ?? 0) - (parts[index] ?? 0);
 
-	for (const index of spare.slice(0, Math.max(0, wanted - sum(parts)))) parts[index] = (parts[index] ?? 0) + 1;
+	while (sum(parts) < attainable) {
+		const next = parts.flatMap((part, index) => (part < (room[index] ?? 0) ? [index] : [])).toSorted((a, b) => deficit(b) - deficit(a) || a - b)[0] ?? 0;
 
-	return parts.map((part, index) => Math.min(part, (sizes[index] ?? 0) - 1));
+		parts[next] = (parts[next] ?? 0) + 1;
+	}
+
+	return { parts, count: { requested, attainable } satisfies SplitCount };
 };
 
 /**
- * The validation runs of a split that keeps each task's share of episodes: each task holds out its part (`apportion`) of its episodes in seeded order, and every run
- * of an episode goes to the episode's side, so teammates and the segments of a continued run are never split apart. A run's examples all go to one side.
+ * The validation runs of a split that keeps each task's share of episodes, and how many episodes it asked for and could hold out: each task holds out its part
+ * (`apportion`) of its episodes in seeded order, and every run of an episode goes to the episode's side, so teammates and the segments of a continued run are never
+ * split apart. A run's examples all go to one side.
  */
-export const splitRuns = (runs: readonly Splittable[], share: number, seed: string): Set<string> => {
+export const splitRuns = (runs: readonly Splittable[], share: number, seed: string) => {
 	const byTask = [...Map.groupBy(runs, (run) => run.task).entries()]
 		.toSorted(([a], [b]) => a.localeCompare(b))
 		.map(([, list]) => [...Map.groupBy(list, (run) => run.episode).entries()].map(([id, members]) => ({ id, members })));
 
-	const parts = apportion(
+	const { parts, count } = apportion(
 		byTask.map((episodes) => episodes.length),
 		share,
 	);
 
-	return new Set(
+	const validation = new Set(
 		byTask.flatMap((episodes, index) =>
 			seededOrder(episodes, seed)
 				.slice(0, parts[index] ?? 0)
 				.flatMap((episode) => episode.members.map((run) => run.id)),
 		),
 	);
+
+	return { validation, count };
 };
 
 /** An exported run as the corpus is chosen from it: its id, task (`taskOf`), episode (`Run.episode`), examples and turn notes. */
@@ -179,10 +195,10 @@ export type Choice = { readonly summaryShare: number; readonly taskShare: number
 const trainedIn = (examples: readonly Example[]): number => sum(examples.map((example) => example.meta.trained));
 
 /**
- * Where each exported run goes. Summary-writing examples are sampled to their share (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for
+ * Where each exported run goes, and the validation episodes asked for and attainable (`splitRuns`). Summary-writing examples are sampled to their share (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for
  * the audit but neither capped nor split; the others are cut to the task share (`capTaskShare`) and split by episode (`splitRuns`).
  */
-export const chooseCorpus = (exported: readonly Exported[], choice: Choice): AuditedRun[] => {
+export const chooseCorpus = (exported: readonly Exported[], choice: Choice) => {
 	const sampled = new Set(
 		capSummaryShare(
 			exported.flatMap((run) => run.examples),
@@ -199,7 +215,7 @@ export const chooseCorpus = (exported: readonly Exported[], choice: Choice): Aud
 	const trained = weighed.filter((run) => run.trained > 0);
 	const kept = capTaskShare(trained, choice.taskShare, choice.seed);
 
-	const validation = splitRuns(
+	const split = splitRuns(
 		trained.filter((run) => kept.has(run.id)),
 		choice.validationShare,
 		choice.seed,
@@ -210,8 +226,11 @@ export const chooseCorpus = (exported: readonly Exported[], choice: Choice): Aud
 
 		if (!kept.has(run.id)) return "capped";
 
-		return validation.has(run.id) ? "validation" : "train";
+		return split.validation.has(run.id) ? "validation" : "train";
 	};
 
-	return weighed.map((run) => ({ id: run.id, task: run.task, episode: run.episode, side: sideOf(run), examples: run.examples, notes: run.notes }));
+	return {
+		runs: weighed.map((run): AuditedRun => ({ id: run.id, task: run.task, episode: run.episode, side: sideOf(run), examples: run.examples, notes: run.notes })),
+		split: split.count,
+	};
 };

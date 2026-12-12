@@ -206,7 +206,7 @@ const command = Command.make(
 				return result?.kind === "exported" ? [{ ...result, run }] : [];
 			});
 
-			const audited = chooseCorpus(
+			const { runs: audited, split } = chooseCorpus(
 				exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), episode: result.run.episode, examples: result.examples, notes: result.notes })),
 				{ summaryShare: flags.summaryShare, taskShare: flags.taskShare, validationShare: flags.validationShare, seed: flags.splitSeed },
 			);
@@ -215,7 +215,7 @@ const command = Command.make(
 			const [train, validation] = [side("train"), side("validation")];
 			const examples = [...train, ...validation];
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
-			const audit = corpusAudit(audited, flags.taskShare);
+			const audit = corpusAudit(audited, { taskShare: flags.taskShare, split });
 			const sides = new Map(audited.map((run) => [run.id, run.side]));
 			const out = resolve(flags.out);
 			const replayed = !flags.dryRun;

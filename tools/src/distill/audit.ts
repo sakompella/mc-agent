@@ -1,3 +1,4 @@
+import type { SplitCount } from "./balance.ts";
 import type { Example, TurnNote } from "./examples.ts";
 import { quantile } from "./stats.ts";
 
@@ -67,9 +68,10 @@ const thinkingAudit = (notes: readonly TurnNote[]) => {
 /**
  * The corpus audit, before training: per task the runs exported, left untrained, kept under the task cap and split, the trained tokens and their share before and
  * after the cap; the turns in play that call no tool, of all and of those trained, and those left untrained for giving up, chatting or a false claim; and the trained
- * turns' thinking length. With no trained tokens kept there is no share to measure: the shares and whether the task share is met are null, and the audit warns.
+ * turns' thinking length; and the validation episodes asked for, possible and held out. With no trained tokens kept there is no share to measure: the shares and whether the task share is met are null, and the audit warns.
  */
-export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => {
+export const corpusAudit = (runs: readonly AuditedRun[], asked: { readonly taskShare: number; readonly split: SplitCount }) => {
+	const requestedShare = asked.taskShare;
 	const kept = runs.filter(split);
 	const [before, after] = [trainedOf(runs), trainedOf(kept)];
 	const sided = (list: readonly AuditedRun[], side: Side): AuditedRun[] => list.filter((run) => run.side === side);
@@ -115,12 +117,14 @@ export const corpusAudit = (runs: readonly AuditedRun[], requestedShare = 1) => 
 
 	const advice = capped ? "" : "; pass --task-share 0.5 to cap each task at 50% on purpose";
 	const empty = after === 0 ? ["no trained tokens are kept, so no task share was measured"] : [];
+	const { requested, attainable } = asked.split;
+	const short = attainable < requested ? [`${requested} validation episodes asked for, ${attainable} possible: each task keeps one of its episodes for training`] : [];
 
-	const warnings = [...empty, ...unmet, ...majority.map(([task, row]) => `task ${task} is ${percent(row.trained)}% of the trained tokens (${row.shareBeforeCap} before any cap)${advice}`)];
+	const warnings = [...empty, ...short, ...unmet, ...majority.map(([task, row]) => `task ${task} is ${percent(row.trained)}% of the trained tokens (${row.shareBeforeCap} before any cap)${advice}`)];
 
 	return {
 		runs: { exported: runs.length, untrained: sided(runs, "untrained").length, kept: kept.length, validation: sided(runs, "validation").length },
-		episodes: { kept: episodesOf(kept), validation: episodesOf(sided(runs, "validation")) },
+		episodes: { kept: episodesOf(kept), validation: { requested, attainable, actual: episodesOf(sided(runs, "validation")) } },
 		trained: { beforeCap: before, kept: after },
 		tasks,
 		turns: turnAudit(notes),
@@ -134,7 +138,7 @@ export type CorpusAudit = ReturnType<typeof corpusAudit>;
 
 /** The audit as lines to print: one per task, then the turns and the thinking length. */
 export const auditLines = (audit: CorpusAudit): string[] => [
-	`runs: ${audit.runs.exported} exported, ${audit.runs.untrained} with no trained tokens, ${audit.runs.kept} kept under the task cap, ${audit.runs.validation} for validation; episodes: ${audit.episodes.kept} kept, ${audit.episodes.validation} for validation; trained tokens ${audit.trained.kept} of ${audit.trained.beforeCap}`,
+	`runs: ${audit.runs.exported} exported, ${audit.runs.untrained} with no trained tokens, ${audit.runs.kept} kept under the task cap, ${audit.runs.validation} for validation; episodes: ${audit.episodes.kept} kept, ${audit.episodes.validation.actual} for validation (${audit.episodes.validation.requested} asked for); trained tokens ${audit.trained.kept} of ${audit.trained.beforeCap}`,
 	"task | exported | untrained | kept | train | validation | examples | trained | share before cap | share | text-only share",
 	...Object.entries(audit.tasks).map(([task, row]) =>
 		[task, row.exported, row.untrained, row.kept, row.train, row.validation, row.examples, row.trained, row.shareBeforeCap, row.share, row.textOnlyShare].join(" | "),
