@@ -71,6 +71,14 @@ export const preparePlayer = (player: string) =>
 		if (Object.keys(held).length > 0) return yield* new StartNotClean({ player, held: Object.keys(held).toSorted() });
 	});
 
+/** Parks the set's player `main` out of the way when it does not play, then prepares each player, so the world's settings are reset before a task's rules or its mobs. */
+export const preparePlayers = (main: string, players: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		if (!players.includes(main)) yield* send(`tp ${main} ${PARK_POSE}`);
+
+		for (const player of players) yield* preparePlayer(player);
+	});
+
 /** Why setting up or playing a run stopped it. */
 export type TrialError =
 	| RconUnavailable
@@ -100,7 +108,8 @@ export interface Stage {
 	/** The world-change record a freeze is marked in, so a restore after a crash unfreezes the server. */
 	readonly frozenMark: string;
 	readonly setUp: (runDir: string) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
-	readonly build: (player: string, runDir: string, started: (bot: TestBot) => Effect.Effect<void>) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem | TestBots>;
+	/** Builds the world once for `players`, one alone or a team, and puts each on the start; `started` gets each test bot as soon as it is started. */
+	readonly build: (players: ReadonlyArray<string>, runDir: string, started: (bot: TestBot) => Effect.Effect<void>) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem | TestBots>;
 	/** The steps over the cleanup connection that put this kind's world back. */
 	readonly putBack: (player: string) => ReadonlyArray<Step<Rcon | FileSystem.FileSystem>>;
 	readonly settle: Duration.Input;

@@ -110,7 +110,7 @@ export const moving = (seconds: number, site: Site, contestant: Contestant) =>
 
 			const play = Effect.gen(function* () {
 				yield* stage.setUp();
-				yield* stage.build(contestant.player);
+				yield* stage.build([contestant.player]);
 				yield* Effect.sleep(stage.settle);
 				yield* contestant.client;
 				yield* contestant.start(WALK, seconds, runDir);

@@ -101,7 +101,7 @@ test("a stopped free play run keeps its world, player and play time, and the nex
 		yield* second.setUp(secondDir);
 		const before = game.commands.length;
 
-		yield* second.build(PLAYER, secondDir, () => Effect.void);
+		yield* second.build([PLAYER], secondDir, () => Effect.void);
 		yield* second.started;
 		const built = game.commands.slice(before);
 

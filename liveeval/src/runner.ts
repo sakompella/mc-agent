@@ -306,7 +306,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						const played = Effect.gen(function* () {
 							yield* stage.setUp(runDir);
 							yield* sendAll(["scoreboard objectives add deaths deathCount", "gamerule immediate_respawn false"]);
-							yield* stage.build(player, runDir, (bot) => Effect.sync(() => void bots.push(bot)));
+							yield* stage.build([player], runDir, (bot) => Effect.sync(() => void bots.push(bot)));
 							yield* Effect.sleep(stage.settle);
 							yield* contestant.ready;
 							// The probe may have restarted the client: a start rebuilds its options.txt, and the agent's start needs the frame size of the client it plays.

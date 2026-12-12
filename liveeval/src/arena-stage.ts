@@ -7,9 +7,9 @@ import { type Kill, plan as planOf } from "./interventions.ts";
 import { reach, type ReachTask, verifierOf } from "./reach.ts";
 import { taskVersion } from "./run-record.ts";
 import { commands, digest as sceneDigest, FAMILY_REVISION, type Scene } from "./scene.ts";
-import { preparePlayer, runIdOf, SETTLE, type Site, type Stage } from "./stage.ts";
+import { preparePlayers, runIdOf, SETTLE, type Site, type Stage } from "./stage.ts";
 import type { Task } from "./tasks.ts";
-import { PARK_POSE, REGION, restoreRespawn, restoreWorld, saveWorld, setRespawn, SPAWN_POSE, WORLD_SETTINGS } from "./world-backup.ts";
+import { REGION, restoreRespawn, restoreWorld, saveWorld, setRespawn, SPAWN_POSE, WORLD_SETTINGS } from "./world-backup.ts";
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
 
@@ -48,15 +48,16 @@ export const arenaStage = (site: Site, scene: Scene, task: Task | ReachTask, con
 			bots: [],
 			frozenMark: site.places.changes,
 			setUp: () => saveWorld(site.places, main, REGION, true),
-			build: (player) =>
+			build: (players) =>
 				Effect.gen(function* () {
-					if (player !== main) yield* send(`tp ${main} ${PARK_POSE}`);
-					yield* preparePlayer(player);
+					yield* preparePlayers(main, players);
 					yield* sendAll(commands(scene));
 					const pose = scene.start;
 
-					yield* send(`tp ${player} ${pose.x} ${pose.y} ${pose.z} ${pose.yaw} ${pose.pitch}`);
-					yield* setRespawn(site.places, main, pose, player);
+					for (const player of players) {
+						yield* send(`tp ${player} ${pose.x} ${pose.y} ${pose.z} ${pose.yaw} ${pose.pitch}`);
+						yield* setRespawn(site.places, main, pose, player);
+					}
 				}),
 			putBack: (player) => [
 				...[...new Set([player, main])].map((each): Step<Rcon> => [`return ${each}`, send(`tp ${each} ${SPAWN_POSE}`)]),

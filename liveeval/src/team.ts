@@ -3,12 +3,12 @@ import type { Bridge } from "@lamo/tools/bridge";
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { Remote } from "@lamo/tools/remote";
 import type { GameSet } from "@lamo/tools/site";
-import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, Ref, Result, Schema, type Types } from "effect";
+import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, type Layer, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
-import type { Client, Contestant, Needs } from "./contestant.ts";
+import { type Client, type Contestant, type Needs, whitelisted } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount } from "./replies.ts";
 import type { Description } from "./run-record.ts";
@@ -23,6 +23,7 @@ import { appendChat, bringHomes, countLines, keepHome, setUpTeamDir, TEAM_FILES,
 import { memberValidity, teamFields, teamVerifier } from "./team-score.ts";
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
+import type { TestBot } from "./test-bots.ts";
 import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
@@ -107,8 +108,54 @@ const fitTeam = (site: Site, members: ReadonlyArray<Member>): Effect.Effect<void
 		: Effect.fail(new TeamUnfit({ reason: `set ${elsewhere.set.name} plays on ${elsewhere.set.serverHost}:${elsewhere.set.serverPort}, not on set ${site.set.name}'s server (tools/clients.sh add)` }));
 };
 
+/** `effect` with the services of `member`'s own client. */
+const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
+
+/** What a team run writes for each player: its run directory beside the team's, its trial description with what its client said of itself in `clients`, and its run record of an ending. */
+const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUnavailable>, clients: ReadonlyMap<string, Client>, startedAt: string) => {
+	const runDirOf = (member: Member): string => `${site.runsDir}/${memberRunId(stage.runId, member.set.player)}`;
+
+	const describe = (member: Member) =>
+		Effect.gen(function* () {
+			const description: Types.Mutable<Description> = {
+				set: member.set.name,
+				server: yield* Effect.orElseSucceed(Effect.provide(serverVersions, rcon), () => UNKNOWN_SERVER),
+				client: clients.get(member.set.player) ?? UNKNOWN_CLIENT,
+				agent: yield* member.contestant.settings,
+				verifier: stage.verifier,
+				restoration: stage.restoration,
+				agent_manifest: yield* member.contestant.manifest,
+				spec_digest: conditionsDigest(member.spec),
+			};
+
+			return description;
+		});
+
+	const record = (member: Member, ending: Ending) =>
+		Effect.gen(function* () {
+			const runDir = runDirOf(member);
+
+			return yield* recordOf({
+				task: stage.task,
+				agent: yield* as(member, member.contestant.agent(runDir)),
+				runId: memberRunId(stage.runId, member.set.player),
+				set: member.set.name,
+				player: member.set.player,
+				runDir,
+				startedAt,
+				endedAt: utc(yield* Clock.currentTimeMillis),
+				description: yield* describe(member),
+				spec: encodeSpec(member.spec),
+				clientReady: yield* member.contestant.clientReady,
+				ending,
+			});
+		});
+
+	return { runDirOf, describe, record };
+};
+
 /**
- * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
+ * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
  * and every player back with each step attempted, after `saveWorld`, when given, once the world was set up, and after keeping each player's own folder in the team home, with `team.home`. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
@@ -121,8 +168,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const roster = rosterOf(members);
 			const main = site.set.player;
 			const players = members.map((member) => member.set.player);
-			const runDirOf = (member: Member): string => `${site.runsDir}/${memberRunId(stage.runId, member.set.player)}`;
-			const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
 			const now = Effect.map(Clock.currentTimeMillis, utc);
 			const startedAt = yield* now;
 			const windowStart = yield* Clock.currentTimeMillis;
@@ -140,45 +185,16 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
 			const clients = new Map<string, Client>();
+			const { runDirOf, describe, record } = memberRecords(site, stage, rcon, clients, startedAt);
 
-			const describe = (member: Member) =>
-				Effect.gen(function* () {
-					const description: Types.Mutable<Description> = {
-						set: member.set.name,
-						server: yield* Effect.orElseSucceed(Effect.provide(serverVersions, rcon), () => UNKNOWN_SERVER),
-						client: clients.get(member.set.player) ?? UNKNOWN_CLIENT,
-						agent: yield* member.contestant.settings,
-						verifier: stage.verifier,
-						restoration: stage.restoration,
-						agent_manifest: yield* member.contestant.manifest,
-						spec_digest: conditionsDigest(member.spec),
-					};
-
-					return description;
-				});
-
-			const record = (member: Member, ending: Ending) =>
-				Effect.gen(function* () {
-					const runDir = runDirOf(member);
-
-					return yield* recordOf({
-						task: stage.task,
-						agent: yield* as(member, member.contestant.agent(runDir)),
-						runId: memberRunId(stage.runId, member.set.player),
-						set: member.set.name,
-						player: member.set.player,
-						runDir,
-						startedAt,
-						endedAt: yield* now,
-						description: yield* describe(member),
-						spec: encodeSpec(member.spec),
-						clientReady: yield* member.contestant.clientReady,
-						ending,
-					});
-				});
+			const bots: Array<TestBot> = [];
 
 			const putBack = Effect.gen(function* () {
-				const stopped = yield* attemptAll<Needs>(members.map((member): Step<Needs> => [`${member.set.player} stop`, as(member, member.contestant.stop)]));
+				const stopped = yield* attemptAll<Needs>([
+					...members.map((member): Step<Needs> => [`${member.set.player} stop`, as(member, member.contestant.stop)]),
+					...bots.map((bot): Step<never> => [`bot ${bot.name} stop`, bot.stop]),
+				]);
+
 				const [first] = players;
 				const others = players.filter((player) => player !== first);
 
@@ -218,7 +234,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				yield* send("scoreboard objectives add deaths deathCount");
 				yield* send("gamerule immediate_respawn false");
 
-				for (const player of [...players.filter((player) => player !== main), ...players.filter((player) => player === main)]) yield* stage.build(player, teamDir, () => Effect.void);
+				yield* stage.build(players, teamDir, (bot) => Effect.sync(() => void bots.push(bot)));
 				const [first, ...others] = players;
 
 				if (first !== undefined && others.length > 0) yield* send(`execute at ${first} run spreadplayers ~ ~ ${SPREAD.apart} ${SPREAD.within} false ${others.join(" ")}`);
@@ -246,6 +262,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 						{ concurrency: "unbounded", discard: true },
 					);
 					yield* stage.started;
+					yield* Effect.forEach(bots, (bot) => bot.go, { discard: true });
 
 					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
 					const chatHeard = yield* Ref.make(0);
@@ -264,7 +281,11 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			});
 
 			const attempt = Effect.provide(
-				Effect.onExit(played, () => putBack),
+				Effect.gen(function* () {
+					if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
+
+					return yield* Effect.onExit(played, () => putBack);
+				}),
 				rcon,
 			);
 

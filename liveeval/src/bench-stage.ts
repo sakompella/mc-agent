@@ -12,10 +12,10 @@ import { readPlayerState, restoreCommands } from "./player-state.ts";
 import { PlayerOffline, readPosition } from "./replies.ts";
 import { digest } from "./run-record.ts";
 import type { Task as TaskSection } from "./run-files.ts";
-import { OVERWORLD_SPAWN, preparePlayer, runIdOf, SETTLE, type Site, type Stage } from "./stage.ts";
+import { OVERWORLD_SPAWN, preparePlayers, runIdOf, SETTLE, type Site, type Stage } from "./stage.ts";
 import { protectRespawns, serverEvents, serverRunId, Telemetry } from "./telemetry.ts";
 import { TestBots } from "./test-bots.ts";
-import { OVERWORLD, PARK_POSE, type Places, restoreRespawn, setRespawn, SPAWN_POSE, WORLD_SETTINGS, writeAtomic } from "./world-backup.ts";
+import { OVERWORLD, type Places, restoreRespawn, setRespawn, SPAWN_POSE, WORLD_SETTINGS, writeAtomic } from "./world-backup.ts";
 import { copyTaskWorld, forceload, loadTaskWorld, release, reset, TASK_DIMENSIONS, type Template, unload, WORLD } from "./worlds.ts";
 
 /** The stages played on a template's natural terrain in the task world: a bench task, and free play, which may continue an earlier segment. */
@@ -48,6 +48,15 @@ export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 		if (failures.length > 0) return yield* new PartialCleanup({ failures });
 
 		if (forget) yield* fs.remove(places.benchWorld, { force: true });
+	});
+
+/** Puts `player` on the template's start column, `start`, and makes it the player's spawnpoint. */
+const putOnStart = (site: Site, start: readonly [number, number], player: string) =>
+	Effect.gen(function* () {
+		yield* send(startAt(start, player));
+		const [x, y, z] = yield* readPosition(player);
+
+		yield* setRespawn(site.places, site.set.player, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
 	});
 
 /** A bench task on its template's natural terrain, in the task world that is copied back from the template for every run. */
@@ -114,10 +123,9 @@ export const benchStage = (
 					yield* writeAtomic(site.places.benchWorld, JSON.stringify({ world: WORLD, run_dir: runDir }));
 					yield* reset(template, bench.templates, bench.server);
 				}),
-			build: (player, runDir, started) =>
+			build: (players, runDir, started) =>
 				Effect.gen(function* () {
-					if (player !== main) yield* send(`tp ${main} ${PARK_POSE}`);
-					yield* preparePlayer(player);
+					yield* preparePlayers(main, players);
 					yield* sendAll(rulesCommands(task.rules));
 
 					for (const step of draw.setup) yield* step.kind === "place" ? placeAt(step.dx, step.dz, step.command) : send(step.command);
@@ -143,11 +151,12 @@ export const benchStage = (
 					}
 
 					yield* forceload(sx, sz, 0);
-					yield* send(startAt(template.start, player));
-					const [x, y, z] = yield* readPosition(player);
 
-					yield* setRespawn(site.places, main, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
-					yield* sendAll(task.rules.kit.map((item) => `give ${player} ${item}`));
+					for (const player of players) {
+						yield* putOnStart(site, template.start, player);
+						yield* sendAll(task.rules.kit.map((item) => `give ${player} ${item}`));
+					}
+
 					yield* release;
 				}),
 			putBack: (player) => [
@@ -231,17 +240,15 @@ export const freeStage = (
 								yield* writeAtomic(site.places.benchWorld, JSON.stringify({ world: WORLD, run_dir: runDir }));
 								yield* loadTaskWorld(`${continued.from}/${CHECKPOINT_DIR}/world`, free.server);
 							}),
-						build: (player: string) =>
+						build: (players: ReadonlyArray<string>) =>
 							Effect.gen(function* () {
-								if (player !== main) yield* send(`tp ${main} ${PARK_POSE}`);
-								yield* preparePlayer(player);
+								yield* preparePlayers(main, players);
 								yield* forceload(sx, sz, 0);
-								yield* send(startAt(free.template.start, player));
-								const [x, y, z] = yield* readPosition(player);
 
-								yield* setRespawn(site.places, main, { x, y, z, yaw: 0, pitch: 0 }, player, WORLD_KEY);
+								for (const player of players) yield* putOnStart(site, free.template.start, player);
 								yield* release;
-								yield* sendAll(restoreCommands(player, continued.checkpoint.player));
+
+								for (const player of players) yield* sendAll(restoreCommands(player, continued.checkpoint.player));
 							}),
 						started: free.respawnProtectionS === undefined ? Effect.void : Effect.asVoid(protectRespawns(free.respawnProtectionS)),
 						segment: continued.segment,

@@ -79,7 +79,7 @@ A spec with `team` is a team run (ADR-0048, `liveeval/src/team.ts`): several pro
 
 - `play` is a bench task or free play on a template: one world for all. A team run has no `human` and no `kill_at_s`.
 - Each player's `set` is the spec's set or a player of its server (`tools/clients.sh add`, RUNBOOK.md, "Many clients on one server"); each plays through its own set's client and bridge. A player's `name`, if the spec gives one, must be the name its set's client plays as (`tools/clients.sh rename SET NAME` changes it; the run refuses a mismatch). No player gets a role: its first message has the team objective, the other players' names, its `personality`, if the spec gives one, which no other player sees, and to talk in the game's chat and keep plans, notes and programs in `/team` (`playerObjective`); the agent's docs say how chat and `/team` work. `agent` is the player's agent settings over the spec's, key by key; an `ai_config` or `ai_config_file` there replaces the spec's AI config.
-- The world is set up once and every player is put on the start with nothing, then all but the first are spread 2 to 5 blocks round it (`spreadplayers`), so they do not stand in each other's way; each respawns at the start; the agents start `stagger_s` seconds apart (default 5). `seconds` is the team's time limit in wall-clock seconds: the game is not frozen while one agent waits out a rate limit.
+- The world is set up once for the team, its draw and the task's test bot once, after every player is prepared, and every player is put on the start with nothing but the task's kit, then all but the first are spread 2 to 5 blocks round it (`spreadplayers`), so they do not stand in each other's way; each respawns at the start; the agents start `stagger_s` seconds apart (default 5). `seconds` is the team's time limit in wall-clock seconds: the game is not frozen while one agent waits out a rate limit.
 - Every sandbox of the run gets `--team-dir`, the team's run directory: `roster.json` and `shared/`, mounted at `/team`. The players talk in the game's chat; there is no other channel between them.
 - The team's chat is kept in `logs/runs/RUN_ID/chat.jsonl`, one line `{ time, from, text }` per chat message a player sent, appended at each poll from the server's telemetry (a line starting with `/` is a command and is left out).
 - The team's score: done when any player meets the objective, at the earliest; each milestone at the first player who reached it; the rewards summed over the players (for T13, `iron_ingots_held` is the team's ingots). The run ends at the time limit, when a player meets an objective that ends a run, when every agent stopped, or at Ctrl-C.
@@ -112,7 +112,7 @@ Some live tests need another player: chat, or the agent around people. A scripte
 - A bot's name starts with `tb_` and is whitelisted before it joins: `bun tools/src/rcon.ts "whitelist add tb_alpha"`.
 - A bot may read any game state it needs. None of that reaches the agent's models. The agent sees a bot only as it appears on screen and in chat.
 - `liveeval` matches the player name exactly, so `tb_lamo` is never scored as `lamo`.
-- A bench task's bot is started, whitelisted, placed and stopped by the evaluator ("Bench tasks" below).
+- A bench task's bot is started, whitelisted, placed and stopped by the evaluator ("Bench tasks" below), in a team run as in a run alone: one bot for the team, which starts its lines once the agents have started.
 
 ## Early-game tasks
 
