@@ -42,8 +42,11 @@ const probing = (options: {
 	/** How many times the player list is asked before it names the player, when `listed`. */
 	readonly listedAfter?: number;
 	readonly boot?: ProbeOptions["boot"];
+	/** A route the bridge refuses, and its status. */
+	readonly refused?: { readonly path: string; readonly status: number };
 }) => {
 	mod.agesAre(options.ages ?? HEALTHY);
+	mod.refuses(options.refused);
 	mod.tickGives("applied");
 	mod.screenIs("world");
 	let restarts = 0;
@@ -182,4 +185,22 @@ test("in free play a client that fails the step after the set-up is not restarte
 
 	expect(probe.restarts()).toBe(0);
 	expect(result?.failure).toContain("still shows the inventory screen after close_screen; this run restarts no client after its set-up");
+});
+
+test("a bridge that refuses the evaluator's token fails the probe at once, without a restart", async () => {
+	const probe = probing({ refused: { path: "/health", status: 401 } });
+	const { exit, result } = await probe.run((found) => found.ticking);
+
+	expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(ClientNotReady);
+	expect(probe.restarts()).toBe(0);
+	expect(result).toMatchObject({ attempts: 1, restarts: 0, checks: { ticking: false, in_player_list: null }, failure: expect.stringContaining("HTTP 401") });
+});
+
+test("a refusal at a later check, which would restart the client if it did not answer, fails the probe without a restart", async () => {
+	const probe = probing({ refused: { path: "/frame", status: 403 } });
+	const { exit, result } = await probe.run((found) => found.ready);
+
+	expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(ClientNotReady);
+	expect(probe.restarts()).toBe(0);
+	expect(result).toMatchObject({ attempts: 1, restarts: 0, checks: { game_screen: true, frame_fresh: false }, failure: expect.stringContaining("HTTP 403") });
 });

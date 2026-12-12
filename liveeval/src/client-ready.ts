@@ -1,9 +1,9 @@
-import { Bridge } from "@lamo/tools/bridge";
+import { Bridge, type BridgeUnavailable } from "@lamo/tools/bridge";
 import { type ControlSession, controlSession } from "@lamo/tools/bridge-control";
 import type { RconUnavailable } from "@lamo/tools/rcon";
 import { CLIENT_JOIN_S, CLIENT_RESTART_S } from "@lamo/tools/client-timing";
 import type { GameSet } from "@lamo/tools/site";
-import { Clock, Duration, Effect, Ref, Result, Schema } from "effect";
+import { Clock, Data, Duration, Effect, Ref, Result, Schema } from "effect";
 import { type Needs, isOnline } from "./contestant.ts";
 import { overNewConnection } from "./game.ts";
 import type { UnexpectedReply } from "./replies.ts";
@@ -62,16 +62,22 @@ const servingFrames = Effect.gen(function* () {
 	if (ageMs > STALE_MS) return yield* new ClientNotReady({ reason: `the client served a frame ${seconds(ageMs)} s old` });
 });
 
+/** Bridge answers that neither a wait nor a restart changes: the set's token is wrong, or the mod does not take a request from this host. */
+const REFUSED = new Set(["HTTP 401", "HTTP 403"]);
+
 const notReady = (error: { readonly message: string }) => new ClientNotReady({ reason: error.message });
+
+/** The bridge refused the evaluator's request, as its status says (`REFUSED`): a restart does not change that, so the probe gives up without one. */
+class AccessRefused extends Data.TaggedError("AccessRefused")<{ readonly reason: string }> {}
+
+/** A bridge that did not answer leaves the client not ready; one that refused access is `AccessRefused`. */
+const unavailable = (error: BridgeUnavailable) => (REFUSED.has(error.reason) ? new AccessRefused({ reason: error.message }) : notReady(error));
 
 /**
  * How long a client that is not up yet gets to come up, and how often it is asked meanwhile, before the probe restarts it: as long as a unit takes to relaunch a client the mod's tick watchdog
  * halted, and the client to boot and join in the time `mc.sh restart-client` gives it (#262).
  */
 export const BOOT = { wait: Duration.seconds(CLIENT_RESTART_S + CLIENT_JOIN_S), poll: Duration.seconds(2) } as const;
-
-/** Bridge answers that a wait does not change: the set's token is wrong. */
-const REFUSED = new Set(["HTTP 401", "HTTP 403"]);
 
 type Checks = ClientReady["checks"];
 
@@ -100,7 +106,7 @@ export interface ProbeOptions {
 
 /**
  * The probe of `set`'s client. A step that finds the client not ready restarts it with `restart` and runs again, up to `MAX_RESTARTS` restarts in all, and then fails with `ClientNotReady`,
- * naming the set and its player and why. A fault that is not the client's (the server's RCON) is not retried.
+ * naming the set and its player and why. A fault that is not the client's (the server's RCON) is not retried, and a bridge that refuses the evaluator's request fails the probe without a restart.
  */
 export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BOOT }: ProbeOptions): Effect.Effect<ReadyProbe> =>
 	Effect.gen(function* () {
@@ -126,13 +132,19 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			});
 
 		/** Runs `probe` with the checks of `names` cleared, and, when `mayRestart`, again after a restart when it finds the client not ready. */
-		const attempts = <E>(names: ReadonlyArray<keyof Checks>, mayRestart: boolean, probe: Effect.Effect<void, E | ClientNotReady, Needs>): Effect.Effect<void, E | ClientNotReady, Needs> => {
+		const attempts = <E>(
+			names: ReadonlyArray<keyof Checks>,
+			mayRestart: boolean,
+			probe: Effect.Effect<void, E | ClientNotReady | AccessRefused, Needs>,
+		): Effect.Effect<void, E | ClientNotReady, Needs> => {
 			const attempt: Effect.Effect<void, E | ClientNotReady, Needs> = Effect.suspend(() =>
 				Effect.andThen(
 					change((before) => ({ ...before, attempts: before.attempts + 1, checks: { ...before.checks, ...Object.fromEntries(names.map((name) => [name, null])) } })),
 					probe,
 				).pipe(
 					Effect.catch((error) => {
+						if (error instanceof AccessRefused) return giveUp(`${error.reason}; a restart does not change a refusal`);
+
 						if (!(error instanceof ClientNotReady)) return Effect.fail(error);
 
 						return Effect.gen(function* () {
@@ -161,7 +173,7 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 
 			yield* change((before) => ({ ...before, checks: { ...before.checks, ticking: age !== undefined && age <= STALE_MS, in_player_list: null } }));
 
-			if (Result.isFailure(health) && REFUSED.has(health.failure.reason)) return yield* new ClientNotReady({ reason: health.failure.message });
+			if (Result.isFailure(health) && REFUSED.has(health.failure.reason)) return yield* new AccessRefused({ reason: health.failure.message });
 
 			if (age === undefined) return Result.isFailure(health) ? health.failure.message : "the client has not ticked, or its mod reports no tick_age_ms in /health: install the current mod";
 
@@ -206,7 +218,7 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			}),
 		).pipe(
 			Effect.catchTags({
-				BridgeUnavailable: notReady,
+				BridgeUnavailable: unavailable,
 				Refused: notReady,
 				InputNotTaken: () => new ClientNotReady({ reason: `the client tick did not take a no-op input within ${Duration.toSeconds(NOOP_WITHIN)} s` }),
 			}),
@@ -220,11 +232,11 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 		const late = Effect.gen(function* () {
 			yield* checked("game_screen", closeScreen);
 			yield* checked("frame_fresh", servingFrames);
-		}).pipe(Effect.catchTags({ BridgeUnavailable: notReady, BridgeBusy: notReady, Refused: notReady, InputNotTaken: notReady }));
+		}).pipe(Effect.catchTags({ BridgeUnavailable: unavailable, BridgeBusy: notReady, Refused: notReady, InputNotTaken: notReady }));
 
 		return {
 			ticking: attempts(["ticking", "in_player_list", "lease_renewal", "noop_input"], true, early),
-			ready: attempts(["game_screen", "frame_fresh"], restartAfterSetUp, late),
+			ready: attempts<never>(["game_screen", "frame_fresh"], restartAfterSetUp, late),
 			result: Effect.map(Ref.get(state), (found) => (found.attempts === 0 ? null : found)),
 		} satisfies ReadyProbe;
 	});
