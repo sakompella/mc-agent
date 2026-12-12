@@ -3,9 +3,9 @@ import { join, resolve } from "node:path";
 import { Console, Effect, Option } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { compactionFor } from "../../sandbox/src/compaction.ts";
-import { type AuditedRun, auditLines, corpusAudit } from "./distill/audit.ts";
-import { capTaskShare, splitRuns, taskOf } from "./distill/balance.ts";
-import { capSummaryShare, type Example, type TurnNote } from "./distill/examples.ts";
+import { auditLines, corpusAudit, type Side } from "./distill/audit.ts";
+import { chooseCorpus, taskOf } from "./distill/balance.ts";
+import type { Example, TurnNote } from "./distill/examples.ts";
 import { exportRun, type ExportOptions, type RunExport, type RunSkipped } from "./distill/export.ts";
 import { leftOut, readRun, type Run } from "./distill/select.ts";
 import { tokenStats, turnStats } from "./distill/stats.ts";
@@ -19,38 +19,6 @@ const sliceOrder = (runs: readonly Run[]): Run[] => runs.toSorted((a, b) => crea
 
 /** A dry run's writer: a dry run replays nothing, so no summary is asked for. */
 const noWriter: Writer = () => Promise.reject(new Error("a dry run asks for no summary"));
-
-/** The exported runs, balanced: each with its task, whether the task cap kept it and its side of the split. */
-const balance = (exported: readonly (RunExport & { readonly run: Run })[], taskShare: number, validationShare: number, seed: string): AuditedRun[] => {
-	const weighed = exported.map((result) => ({
-		id: result.run.id,
-		task: taskOf(result.run),
-		episode: result.run.episode,
-		trained: result.examples.reduce((sum, example) => sum + example.meta.trained, 0),
-		result,
-	}));
-
-	const kept = capTaskShare(weighed, taskShare, seed);
-
-	const validation = splitRuns(
-		weighed.filter((run) => kept.has(run.id)),
-		validationShare,
-		seed,
-	);
-
-	return weighed.map(({ id, task, episode, result }) => ({ id, task, episode, kept: kept.has(id), validation: validation.has(id), examples: result.examples, notes: result.notes }));
-};
-
-/** Where each run went: `train`, `validation`, `capped` (exported, then cut by the task cap), or null when it was not exported. */
-const sideOf = (audited: ReadonlyMap<string, AuditedRun>, id: string): string | null => {
-	const run = audited.get(id);
-
-	if (run === undefined) return null;
-
-	if (!run.kept) return "capped";
-
-	return run.validation ? "validation" : "train";
-};
 
 /** Exports `runs` `concurrency` at a time; each run's summaries are asked for in order, as each starts from the one before. */
 const exportAll = async (
@@ -238,26 +206,17 @@ const command = Command.make(
 				return result?.kind === "exported" ? [{ ...result, run }] : [];
 			});
 
-			const sampled = new Set(
-				capSummaryShare(
-					exported.flatMap((result) => result.examples),
-					flags.summaryShare,
-				),
+			const audited = chooseCorpus(
+				exported.map((result) => ({ id: result.run.id, task: taskOf(result.run), episode: result.run.episode, examples: result.examples, notes: result.notes })),
+				{ summaryShare: flags.summaryShare, taskShare: flags.taskShare, validationShare: flags.validationShare, seed: flags.splitSeed },
 			);
 
-			const audited = balance(
-				exported.map((result) => ({ ...result, examples: result.examples.filter((example) => sampled.has(example)) })),
-				flags.taskShare,
-				flags.validationShare,
-				flags.splitSeed,
-			);
-
-			const side = (validation: boolean): Example[] => audited.flatMap((run) => (run.kept && run.validation === validation ? run.examples : []));
-			const [train, validation] = [side(false), side(true)];
+			const side = (name: Side): Example[] => audited.flatMap((run) => (run.side === name ? run.examples : []));
+			const [train, validation] = [side("train"), side("validation")];
 			const examples = [...train, ...validation];
 			const notes: TurnNote[] = exported.flatMap((result) => result.notes);
 			const audit = corpusAudit(audited, flags.taskShare);
-			const sides = new Map(audited.map((run) => [run.id, run]));
+			const sides = new Map(audited.map((run) => [run.id, run.side]));
 			const out = resolve(flags.out);
 			const replayed = !flags.dryRun;
 
@@ -313,6 +272,12 @@ const command = Command.make(
 				),
 			};
 
+			if (!flags.dryRun && train.length === 0) {
+				yield* Console.log(auditLines(audit).join("\n"));
+
+				return yield* fail("distill-export", `no run has a trained token on the train side, so ${out} is left as it was`);
+			}
+
 			mkdirSync(out, { recursive: true });
 
 			if (!flags.dryRun) {
@@ -324,7 +289,7 @@ const command = Command.make(
 			writeFileSync(join(out, "turns.jsonl"), lines(notes));
 			writeFileSync(
 				join(out, "runs.jsonl"),
-				lines(runs.map((run) => ({ ...run, taskKey: taskOf(run), leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)), side: sideOf(sides, run.id) }))),
+				lines(runs.map((run) => ({ ...run, taskKey: taskOf(run), leftOut: reasons.get(run.id) ?? null, result: outcome(results.get(run.id)), side: sides.get(run.id) ?? null }))),
 			);
 			writeFileSync(join(out, "stats.json"), `${JSON.stringify(stats, null, 2)}\n`);
 			yield* Console.log(auditLines(audit).join("\n"));

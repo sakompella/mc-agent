@@ -1,6 +1,8 @@
 import { createHash } from "node:crypto";
+import type { AuditedRun, Side } from "./audit.ts";
+import { capSummaryShare, type Example, type TurnNote } from "./examples.ts";
 
-/** What balancing needs of an exported run: its id, its task (`taskOf`) and its trained tokens. */
+/** What the task cap needs of an exported run: its id, its task (`taskOf`) and its trained tokens, more than none. */
 export type Weighed = { readonly id: string; readonly task: string; readonly trained: number };
 
 /**
@@ -67,15 +69,14 @@ const earlier = (a: bigint, b: bigint): boolean => {
 
 /**
  * The runs of one task whose tokens add up to the most that fits under `cap`, and among subsets of that total the one whose places in the list are lexicographically
- * earliest. Runs that train nothing are kept. Exact while at most `SUM_LIMIT` distinct sums are reached; past that, sums within cap/`SUM_LIMIT` tokens of each other
+ * earliest. Exact while at most `SUM_LIMIT` distinct sums are reached; past that, sums within cap/`SUM_LIMIT` tokens of each other
  * merge into the larger, so the total is a bounded best fit that can fall short of the maximum.
  */
 const fullest = (runs: readonly Weighed[], cap: number): Weighed[] => {
 	if (cap === Number.POSITIVE_INFINITY) return [...runs];
-	const heavy = runs.filter((run) => run.trained > 0);
 	let reached = new Map<number, bigint>([[0, 0n]]);
 
-	for (const [index, run] of heavy.entries()) {
+	for (const [index, run] of runs.entries()) {
 		const next = new Map(reached);
 
 		for (const [total, chosen] of reached) {
@@ -90,7 +91,7 @@ const fullest = (runs: readonly Weighed[], cap: number): Weighed[] => {
 
 	const chosen = reached.get(Math.max(...reached.keys())) ?? 0n;
 
-	return runs.filter((run) => run.trained === 0 || (chosen >> BigInt(heavy.indexOf(run))) % 2n === 1n);
+	return runs.filter((_, index) => (chosen >> BigInt(index)) % 2n === 1n);
 };
 
 type Retained = ReadonlyMap<string, readonly Weighed[]>;
@@ -167,4 +168,50 @@ export const splitRuns = (runs: readonly Splittable[], share: number, seed: stri
 				.flatMap((episode) => episode.members.map((run) => run.id)),
 		),
 	);
+};
+
+/** An exported run as the corpus is chosen from it: its id, task (`taskOf`), episode (`Run.episode`), examples and turn notes. */
+export type Exported = Splittable & { readonly examples: readonly Example[]; readonly notes: readonly TurnNote[] };
+
+/** How the corpus is chosen: the most share of summary-writing and of any one task's trained tokens, the share of episodes held out, and the seed of both cuts. */
+export type Choice = { readonly summaryShare: number; readonly taskShare: number; readonly validationShare: number; readonly seed: string };
+
+const trainedIn = (examples: readonly Example[]): number => sum(examples.map((example) => example.meta.trained));
+
+/**
+ * Where each exported run goes. Summary-writing examples are sampled to their share (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for
+ * the audit but neither capped nor split; the others are cut to the task share (`capTaskShare`) and split by episode (`splitRuns`).
+ */
+export const chooseCorpus = (exported: readonly Exported[], choice: Choice): AuditedRun[] => {
+	const sampled = new Set(
+		capSummaryShare(
+			exported.flatMap((run) => run.examples),
+			choice.summaryShare,
+		),
+	);
+
+	const weighed = exported.map((run) => {
+		const examples = run.examples.filter((example) => sampled.has(example));
+
+		return { ...run, examples, trained: trainedIn(examples) };
+	});
+
+	const trained = weighed.filter((run) => run.trained > 0);
+	const kept = capTaskShare(trained, choice.taskShare, choice.seed);
+
+	const validation = splitRuns(
+		trained.filter((run) => kept.has(run.id)),
+		choice.validationShare,
+		choice.seed,
+	);
+
+	const sideOf = (run: (typeof weighed)[number]): Side => {
+		if (run.trained === 0) return "untrained";
+
+		if (!kept.has(run.id)) return "capped";
+
+		return validation.has(run.id) ? "validation" : "train";
+	};
+
+	return weighed.map((run) => ({ id: run.id, task: run.task, episode: run.episode, side: sideOf(run), examples: run.examples, notes: run.notes }));
 };
