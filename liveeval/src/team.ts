@@ -13,6 +13,7 @@ import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount } from "./replies.ts";
 import type { Description } from "./run-record.ts";
 import { runReplay } from "./replays.ts";
+import { reserveRunDirs } from "./run-leaf.ts";
 import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec, writeVerifier } from "./run-files.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
 import { INTERRUPTED, serverRecording, Stop } from "./runner.ts";
@@ -206,10 +207,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				yield* Ref.set(homesIn, true);
 				yield* writeSpec(teamDir, encodeSpec(spec));
 
-				for (const member of members) {
-					yield* fs.makeDirectory(runDirOf(member), { recursive: true });
-					yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
-				}
+				for (const member of members) yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
 
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
@@ -280,9 +278,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 						`${JSON.stringify({ run_id: stage.runId, outcome: "failed", failure, players: roster, started_at: startedAt, ended_at: yield* now }, null, 2)}\n`,
 					).pipe(Effect.ignore);
 
-					for (const member of members)
-						if (yield* fs.exists(runDirOf(member)).pipe(Effect.orElseSucceed(() => false)))
-							yield* Effect.flatMap(record(member, { outcome: "failed", failure }), (failed) => writeRecord(runDirOf(member), failed)).pipe(Effect.ignore);
+					for (const member of members) yield* Effect.flatMap(record(member, { outcome: "failed", failure }), (failed) => writeRecord(runDirOf(member), failed)).pipe(Effect.ignore);
 				});
 
 			const scored = Effect.gen(function* () {
@@ -356,6 +352,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				return summary;
 			});
+
+			yield* reserveRunDirs([teamDir, ...members.map(runDirOf)]);
 
 			return yield* Effect.onExit(scored, recordFailure);
 		}),

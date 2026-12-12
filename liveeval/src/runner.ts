@@ -16,6 +16,7 @@ import type { Description } from "./run-record.ts";
 import { hostRoots, recordResources, type Targets } from "./resources.ts";
 import { conditionsDigest, encodeSpec, type RunSpec } from "./run-spec.ts";
 import { runReplay } from "./replays.ts";
+import { reserveRunDirs } from "./run-leaf.ts";
 import {
 	type Ending,
 	recordOf,
@@ -267,7 +268,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 						yield* contestant.admitted(stage.objective);
 
 						if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
-						yield* fs.makeDirectory(runDir, { recursive: true });
+						yield* reserveRunDirs([runDir]);
 						yield* Ref.set(startedAt, yield* now);
 						yield* Ref.set(windowStart, yield* Clock.currentTimeMillis);
 						const files = optionsFiles(site.root, site.set);
