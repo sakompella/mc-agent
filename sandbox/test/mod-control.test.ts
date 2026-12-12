@@ -298,9 +298,14 @@ test("a measured hold that ended is read from the status with how far the mod sa
 
 test("concurrent hold and pulse use one ordered sender without status reads, and a send that fails in transit goes again, resized, before the next", async () => {
 	let unblock: () => void = () => undefined;
+	let arrive: () => void = () => undefined;
 
 	const blocked = new Promise<void>((resolve) => {
 		unblock = resolve;
+	});
+
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
 	});
 
 	const Posted = Type.Object({
@@ -337,6 +342,7 @@ test("concurrent hold and pulse use one ordered sender without status reads, and
 				posted.push(body);
 
 				if (posted.length === 1) {
+					arrive();
 					await blocked;
 					throw new Error("connection reset");
 				}
@@ -354,8 +360,9 @@ test("concurrent hold and pulse use one ordered sender without status reads, and
 		const base = { session: control.id, generation: 1, sourceFrame: { boot: control.boot, seq: 1 }, deadline: bridgeInstant(Date.now() + 500) };
 		const hold = port.submit({ ...base, sequence: 1, commandId: commandId("hold"), input: { kind: "hold", keys: ["forward"] } });
 		const pulse = port.submit({ ...base, sequence: 2, commandId: commandId("tap"), input: { kind: "tap", key: "inventory" } });
-		await Bun.sleep(30);
+		await arrived;
 		expect(posted.map((p) => p.sequence)).toEqual([1]);
+		await Bun.sleep(30);
 		unblock();
 		expect((await hold).unwrap().result).toBe("admitted");
 		expect((await pulse).unwrap().result).toBe("admitted");
@@ -376,9 +383,14 @@ test("concurrent hold and pulse use one ordered sender without status reads, and
 
 test("a submission whose action ended sends no retry, and a revoke goes out while it is pending", async () => {
 	let unblock: () => void = () => undefined;
+	let arrive: () => void = () => undefined;
 
 	const blocked = new Promise<void>((resolve) => {
 		unblock = resolve;
+	});
+
+	const arrived = new Promise<void>((resolve) => {
+		arrive = resolve;
 	});
 
 	const paths: string[] = [];
@@ -399,6 +411,7 @@ test("a submission whose action ended sends no retry, and a revoke goes out whil
 			if (path === "/control/stop") return Response.json({ ...stamp(), generation: 2, fencedAtMs: Date.now() });
 
 			if (path === "/input") {
+				arrive();
 				await blocked;
 				throw new Error("connection reset");
 			}
@@ -424,7 +437,7 @@ test("a submission whose action ended sends no retry, and a revoke goes out whil
 			ended.signal,
 		);
 
-		await Bun.sleep(10);
+		await arrived;
 		ended.abort();
 		expect((await port.revoke(control.id, 2)).unwrap().generation).toBe(2);
 		unblock();
