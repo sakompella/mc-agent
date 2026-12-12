@@ -5,7 +5,7 @@ import type { Example, TurnNote } from "../src/distill/examples.ts";
 import { tokenStats } from "../src/distill/stats.ts";
 
 /** What the audit is asked for when the test is not about the split: `taskShare`, and no validation episode. */
-const asked = (taskShare = 1) => ({ taskShare, split: { requested: 0, attainable: 0 } });
+const asked = (taskShare = 1) => ({ taskShare, summaryShare: 1, split: { requested: 0, attainable: 0 } });
 
 const runs = (task: string, count: number, trained = 100) => Array.from({ length: count }, (_, index) => ({ id: `${task}-${index}`, task, episode: `${task}-${index}`, trained }));
 
@@ -135,7 +135,7 @@ test("validation seats go only to tasks with an episode to spare, as many as ask
 	expect(split([...runs("bench/T13", 10), ...singletons(5)], 0.1)).toEqual({ held: 2, count: { requested: 2, attainable: 2 }, everyTaskTrains: true });
 	expect(split([...runs("bench/T13", 10), ...singletons(10)], 0.2)).toEqual({ held: 4, count: { requested: 4, attainable: 4 }, everyTaskTrains: true });
 	expect(split(singletons(4), 0.5)).toEqual({ held: 0, count: { requested: 2, attainable: 0 }, everyTaskTrains: true });
-	expect(corpusAudit([], { taskShare: 1, split: { requested: 2, attainable: 0 } }).episodes.validation).toEqual({ requested: 2, attainable: 0, actual: 0 });
+	expect(corpusAudit([], { ...asked(), split: { requested: 2, attainable: 0 } }).episodes.validation).toEqual({ requested: 2, attainable: 0, actual: 0 });
 });
 
 test("the split holds out whole episodes: a team's players and a continued run's segments all go to one side, whatever order the runs come in", () => {
@@ -168,21 +168,55 @@ const exportedRun = (id: string, task: string, trained: readonly number[], kind:
 test("a run with no trained tokens, before or after summaries are sampled, is neither capped nor split but stays in the audit; a sole trained task keeps its runs and misses the share", () => {
 	const choice = { summaryShare: 0, taskShare: 0.5, validationShare: 0.1, seed: "seed" };
 	const chosen = chooseCorpus([exportedRun("a", "bench/A", [110]), exportedRun("b", "bench/B", []), exportedRun("c", "bench/C", [40], "summary")], choice);
-	const audit = corpusAudit(chosen.runs, { taskShare: choice.taskShare, split: chosen.split });
+	const audit = corpusAudit(chosen.runs, { ...choice, split: chosen.split });
 
 	expect(chosen.runs.map((run) => [run.id, run.side, run.notes.length])).toEqual([
 		["a", "train", 1],
 		["b", "untrained", 1],
 		["c", "untrained", 1],
 	]);
-	expect(audit.runs).toEqual({ exported: 3, untrained: 2, kept: 1, validation: 0 });
+	expect(audit.runs).toEqual({ exported: 3, untrained: 2, kept: 1, validation: 0, trimmed: 0 });
 	expect(audit.trained.kept).toBe(110);
 	expect(audit.taskShare.met).toBe(false);
 
 	const none = chooseCorpus([exportedRun("b", "bench/B", []), exportedRun("c", "bench/C", [40], "summary")], choice);
 
 	expect(none.runs.filter((run) => run.side === "train")).toEqual([]);
-	expect(corpusAudit(none.runs, { taskShare: choice.taskShare, split: none.split })).toMatchObject({ trained: { kept: 0 }, taskShare: { met: null }, tasks: { "bench/B": { share: null } } });
+	expect(corpusAudit(none.runs, { ...choice, split: none.split })).toMatchObject({ trained: { kept: 0 }, taskShare: { met: null }, tasks: { "bench/B": { share: null } } });
+});
+
+test("summaries are trimmed to their share in each file after the task cap and the split, and the audit measures the files as written", () => {
+	const withSummaries = (id: string, action: number, summaries: readonly number[]): Exported => {
+		const run = exportedRun(id, "bench/A", [action]);
+
+		return { ...run, examples: [...run.examples, ...exportedRun(id, "bench/A", summaries, "summary").examples.map((example, at) => ({ ...example, meta: { ...example.meta, turns: [10 + at] } }))] };
+	};
+
+	const corpus = [exportedRun("a0", "bench/A", [180]), withSummaries("a1", 40, [20, 20, 20, 20]), ...["b0", "b1", "c0", "c1"].map((id) => exportedRun(id, `bench/${id[0]?.toUpperCase()}`, [30]))];
+
+	const shares = [0, 0.25, 1].map((summaryShare) => {
+		const choice = { summaryShare, taskShare: 0.5, validationShare: 0.4, seed: "seed" };
+		const chosen = chooseCorpus(corpus, choice);
+		const audit = corpusAudit(chosen.runs, { ...choice, split: chosen.split });
+		const written = chosen.runs.filter((run) => run.side === "train").flatMap((run) => run.examples);
+
+		expect(chosen.runs.find((run) => run.id === "a0")?.side).toBe("capped");
+		expect(audit.files.train.trained).toBe(written.reduce((total, example) => total + example.meta.trained, 0));
+
+		return [audit.files.train.summaryShare, audit.files.validation.summaryShare, audit.files.all.summaryShare];
+	});
+
+	expect(shares).toEqual([
+		[0, 0, 0],
+		[0.167, 0, 0.111],
+		[0.444, 0, 0.333],
+	]);
+
+	const alone = chooseCorpus([exportedRun("x0", "bench/X", [100]), exportedRun("x1", "bench/X", [20], "summary")], { summaryShare: 0.25, taskShare: 1, validationShare: 0.5, seed: "seed" });
+	const audit = corpusAudit(alone.runs, { summaryShare: 0.25, taskShare: 1, split: alone.split });
+
+	expect(alone.runs.find((run) => run.id === "x1")?.side).toBe("trimmed");
+	expect([audit.runs.trimmed, audit.episodes.validation.actual + audit.files.train.episodes]).toEqual([1, 1]);
 });
 
 test("free play runs count toward their objective, as every free play run on a template shares one task id", () => {
@@ -204,7 +238,7 @@ test("the corpus audit counts tasks, text-only turns in play and trained, untrai
 		asked(),
 	);
 
-	expect(audit.runs).toEqual({ exported: 3, untrained: 0, kept: 2, validation: 1 });
+	expect(audit.runs).toEqual({ exported: 3, untrained: 0, kept: 2, validation: 1, trimmed: 0 });
 	expect(audit.trained).toEqual({ beforeCap: 700, kept: 400 });
 	expect(audit.tasks["bench/T13"]).toMatchObject({ exported: 2, kept: 1, train: 1, validation: 0, trained: 300, share: 0.75, textOnlyShare: 0.5 });
 	expect(audit.turns).toEqual({ played: 4, textOnlyShare: 0.5, kept: 3, keptTextOnlyShare: 0.333, idle: 1, chatter: 0, falseClaim: 0, tail: 1 });

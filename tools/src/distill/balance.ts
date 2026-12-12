@@ -195,8 +195,10 @@ export type Choice = { readonly summaryShare: number; readonly taskShare: number
 const trainedIn = (examples: readonly Example[]): number => sum(examples.map((example) => example.meta.trained));
 
 /**
- * Where each exported run goes, and the validation episodes asked for and attainable (`splitRuns`). Summary-writing examples are sampled to their share (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for
- * the audit but neither capped nor split; the others are cut to the task share (`capTaskShare`) and split by episode (`splitRuns`).
+ * Where each exported run goes, and the validation episodes asked for and attainable (`splitRuns`). Summary-writing examples are sampled to their share
+ * (`capSummaryShare`); a run with no trained tokens left is `untrained`, kept for the audit but neither capped nor split; the others are cut to the task share
+ * (`capTaskShare`) and split by episode (`splitRuns`). Each side's summaries are then sampled again to their share of that side's tokens, as the cut and the split
+ * change what the first sample measured against; a run left with no trained tokens is `trimmed`, in neither file.
  */
 export const chooseCorpus = (exported: readonly Exported[], choice: Choice) => {
 	const sampled = new Set(
@@ -229,8 +231,25 @@ export const chooseCorpus = (exported: readonly Exported[], choice: Choice) => {
 		return split.validation.has(run.id) ? "validation" : "train";
 	};
 
-	return {
-		runs: weighed.map((run): AuditedRun => ({ id: run.id, task: run.task, episode: run.episode, side: sideOf(run), examples: run.examples, notes: run.notes })),
-		split: split.count,
-	};
+	const sided = weighed.map((run) => ({ ...run, side: sideOf(run) }));
+
+	const trimmed = (side: Side): Set<Example> =>
+		new Set(
+			capSummaryShare(
+				sided.flatMap((run) => (run.side === side ? run.examples : [])),
+				choice.summaryShare,
+			),
+		);
+
+	const files = { train: trimmed("train"), validation: trimmed("validation") };
+
+	const runs = sided.map((run): AuditedRun => {
+		const file = run.side === "train" || run.side === "validation" ? files[run.side] : undefined;
+		const examples = file === undefined ? run.examples : run.examples.filter((example) => file.has(example));
+		const side = file !== undefined && trainedIn(examples) === 0 ? "trimmed" : run.side;
+
+		return { id: run.id, task: run.task, episode: run.episode, side, examples, notes: run.notes };
+	});
+
+	return { runs, split: split.count };
 };
