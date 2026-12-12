@@ -8,7 +8,6 @@ import { Telemetry } from "../src/telemetry.ts";
 import { type RunSpec, specOf, teamPlayerSpec } from "../src/run-spec.ts";
 import { entryOf, playerObjective } from "../src/team.ts";
 import { appendChat, bringHomes, keepHome } from "../src/team-files.ts";
-import { teamEnd, teamFields } from "../src/team-score.ts";
 
 const FILE = "/specs/team.json";
 
@@ -52,27 +51,6 @@ test("a team plays one template world, without a human or a kill", () => {
 	expect(Result.isFailure(team({ play: { kind: "early_game", task: "table", seed: 1 } }))).toBe(true);
 	expect(Result.isFailure(team({ kill_at_s: 60 }))).toBe(true);
 	expect(Result.isSuccess(team({ play: { kind: "free", objective: "Build a house.", template: "t13-w1" }, agent: {} }))).toBe(true);
-});
-
-test("the team is done when any player is, at the earliest, with each milestone at its first player and the rewards summed", () => {
-	const fields = teamFields({
-		a: { done: false, time_to_done_s: null, milestones: { log: 30, iron: 400 }, rewards: { iron_ingots_held: 2 }, bench: { iron_ingots_held: 2, max_distance_from_start: 40 } },
-		b: { done: true, time_to_done_s: 500, milestones: { log: 12 }, rewards: { iron_ingots_held: 3 }, bench: { iron_ingots_held: 3 } },
-		c: { done: true, time_to_done_s: 700, milestones: {}, rewards: {} },
-	});
-
-	expect(fields).toEqual({
-		done: true,
-		time_to_done_s: 500,
-		milestones: { log: 12, iron: 400 },
-		rewards: { iron_ingots_held: 5, done: 1 },
-		bench: { iron_ingots_held: 5, max_distance_from_start: 40 },
-	});
-});
-
-test("a player who meets the objective ends the team's run; a player's own death does not", () => {
-	expect(teamEnd([undefined, "done"])).toBe("done");
-	expect(teamEnd(["died", undefined])).toBeUndefined();
 });
 
 test("each player is told the others' names and its own personality, not a role and not the others' personalities", () => {

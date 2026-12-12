@@ -1,37 +1,104 @@
-import { type Types, Predicate } from "effect";
+import { Match, Predicate, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { availabilityOf, type startedOffWorld, statusOf } from "./availability.ts";
+import { peakRateOf, type VerifierSpec } from "./bench-scoring.ts";
 import type { AgentReport } from "./contestant.ts";
 import type { Validity, Verifier } from "./run-files.ts";
 import type { End, ScoreFields } from "./scoring.ts";
 
 /** How a team run (ADR-0048) is scored: the team's score from its players', and each player's record of it. */
 
+/** Bump when how a team's score is made from its players' changes, so team scores made otherwise are not compared. */
+const TEAM_SCORE_REVISION = 2;
+
+/** The verifier a team run's records name: the task's, as a team's, so a team's score is never compared with a player's alone (ADR-0048) or with a team's made otherwise. */
+export const teamVerifierId = (verifier: string): string => `team${TEAM_SCORE_REVISION}-${verifier}`;
+
+/** The players' values of the bench field `name`, where they are numbers. */
+const numbers = (all: ReadonlyArray<ScoreFields>, name: string): ReadonlyArray<number> =>
+	all.flatMap((fields) => {
+		const value = fields.bench?.[name];
+
+		return Predicate.isNumber(value) ? [value] : [];
+	});
+
+const sumOf = (values: ReadonlyArray<number>): number => values.reduce((total, value) => total + value, 0);
+
+const Samples = Schema.Array(Schema.Tuple([Schema.Number, Schema.Number]));
+
+/** The team's count at each poll time every player has a sample at, the players' counts summed; a poll a player missed is not filled in. */
+const combinedSamples = (all: ReadonlyArray<ScoreFields>): ReadonlyArray<readonly [number, number]> => {
+	const series = all.map((fields) => new Map(Schema.decodeUnknownSync(Samples)(fields.bench?.["samples"])));
+
+	return [...(series[0]?.keys() ?? [])].flatMap((at) => {
+		const counts = series.map((counted) => counted.get(at));
+
+		return counts.every(Predicate.isNumber) ? [[at, sumOf(counts)] as const] : [];
+	});
+};
+
 /**
- * The team's score from each player's score, by player: done when any player is, at the earliest; each milestone at the first player to reach it; the rewards
- * summed over the players (ingots held by the team, say), `done` 1 or 0; the bench fields summed where they are numbers.
+ * The rewards and bench fields of the team's score that `spec`'s verifier gives a team meaning, from the players' scores `all` and the team's `milestones`: counted inventory rewards
+ * summed (ADR-0048); a helper's inventory every player reads once, at its most; the closest any player came; the question's answer and when it was first asked; the share of the
+ * steps the team reached; and a throughput's peak over the team's combined counts. A field without a team meaning, such as what each player said, stays in each player's own score.
  */
-export const teamFields = (byPlayer: Readonly<Record<string, ScoreFields>>): ScoreFields => {
+const kindFields = (spec: VerifierSpec, all: ReadonlyArray<ScoreFields>, milestones: Readonly<Record<string, number>>): Pick<ScoreFields, "rewards" | "bench"> =>
+	Match.value(spec).pipe(
+		Match.discriminatorsExhaustive("kind")({
+			Advancement: () => ({}),
+			Unscored: () => ({}),
+			Score: () => ({}),
+			Holds: (holds) => (holds.holder === null ? {} : { bench: { most_held: Math.max(0, ...numbers(all, "most_held")) } }),
+			Near: () => {
+				const closest = numbers(all, "closest");
+
+				return { bench: { closest: closest.length === 0 ? null : Math.min(...closest) } };
+			},
+			Answer: (answer) => {
+				const asked = numbers(all, "asked_s");
+
+				return { bench: { asked_s: asked.length === 0 ? null : Math.min(...asked), answer: answer.answer } };
+			},
+			PeakRate: (rate) => {
+				const samples = combinedSamples(all);
+				const peak = peakRateOf(samples, rate.window_s);
+
+				return { rewards: { peak_rate: peak }, bench: { total: samples.at(-1)?.[1] ?? 0, peak_rate_per_min: peak, samples: samples.map(([at, count]) => [at, count]) } };
+			},
+			GoalAndBonus: (bonus) => {
+				const held = sumOf(numbers(all, bonus.bonus.field));
+
+				return { rewards: { [bonus.bonus.field]: held }, bench: { [bonus.bonus.field]: held } };
+			},
+			Milestones: (steps) => {
+				const reached = steps.steps.filter((step) => step.name in milestones).length;
+
+				return {
+					rewards: { milestone_fraction: steps.steps.length === 0 ? 0 : round(reached / steps.steps.length, 3) },
+					bench: { milestones_reached: reached, milestones_total: steps.steps.length },
+				};
+			},
+		}),
+	);
+
+/**
+ * The team's score from each player's score, by player, all scored by `spec`: done when any player is, at the earliest; each milestone at the first player to reach it; the farthest
+ * any player got from the start; and the fields `kindFields` gives the verifier's kind, with `done` 1 or 0 among the rewards.
+ */
+export const teamFields = (spec: VerifierSpec, byPlayer: Readonly<Record<string, ScoreFields>>): ScoreFields => {
 	const all = Object.values(byPlayer);
 	const doneAt = all.flatMap((fields) => (fields.done && fields.time_to_done_s !== null ? [fields.time_to_done_s] : []));
 	const milestones: Record<string, number> = {};
-	const rewards: Record<string, number> = {};
-	const bench: Record<string, number> = {};
 
-	for (const fields of all) {
-		for (const [name, at] of Object.entries(fields.milestones ?? {})) milestones[name] = Math.min(milestones[name] ?? Infinity, at);
-
-		for (const [name, value] of Object.entries(fields.rewards ?? {})) rewards[name] = (rewards[name] ?? 0) + value;
-
-		for (const [name, value] of Object.entries(fields.bench ?? {})) if (Predicate.isNumber(value)) bench[name] = (bench[name] ?? 0) + value;
-	}
+	for (const fields of all) for (const [name, at] of Object.entries(fields.milestones ?? {})) milestones[name] = Math.min(milestones[name] ?? Infinity, at);
+	const own = kindFields(spec, all, milestones);
 
 	return {
 		done: all.some((fields) => fields.done),
 		time_to_done_s: doneAt.length === 0 ? null : Math.min(...doneAt),
 		milestones,
-		rewards: { ...rewards, done: all.some((fields) => fields.done) ? 1 : 0 },
-		bench,
+		rewards: { ...own.rewards, done: all.some((fields) => fields.done) ? 1 : 0 },
+		bench: { ...own.bench, max_distance_from_start: Math.max(0, ...numbers(all, "max_distance_from_start")) },
 	};
 };
 

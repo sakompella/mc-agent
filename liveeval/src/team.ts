@@ -20,7 +20,7 @@ import { INTERRUPTED, serverRecording, Stop } from "./runner.ts";
 import type { Scoring } from "./scoring.ts";
 import { OVERWORLD_SPAWN, type Site, type Stage } from "./stage.ts";
 import { appendChat, bringHomes, countLines, keepHome, setUpTeamDir, TEAM_FILES, teamHomeDir } from "./team-files.ts";
-import { memberValidity, teamFields, teamVerifier } from "./team-score.ts";
+import { memberValidity, teamFields, teamVerifier, teamVerifierId } from "./team-score.ts";
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
@@ -122,7 +122,7 @@ const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUna
 				server: yield* Effect.orElseSucceed(Effect.provide(serverVersions, rcon), () => UNKNOWN_SERVER),
 				client: clients.get(member.set.player) ?? UNKNOWN_CLIENT,
 				agent: yield* member.contestant.settings,
-				verifier: stage.verifier,
+				verifier: teamVerifierId(stage.verifier),
 				restoration: stage.restoration,
 				agent_manifest: yield* member.contestant.manifest,
 				spec_digest: conditionsDigest(member.spec),
@@ -177,6 +177,9 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const shared = join(teamDir, TEAM_FILES.shared);
 			const homesIn = yield* Ref.make(false);
 
+			const verifier = stage.verifierSpec;
+
+			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
 			yield* arenaLock(site.places.arenaLock);
 
@@ -266,7 +269,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 					for (const member of members) yield* Effect.flatMap(describe(member), (description) => writeDescription(runDirOf(member), { task: stage.task, description }));
 					const chatHeard = yield* Ref.make(0);
-					const end = yield* watchTeam(stage, members, scores, start, teamDir, chatHeard);
+					const end = yield* watchTeam(stage, verifier, members, scores, start, teamDir, chatHeard);
 					const windowEnd = yield* Clock.currentTimeMillis;
 
 					yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
@@ -305,7 +308,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const scored = Effect.gen(function* () {
 				const { end, runS, server, deaths, windowEnd } = yield* attempt;
 				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
-				const team = teamFields(byPlayer);
+				const team = teamFields(verifier, byPlayer);
 				const rows: Array<Schema.JsonObject> = [];
 				const telemetry = yield* serverTelemetryIn(teamDir);
 

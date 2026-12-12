@@ -1,6 +1,7 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import type { GameSet } from "@lamo/tools/site";
 import { Clock, type Duration, Effect, type FileSystem, type PlatformError, Schema } from "effect";
+import type { VerifierSpec } from "./bench-scoring.ts";
 import type { Bot } from "./bench-tasks.ts";
 import type { ClientNotReady } from "./client-ready.ts";
 import type { PartialCleanup, Step } from "./cleanup-steps.ts";
@@ -100,6 +101,8 @@ export interface Stage {
 	readonly runId: string;
 	readonly task: TaskSection;
 	readonly verifier: string;
+	/** The bench verifier its scoring polls, which a team's score is made with (`team-score.ts`); none for an arena's. */
+	readonly verifierSpec?: VerifierSpec;
 	readonly restoration: Description["restoration"];
 	readonly scoring: Scoring;
 	readonly region: Box | undefined;

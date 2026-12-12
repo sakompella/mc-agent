@@ -110,6 +110,7 @@ export const benchStage = (
 				...protectionRule(protection),
 			},
 			verifier: verifierId(task.name, task.revision),
+			verifierSpec: draw.verifier,
 			restoration: { method: "world-template", template: { name: template.name, seed: template.seed, sha256: template.sha256 }, world_settings: WORLD_SETTINGS },
 			scoring: benchScoring(draw.verifier, chat, [sx + 0.5, sz + 0.5], task.rules.one_life),
 			region: undefined,
