@@ -86,15 +86,21 @@ export const bringHomes = (home: string | undefined, shared: string, players: Re
 		}
 	});
 
-/** Keeps `player`'s folder from the team's shared folder in team home `home`, in place of what the home had. */
+/**
+ * Keeps `player`'s folder from the team's shared folder in team home `home`, in place of what the home had. The folder is copied beside the home's first (no
+ * player's name starts with a dot), so a copy that fails, on a file the container left unreadable say, leaves what the home had.
+ */
 export const keepHome = (home: string, shared: string, player: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const kept = join(home, player);
+		const copy = join(home, `.${player}.copy`);
 
 		yield* fs.makeDirectory(home, { recursive: true });
+		yield* fs.remove(copy, { recursive: true, force: true });
+		yield* copyHome(join(shared, "home", player), copy);
 		yield* fs.remove(kept, { recursive: true, force: true });
-		yield* copyHome(join(shared, "home", player), kept);
+		yield* fs.rename(copy, kept);
 	});
 
 /**
