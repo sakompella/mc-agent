@@ -338,3 +338,44 @@ test("story answers cached before the request dropped the previous paragraph for
 	expect(again.stories).toEqual(first.stories);
 	expect(Object.keys(JSON.parse(readFileSync(join(root, `${old.id}.json`), "utf8")).answers).length).toBe(4);
 });
+
+test("a successful sibling on a retry leaves the slower failure eligible for another attempt", async () => {
+	let first: string | undefined;
+	let attempts = 0;
+
+	const model = fakeModel((body) => {
+		const key = JSON.stringify(body);
+		first ??= key;
+
+		if (key === first) {
+			attempts += 1;
+			const failed = Effect.fail(new SummaryCallFailed({ reason: "HttpError: 429" }));
+
+			if (attempts === 1) return failed;
+
+			if (attempts === 2) return Effect.sleep("10 millis").pipe(Effect.andThen(failed));
+		}
+
+		return Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: 1, outputTokens: 1 });
+	});
+
+	const result = await Summarizer.use((summarizer) =>
+		Effect.gen(function* () {
+			const step = (wait: Duration.Input) => TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(TestClock.adjust(0)), Effect.andThen(TestClock.adjust(0)));
+
+			yield* step(0);
+			yield* step("30 seconds");
+			yield* step("10 millis");
+			const mixed = yield* summarizer.view(RUN);
+			expect(mixed.pending).toBeGreaterThan(0);
+			expect(mixed.spend.calls).toBeGreaterThan(2);
+			yield* step("2 minutes");
+
+			return yield* summarizer.view(RUN);
+		}),
+	).pipe(Effect.provide(Summarizer.layerWithModel(cacheRoot(), 1_000_000).pipe(Layer.provide(model.layer))), Effect.provide(TestClock.layer()), Effect.runPromise);
+
+	expect(attempts).toBe(3);
+	expect(result.pending).toBe(0);
+	expect(result.stories).toHaveLength(result.storyProgress.total);
+});
