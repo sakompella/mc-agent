@@ -153,7 +153,13 @@ export const latency = (played: ReadonlyArray<TraceLine>): Record<string, Percen
 							["tick_interval", stamps.tickIntervalMs],
 						];
 
-		for (const [stage, value] of stages) if (value !== undefined && value !== null) samples.set(stage, [...(samples.get(stage) ?? []), value]);
+		for (const [stage, value] of stages) {
+			if (value === undefined || value === null) continue;
+			const values = samples.get(stage);
+
+			if (values === undefined) samples.set(stage, [value]);
+			else values.push(value);
+		}
 	}
 
 	return Object.fromEntries([...samples].toSorted(([left], [right]) => byCodePoint(left, right)).map(([stage, values]) => [stage, percentiles(values)]));
