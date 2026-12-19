@@ -13,14 +13,14 @@ ANCHORS = (
         "yaw from -180 up to but not including 180, 0 facing south, 90 west, -90 east and -180 north",
     ),
     ("mcsdk/README.md", "so 200 is -160 and 180 is -180"),
-    ("mcsdk/README.md", "`look({ yaw, pitch })` turns the camera by relative degrees"),
+    ("mcsdk/README.md", "`look({ yaw, pitch })` makes a relative turn"),
     (
         "mcsdk/README.md",
         "`dx` east, `dy` up, `dz` south (so with `camera.yaw` 0, walking forward is `dz` > 0)",
     ),
     (
         "mcsdk/README.md",
-        "`turn` is the `look` that puts the crosshair on the place seen (positive yaw right, positive pitch down)",
+        "`turn` is the relative turn for `look` that puts the crosshair on the place seen (positive yaw right, positive pitch down)",
     ),
 )
 

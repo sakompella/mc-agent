@@ -14,8 +14,6 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-import check
-import train
 from scenes import TOPICS
 from scenes.common import PLAYERS, Clock, Scene, run_started
 
@@ -137,6 +135,15 @@ def stale_anchors(repo: Path) -> list[str]:
     return stale
 
 
+def check_anchors(repo: Path) -> None:
+    stale = stale_anchors(repo)
+    if stale:
+        sys.exit(
+            "doc phrases the scenes rest on are gone; update the scenes:\n"
+            + "\n".join(stale)
+        )
+
+
 @dataclass(frozen=True)
 class Rendered:
     tokens: int
@@ -154,6 +161,10 @@ def validate(
 
     `trained` counts the tokens `train.py` trains with `mask_thinking`, as `check.py` compares them.
     """
+    # The documentation check can run without the renderer or training environment.
+    import check
+    import train
+
     if any(
         message.get("trainable") and message["role"] != "assistant"
         for message in messages
@@ -203,12 +214,7 @@ def main() -> None:
         help="the checkout whose docs the scenes rest on",
     )
     args = parser.parse_args()
-    stale = stale_anchors(args.repo)
-    if stale:
-        sys.exit(
-            "doc phrases the scenes rest on are gone; update the scenes:\n"
-            + "\n".join(stale)
-        )
+    check_anchors(args.repo)
 
     examples = generate(args.per_topic, args.seed, args.targets == "thinking")
     failed = 0
