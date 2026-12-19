@@ -92,10 +92,14 @@ const finish = async (run: GatherRun): Promise<Result<StepFacts, PlumbingError>>
 	if (run.failure !== null) return Result.err(run.failure);
 	const seen = await run.kit.observe();
 
-	return seen.map((frame) => ({
-		...stepAfter(run.before, frame, run.by ?? "done"),
-		gathered: { got: gain(run, frame), gained: gains(run, frame), tried: run.tried, skipped: run.skipped, leaves: run.leaves },
-	}));
+	return seen.map((frame) => {
+		const got = gain(run, frame);
+
+		return {
+			...stepAfter(run.before, frame, run.by ?? (got >= run.count ? "done" : "no-target")),
+			gathered: { got, gained: gains(run, frame), tried: run.tried, skipped: run.skipped, leaves: run.leaves },
+		};
+	});
 };
 
 /**

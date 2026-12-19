@@ -87,7 +87,19 @@ export const mine = async (run: GatherRun): Promise<Mined> => {
 
 	if (mined === null) return "stopped";
 
-	if (mined.isErr()) return mined.error.kind === "NoTarget" ? "retry" : "stopped";
+	if (mined.isErr()) {
+		if (mined.error.kind === "NoTarget") return "retry";
+
+		if (mined.error.kind === "WrongScreen") {
+			if (mined.error.screen === "death" && run.guards?.death !== false) end(run, "death");
+			else if (run.guards?.screen !== false) end(run, "screen");
+		}
+
+		end(run, "no-target");
+
+		return "stopped";
+	}
+
 	const seen = await watch(run);
 
 	if (seen === null) return "stopped";
