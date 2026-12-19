@@ -127,8 +127,13 @@ export const START = { kind: "run-started", objective: "Make a crafting table.",
 export const RUN_STARTED = runStarted(START.objective, START.seconds);
 
 /** A main loop with an hour of its run left. */
-export const openTimed = (t: SimRuntime, model: ReturnType<typeof scriptedModel>, run: { player?: string; milestones?: readonly Milestone[]; nudgePacing?: NudgePacing } = {}): Promise<MainLoop> =>
+export const openTimed = (
+	t: SimRuntime,
+	model: ReturnType<typeof scriptedModel>,
+	run: { act?: string; player?: string; milestones?: readonly Milestone[]; nudgePacing?: NudgePacing } = {},
+): Promise<MainLoop> =>
 	openMainLoop({
+		act: run.act,
 		nudgePacing: run.nudgePacing,
 		playedMs: () => 0,
 		segmentPlayedMs: () => 0,

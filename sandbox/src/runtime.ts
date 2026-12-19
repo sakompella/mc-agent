@@ -163,8 +163,8 @@ export type Runtime = {
 	readonly pause: RunPause;
 	/** Hears each death once the broker handled it: its kept frame and the respawn press. One listener at a time; null stops it. The newest `KEPT_DEATH_FRAMES` deaths handled while none listens wait for the next. */
 	readonly deaths: { listen(hear: ((death: Death) => void) | null): void };
-	/** Hears how many programs are connected to the broker: at once, and again each time one connects or ends. One listener at a time; null stops it. */
-	readonly executions: { listen(hear: ((live: number) => void) | null): void };
+	/** Hears how many programs are connected to the broker, excluding the warm act runtime: at once, and again each time one connects or ends. One listener at a time; null stops it. */
+	readonly executions: { warmAct: Broker["warmAct"]; listen(hear: ((live: number) => void) | null): void };
 	/** The heartbeats the run's programs set: each firing, and how many one-shots are pending. They end when game input closes, and a continued run starts with none. */
 	readonly heartbeats: Pick<Heartbeats, "listen">;
 	/** What the newest frame shows a player, with the run's helper reads and the newest chat lines (`fairState`), and its text; null when the client has no frame or does not answer. */
@@ -425,6 +425,7 @@ export const startRuntime = async (options: RuntimeOptions): Promise<Result<Runt
 			},
 		},
 		executions: {
+			warmAct: broker.value.warmAct,
 			listen: (hear) => {
 				hearExecutions = hear;
 				hear?.(liveExecutions);

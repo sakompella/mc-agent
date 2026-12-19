@@ -38,7 +38,7 @@ export type BrokerOptions = {
 	forks?: Forks;
 	/** Watch for deaths: keep each death screen's frame, trace the death, press respawn after a short delay, and tell `onDeath`. */
 	deaths?: { onDeath: (death: Death) => void };
-	/** Hears how many executions are connected each time one starts or ends. */
+	/** Hears how many programs are connected, excluding the warm act runtime. */
 	onExecutions?: (live: number) => void;
 	/** Stores a program's source once and names it, for the execution's trace span. Without it the source is not kept. */
 	blob?: (text: string) => string;
@@ -51,6 +51,8 @@ export type BrokerOptions = {
 
 /** `stop` ends the executions, gives up the game's control session and closes the sockets, each step whatever became of the others; it answers the steps that failed, and a second call answers the same. */
 export type Broker = {
+	/** Leaves the act tool's runtime, the execution of `program` started under act call `span`, out of what `onExecutions` hears: it waits between acts. */
+	warmAct(span: string, program: string): void;
 	bashCalls: { start: (span: string, id: number) => void; end: (span: string) => InFlightCall | null };
 	recordForkParent: (parent: string, fork: string) => void;
 	stop: () => Promise<StepFailure[]>;
@@ -310,6 +312,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 				});
 
 	return Result.ok({
+		warmAct: executions.warmAct,
 		bashCalls: executions.bashCalls,
 		recordForkParent: executions.recordForkParent,
 		stop: once(() =>

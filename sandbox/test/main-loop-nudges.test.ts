@@ -1,9 +1,10 @@
 import { describe, expect, test } from "bun:test";
 import { readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { fauxToolCall } from "@earendil-works/pi-ai";
 import { type MainLoop } from "../src/main-loop.ts";
 import { World } from "./sim/world.ts";
-import { rawConnection, simRuntime, testerSays } from "./support.ts";
+import { MCSDK_DIR, rawConnection, simRuntime, testerSays } from "./support.ts";
 import { ABOUT, NUDGE, PLAIN_NUDGE, RUN_STARTED, START, STOP_NOTE, handHeartbeats, openTimed, scriptedModel, until } from "./main-loop-support.ts";
 
 describe("the main loop, with a scripted model, against the game simulator", () => {
@@ -36,6 +37,29 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 
 		expect(model.heard).toEqual([RUN_STARTED, PLAIN_NUDGE, PLAIN_NUDGE]);
 		await t.stop();
+	}, 60_000);
+
+	test("a warm act runtime lets the loop nudge again once a separate program disconnects", async () => {
+		const t = await simRuntime({ about: ABOUT });
+		const model = scriptedModel((heard) => (heard === RUN_STARTED ? [fauxToolCall("act", { code: "1 + 1" })] : []));
+		const program = rawConnection(t.runtime.layout.socket);
+		const loop = await openTimed(t, model, { act: join(MCSDK_DIR, "commands", "act.ts") });
+
+		try {
+			expect(await program.send({ id: "h", kind: "hello" })).toMatchObject({ ok: true });
+			await loop.deliver(START);
+			await until(() => model.answers() === 1);
+			expect(model.results[0]?.text).toContain("act 1: ok");
+			await Bun.sleep(200);
+			expect(model.heard).toEqual([RUN_STARTED]);
+			program.socket.end();
+			await until(() => model.heard.length > 1, 3000);
+			expect(model.heard[1]).toBe(PLAIN_NUDGE);
+		} finally {
+			program.socket.destroy();
+			await loop.stop();
+			await t.stop();
+		}
 	}, 60_000);
 
 	test("a program connected to the broker keeps the run from a stop: the nudge comes once it hangs up", async () => {

@@ -56,6 +56,8 @@ type ExecutionsOptions = {
 export const openExecutions = (options: ExecutionsOptions) => {
 	const { now, forks, control, write } = options;
 	const live = new Map<string, Execution>();
+	const warm = new Set<string>();
+	const reportPrograms = (): void => options.onExecutions?.(live.size - warm.size);
 	const forkParents = new Map<string, string>();
 	const bashCalls = new Map<string, InFlightCall | null>();
 	/** The id of the bash command each span belongs to, so a refusal can name the command that started a program. Kept for the whole run: one small entry per command. */
@@ -87,7 +89,7 @@ export const openExecutions = (options: ExecutionsOptions) => {
 		};
 
 		live.set(started.id, started);
-		options.onExecutions?.(live.size);
+		reportPrograms();
 		connection.execution = started;
 
 		return started;
@@ -105,7 +107,8 @@ export const openExecutions = (options: ExecutionsOptions) => {
 
 		forks.cancel(execution.id);
 		live.delete(execution.id);
-		options.onExecutions?.(live.size);
+		warm.delete(execution.id);
+		reportPrograms();
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
 		await Promise.all([...execution.modelCalls, ...execution.calls]);
@@ -145,6 +148,14 @@ export const openExecutions = (options: ExecutionsOptions) => {
 	return {
 		start,
 		end,
+		/** Only the tool's own long-lived connection stays idle between acts. Other programs still hold off a nudge. */
+		warmAct: (span: string, program: string): void => {
+			const runtime = [...live.values()].find((one) => one.capability === "main" && one.claimedParent === span && one.program === program);
+
+			if (runtime === undefined || warm.has(runtime.id)) return;
+			warm.add(runtime.id);
+			reportPrograms();
+		},
 		/** The executions connected now. */
 		live: (): Execution[] => [...live.values()],
 		/** Resolves once every ended execution's span is written. */
