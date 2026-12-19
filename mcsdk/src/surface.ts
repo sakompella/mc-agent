@@ -14,7 +14,7 @@ const RISE_MS = 2000;
 /**
  * Swims to the surface: looks straight up, holds jump until the head is out of the water, and holds forward too once `RISE_MS` of jump alone have not
  * brought it out (a ceiling or an overhang over the head). The head is out when no air is shown (full) or the air rises; `until` is that, so it ends `until`, else `limit` at `maxMs`.
- * The `air` guard is off unless `guards` turns it on, as the step is made for a player who is out of air.
+ * The `air` and `damage` guards are off unless `guards` turns them on, as the step is made for a player who is out of air, whom drowning hurts every second.
  */
 export const surfaceStep = async (kit: StepKit, { maxMs = SURFACE_MS, guards, signal }: SurfaceOptions): Promise<Stepped> => {
 	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
@@ -27,7 +27,7 @@ export const surfaceStep = async (kit: StepKit, { maxMs = SURFACE_MS, guards, si
 
 	if (before.screen?.kind !== "game") return Result.err(wrongScreen(before, "surface works from the game screen"));
 	const started = performance.now();
-	const kept: Guards = { air: false, ...guards };
+	const kept: Guards = { air: false, damage: false, ...guards };
 
 	if (before.camera !== undefined) {
 		const aimed = await kit.core.aim({ yaw: before.camera.yaw, pitch: -90 });
