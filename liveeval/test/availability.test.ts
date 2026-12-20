@@ -1,6 +1,11 @@
 import { expect, test } from "bun:test";
+import { mkdtemp, rm } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { BunServices } from "@effect/platform-bun";
+import { Effect } from "effect";
 import type { PauseLine, TraceLine } from "../../sandbox/src/records.ts";
-import { availabilityOf, frozenS, outagesOf, startedOffWorld, statusOf } from "../src/availability.ts";
+import { agentPauses, availabilityOf, frozenS, outagesOf, startedOffWorld, statusOf } from "../src/availability.ts";
 import { agentManifest } from "./fixtures.ts";
 
 const START = Date.parse("2026-11-21T12:00:00.000Z");
@@ -51,6 +56,32 @@ test("a run alone is frozen during its pauses: their time is paused, not lost, a
 	expect(frozenS(outages)).toBe(190);
 	expect(availabilityOf(outages, true)).toEqual({ window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 0 }, available_share: 1 });
 	expect(availabilityOf(outages, false).available_share).toBe(0.789);
+});
+
+test("a control outage ends at its control-give-up, and one still open at the end is control time but not an unresumed wait", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "availability-test-"));
+	const file = join(directory, "rate-limits.jsonl");
+
+	const pauses: ReadonlyArray<PauseLine> = [
+		{ t: iso(300), kind: "control-lost", reason: "renewal late", session: "s", expires_at: null },
+		{ t: iso(400), kind: "control-give-up", paused_ms: 100_000 },
+		{ t: iso(800), kind: "control-lost", reason: "renewal late", session: "s", expires_at: null },
+	];
+
+	try {
+		await Bun.write(file, pauses.map((pause) => `${JSON.stringify(pause)}\n`).join(""));
+		const read = await Effect.runPromise(agentPauses(manifest(900), [line("game-action", "move", 5, "ok")], file).pipe(Effect.provide(BunServices.layer)));
+		const availability = availabilityOf(read.outages, true);
+
+		expect(read.outages.control).toEqual([
+			[START + 300_000, START + 400_000],
+			[START + 800_000, START + 900_000],
+		]);
+		expect(read.unresumed).toBe(false);
+		expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: read.unresumed, availability, inputsApplied: 1 })).toBe("ok");
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
 });
 
 test("a client outage runs from the first ClientGone failure to the last before an answered request, and the post-run turn is outside the window", () => {

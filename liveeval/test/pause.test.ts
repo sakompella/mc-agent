@@ -9,13 +9,16 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { Effect } from "effect";
 import { TestClock } from "effect/testing";
 import type { PauseLine } from "../../sandbox/src/records.ts";
+import { agentPauses } from "../src/availability.ts";
 import { FREEZE, followPauses, type Span, UNFREEZE, unpaused } from "../src/pause.ts";
+import { agentManifest } from "./fixtures.ts";
 
 const LINES = new Map<string, PauseLine>([
 	["rate-limit-wait", { t: "2026-10-27T00:00:00.000Z", kind: "rate-limit-wait", service: "anthropic", status: 429, wait_ms: 30000, retry_after_ms: null }],
 	["rate-limit-resume", { t: "2026-10-27T00:00:30.000Z", kind: "rate-limit-resume", paused_ms: 30000 }],
 	["control-lost", { t: "2026-10-27T00:00:20.000Z", kind: "control-lost", reason: "renewal lease elapsed", session: "s1", expires_at: null }],
 	["control-regained", { t: "2026-10-27T00:00:40.000Z", kind: "control-regained", paused_ms: 20000 }],
+	["control-give-up", { t: "2026-10-27T00:00:50.000Z", kind: "control-give-up", paused_ms: 30000 }],
 ]);
 
 const line = (kind: string) => `${JSON.stringify(LINES.get(kind))}\n`;
@@ -85,6 +88,37 @@ test("the game stays frozen while a control outage and a rate-limit wait overlap
 
 		expect(result).toEqual({ played: 5, unresumed: false });
 		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
+	} finally {
+		await rm(directory, { recursive: true, force: true });
+	}
+});
+
+test("the live and offline readers agree on the same lines: a control-give-up ends its outage and only a rate-limit wait left open is unresumed", async () => {
+	const directory = await mkdtemp(join(tmpdir(), "pause-test-"));
+	const events = join(directory, "events.jsonl");
+	const rcon = scriptedRcon(() => "");
+	const manifest = { ...agentManifest, startedAt: "2026-10-27T00:00:00.000Z", endedAt: "2026-10-27T00:01:00.000Z" };
+
+	try {
+		const program = Effect.gen(function* () {
+			const pauses = yield* followPauses(events, () => Effect.void);
+
+			for (const lines of [
+				["control-lost", "control-give-up"],
+				["control-lost", "control-give-up", "rate-limit-wait"],
+			]) {
+				yield* Effect.promise(() => Bun.write(events, lines.map(line).join("")));
+				yield* pauses.poll;
+				const live = { unresumed: yield* pauses.unresumed, waits: yield* pauses.waits };
+				const offline = yield* agentPauses(manifest, [], events);
+
+				expect(live).toEqual({ unresumed: offline.unresumed, waits: offline.waits });
+				expect(live.unresumed).toBe(lines.includes("rate-limit-wait"));
+			}
+		});
+
+		await Effect.runPromise(program.pipe(Effect.provide(rcon.layer), Effect.provide(TestClock.layer()), Effect.provide(BunServices.layer)));
+		expect(rcon.commands).toEqual([FREEZE]);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}

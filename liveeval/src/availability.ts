@@ -1,9 +1,9 @@
 import { Effect, FileSystem, Predicate } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
-import { parsePauseLine, type PauseLine, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
+import type { PauseLine, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
 import { STATUS as OPTIONS_CHANGED } from "./client-options.ts";
-import type { Waits } from "./pause.ts";
+import { NO_PAUSES, pauseLines, pausesAfter, type Waits } from "./pause.ts";
 import { RecordUnreadable } from "./run-records.ts";
 import { serverEvents } from "./telemetry.ts";
 
@@ -12,8 +12,8 @@ export type Span = readonly [start: number, end: number];
 
 /**
  * When the agent could not act, from its run's records: the window of play, from the runtime's start to its post-run turn (or its end), and within it the
- * rate-limit pauses (the first wait to the resume; one never resumed lasts to the window's end), the control outages (`control-lost` to `control-regained`;
- * one never regained lasts to the end), the client outages (a run of `ClientGone` failures with no answered request between them, from the first to the last)
+ * rate-limit pauses (the first wait to the resume; one never resumed lasts to the window's end), the control outages (`control-lost` to `control-regained` or `control-give-up`;
+ * one still open lasts to the end), the client outages (a run of `ClientGone` failures with no answered request between them, from the first to the last)
  * and the model outages (from a main turn that failed with an error other than a rate limit or an abort to the start of the next answered main turn; one never
  * answered again lasts to the end).
  */
@@ -68,22 +68,8 @@ const without = (spans: ReadonlyArray<Span>, cut: ReadonlyArray<Span>): Readonly
 
 const seconds = (spans: ReadonlyArray<Span>): number => merged(spans).reduce((total, [start, end]) => total + (end - start) / 1000, 0);
 
-/** The spans between an opening line and the closing one after it, by `t`; one still open at the end lasts to `end`. */
-const pairedSpans = (lines: ReadonlyArray<PauseLine>, opens: PauseLine["kind"], closes: PauseLine["kind"], end: number): ReadonlyArray<Span> => {
-	const spans: Array<Span> = [];
-	let open: number | undefined;
-
-	for (const line of lines) {
-		if (line.kind === opens && open === undefined) open = at(line.t);
-
-		if (line.kind === closes && open !== undefined) {
-			spans.push([open, at(line.t)]);
-			open = undefined;
-		}
-	}
-
-	return open === undefined ? spans : [...spans, [open, end]];
-};
+/** The finished stretches and the one still open (`since`), which lasts to `end`. */
+const upTo = (stretches: ReadonlyArray<Span>, since: number | undefined, end: number): ReadonlyArray<Span> => (since === undefined ? stretches : [...stretches, [since, end]]);
 
 const clientGone = (line: TraceLine): boolean =>
 	(line.kind === "game-action" && line.status === "error" && line.attrs["error"] === "ClientGone") ||
@@ -140,10 +126,12 @@ export const outagesOf = (manifest: RecordedManifest, trace: ReadonlyArray<Trace
 	const last = trace.reduce((latest, line) => Math.max(latest, at(line.end ?? line.start)), start);
 	const end = postRun === undefined ? (manifest.endedAt === null ? last : at(manifest.endedAt)) : at(postRun);
 
+	const read = pausesAfter(NO_PAUSES, pauses);
+
 	return {
 		window: [start, Math.max(start, end)],
-		rateLimit: pairedSpans(pauses, "rate-limit-wait", "rate-limit-resume", end),
-		control: pairedSpans(pauses, "control-lost", "control-regained", end),
+		rateLimit: upTo(read.rateLimit, read.waitingSince, end),
+		control: upTo(read.control, read.outSince, end),
 		clientGone: clientGoneSpans(trace),
 		modelError: modelErrorSpans(trace, end),
 	};
@@ -151,7 +139,7 @@ export const outagesOf = (manifest: RecordedManifest, trace: ReadonlyArray<Trace
 
 /**
  * What an agent's records say of when it could not act: its outages, the rate-limit waits before its post-run turn (the refusals waited out and the seconds
- * waited), and whether a rate-limit pause or a control outage was still open when play ended, which `pause.ts` judges the same way while the run plays.
+ * waited), and whether a rate-limit wait was still open when play ended, as `pause.ts` judges it while the run plays.
  */
 export interface AgentPauses {
 	readonly outages: Outages;
@@ -168,21 +156,15 @@ export const agentPauses = (manifest: RecordedManifest, trace: ReadonlyArray<Tra
 		const fs = yield* FileSystem.FileSystem;
 		const lines = (yield* fs.exists(pauseFile)) ? contentLines(yield* fs.readFileString(pauseFile)) : [];
 
-		const pauses = lines.flatMap((line) => {
-			const parsed = parsePauseLine(line);
-
-			return parsed.isOk() ? [parsed.value] : [];
-		});
-
+		const pauses = pauseLines(lines);
 		const outages = outagesOf(manifest, trace, pauses);
-		const end = outages.window[1];
-		const waitedMs = pauses.flatMap((pause) => (pause.kind === "rate-limit-wait" && at(pause.t) < end ? [pause.wait_ms] : []));
 
-		return {
-			outages,
-			waits: { count: waitedMs.length, waitS: waitedMs.reduce((total, ms) => total + ms, 0) / 1000 },
-			unresumed: [...outages.rateLimit, ...outages.control].some(([start, stop]) => start < end && stop >= end),
-		} satisfies AgentPauses;
+		const inPlay = pausesAfter(
+			NO_PAUSES,
+			pauses.filter((pause) => at(pause.t) < outages.window[1]),
+		);
+
+		return { outages, waits: inPlay.waits, unresumed: inPlay.waitingSince !== undefined } satisfies AgentPauses;
 	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path: pauseFile, reason: error.message }))));
 
 /**
