@@ -14,7 +14,7 @@ Python stays only where the code must run inside another project's Python:
 
 - `liveeval/harbor_check.py` checks a Harbor export with Harbor's own code, in an interpreter that has the pinned Harbor release.
 - `sandbox/probe/probe.py` runs inside the probe container image for the isolation tests.
-- `training/` is a separate uv project in the Python of the training service's SDK, pinned in its `pyproject.toml`: it counts and renders distillation examples in the trained model's tokenizer and trains through that service (`training/README.md`). No other package imports it, and the merge gate does not run it. The dev shell supplies `uv` for it.
+- `training/` is a separate uv project in the Python of the training service's SDK, pinned in its `pyproject.toml`: it counts and renders distillation examples in the trained model's tokenizer and trains through that service (`training/README.md`). No other package imports it. The merge gate runs its tests when `training/`, `mcsdk/`, `sandbox/` or the flake changed, since the tests read the SDK's docs and types and the sandbox's tool definitions. The dev shell supplies `uv` for it.
 
 Beside them:
 
@@ -24,5 +24,5 @@ Beside them:
 
 ## Consequences
 
-- The merge gate and the pre-commit hook have no Python step. The dev shell's one Python tool is `uv`, for `training/`.
+- The pre-commit hook has no Python step; the merge gate's one is `uv run --locked pytest` in `training/`. The dev shell's one Python tool is `uv`, for `training/`.
 - A Python behaviour not captured in the frozen vectors is answered by a checkout of `python-final`, not by Python in this tree.

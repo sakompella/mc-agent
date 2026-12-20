@@ -2,7 +2,7 @@ import { afterEach, beforeEach, expect, test } from "bun:test";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, unlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
-import { gradleSteps, testSteps } from "../src/verify/gate.ts";
+import { gradleSteps, testSteps, trainingStep } from "../src/verify/gate.ts";
 import { select } from "../src/verify/select.ts";
 import type { RunOptions, StepBody, Steps } from "../src/verify/steps.ts";
 
@@ -130,6 +130,7 @@ test("staged, only a package's type-checked files select it; deletions select bu
 	expect(selection.ts).toEqual(["mcsdk/src/a.ts", "tools/oxlint/rule.ts"]);
 	expect(selection.kotlin).toEqual(["mod/src/A.kt"]);
 	expect(selection.shell).toEqual(["tools/git-hooks/pre-commit", "tools/x.sh"]);
+	expect(select(["training/a.py", "flake.lock"], [], true, []).training).toBe(false);
 });
 
 test("in the merge gate any file selects its package, the root manifests the workspaces, the flake every package and detekt.yml both Gradle projects", () => {
@@ -139,6 +140,18 @@ test("in the merge gate any file selects its package, the root manifests the wor
 	expect(new Set(select(["flake.lock"], [], false, []).packages)).toEqual(new Set(["core", "liveeval", "run-viewer", "testbots", "tools", "sandbox"]));
 	expect([...select(["detekt.yml", "server-plugin/x.kt"], [], false, []).gradle]).toEqual(["mod", "server-plugin"]);
 	expect(select(["sandboxed.ts", "tools"], [], false, []).packages.size).toBe(0);
+});
+
+test("in the merge gate training/, mcsdk/, sandbox/ and the flake select training's tests; other paths do not", () => {
+	for (const file of ["training/a.py", "mcsdk/README.md", "sandbox/src/a.ts", "flake.lock"]) expect(select([file], [], false, []).training).toBe(true);
+	expect(select(["liveeval/src/a.ts", "sandboxed.ts"], [], false, []).training).toBe(false);
+});
+
+test("training's tests run with the locked dependencies in training/", async () => {
+	const steps = new Recorder();
+
+	await trainingStep(steps, "/r");
+	expect(steps.calls).toEqual(["test training: timeout 900 uv run --locked pytest -q in /r/training"]);
 });
 
 test("on Linux the sandbox images are built into the run's scratch, loaded and required; on a Mac they are skipped", async () => {
