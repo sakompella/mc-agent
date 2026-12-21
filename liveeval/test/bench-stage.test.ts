@@ -152,28 +152,30 @@ test("a team's build prepares every player first, then sets the task's world up 
 	}
 });
 
-test("a stage at a tick rate sets it once its set-up is done, and setting 20 again is the first step of putting it back", async () => {
+test("a stage at a tick rate sets it once its build is done, and setting 20 again is the first step of putting it back", async () => {
 	const { site, game, services } = rig(NO_BRIDGE);
 	const template = { name: "M3", task: "M3", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-05T00:00:00Z", paper: null, scan: {} };
 	const task = taskNamed("M3");
 
 	if (task === undefined) throw new RangeError("no task M3");
 
-	let setUpDone = -1;
-
-	const { setUp, putBack } = await Effect.gen(function* () {
+	const { setUp, build, putBack } = await Effect.gen(function* () {
 		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
 		const bench = yield* benchStage(site, { task, seed: 0, draw: yield* drawTask(task, 0), template, templates: site.root, server: site.root }, person, {});
-		const fast = atTickRate({ ...bench, setUp: () => Effect.sync(() => void (setUpDone = game.commands.length)) }, 40);
+		const fast = atTickRate({ ...bench, setUp: () => Effect.void, build: () => Effect.void }, 40);
 
 		yield* fast.setUp(site.root);
-		const done = [...game.commands];
+		const setUpSent = [...game.commands];
+
+		yield* fast.build([PLAYER], site.root, () => Effect.void);
+		const built = [...game.commands];
 
 		for (const [, step] of fast.putBack(PLAYER)) yield* step;
 
-		return { setUp: done.slice(setUpDone), putBack: game.commands.slice(done.length) };
+		return { setUp: setUpSent, build: built.slice(setUpSent.length), putBack: game.commands.slice(built.length) };
 	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
 
-	expect(setUp).toEqual(["tick rate 40"]);
+	expect(setUp).toEqual([]);
+	expect(build).toEqual(["tick rate 40"]);
 	expect(putBack[0]).toBe("tick rate 20");
 });

@@ -141,7 +141,7 @@ export const AgentSpec = Schema.Struct({
 export const DEFAULT_TICK_RATE = 20;
 
 /**
- * The server a run plays on: `tick_rate`, the server's ticks a second for the run (`/tick rate`, 20 when left out), which the evaluator sets after the set-up and puts
+ * The server a run plays on: `tick_rate`, the server's ticks a second for the run (`/tick rate`, 20 when left out), which the evaluator sets once the world is built and puts
  * back to 20 when the world is put back. Over 20 the client needs the mod's experimental fast ticks to keep up (mod/README.md, "Experimental fast ticks"), which the
  * ready probe checks. A rate other than 20 is in the spec's digest, so runs at different rates do not compare.
  */

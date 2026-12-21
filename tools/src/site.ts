@@ -45,8 +45,8 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	clientDir: Schema.optional(Schema.String),
 	/** MC_CONTROL_LEASE_MS: how long the mod keeps the control session without a renewal, 1 to 5000; unset is the broker's default. */
 	controlLeaseMs: Schema.optional(Schema.Int),
-	/** MC_CLIENT_FAST_TICKS=true: the client starts with the mod's experimental fast ticks (`-Dlamo.experimental.fastTicks=true`, mod/README.md), for runs over 20 ticks a second. */
-	clientFastTicks: Schema.optional(Schema.Boolean),
+	/** MC_CLIENT_FAST_TICKS=true: the client starts with the mod's experimental fast ticks (`-Dlamo.experimental.fastTicks=true`, mod/README.md), for runs over 20 ticks a second; false when unset. */
+	clientFastTicks: Schema.Boolean,
 }) {
 	get isDefault(): boolean {
 		return this.name === DEFAULT_SET;

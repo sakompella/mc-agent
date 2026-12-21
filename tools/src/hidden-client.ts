@@ -93,7 +93,7 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 		const tag = set.isDefault ? "" : `-${set.player}`;
 		const handshake = join(out, `handshake-${stage}-${when}${tag}`);
 		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: clientGcLog(root, set) });
-		const hidden = yield* hiddenCommand(launch, stage, handshake, set.clientFastTicks === true);
+		const hidden = yield* hiddenCommand(launch, stage, handshake, set.clientFastTicks);
 
 		yield* fs.makeDirectory(out, { recursive: true });
 

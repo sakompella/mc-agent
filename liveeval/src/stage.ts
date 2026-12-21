@@ -128,11 +128,11 @@ export interface Stage {
 }
 
 /**
- * `stage` on a server at `rate` ticks a second: its set-up ends by setting the rate, and putting it back starts by setting 20 again, so a run that fails anywhere after its set-up
- * began leaves the server at the game's own rate.
+ * `stage` on a server at `rate` ticks a second: its build ends by setting the rate, before the ready probe checks the client's pace, and putting it back starts by setting 20 again,
+ * so a run that fails anywhere leaves the server at the game's own rate.
  */
 export const atTickRate = (stage: Stage, rate: number): Stage => ({
 	...stage,
-	setUp: (runDir) => Effect.andThen(stage.setUp(runDir), send(`tick rate ${rate}`)),
+	build: (players, runDir, started) => Effect.andThen(stage.build(players, runDir, started), send(`tick rate ${rate}`)),
 	putBack: (player) => [[`tick rate ${DEFAULT_TICK_RATE}`, send(`tick rate ${DEFAULT_TICK_RATE}`)], ...stage.putBack(player)],
 });

@@ -209,11 +209,13 @@ test("a refusal at a later check, which would restart the client if it did not a
 	expect(result).toMatchObject({ attempts: 1, restarts: 0, checks: { game_screen: true, frame_fresh: false }, failure: expect.stringContaining("HTTP 403") });
 });
 
-test("after the set-up, a client that ticks at 20 a second on a server at 40 is not ready, one with fast ticks is, and at 20 its pace is not checked", async () => {
-	const slow = probing({ tickRate: 40, pace: 50, restartAfterSetUp: false });
-	const { result } = await slow.run((found) => found.ready);
+test("after the set-up, a client that ticks at 20 a second on a server at 40 is not ready and is not restarted, one with fast ticks is ready, and at 20 its pace is not checked", async () => {
+	const slow = probing({ tickRate: 40, pace: 50 });
+	const { exit, result } = await slow.run((found) => found.ready);
 
-	expect(result).toMatchObject({ checks: { game_screen: true, frame_fresh: true, tick_pace: false }, tick_interval_ms: 50 });
+	expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(ClientNotReady);
+	expect(slow.restarts()).toBe(0);
+	expect(result).toMatchObject({ restarts: 0, checks: { game_screen: true, frame_fresh: true, tick_pace: false }, tick_interval_ms: 50 });
 
 	const fast = await probing({ tickRate: 40, pace: 25 }).run((found) => found.ready);
 

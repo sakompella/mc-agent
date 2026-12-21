@@ -80,6 +80,9 @@ const notReady = (error: { readonly message: string }) => new ClientNotReady({ r
 /** The bridge refused the evaluator's request, as its status says (`REFUSED`): a restart does not change that, so the probe gives up without one. */
 class AccessRefused extends Data.TaggedError("AccessRefused")<{ readonly reason: string }> {}
 
+/** The client ticks slower than the server; a restart starts it with the same settings, so it would tick as slowly. */
+class SlowTicks extends Data.TaggedError("SlowTicks")<{ readonly reason: string }> {}
+
 /** A bridge that did not answer leaves the client not ready; one that refused access is `AccessRefused`. */
 const unavailable = (error: BridgeUnavailable) => (REFUSED.has(error.reason) ? new AccessRefused({ reason: error.message }) : notReady(error));
 
@@ -147,7 +150,7 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 		const attempts = <E>(
 			names: ReadonlyArray<keyof Checks>,
 			mayRestart: boolean,
-			probe: Effect.Effect<void, E | ClientNotReady | AccessRefused, Needs>,
+			probe: Effect.Effect<void, E | ClientNotReady | AccessRefused | SlowTicks, Needs>,
 		): Effect.Effect<void, E | ClientNotReady, Needs> => {
 			const attempt: Effect.Effect<void, E | ClientNotReady, Needs> = Effect.suspend(() =>
 				Effect.andThen(
@@ -156,6 +159,8 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 				).pipe(
 					Effect.catch((error) => {
 						if (error instanceof AccessRefused) return giveUp(`${error.reason}; a restart does not change a refusal`);
+
+						if (error instanceof SlowTicks) return giveUp(error.reason);
 
 						if (!(error instanceof ClientNotReady)) return Effect.fail(error);
 
@@ -260,7 +265,7 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			yield* change((before) => ({ ...before, tick_interval_ms: pace }));
 
 			if (pace > serverMs * PACE_SLACK) {
-				return yield* new ClientNotReady({
+				return yield* new SlowTicks({
 					reason: `the client ticks every ${pace} ms, the server every ${tenths(serverMs)} ms (${tickRate} a second): it needs the mod's fast ticks (MC_CLIENT_FAST_TICKS=true in the set's settings)`,
 				});
 			}
