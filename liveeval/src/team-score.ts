@@ -105,21 +105,32 @@ export const teamFields = (spec: VerifierSpec, byPlayer: Readonly<Record<string,
 /** The first end a player's score ends the team's run with: a player who met the objective ends it for all; a player's own end (a death in a one-life task) does not. */
 export const teamEnd = (ends: ReadonlyArray<End | undefined>): End | undefined => (ends.includes("done") ? "done" : undefined);
 
-/** A player's verifier record of a team run: the team's score, with the player's own score and the team run's id among the bench fields. */
-export const teamVerifier = (team: ScoreFields, own: ScoreFields | undefined, run: { readonly id: string; readonly end: string; readonly runS: number; readonly deaths: number }): Verifier => ({
-	rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
-	end: run.end,
-	done: team.done,
-	time_to_done_s: team.time_to_done_s,
-	run_s: round(run.runS, 1),
-	milestones: team.milestones ?? {},
-	deaths: run.deaths,
-	bench: {
+/**
+ * A player's verifier record of a team run: the team's score, with the player's own score, the team run's id and, where its verifier records one, the player's own reply
+ * (`said`, which has no team meaning) among the bench fields.
+ */
+export const teamVerifier = (team: ScoreFields, own: ScoreFields | undefined, run: { readonly id: string; readonly end: string; readonly runS: number; readonly deaths: number }): Verifier => {
+	const bench: Schema.MutableJsonObject = {
 		...team.bench,
 		team_run: run.id,
 		player: own === undefined ? null : { done: own.done, time_to_done_s: own.time_to_done_s, milestones: own.milestones ?? {}, rewards: own.rewards ?? {} },
-	},
-});
+	};
+
+	const said = own?.bench?.["said"];
+
+	if (Predicate.isString(said) || said === null) bench["said"] = said;
+
+	return {
+		rewards: { done: team.done ? 1.0 : 0.0, ...team.rewards },
+		end: run.end,
+		done: team.done,
+		time_to_done_s: team.time_to_done_s,
+		run_s: round(run.runS, 1),
+		milestones: team.milestones ?? {},
+		deaths: run.deaths,
+		bench,
+	};
+};
 
 /**
  * A player's validity in a team run, from its agent's report and the client options the run changed on its own client. The team's game plays on while one agent waits

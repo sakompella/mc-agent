@@ -33,7 +33,8 @@ test("a team's answer is the task's one answer, asked when the question first ca
 	const verifier = teamVerifier(team, a, RUN);
 
 	expect(team.bench).toEqual({ asked_s: 20, answer: 4, max_distance_from_start: 6 });
-	expect(verifier.bench).toMatchObject({ answer: 4, asked_s: 20, player: { done: true, time_to_done_s: 25 } });
+	expect(verifier.bench).toMatchObject({ answer: 4, asked_s: 20, said: "4 cows", player: { done: true, time_to_done_s: 25 } });
+	expect(teamVerifier(team, b, RUN).bench?.["said"]).toBe("five");
 	expect(verifier.rewards).toEqual({ done: 1 });
 });
 
