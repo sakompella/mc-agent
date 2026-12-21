@@ -289,7 +289,7 @@ A set is one Paper server with its own world, ports, RCON password and arena, an
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (on a Linux host systemctl --user on lamo-client@lamo_b where that unit is enabled, else client/linux/run.sh)
 client/linux/run.sh status --set lamo_b                                 # the set's player, port, node and token file; the other options override it
-bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs on the set's RCON, player, bridge and arena lock (docs/LIVE_TESTS.md)
+bun run liveeval run liveeval/specs/smoke.json   # a spec's "set": "lamo_b" runs on the set's RCON, player and bridge, under its server's arena lock (docs/LIVE_TESTS.md)
 ```
 
 `--set` comes first in `mc.sh` and liveeval and wins over `LAMO_SET`. Both export `LAMO_SET`, which `tools/src/site.ts` and `client/linux/run.sh` read, so `rcon`, `setup-server`, the telemetry fetch and every liveeval command (the agent's bridge flags) use the same set. Without either nothing changes.

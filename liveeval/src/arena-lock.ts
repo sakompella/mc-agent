@@ -7,24 +7,31 @@ const LOCK_EX = 2;
 
 const LOCK_NB = 4;
 
+/** How often a waiting run tries the lock again. */
+const RETRY = "200 millis";
+
 const libc = dlopen(process.platform === "darwin" ? "libc.dylib" : "libc.so.6", { flock: { args: [FFIType.i32, FFIType.i32], returns: FFIType.i32 } });
 
+const locked = (fd: number): boolean => libc.symbols.flock(fd, LOCK_EX | LOCK_NB) === 0;
+
 /**
- * An exclusive flock on the set's arena for the scope, so concurrent live runs queue up instead of rebuilding the same blocks under each
- * other; the Python evaluator takes the same lock. The kernel drops it when the process dies, so a crashed run leaves no stale lock.
+ * An exclusive flock on the server's arena for the scope, so concurrent live runs queue up instead of rebuilding the same blocks under each
+ * other. The wait never blocks the event loop, so a signal still stops a waiting run. The kernel drops the lock when the process dies, so a
+ * crashed run leaves no stale lock.
  */
 export const arenaLock = (path: string): Effect.Effect<void, never, Scope.Scope> =>
-	Effect.acquireRelease(
-		Effect.gen(function* () {
-			mkdirSync(dirname(path), { recursive: true });
-			const fd = openSync(path, "a");
+	Effect.gen(function* () {
+		const fd = yield* Effect.acquireRelease(
+			Effect.sync(() => {
+				mkdirSync(dirname(path), { recursive: true });
 
-			if (libc.symbols.flock(fd, LOCK_EX | LOCK_NB) !== 0) {
-				yield* Effect.logWarning("waiting for arena");
-				libc.symbols.flock(fd, LOCK_EX);
-			}
+				return openSync(path, "a");
+			}),
+			(opened) => Effect.sync(() => closeSync(opened)),
+		);
 
-			return fd;
-		}),
-		(fd) => Effect.sync(() => closeSync(fd)),
-	).pipe(Effect.asVoid);
+		if (locked(fd)) return;
+		yield* Effect.logWarning("waiting for arena");
+
+		while (!locked(fd)) yield* Effect.sleep(RETRY);
+	});

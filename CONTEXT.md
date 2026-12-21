@@ -81,7 +81,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").
 - **intervention**: a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Kills mid-run").
-- **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
+- **arena**: the fixed area where scenes are built, saved and restored. One run at a time on each server, enforced by its `run/servers/HOST-PORT/arena.lock`.
 - **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `bun run liveeval`.
 - **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T13, and the micro-skill tasks M1 to M4), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
 - **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.

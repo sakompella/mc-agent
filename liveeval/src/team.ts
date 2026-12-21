@@ -25,7 +25,7 @@ import { memberValidity, teamFields, teamVerifier, teamVerifierId } from "./team
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
+import { restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
 export interface RosterEntry {
@@ -179,7 +179,7 @@ const watchOptions = (site: Site, member: Member) =>
 	});
 
 /**
- * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
+ * Plays a team run: takes the arena of the server every player plays on, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
  * and every player back with each step attempted, after `saveWorld`, when given, once the world was set up, and after keeping each player's own folder in the team home, with `team.home`. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
@@ -204,9 +204,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
+			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
 			yield* arenaLock(site.places.arenaLock);
-
-			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */

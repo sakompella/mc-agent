@@ -141,7 +141,7 @@ export const markFrozen = (path: string, frozen: boolean) =>
 		yield* writeAtomic(path, JSON.stringify(frozen ? { ...record, frozen: true } : record));
 	});
 
-/** Where a set keeps its recovery records: its arena lock and inventory record, its world and spawnpoint records. */
+/** Where a set keeps its recovery records: its server's arena lock, its inventory record, its world and spawnpoint records. */
 export interface Places {
 	readonly arenaLock: string;
 	readonly inventoryRecord: string;
@@ -150,13 +150,16 @@ export interface Places {
 	readonly respawnRecord: (player: string, mainPlayer: string) => string;
 }
 
-/** The default set keeps the places from before sets; another set has its own, so a run on one set never restores another's arena. */
-export const placesOf = (root: string, set: { readonly name: string; readonly isDefault: boolean }): Places => {
+/**
+ * The default set keeps the places from before sets; another set has its own, so a run on one set never restores another's arena. The arena lock is the
+ * server's: every set on one server builds in the same arena.
+ */
+export const placesOf = (root: string, set: { readonly name: string; readonly isDefault: boolean; readonly serverHost: string; readonly serverPort: number }): Places => {
 	const runDir = set.isDefault ? `${root}/run` : `${root}/run/sets/${set.name}`;
 	const logDir = set.isDefault ? `${root}/logs/agent` : `${root}/logs/agent/sets/${set.name}`;
 
 	return {
-		arenaLock: `${runDir}/arena.lock`,
+		arenaLock: `${root}/run/servers/${set.serverHost}-${set.serverPort}/arena.lock`,
 		inventoryRecord: `${runDir}/inventory-check.json`,
 		changes: `${logDir}/live_world_changes.json`,
 		benchWorld: `${logDir}/bench_world.json`,
