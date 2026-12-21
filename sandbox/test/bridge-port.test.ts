@@ -37,6 +37,25 @@ describe("BridgePort over the current bridge", () => {
 		bridge.stop();
 	});
 
+	test("a menu that opens between /frame and /screen is read again, so the frame carries the screen its id names", async () => {
+		const bridge = new FakeBridge();
+		const port = portOf(bridge);
+		const inventory = { screen_id: 4, screen: "inventory", title: "Inventory", slots: [] };
+		const chest = { screen_id: 5, screen: "container", title: "Chest", slots: [{ index: 0, name: "oak_log", count: 4 }] };
+
+		bridge.screen = inventory;
+		(await port.capabilities()).unwrap("caps");
+		const screenReads = (): number => bridge.paths.filter((path) => path === "/screen").length;
+
+		Object.defineProperty(bridge, "screen", { get: () => (screenReads() <= 2 ? inventory : chest) });
+		bridge.screenId = 5;
+		const frame = (await port.newestFrame(false)).unwrap("frame");
+
+		expect(frame?.screenId).toBe(5);
+		expect(frame?.screen?.kind).toBe("container");
+		bridge.stop();
+	});
+
 	test("a frame whose body stalls past the timeout is an error of the port, whatever its status", async () => {
 		const bridge = new FakeBridge();
 		const port = portOf(bridge);

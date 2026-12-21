@@ -25,7 +25,6 @@ import {
 } from "./port.ts";
 import { parseSubtitleRead, type SubtitleRead } from "./subtitles.ts";
 import { parseGameEventRead, type GameEventRead } from "./game-events.ts";
-import type { ScreenState } from "./screen.ts";
 import { ModControl } from "./mod-control.ts";
 import { controlRequest } from "./control-wire.ts";
 import { CONTROL_LEASE_MS, LeaseKeeper, type RenewalEvent } from "./lease.ts";
@@ -83,6 +82,9 @@ export type PngLevel = (typeof PNG_LEVELS)[number];
 const ENCODER_WAIT_MS = 500;
 
 const ENCODER_RETRY_MS = 25;
+
+/** How many times `newestFrame` reads `/frame` and `/screen` together before it gives up pairing them: each retry follows a screen change. */
+const SCREEN_PAIR_TRIES = 5;
 
 /** The longest `hold_ms` the mod accepts. */
 const MAX_HOLD_MS = 5000;
@@ -260,44 +262,52 @@ export class BridgePort implements GamePort {
 		return control.isErr() ? Result.err(control.error) : control.value.time();
 	}
 
-	/** Without `pixels` the mod reads back and encodes no image (`format=none`), and `png` is null. */
+	/**
+	 * Without `pixels` the mod reads back and encodes no image (`format=none`), and `png` is null. `/frame` and `/screen` are read together and again while
+	 * they name different screens, as when a menu opens between the two, up to `SCREEN_PAIR_TRIES` times; a frame still unmatched then carries no screen.
+	 */
 	async newestFrame(pixels = true): PortResult<BridgeFrame | null> {
 		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
-		const screenRead = this.screen();
-		const answer = await this.frameAnswer(this.framePath(pixels));
-		const screen = await screenRead;
 
-		if (answer.isErr()) return Result.err(answer.error);
+		for (let tries = 1; ; tries++) {
+			const screenRead = this.readScreen();
+			const answer = await this.frameAnswer(this.framePath(pixels));
+			const screenAnswer = await screenRead;
 
-		const response = answer.value;
+			if (answer.isErr()) return Result.err(answer.error);
+			const response = answer.value;
 
-		if (response.status === 429) return Result.err(new PortError({ message: "GET /frame answered 429 Encoder busy", encoderBusy: true }));
+			if (response.status === 429) return Result.err(new PortError({ message: "GET /frame answered 429 Encoder busy", encoderBusy: true }));
 
-		if (response.status === 503) return Result.ok(null);
+			if (response.status === 503) return Result.ok(null);
 
-		if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
-		const frame = frameHeadersOf(response.headers, this.options.coordinates === true);
+			if (!response.ok) return Result.err(new PortError({ message: `GET /frame answered ${response.status}` }));
+			const frame = frameHeadersOf(response.headers, this.options.coordinates === true);
 
-		if (frame === null) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+			if (frame === null) return Result.err(new PortError({ message: "GET /frame came without X-Frame-Id or X-Age-Ms" }));
+			const shown = screenAnswer.isOk() ? screenAnswer.value : null;
+			const paired = shown === null || shown.screenId === null || frame.screenId === null || shown.screenId === frame.screenId;
 
-		this.noteScreen(frame.seq, frame.screenId);
-		const readings = await this.reads.forFrame(frame.seq, frame.size);
+			if (!paired && tries < SCREEN_PAIR_TRIES) continue;
+			this.noteScreen(frame.seq, frame.screenId);
+			const readings = await this.reads.forFrame(frame.seq, frame.size);
 
-		return Result.ok({
-			ref: { boot: this.boot, seq: frame.seq },
-			screenId: frame.screenId,
-			png: pixels ? response.body : null,
-			size: frame.size,
-			ageMsAtFetch: frame.ageMsAtFetch,
-			capturedAtUtc: frame.capturedAtUtc,
-			screen,
-			camera: frame.camera,
-			inBlock: frame.inBlock,
-			coordinates: frame.coordinates,
-			...readings,
-		});
+			return Result.ok({
+				ref: { boot: this.boot, seq: frame.seq },
+				screenId: frame.screenId,
+				png: pixels ? response.body : null,
+				size: frame.size,
+				ageMsAtFetch: frame.ageMsAtFetch,
+				capturedAtUtc: frame.capturedAtUtc,
+				screen: paired ? (shown?.screen ?? null) : null,
+				camera: frame.camera,
+				inBlock: frame.inBlock,
+				coordinates: frame.coordinates,
+				...readings,
+			});
+		}
 	}
 
 	/** The `/frame` request: the image format and PNG level, the frame size, and the player's position on a run with `coordinates`. */
@@ -332,13 +342,6 @@ export class BridgePort implements GamePort {
 			if (this.screenIds.size <= REF_MEMORY) break;
 			this.screenIds.delete(oldest);
 		}
-	}
-
-	/** The mod's screen state, or null when it serves none, or this one could not be read. */
-	private async screen(): Promise<ScreenState | null> {
-		const read = await this.readScreen();
-
-		return read.isOk() ? (read.value?.screen ?? null) : null;
 	}
 
 	async readScreen(): PortResult<BridgeScreen | null> {
