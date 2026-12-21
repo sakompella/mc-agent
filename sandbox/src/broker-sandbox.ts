@@ -190,7 +190,7 @@ const answerObserve = async (request: RequestOf["observe"], _execution: Executio
 	if (off !== undefined) return refused(id, { code: "read-off", message: readOffMessage(off, options.reads ?? []), field: `/reads/${offIndex}` }, "observe");
 
 	if (request.pixels === true && !game.frames) return refused(id, { code: "frames-off", message: FRAMES_OFF_MESSAGE, field: "/pixels" }, "observe");
-	const observation = await game.observeOrBusy(request.reads);
+	const observation = await game.observeOrBusy(request.reads, request.pixels !== false);
 
 	if (observation === ENCODER_BUSY) return { ...refused(id, ENCODER_BUSY_REFUSAL, "observe"), ownLimit: true };
 

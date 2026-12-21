@@ -55,3 +55,22 @@ test("observe right after an awaited move's settled answers a frame that shows w
 		},
 		{ testCases: 20 },
 	));
+
+test("observe without an image and state read every frame without one, the freshness waits included; a plain observe has its png", async () => {
+	const clock = new VirtualClock(0);
+	const sim = new GameSim({ clock, world: new World(), readbackTicks: 2 });
+	void sim.start();
+	await clock.advance(200);
+	const game = new Game(sim, clock);
+	(await clock.until(game.start())).unwrap();
+	const asked = (): boolean[] => sim.pixelsAsked.splice(0);
+
+	await clock.until(game.look("t", fence(1), { yaw: 30, pitch: 0 }));
+	asked();
+	expect((await clock.until(game.observe(["heightGrid"], false)))?.png).toBeUndefined();
+	await clock.until(game.look("t", fence(1), { yaw: 30, pitch: 0 }));
+	await clock.until(game.state(["heightGrid"]));
+	expect(asked()).not.toContain(true);
+	expect((await clock.until(game.observe()))?.png).toEqual(expect.any(String));
+	sim.stop();
+});

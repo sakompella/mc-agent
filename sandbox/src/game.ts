@@ -341,47 +341,49 @@ export class Game {
 	 * The newest frame and the screen the client showed with it, or null when the client has no frame or does not answer. The frame shows every input
 	 * the client applied before the call, the release of the keys of a hold that resolved, and, once a hold's measurement ended, where it left the player:
 	 * until the bridge serves the first frame captured after all of these, the call waits, up to `FIRST_FRAME_WAIT_MS`.
+	 * Without `image` the client encodes no image and the observation has no `png`.
 	 */
-	async observe(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | null> {
-		const observation = await this.observeOrBusy(reads);
+	async observe(reads: readonly sdk.HelperRead[] = [], image = true): Promise<sdk.Observation | null> {
+		const observation = await this.observeOrBusy(reads, image);
 
 		return observation === ENCODER_BUSY ? null : observation;
 	}
 
 	/** `observe`, but `ENCODER_BUSY` where the client is there and its frame encoders stayed taken for the whole wait, which is not a client that is gone. */
-	async observeOrBusy(reads: readonly sdk.HelperRead[] = []): Promise<sdk.Observation | typeof ENCODER_BUSY | null> {
+	async observeOrBusy(reads: readonly sdk.HelperRead[] = [], image = true): Promise<sdk.Observation | typeof ENCODER_BUSY | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
-		const frame = await this.freshFrame(until);
+		const pixels = image && this.frames;
+		const frame = await this.freshFrame(until, pixels);
 
 		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
 
 		if (frame === null) return null;
 
-		return observationOf(await this.warmed(frame, reads), reads, this.frames, this.events.subtitles);
+		return observationOf(await this.warmed(frame, reads, pixels), reads, this.frames, this.events.subtitles);
 	}
 
-	/** The newest frame once it shows what `observe` waits for, or the newest the bridge served by `until`. */
-	private async freshFrame(until: number): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
+	/** The newest frame, with its image when `pixels` asks for it, once it shows what `observe` waits for, or the newest the bridge served by `until`. */
+	private async freshFrame(until: number, pixels: boolean): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
 		const shownBy = await this.shownByLatest(until);
 		const releasedAt = await this.releasedBy(until);
 		const settledAt = this.settledAt;
 		const after = Math.max(releasedAt ?? Number.NEGATIVE_INFINITY, settledAt ?? Number.NEGATIVE_INFINITY);
 		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || Date.parse(f.capturedAtUtc) < after;
-		let frame = await this.frameOrBusy(this.frames);
+		let frame = await this.frameOrBusy(pixels);
 
 		while (frame !== null && frame !== ENCODER_BUSY && stale(frame) && this.clock.now() < until) {
 			await this.clock.sleep(25);
-			frame = await this.frameOrBusy(this.frames);
+			frame = await this.frameOrBusy(pixels);
 		}
 
 		return frame;
 	}
 
 	/** `frame`, or the next one once the bridge warmed its reads where `frame` shows the game without a read that `reads` asks for. */
-	private async warmed(frame: BridgeFrame, reads: readonly sdk.HelperRead[]): Promise<BridgeFrame> {
+	private async warmed(frame: BridgeFrame, reads: readonly sdk.HelperRead[], pixels: boolean): Promise<BridgeFrame> {
 		if (frame.screen?.kind !== "game" || !lacksRead(frame, reads) || this.port.warmReads === undefined) return frame;
 		await this.port.warmReads();
-		const warmed = await this.frameOrBusy(this.frames);
+		const warmed = await this.frameOrBusy(pixels);
 
 		return warmed === ENCODER_BUSY ? frame : (warmed ?? frame);
 	}
@@ -393,9 +395,9 @@ export class Game {
 		return dump === ENCODER_BUSY ? null : dump;
 	}
 
-	/** `state`, but `ENCODER_BUSY` where `observeOrBusy` is. */
+	/** `state`, but `ENCODER_BUSY` where `observeOrBusy` is. The state shows no image, so the client encodes none. */
 	async stateOrBusy(reads: readonly sdk.HelperRead[]): Promise<sdk.StateDump | typeof ENCODER_BUSY | null> {
-		const observation = await this.observeOrBusy(reads);
+		const observation = await this.observeOrBusy(reads, false);
 
 		if (observation === null || observation === ENCODER_BUSY) return observation;
 		const { events } = await this.events.read(0, 0);

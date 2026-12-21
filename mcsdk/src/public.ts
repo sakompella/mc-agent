@@ -77,7 +77,7 @@ export type LookArgs = Turn;
 /** The absolute direction `aim` points the camera, as `Observation.camera` gives it: `aim({ yaw: 90, pitch: 0 })` faces west. Pitch -90 (straight up) to 90 (straight down); yaw is any finite angle, wrapped to -180 up to but not including 180 (0 faces south, 90 west). */
 export type AimArgs = Camera;
 
-/** `pixels: true` adds the frame's decoded `pixels` to the observation; a run with frames off refuses it. */
+/** `pixels: true` adds the frame's decoded `pixels` to the observation; a run with frames off refuses it. `pixels: false` leaves out `png` too, so the client encodes no image: the cheap observation for code that reads only text. */
 export type ObserveArgs = { reads?: HelperRead[]; pixels?: boolean };
 
 /** A frame's pixels: `rgba` holds 4 bytes per pixel (red, green, blue, alpha), row by row from the top left, so pixel (x, y) starts at byte `4 * (y * width + x)`. */
