@@ -12,12 +12,14 @@ interface Source {
 export const parseJson = (text: string): RecordJson =>
 	JSON.parse(text, (_key, value: RecordJson, context?: Source) => (context?.source !== undefined && INTEGER.test(context.source) && !Number.isSafeInteger(value) ? BigInt(context.source) : value));
 
-/** Python's `json.loads`: an integer stays an int (a bigint past 2^53), any other number is a `PythonFloat`. */
+/** Python's `json.loads`: an integer stays an int (a bigint past 2^53, and `-0` is 0), any other number is a `PythonFloat`. */
 export const parsePython = (text: string): PythonJson =>
 	JSON.parse(text, (_key, value: PythonJson, context?: Source) => {
 		if (context?.source === undefined || !Number.isFinite(value)) return value;
 
 		if (!INTEGER.test(context.source)) return new PythonFloat(Number(value));
+
+		if (value === 0) return 0;
 
 		return Number.isSafeInteger(value) ? value : BigInt(context.source);
 	});
