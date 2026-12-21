@@ -5,7 +5,7 @@ import { round } from "@lamo/core/python-numbers";
 import { at, type Criterion, WORLD_KEY } from "./bench-tasks.ts";
 import { UnexpectedReply } from "./replies.ts";
 import { parseJson } from "./run-record.ts";
-import { RunFailed } from "./world-backup.ts";
+import { RunFailed, writeAtomic } from "./world-backup.ts";
 import { lamo } from "./telemetry.ts";
 
 /** A second world on the set's server beside the main world, which stays the lobby. The telemetry plugin creates, loads and unloads it. */
@@ -139,20 +139,27 @@ const BIG = "bigint:";
 
 /**
  * Saves the task world, as the server flushes it now, as template `name` below `templates`, with `from`'s task, seed and start: a run on it starts from what this one left
- * (ADR-0048). Only the overworld is kept, as in every template.
+ * (ADR-0048). Only the overworld is kept, as in every template. The server does not save while the world is copied, so no file is copied half-written, and saves again
+ * after, however the copy ends; the copy replaces an earlier template of the name only once it is whole.
  */
 export const saveTemplate = (from: Template, name: string, templates: string, server: string, now: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const world = `${templates}/${name}/world`;
+		const copy = `${world}.new`;
 
-		yield* send("save-all flush");
-		yield* copyWorld(`${server}/${WORLD}`, world);
-		const template: Template = { ...from, name, sha256: yield* treeSha256(world), built_at: now };
+		yield* Effect.gen(function* () {
+			yield* send("save-off");
+			yield* send("save-all flush");
+			yield* copyWorld(`${server}/${WORLD}`, copy);
+		}).pipe(Effect.ensuring(Effect.orDie(send("save-on"))));
+		const template: Template = { ...from, name, sha256: yield* treeSha256(copy), built_at: now };
 
+		yield* fs.remove(world, { recursive: true, force: true });
+		yield* fs.rename(copy, world);
 		const text = JSON.stringify(template, (_key, value) => (Predicate.isBigInt(value) ? `${BIG}${value}` : value), 2).replace(new RegExp(`"${BIG}(-?\\d+)"`, "g"), "$1");
 
-		yield* fs.writeFileString(`${templates}/${name}/template.json`, `${text}\n`);
+		yield* writeAtomic(`${templates}/${name}/template.json`, `${text}\n`);
 
 		return template;
 	});
