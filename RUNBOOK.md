@@ -284,7 +284,7 @@ Mac only: the guard (`tools/guard/guard`), `-Dlamo.hidden` (the invisible-window
 
 ## Several sets on one host
 
-A set is one Paper server with its own world, ports, RCON password and arena, and, unless it is a server only, one client with its own player name, bridge port, token and render node (`CONTEXT.md`). Several sets can run liveeval at the same time. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
+A set is a Paper server, with its world, ports, RCON password and arena, and, unless it is a server only, one client with its own player name, bridge port, token and render node (`CONTEXT.md`). A set made with `MC_PLAYER_OF` plays on another set's server and shares its arena. Sets with their own servers can run liveeval at the same time; sets on one server queue on its arena lock. The default set, `lamo`, keeps its settings in `run/site.env`. Any other set NAME keeps them in `run/sets/NAME.env` (mode 600, untracked; keys in `run/set.env.example`), and `--set NAME`, or else `LAMO_SET=NAME` in the environment, picks it:
 
 ```sh
 tools/mc.sh --set lamo_b up | down | status | restart-client | sync-server | logs ...   # the set's server (run.sh) and client (on a Linux host systemctl --user on lamo-client@lamo_b where that unit is enabled, else client/linux/run.sh)
