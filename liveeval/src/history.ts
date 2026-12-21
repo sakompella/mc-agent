@@ -1,6 +1,6 @@
 import { fixed, general, median } from "@lamo/core/python-numbers";
 import { byCodePoint } from "@lamo/core/python-text";
-import { comparison, type Description, type RunRecord } from "./run-record.ts";
+import { comparison, missingTeamSettings, type Description, type RunRecord } from "./run-record.ts";
 
 const HEADER = ["task", "cap_s", "agent", "trial", "settings", "attempts", "failed", "valid", "completed", "rate", "median_completed_s", "best_s", "first", "last"];
 
@@ -50,7 +50,7 @@ const groupRow = (group: ReadonlyArray<RunRecord>): ReadonlyArray<string> => {
 		first.task.version,
 		general(first.task.cap_s),
 		knownAgent(first) ?? "unknown",
-		trialShown(first.description),
+		missingTeamSettings(first) ? "unknown: team" : trialShown(first.description),
 		settingsShown(first.agent),
 		String(group.length),
 		String(group.filter((record) => record.outcome === "failed").length),
@@ -74,7 +74,13 @@ export const history = (taskId: string, records: ReadonlyArray<RunRecord>): stri
 
 	for (const record of records) {
 		if (record.task.id !== taskId) continue;
-		const key = JSON.stringify([record.task.version, knownAgent(record) ?? record.trial.run_id, comparison(record.description) ?? record.trial.run_id]);
+
+		const key = JSON.stringify([
+			record.task.version,
+			knownAgent(record) ?? record.trial.run_id,
+			missingTeamSettings(record) ? record.trial.run_id : (comparison(record.description) ?? record.trial.run_id),
+		]);
+
 		groups.set(key, [...(groups.get(key) ?? []), record]);
 	}
 

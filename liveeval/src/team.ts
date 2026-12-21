@@ -8,10 +8,11 @@ import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
 import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
+import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import { type Client, type Contestant, type Needs, whitelisted } from "./contestant.ts";
 import { GameConnection, overNewConnection } from "./game.ts";
 import { deathCount } from "./replies.ts";
-import type { Description } from "./run-record.ts";
+import { type Description, digest } from "./run-record.ts";
 import { runReplay } from "./replays.ts";
 import { reserveRunDirs } from "./run-leaf.ts";
 import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec, writeVerifier } from "./run-files.ts";
@@ -111,8 +112,21 @@ const fitTeam = (site: Site, members: ReadonlyArray<Member>): Effect.Effect<void
 /** `effect` with the services of `member`'s own client. */
 const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
 
-/** What a team run writes for each player: its run directory beside the team's, its trial description with what its client said of itself in `clients`, and its run record of an ending. */
-const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUnavailable>, clients: ReadonlyMap<string, Client>, startedAt: string) => {
+/** The digest of the team a player played in: the team spec's conditions (`conditionsDigest`) but where its world is saved, and each player's name and spec digest. */
+const teamDigest = (spec: LoadedSpec, members: ReadonlyArray<Member>): string => {
+	const players = members.map((member) => [member.set.player, conditionsDigest(member.spec)]);
+
+	if (spec.team === undefined) return digest([conditionsDigest(spec), ...players]);
+	const { save_world_as: _savedAs, ...team } = spec.team;
+
+	return digest([conditionsDigest({ ...spec, team }), ...players]);
+};
+
+/**
+ * What a team run writes for each player: its run directory beside the team's, its trial description with what its client said of itself in `clients` and the team's
+ * digest (`teamDigest`), and its run record of an ending.
+ */
+const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUnavailable>, clients: ReadonlyMap<string, Client>, team: string, startedAt: string) => {
 	const runDirOf = (member: Member): string => `${site.runsDir}/${memberRunId(stage.runId, member.set.player)}`;
 
 	const describe = (member: Member) =>
@@ -126,6 +140,7 @@ const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUna
 				restoration: stage.restoration,
 				agent_manifest: yield* member.contestant.manifest,
 				spec_digest: conditionsDigest(member.spec),
+				team_digest: team,
 			};
 
 			return description;
@@ -154,6 +169,15 @@ const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUna
 	return { runDirOf, describe, record };
 };
 
+/** Reads `member`'s client options as they are once its client is ready, and returns the check, run after play, of the options the run changed (`changedByRun`). */
+const watchOptions = (site: Site, member: Member) =>
+	Effect.gen(function* () {
+		const files = optionsFiles(site.root, member.set);
+		const before = yield* as(member, expected(files));
+
+		return as(member, changedByRun(files, member.set.clientSsh !== undefined, before));
+	});
+
 /**
  * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
@@ -175,7 +199,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const worldUp = yield* Ref.make(false);
 			const home = spec.team?.home === undefined ? undefined : teamHomeDir(site.runsDir, spec.team.home);
 			const shared = join(teamDir, TEAM_FILES.shared);
-			const homesIn = yield* Ref.make(false);
 
 			const verifier = stage.verifierSpec;
 
@@ -188,7 +211,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
 			const clients = new Map<string, Client>();
-			const { runDirOf, describe, record } = memberRecords(site, stage, rcon, clients, startedAt);
+			const { runDirOf, describe, record } = memberRecords(site, stage, rcon, clients, teamDigest(spec, members), startedAt);
 
 			const bots: Array<TestBot> = [];
 
@@ -203,7 +226,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				const steps: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = [
 					...(saveWorld !== undefined && (yield* Ref.get(worldUp)) ? [saveWorld] : []),
-					...(home !== undefined && (yield* Ref.get(homesIn)) ? players.map((player): Step<Rcon | FileSystem.FileSystem> => [`keep home of ${player}`, keepHome(home, shared, player)]) : []),
+					...(home !== undefined ? players.map((player): Step<Rcon | FileSystem.FileSystem> => [`keep home of ${player}`, keepHome(home, shared, player)]) : []),
 					...others.flatMap((player): ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> => [
 						[`return ${player}`, send(OVERWORLD_SPAWN(player))],
 						[`clear ${player}`, send(`clear ${player}`)],
@@ -220,10 +243,10 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				yield* fs.remove(site.places.benchWorld, { force: true });
 			});
 
-			const played = Effect.gen(function* () {
+			/** What comes before the world is touched, so a client that fails its check leaves the world and every inventory as they were. */
+			const preflight = Effect.gen(function* () {
 				yield* setUpTeamDir(teamDir, roster);
 				yield* bringHomes(home, shared, players);
-				yield* Ref.set(homesIn, true);
 				yield* writeSpec(teamDir, encodeSpec(spec));
 
 				for (const member of members) yield* writeSpec(runDirOf(member), encodeSpec(member.spec));
@@ -231,7 +254,9 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
 				for (const member of members) yield* as(member, member.contestant.ticking);
+			});
 
+			const played = Effect.gen(function* () {
 				yield* stage.setUp(teamDir);
 				yield* Ref.set(worldUp, true);
 				yield* send("scoreboard objectives add deaths deathCount");
@@ -250,6 +275,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 				for (const member of members) clients.set(member.set.player, yield* as(member, member.contestant.client));
 
+				const optionsChecks = yield* Effect.forEach(members, (member) => watchOptions(site, member));
 				const recording = yield* serverRecording(stage.runId, teamDir, players);
 
 				return yield* Effect.gen(function* () {
@@ -276,15 +302,18 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const server = yield* recording.server;
 					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
 					const { requested } = yield* Stop;
+					const optionsChanged = yield* Effect.all(optionsChecks);
 
 					if (end.end !== "stopped") yield* Effect.forEach(members, (member) => member.contestant.finish(Deferred.await(requested)), { concurrency: "unbounded", discard: true });
 
-					return { ...end, server, deaths, windowEnd };
+					return { ...end, server, deaths, windowEnd, optionsChanged };
 				}).pipe(Effect.onExit(() => recording.server));
 			});
 
 			const attempt = Effect.provide(
 				Effect.gen(function* () {
+					yield* preflight;
+
 					if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
 
 					return yield* Effect.onExit(played, () => putBack);
@@ -306,7 +335,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				});
 
 			const scored = Effect.gen(function* () {
-				const { end, runS, server, deaths, windowEnd } = yield* attempt;
+				const { end, runS, server, deaths, windowEnd, optionsChanged } = yield* attempt;
 				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
 				const team = teamFields(verifier, byPlayer);
 				const rows: Array<Schema.JsonObject> = [];
@@ -336,7 +365,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
 
 					if (replay !== undefined) recordings.replay = replay;
-					const validity = memberValidity(report, startedOffWorld(telemetry, member.set.player, stage.world));
+					const validity = memberValidity(report, startedOffWorld(telemetry, member.set.player, stage.world), optionsChanged[index] ?? []);
 
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",
