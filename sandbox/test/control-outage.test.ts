@@ -74,6 +74,38 @@ test("a session lost again before the outage before it ended its pause waits for
 	expect(keeper.log).toEqual([["gave up", "keeper", 0]]);
 });
 
+test.each([
+	["the limit passes", "limit"],
+	["game input closes", "closed"],
+] as const)("a retake that takes control back after %s is no regain: the outage is given up on as %s", async (_, why) => {
+	const clock = new VirtualClock(0);
+	const log: (string | number)[][] = [];
+	let closed = false;
+
+	const run = controlOutages(
+		clock,
+		{
+			hold: async () => true,
+			release: async () => void log.push(["release"]),
+			retake: async () => {
+				await clock.sleep(why === "limit" ? 3000 : 100);
+				closed = why === "closed";
+
+				return "taken";
+			},
+			closed: () => closed,
+			began: () => undefined,
+			regained: (_loss, pausedMs) => void log.push(["regained", pausedMs]),
+			gaveUp: (_loss, pausedMs, given: GiveUp) => void log.push(["gave up", given, pausedMs]),
+		},
+		2500,
+	);
+
+	await clock.until(run.lost(loss(0)));
+
+	expect(log).toEqual(why === "limit" ? [["gave up", "limit", 3000]] : [["gave up", "closed", 100], ["release"]]);
+});
+
 test("a hold running when its session is lost never applies under the session the game takes back, and input after the retake applies", async () => {
 	const clock = new VirtualClock(0);
 	const sim = new GameSim({ clock, world: new World() });

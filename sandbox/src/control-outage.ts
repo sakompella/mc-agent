@@ -57,25 +57,30 @@ export const controlOutages = (clock: Clock, effects: OutageEffects, limitMs: nu
 		if (!(await effects.hold())) return giveUp(loss, pausedMs(), "unheld");
 		effects.began(loss);
 
-		for (let attempt = 0; ; attempt++) {
-			if (spentMs + pausedMs() >= limitMs) return giveUp(loss, pausedMs(), "limit");
-
-			if (attempt > 0) {
-				const waitMs = RETRY_MS[Math.min(attempt, RETRY_MS.length) - 1] ?? 0;
-				await clock.sleep(Math.min(waitMs, limitMs - spentMs - pausedMs()));
-			}
-
+		/** Whether the outage ended, checked after every wait: game input closed for good, or the limit passed. */
+		const ended = async (): Promise<boolean> => {
 			if (effects.closed()) {
 				giveUp(loss, pausedMs(), "closed");
 				await effects.release();
 
-				return;
+				return true;
 			}
 
-			if (spentMs + pausedMs() >= limitMs) return giveUp(loss, pausedMs(), "limit");
+			if (spentMs + pausedMs() < limitMs) return false;
+			giveUp(loss, pausedMs(), "limit");
+
+			return true;
+		};
+
+		for (let attempt = 0; ; attempt++) {
+			if (attempt > 0) await clock.sleep(Math.min(RETRY_MS[Math.min(attempt, RETRY_MS.length) - 1] ?? 0, limitMs - spentMs - pausedMs()));
+
+			if (await ended()) return;
 			const taken = await effects.retake(loss);
 
 			if (taken === "foreign") return giveUp(loss, pausedMs(), "foreign");
+
+			if (await ended()) return;
 
 			if (taken === "taken") {
 				const paused = pausedMs();
