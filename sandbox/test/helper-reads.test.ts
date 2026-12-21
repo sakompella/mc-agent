@@ -2,7 +2,8 @@ import { expect, test } from "bun:test";
 import { mkdtempSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { helperReadOptions } from "../src/helper-reads.ts";
+import { HELPER_READS, helperReadOptions } from "../src/helper-reads.ts";
+import { parseSandboxRequest } from "../src/protocol.ts";
 import { programmingBridgePort } from "../src/game.ts";
 import { systemClock } from "../src/bridge/clock.ts";
 import { PNG } from "pngjs";
@@ -83,4 +84,8 @@ test("agent grid selection requests names from the bridge", async () => {
 		await port.close();
 		await bridge.stop(true);
 	}
+});
+
+test("observe may ask for every helper read at once", () => {
+	expect(parseSandboxRequest(JSON.stringify({ id: "o", kind: "observe", reads: HELPER_READS })).isOk()).toBe(true);
 });

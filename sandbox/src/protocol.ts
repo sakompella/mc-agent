@@ -56,7 +56,7 @@ const LookArgs = { yaw: Type.Number({ minimum: -180, maximum: 180 }), pitch: Typ
 
 const AimArgs = { yaw: Type.Number(), pitch: LookArgs.pitch };
 
-const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: 7 })), pixels: Type.Optional(Type.Boolean()) };
+const ObserveArgs = { reads: Type.Optional(Type.Array(HelperRead, { maxItems: HelperRead.anyOf.length })), pixels: Type.Optional(Type.Boolean()) };
 
 /** The most of a program's source `hello` carries, in characters. A longer source is left out. */
 export const MAX_SOURCE_CHARS = 48_000;
