@@ -1,5 +1,5 @@
 import { present } from "../../mcsdk/src/present.ts";
-import type { HelperRead } from "../../mcsdk/src/public.ts";
+import type { HelperRead, PlumbingError } from "../../mcsdk/src/public.ts";
 import { HEARTBEAT_LIMITS } from "../../mcsdk/src/heartbeat.ts";
 import type { BrokerOptions } from "./broker.ts";
 import { type Answered, outcomeAttrs, outcomeStatus, refusalOf, refused, requestAttrs } from "./broker-answer.ts";
@@ -158,6 +158,9 @@ const act = async (request: GameAction, execution: Execution, { game, control }:
 	}
 };
 
+/** An input the stack lost sight of, or one the client could not apply before its deadline: both come with load, not from what the program asked. */
+const stackFailed = (error: PlumbingError): boolean => error.kind === "ApplicationUnknown" || (error.kind === "Busy" && error.reason === "expired");
+
 const answerGameAction = async (request: Received<GameAction>, execution: Execution, { broker }: Call): Answer => {
 	const { control, game, executions } = broker;
 
@@ -173,6 +176,7 @@ const answerGameAction = async (request: Received<GameAction>, execution: Execut
 	};
 
 	if (outcome.ok) answered.latency = game.latency(commandId(outcome.value.command));
+	else if (stackFailed(outcome.error)) answered.ownLimit = true;
 
 	return answered;
 };
