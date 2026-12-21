@@ -458,10 +458,9 @@ test("a client that ticks again after a restart goes on, and the record keeps th
 	expect(recordOf(runDir).client_ready).toEqual({
 		attempts: 3,
 		restarts: 1,
-		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true, tick_pace: true },
+		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true },
 		noop_input_ms: expect.any(Number),
 		lease_rtt_ms: expect.any(Number),
-		tick_interval_ms: 50,
 		failure: null,
 	});
 });

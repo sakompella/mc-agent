@@ -9,7 +9,7 @@ import { Result, Schema } from "effect";
 import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { conditionsDigest, encodeSpec, gridReachOf, loadSpec, resolveSpec, RunSpec, specOf } from "../src/run-spec.ts";
 import { agentSettings } from "../src/run-files.ts";
-import { comparison, RunRecord } from "../src/run-record.ts";
+import { comparison, digest, RunRecord } from "../src/run-record.ts";
 import { agentManifest, description, runRecord } from "./fixtures.ts";
 
 type Encoded = typeof RunSpec.Encoded;
@@ -111,6 +111,9 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 
 test("the conditions digest changes with each field that changes the run, and not with the label, the play, the time cap or the retries", () => {
 	const base = conditionsDigest(BASE);
+	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, server: _server, ...beforeTickRate } = encodeSpec(BASE);
+
+	expect(base).toBe(digest(beforeTickRate));
 
 	for (const [name, changed] of CHANGES) expect([name, conditionsDigest(decode(changed))]).not.toEqual([name, base]);
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), label: "another" }))).toBe(base);

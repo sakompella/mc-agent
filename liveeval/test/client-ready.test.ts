@@ -91,10 +91,9 @@ test("a ready client passes both steps with its no-op input and lease round trip
 	expect(result).toEqual({
 		attempts: 2,
 		restarts: 0,
-		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true, tick_pace: true },
+		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true },
 		noop_input_ms: expect.any(Number),
 		lease_rtt_ms: expect.any(Number),
-		tick_interval_ms: 50,
 		failure: null,
 	});
 	expect(result?.noop_input_ms).toBeLessThan(2000);
@@ -210,7 +209,7 @@ test("a refusal at a later check, which would restart the client if it did not a
 	expect(result).toMatchObject({ attempts: 1, restarts: 0, checks: { game_screen: true, frame_fresh: false }, failure: expect.stringContaining("HTTP 403") });
 });
 
-test("after the set-up, a client that ticks at 20 a second on a server at 40 is not ready, and one with fast ticks is", async () => {
+test("after the set-up, a client that ticks at 20 a second on a server at 40 is not ready, one with fast ticks is, and at 20 its pace is not checked", async () => {
 	const slow = probing({ tickRate: 40, pace: 50, restartAfterSetUp: false });
 	const { result } = await slow.run((found) => found.ready);
 
@@ -220,4 +219,9 @@ test("after the set-up, a client that ticks at 20 a second on a server at 40 is 
 
 	expect(Exit.isSuccess(fast.exit)).toBe(true);
 	expect(fast.result).toMatchObject({ checks: { tick_pace: true }, tick_interval_ms: 25 });
+
+	const slowAtTwenty = await probing({ tickRate: 20, pace: 120 }).run((found) => found.ready);
+
+	expect(Exit.isSuccess(slowAtTwenty.exit)).toBe(true);
+	expect(slowAtTwenty.result?.checks).not.toHaveProperty("tick_pace");
 });

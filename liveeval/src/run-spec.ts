@@ -143,7 +143,7 @@ export const DEFAULT_TICK_RATE = 20;
 /**
  * The server a run plays on: `tick_rate`, the server's ticks a second for the run (`/tick rate`, 20 when left out), which the evaluator sets after the set-up and puts
  * back to 20 when the world is put back. Over 20 the client needs the mod's experimental fast ticks to keep up (mod/README.md, "Experimental fast ticks"), which the
- * ready probe checks. The rate is in the spec's digest, so runs at different rates do not compare.
+ * ready probe checks. A rate other than 20 is in the spec's digest, so runs at different rates do not compare.
  */
 export const ServerSpec = Schema.Struct({ tick_rate: withDefault(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))), DEFAULT_TICK_RATE) });
 
@@ -304,12 +304,13 @@ export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<Loa
 
 /**
  * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays and its time
- * cap (the record's task section names both: the cap is in the task's version) and how often a rate-limited run is played again.
+ * cap (the record's task section names both: the cap is in the task's version) and how often a rate-limited run is played again. The server's tick rate is in it only when it
+ * is not the default 20, so a run at 20 compares with runs from before the field.
  */
 export const conditionsDigest = (spec: RunSpec): string => {
-	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, ...conditions } = encodeSpec(spec);
+	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, server, ...conditions } = encodeSpec(spec);
 
-	return digest(conditions);
+	return digest(server?.tick_rate === undefined || server.tick_rate === DEFAULT_TICK_RATE ? conditions : { ...conditions, server });
 };
 
 /**
