@@ -109,7 +109,7 @@ const sendingBy = (provider: Provider, send: typeof globalThis.fetch): Provider 
 });
 
 /**
- * The most input tokens and the longest answer of each GPT model, as OpenAI's model pages give them on 2026-10-28
+ * The most input tokens and the longest answer of each model on the OpenAI route: each GPT model as OpenAI's model pages give them on 2026-10-28
  * (developers.openai.com/api/docs/models/MODEL): a 1,050,000-token window, of which 922,000 may be input. A model's `contextWindow` is what
  * pi-durable compacts against, so it is set to `maxInput`. A model not listed gets 200k, so its conversation compacts early rather than overflows.
  */
@@ -118,6 +118,8 @@ const OPENAI_LIMITS = new Map<string, { maxInput: number; maxTokens: number }>([
 	["gpt-6.1-sol", { maxInput: 922_000, maxTokens: 128_000 }],
 	["gpt-6-luna", { maxInput: 922_000, maxTokens: 128_000 }],
 	["gpt-6-astra", { maxInput: 922_000, maxTokens: 128_000 }],
+	// subq.ai's Savant 1.4 through a gateway's Responses API: a 4,000,000-token window as subq.ai states it; it reports no output limit.
+	["subq-savant-1.4", { maxInput: 4_000_000, maxTokens: 128_000 }],
 ]);
 
 const UNLISTED_OPENAI_LIMITS = { maxInput: 200_000, maxTokens: 32_768 };
