@@ -4,7 +4,7 @@ import { mkdtempSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type ActAnswer, openActs } from "../src/act.ts";
-import { hostEnv, MCSDK_DIR, type SimRuntime, simRuntime } from "./support.ts";
+import { hostEnv, MCSDK_DIR, readTrace, type SimRuntime, simRuntime } from "./support.ts";
 
 const PROGRAM = join(MCSDK_DIR, "commands", "act.ts");
 
@@ -33,7 +33,7 @@ const openSimActs = async () => {
 
 	env = actsEnv;
 
-	return (code: string, timeoutMs = 20_000) => acts.run(code, { env: actsEnv, span: "act-span", timeoutMs, signal: undefined });
+	return (code: string, timeoutMs = 20_000, stateAfter = true) => acts.run(code, { env: actsEnv, span: "act-span", timeoutMs, signal: undefined, stateAfter });
 };
 
 const alive = (pid: number): boolean => {
@@ -65,6 +65,27 @@ describe("acts in a warm runtime, against the game simulator", () => {
 
 		expect(replied(third).ok).toBe(false);
 		expect(replied(third).result).toContain("no table here");
+	});
+
+	test("a snippet reads the state only when it uses the variable `state`, and a reply carries the state after its snippet only when asked", async () => {
+		const act = await openSimActs();
+		const reads = () => readTrace(t?.runtime.layout.trace ?? "").filter((line) => line.kind === "observation" && line.name === "state").length;
+
+		const unread = [
+			await act("const o = { value: { state: 1 } }; return o.value.state", 20_000, false),
+			await act("(({ state }) => state)({ state: 2 })", 20_000, false),
+			await act("const x = ;", 20_000, false),
+		].map(replied);
+
+		expect(unread).toMatchObject([
+			{ ok: true, result: "1", state: null },
+			{ ok: true, result: "2", state: null },
+			{ ok: false, state: null },
+		]);
+		expect(replied(await act("state.camera.yaw", 20_000, false))).toMatchObject({ ok: true, result: "0", state: null });
+
+		for (let tries = 0; tries < 100 && reads() === 0; tries++) await Bun.sleep(20);
+		expect(reads()).toBe(1);
 	});
 
 	test("a snippet past its timeout kills the runtime, and the next act starts a new one without `kept`", async () => {
