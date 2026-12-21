@@ -96,7 +96,7 @@ internal class LamoCommand(
 
     private fun protect(seconds: Int): Map<String, Any?> {
         if (recorder.activeRun == null) return failure("no run is active")
-        guard.protectTicks = seconds * TICKS_PER_SECOND
+        guard.protectSeconds = seconds
         return mapOf("ok" to true, "protect_s" to seconds)
     }
 
@@ -140,7 +140,6 @@ internal class LamoCommand(
     companion object {
         const val USAGE =
             "usage: /lamo run start <id> [<player>...] | run stop | run status | respawn protect <seconds> | world create <name> <seed> | world load <name> | world unload <name> save|discard"
-        private const val TICKS_PER_SECOND = 20
 
         /** `run start <id>`: the three words before the player names. */
         private const val START_ARGS = 3

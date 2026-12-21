@@ -389,7 +389,7 @@ class GoldenTest {
                     "respawn protect 60",
                 )
                 .forEach { transcript.append(type(it)) }
-            assertEquals(60 * 20, guard.protectTicks)
+            assertEquals(60, guard.protectSeconds)
             transcript.append("> shutdown\n").append(steady(Json.of(command.stop("shutdown")))).append('\n')
             transcript.append(type("run status"))
             for (typed in listOf("", "r", "run ", "run start", "run start x", "run stop x", "world ")) {

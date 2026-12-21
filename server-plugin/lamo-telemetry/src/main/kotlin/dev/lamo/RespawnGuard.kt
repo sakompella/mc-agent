@@ -1,6 +1,7 @@
 package dev.lamo
 
 import kotlin.math.PI
+import kotlin.math.ceil
 import kotlin.math.cos
 import kotlin.math.hypot
 import kotlin.math.roundToInt
@@ -52,14 +53,17 @@ internal fun safestSpot(first: Spot, candidates: Sequence<Spot>, hostiles: List<
 }
 
 /**
- * What the evaluator asks of the respawns of the run that is open: the ticks of Resistance V a tracked player gets after each respawn, 0 for none. Set by
+ * What the evaluator asks of the respawns of the run that is open: the seconds of Resistance V a tracked player gets after each respawn, 0 for none. Set by
  * `/lamo respawn protect SECONDS` and cleared when a run starts or stops.
  */
 internal class RespawnGuard {
-    @Volatile var protectTicks: Int = 0
+    @Volatile var protectSeconds: Int = 0
+
+    /** The protection in ticks at [tickRate] ticks a second, the server's rate at the respawn, so it lasts its seconds at any `/tick rate`. */
+    fun protectTicks(tickRate: Float): Int = ceil(protectSeconds * tickRate).toInt()
 
     fun clear() {
-        protectTicks = 0
+        protectSeconds = 0
     }
 }
 
@@ -87,7 +91,7 @@ internal class SafeRespawn(
         val near = hostiles.count { here.distanceTo(it) <= HOSTILE_RADIUS }
         val spot = if (near == 0) here else safestSpot(here, ringSpots(world, here), hostiles, HOSTILE_RADIUS)
         if (spot != here) event.respawnLocation = Location(world, spot.x, spot.y, spot.z, first.yaw, first.pitch)
-        val ticks = guard.protectTicks
+        val ticks = guard.protectTicks(plugin.server.serverTickManager.tickRate)
         if (ticks > 0) {
             plugin.server.scheduler.runTask(
                 plugin,

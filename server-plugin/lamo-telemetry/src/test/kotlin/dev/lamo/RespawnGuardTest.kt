@@ -66,8 +66,16 @@ class RespawnGuardTest {
     @Test
     fun theGuardIsClearedByClear() {
         val guard = RespawnGuard()
-        guard.protectTicks = 1200
+        guard.protectSeconds = 60
         guard.clear()
-        assertEquals(0, guard.protectTicks)
+        assertEquals(0, guard.protectTicks(20f))
+    }
+
+    @Test
+    fun protectionLastsItsSecondsAtTheServersTickRate() {
+        val guard = RespawnGuard()
+        guard.protectSeconds = 60
+        assertEquals(1200, guard.protectTicks(20f))
+        assertEquals(2400, guard.protectTicks(40f))
     }
 }
