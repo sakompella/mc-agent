@@ -2,12 +2,14 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Result } from "better-result";
 import { existsSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { expect, test } from "bun:test";
 import { createModels, fauxProvider, fauxAssistantMessage, fauxToolCall, fauxText } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { connect } from "../../mcsdk/src/client.ts";
 import { reflexMember } from "../../mcsdk/src/reflex.ts";
+import type { Applied, Core, Observation, Outcome } from "../../mcsdk/src/public.ts";
 import { openMainLoop } from "../src/main-loop.ts";
 import { hostEnv, simRun, simRuntime, readTrace, testerSays } from "./support.ts";
 
@@ -282,5 +284,29 @@ test("property: an already-cancelled reflex cannot dispatch any move for any val
 		expect(run.lines().some((line) => line.name === "move" || line.name === "ai.decide")).toBe(false);
 	} finally {
 		await run.stop();
+	}
+});
+
+test("a reflex whose look or stop finds its control gone ends cancelled, as when its drive does", async () => {
+	const noControl: Outcome<Applied> = Result.err({ kind: "NoControl", phase: "ownership", message: "control was taken" });
+	const frame: Observation = { frame: "1:1", width: 854, height: 480, capturedAt: "2026-12-20T00:00:00Z", screen: { id: 1, kind: "game" }, slots: [] };
+	const base = connect(join(tmpdir(), "reflex-no-broker.sock")).core;
+
+	for (const choice of ["look-left-small", "stop"] as const) {
+		const core: Core = {
+			...base,
+			control: { status: async () => Result.ok({ held: true }) },
+			// SAFETY: the reflex observes without pixels, so the answer is a plain observation.
+			observe: async () => Result.ok(frame) as never,
+			look: async () => noControl,
+			stop: async () => noControl,
+		};
+
+		const reflex = reflexMember(core, {
+			// SAFETY: the scripted choice is one of the reflex's own choices.
+			decide: async () => Result.ok({ choice, probabilities: {} }) as never,
+		});
+
+		expect(await reflex.run({ instruction: "look around", maxMs: 5000 })).toEqual(Result.ok({ ended: "cancelled" }));
 	}
 });
