@@ -3,7 +3,7 @@ import { basename, dirname, join, resolve } from "node:path";
 import { Option, Schema } from "effect";
 import { serverDirOf } from "@lamo/liveeval/run-files";
 import { type Message, messageText } from "../../../sandbox/src/records.ts";
-import { type Checked, checkCompletion } from "./completion.ts";
+import { type Checkable, type Checked, checkCompletion } from "./completion.ts";
 import type { Play } from "./session.ts";
 
 /**
@@ -16,8 +16,18 @@ const Bench = Schema.Struct({
 	milestones_total: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 });
 
+/** What the export reads of a record's trial description: the alias of the agent's main model, absent in records from before descriptions. */
+export const ModelDescription = Schema.optionalKey(
+	Schema.NullOr(Schema.Struct({ agent: Schema.optionalKey(Schema.NullOr(Schema.Struct({ main_model: Schema.optionalKey(Schema.NullOr(Schema.String)) }))) })),
+);
+
+/** The model the run's main loop ran: the model of the alias its description names, or of `main` in a record that names none. */
+export const mainModelOf = (record: { readonly description?: typeof ModelDescription.Type; readonly agent: { readonly models: Readonly<Record<string, string>> } }): string | undefined =>
+	record.agent.models[record.description?.agent?.main_model ?? "main"];
+
 /** The parts of a run record (`run.json`) the export reads. */
 const RunRecord = Schema.Struct({
+	description: ModelDescription,
 	outcome: Schema.String,
 	task: Schema.Struct({ id: Schema.String, objective: Schema.String, cap_s: Schema.Number }),
 	agent: Schema.Struct({ models: Schema.Record(Schema.String, Schema.String), run_dir: Schema.String }),
@@ -82,6 +92,12 @@ const benchOf = (bench: typeof Bench.Type | null | undefined) => ({
 	teamRun: bench?.team_run ?? undefined,
 });
 
+/**
+ * The telemetry check of a run of `task` the harness did not score done (`checkCompletion`), when one fits it: a bench answer, or a free play dig. A bench task's dig
+ * (M3) is judged by its milestones alone, as the free play check would pass a run that failed them.
+ */
+const checkOf = (task: string, checkable: Checkable): Checked | null => (checkable.answer === undefined && !task.startsWith("free/") ? null : (checkCompletion(checkable) ?? null));
+
 /** The run of an evaluator's run directory (`logs/runs/<id>`), from its record; undefined without one an agent played. */
 export const readRun = (runDir: string): Run | undefined => {
 	const path = join(runDir, "run.json");
@@ -106,7 +122,7 @@ export const readRun = (runDir: string): Run | undefined => {
 		task: record.task.id,
 		objective: record.task.objective,
 		capS: record.task.cap_s,
-		mainModel: record.agent.models["main"] ?? "",
+		mainModel: mainModelOf(record) ?? "",
 		player: record.trial?.player ?? undefined,
 		valid,
 		done,
@@ -114,7 +130,7 @@ export const readRun = (runDir: string): Run | undefined => {
 		binary: bench.binary,
 		teamRun: bench.teamRun,
 		episode: bench.teamRun ?? record.segment?.first ?? basename(runDir),
-		checked: done || !valid ? null : (checkCompletion(checkable) ?? null),
+		checked: done || !valid ? null : checkOf(record.task.id, checkable),
 	};
 };
 

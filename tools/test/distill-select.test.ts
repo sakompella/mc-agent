@@ -88,3 +88,45 @@ test("a run's episode is its team run, else its first segment, else the run itse
 
 	expect(episodes).toEqual(["team", "first", "run"]);
 });
+
+test("the main model is the model of the alias the run's description names as main, not always the alias main's", () => {
+	const sample = record("bench/T8", { done: true });
+	const chosen = { ...sample, description: { agent: { main_model: "student" } }, agent: { ...sample.agent, models: { ...sample.agent.models, student: "local/inkling" } } };
+
+	withRun(chosen, (dir) => {
+		const run = readRun(dir);
+
+		if (run === undefined) throw new Error("no run read");
+
+		expect(run.mainModel).toBe("local/inkling");
+		expect(leftOut(run, "sonnet")).toBe("main model local/inkling");
+	});
+});
+
+test("a bench M3 run is judged by its milestones, never passed by the free play dig check its telemetry would meet", () => {
+	const objective = "Dig straight down 3 blocks where you stand, then pillar back up to the surface.";
+
+	const events = [
+		{ type: "tick", y: 64 },
+		{ type: "tick", y: 61 },
+		{ type: "block_place", block: "DIRT" },
+		{ type: "tick", y: 64 },
+	].map((event, tick) => JSON.stringify({ ...event, player: "lamo", tick, ms: tick * 50 }));
+
+	const verdicts = ["bench/M3", "free/T3"].map((id) => {
+		const sample = record(id, id === "bench/M3" ? { done: false, milestones: { depth_3: 1 }, bench: { milestones_reached: 1, milestones_total: 5 } } : { done: false });
+		const played = { ...sample, task: { ...sample.task, objective }, trial: { player: "lamo" } };
+		let verdict: string | undefined;
+
+		withRun(played, (dir) => {
+			writeFileSync(join(dir, "server.jsonl"), events.join("\n"));
+			const run = readRun(dir);
+
+			verdict = run === undefined ? "unread" : leftOut(run, "sonnet");
+		});
+
+		return verdict;
+	});
+
+	expect(verdicts).toEqual(["not done", undefined]);
+});
