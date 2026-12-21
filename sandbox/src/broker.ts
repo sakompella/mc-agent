@@ -104,6 +104,8 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	if (refusal !== null) return Result.err(refusal);
 
 	const connections = new WeakMap<Socket, Connection>();
+	/** Once the broker stops, no execution starts, so the executions it ends are all there are. */
+	let stopping = false;
 	const control = new Ownership<Execution>(game);
 	const logUsage = { records: 0, bytes: 0 };
 
@@ -223,6 +225,14 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		}
 	};
 
+	/** Once the broker stops, a connection with no execution yet gets no answer and is closed. */
+	const answerLine = (line: string, socket: Socket, capability: Connection["capability"]): Promise<string> => {
+		if (!stopping || (connections.get(socket)?.execution ?? null) !== null) return onSandboxLine(line, socket, capability);
+		socket.end();
+
+		return Promise.resolve("");
+	};
+
 	const onRuntimeLine = async (line: string): Promise<string> => {
 		const start = now().toISOString();
 		const request = parseRuntimeRequest(line);
@@ -252,7 +262,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	};
 
 	const sandbox = await serve(options.socketPath, 0o666, {
-		line: (line, socket) => onSandboxLine(line, socket, "main"),
+		line: (line, socket) => answerLine(line, socket, "main"),
 		tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null),
 		close: onSandboxClose,
 	});
@@ -260,7 +270,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 	if (sandbox.isErr()) return Result.err(sandbox.error);
 
 	const fork = await serve(forkSocketPath, 0o666, {
-		line: (line, socket) => onSandboxLine(line, socket, "fork"),
+		line: (line, socket) => answerLine(line, socket, "fork"),
 		tooLarge: (socket) => traceTooLarge(connections.get(socket)?.execution ?? null),
 		close: onSandboxClose,
 	});
@@ -315,23 +325,18 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 		warmAct: executions.warmAct,
 		bashCalls: executions.bashCalls,
 		recordForkParent: executions.recordForkParent,
-		stop: once(() =>
-			runSteps([
-				{
-					name: "game events",
-					run: async () => {
-						const watched = deathWatch?.stop();
+		stop: once(() => {
+			stopping = true;
 
-						game.events.stop();
-						await watched;
-					},
-				},
+			return runSteps([
+				...[sandbox.value, fork.value].map((server) => ({ name: "socket server", run: () => void server.close() })),
+				{ name: "game events", run: async () => void (await Promise.all([deathWatch?.stop(), game.events.stop()])) },
 				...executions.live().map((execution) => ({ name: `execution ${execution.id}`, run: () => executions.end(execution, "run-end") })),
 				{ name: "ended executions", run: executions.ended },
 				{ name: "game", run: () => game.close() },
-				...[sandbox.value, fork.value, runtime.value].map((server) => ({ name: "socket server", run: () => void server.close() })),
+				{ name: "socket server", run: () => void runtime.value.close() },
 				...socketPaths.map((path) => ({ name: `socket ${path}`, run: () => rmSync(path, { force: true }) })),
-			]),
-		),
+			]);
+		}),
 	});
 };
