@@ -48,8 +48,10 @@ export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall
 		},
 	});
 
-/** The longest tool result a summary's transcript keeps, in characters, as pi-durable's stock summary keeps. */
-const TOOL_RESULT_MAX_CHARS = 2_000;
+/** The most of a tool result's start and of its end a summary's transcript keeps, in characters: 2,000 in all, as pi-durable's stock summary keeps, with an end long enough for a whole `State:` block. */
+const TOOL_RESULT_HEAD_CHARS = 800;
+
+const TOOL_RESULT_TAIL_CHARS = 1_200;
 
 const GAME_SUMMARY_SYSTEM = `You write the record a Minecraft-playing agent continues its run from once the older part of its conversation is cut. Do not continue the conversation and do not answer anything in it. Write only the record.`;
 
@@ -78,6 +80,9 @@ Time left: [as given above]
 ## Programs in /work/code
 [Each program: its path, what it does, its arguments, and what it assumes, such as paths, files it reads or writes, hotbar slots and headings. Say which are known to fail.]
 
+## What the SDK and the tools do
+[What the conversation showed of mcsdk, the harness and the tools: calls, their arguments, what they return and how they fail, and which docs the agent read and what they said that it used.]
+
 ## Running
 [Bash commands and programs still running at the end of the conversation, with their bash ids and log paths, or "none".]
 
@@ -99,8 +104,11 @@ Time left: [as given above]
 const contentText = (content: string | readonly { type: string; text?: string }[]): string =>
 	Array.isArray(content) ? content.flatMap((block) => (block.type === "text" && block.text !== undefined ? [block.text] : [])).join("\n") : String(content);
 
-const truncated = (text: string): string =>
-	text.length <= TOOL_RESULT_MAX_CHARS ? text : `${text.slice(0, TOOL_RESULT_MAX_CHARS)}\n\n[... ${text.length - TOOL_RESULT_MAX_CHARS} more characters truncated]`;
+const truncated = (text: string): string => {
+	const cut = text.length - TOOL_RESULT_HEAD_CHARS - TOOL_RESULT_TAIL_CHARS;
+
+	return cut <= 0 ? text : `${text.slice(0, TOOL_RESULT_HEAD_CHARS)}\n\n[... ${cut} characters cut ...]\n\n${text.slice(-TOOL_RESULT_TAIL_CHARS)}`;
+};
 
 const toolCallText = (call: ToolCall): string =>
 	`${call.name}(${Object.entries(call.arguments)
@@ -125,7 +133,7 @@ export const transcriptParts = (message: Message): string[] => {
 	return [...(text.length > 0 ? [`[Assistant]: ${text}`] : []), ...(calls.length > 0 ? [`[Assistant tool calls]: ${calls.join("; ")}`] : [])];
 };
 
-/** `messages` as the plain-text transcript pi-durable's stock summary reads: no system messages, thinking or images, each tool result cut at 2,000 characters. */
+/** `messages` as the plain-text transcript pi-durable's stock summary reads: no system messages, thinking or images, and of each tool result over 2,000 characters its start and its end. */
 const transcript = (messages: readonly Message[]): string => messages.flatMap(transcriptParts).join("\n\n");
 
 /** A game run as its compaction summaries are told it: the objective, word for word, and the play time left when a summary is asked for. */

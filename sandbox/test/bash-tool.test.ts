@@ -19,7 +19,7 @@ describe("bash in the main loop, on a host environment", () => {
 		await loop.stop();
 		const log = join(t.runtime.layout.workspace, ".bash", "1.log");
 
-		expect(model.results).toEqual([{ text: `exit code 3. Output (tail of ${log}):\nhi\noops\n`, isError: true }]);
+		expect(model.results).toEqual([{ text: `exit code 3. Output (${log}):\nhi\noops\n`, isError: true }]);
 		expect(readFileSync(log, "utf8")).toBe("hi\noops\n");
 		const [record, ...more] = records(t);
 
@@ -171,7 +171,7 @@ describe("bash in the main loop, on a host environment", () => {
 		await loop.stop();
 		expect(model.results).toEqual([
 			{ text: "no output (exit 1).", isError: false },
-			{ text: `exit code 1. Output (tail of ${join(t.runtime.layout.workspace, ".bash", "2.log")}):\nwhy\n`, isError: true },
+			{ text: `exit code 1. Output (${join(t.runtime.layout.workspace, ".bash", "2.log")}):\nwhy\n`, isError: true },
 		]);
 		expect(records(t).map((record) => record.end?.status)).toEqual([
 			{ kind: "exited", code: 1 },
@@ -194,7 +194,7 @@ describe("bash in the main loop, on a host environment", () => {
 		await loop.stop();
 		const log = join(t.runtime.layout.workspace, ".bash", "1.log");
 
-		expect(model.results).toEqual([{ text: `timed out after 1 s and was killed. Output (tail of ${log}, which holds everything it wrote before the kill):\nline3\nline4\n`, isError: true }]);
+		expect(model.results).toEqual([{ text: `timed out after 1 s and was killed. Output (${log} holds everything it wrote before the kill):\nline3\nline4\n`, isError: true }]);
 		expect(records(t)[0]?.end?.status).toEqual({ kind: "timed-out" });
 		await t.stop();
 	}, 60_000);
