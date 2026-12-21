@@ -48,7 +48,7 @@ export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall
 		},
 	});
 
-/** The most of a tool result's start and of its end a summary's transcript keeps, in characters: 2,000 in all, as pi-durable's stock summary keeps, with an end long enough for a whole `State:` block. */
+/** The most of a tool result's start and of its end a summary's transcript keeps, in characters: 2,000 in all, as pi-durable's stock summary keeps, with an end long enough for a whole state block. */
 const TOOL_RESULT_HEAD_CHARS = 800;
 
 const TOOL_RESULT_TAIL_CHARS = 1_200;

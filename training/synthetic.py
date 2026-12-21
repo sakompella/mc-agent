@@ -90,7 +90,7 @@ def conversation(scene: Scene, rng: random.Random, thinking: bool) -> list[dict]
             ]
         messages.append(assistant)
         messages.extend(
-            {"role": "tool", "content": result, "tool_call_id": id_, "name": call.tool}
+            {"role": "tool", "content": clock.timed(result), "tool_call_id": id_, "name": call.tool}
             for id_, call, result in zip(ids, step.calls, step.results)
         )
         clock.stamp("", (3, 15))

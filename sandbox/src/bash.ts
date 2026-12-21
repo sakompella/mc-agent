@@ -232,8 +232,9 @@ const logShown = async (env: ExecutionEnv, path: string): Promise<string> => {
 		const headEnd = head.value.lastIndexOf(10) + 1 || head.value.length;
 		const tailStart = tail.value.indexOf(10) + 1;
 		const cut = size - headEnd - (TAIL_BYTES - tailStart);
+		const headText = decode(head.value.subarray(0, headEnd));
 
-		return `${decode(head.value.subarray(0, headEnd))}[... ${cut} bytes cut here; ${path} holds the whole output ...]\n${decode(tail.value.subarray(tailStart))}`;
+		return `${headText}${headText.endsWith("\n") ? "" : "\n"}[... ${cut} bytes cut here; ${path} holds the whole output ...]\n${decode(tail.value.subarray(tailStart))}`;
 	} finally {
 		await reader.close(context);
 	}
