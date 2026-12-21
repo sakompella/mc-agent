@@ -147,6 +147,17 @@ test("a team run whose client fails its check before the world is set up fails e
 	expect(commands.filter((command) => command.startsWith("clear ") || command.includes("world unload") || command.includes("objectives remove"))).toEqual([]);
 });
 
+test("a team run whose cleanup fails keeps each player's score beside its failed record (#324)", async () => {
+	const { exit, site, stage } = await teamRun("T5", { refuse: (command) => command.includes("world unload") });
+
+	expect(String(Exit.isFailure(exit) ? exit.cause : "")).toContain("PartialCleanup");
+	expect(recordsOf(site, stage.runId).map((record) => (record.outcome === "failed" ? record.failure.type : record.outcome))).toEqual(["PartialCleanup", "PartialCleanup"]);
+
+	for (const name of ["lamo_t", "lamo_u"]) {
+		expect(JSON.parse(readFileSync(join(site.runsDir, memberRunId(stage.runId, name), "verifier.json"), "utf8"))).toMatchObject({ end: "contestant-ended", bench: { team_run: stage.runId } });
+	}
+});
+
 /** Each player's record of a scored team run of T5, its client's `options.txt` written with `fov:1` first, which lamo_t's agent changes as it starts. */
 const optionsRun = async () => {
 	const written = new Map<string, string>();

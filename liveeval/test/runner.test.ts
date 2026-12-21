@@ -336,7 +336,7 @@ test("a scored run puts the arena and the spawnpoint back and drops their recove
 	expect(existsSync(site.places.respawnRecord(PLAYER, site.set.player))).toBe(false);
 });
 
-test("a failed cleanup step leaves the later steps attempted, the recovery record kept and a failed record (#170)", async () => {
+test("a failed cleanup step leaves the later steps attempted, the recovery record kept and a failed record beside the score (#170, #324)", async () => {
 	const fromBackup = (command: string): boolean => command.startsWith("clone ") && Number(command.split(" ")[1]) > 1500;
 	const { exit, commands, runDir, site } = await trial({ refuse: fromBackup });
 
@@ -351,6 +351,7 @@ test("a failed cleanup step leaves the later steps attempted, the recovery recor
 
 	expect(record.outcome).toBe("failed");
 	expect(record.failure.type).toBe("PartialCleanup");
+	expect(JSON.parse(readFileSync(join(runDir, "verifier.json"), "utf8"))).toMatchObject({ end: "contestant-ended", deaths: 2 });
 	expect(existsSync(join(runDir, "result.json"))).toBe(false);
 });
 

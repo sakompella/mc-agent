@@ -301,12 +301,22 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
 					const server = yield* recording.server;
 					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
+					const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
+					const team = teamFields(verifier, byPlayer);
+
+					const verifiers = members.map((member, index) => ({
+						member,
+						verifier: teamVerifier(team, byPlayer[member.set.player], { id: stage.runId, end: end.end, runS: end.runS, deaths: deaths[index] ?? 0 }),
+					}));
+
+					// Before the world is put back, so a run whose cleanup fails keeps each player's score.
+					yield* Effect.forEach(verifiers, ({ member, verifier: scored }) => writeVerifier(runDirOf(member), scored), { discard: true });
 					const { requested } = yield* Stop;
 					const optionsChanged = yield* Effect.all(optionsChecks);
 
 					if (end.end !== "stopped") yield* Effect.forEach(members, (member) => member.contestant.finish(Deferred.await(requested)), { concurrency: "unbounded", discard: true });
 
-					return { ...end, server, deaths, windowEnd, optionsChanged };
+					return { ...end, server, byPlayer, team, verifiers, windowEnd, optionsChanged };
 				}).pipe(Effect.onExit(() => recording.server));
 			});
 
@@ -335,17 +345,12 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				});
 
 			const scored = Effect.gen(function* () {
-				const { end, runS, server, deaths, windowEnd, optionsChanged } = yield* attempt;
-				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
-				const team = teamFields(verifier, byPlayer);
+				const { end, runS, server, byPlayer, team, verifiers, windowEnd, optionsChanged } = yield* attempt;
 				const rows: Array<Schema.JsonObject> = [];
 				const telemetry = yield* serverTelemetryIn(teamDir);
 
-				for (const [index, member] of members.entries()) {
+				for (const [index, { member, verifier }] of verifiers.entries()) {
 					const runDir = runDirOf(member);
-					const verifier = teamVerifier(team, byPlayer[member.set.player], { id: stage.runId, end, runS, deaths: deaths[index] ?? 0 });
-
-					yield* writeVerifier(runDir, verifier);
 					const reported = yield* Effect.result(as(member, member.contestant.report(runDir)));
 
 					if (Result.isFailure(reported)) {

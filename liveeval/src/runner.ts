@@ -204,8 +204,8 @@ const verifierRecord = (stage: Stage, watched: Watched, deaths: number): Verifie
 
 /**
  * Plays one attempt: takes the arena, sets the world up, puts the player on the start with nothing, starts the contestant, scores until
- * the run ends, and puts everything back with every step attempted, once set-up has begun, however the attempt ends. Writes the run record,
- * and `result.json` beside a scored one. An attempt that fails or is interrupted once its run directory is made leaves a failed record.
+ * the run ends, and puts everything back with every step attempted, once set-up has begun, however the attempt ends. Writes `verifier.json` once play ends,
+ * before the world is put back, the run record, and `result.json` beside a scored one. An attempt that fails or is interrupted once its run directory is made leaves a failed record.
  */
 export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec: RunSpec) =>
 	Effect.scoped(
@@ -345,13 +345,16 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 									const resourceUse = yield* resources.stop;
 									const result = yield* watched;
 									const windowEnd = yield* Clock.currentTimeMillis;
-									const deaths = yield* overNewConnection(deathCount(player));
+									const verifier = verifierRecord(stage, result, yield* overNewConnection(deathCount(player)));
+
+									// Before the world is put back, so a run whose cleanup fails keeps its score.
+									yield* writeVerifier(runDir, verifier);
 									const optionsChanged = yield* changedByRun(files, site.set.clientSsh !== undefined, optionsBefore);
 									const unresumed = yield* pauses.unresumed;
 
 									if (!UNFINISHED_ENDS.has(result.end)) yield* contestant.finish(Deferred.await((yield* Stop).requested));
 
-									return { watched: result, server, resourceUse, deaths, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits, windowEnd };
+									return { watched: result, verifier, server, resourceUse, optionsChanged, unresumed, pausedS: yield* pauses.pausedS, waits: yield* pauses.waits, windowEnd };
 								}).pipe(Effect.onExit(() => Effect.andThen(stopClock, recording.server)));
 							}).pipe(Effect.onExit(() => stopClock));
 						});
@@ -375,12 +378,8 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const scoredTrial = Effect.gen(function* () {
-				const { watched, server, resourceUse, deaths, optionsChanged, unresumed, pausedS, waits, windowEnd } = yield* attempt;
+				const { watched, verifier, server, resourceUse, optionsChanged, unresumed, pausedS, waits, windowEnd } = yield* attempt;
 				const replay = yield* runReplay(site.root, site.set, player, { start: yield* Ref.get(windowStart), end: windowEnd }, runDir);
-
-				const verifier = verifierRecord(stage, watched, deaths);
-
-				yield* writeVerifier(runDir, verifier);
 				const report = yield* contestant.report(runDir);
 				const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null, resources: resourceUse };
 

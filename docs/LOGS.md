@@ -10,7 +10,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 |---|---|
 | `run.json` | The run record ("The run record" below). |
 | `result.json` | The score as a flat row, written from `run.json` (`LIVE_TESTS.md`). |
-| `verifier.json` | The record's `verifier` section, written once play ends and before the agent's records are read, so a run that then fails keeps its score (`liveeval rescore`). |
+| `verifier.json` | The record's `verifier` section, written once play ends, before the world is put back and the agent's records are read, so a run that then fails, its cleanup included, keeps its score (`liveeval rescore`). |
 | `rescored.json` | Only after `liveeval rescore --write`: the record the current code would write for the run (`LIVE_TESTS.md`, "Validity"). `run.json` stays as it was. |
 | `description.json` | The trial description, written before the run and again once the agent's manifest is read. |
 | `spec.json` | The run spec as the run played it (`LIVE_TESTS.md`, "The run spec"): a spec `liveeval run` takes again. |
