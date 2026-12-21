@@ -145,6 +145,10 @@ case "${1:-}" in
   setup) fetch_paper; fetch_coreprotect; fetch_bluemap; render_config ;;
   start)
     [[ $# == 1 || ( $# == 2 && $2 == --fresh ) ]] || { echo "usage: $0 start [--fresh]" >&2; exit 2; }
+    # One start at a time, so a second start --fresh cannot wipe the worlds of a server the first just started. Perl's flock, as macOS has no flock(1);
+    # the lock is on fd 9's open file, which user_scope closes before the game starts.
+    exec 9> start.lock
+    perl -MFcntl=:flock -e 'open(my $lock, ">&=", 9) or exit 1; flock($lock, LOCK_EX | LOCK_NB) or exit 1' || { echo "another start of $SERVER_DIR is running" >&2; exit 1; }
     fetch_paper; fetch_coreprotect; fetch_bluemap
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
     reset_map_data "${2:-}"

@@ -356,3 +356,24 @@ test("a pid file whose process runs outside the server directory is stale: statu
 		process.kill(stranger, "SIGKILL");
 	}
 });
+
+test("a start while another start of the server directory runs leaves its worlds alone", async () => {
+	const linux = host();
+	const world = join(linux.server, "world", "level.dat");
+
+	linux.os("Linux");
+	mkdirSync(join(linux.server, "world"), { recursive: true });
+	writeFileSync(world, "");
+	const first = Bun.spawn(["flock", join(linux.server, "start.lock"), "sh", "-c", "echo locked; exec sleep 30"], { stdout: "pipe" });
+
+	try {
+		await first.stdout.getReader().read();
+		const second = linux.runSh(["start", "--fresh"]);
+
+		expect(second.code).toBe(1);
+		expect(existsSync(world)).toBe(true);
+		expect(linux.called()).not.toContain("curl");
+	} finally {
+		first.kill("SIGKILL");
+	}
+});
