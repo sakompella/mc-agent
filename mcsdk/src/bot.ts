@@ -7,8 +7,9 @@ import { craft, equip, findSlots, moveItem, quickMove } from "./menus.ts";
 import { mineStep } from "./mining.ts";
 import { surfaceStep } from "./surface.ts";
 import { fairState } from "./state.ts";
-import { heldStep, seenOf, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
-import type { After, Applied, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, Outcome, Settled } from "./public.ts";
+import { attackDrive } from "./attack.ts";
+import { ALL_READS, heldStep, seenOf, type Drive, type StepFacts, type StepKit, type Stepped } from "./steps.ts";
+import type { After, Applied, ClickArgs, Core, Held, HelperRead, InteractInput, Log, Observation, ObserveArgs, Outcome, Settled } from "./public.ts";
 import type {
 	Bot,
 	BotError,
@@ -28,8 +29,6 @@ import type {
 	WalkKeys,
 } from "./public-bot.ts";
 import type { GameEvent } from "./public-events.ts";
-
-const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces", "around"];
 
 const withoutPixels: (observation: Observation) => Seen = seenOf;
 
@@ -57,7 +56,7 @@ const heldReport = ({ frame, state, changed, moved }: StepFacts, ending: Ending)
 	return after;
 };
 
-const mineReport = (facts: StepFacts, ending: Ending): MineAfter => ({ ...heldReport(facts, ending), dropped: facts.dropped });
+const mineReport = (facts: StepFacts, ending: Ending): MineAfter => ({ ...heldReport(facts, ending), broke: ending.endedBy === "until", dropped: facts.dropped });
 
 const gatherReport = (facts: StepFacts, ending: Ending): GatherAfter => ({
 	...heldReport(facts, ending),
@@ -90,10 +89,13 @@ const keysOf = ({ forward = 0, strafe = 0, gait, jump }: WalkKeys): MoveKeys => 
 export const botMember = (core: Core, log: Log): Bot => {
 	let reads = ALL_READS;
 
-	/** The newest frame with every helper read the run has on, which the first `ReadOff`s narrow to. */
-	const observe = async (): Promise<Outcome<Observation>> => {
+	/** The newest frame with the helper reads `wanted` of those the run has on, which the first `ReadOff`s narrow to, and without the frame's image unless `image`. */
+	const look = async (wanted: readonly HelperRead[], image: boolean): Promise<Outcome<Observation>> => {
 		for (;;) {
-			const observed = await core.observe({ reads: [...reads] });
+			const args: ObserveArgs = { reads: wanted.filter((read) => reads.includes(read)) };
+
+			if (!image) args.pixels = false;
+			const observed = await core.observe(args);
 
 			if (observed.isOk() || observed.error.kind !== "ReadOff") return observed;
 			const off = observed.error.read;
@@ -101,6 +103,9 @@ export const botMember = (core: Core, log: Log): Bot => {
 			reads = reads.filter((read) => read !== off);
 		}
 	};
+
+	/** The newest frame with every helper read the run has on. */
+	const observe = (): Promise<Outcome<Observation>> => look(ALL_READS, true);
 
 	const afterOf = async (before: Seen, settled: Promise<Outcome<Settled>>): Promise<BotOutcome<HeldAfter>> => {
 		const measured = await settled;
@@ -148,7 +153,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 	/** How a step that ended `endedBy` is reported: with the hits that ended it, for `damage`. */
 	const endingOf = async (endedBy: StepEnd, cursor: number | null): Promise<Ending> => (endedBy === "damage" ? { endedBy, hurt: await hurtSince(cursor) } : { endedBy });
 
-	const kit: StepKit = { core, observe };
+	const kit: StepKit = { core, observe, poll: (wanted) => look(wanted, false) };
 
 	const mine = async (...given: unknown[]): Promise<Stepped> => {
 		const called = mineCall(given);
@@ -190,17 +195,18 @@ export const botMember = (core: Core, log: Log): Bot => {
 				maxMs,
 				guards,
 				signal,
+				needs: [],
 				until: ({ changed }) =>
 					(changed.hunger !== undefined && changed.hunger.to > changed.hunger.from) || changed.hotbar.some((count) => count.slot === slot && count.item === name && count.to < count.from),
 			},
 		);
 	};
 
-	/** Observes, then holds `drive` from that frame. */
-	const held = async (drive: Parameters<typeof heldStep>[2], options: StepOptions): Promise<Stepped> => {
+	/** Observes, then holds the drive `driveFrom` gives for that frame. */
+	const held = async (driveFrom: (before: Observation) => Drive, options: StepOptions): Promise<Stepped> => {
 		const before = await observe();
 
-		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, drive, options);
+		return before.isErr() ? Result.err(before.error) : heldStep(kit, before.value, driveFrom(before.value), options);
 	};
 
 	/** `walk`, which takes the move keys and the step's options as one object. */
@@ -211,7 +217,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 		const { until, maxMs, guards, signal, ...rest } = called.value;
 		const keys = keysOf(rest);
 
-		return held({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }, { until, maxMs, guards, signal });
+		return held(() => ({ keys, walks: keys.forward !== 0 || keys.strafe !== 0 }), { until, maxMs, guards, signal });
 	};
 
 	/** `hold`: a button or move keys, then the step's options. */
@@ -221,7 +227,9 @@ export const botMember = (core: Core, log: Log): Bot => {
 		if (called.isErr()) return Result.err(called.error);
 		const { action, options } = called.value;
 
-		return held(action === "attack" || action === "use" ? { button: action } : { keys: keysOf(action), walks: false }, options);
+		if (action === "attack") return held(attackDrive, options);
+
+		return held(() => (action === "use" ? { button: action } : { keys: keysOf(action), walks: false }), options);
 	};
 
 	/**

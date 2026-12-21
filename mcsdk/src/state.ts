@@ -67,14 +67,12 @@ const WAYS = [
 const depth = (ground: string): string => (ground.startsWith("<=") ? `${ground.slice(3, -1)}+` : ground.slice(1));
 
 /**
- * What the guards of a walk stop for on the near ground, as the text says it: a fluid at the feet, then on each way the nearest lava, water (unless the feet are in
- * water already) or drop, nearest first.
+ * What the guards of a walk stop for on the near ground, as the text says it: a fluid at the feet, then on each way the nearest lava, water (only deeper water when the feet
+ * are in water already) or drop, nearest first.
  */
 const nearHazards = (near: Near): string[] => {
-	const wading = near.here.fluid === "water";
-
 	const ways = WAYS.flatMap(([way, word]) => {
-		const found = near[way].map((cell, rank) => ({ cell, ahead: rank + 1, hazard: cellHazard(cell, rank + 1, wading) })).find(({ hazard }) => hazard !== null);
+		const found = near[way].map((cell, rank) => ({ cell, ahead: rank + 1, hazard: cellHazard(cell, rank + 1, near.here) })).find(({ hazard }) => hazard !== null);
 
 		if (found === undefined) return [];
 

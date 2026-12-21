@@ -56,8 +56,8 @@ export type Dropped = { name?: string };
 /** What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input. */
 export type StepAfter = HeldAfter & Ending;
 
-/** What `mine`'s `after` resolves to: a `StepAfter`, with `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
-export type MineAfter = StepAfter & { dropped: readonly Dropped[] };
+/** What `mine`'s `after` resolves to: a `StepAfter`, with `broke`, whether it saw its block break (it ended `until`), and `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
+export type MineAfter = StepAfter & { broke: boolean; dropped: readonly Dropped[] };
 
 /** Why `gather` gave up on a block: its walk was `blocked` even with a jump, its distance stopped shrinking (`no-progress`), the block went out of view on the way (`lost`), it could not be brought under the crosshair within reach (`unreachable`), the block broke but no drop reached the inventory (`no-pickup`), the best tool held cannot harvest it (`no-tool`), or the walk to the block or onto its drop met the `water`, `lava` or `drop` guard. */
 export type SkipReason = "blocked" | "no-progress" | "lost" | "unreachable" | "no-pickup" | "no-tool" | "water" | "lava" | "drop";
@@ -140,9 +140,9 @@ export type Bot = {
 	aim(args: AimArgs): Promise<BotOutcome<BotResult<Applied>>>;
 	interact<I extends InteractInput>(input: I): Promise<BotOutcome<I extends { hold: Button } ? BotResult<Held, HeldAfter> : BotResult<Applied>>>;
 	readonly gui: { click(args: ClickArgs): Promise<BotOutcome<BotResult<Applied>>> };
-	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. */
+	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. With the crosshair on an entity in view, `attack` clicks at the held item's attack cooldown instead of holding, as the game hits once per click. */
 	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
-	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing, or the target leaves reach (its distance changing within reach does not end it), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.dropped` names the dropped items seen. */
+	/** Holds attack on what the crosshair meets within reach until the first block breaks (the crosshair names another block or nothing, its target leaves reach or is farther, or the inventory gains an item), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.broke` says whether a block broke, `after.dropped` names the dropped items seen. */
 	mine(options?: MineOptions): Promise<BotOutcome<StepResult<MineAfter>>>;
 	/** Swims up out of water: looks straight up and holds jump until the head is out of the water (no air shown, or the air rising), and forward too once 2 s of jump alone have not brought it out. `endedBy` is `until` once out, else `limit` at `maxMs` (15 000 by default); the `air` and `damage` guards are off unless `guards` turns them on. */
 	surface(options?: SurfaceOptions): Promise<BotOutcome<StepResult>>;

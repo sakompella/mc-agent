@@ -1,5 +1,5 @@
 import { describe, expect, test } from "bun:test";
-import { hazardAhead } from "../../mcsdk/src/hazards.ts";
+import { hazardAhead, lookAhead, strideBetween } from "../../mcsdk/src/hazards.ts";
 import type { After, HeightGrid, Mcsdk, Near, NearCell } from "../../mcsdk/src/public.ts";
 import type { BotOutcome, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { World } from "./sim/world.ts";
@@ -87,23 +87,35 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 	test("a column with a fluid in it is that fluid's hazard, not a drop, however deep its floor is", () => {
 		expect(hazardAhead(nearWith([["forward", 2, { ground: "-9", fluid: "water" }]]), FORWARD)).toBe("water");
 		expect(hazardAhead(nearWith([["forward", 1, { ground: "-9", fluid: "lava" }]]), FORWARD)).toBe("lava");
-		expect(
-			hazardAhead(
-				nearWith([
-					["forward", 0, WATER],
-					["forward", 2, { ground: "-9", fluid: "water" }],
-				]),
-				FORWARD,
-			),
-		).toBeNull();
 	});
 
-	test("feet already in water: water ahead is no hazard, lava and a drop still are", () => {
+	test("feet already in water: water as deep ahead is no hazard, deeper water, lava and a drop still are", () => {
 		const wading: [Way, 0, NearCell] = ["forward", 0, WATER];
 
 		expect(hazardAhead(nearWith([wading, ["forward", 1, WATER]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([wading, ["forward", 1, { ground: "-2", fluid: "water" }]]), FORWARD)).toBeNull();
+		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9", fluid: "water" }]]), FORWARD)).toBe("water");
+		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "<=-8?", fluid: "water" }]]), FORWARD)).toBe("water");
 		expect(hazardAhead(nearWith([wading, ["forward", 2, LAVA]]), FORWARD)).toBe("lava");
 		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
+	});
+
+	test("the guards look as far ahead as the feet's stride asks: twice a look's stride and a block, up to three blocks, and all three while the stride is not known", () => {
+		const lavaAt3 = nearWith([["forward", 3, LAVA]]);
+
+		expect([lookAhead(0), lookAhead(0.2), lookAhead(0.6), lookAhead(1.5), lookAhead(null)]).toEqual([1, 2, 3, 3, 3]);
+		expect(hazardAhead(lavaAt3, FORWARD, lookAhead(0.2))).toBeNull();
+		expect(hazardAhead(lavaAt3, FORWARD, lookAhead(null))).toBe("lava");
+	});
+
+	test("a look's stride is how far the feet went within their block, taken the way the keys walk, so a stride across a block edge is not read backwards", () => {
+		const south = { yaw: 0, pitch: 0 };
+		const west = { yaw: 90, pitch: 0 };
+
+		expect(strideBetween({ inBlock: { x: 0.5, y: 0, z: 0.9 } }, { inBlock: { x: 0.5, y: 0, z: 0.6 }, camera: south }, FORWARD)).toBeCloseTo(0.7);
+		expect(strideBetween({ inBlock: { x: 0.1, y: 0, z: 0.5 } }, { inBlock: { x: 0.8, y: 0, z: 0.5 }, camera: west }, FORWARD)).toBeCloseTo(0.3);
+		expect(strideBetween({ inBlock: { x: 0.5, y: 0, z: 0.5 } }, { inBlock: { x: 0.2, y: 0, z: 0.5 }, camera: south }, { forward: 0, strafe: 1 })).toBeCloseTo(0.3);
+		expect(strideBetween({ inBlock: { x: 0.5, y: 0, z: 0.5 } }, { inBlock: { x: 0.5, y: 0, z: 0.6 } }, FORWARD)).toBeNull();
 	});
 
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
@@ -142,7 +154,7 @@ describe("walking toward lava, water and drops against the game simulator", () =
 
 	test("a walk forward ends `lava`, `water` or `drop` at once when the near ground shows it ahead, and with that guard off it runs to its limit", async () => {
 		const water = nearWith([["forward", 2, WATER]]);
-		const lava = nearWith([["forward", 3, LAVA]]);
+		const lava = nearWith([["forward", 2, LAVA]]);
 		const drop = nearWith([["forward", 1, { ground: "-5" }]]);
 
 		const stopped = await walk(water, (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));

@@ -46,7 +46,7 @@ export const surfaceStep = async (kit: StepKit, { maxMs = SURFACE_MS, guards, si
 		return surfaced;
 	};
 
-	const rising = await heldStep(kit, before, { keys: { forward: 0, strafe: 0, jump: true }, walks: false }, { until: out, maxMs: Math.min(maxMs, RISE_MS), guards: kept, signal });
+	const rising = await heldStep(kit, before, { keys: { forward: 0, strafe: 0, jump: true }, walks: false }, { until: out, needs: [], maxMs: Math.min(maxMs, RISE_MS), guards: kept, signal });
 
 	if (rising.isErr()) return rising;
 	const risen = await rising.value.after;
@@ -56,7 +56,7 @@ export const surfaceStep = async (kit: StepKit, { maxMs = SURFACE_MS, guards, si
 	const again = await kit.observe();
 
 	if (again.isErr()) return Result.err(again.error);
-	const pushing = await heldStep(kit, again.value, { keys: { forward: 1, strafe: 0, jump: true }, walks: false }, { until: out, maxMs: Math.ceil(left), guards: kept, signal });
+	const pushing = await heldStep(kit, again.value, { keys: { forward: 1, strafe: 0, jump: true }, walks: false }, { until: out, needs: [], maxMs: Math.ceil(left), guards: kept, signal });
 
 	if (pushing.isErr()) return pushing;
 

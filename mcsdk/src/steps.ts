@@ -1,15 +1,24 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
-import { hazardAhead } from "./hazards.ts";
+import { hazardAhead, lookAhead, strideBetween } from "./hazards.ts";
 import { fairState } from "./state.ts";
-import type { Applied, Button, Core, Displacement, Held, Observation, Outcome, PlumbingError, Settled } from "./public.ts";
+import type { Applied, Button, Core, Displacement, Held, HelperRead, Observation, Outcome, PlumbingError, Settled } from "./public.ts";
 import type { BotProblem, Dropped, GatherAfter, Guard, Guards, HeldAfter, MoveKeys, StepEnd, StepOptions } from "./public-bot.ts";
 
-/** What the bot's steps are built from: `core`, and the bot's observation with every helper read the run has on. */
-export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>> };
+/** Every helper read the bot asks for, of those the run has on. */
+export const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces", "around"];
 
-/** How often a held step looks at a new frame. */
-const POLL_MS = 100;
+/**
+ * What the bot's steps are built from: `core`, the bot's observation with every helper read the run has on, and `poll`, an observation without the frame's image and with
+ * only `reads` of those the run has on, which a held step looks at while it holds keys.
+ */
+export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>>; poll: (reads: readonly HelperRead[]) => Promise<Outcome<Observation>> };
+
+/** How long a held step waits between two looks at a frame: each look reads no image and only the reads the step needs, so it can look often. */
+const POLL_MS = 25;
+
+/** How long a held step waits before its first look: about as long as its first input takes to reach the client, which a look before shows unapplied. */
+const FIRST_POLL_MS = 100;
 
 /** How long the feet must keep their place within their block before a walk counts as blocked: longer than the input takes to reach the client and show in a frame. */
 const BLOCKED_MS = 600;
@@ -32,7 +41,7 @@ export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "wa
 
 /**
  * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
- * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`).
+ * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`), as far ahead as the feet's stride from `last` asks (`lookAhead`).
  */
 export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
@@ -48,7 +57,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: 
 		if (on("air") && air(now) < air(last)) return "air";
 	}
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys);
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, lookAhead(strideBetween(last, now, keys)));
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };
@@ -87,92 +96,95 @@ export const stepAfter = (before: Observation, now: Observation, endedBy: StepEn
 /** What ended a held step, once something did, and the plumbing error that stopped it after its first input, if one did. */
 type Ending = { by: StepEnd | null; failure: PlumbingError | null };
 
-/** How a held step is driven: a button, or move keys; `walks` makes the feet keeping their place end it as `blocked`, and `pickupMs` makes it wait up to that long, once `until` held, for the inventory to change (0 not at all) and report what dropped. */
-export type Drive = { button: Button; walks?: never; pickupMs?: number } | { keys: MoveKeys; walks: boolean; pickupMs?: never };
+/**
+ * How a held step is driven: a button, or move keys; `walks` makes the feet keeping their place end it as `blocked`, and `pickupMs` makes it wait up to that long, once `until` held, for the
+ * inventory to change (0 not at all) and report what dropped. `clickEveryMs` clicks the button that often instead of holding it, as a player fighting does.
+ */
+export type Drive = { button: Button; walks?: never; pickupMs?: number; clickEveryMs?: number } | { keys: MoveKeys; walks: boolean; pickupMs?: never; clickEveryMs?: never };
+
+/** A held step's options: the caller's, and `needs`, the reads its `until` looks at; an `until` without `needs` gets every read the bot has. */
+export type HeldOptions = StepOptions & { needs?: readonly HelperRead[] };
+
+/** The reads a held step's polls ask for: the height grid where a walk's lava, water or drop guard is on, and what `until` needs. */
+const pollReads = (drive: Drive, { until, needs, guards = {} }: HeldOptions): HelperRead[] => {
+	const walks = "keys" in drive && (drive.keys.forward !== 0 || drive.keys.strafe !== 0);
+	const hazards = walks && (["water", "lava", "drop"] as const).some((guard) => guards[guard] !== false);
+	const wanted = new Set<HelperRead>(until === undefined ? [] : (needs ?? ALL_READS));
+
+	if (hazards) wanted.add("heightGrid");
+
+	return [...wanted];
+};
+
+/** The core holds or clicks of one held step: the first, every one, and the latest. */
+type Driven = { first: Held; held: Held[]; latest: Held };
 
 /**
- * Holds `drive` from `before` until a guard fires, `until` holds, a walk is blocked or `maxMs` pass, looking at a frame every `POLL_MS`, then stops it.
+ * Holds `drive` from `before` until a guard fires, `until` holds, a walk is blocked or `maxMs` pass, looking at a frame every `POLL_MS`, then stops it. One loop checks the guards and `until`,
+ * and every way out of it stops the keys while they may still be down; an exception `until` throws ends the step so, and the call rejects with it once the keys are up.
  * Core holds are chained for a step longer than one may be, each sent for what is left of `maxMs` after the durations already sent: the broker answers a hold
  * that runs its course shortly before its keys are due up and starts the next one at that deadline, so the chain lasts as long as its durations add up to.
  * It resolves once the keys are up, and its `after` once the player is at rest.
  */
-export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, { until, maxMs, guards, signal }: StepOptions): Promise<Stepped> => {
+export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, options: HeldOptions): Promise<Stepped> => {
+	const { until, maxMs, guards, signal } = options;
+
 	if (!Number.isSafeInteger(maxMs) || maxMs < 1) return Result.err(badArgument("maxMs", "maxMs is a positive safe integer"));
 
 	if (signal?.aborted === true) return Result.err(aborted());
 	const start = performance.now();
-	let unsentMs = maxMs;
-
-	const send = (): Promise<Outcome<Held>> => {
-		const durationMs = Math.min(unsentMs, "button" in drive ? HOLD_MAX_MS.button : HOLD_MAX_MS.move);
-
-		unsentMs -= durationMs;
-
-		return "button" in drive ? kit.core.interact({ hold: drive.button, durationMs }) : kit.core.move({ ...drive.keys, durationMs });
-	};
-
 	const ending: Ending = { by: null, failure: null };
+	const halt = Promise.withResolvers<void>();
+	let halted = false;
 	let driving = true;
+	let stopping: Promise<Outcome<Applied>> | null = null;
+	const stop = (): Promise<Outcome<Applied>> => (stopping ??= kit.core.stop());
 
-	const drove = (async (): Promise<Outcome<{ first: Held; held: Held[]; latest: Held }>> => {
-		const first = await send();
+	const drove = (
+		drive.clickEveryMs === undefined
+			? holdChain(kit, drive, maxMs, () => halted || ending.by !== null)
+			: clickChain(kit, drive.button, drive.clickEveryMs, start + maxMs, halt.promise, () => halted || ending.by !== null)
+	)
+		.then((driven) => {
+			if (driven.isOk() && driven.value.failure !== null) ending.failure = driven.value.failure;
 
-		if (first.isErr()) return Result.err(first.error);
-		const held = [first.value];
-		let latest = first.value;
-
-		while (ending.by === null && latest.ended === "duration" && unsentMs > 0) {
-			const next = await send();
-
-			if (next.isErr()) {
-				ending.failure = next.error;
-				break;
-			}
-
-			held.push(next.value);
-			latest = next.value;
-		}
-
-		return Result.ok({ first: first.value, held, latest });
-	})().finally(() => {
-		driving = false;
-	});
-
-	const end = async (by: StepEnd): Promise<void> => {
-		if (ending.by !== null) return;
-		ending.by = by;
-		await kit.core.stop();
-	};
-
-	const woken = Promise.withResolvers<void>();
+			return driven;
+		})
+		.finally(() => {
+			driving = false;
+			halt.resolve();
+		});
 
 	const cancel = (): void => {
-		woken.resolve();
-		void end("cancelled");
+		ending.by ??= "cancelled";
+		halt.resolve();
+		void stop();
 	};
 
 	signal?.addEventListener("abort", cancel, { once: true });
+	const keys = "keys" in drive ? drive.keys : undefined;
+	const reads = pollReads(drive, options);
 
-	const watched = (async (): Promise<void> => {
+	const watch = async (): Promise<StepEnd | null> => {
 		let last = seenOf(before);
 		let still = { at: start, inBlock: before.inBlock, frames: new Set([before.frame]) };
 
-		while (driving) {
-			await Promise.race([sleep(POLL_MS), woken.promise]);
+		for (let wait = FIRST_POLL_MS; driving && ending.by === null; wait = POLL_MS) {
+			await Promise.race([sleep(wait), halt.promise]);
 
-			if (!driving || ending.by !== null) return;
-			const observed = await kit.observe();
+			if (!driving || ending.by !== null) return null;
+			const observed = await kit.poll(reads);
 
 			if (observed.isErr()) {
 				ending.failure = observed.error;
 
-				return end("limit");
+				return "limit";
 			}
 
 			const now = seenOf(observed.value);
-			const fired = guardBetween(last, now, guards, "keys" in drive ? drive.keys : undefined);
+			const fired = guardBetween(last, now, guards, keys);
 
-			if (fired !== null) return end(fired);
+			if (fired !== null) return fired;
 			const inBlock = now.inBlock;
 
 			if (drive.walks === true && inBlock !== undefined && still.inBlock !== undefined) {
@@ -180,16 +192,35 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 				else {
 					still.frames.add(now.frame);
 
-					if (performance.now() - still.at >= BLOCKED_MS && still.frames.size >= BLOCKED_FRAMES) return end("blocked");
+					if (performance.now() - still.at >= BLOCKED_MS && still.frames.size >= BLOCKED_FRAMES) return "blocked";
 				}
 			}
 
-			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return end("until");
+			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return "until";
 			last = now;
 		}
-	})();
 
-	const [driven] = await Promise.all([drove, watched]).finally(() => signal?.removeEventListener("abort", cancel));
+		return null;
+	};
+
+	let thrown: { error: unknown } | null = null;
+
+	try {
+		const by = await watch();
+
+		ending.by ??= by;
+	} catch (error) {
+		thrown = { error };
+	} finally {
+		halted = true;
+		signal?.removeEventListener("abort", cancel);
+
+		if (driving || stopping !== null) await stop();
+	}
+
+	const driven = await drove;
+
+	if (thrown !== null) throw thrown.error;
 
 	if (driven.isErr()) return Result.err(driven.error);
 	const { first, held, latest } = driven.value;
@@ -216,7 +247,66 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		return picked.map(({ seen, dropped, cancelled }) => stepAfter(before, seen, cancelled ? "cancelled" : endedBy, measured, dropped));
 	};
 
-	return Result.ok({ command: first.command, appliedAt: first.appliedAt, ended: latest.ended, after: after() });
+	const step: InnerStep = { command: first.command, appliedAt: first.appliedAt, after: after() };
+
+	if (latest.ended !== undefined) step.ended = latest.ended;
+
+	return Result.ok(step);
+};
+
+/** A drive's core results and the plumbing error that broke its chain after the first, if one did. */
+type Chain = Outcome<Driven & { failure: PlumbingError | null }>;
+
+/** The core holds of a drive, chained while each runs its course and `maxMs` is not all sent, until `done` says the step ended. */
+const holdChain = async (kit: StepKit, drive: Drive, maxMs: number, done: () => boolean): Promise<Chain> => {
+	let unsentMs = maxMs;
+
+	const send = (): Promise<Outcome<Held>> => {
+		const durationMs = Math.min(unsentMs, "button" in drive ? HOLD_MAX_MS.button : HOLD_MAX_MS.move);
+
+		unsentMs -= durationMs;
+
+		return "button" in drive ? kit.core.interact({ hold: drive.button, durationMs }) : kit.core.move({ ...drive.keys, durationMs });
+	};
+
+	const first = await send();
+
+	if (first.isErr()) return Result.err(first.error);
+	const held = [first.value];
+	let latest = first.value;
+
+	while (!done() && latest.ended === "duration" && unsentMs > 0) {
+		const next = await send();
+
+		if (next.isErr()) return Result.ok({ first: first.value, held, latest, failure: next.error });
+		held.push(next.value);
+		latest = next.value;
+	}
+
+	return Result.ok({ first: first.value, held, latest, failure: null });
+};
+
+const NOT_HELD: Promise<Outcome<Settled>> = Promise.resolve(Result.ok({}));
+
+/** Clicks of `button` every `everyMs` while the next one comes before `deadline`, until `done` says the step ended, which `halt` wakes the wait between two clicks for. */
+const clickChain = async (kit: StepKit, button: Button, everyMs: number, deadline: number, halt: Promise<void>, done: () => boolean): Promise<Chain> => {
+	const click = async (): Promise<Outcome<Held>> => (await kit.core.interact({ click: button })).map((applied) => ({ ...applied, settled: NOT_HELD }));
+	const first = await click();
+
+	if (first.isErr()) return Result.err(first.error);
+	const held = [first.value];
+
+	for (;;) {
+		const last = performance.now() + everyMs > deadline;
+
+		await Promise.race([sleep(last ? deadline - performance.now() : everyMs), halt]);
+
+		if (last || done()) return Result.ok({ first: first.value, held, latest: held.at(-1) ?? first.value, failure: null });
+		const next = await click();
+
+		if (next.isErr()) return Result.ok({ first: first.value, held, latest: held.at(-1) ?? first.value, failure: next.error });
+		held.push(next.value);
+	}
 };
 
 /** The dropped items a frame shows, each with its name when the run's reads name it. */

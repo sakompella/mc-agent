@@ -134,6 +134,7 @@ const walk = async (run: GatherRun, progress: Progress, from: Observation, dista
 				maxMs: budget(run, distance === undefined ? BURST_MS : Math.max(MIN_BURST_MS, Math.min(BURST_MS, (distance - 1) * WALK_MS_PER_BLOCK))),
 				guards: run.guards,
 				signal: run.signal,
+				needs: ["crosshair"],
 				until: ({ state }) => state.crosshair?.kind === "target" && state.crosshair.name === run.id,
 			},
 		),
