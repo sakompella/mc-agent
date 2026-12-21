@@ -3,12 +3,13 @@ import { basename, join, resolve } from "node:path";
 import { Console, Effect, Option, Schema } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { serverDirOf } from "@lamo/liveeval/run-files";
-import { agentDirOf } from "./distill/select.ts";
+import { agentDirOf, mainModelOf, ModelDescription } from "./distill/select.ts";
 import { type FailureTag, LIMITS, type TaggedRun, tagRun } from "./distill/tags.ts";
 import { CHECKOUT, runTool } from "./tool.ts";
 
 /** The parts of a run record (`run.json`) the tags read. */
 const TagRecord = Schema.Struct({
+	description: ModelDescription,
 	task: Schema.Struct({ id: Schema.String, objective: Schema.String, cap_s: Schema.Number }),
 	agent: Schema.Struct({
 		models: Schema.Record(Schema.String, Schema.String),
@@ -87,7 +88,7 @@ const command = Command.make(
 
 				for (const tag of tags) counts.set(tag, (counts.get(tag) ?? 0) + 1);
 				yield* Console.log(
-					flags.json ? JSON.stringify({ run: basename(dir), task: record.task.id, model: record.agent.models["main"] ?? null, tags, evidence }) : `${basename(dir)}: ${tags.join(" ") || "-"}`,
+					flags.json ? JSON.stringify({ run: basename(dir), task: record.task.id, model: mainModelOf(record) ?? null, tags, evidence }) : `${basename(dir)}: ${tags.join(" ") || "-"}`,
 				);
 			}
 

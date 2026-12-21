@@ -5,7 +5,7 @@
 import { lstatSync, mkdirSync, mkdtempSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { importingPackages, indexImports } from "./test-packages.ts";
-import { gradleSteps, testSteps } from "./verify/gate.ts";
+import { gradleSteps, testSteps, trainingStep } from "./verify/gate.ts";
 import { type Selection, select, workspaces } from "./verify/select.ts";
 import { Runner, type Steps } from "./verify/steps.ts";
 
@@ -136,6 +136,8 @@ export const verify = async (args: readonly string[], platform: NodeJS.Platform)
 
 		if (!run.staged) {
 			await testSteps(steps, root, [...selection.packages], platform, scratch);
+
+			if (selection.training) await trainingStep(steps, root);
 			await gradleSteps(steps, root, [...selection.gradle]);
 		}
 	} finally {

@@ -247,7 +247,6 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 
 		const settle = (ask: SummaryModel["Service"], chosen: { readonly run: string; readonly key: string; readonly kind: Kind; readonly body: ModelRequest }, now: number) =>
 			Effect.gen(function* () {
-				const failuresBefore = wanted.get(chosen.run)?.failures;
 				const [tried, answer] = yield* attempt(ask, chosen.key, chosen.kind, chosen.body, now);
 				const cache = load(chosen.run);
 				save(chosen.run, { ...cache, attempts: [...cache.attempts, tried], answers: answer === undefined ? cache.answers : { ...cache.answers, [chosen.key]: { kind: chosen.kind, answer } } });
@@ -262,7 +261,8 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 					return;
 				}
 
-				if (one.failures === failuresBefore) one.failures += 1;
+				// Count one failure per retry window. A successful sibling can reset the streak while this request is in flight.
+				if (one.failures === 0 || one.retryAt <= now) one.failures += 1;
 				one.retryAt = (yield* Clock.currentTimeMillis) + (RETRY_MS[one.failures - 1] ?? Number.POSITIVE_INFINITY);
 			}).pipe(
 				Effect.ensuring(

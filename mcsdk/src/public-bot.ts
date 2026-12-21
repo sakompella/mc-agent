@@ -99,7 +99,7 @@ export type WalkKeys = Partial<MoveKeys>;
 /** `mine`'s options: `maxMs` (10 000 unless given), `pickupMs`, how long to wait for the drop to reach the inventory once the crosshair left the block (1500 unless given, 0 not at all), and `guards`. */
 export type MineOptions = StepControl & { maxMs?: number; pickupMs?: number };
 
-/** `surface`'s options: `maxMs` (15 000 by default), `guards` (the `air` guard is off unless `guards` turns it on) and `signal`. */
+/** `surface`'s options: `maxMs` (15 000 by default), `guards` (the `air` and `damage` guards are off unless `guards` turns them on) and `signal`. */
 export type SurfaceOptions = StepControl & { maxMs?: number };
 
 /** A slot of the open menu, or with no menu open of the player's own inventory, by its group and index there. */
@@ -144,7 +144,7 @@ export type Bot = {
 	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
 	/** Holds attack on what the crosshair meets within reach until the crosshair names another block or nothing, or the target leaves reach (its distance changing within reach does not end it), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.dropped` names the dropped items seen. */
 	mine(options?: MineOptions): Promise<BotOutcome<StepResult<MineAfter>>>;
-	/** Swims up out of water: looks straight up and holds jump until the head is out of the water (no air shown, or the air rising), and forward too once 2 s of jump alone have not brought it out. `endedBy` is `until` once out, else `limit` at `maxMs` (15 000 by default); the `air` guard is off unless `guards` turns it on. */
+	/** Swims up out of water: looks straight up and holds jump until the head is out of the water (no air shown, or the air rising), and forward too once 2 s of jump alone have not brought it out. `endedBy` is `until` once out, else `limit` at `maxMs` (15 000 by default); the `air` and `damage` guards are off unless `guards` turns them on. */
 	surface(options?: SurfaceOptions): Promise<BotOutcome<StepResult>>;
 	/** Holds the move keys (`forward` and `strafe` are 0 unless given) until the feet stop moving, `until` holds, a guard fires or `maxMs` pass, for example `walk({ forward: 1, maxMs: 2000 })`. */
 	walk(args: WalkKeys & StepOptions): Promise<BotOutcome<StepResult>>;

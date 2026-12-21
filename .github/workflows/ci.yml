@@ -28,6 +28,9 @@ jobs:
         run: bun run lint
       - name: Format
         run: bunx oxfmt --check '**/*.ts' '**/*.tsx'
+      - name: Check the synthetic scenes against the SDK docs
+        working-directory: training
+        run: python3 -c 'from synthetic import REPO, check_anchors; check_anchors(REPO)'
       - name: Type check
         run: bun run check:all
       - name: ShellCheck

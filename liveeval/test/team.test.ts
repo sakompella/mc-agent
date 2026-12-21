@@ -103,6 +103,28 @@ test("a player's own folder comes from the team home, open to the containers' us
 	rmSync(root, { recursive: true });
 });
 
+test("a player's folder that cannot be copied whole leaves the team home as it was", async () => {
+	const root = mkdtempSync(join(tmpdir(), "team-home-"));
+	const home = join(root, "home");
+	const shared = join(root, "shared");
+	const run = <A, E>(effect: Effect.Effect<A, E, BunServices.BunServices>) => Effect.runPromise(effect.pipe(Effect.provide(BunServices.layer)));
+
+	mkdirSync(join(home, "Juniper"), { recursive: true });
+	writeFileSync(join(home, "Juniper", "notes.md"), "trees north");
+	await run(bringHomes(home, shared, ["Juniper"]));
+	writeFileSync(join(shared, "home", "Juniper", "notes.md"), "trees north, iron east");
+	writeFileSync(join(shared, "home", "Juniper", "key"), "the container's own", { mode: 0o000 });
+
+	expect((await run(Effect.flip(keepHome(home, shared, "Juniper"))))._tag).toBe("HomeNotCopied");
+	expect(readFileSync(join(home, "Juniper", "notes.md"), "utf8")).toBe("trees north");
+
+	rmSync(join(shared, "home", "Juniper", "key"));
+	await run(keepHome(home, shared, "Juniper"));
+	expect(readdirSync(home)).toEqual(["Juniper"]);
+	expect(readFileSync(join(home, "Juniper", "notes.md"), "utf8")).toBe("trees north, iron east");
+	rmSync(root, { recursive: true });
+});
+
 test("a player's folder keeps only folders and regular files: a FIFO or symlink the container left there is skipped, and a folder that is a symlink copies nothing", async () => {
 	const root = mkdtempSync(join(tmpdir(), "team-home-"));
 	const home = join(root, "home");

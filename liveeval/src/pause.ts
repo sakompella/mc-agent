@@ -2,7 +2,7 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Clock, Effect, FileSystem, type PlatformError, Ref } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { sum } from "@lamo/core/python-numbers";
-import { parsePauseLine } from "../../sandbox/src/records.ts";
+import { parsePauseLine, type PauseLine } from "../../sandbox/src/records.ts";
 
 export const FREEZE = "tick freeze";
 
@@ -20,44 +20,57 @@ export const unpaused = (spans: ReadonlyArray<Span>, since: number | undefined, 
 	return t - sum([...spans, ...still].map(([start, end]) => Math.max(0.0, Math.min(t, end) - start)));
 };
 
-/** Whether the agent is waiting out a rate limit after `lines` of its pause events file. A line that is not a pause line changes nothing. */
-export const waitingAfter = (waiting: boolean, lines: ReadonlyArray<string>): boolean =>
-	lines.reduce((sofar, line) => {
-		const parsed = parsePauseLine(line);
-		const kind = parsed.isOk() ? parsed.value.kind : undefined;
-
-		if (kind === "rate-limit-wait") return true;
-
-		return kind === "rate-limit-resume" ? false : sofar;
-	}, waiting);
-
-/** Whether the agent is without control of the game after `lines` of its pause events file: from a `control-lost` up to the `control-regained` or `control-give-up` after it. */
-export const outAfter = (out: boolean, lines: ReadonlyArray<string>): boolean =>
-	lines.reduce((sofar, line) => {
-		const parsed = parsePauseLine(line);
-		const kind = parsed.isOk() ? parsed.value.kind : undefined;
-
-		if (kind === "control-lost") return true;
-
-		return kind === "control-regained" || kind === "control-give-up" ? false : sofar;
-	}, out);
-
 /** The refusals waited out (429 or 529) and the seconds waited, as the wait lines of a run's pause events file say. */
 export type Waits = { readonly count: number; readonly waitS: number };
 
-/** `waits` and the wait lines of `lines`. */
-export const waitsAfter = (waits: Waits, lines: ReadonlyArray<string>): Waits =>
-	lines.reduce((sofar, line) => {
+/** A stretch between two pause lines, by their `t` in epoch milliseconds. */
+export type Stretch = readonly [start: number, end: number];
+
+/**
+ * What a run's pause lines say, read in order: the `t` the rate-limit wait still open began (its first `rate-limit-wait`; a `rate-limit-resume` ends it), the `t`
+ * the control outage still open began (`control-lost`; a `control-regained` or `control-give-up` ends it), the finished stretches of each, and the waits.
+ */
+export interface PauseState {
+	readonly waitingSince: number | undefined;
+	readonly outSince: number | undefined;
+	readonly rateLimit: ReadonlyArray<Stretch>;
+	readonly control: ReadonlyArray<Stretch>;
+	readonly waits: Waits;
+}
+
+export const NO_PAUSES: PauseState = { waitingSince: undefined, outSince: undefined, rateLimit: [], control: [], waits: { count: 0, waitS: 0 } };
+
+const step = (state: PauseState, line: PauseLine): PauseState => {
+	const t = Date.parse(line.t);
+
+	switch (line.kind) {
+		case "rate-limit-wait":
+			return { ...state, waitingSince: state.waitingSince ?? t, waits: { count: state.waits.count + 1, waitS: state.waits.waitS + line.wait_ms / 1000 } };
+		case "rate-limit-resume":
+			return state.waitingSince === undefined ? state : { ...state, waitingSince: undefined, rateLimit: [...state.rateLimit, [state.waitingSince, t]] };
+		case "control-lost":
+			return { ...state, outSince: state.outSince ?? t };
+		case "control-regained":
+		case "control-give-up":
+			return state.outSince === undefined ? state : { ...state, outSince: undefined, control: [...state.control, [state.outSince, t]] };
+		default:
+			return state;
+	}
+};
+
+export const pausesAfter = (state: PauseState, lines: ReadonlyArray<PauseLine>): PauseState => lines.reduce(step, state);
+
+/** The pause lines of `lines`; a line that is not a pause line this revision knows is left out. */
+export const pauseLines = (lines: ReadonlyArray<string>): ReadonlyArray<PauseLine> =>
+	lines.flatMap((line) => {
 		const parsed = parsePauseLine(line);
 
-		return parsed.isOk() && parsed.value.kind === "rate-limit-wait" ? { count: sofar.count + 1, waitS: sofar.waitS + parsed.value.wait_ms / 1000 } : sofar;
-	}, waits);
+		return parsed.isOk() ? [parsed.value] : [];
+	});
 
 interface Followed {
 	readonly read: number;
-	readonly waiting: boolean;
-	readonly out: boolean;
-	readonly waits: Waits;
+	readonly lines: PauseState;
 	readonly since: number | undefined;
 	readonly spans: ReadonlyArray<Span>;
 }
@@ -87,7 +100,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const started = yield* seconds;
-		const state = yield* Ref.make<Followed>({ read: 0, waiting: false, out: false, waits: { count: 0, waitS: 0 }, since: undefined, spans: [] });
+		const state = yield* Ref.make<Followed>({ read: 0, lines: NO_PAUSES, since: undefined, spans: [] });
 		const elapsed = Effect.map(seconds, (now) => now - started);
 
 		const follow = Effect.gen(function* () {
@@ -97,7 +110,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			const text = (yield* fs.readFile(events)).subarray(followed.read);
 			const whole = text.subarray(0, text.lastIndexOf(10) + 1);
 			const lines = contentLines(new TextDecoder().decode(whole));
-			const next = { ...followed, read: followed.read + whole.length, waiting: waitingAfter(followed.waiting, lines), out: outAfter(followed.out, lines), waits: waitsAfter(followed.waits, lines) };
+			const next = { ...followed, read: followed.read + whole.length, lines: pausesAfter(followed.lines, pauseLines(lines)) };
 
 			yield* Ref.set(state, next);
 
@@ -118,7 +131,7 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 		const poll = Effect.gen(function* () {
 			const followed = yield* follow;
 
-			if (!followed.waiting && !followed.out) return yield* end;
+			if (followed.lines.waitingSince === undefined && followed.lines.outSince === undefined) return yield* end;
 
 			if (followed.since !== undefined) return;
 			yield* mark(true);
@@ -136,8 +149,8 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 
 		return {
 			poll,
-			unresumed: Effect.map(follow, (followed) => followed.waiting),
-			waits: Effect.map(follow, (followed) => followed.waits),
+			unresumed: Effect.map(follow, (followed) => followed.lines.waitingSince !== undefined),
+			waits: Effect.map(follow, (followed) => followed.lines.waits),
 			end,
 			played,
 			pausedS: Effect.gen(function* () {

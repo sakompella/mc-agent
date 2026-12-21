@@ -1,6 +1,6 @@
 import { fmean, round } from "@lamo/core/python-numbers";
 import { byCodePoint } from "@lamo/core/python-text";
-import { comparison, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
+import { comparison, missingTeamSettings, type CodeMetrics, digest, encodeDescription, type RecordJson, type RunRecord, type Scored } from "./run-record.ts";
 
 interface BenchTask {
 	readonly name: string;
@@ -155,7 +155,7 @@ const conditionOf = (record: RunRecord): readonly [agent: string, trial: string]
 	const unknown = `unknown ${record.trial.run_id}`;
 	const agent = record.agent.version || (record.agent.name === "human" ? "human" : unknown);
 
-	if (record.description === undefined || comparison(record.description) === null) return [agent, unknown];
+	if (record.description === undefined || missingTeamSettings(record) || comparison(record.description) === null) return [agent, unknown];
 	const { agent_manifest: _manifest, verifier: _verifier, restoration: _restoration, ...conditions } = encodeDescription(record.description);
 
 	return [agent, digest(conditions)];

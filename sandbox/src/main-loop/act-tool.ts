@@ -4,8 +4,8 @@ import type { LoopContext } from "./context.ts";
 import { type ToolDone, traced } from "./tool-call.ts";
 
 /** The act tool: the main conversation's way to sense and act several times a second, with no new process per call (`openActs`), in the warm runtime of the run's `act` program. */
-export const openActTool = (loop: LoopContext) => {
-	const acts = openActs(loop.options.act);
+export const openActTool = (loop: LoopContext, program: string) => {
+	const acts = openActs(program);
 
 	return defineTool({
 		name: "act",
@@ -21,6 +21,8 @@ export const openActTool = (loop: LoopContext) => {
 					const answer = await acts.run(args.code, { env: await loop.currentEnv(), span, timeoutMs: (args.timeout ?? ACT_TIMEOUT_MS / 1000) * 1000, signal: abortSignal });
 
 					if (answer.kind === "failed") return { text: answer.message, ok: false, attrs: { started: answer.started, error: answer.message } };
+
+					loop.options.runtime.executions.warmAct(span, program);
 					const { reply } = answer;
 					const head = `act ${reply.act}: ${reply.ok ? "ok" : "threw"} in ${reply.ms} ms`;
 					const text = [head, reply.result, reply.output === "" ? "" : `Output:\n${reply.output}`].filter((part) => part !== "").join("\n");

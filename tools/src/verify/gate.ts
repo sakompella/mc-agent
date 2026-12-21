@@ -61,6 +61,10 @@ export const testSteps = async (steps: Steps, root: string, packages: readonly s
 	}
 };
 
+/** Runs `training/`'s Python tests of the checkout at `root` with the locked dependencies. */
+export const trainingStep = (steps: Steps, root: string): Promise<void> =>
+	steps.step("test training", (io) => io.run(["timeout", "900", "uv", "run", "--locked", "pytest", "-q"], { cwd: join(root, "training") }));
+
 /** A Gradle project: its directory, its project cache's directory name under the user's cache, and its detekt tasks. */
 type GradleProject = { readonly dir: string; readonly cache: string; readonly detekt: readonly string[] };
 

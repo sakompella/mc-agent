@@ -259,6 +259,7 @@ export const Description = described({
 	interventions: Schema.optionalKey(Schema.Array(Intervention)),
 	agent_manifest: Schema.NullOr(Schema.Struct({ path: Schema.String, sha256: Sha256 })),
 	spec_digest: Schema.optionalKey(Schema.String),
+	team_digest: Schema.optionalKey(Schema.String),
 });
 
 export type Description = typeof Description.Type;
@@ -417,6 +418,9 @@ const unknownFields = (description: Description): string[] =>
 	);
 
 export const encodeDescription = Schema.encodeSync(Description);
+
+/** Older team records describe only the member. They cannot be grouped with solo runs or with other teams. */
+export const missingTeamSettings = (record: RunRecord): boolean => record.description?.team_digest === undefined && record.outcome === "scored" && record.verifier.bench?.["team_run"] !== undefined;
 
 /** The digest runs played under the same conditions share: the description but `agent_manifest`. Null when it is missing or has an unknown field. */
 export const comparison = (description: Description | undefined): string | null => {

@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, test } from "bun:test";
-import type { After, Mcsdk } from "../../mcsdk/src/public.ts";
+import { gatherStep } from "../../mcsdk/src/gather.ts";
+import type { After, Mcsdk, Observation } from "../../mcsdk/src/public.ts";
 import type { BotOutcome, GatherAfter, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { type GroveBlock, World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
@@ -43,6 +44,29 @@ describe("gather and cancellation against the game simulator", () => {
 
 	afterAll(async () => {
 		await run.stop();
+	});
+
+	test("a screen change between targeting and mining ends gather without reporting success", async () => {
+		await fresh([at(0, 2)]);
+		const frame = await sdk.core.observe();
+
+		for (const kind of ["death", "inventory"] as const) {
+			let first = true;
+
+			const observe = async () =>
+				frame.map((seen): Observation => {
+					if (!first) return { ...seen, screen: { id: 2, kind }, crosshair: { kind: "nothing" } };
+					first = false;
+
+					return { ...seen, screen: { id: 1, kind: "game" }, crosshair: { kind: "target", name: "oak_log", blocks: 2, inReach: true } };
+				});
+
+			const step = await gatherStep({ core: sdk.core, observe }, "oak_log", { count: 3 });
+			const after = (await step.unwrap().after).unwrap();
+
+			expect(after.gathered?.got).toBe(0);
+			expect(after.endedBy).toBe(kind === "death" ? "death" : "screen");
+		}
 	});
 
 	test("gather turns to the nearest log in view, walks until it is in reach, mines it and picks it up, then turns round for the next", async () => {

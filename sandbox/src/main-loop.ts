@@ -354,8 +354,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 	const compaction = openCompaction(loop, mainModel, sent);
 	const tools = [...fileTools(loop, mainModel.input.includes("image")), bash.tool];
 	const answerTool = forkAnswerTool(loop);
-	const actTool = openActTool(loop);
-	const mainTools = [...tools, ...compaction.tools, openTaskTool(loop, tools), ...(options.act === undefined ? [] : [actTool])];
+	const mainTools = [...tools, ...compaction.tools, openTaskTool(loop, tools), ...(options.act === undefined ? [] : [openActTool(loop, options.act)])];
 	const carry = openCarry(() => root, runtime.layout.carry);
 	let lastTurnAt: Date | null = null;
 

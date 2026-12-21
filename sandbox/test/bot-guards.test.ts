@@ -220,7 +220,7 @@ describe("surface against the game simulator", () => {
 		expect(keys).toEqual([]);
 	}, 20_000);
 
-	test("rising air also ends it `until`; air that keeps falling does not end it, unless the air guard is turned on", async () => {
+	test("rising air also ends it `until`; air and health that keep falling, as drowning makes them, do not end it, unless the air guard is turned on", async () => {
 		const rising = await surfacing(async (world, sdk) => {
 			world.air = 4;
 			const stepped = sdk.bot.surface({ maxMs: 6000 });
@@ -237,6 +237,7 @@ describe("surface against the game simulator", () => {
 
 			await Bun.sleep(300);
 			world.air = 5;
+			world.health = 18;
 
 			return afterOf(await stepped);
 		});

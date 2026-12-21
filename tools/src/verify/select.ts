@@ -9,6 +9,8 @@ export type Selection = {
 	readonly packages: Set<string>;
 	/** The Gradle projects to lint with detekt and build: `mod`, `server-plugin`. */
 	readonly gradle: Set<string>;
+	/** True when the merge gate runs `training/`'s Python tests. */
+	readonly training: boolean;
 	/** True when a lint or format config changed, so every TypeScript file is linted. */
 	readonly allTs: boolean;
 	readonly ts: string[];
@@ -23,6 +25,9 @@ const LOCKS = new Set(["package.json", "bun.lock"]);
 const FLAKE = new Set(["flake.nix", "flake.lock"]);
 
 const GRADLE = ["mod", "server-plugin"];
+
+/** The directories `training/`'s tests read: its own, mcsdk's README, failures and types, and the sandbox's agent docs, prompts, tool definitions and type checker. */
+const TRAINING_READS = ["training/", "mcsdk/", "sandbox/"];
 
 /** Files a type check reads; the tests may read any file of their package. */
 const typeChecked = (file: string): boolean => /\.(ts|tsx|json)$/.test(file) || file.endsWith("/bun.lock");
@@ -40,11 +45,12 @@ const packagesOf = (file: string, staged: boolean, workspaces: readonly string[]
 
 const gradleOf = (file: string): readonly string[] => (file === "detekt.yml" ? GRADLE : GRADLE.filter((project) => file.startsWith(`${project}/`)));
 
-/** Chooses checks from `changed`, every changed path, deleted ones included, and `present`, those still in the tree, which alone go to the file linters. `staged` is the pre-commit mode, where only a package's type-checked files select it. */
+/** Chooses checks from `changed`, every changed path, deleted ones included, and `present`, those still in the tree, which alone go to the file linters. `staged` is the pre-commit mode, where only a package's type-checked files select it and nothing selects `training`. */
 export const select = (changed: readonly string[], present: readonly string[], staged: boolean, workspaces: readonly string[]): Selection => {
 	const selection: Selection = {
 		packages: new Set(),
 		gradle: new Set(),
+		training: !staged && changed.some((file) => FLAKE.has(file) || TRAINING_READS.some((dir) => file.startsWith(dir))),
 		allTs: changed.some((file) => LINT_CONFIGS.has(file) || LOCKS.has(file) || file.startsWith("tools/oxlint/")),
 		ts: [],
 		kotlin: [],
