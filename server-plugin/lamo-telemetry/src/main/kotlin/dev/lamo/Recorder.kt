@@ -24,7 +24,8 @@ import java.util.logging.Logger
  * `runs/<id>.jsonl`. Otherwise only discrete events (not tick samples) go to `idle.jsonl`, which rolls over at [IDLE_MAX_BYTES].
  */
 internal class Recorder(dataDir: Path, private val capacity: Int, private val log: Logger) : AutoCloseable {
-    data class RunSummary(val file: Path, val events: Long, val bytes: Long, val byType: Map<String, Long>)
+    /** A stopped run's file and what it holds, and the events of the run that were dropped or failed to be written. */
+    data class RunSummary(val file: Path, val events: Long, val bytes: Long, val byType: Map<String, Long>, val dropped: Long, val ioErrors: Long)
 
     private sealed interface Item
 
@@ -85,9 +86,9 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
 
     fun runFile(id: RunId): Path = runsDir.resolve("${id.value}.jsonl")
 
-    /** Never blocks. When the writer is far behind, the event is dropped and counted. */
+    /** Never blocks. When the writer is far behind, the event is dropped and counted, unless it marks a run's start or stop. */
     fun emit(event: Event) {
-        if (queue.size >= capacity) {
+        if (queue.size >= capacity && event.type !in RUN_MARKERS) {
             droppedRecords.incrementAndGet()
             return
         }
@@ -236,7 +237,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
         val run = checkNotNull(sinks.run)
         try {
             run.writer.close()
-            close.done.complete(RunSummary(run.file, run.count, Files.size(run.file), run.byType.toMap()))
+            close.done.complete(RunSummary(run.file, run.count, Files.size(run.file), run.byType.toMap(), droppedRecords.get(), ioErrorCount.get()))
         } catch (e: IOException) {
             close.done.completeExceptionally(e)
         } finally {
@@ -263,6 +264,7 @@ internal class Recorder(dataDir: Path, private val capacity: Int, private val lo
 
     companion object {
         const val TICK_SAMPLE = "tick"
+        private val RUN_MARKERS = setOf("run_start", "run_stop")
         const val IDLE_MAX_BYTES = 10L shl 20
         private const val FLUSH_MS = 200L
         private const val CONTROL_TIMEOUT_S = 5L

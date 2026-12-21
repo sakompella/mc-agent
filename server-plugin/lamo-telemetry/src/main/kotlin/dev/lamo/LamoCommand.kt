@@ -87,8 +87,8 @@ internal class LamoCommand(
             "events" to summary.events,
             "bytes" to summary.bytes,
             "by_type" to summary.byType,
-            "dropped" to recorder.dropped,
-            "io_errors" to recorder.ioErrors,
+            "dropped" to summary.dropped,
+            "io_errors" to summary.ioErrors,
             "server_ms" to now,
             "tick" to currentTick(),
         )
