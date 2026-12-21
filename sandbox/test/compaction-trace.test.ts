@@ -139,6 +139,6 @@ test("a task child's summary is a trace line under the child's own turn, and lea
 
 	expect(summaries.length).toBeGreaterThan(0);
 	expect(summaries.every((line) => line.parent !== null && childTurns.includes(line.parent))).toBe(true);
-	expect(bashResults.map((result) => result.includes("State: "))).toEqual([true, false]);
+	expect(bashResults.map((result) => result.includes("State ("))).toEqual([true, false]);
 	await t.stop();
 }, 60_000);

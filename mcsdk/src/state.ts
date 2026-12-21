@@ -6,7 +6,7 @@ import type { ChatLine, EntityInView, FairState, HeightGrid, Hotbar, InReach, Ne
 /** How many chat lines, entities, surfaces, caption rows, inventory stacks and grid fluids the text names at most. */
 const SHOWN = { chat: 3, entities: 4, surfaces: 4, subtitles: 5, stacks: 12, fluids: 3 } as const;
 
-/** The longest line of the text, in characters. */
+/** The longest line of the text but the hotbar's, which names all nine slots, in characters. */
 export const STATE_LINE_CHARS = 160;
 
 /** The longest text, in characters. Its lines come most useful first, so the end it cuts is of the surfaces and the inventory. */
@@ -157,17 +157,18 @@ const ROMAN = ["", "I", "II", "III", "IV", "V", "VI", "VII", "VIII", "IX", "X"];
 
 const clip = (line: string, chars: number): string => (line.length <= chars ? line : `${line.slice(0, chars - 1)}…`);
 
+/** The hotbar line, each stack after its slot number and a colon, so the number does not read as a count. */
 const hotbarText = (hotbar: Hotbar | undefined, inventory: readonly Slot[] | undefined): string | null => {
 	if (hotbar !== undefined) {
 		const stacks = hotbar.slots.flatMap((stack, slot) =>
-			stack === null ? [] : [`${slot + 1} ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === undefined ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
+			stack === null ? [] : [`${slot + 1}: ${stack.name}${stack.count > 1 ? ` x${stack.count}` : ""}${stack.durability === undefined ? "" : ` ${Math.round(stack.durability * 100)}%`}`],
 		);
 
 		return `hotbar, slot ${hotbar.selected + 1} selected${hotbar.slots[hotbar.selected] === null ? " (empty)" : ""}: ${stacks.join(", ") || "empty"}`;
 	}
 
 	if (inventory === undefined) return null;
-	const stacks = inventory.flatMap(({ group, index, item }) => (group === "hotbar" && item !== undefined ? [`${index + 1} ${item.name}${item.count > 1 ? ` x${item.count}` : ""}`] : []));
+	const stacks = inventory.flatMap(({ group, index, item }) => (group === "hotbar" && item !== undefined ? [`${index + 1}: ${item.name}${item.count > 1 ? ` x${item.count}` : ""}`] : []));
 
 	return `hotbar: ${stacks.join(", ") || "empty"}`;
 };
@@ -189,6 +190,25 @@ const inventoryText = (inventory: readonly Slot[]): string | null => {
 	];
 
 	return parts.length === 0 ? null : parts.join("; ");
+};
+
+/** The least room an older chat message is shown in, in characters; one that would get less is left out. */
+const CHAT_MIN_CHARS = 20;
+
+/** The chat line, at most `STATE_LINE_CHARS`: the newest message gets the room it needs first and each older one the room left, so a cut falls on the oldest. */
+const chatText = (chat: readonly ChatLine[]): string | null => {
+	const shown: string[] = [];
+	let room = STATE_LINE_CHARS - "chat: ".length;
+
+	for (const { sender, text } of chat.toReversed()) {
+		if (shown.length > 0 && room < CHAT_MIN_CHARS) break;
+		const line = clip(`${sender === undefined ? "[server]" : `<${sender}>`} ${text}`, room);
+
+		shown.unshift(line);
+		room -= line.length + " | ".length;
+	}
+
+	return shown.length === 0 ? null : `chat: ${shown.join(" | ")}`;
 };
 
 /** The longest action bar, title or subtitle the text quotes, in characters. */
@@ -243,7 +263,7 @@ const viewLine = ({ camera, coordinates, inBlock, crosshair }: FairState): strin
 		.join("; ");
 
 /**
- * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line at most `STATE_LINE_CHARS`, the most useful first
+ * `state` as a few lines of text for the main conversation, at most `STATE_TEXT_CHARS` characters, each line but the hotbar's at most `STATE_LINE_CHARS`, the most useful first
  * so that the budget cuts the last: the screen, HUD, effects and sky; the camera, feet (and, in a run with `agent.coordinates`, where they are from the start)
  * and crosshair; the nearest entities in view with their distances; the ground; what is useful in sight all around (with `agent.sight: "around"`); the hotbar;
  * the chat; the action cues; the captions; the inventory; the surfaces in view.
@@ -275,19 +295,21 @@ export const stateText = (state: FairState): string => {
 		...more(subtitles, SHOWN.subtitles),
 	]);
 
+	const hotbar = hotbarText(state.hotbar, state.inventory);
+
 	const lines = [
 		statusLine(state),
 		viewLine(state),
 		seen,
 		ground === undefined ? null : `ground ${ground}`,
 		surrounding,
-		hotbarText(state.hotbar, state.inventory),
-		chat.length === 0 ? null : `chat: ${chat.map(({ sender, text }) => `${sender === undefined ? "[server]" : `<${sender}>`} ${clip(text, 80)}`).join(" | ")}`,
+		hotbar,
+		chatText(chat),
 		cues === undefined ? null : cuesText(cues),
 		captions,
 		state.inventory === undefined ? null : inventoryText(state.inventory),
 		shown,
-	].flatMap((line) => (line === null || line === "" ? [] : [clip(line, STATE_LINE_CHARS)]));
+	].flatMap((line) => (line === null || line === "" ? [] : [line === hotbar ? line : clip(line, STATE_LINE_CHARS)]));
 
 	return clip(lines.join("\n"), STATE_TEXT_CHARS);
 };

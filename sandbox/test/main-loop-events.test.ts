@@ -190,7 +190,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await until(() => model.heard.some((heard) => heard.startsWith("The player died.")));
 		await loop.stop();
 
-		const stated = /\n\nState: screen (game|death); health \d+\/20[^]*$/;
+		const stated = /\n\nState \(\d+:\d\d:\d\d elapsed, \d+:\d\d:\d\d left\): screen (game|death); health \d+\/20[^]*$/;
 
 		const [first, second] = model.results.filter(({ tool }) => tool === "bash");
 

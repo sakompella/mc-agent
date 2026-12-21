@@ -28,7 +28,7 @@ export const openActTool = (loop: LoopContext, program: string) => {
 					const text = [head, reply.result, reply.output === "" ? "" : `Output:\n${reply.output}`].filter((part) => part !== "").join("\n");
 
 					return {
-						text: loop.states.stated(text, loop.options.stateDump === true ? reply.state : null, api.conversationId),
+						text: loop.states.stated(text, reply.state, api.conversationId),
 						ok: reply.ok,
 						attrs: { act: reply.act, ms: reply.ms, started: answer.started },
 					};

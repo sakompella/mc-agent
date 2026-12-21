@@ -122,12 +122,15 @@ const twoDigits = (n: number): string => String(n).padStart(2, "0");
 /** A message with the time it happened in front, in UTC and in play time elapsed: `[17:36:08 UTC, 1:48:30 elapsed] lamo_b drowned. ...`. */
 export const timed = (at: string, playedMs: number, text: string): string => `[${stamp(at, playedMs)}] ${text}`;
 
-/** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
-export const stamp = (at: string, playedMs: number): string => {
-	const played = Math.floor(playedMs / 1000);
+/** A play time as the messages say it, in whole seconds: `1:48:30`. */
+export const playClock = (ms: number): string => {
+	const seconds = Math.floor(ms / 1000);
 
-	return `${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed`;
+	return `${Math.floor(seconds / 3600)}:${twoDigits(Math.floor((seconds % 3600) / 60))}:${twoDigits(seconds % 60)}`;
 };
+
+/** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
+export const stamp = (at: string, playedMs: number): string => `${at.slice(11, 19)} UTC, ${playClock(playedMs)} elapsed`;
 
 type EventIds = { readonly [K in EventKind]: (event: EventOf[K]) => string };
 
