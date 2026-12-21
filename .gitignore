@@ -44,6 +44,7 @@ server/.rcon-password
 server/server.properties
 server/mods/
 server/run.pid
+server/start.lock
 server/.nix/
 server/.fabric/
 bench/results/
