@@ -45,6 +45,8 @@ export class GameSet extends Schema.Class<GameSet>("GameSet")({
 	clientDir: Schema.optional(Schema.String),
 	/** MC_CONTROL_LEASE_MS: how long the mod keeps the control session without a renewal, 1 to 5000; unset is the broker's default. */
 	controlLeaseMs: Schema.optional(Schema.Int),
+	/** MC_CLIENT_FAST_TICKS=true: the client starts with the mod's experimental fast ticks (`-Dlamo.experimental.fastTicks=true`, mod/README.md), for runs over 20 ticks a second; false when unset. */
+	clientFastTicks: Schema.Boolean,
 }) {
 	get isDefault(): boolean {
 		return this.name === DEFAULT_SET;
@@ -268,6 +270,12 @@ export class Sets extends Context.Service<
 						return yield* Effect.fail(new ConfigInvalid({ set: name, file, key: "MC_CONTROL_LEASE_MS", reason: "must be a whole number of milliseconds from 1 to 5000" }));
 					}
 
+					const fastTicks = settings.get("MC_CLIENT_FAST_TICKS");
+
+					if (fastTicks !== undefined && fastTicks !== "true" && fastTicks !== "false") {
+						return yield* Effect.fail(new ConfigInvalid({ set: name, file, key: "MC_CLIENT_FAST_TICKS", reason: "must be true or false" }));
+					}
+
 					return new GameSet({
 						name,
 						player,
@@ -283,6 +291,7 @@ export class Sets extends Context.Service<
 						serverDir: settings.get("MC_SERVER_DIR"),
 						clientDir: settings.get("MC_CLIENT_DIR"),
 						controlLeaseMs: leaseText === undefined ? undefined : Number(leaseText),
+						clientFastTicks: fastTicks === "true",
 					});
 				});
 

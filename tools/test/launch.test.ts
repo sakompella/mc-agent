@@ -77,8 +77,8 @@ test("a human's command names its own directory, server, player and garbage-coll
 
 test("the hidden command is headless, small, names its handshake file, and the title stage does not join a server", async () => {
 	const command = launchCommand(INPUTS);
-	const world = await Effect.runPromise(hiddenCommand(command, "world", "/hs"));
-	const title = await Effect.runPromise(hiddenCommand(command, "title", "/hs"));
+	const world = await Effect.runPromise(hiddenCommand(command, "world", "/hs", false));
+	const title = await Effect.runPromise(hiddenCommand(command, "title", "/hs", false));
 
 	expect(world.slice(0, 5)).toEqual(["/jdk/bin/java", "-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Dlamo.hidden=true", "-Dlamo.handshake=/hs"]);
 	expect([after(world, "--width"), after(world, "--height")]).toEqual(["320", "240"]);
@@ -88,7 +88,7 @@ test("the hidden command is headless, small, names its handshake file, and the t
 });
 
 test("a launch command that is not for macOS, or asks for fullscreen, is refused", async () => {
-	const refusal = (command: ReadonlyArray<string>) => Effect.runPromise(hiddenCommand(command, "world", "/hs").pipe(Effect.flip)).then((error) => error.message);
+	const refusal = (command: ReadonlyArray<string>) => Effect.runPromise(hiddenCommand(command, "world", "/hs", false).pipe(Effect.flip)).then((error) => error.message);
 
 	expect(await refusal(["java", "--width", "1", "--height", "1"])).toContain("-XstartOnFirstThread");
 	expect(await refusal([...launchCommand(INPUTS), "--fullscreen"])).toContain("fullscreen");
@@ -119,6 +119,14 @@ test("the guard runs the hidden command only when the instance holds the jar jus
 	expect(after(rest, "--handshake-file")).toMatch(/\/logs\/hidden-client\/handshake-world-\d{8}-\d{6}$/);
 	expect(rest.slice(rest.indexOf("--") + 1)[0]).toBe(join(homedir(), "Library/Java/JavaVirtualMachines/temurin-21.0.9/Contents/Home/bin/java"));
 	expect(rest.some((word) => word.includes(`${fresh}/run/logs/client-gc.log`))).toBe(true);
+	expect(rest).not.toContain("-Dlamo.experimental.fastTicks=true");
+});
+
+test("a set whose settings ask for fast ticks starts its hidden client with the mod's fast ticks", async () => {
+	const root = withBridgeJar(fixtureLauncher(), "sodium-min", "built");
+	const plan = await withServices(root, { MC_CLIENT_FAST_TICKS: "true" }, guardPlan(root, "sodium-min", "world", { handshakeMs: 15_000 }));
+
+	expect(plan.argv.slice(plan.argv.indexOf("--") + 1)).toContain("-Dlamo.experimental.fastTicks=true");
 });
 
 test("a named set's hidden client is the player of its set and logs under run/client/<player>/logs", async () => {

@@ -22,12 +22,12 @@ Console and RCON only (permission `lamo.admin`, default op; the tracked player i
 | Command | Effect |
 | --- | --- |
 | `/lamo run start <id> [<player>...]` | Opens `runs/<id>.jsonl`. Refuses a second open run and a reused id. The id matches `[A-Za-z0-9][A-Za-z0-9._-]{0,79}`. Each player named (a team run's players, `docs/LIVE_TESTS.md`, "Team runs") is tracked too until the run stops: recorded, and guarded at respawn. Reply has `server_ms` and `tick`. |
-| `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type and dropped records. The file is complete when the reply arrives. |
+| `/lamo run stop` | Writes `run_stop`, flushes and closes the file, then replies with the event count, bytes, counts by type, and the run's dropped records and write errors (`dropped`, `io_errors`). The file is complete when the reply arrives. |
 | `/lamo run status` | Run state, queue length, dropped records, tracked players, the sample period, `server_ms`, `tick`, and what runs: `plugin_version`, `plugin_sha256` (of the jar the server loaded) and `server_version` (Paper's). |
-| `/lamo respawn protect <seconds>` | Needs an open run. For the rest of it, each respawn of a tracked player gives them Resistance V for `<seconds>` (0 to 60; 0 for none). Cleared when a run starts or stops. Reply has `protect_s`. |
+| `/lamo respawn protect <seconds>` | Needs an open run. For the rest of it, each respawn of a tracked player gives them Resistance V for `<seconds>` (0 to 60; 0 for none), as many ticks as that is at the server's tick rate at the respawn (`/tick rate`). Cleared when a run starts or stops. Reply has `protect_s`. |
 | `/lamo world create <name> <seed>` | Deletes the trio's folders in the server directory, makes its three worlds from `<seed>` and saves them. Refuses while any of them is loaded. Reply has `key` (the base world's dimension, as `minecraft:<name>` for `execute in`), `folder`, `seed` and `spawn`, all of the base world. |
 | `/lamo world load <name>` | Loads the trio from its folders. The base world's must hold a `level.dat`; a missing Nether or End is made from the base world's seed. Same reply. |
-| `/lamo world unload <name> save\|discard` | Unloads the trio's loaded worlds, saving them or not. Refuses while a player is in any of them. `was_loaded` is false when none was loaded. |
+| `/lamo world unload <name> save\|discard` | Unloads the trio's loaded worlds, saving them or not. Refuses while a player is in any of them. Each world the server refuses to unload is named in the error; the others are unloaded all the same. `was_loaded` is false when none was loaded. |
 
 `<name>` is a base world: it matches `bench_[a-z0-9_]{1,40}` and does not end with `_nether` or `_the_end`, so these commands never touch the server's own worlds. Each command acts on the base world's trio: the base world (`NORMAL`), `<name>_nether` (`NETHER`) and `<name>_the_end` (`THE_END`), from one seed. They are the bench's task worlds (`liveeval/src/worlds.ts`): the evaluator copies template folders over a trio while it is unloaded, then loads it. A world loads without keeping spawn chunks in memory; the evaluator force-loads what a task needs.
 
@@ -76,7 +76,7 @@ Every line has `tick` (server tick), `ms` (epoch ms on the server clock), `playe
 
 - Handlers read values and enqueue an `Event`. Nothing else runs on the main thread. A single writer thread formats the JSON and writes through a buffered writer, flushing every 200 ms.
 - Run start, stop and the events between them travel in one queue, so a run file holds exactly the events enqueued between the two commands. `stop` waits for the writer (at most 5 s) before it replies.
-- A full queue (200000 records) drops new records and counts them. It never blocks the server. The `dropped` count is in the stop reply.
+- A full queue (200000 records) drops new records and counts them, except `run_start` and `run_stop`, which it always takes. It never blocks the server. The `dropped` count is in the stop reply.
 
 ## Fetch
 

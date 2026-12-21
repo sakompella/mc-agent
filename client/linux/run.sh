@@ -4,10 +4,11 @@
 # Usage: run.sh setup | build-mod | start | prepare | run | stop | status | health   [--set SET] [--name NAME] [--port PORT] [--node N] [--token-file FILE]
 #                                                                      [--server HOST:PORT | --world NAME] [--resolution WIDTHxHEIGHT] [--fps-limit FPS]   (start only)
 #                                                                      [--renderer node | llvmpipe]   (start, prepare, run)
+#                                                                      [--fast-ticks true | false]   (start, run: the mod's experimental fast ticks, mod/README.md)
 # A set is one client with its own player name, bridge port, token and render node. Its files are in run/client/NAME/ (instance/
 # is the game directory, run.pid, client.log, cage.log; the directory is also cage's XDG_RUNTIME_DIR).
 # --set SET, else LAMO_SET=SET, takes those from the set's settings file (run/site.env for lamo, else run/sets/SET.env; run/set.env.example):
-# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_RENDERER, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, MC_CLIENT_FPS, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
+# MC_PLAYER, MC_CLIENT_PORT, MC_CLIENT_NODE, MC_CLIENT_RENDERER, MC_CLIENT_TOKEN_FILE, MC_CLIENT_RESOLUTION, MC_CLIENT_FPS, MC_CLIENT_FAST_TICKS, and MC_SERVER_HOST:MC_SERVER_PORT for start. The other options override it.
 # The token file defaults to run/bridge-token for the player in client/player_name.txt (the default set) and to run/client/NAME/bridge-token for any other.
 # --server quick-plays into a multiplayer server, --world into a singleplayer world in instance/saves/.
 # start does prepare, then detaches run. run is cage in the foreground, for a service manager that supervises it (prepare first).
@@ -40,30 +41,32 @@ load_set() {  # after the options are read: the set's file gives what they leave
     source "$file"
   fi
   NAME=${MC_PLAYER:-$NAME}; PORT=${MC_CLIENT_PORT:-$PORT}; NODE=${MC_CLIENT_NODE:-$NODE}; TOKEN_FILE=${MC_CLIENT_TOKEN_FILE:-$TOKEN_FILE}
-  RESOLUTION=${MC_CLIENT_RESOLUTION:-$RESOLUTION}; RENDERER=${MC_CLIENT_RENDERER:-$RENDERER}
+  RESOLUTION=${MC_CLIENT_RESOLUTION:-$RESOLUTION}; RENDERER=${MC_CLIENT_RENDERER:-$RENDERER}; FAST_TICKS=${MC_CLIENT_FAST_TICKS:-$FAST_TICKS}
   FPS_LIMIT=${environment_fps:-${MC_CLIENT_FPS:-$FPS_LIMIT}}
   [[ -n $SERVER || -n $WORLD ]] || SERVER=${MC_SERVER_HOST:-127.0.0.1}:${MC_SERVER_PORT:-25565}
 }
 
 parse_set() {
-  local set_name=${LAMO_SET:-} name="" port="" node="" renderer="" token_file="" resolution="" fps_limit=""
+  local set_name=${LAMO_SET:-} name="" port="" node="" renderer="" token_file="" resolution="" fps_limit="" fast_ticks=""
   SERVER=""; WORLD=""
   while (($#)); do
     (($# >= 2)) || die "$1 needs a value"
     case $1 in
       --set) set_name=$2 ;;
       --name) name=$2 ;; --port) port=$2 ;; --node) node=$2 ;; --renderer) renderer=$2 ;; --token-file) token_file=$2 ;;
-      --server) SERVER=$2 ;; --world) WORLD=$2 ;; --resolution) resolution=$2 ;; --fps-limit) fps_limit=$2 ;;
+      --server) SERVER=$2 ;; --world) WORLD=$2 ;; --resolution) resolution=$2 ;; --fps-limit) fps_limit=$2 ;; --fast-ticks) fast_ticks=$2 ;;
       *) die "unknown option $1" ;;
     esac
     shift 2
   done
   RESOLUTION=854x480; FPS_LIMIT=${MC_CLIENT_FPS:-}
-  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); DEFAULT_NAME=$NAME; PORT=8766; NODE=128; RENDERER=node; TOKEN_FILE=""
+  NAME=$(tr -d '[:space:]' < "$ROOT/client/player_name.txt"); DEFAULT_NAME=$NAME; PORT=8766; NODE=128; RENDERER=node; TOKEN_FILE=""; FAST_TICKS=false
   [[ -z $set_name ]] || load_set "$set_name"
   NAME=${name:-$NAME}; PORT=${port:-$PORT}; NODE=${node:-$NODE}; RENDERER=${renderer:-$RENDERER}; TOKEN_FILE=${token_file:-$TOKEN_FILE}
   RESOLUTION=${resolution:-$RESOLUTION}
   FPS_LIMIT=${fps_limit:-$FPS_LIMIT}
+  FAST_TICKS=${fast_ticks:-$FAST_TICKS}
+  [[ $FAST_TICKS == true || $FAST_TICKS == false ]] || die "fast ticks must be true or false: $FAST_TICKS"
   [[ -z $FPS_LIMIT || $FPS_LIMIT =~ ^([1-9][0-9]|1[0-9]{2}|2[0-4][0-9]|250)$ ]] || die "FPS limit must be an integer from 10 to 250: $FPS_LIMIT"
   [[ $RESOLUTION =~ ^[1-9][0-9]*x[1-9][0-9]*$ ]] || die "resolution must be positive WIDTHxHEIGHT: $RESOLUTION"
   [[ $NAME =~ ^[A-Za-z0-9_]{3,16}$ ]] || die "player name must be 3 to 16 letters, digits or _: $NAME"
@@ -212,6 +215,7 @@ case "${1:-}" in
     mkdir -p "$(dirname "$GC_LOG")"
     # In the environment, not --jvm-arg: portablemc splits that at commas.
     export JAVA_TOOL_OPTIONS="${JAVA_TOOL_OPTIONS:+$JAVA_TOOL_OPTIONS }-Xlog:gc*:file=$GC_LOG:time,uptime,level,tags:filecount=3,filesize=10m"
+    [[ $FAST_TICKS == false ]] || JAVA_TOOL_OPTIONS+=" -Dlamo.experimental.fastTicks=true"
     echo "$$" > "$PIDFILE"
     exec "$TOOLS/bin/cage" -d -- "$HERE/in_cage.sh" "$SET_DIR/client.log" \
       "$TOOLS/bin/portablemc" --main-dir "$ROOT/client/main" start --fetch-exclude-all --mc-dir "$SET_DIR/instance" --jvm "$JDK/bin/java" \

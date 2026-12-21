@@ -3,6 +3,7 @@ import { Effect } from "effect";
 import { benchStage, freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
 import { drawTask, startAt, taskNamed, WORLD_KEY } from "../src/bench-tasks.ts";
 import { human } from "../src/contestant.ts";
+import { atTickRate } from "../src/stage.ts";
 import { respawnAt, respawnCommand } from "../src/world-backup.ts";
 import { PLAYER, rig } from "./runner-rig.ts";
 
@@ -35,6 +36,24 @@ test("free play applies its rules, defaults to normal/noon, and versions differe
 	expect(observed.custom).toContain("execute in minecraft:bench_task run difficulty easy");
 	expect(observed.custom).toContain("execute in minecraft:bench_task run time set 0");
 	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
+});
+
+test("free play records the rules its task world was given, phantoms off among them", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+
+	const { stage, sent } = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = yield* freeStage(site, { objective: "Dig.", advancement: undefined, template, templates: site.root, server: site.root }, person, { seconds: 600 });
+
+		yield* free.build([PLAYER], site.root, () => Effect.void);
+
+		return { stage: free, sent: [...game.commands] };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(stage.restoration.world_settings).toContain("execute in minecraft:bench_task run difficulty normal");
+	expect(stage.restoration.world_settings).toContain("execute in minecraft:bench_task run gamerule spawn_phantoms false");
+	expect(sent).toEqual(expect.arrayContaining([...stage.restoration.world_settings]));
 });
 
 test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
@@ -131,4 +150,32 @@ test("a team's build prepares every player first, then sets the task's world up 
 		expect(built).toContain(respawnCommand(respawnAt({ x: 0.5, y: 64, z: 0.5, yaw: 0, pitch: 0 }, player, WORLD_KEY)));
 		expect(built.filter((command) => command.startsWith(`give ${player} `))).toEqual(task.rules.kit.map((item) => `give ${player} ${item}`));
 	}
+});
+
+test("a stage at a tick rate sets it once its build is done, and setting 20 again is the first step of putting it back", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "M3", task: "M3", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-05T00:00:00Z", paper: null, scan: {} };
+	const task = taskNamed("M3");
+
+	if (task === undefined) throw new RangeError("no task M3");
+
+	const { setUp, build, putBack } = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const bench = yield* benchStage(site, { task, seed: 0, draw: yield* drawTask(task, 0), template, templates: site.root, server: site.root }, person, {});
+		const fast = atTickRate({ ...bench, setUp: () => Effect.void, build: () => Effect.void }, 40);
+
+		yield* fast.setUp(site.root);
+		const setUpSent = [...game.commands];
+
+		yield* fast.build([PLAYER], site.root, () => Effect.void);
+		const built = [...game.commands];
+
+		for (const [, step] of fast.putBack(PLAYER)) yield* step;
+
+		return { setUp: setUpSent, build: built.slice(setUpSent.length), putBack: game.commands.slice(built.length) };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(setUp).toEqual([]);
+	expect(build).toEqual(["tick rate 40"]);
+	expect(putBack[0]).toBe("tick rate 20");
 });

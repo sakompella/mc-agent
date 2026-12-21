@@ -95,11 +95,23 @@ const linuxClient = (set: McSet): ClientSide => {
 			if (await running()) return out("client already running\n");
 
 			const renderer = set.value("MC_CLIENT_RENDERER") ? ["--renderer", set.value("MC_CLIENT_RENDERER")] : [];
+			const fastTicks = set.value("MC_CLIENT_FAST_TICKS") ? ["--fast-ticks", set.value("MC_CLIENT_FAST_TICKS")] : [];
 
-			await must(runSh("start", "--node", set.value("MC_CLIENT_NODE") || "128", ...renderer, "--server", `${set.value("MC_SERVER_HOST") || "127.0.0.1"}:${set.value("MC_SERVER_PORT") || "25565"}`), {
-				env: set.env,
-				stdout: "inherit",
-			});
+			await must(
+				runSh(
+					"start",
+					"--node",
+					set.value("MC_CLIENT_NODE") || "128",
+					...renderer,
+					...fastTicks,
+					"--server",
+					`${set.value("MC_SERVER_HOST") || "127.0.0.1"}:${set.value("MC_SERVER_PORT") || "25565"}`,
+				),
+				{
+					env: set.env,
+					stdout: "inherit",
+				},
+			);
 		},
 		stop: async () => void (await must(runSh("stop"), { env: set.env, stdout: "inherit" })),
 		restart: async () => {

@@ -24,6 +24,8 @@ export interface FakeMod {
 	/** The state the tick gives each input from now on; an input with nothing in it is never `rejected`, as there is nothing in it to refuse. */
 	tickGives(state: "applied" | "queued" | "rejected"): void;
 	agesAre(ages: Ages): void;
+	/** The time between the client's last two ticks that `/control/status` reports (`tickIntervalMs`); 50, a client at 20 ticks a second, until set. */
+	paceIs(tickIntervalMs: number): void;
 	/** Answers every request to `path` with `status` from now on, as the mod answers a wrong token or a request it does not take; none answers them all again. */
 	refuses(refusal: { readonly path: string; readonly status: number } | undefined): void;
 }
@@ -72,6 +74,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 			let stats: Json = {};
 			let screen = "world";
 			let ages: Ages = { tickMs: 20, frameMs: 30 };
+			let tickIntervalMs = 50;
 			let refusal: { readonly path: string; readonly status: number } | undefined;
 			const stamp = { boot: "b", nowMs: 1000 };
 
@@ -83,7 +86,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 
 				if (path === "/frame") return frameResponse(ages, stamp.nowMs);
 
-				return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands });
+				return path === "/screen" ? Response.json({ screen_id: 1, screen }) : Response.json({ ...stamp, commands, tickIntervalMs });
 			};
 
 			const server = Bun.serve({
@@ -141,6 +144,7 @@ export const fakeMod = (): Effect.Effect<FakeMod, never, Scope.Scope> =>
 					screen: () => screen,
 					tickGives: (state: "applied" | "queued" | "rejected") => void (tick = state),
 					agesAre: (answer: Ages) => void (ages = answer),
+					paceIs: (answer: number) => void (tickIntervalMs = answer),
 					refuses: (answer: { readonly path: string; readonly status: number } | undefined) => void (refusal = answer),
 					statsAre: (answer: Json) => void (stats = answer),
 					resets: () => calls.filter((call) => call.path === "/stats/reset").length,

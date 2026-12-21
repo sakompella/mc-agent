@@ -118,4 +118,33 @@ class RecorderTest {
         assertTrue(Files.readAllLines(recorder.runFile(id)).size >= 30)
         recorder.stopRun()
     }
+
+    @Test
+    fun aFullQueueStillTakesTheRunMarkersAndTheStopCountsWhatItDropped() {
+        Recorder(dir.resolve("small"), 10, Logger.getAnonymousLogger()).use { small ->
+            val id = RunId("r1")
+            small.startRun(id)
+            small.emit(event(0, "run_start"))
+            val writerBusy = CountDownLatch(1)
+            val writerMayGoOn = CountDownLatch(1)
+            val slow =
+                object {
+                    override fun toString(): String {
+                        writerBusy.countDown()
+                        writerMayGoOn.await()
+                        return "slow"
+                    }
+                }
+            small.emit(Event(1, 1_000, "lamo", "damage", mapOf("slow" to slow)))
+            writerBusy.await()
+            repeat(20) { small.emit(event(2L + it, "damage")) }
+            small.emit(event(30, "run_stop"))
+            writerMayGoOn.countDown()
+            val summary = small.stopRun()
+            val types = Files.readAllLines(small.runFile(id)).map { Regex(""""type":"([a-z_]+)"""").find(it)?.groupValues?.get(1) }
+            assertEquals("run_start", types.first())
+            assertEquals("run_stop", types.last())
+            assertEquals(10L, summary.dropped)
+        }
+    }
 }

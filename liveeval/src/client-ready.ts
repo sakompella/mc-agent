@@ -8,6 +8,7 @@ import { type Needs, isOnline } from "./contestant.ts";
 import { overNewConnection } from "./game.ts";
 import type { UnexpectedReply } from "./replies.ts";
 import type { ClientReady } from "./run-record.ts";
+import { DEFAULT_TICK_RATE } from "./run-spec.ts";
 
 /** The set's client is not one an agent can play through: it does not tick, is not on the server, does not take input, does not reach the game screen or serves no fresh frame. A run fails with it before its agent starts. */
 export class ClientNotReady extends Schema.TaggedError<ClientNotReady>()("ClientNotReady", { reason: Schema.String }) {
@@ -17,6 +18,15 @@ export class ClientNotReady extends Schema.TaggedError<ClientNotReady>()("Client
 }
 
 const Screen = Schema.Struct({ screen: Schema.String });
+
+/** The client's pace in `/control/status`: the time between its last two ticks (mod/README.md). */
+const Pace = Schema.Struct({ tickIntervalMs: Schema.Number });
+
+/** How many times, 100 ms apart, the pace check reads the client's tick interval; their median is its pace, so one late or catch-up tick does not decide it. */
+const PACE_READS = 5;
+
+/** How much slower than the server's rate the client may tick: a 20-tick client at 40 is twice as slow, a busy one at 20 is a little slow. */
+const PACE_SLACK = 1.5;
 
 /** How many times, 250 ms apart, to look for the death screen to go after the respawn: a client on another machine takes a moment (run 20261121-151834). */
 const RESPAWN_POLLS = 20;
@@ -70,6 +80,9 @@ const notReady = (error: { readonly message: string }) => new ClientNotReady({ r
 /** The bridge refused the evaluator's request, as its status says (`REFUSED`): a restart does not change that, so the probe gives up without one. */
 class AccessRefused extends Data.TaggedError("AccessRefused")<{ readonly reason: string }> {}
 
+/** The client ticks slower than the server; a restart starts it with the same settings, so it would tick as slowly. */
+class SlowTicks extends Data.TaggedError("SlowTicks")<{ readonly reason: string }> {}
+
 /** A bridge that did not answer leaves the client not ready; one that refused access is `AccessRefused`. */
 const unavailable = (error: BridgeUnavailable) => (REFUSED.has(error.reason) ? new AccessRefused({ reason: error.message }) : notReady(error));
 
@@ -89,7 +102,7 @@ const START: ClientReady = { attempts: 0, restarts: 0, checks: NOT_REACHED, noop
 export interface ReadyProbe {
 	/** Before the set-up: the client ticks (a client that is not up yet gets `BOOT.wait` to come up and join), its player is in the server's player list, its control lease renews and its tick takes a no-op input. */
 	readonly ticking: Effect.Effect<void, ClientNotReady | RconUnavailable | UnexpectedReply, Needs>;
-	/** After the set-up: the client shows the game screen and serves a fresh frame. */
+	/** After the set-up: the client shows the game screen, serves a fresh frame and, on a server over 20 ticks a second (`ProbeOptions.tickRate`), ticks about as fast. */
 	readonly ready: Effect.Effect<void, ClientNotReady, Needs>;
 	/** What the probe did so far; null before it ran. */
 	readonly result: Effect.Effect<ClientReady | null>;
@@ -102,13 +115,15 @@ export interface ProbeOptions {
 	readonly restartAfterSetUp: boolean;
 	/** How long the first step waits for a client that is not up yet, and how often it asks; `BOOT` by default. */
 	readonly boot?: { readonly wait: Duration.Input; readonly poll: Duration.Input };
+	/** The server's ticks a second in the run, which the set-up sets: over 20 the client must tick about as often, so the world does not run faster than the player. */
+	readonly tickRate: number;
 }
 
 /**
  * The probe of `set`'s client. A step that finds the client not ready restarts it with `restart` and runs again, up to `MAX_RESTARTS` restarts in all, and then fails with `ClientNotReady`,
  * naming the set and its player and why. A fault that is not the client's (the server's RCON) is not retried, and a bridge that refuses the evaluator's request fails the probe without a restart.
  */
-export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BOOT }: ProbeOptions): Effect.Effect<ReadyProbe> =>
+export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BOOT, tickRate }: ProbeOptions): Effect.Effect<ReadyProbe> =>
 	Effect.gen(function* () {
 		const state = yield* Ref.make(START);
 		const change = (update: (before: ClientReady) => ClientReady) => Ref.update(state, update);
@@ -135,7 +150,7 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 		const attempts = <E>(
 			names: ReadonlyArray<keyof Checks>,
 			mayRestart: boolean,
-			probe: Effect.Effect<void, E | ClientNotReady | AccessRefused, Needs>,
+			probe: Effect.Effect<void, E | ClientNotReady | AccessRefused | SlowTicks, Needs>,
 		): Effect.Effect<void, E | ClientNotReady, Needs> => {
 			const attempt: Effect.Effect<void, E | ClientNotReady, Needs> = Effect.suspend(() =>
 				Effect.andThen(
@@ -144,6 +159,8 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 				).pipe(
 					Effect.catch((error) => {
 						if (error instanceof AccessRefused) return giveUp(`${error.reason}; a restart does not change a refusal`);
+
+						if (error instanceof SlowTicks) return giveUp(error.reason);
 
 						if (!(error instanceof ClientNotReady)) return Effect.fail(error);
 
@@ -229,14 +246,41 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			yield* controlled;
 		});
 
+		/** The pace is checked only over 20 ticks a second, where only a client with the mod's fast ticks keeps up. */
+		const paced = tickRate > DEFAULT_TICK_RATE;
+
+		/** The median of `PACE_READS` tick intervals, which may be at most `PACE_SLACK` times the server's. */
+		const keepsPace = Effect.gen(function* () {
+			const bridge = yield* Bridge;
+			const intervals: Array<number> = [];
+
+			for (let read = 0; read < PACE_READS; read++) {
+				if (read > 0) yield* Effect.sleep("100 millis");
+				intervals.push((yield* bridge.call("/control/status", Pace)).tickIntervalMs);
+			}
+
+			const pace = intervals.toSorted((a, b) => a - b)[Math.floor(PACE_READS / 2)] ?? 0;
+			const serverMs = 1000 / tickRate;
+
+			yield* change((before) => ({ ...before, tick_interval_ms: pace }));
+
+			if (pace > serverMs * PACE_SLACK) {
+				return yield* new SlowTicks({
+					reason: `the client ticks every ${pace} ms, the server every ${tenths(serverMs)} ms (${tickRate} a second): it needs the mod's fast ticks (MC_CLIENT_FAST_TICKS=true in the set's settings)`,
+				});
+			}
+		});
+
 		const late = Effect.gen(function* () {
 			yield* checked("game_screen", closeScreen);
 			yield* checked("frame_fresh", servingFrames);
+
+			if (paced) yield* checked("tick_pace", keepsPace);
 		}).pipe(Effect.catchTags({ BridgeUnavailable: unavailable, BridgeBusy: notReady, Refused: notReady, InputNotTaken: notReady }));
 
 		return {
 			ticking: attempts(["ticking", "in_player_list", "lease_renewal", "noop_input"], true, early),
-			ready: attempts<never>(["game_screen", "frame_fresh"], restartAfterSetUp, late),
+			ready: attempts<never>(["game_screen", "frame_fresh", ...(paced ? ["tick_pace" as const] : [])], restartAfterSetUp, late),
 			result: Effect.map(Ref.get(state), (found) => (found.attempts === 0 ? null : found)),
 		} satisfies ReadyProbe;
 	});

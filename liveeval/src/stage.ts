@@ -9,6 +9,7 @@ import { seeMilestones } from "./early-game.ts";
 import type { Interventions } from "./interventions.ts";
 import type { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import type { Description, Segment } from "./run-record.ts";
+import { DEFAULT_TICK_RATE } from "./run-spec.ts";
 import type { Task as TaskSection } from "./run-files.ts";
 import type { Scoring } from "./scoring.ts";
 import type { TelemetryUnavailable } from "./telemetry.ts";
@@ -125,3 +126,13 @@ export interface Stage {
 	/** The world the player plays in, as the server's telemetry names it; none where the run's validity does not check it (the arena's). */
 	readonly world?: string;
 }
+
+/**
+ * `stage` on a server at `rate` ticks a second: its build ends by setting the rate, before the ready probe checks the client's pace, and putting it back starts by setting 20 again,
+ * so a run that fails anywhere leaves the server at the game's own rate.
+ */
+export const atTickRate = (stage: Stage, rate: number): Stage => ({
+	...stage,
+	build: (players, runDir, started) => Effect.andThen(stage.build(players, runDir, started), send(`tick rate ${rate}`)),
+	putBack: (player) => [[`tick rate ${DEFAULT_TICK_RATE}`, send(`tick rate ${DEFAULT_TICK_RATE}`)], ...stage.putBack(player)],
+});

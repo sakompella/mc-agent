@@ -70,6 +70,9 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
 
     private fun trio(name: WorldName): List<String> = Dimension.entries.map(name::of)
 
+    /** Asks the server to unload each of [worlds], every one even after a refusal, and answers the names of those it refused. */
+    private fun refusedUnloads(worlds: List<World>, save: Boolean): List<String> = worlds.filterNot { server.unloadWorld(it, save) }.map { it.name }
+
     private fun checkUnloaded(name: WorldName) {
         val loaded = trio(name).filter { server.getWorld(it) != null }
         check(loaded.isEmpty()) { "worlds are loaded: $loaded" }
@@ -94,7 +97,9 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
             (Dimension.entries - Dimension.OVERWORLD).forEach { opened += open(name.of(it), it, opened.first().seed) }
             complete = true
         } finally {
-            if (!complete) opened.forEach { server.unloadWorld(it, false) }
+            // The failure that got here is the reply; a refused rollback goes to the server log so it does not hide it.
+            val refused = if (complete) emptyList() else refusedUnloads(opened, false)
+            if (refused.isNotEmpty()) server.logger.warning("rolling back ${name.value}: the server refused to unload $refused")
         }
         val base = opened.first()
         val spawn = base.spawnLocation
@@ -133,7 +138,8 @@ internal class BukkitWorlds(private val server: Server) : Worlds {
         if (loaded.isEmpty()) return mapOf("ok" to true, "world" to name.value, "was_loaded" to false)
         val inside = loaded.flatMap { it.players }.map { it.name }.sorted()
         check(inside.isEmpty()) { "players are in ${name.value}'s worlds: $inside" }
-        loaded.forEach { check(server.unloadWorld(it, save)) { "the server refused to unload ${it.name}" } }
+        val refused = refusedUnloads(loaded, save)
+        check(refused.isEmpty()) { "the server refused to unload $refused" }
         return mapOf("ok" to true, "world" to name.value, "was_loaded" to true, "saved" to save)
     }
 

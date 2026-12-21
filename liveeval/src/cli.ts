@@ -28,7 +28,7 @@ import { arenaStage } from "./arena-stage.ts";
 import { benchStage, freeStage, takeDownTaskWorld } from "./bench-stage.ts";
 import type { Step } from "./cleanup-steps.ts";
 import { runTrial, Stop } from "./runner.ts";
-import type { Site } from "./stage.ts";
+import { atTickRate, type Site } from "./stage.ts";
 import { type LoadedSpec, loadSpec, teamPlayerSpec } from "./run-spec.ts";
 import { entryOf, runTeam } from "./team.ts";
 import { drawScene } from "./scene-draw.ts";
@@ -221,7 +221,7 @@ const contestantOf = (site: Site, spec: LoadedSpec, continued?: ProgrammingAgent
 	});
 
 /** The stage of what the spec plays, on the set; free play goes on from `continued` when given. */
-const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued?: Continuation) =>
+const playStage = (site: Site, spec: LoadedSpec, contestant: Contestant, continued?: Continuation) =>
 	Effect.gen(function* () {
 		const kill = spec.kill_at_s === undefined ? undefined : { kind: "kill" as const, at_s: spec.kill_at_s };
 		const play = spec.play;
@@ -254,6 +254,10 @@ const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued
 
 		return yield* benchStage(site, { task, seed: play.seed, draw, template, templates, server, respawnProtectionS: play.respawn_protection_s }, contestant, { seconds: spec.seconds, kill });
 	});
+
+/** `playStage` at the spec's tick rate. */
+const stageOf = (site: Site, spec: LoadedSpec, contestant: Contestant, continued?: Continuation) =>
+	Effect.map(playStage(site, spec, contestant, continued), (stage) => atTickRate(stage, spec.server.tick_rate));
 
 /** The step that saves the task world of the team run `spec` names as template `name` at its end (`team.save_world_as`), from the template it plays. */
 const worldSaver = (site: Site, spec: LoadedSpec, name: string) =>

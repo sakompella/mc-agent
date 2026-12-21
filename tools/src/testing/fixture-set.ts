@@ -12,5 +12,6 @@ export const fixtureSet = (overrides: Partial<ConstructorParameters<typeof GameS
 		rconPassword: Redacted.make("secret"),
 		bridgeUrl: "http://127.0.0.1:8766",
 		bridgeTokenFile: "/nonexistent/bridge-token",
+		clientFastTicks: false,
 		...overrides,
 	});

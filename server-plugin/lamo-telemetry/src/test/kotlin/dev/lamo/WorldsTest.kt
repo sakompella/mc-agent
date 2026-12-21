@@ -17,9 +17,18 @@ class WorldsTest {
     private val loaded = linkedMapOf<String, World>()
     private val failing = mutableSetOf<String>()
     private val unloadedUnsaved = mutableListOf<String>()
+    private val refusing = mutableSetOf<String>()
 
     private fun world(name: String): World =
-        Fakes.fake(mapOf("getName" to name, "getSeed" to 7L, "getKey" to NamespacedKey.minecraft(name), "getSpawnLocation" to Location(null, 0.0, 64.0, 0.0)))
+        Fakes.fake(
+            mapOf(
+                "getName" to name,
+                "getSeed" to 7L,
+                "getKey" to NamespacedKey.minecraft(name),
+                "getSpawnLocation" to Location(null, 0.0, 64.0, 0.0),
+                "getPlayers" to emptyList<Any>(),
+            )
+        )
 
     private val server: Server =
         Fakes.fake(
@@ -35,7 +44,7 @@ class WorldsTest {
                     Compute { args ->
                         val world = args[0] as World
                         if (args[1] == false) unloadedUnsaved += world.name
-                        loaded.remove(world.name) != null
+                        world.name !in refusing && loaded.remove(world.name) != null
                     },
             )
         )
@@ -53,5 +62,16 @@ class WorldsTest {
         assertEquals(listOf("bench_task", "bench_task", "bench_task_nether"), unloadedUnsaved)
         assertEquals(true, worlds.create(name, 7)["ok"])
         assertTrue(loaded.keys.containsAll(Dimension.entries.map(name::of)))
+    }
+
+    @Test
+    fun anUnloadTheServerRefusesLeavesNoOtherWorldOfTheTrioLoadedAndIsReported() {
+        val worlds = BukkitWorlds(server)
+        val name = WorldName("bench_task")
+        worlds.create(name, 7)
+        refusing += "bench_task_nether"
+        val refused = assertThrows<IllegalStateException> { worlds.unload(name, false) }
+        assertEquals(listOf("bench_task_nether"), loaded.keys.toList())
+        assertTrue(refused.message.orEmpty().contains("bench_task_nether"))
     }
 }
