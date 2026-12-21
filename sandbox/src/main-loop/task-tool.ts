@@ -91,7 +91,9 @@ export const openTaskTool = (loop: LoopContext, tools: readonly ToolRegistration
 		if (args.fork === true && args.task_id !== undefined) return { text: "fork starts a new task: it can't be given with task_id.", ok: false };
 		const known = args.task_id === undefined ? undefined : loop.subagents.tasks.get(args.task_id);
 
-		if (known !== undefined && known.turn !== null) return steer(known, args.prompt);
+		if (known?.state === "running") return steer(known, args.prompt);
+
+		if (known?.state === "finishing") return { text: `Task ${known.id} is ending its turn: resume it once its end arrives.`, ok: false };
 		const startEnv = options.startForkEnv;
 
 		if (startEnv === undefined) return { text: "No environment is configured for subagents.", ok: false };
