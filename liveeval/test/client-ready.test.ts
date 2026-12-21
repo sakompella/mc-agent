@@ -44,8 +44,12 @@ const probing = (options: {
 	readonly boot?: ProbeOptions["boot"];
 	/** A route the bridge refuses, and its status. */
 	readonly refused?: { readonly path: string; readonly status: number };
+	/** The server's ticks a second, and the client's tick interval in ms. */
+	readonly tickRate?: number;
+	readonly pace?: number;
 }) => {
 	mod.agesAre(options.ages ?? HEALTHY);
+	mod.paceIs(options.pace ?? 50);
 	mod.refuses(options.refused);
 	mod.tickGives("applied");
 	mod.screenIs("world");
@@ -67,7 +71,7 @@ const probing = (options: {
 	const run = <A, E>(use: (probe: Effect.Success<ReturnType<typeof readyProbe>>) => Effect.Effect<A, E, Needs>) =>
 		Effect.runPromise(
 			Effect.gen(function* () {
-				const probe = yield* readyProbe(set, { restart, restartAfterSetUp: options.restartAfterSetUp ?? true, boot: options.boot ?? BOOT });
+				const probe = yield* readyProbe(set, { restart, restartAfterSetUp: options.restartAfterSetUp ?? true, boot: options.boot ?? BOOT, tickRate: options.tickRate ?? 20 });
 				const exit = yield* Effect.exit(use(probe));
 
 				return { exit, result: yield* probe.result };
@@ -87,9 +91,10 @@ test("a ready client passes both steps with its no-op input and lease round trip
 	expect(result).toEqual({
 		attempts: 2,
 		restarts: 0,
-		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true },
+		checks: { ticking: true, in_player_list: true, lease_renewal: true, noop_input: true, game_screen: true, frame_fresh: true, tick_pace: true },
 		noop_input_ms: expect.any(Number),
 		lease_rtt_ms: expect.any(Number),
+		tick_interval_ms: 50,
 		failure: null,
 	});
 	expect(result?.noop_input_ms).toBeLessThan(2000);
@@ -203,4 +208,16 @@ test("a refusal at a later check, which would restart the client if it did not a
 	expect(Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined).toBeInstanceOf(ClientNotReady);
 	expect(probe.restarts()).toBe(0);
 	expect(result).toMatchObject({ attempts: 1, restarts: 0, checks: { game_screen: true, frame_fresh: false }, failure: expect.stringContaining("HTTP 403") });
+});
+
+test("after the set-up, a client that ticks at 20 a second on a server at 40 is not ready, and one with fast ticks is", async () => {
+	const slow = probing({ tickRate: 40, pace: 50, restartAfterSetUp: false });
+	const { result } = await slow.run((found) => found.ready);
+
+	expect(result).toMatchObject({ checks: { game_screen: true, frame_fresh: true, tick_pace: false }, tick_interval_ms: 50 });
+
+	const fast = await probing({ tickRate: 40, pace: 25 }).run((found) => found.ready);
+
+	expect(Exit.isSuccess(fast.exit)).toBe(true);
+	expect(fast.result).toMatchObject({ checks: { tick_pace: true }, tick_interval_ms: 25 });
 });

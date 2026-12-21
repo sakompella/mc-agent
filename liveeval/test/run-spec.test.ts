@@ -84,6 +84,7 @@ const CHANGES: ReadonlyArray<readonly [string, Encoded]> = [
 	["human", { ...encodeSpec(BASE), human: "human_a" }],
 	["kill_at_s", { ...encodeSpec(BASE), kill_at_s: 60 }],
 	["reminder_every_s", { ...encodeSpec(BASE), reminder_every_s: 60 }],
+	["server.tick_rate", { ...encodeSpec(BASE), server: { tick_rate: 40 } }],
 	...(
 		[
 			["ai_config", { ai_config: { aliases: { main: { route: "anthropic", model: "claude-haiku-5-5", effort: "high" } } } }],

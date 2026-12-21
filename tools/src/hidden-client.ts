@@ -14,6 +14,9 @@ const BRIDGE_JAR = "mod/build/libs/lamo-0.1.0.jar";
 
 const HIDDEN_JVM = ["-Djava.awt.headless=true", "-Dapple.awt.UIElement=true", "-Dlamo.hidden=true"];
 
+/** The mod's experimental fast ticks, for a set whose settings ask for them (`GameSet.clientFastTicks`). */
+const FAST_TICKS = "-Dlamo.experimental.fastTicks=true";
+
 export type Stage = "title" | "world";
 
 /** How long the guard lets each stage run, in ms. */
@@ -21,13 +24,13 @@ const DEADLINE_MS: Readonly<Record<Stage, number>> = { title: 25_000, world: 40_
 
 const sha256 = (data: Uint8Array): string => createHash("sha256").update(data).digest("hex");
 
-/** The client's launch command made hidden: headless, a 320x240 window, handshake file named, no fullscreen. The `title` stage does not quick-play into a server. */
-export const hiddenCommand = (command: ReadonlyArray<string>, stage: Stage, handshake: string) =>
+/** The client's launch command made hidden: headless, a 320x240 window, handshake file named, no fullscreen, fast ticks when `fastTicks`. The `title` stage does not quick-play into a server. */
+export const hiddenCommand = (command: ReadonlyArray<string>, stage: Stage, handshake: string, fastTicks: boolean) =>
 	Effect.gen(function* () {
 		if (!command.includes("-XstartOnFirstThread")) return yield* fail(TOOL, "launch command lacks -XstartOnFirstThread");
 
 		const [java = "", ...rest] = command;
-		const hidden = [java, ...HIDDEN_JVM, `-Dlamo.handshake=${handshake}`, ...rest];
+		const hidden = [java, ...HIDDEN_JVM, ...(fastTicks ? [FAST_TICKS] : []), `-Dlamo.handshake=${handshake}`, ...rest];
 
 		for (const [flag, size] of [
 			["--width", "320"],
@@ -90,7 +93,7 @@ export const guardPlan = (root: string, instance: string, stage: Stage, options:
 		const tag = set.isDefault ? "" : `-${set.player}`;
 		const handshake = join(out, `handshake-${stage}-${when}${tag}`);
 		const launch = yield* buildLaunch(root, target, { username: set.player, gcLog: clientGcLog(root, set) });
-		const hidden = yield* hiddenCommand(launch, stage, handshake);
+		const hidden = yield* hiddenCommand(launch, stage, handshake, set.clientFastTicks === true);
 
 		yield* fs.makeDirectory(out, { recursive: true });
 

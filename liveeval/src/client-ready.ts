@@ -8,6 +8,7 @@ import { type Needs, isOnline } from "./contestant.ts";
 import { overNewConnection } from "./game.ts";
 import type { UnexpectedReply } from "./replies.ts";
 import type { ClientReady } from "./run-record.ts";
+import { DEFAULT_TICK_RATE } from "./run-spec.ts";
 
 /** The set's client is not one an agent can play through: it does not tick, is not on the server, does not take input, does not reach the game screen or serves no fresh frame. A run fails with it before its agent starts. */
 export class ClientNotReady extends Schema.TaggedError<ClientNotReady>()("ClientNotReady", { reason: Schema.String }) {
@@ -17,6 +18,15 @@ export class ClientNotReady extends Schema.TaggedError<ClientNotReady>()("Client
 }
 
 const Screen = Schema.Struct({ screen: Schema.String });
+
+/** The client's pace in `/control/status`: the time between its last two ticks (mod/README.md). */
+const Pace = Schema.Struct({ tickIntervalMs: Schema.Number });
+
+/** How many times, 100 ms apart, the pace check reads the client's tick interval; their median is its pace, so one late or catch-up tick does not decide it. */
+const PACE_READS = 5;
+
+/** How much slower than the server's rate the client may tick: a 20-tick client at 40 is twice as slow, a busy one at 20 is a little slow. */
+const PACE_SLACK = 1.5;
 
 /** How many times, 250 ms apart, to look for the death screen to go after the respawn: a client on another machine takes a moment (run 20261121-151834). */
 const RESPAWN_POLLS = 20;
@@ -81,15 +91,15 @@ export const BOOT = { wait: Duration.seconds(CLIENT_RESTART_S + CLIENT_JOIN_S), 
 
 type Checks = ClientReady["checks"];
 
-const NOT_REACHED: Checks = { ticking: null, in_player_list: null, lease_renewal: null, noop_input: null, game_screen: null, frame_fresh: null };
+const NOT_REACHED: Checks = { ticking: null, in_player_list: null, lease_renewal: null, noop_input: null, game_screen: null, frame_fresh: null, tick_pace: null };
 
-const START: ClientReady = { attempts: 0, restarts: 0, checks: NOT_REACHED, noop_input_ms: null, lease_rtt_ms: null, failure: null };
+const START: ClientReady = { attempts: 0, restarts: 0, checks: NOT_REACHED, noop_input_ms: null, lease_rtt_ms: null, tick_interval_ms: null, failure: null };
 
 /** The probe of an agent's client, in the two steps of a run, and what it found. */
 export interface ReadyProbe {
 	/** Before the set-up: the client ticks (a client that is not up yet gets `BOOT.wait` to come up and join), its player is in the server's player list, its control lease renews and its tick takes a no-op input. */
 	readonly ticking: Effect.Effect<void, ClientNotReady | RconUnavailable | UnexpectedReply, Needs>;
-	/** After the set-up: the client shows the game screen and serves a fresh frame. */
+	/** After the set-up: the client shows the game screen, serves a fresh frame and ticks as fast as the server (`ProbeOptions.tickRate`). */
 	readonly ready: Effect.Effect<void, ClientNotReady, Needs>;
 	/** What the probe did so far; null before it ran. */
 	readonly result: Effect.Effect<ClientReady | null>;
@@ -102,13 +112,15 @@ export interface ProbeOptions {
 	readonly restartAfterSetUp: boolean;
 	/** How long the first step waits for a client that is not up yet, and how often it asks; `BOOT` by default. */
 	readonly boot?: { readonly wait: Duration.Input; readonly poll: Duration.Input };
+	/** The server's ticks a second in the run, which the set-up sets: the client must tick about as often, so the world does not run faster than the player. */
+	readonly tickRate: number;
 }
 
 /**
  * The probe of `set`'s client. A step that finds the client not ready restarts it with `restart` and runs again, up to `MAX_RESTARTS` restarts in all, and then fails with `ClientNotReady`,
  * naming the set and its player and why. A fault that is not the client's (the server's RCON) is not retried, and a bridge that refuses the evaluator's request fails the probe without a restart.
  */
-export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BOOT }: ProbeOptions): Effect.Effect<ReadyProbe> =>
+export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BOOT, tickRate }: ProbeOptions): Effect.Effect<ReadyProbe> =>
 	Effect.gen(function* () {
 		const state = yield* Ref.make(START);
 		const change = (update: (before: ClientReady) => ClientReady) => Ref.update(state, update);
@@ -229,14 +241,37 @@ export const readyProbe = (set: GameSet, { restart, restartAfterSetUp, boot = BO
 			yield* controlled;
 		});
 
+		/** The median of `PACE_READS` tick intervals, which may be at most `PACE_SLACK` times the server's. Over 20 ticks a second only a client with the mod's fast ticks keeps up. */
+		const keepsPace = Effect.gen(function* () {
+			const bridge = yield* Bridge;
+			const intervals: Array<number> = [];
+
+			for (let read = 0; read < PACE_READS; read++) {
+				if (read > 0) yield* Effect.sleep("100 millis");
+				intervals.push((yield* bridge.call("/control/status", Pace)).tickIntervalMs);
+			}
+
+			const pace = intervals.toSorted((a, b) => a - b)[Math.floor(PACE_READS / 2)] ?? 0;
+			const serverMs = 1000 / tickRate;
+
+			yield* change((before) => ({ ...before, tick_interval_ms: pace }));
+
+			if (pace > serverMs * PACE_SLACK) {
+				const hint = tickRate > DEFAULT_TICK_RATE ? "; over 20 the client needs the mod's fast ticks (MC_CLIENT_FAST_TICKS=true in the set's settings)" : "";
+
+				return yield* new ClientNotReady({ reason: `the client ticks every ${pace} ms, the server every ${tenths(serverMs)} ms (${tickRate} a second)${hint}` });
+			}
+		});
+
 		const late = Effect.gen(function* () {
 			yield* checked("game_screen", closeScreen);
 			yield* checked("frame_fresh", servingFrames);
+			yield* checked("tick_pace", keepsPace);
 		}).pipe(Effect.catchTags({ BridgeUnavailable: unavailable, BridgeBusy: notReady, Refused: notReady, InputNotTaken: notReady }));
 
 		return {
 			ticking: attempts(["ticking", "in_player_list", "lease_renewal", "noop_input"], true, early),
-			ready: attempts<never>(["game_screen", "frame_fresh"], restartAfterSetUp, late),
+			ready: attempts<never>(["game_screen", "frame_fresh", "tick_pace"], restartAfterSetUp, late),
 			result: Effect.map(Ref.get(state), (found) => (found.attempts === 0 ? null : found)),
 		} satisfies ReadyProbe;
 	});

@@ -137,6 +137,16 @@ export const AgentSpec = Schema.Struct({
 	sight: withDefault(Schema.Literals(SIGHTS), DEFAULT_SIGHT),
 });
 
+/** The server's `/tick rate` when a run is left to the game's own: 20 ticks a second. */
+export const DEFAULT_TICK_RATE = 20;
+
+/**
+ * The server a run plays on: `tick_rate`, the server's ticks a second for the run (`/tick rate`, 20 when left out), which the evaluator sets after the set-up and puts
+ * back to 20 when the world is put back. Over 20 the client needs the mod's experimental fast ticks to keep up (mod/README.md, "Experimental fast ticks"), which the
+ * ready probe checks. The rate is in the spec's digest, so runs at different rates do not compare.
+ */
+export const ServerSpec = Schema.Struct({ tick_rate: withDefault(Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 10_000 }))), DEFAULT_TICK_RATE) });
+
 const SetName = Schema.String.pipe(Schema.check(Schema.isPattern(/^[A-Za-z0-9_]{1,16}$/)));
 
 /**
@@ -172,7 +182,7 @@ export type Team = typeof Team.Type;
 
 /**
  * A run (`liveeval run SPEC`, `agent --config SPEC`): its set, what it plays, its time cap in seconds of play (the task's own when left out),
- * the agent, or a human test player instead, a planned kill, server reminders of the time left, and how often a rate-limited run is played again.
+ * the agent, or a human test player instead, the server's tick rate (`ServerSpec`), a planned kill, server reminders of the time left, and how often a rate-limited run is played again.
  * With `team`, several agents play it together, one per player of `team.players`, on the set's server (`liveeval/src/team.ts`); `agent` is then each player's agent before its own settings.
  * `label` names the run and is not a condition of it.
  */
@@ -183,6 +193,7 @@ export const RunSpec = Schema.Struct({
 	seconds: Schema.optionalKey(Seconds),
 	human: Schema.optionalKey(Schema.String.pipe(Schema.check(Schema.isPattern(/^human_[a-z0-9]{1,10}$/)))),
 	agent: withDefault(AgentSpec, {}),
+	server: withDefault(ServerSpec, {}),
 	kill_at_s: Schema.optionalKey(NonNegative),
 	reminder_every_s: Schema.optionalKey(Seconds),
 	retry_rate_limited: withDefault(Schema.Int.pipe(Schema.check(Schema.isGreaterThanOrEqualTo(0))), 0),

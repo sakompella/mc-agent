@@ -343,6 +343,18 @@ test("FPS cap precedence is CLI, environment, set file, then on-demand default",
 	for (const value of ["0", "9", "251", "260", "60.5", "060", "abc"]) expect(parsed(["--fps-limit", value]).code).toBe(2);
 });
 
+test("fast ticks are off unless the set's MC_CLIENT_FAST_TICKS or --fast-ticks turns them on, and the flag wins", () => {
+	const host = withSets();
+
+	const parsed = (args: ReadonlyArray<string>) => host.sourced(["die", "load_set", "parse_set"], `ROOT=${host.root}; parse_set "$@"; echo "$FAST_TICKS"`, args, {});
+
+	expect(parsed([]).stdout.trim()).toBe("false");
+	writeFileSync(join(host.root, "run", "sets", "lamo_b.env"), `${SET_B}MC_CLIENT_FAST_TICKS=true\n`);
+	expect(parsed(["--set", "lamo_b"]).stdout.trim()).toBe("true");
+	expect(parsed(["--set", "lamo_b", "--fast-ticks", "false"]).stdout.trim()).toBe("false");
+	expect(parsed(["--fast-ticks", "yes"]).code).toBe(2);
+});
+
 test("a set gives its player, port, node, token and server, from --set or LAMO_SET, and --set wins", () => {
 	const host = withSets();
 	const setB = ["lamo_b", "8767", "129", "/t/lamo_b.token", "100.1.2.3:25566"];

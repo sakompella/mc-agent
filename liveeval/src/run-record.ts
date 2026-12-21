@@ -271,14 +271,15 @@ const Check = Schema.NullOr(Schema.Boolean);
 
 /**
  * What the ready probe found of the agent's client (`client-ready.ts`): the probe's attempts and the client restarts they led to, the checks of the last attempt, the time the client tick took
- * to end a no-op input and the control lease's renewal round trip (ms), and why the probe gave up, null when it did not.
+ * to end a no-op input and the control lease's renewal round trip (ms), the client's measured tick interval after the set-up (ms; records from before it have none), and why the probe gave up, null when it did not.
  */
 export const ClientReady = Schema.Struct({
 	attempts: Count,
 	restarts: Count,
-	checks: Schema.Struct({ ticking: Check, in_player_list: Check, lease_renewal: Check, noop_input: Check, game_screen: Check, frame_fresh: Check }),
+	checks: Schema.Struct({ ticking: Check, in_player_list: Check, lease_renewal: Check, noop_input: Check, game_screen: Check, frame_fresh: Check, tick_pace: Schema.optionalKey(Check) }),
 	noop_input_ms: Schema.NullOr(Schema.Number),
 	lease_rtt_ms: Schema.NullOr(Schema.Number),
+	tick_interval_ms: Schema.optionalKey(Schema.NullOr(Schema.Number)),
 	failure: Schema.NullOr(Schema.String),
 });
 
