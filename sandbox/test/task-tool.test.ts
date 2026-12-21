@@ -313,6 +313,36 @@ describe("the task tool", () => {
 		expect(childEnvs).toEqual([{ cleanups: 1 }]);
 	});
 
+	test("a background child whose container fails to end still has its end arrive, as a failure", async () => {
+		const t = await simRuntime();
+		let ended = "";
+
+		const model = scripted((request) => {
+			if (request.child) return fauxAssistantMessage(fauxText("background answer"));
+			const said = lastText(request);
+
+			if (said === "Chat from tester: go") return fauxAssistantMessage([task({ prompt: "work alone", background: true })], { stopReason: "toolUse" });
+
+			if (said.startsWith("<task ")) ended = said;
+
+			return fauxAssistantMessage(fauxText("ok"));
+		});
+
+		const loop = await open(t, model.models, [], undefined, async () => {
+			throw new Error("the container did not end");
+		});
+
+		try {
+			await loop.deliver(testerSays("go"));
+			await until(() => ended !== "");
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+
+		expect(ended).toContain('state="error"');
+	});
+
 	test("the run's end aborts a child that is working and ends its container", async () => {
 		const t = await simRuntime();
 		const childEnvs: { cleanups: number }[] = [];
