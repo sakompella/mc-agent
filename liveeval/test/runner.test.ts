@@ -85,6 +85,8 @@ interface Twist {
 	readonly slowTelemetry?: boolean;
 	/** How long the server's telemetry file takes to read, in milliseconds, without the second Ctrl-C. */
 	readonly telemetryMs?: number;
+	/** Events the server's telemetry plugin dropped. */
+	readonly dropped?: number;
 	/** The site, server and services of an earlier trial, played again; a new site by default. */
 	readonly rigged?: ReturnType<typeof rig>;
 }
@@ -99,7 +101,7 @@ const programmingAgentOn = (site: Site, restartClient: Effect.Effect<void>) =>
 	);
 
 const trial = (twist: Twist = {}) => {
-	const rigged = twist.rigged ?? rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.telemetryMs ?? (twist.slowTelemetry === true ? 300 : 0));
+	const rigged = twist.rigged ?? rig(twist.bridgeDown === true ? NO_BRIDGE : mod.url, twist.refuse, twist.telemetryMs ?? (twist.slowTelemetry === true ? 300 : 0), twist.dropped);
 	const { site, game, services } = rigged;
 	const screens: Array<string> = [];
 	const restarts: Array<string> = [];
@@ -197,6 +199,13 @@ test("a run's record holds the spec it played, its run directory the spec as a f
 	expect(record.spec).toEqual(encodeSpec(SPEC));
 	expect(JSON.parse(readFileSync(join(runDir, "spec.json"), "utf8"))).toEqual(record.spec);
 	expect(record.description.spec_digest).toBe(conditionsDigest(SPEC));
+});
+
+test("a run whose server telemetry dropped events records it as lossy and is not a valid score (#329)", async () => {
+	const { exit, runDir } = await trial({ dropped: 3 });
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(recordOf(runDir)).toMatchObject({ recordings: { server: { status: "lossy", dropped: 3 } }, validity: { status: "telemetry-lost" } });
 });
 
 test("a scored run's record summarizes the resources the evaluator sampled while it played", async () => {

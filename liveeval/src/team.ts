@@ -6,7 +6,7 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, type Layer, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
+import { serverTelemetryIn, startedOffWorld, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import { type Client, type Contestant, type Needs, whitelisted } from "./contestant.ts";
@@ -369,7 +369,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
 
 					if (replay !== undefined) recordings.replay = replay;
-					const validity = memberValidity(report, startedOffWorld(telemetry, member.set.player, stage.world), optionsChanged[index] ?? []);
+					const validity = memberValidity(report, { lost: telemetryLost(server), offWorld: startedOffWorld(telemetry, member.set.player, stage.world) }, optionsChanged[index] ?? []);
 
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",

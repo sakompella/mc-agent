@@ -1,7 +1,7 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import type { AgentReport } from "./contestant.ts";
 import { agentReport, RECORDS_FAILURES } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
@@ -74,6 +74,9 @@ const readVerifier = (runDir: string) =>
 		);
 	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path: join(runDir, VERIFIER), reason: error.message }))));
 
+/** Whether a scored record's server telemetry lost events; a failed record kept none of it. */
+const lostTelemetry = (record: RunRecord): boolean => record.outcome === "scored" && telemetryLost(record.recordings.server);
+
 /** The record's fields but how it ended. */
 const commonOf = (record: RunRecord) => {
 	if (record.outcome === "failed") {
@@ -96,6 +99,7 @@ const validityAgain = (
 	judged: {
 		readonly live: Validity | undefined;
 		readonly team: boolean;
+		readonly telemetryLost: boolean;
 		readonly offWorld: ReturnType<typeof startedOffWorld>;
 		readonly availability: Availability;
 		readonly optionsChanged: NonNullable<Validity["client_options_changed"]>;
@@ -106,6 +110,7 @@ const validityAgain = (
 
 	const status = statusOf({
 		optionsChanged,
+		telemetryLost: judged.telemetryLost,
 		offWorld: judged.offWorld,
 		rateLimitedCalls: report.rateLimitedCalls,
 		agentOutcome: report.agentOutcome,
@@ -201,7 +206,16 @@ export const rescoreRun = (runDir: string) =>
 		const serverDir = serverDirOf(runDir, teamRunOf(verifier));
 		const telemetry = yield* serverTelemetryIn(serverDir).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDir, reason: error.message })));
 		const offWorld = startedOffWorld(telemetry, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
-		const validity = validityAgain(report, { live: team ? undefined : recorded, team, offWorld, availability, optionsChanged: recorded?.client_options_changed ?? [] });
+
+		const validity = validityAgain(report, {
+			live: team ? undefined : recorded,
+			team,
+			telemetryLost: lostTelemetry(record),
+			offWorld,
+			availability,
+			optionsChanged: recorded?.client_options_changed ?? [],
+		});
+
 		const scored = scoredAgain(record, verifier, validity, report);
 
 		return { record: scored, row: row(scored, availability) };

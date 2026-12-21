@@ -3,7 +3,7 @@ import { clientGcLog } from "@lamo/tools/site";
 import { Cause, Clock, Context, Deferred, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { availabilityOf, serverTelemetryIn, startedOffWorld, statusOf } from "./availability.ts";
+import { availabilityOf, LOSSY_TELEMETRY, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, reasonOf, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
@@ -126,7 +126,8 @@ const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 /**
  * The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded.
  * `server` stops the plugin's run and copies its file into the run directory, once, and cannot be interrupted: the attempt runs it as a finalizer too, so a run that
- * fails or is stopped by a second signal keeps its telemetry. `players` are tracked besides the set's player (a team run's).
+ * fails or is stopped by a second signal keeps its telemetry; its status is `lossy`, with the counts, when the plugin dropped events or failed to write them.
+ * `players` are tracked besides the set's player (a team run's).
  */
 export const serverRecording = (runId: string, runDir: string, players: ReadonlyArray<string> = []) =>
 	Effect.gen(function* () {
@@ -142,12 +143,12 @@ export const serverRecording = (runId: string, runDir: string, players: Readonly
 		const fs = yield* FileSystem.FileSystem;
 
 		const stop = Effect.gen(function* () {
-			yield* overNewConnection(stopRun);
+			const { dropped = 0, io_errors: ioErrors = 0 } = yield* overNewConnection(stopRun);
 			const events = yield* telemetry.events(serverRunId(runId));
 
 			yield* fs.writeFileString(`${runDir}/server.jsonl`, events);
 
-			return { ...started.success, status: "ok" };
+			return dropped + ioErrors === 0 ? { ...started.success, status: "ok" } : { ...started.success, status: LOSSY_TELEMETRY, dropped, io_errors: ioErrors };
 		}).pipe(Effect.catch((error: TelemetryUnavailable | RconUnavailable | { readonly message: string }) => Effect.succeed({ ...started.success, status: `unavailable: ${error.message}` })));
 
 		const stopped = yield* Ref.make<Schema.JsonObject | undefined>(undefined);
@@ -388,7 +389,18 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				const agentOutcome = report?.agentOutcome ?? null;
 				const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, true);
 				const offWorld = startedOffWorld(yield* serverTelemetryIn(runDir), player, stage.world);
-				const status = statusOf({ optionsChanged, offWorld, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied });
+
+				const status = statusOf({
+					optionsChanged,
+					telemetryLost: telemetryLost(server),
+					offWorld,
+					rateLimitedCalls,
+					agentOutcome,
+					unresumed,
+					availability,
+					inputsApplied: report?.usage.inputs_applied,
+				});
+
 				const extra: Types.Mutable<Extract<Ending, { readonly outcome: "scored" }>["extra"]> = {};
 
 				if (stage.plan.steps.length > 0) extra.interventions = watched.interventions.sent;

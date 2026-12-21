@@ -133,17 +133,31 @@ export const teamVerifier = (team: ScoreFields, own: ScoreFields | undefined, ru
 };
 
 /**
- * A player's validity in a team run, from its agent's report and the client options the run changed on its own client. The team's game plays on while one agent waits
+ * A player's validity in a team run, from its agent's report, what the server's telemetry says (whether it lost events, whether the player started off the task's world)
+ * and the client options the run changed on its own client. The team's game plays on while one agent waits
  * out a rate limit or its control is out, so nothing is frozen and each outage counts against its player.
  */
-export const memberValidity = (report: AgentReport | undefined, offWorld: ReturnType<typeof startedOffWorld>, optionsChanged: ReadonlyArray<string>): Validity => {
+export const memberValidity = (
+	report: AgentReport | undefined,
+	telemetry: { readonly lost: boolean; readonly offWorld: ReturnType<typeof startedOffWorld> },
+	optionsChanged: ReadonlyArray<string>,
+): Validity => {
 	const rateLimitedCalls = report?.rateLimitedCalls ?? 0;
 	const agentOutcome = report?.agentOutcome ?? null;
 	const availability = report === undefined ? undefined : availabilityOf(report.pauses.outages, false);
 	const unresumed = report?.pauses.unresumed ?? false;
 
 	const validity: Types.Mutable<Validity> = {
-		status: statusOf({ optionsChanged, offWorld, rateLimitedCalls, agentOutcome, unresumed, availability, inputsApplied: report?.usage.inputs_applied }),
+		status: statusOf({
+			optionsChanged,
+			telemetryLost: telemetry.lost,
+			offWorld: telemetry.offWorld,
+			rateLimitedCalls,
+			agentOutcome,
+			unresumed,
+			availability,
+			inputsApplied: report?.usage.inputs_applied,
+		}),
 		client_options_changed: optionsChanged,
 		// The team's game is never frozen.
 		paused_s: 0,
