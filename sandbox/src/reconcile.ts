@@ -11,7 +11,7 @@ import { type Manifest, type RecordedManifest, writeManifest } from "./manifest.
 import { recordParser } from "./record-parser.ts";
 import type { RunLayout } from "./runtime.ts";
 import { runSteps, type StepFailure } from "./steps.ts";
-import { openTraceFile, readTraceFile, spanId } from "./trace.ts";
+import { endTornLine, openTraceFile, readTraceFile, spanId } from "./trace.ts";
 
 /** What a run is started with that only the host knows: the bridge and the file its token is in, and the liveeval set when the evaluator started it. */
 export const HostLaunch = Type.Object({ bridge: Type.Union([Type.Object({ url: Type.String(), tokenFile: Type.String() }), Type.Null()]), liveevalSet: Type.Union([Type.String(), Type.Null()]) });
@@ -150,6 +150,7 @@ export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { remov
 					if (line.execution !== null && !ended.has(line.execution) && !open.has(line.execution)) open.set(line.execution, { span: line.parent ?? spanId(), start: line.start });
 
 				if (open.size === 0) return;
+				endTornLine(layout.trace);
 				const trace = openTraceFile(layout.trace, layout.workspace).unwrap();
 
 				try {

@@ -1,4 +1,4 @@
-import { closeSync, constants, openSync, readFileSync, realpathSync, writeSync } from "node:fs";
+import { appendFileSync, closeSync, constants, openSync, readFileSync, realpathSync, truncateSync, writeSync } from "node:fs";
 import { basename, dirname, join, resolve } from "node:path";
 import { Result, TaggedError } from "better-result";
 import { type Static, Type } from "typebox";
@@ -78,8 +78,38 @@ export const openTraceFile = (path: string, workspace: string): Result<TraceFile
 	});
 };
 
-export const readTraceFile = (path: string): TraceLine[] =>
-	readFileSync(path, "utf8")
+/** Where a trace file's last whole line ends: past it is a line a crash cut short, or nothing. */
+const wholeLinesEnd = (text: string): number => text.lastIndexOf("\n") + 1;
+
+/** A trace file's lines. A last line with no newline after it that does not parse, cut short by a crash, is skipped with a warning; any other line that does not parse throws. */
+export const readTraceFile = (path: string): TraceLine[] => {
+	const text = readFileSync(path, "utf8");
+	const end = wholeLinesEnd(text);
+
+	const lines = text
+		.slice(0, end)
 		.split("\n")
 		.filter((line) => line !== "")
 		.map((line) => parseTraceLine(line).unwrap());
+
+	const tail = text.slice(end);
+
+	if (tail === "") return lines;
+	const last = parseTraceLine(tail);
+
+	if (last.isOk()) return [...lines, last.value];
+	console.error(`trace ${path}: its last line was cut short (${tail.length} characters); skipped`);
+
+	return lines;
+};
+
+/** Ends a trace file on a whole line after a crash, so lines appended to it start on a line of their own: a last line cut short is cut off, one only missing its newline gets it. */
+export const endTornLine = (path: string): void => {
+	const text = readFileSync(path, "utf8");
+	const end = wholeLinesEnd(text);
+
+	if (end === text.length) return;
+
+	if (parseTraceLine(text.slice(end)).isOk()) appendFileSync(path, "\n");
+	else truncateSync(path, Buffer.byteLength(text.slice(0, end)));
+};
