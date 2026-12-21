@@ -13,6 +13,7 @@ test("a signal or an unhandled rejection that comes before the run started ends 
 	started({ finish: () => void ends.push("finish"), stop: () => void ends.push("stop") });
 	expect(ends).toEqual(["stop"]);
 	process.emit("unhandledRejection", new Error("a background promise failed"));
+	process.emit("unhandledRejection", null);
 	process.emit("SIGUSR1");
-	expect(ends).toEqual(["stop", "stop", "finish"]);
+	expect(ends).toEqual(["stop", "stop", "stop", "finish"]);
 });

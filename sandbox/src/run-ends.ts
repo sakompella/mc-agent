@@ -21,8 +21,8 @@ export const bindRunEnds = (process: Pick<EventEmitter, "on">, signals: readonly
 	};
 
 	for (const signal of signals) process.on(signal, () => ask(ENDS[signal]));
-	process.on("unhandledRejection", (reason: Error) => {
-		console.error(`unhandled rejection; stopping the run: ${reason.stack ?? String(reason)}`);
+	process.on("unhandledRejection", (reason) => {
+		console.error(`unhandled rejection; stopping the run: ${reason instanceof Error ? (reason.stack ?? reason.message) : String(reason)}`);
 		ask("stop");
 	});
 

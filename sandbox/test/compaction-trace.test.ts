@@ -1,4 +1,6 @@
 import { expect, test } from "bun:test";
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText, fauxToolCall, type Message, type TranscriptContext } from "@earendil-works/pi-ai";
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
@@ -65,25 +67,42 @@ test("a compaction's summary requests are trace lines with their tokens, cost an
 	await t.stop();
 }, 60_000);
 
-test("a task child's summary is a trace line under the child's own turn, not the main conversation's", async () => {
+test("a task child's summary is a trace line under the child's own turn, and leaves the main conversation's state dump alone", async () => {
 	const t = await simRuntime({ about: ABOUT });
-	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow: 10_000, maxTokens: 1_000 }] });
+	const faux = fauxProvider({ provider: MODEL.provider, models: [{ id: MODEL.modelId, contextWindow: 20_000, maxTokens: 1_000 }] });
 	const models = createModels();
+	const bashResults: string[] = [];
+	let childReplies = 0;
 
+	writeFileSync(join(t.runtime.layout.workspace, "small.txt"), "north");
 	const text = (message: Message): string => (message.role === "assistant" ? "" : JSON.stringify(message.content));
 	const child = (context: TranscriptContext): boolean => context.messages.some((message) => message.role === "user" && text(message).includes("You are a subagent with task"));
+	const call = (name: string, args: Record<string, string>) => fauxAssistantMessage([fauxToolCall(name, args)], { stopReason: "toolUse" });
 
 	const respond = (context: TranscriptContext) => {
 		faux.appendResponses([respond]);
 
 		if (asksForSummary(context)) return fauxAssistantMessage(fauxText("## Goal\nwalk"));
+		const last = context.messages.at(-1);
 
-		if (child(context))
-			return context.messages.at(-1)?.role === "toolResult" ? fauxAssistantMessage(fauxText("done")) : fauxAssistantMessage([fauxToolCall("read", { path: "nothing.txt" })], { stopReason: "toolUse" });
+		if (child(context)) {
+			childReplies += 1;
 
-		return text(context.messages.at(-1) ?? { role: "user", content: "", timestamp: 0 }).includes("Chat from tester")
-			? fauxAssistantMessage([fauxToolCall("task", { description: "walk", prompt: `walk ${"north ".repeat(400)}` })], { stopReason: "toolUse" })
-			: fauxAssistantMessage(fauxText("ok"));
+			return childReplies === 1
+				? call("write", { path: "big.txt", content: "north ".repeat(7_000) })
+				: childReplies === 2
+					? call("read", { path: "small.txt" })
+					: fauxAssistantMessage(fauxText("done"));
+		}
+
+		if (last?.role === "user") return call("bash", { command: "echo one" });
+
+		if (last?.role === "toolResult" && last.toolName === "task") return call("bash", { command: "echo two" });
+
+		if (last?.role !== "toolResult" || last.toolName !== "bash") return fauxAssistantMessage(fauxText("ok"));
+		bashResults.push(text(last));
+
+		return bashResults.length === 1 ? call("task", { description: "write", prompt: "write big.txt" }) : fauxAssistantMessage(fauxText("ok"));
 	};
 
 	faux.setResponses([respond]);
@@ -101,10 +120,11 @@ test("a task child's summary is a trace line under the child's own turn, not the
 		model: MODEL,
 		alias: "main",
 		instructions: "You play.",
-		compaction: { reserve_tokens: 1_000, background_start_tokens: 100, keep_recent_tokens: 10 },
+		compaction: { reserve_tokens: 1_000, background_start_tokens: 6_000, keep_recent_tokens: 10 },
 		startEnv: () => hostEnv(t.runtime.layout.workspace),
 		startForkEnv: () => hostEnv(t.runtime.layout.workspace, t.runtime.layout.forkSocket),
 		disabled: [],
+		stateDump: true,
 	});
 
 	const lines = () => readTrace(t.runtime.layout.trace);
@@ -112,15 +132,13 @@ test("a task child's summary is a trace line under the child's own turn, not the
 
 	await loop.deliver(testerSays("go"));
 
-	while (
-		!lines().some((line) => line.kind === "turn" && line.name === "task" && lines().some((summary) => summary.kind === "compaction" && summary.parent === line.span)) &&
-		performance.now() < deadline
-	)
-		await Bun.sleep(20);
+	while (bashResults.length < 2 && performance.now() < deadline) await Bun.sleep(20);
 	await loop.stop();
 	const childTurns = lines().flatMap((line) => (line.kind === "turn" && line.name === "task" ? [line.span] : []));
 	const summaries = lines().filter((line) => line.kind === "compaction");
 
-	expect(summaries.some((line) => line.parent !== null && childTurns.includes(line.parent))).toBe(true);
+	expect(summaries.length).toBeGreaterThan(0);
+	expect(summaries.every((line) => line.parent !== null && childTurns.includes(line.parent))).toBe(true);
+	expect(bashResults.map((result) => result.includes("State: "))).toEqual([true, false]);
 	await t.stop();
 }, 60_000);

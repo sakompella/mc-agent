@@ -78,9 +78,9 @@ export const controlOutages = (clock: Clock, effects: OutageEffects, limitMs: nu
 			if (await ended()) return;
 			const taken = await effects.retake(loss);
 
-			if (taken === "foreign") return giveUp(loss, pausedMs(), "foreign");
-
 			if (await ended()) return;
+
+			if (taken === "foreign") return giveUp(loss, pausedMs(), "foreign");
 
 			if (taken === "taken") {
 				const paused = pausedMs();

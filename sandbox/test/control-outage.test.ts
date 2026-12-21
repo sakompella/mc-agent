@@ -75,9 +75,10 @@ test("a session lost again before the outage before it ended its pause waits for
 });
 
 test.each([
-	["the limit passes", "limit"],
-	["game input closes", "closed"],
-] as const)("a retake that takes control back after %s is no regain: the outage is given up on as %s", async (_, why) => {
+	["the limit passes", "limit", "taken"],
+	["game input closes", "closed", "taken"],
+	["game input closes", "closed", "foreign"],
+] as const)("a retake that answers after %s is no regain: the outage is given up on as %s, whatever it answered (%s)", async (_, why, answer) => {
 	const clock = new VirtualClock(0);
 	const log: (string | number)[][] = [];
 	let closed = false;
@@ -91,7 +92,7 @@ test.each([
 				await clock.sleep(why === "limit" ? 3000 : 100);
 				closed = why === "closed";
 
-				return "taken";
+				return answer;
 			},
 			closed: () => closed,
 			began: () => undefined,
