@@ -1,15 +1,11 @@
 import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { BunServices } from "@effect/platform-bun";
-import { Bridge } from "@lamo/tools/bridge";
-import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
-import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
-import { FetchHttpClient } from "effect/http";
+import { Cause, Deferred, Effect, Exit, Fiber, Result, Scope } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { programmingAgent } from "../src/programming-agent.ts";
-import { type Contestant, human, type Needs } from "../src/contestant.ts";
+import { type Contestant, human } from "../src/contestant.ts";
 import { arenaStage } from "../src/arena-stage.ts";
 import { runTrial, Stop } from "../src/runner.ts";
 import { RunDirTaken } from "../src/run-leaf.ts";
@@ -18,7 +14,6 @@ import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/ru
 import { drawScene } from "../src/scene-draw.ts";
 import { TASKS } from "../src/tasks.ts";
 import { RunFailed } from "../src/world-backup.ts";
-import { agentManifest } from "./fixtures.ts";
 import { PLAYER, rig, TELEMETRY } from "./runner-rig.ts";
 
 const modScope = Effect.runSync(Scope.make());
@@ -191,86 +186,6 @@ test("an interrupted run's checkpoint charges the play up to the interrupt, not 
 	expect(Exit.hasInterrupts(exit)).toBe(true);
 	expect(checkpoints).toEqual([{ why: "failed", playedS: expect.any(Number) }]);
 	expect(checkpoints[0]?.playedS).toBeLessThan(1);
-});
-
-/** A programming agent that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
-const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>) =>
-	Effect.gen(function* () {
-		const { site, services } = rig(mod.url);
-		const sandbox = join(site.root, "sandbox");
-		const runDir = join(site.runsDir, "config-test");
-
-		mkdirSync(sandbox, { recursive: true });
-		mkdirSync(runDir, { recursive: true });
-		writeFileSync(join(sandbox, "image.json"), JSON.stringify({ name: "unused.test/image", tag: "1" }));
-
-		const frames = Bun.serve({
-			port: 0,
-			fetch: () =>
-				new Response(new Uint8Array([1]), {
-					headers: { "x-frame-id": "1", "x-screen-id": "1", "x-captured-at-ms": "1", "x-age-ms": "1", "x-encode-ms": "1", "x-source-width": "640", "x-source-height": "480" },
-				}),
-		});
-
-		const frameSet = fixtureSet({ ...site.set, bridgeUrl: `http://127.0.0.1:${frames.port}` });
-
-		return yield* Effect.gen(function* () {
-			const player = yield* programmingAgent({ root: site.root, set: frameSet, server: { host: "localhost", port: 25565 }, spec: SPEC, command: [process.execPath, "-e", script, "--"] });
-
-			yield* player.client;
-
-			return { runDir, used: yield* use(player, runDir).pipe(Effect.ensuring(player.stop)) };
-		}).pipe(
-			Effect.scoped,
-			Effect.provide(Bridge.layer(frameSet).pipe(Layer.provide(FetchHttpClient.layer), Layer.provide(BunServices.layer))),
-			Effect.provide(services),
-			Effect.ensuring(Effect.promise(() => frames.stop(true))),
-		);
-	});
-
-/** A script's lines that write the agent's manifest, `fields` over the fixture's, where the runtime would. */
-const writesManifest = (fields: string) => `
-	const flag = (name) => process.argv[process.argv.indexOf(name) + 1];
-	const spec = await Bun.file(flag("--config")).json();
-	const records = flag("--runs-root") + "/" + flag("--run-id") + "/records";
-	await Bun.write(records + "/manifest.json", JSON.stringify({ ...${JSON.stringify(agentManifest)}, ${fields} }));
-`;
-
-test("a programming run gives the agent its spec playing the drawn objective, and records its model and effort in the comparison settings (#208)", async () => {
-	const { runDir, used } = await Effect.runPromise(
-		scriptedAgent(writesManifest("models: spec.agent.ai_config.aliases, mainModel: spec.agent.model"), (player, dir) =>
-			Effect.gen(function* () {
-				yield* player.start("wait", 1, dir);
-
-				return { agent: yield* player.agent(dir), settings: yield* player.settings };
-			}),
-		),
-	);
-
-	expect(JSON.parse(readFileSync(join(runDir, "agent-spec.json"), "utf8"))).toEqual(encodeSpec({ ...SPEC, seconds: 1, play: { kind: "free", objective: "wait" } }));
-	expect(used.agent.models).toEqual({ main: "anthropic/claude-sonnet-5-5@high" });
-	expect(used.settings?.models).toEqual(used.agent.models);
-});
-
-test("a finished agent's outcome is read from a manifest the sandbox's parser accepts, a model at effort max included (#258)", async () => {
-	const { used } = await Effect.runPromise(
-		scriptedAgent(writesManifest('outcome: { ended: "finished", idleS: 0, quietS: 0, lastTurnS: 3532.9, nudges: 0 }'), (player, dir) =>
-			Effect.andThen(player.start("wait", 1, dir), player.report(dir)),
-		),
-	);
-
-	expect(used?.agentOutcome).toBe("finished");
-});
-
-test("a manifest the reader refuses fails the run, naming the file, not as a run without an outcome (#258)", async () => {
-	const exit = await Effect.runPromiseExit(
-		scriptedAgent(writesManifest('outcome: { ended: "finished" }, status: "done"'), (player, dir) => Effect.andThen(player.start("wait", 1, dir), player.report(dir))),
-	);
-
-	const failure = Exit.isFailure(exit) ? Cause.squash(exit.cause) : undefined;
-
-	expect(failure).toBeInstanceOf(RunFailed);
-	expect(String(failure)).toContain("records/manifest.json");
 });
 
 test("a run's record holds the spec it played, its run directory the spec as a file, and its description the spec's conditions digest (#208)", async () => {

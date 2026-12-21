@@ -115,6 +115,13 @@ const agentEnv = (): Record<string, string> => Object.fromEntries(PASSED_ENV.fla
 const exited = (child: ChildProcess): Effect.Effect<void> =>
 	child.exitCode !== null || child.signalCode !== null ? Effect.void : Effect.callback<void>((resume) => void child.once("exit", () => resume(Effect.void)));
 
+/** SIGKILL to the process group `child` leads, started `detached`; nothing when the group is gone already. */
+const killGroup = (child: ChildProcess): Effect.Effect<void> => {
+	const { pid } = child;
+
+	return pid === undefined ? Effect.void : Effect.ignore(Effect.try(() => process.kill(-pid, "SIGKILL")));
+};
+
 /** Whether the child exited within `wait`. */
 const exitsWithin = (child: ChildProcess, wait: Parameters<typeof Effect.sleep>[0]): Effect.Effect<boolean> => Effect.raceFirst(Effect.as(exited(child), true), Effect.as(Effect.sleep(wait), false));
 
@@ -351,6 +358,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 			frames = undefined;
 		});
 
+		/** The agent gets the SIGTERM, to stop what it started itself; whatever of its process group is left after it exits or the grace is killed. */
 		const stop = Effect.gen(function* () {
 			const running = child;
 
@@ -360,10 +368,9 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 					terminated = true;
 				}
 
-				if (!(yield* exitsWithin(running, STOP_GRACE))) {
-					running.kill("SIGKILL");
-					yield* exited(running);
-				}
+				yield* exitsWithin(running, STOP_GRACE);
+				yield* killGroup(running);
+				yield* exited(running);
 			}
 		}).pipe(Effect.ensuring(stopFrames));
 
@@ -373,7 +380,7 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 
 			if (running === undefined || dir === undefined) return { exit_code: -1, settled: null };
 
-			if (running.pid !== undefined) yield* Effect.sync(() => process.kill(-(running.pid ?? 0), "SIGKILL")).pipe(Effect.ignore);
+			yield* killGroup(running);
 			yield* exited(running);
 			killed = true;
 			const [program = "bun", ...rest] = reconcileCommand;
