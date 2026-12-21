@@ -6,6 +6,8 @@ import type { BotError, BotProblem, BotRefusal } from "./public-bot.ts";
 const busyFailure = (reason: BusyReason | undefined): Failure => {
 	if (reason === "expired") return { code: "timeout", hint: "the client did not apply the input in time: observe to see where things are, then call again" };
 
+	if (reason === "unready") return { code: "busy", hint: "the client cannot take input for a moment: wait a few seconds, observe, then call again" };
+
 	return reason === "unsupported"
 		? { code: "unsupported", hint: "this client cannot take that input: use another way to do it" }
 		: { code: "busy", hint: "too many requests: wait a moment, then call again" };

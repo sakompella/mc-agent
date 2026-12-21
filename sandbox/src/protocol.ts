@@ -223,7 +223,7 @@ export const PlumbingErrorSchema = Type.Union([
 	errorOf("StaleCommand", { phase: PHASE.ownership }),
 	errorOf("StaleScreen", { phase: PHASE.application }),
 	errorOf("ScreenNotClickable", { phase: PHASE.application }),
-	errorOf("Busy", { phase: PHASE.dispatch, reason: Type.Optional(Type.Union([Type.Literal("expired"), Type.Literal("unsupported")])) }),
+	errorOf("Busy", { phase: PHASE.dispatch, reason: Type.Optional(Type.Union([Type.Literal("expired"), Type.Literal("unsupported"), Type.Literal("unready")])) }),
 	errorOf("ClientGone", { phase: PHASE.dispatch }),
 	errorOf("ApplicationUnknown", { phase: PHASE.application, command: Type.String() }),
 	errorOf("Cancelled", { phase: PHASE.ownership, reason: Type.Union([Type.Literal("preempted"), Type.Literal("control-lost")]) }),
