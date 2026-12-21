@@ -245,6 +245,34 @@ describe("the input controller's two slots", () => {
 		expect(b.terminal(second.id)).toEqual([{ kind: "cancelled", reason: "operator-stop" }]);
 		expect(b.input.inspect()).toMatchObject({ hold: null, pulse: null });
 	});
+
+	test.each([
+		["tap", tap],
+		["hold", hold()],
+	] as const)("a %s whose status poll was in flight when a stop cancelled it reports nothing after its cancellation", async (_, intent) => {
+		const b = new Bench();
+		await b.boot();
+		const gate = Promise.withResolvers<void>();
+		const status = b.sim.status.bind(b.sim);
+
+		b.sim.status = async (session) => {
+			await gate.promise;
+
+			return status(session);
+		};
+
+		const action = b.action(intent, 800);
+		await b.clock.until(b.replace(action));
+		await b.clock.advance(50);
+		const stopped = b.input.stop(fenceOf(5), "safety");
+		await b.clock.advance(10);
+		gate.resolve();
+		await b.clock.until(stopped);
+		await b.clock.advance(1000);
+		const after = b.events.slice(b.events.findIndex((e) => e.kind === "action" && e.action === action.id && e.state.kind === "terminal") + 1);
+		expect(b.terminal(action.id)).toEqual([{ kind: "cancelled", reason: "safety" }]);
+		expect(after.filter((e) => e.kind === "action" && e.action === action.id)).toEqual([]);
+	});
 });
 
 const HELD: readonly BridgeKey[] = ["forward", "back", "left", "right", "jump", "sneak", "sprint", "attack", "use"];
