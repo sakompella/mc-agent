@@ -11,6 +11,7 @@ import { RATE_LIMIT_POLICY } from "./models/rate-limit.ts";
 import { type BadSpec, brokerSocketAt, hostPath, imageRef, launch, loadImage, type SandboxSpec, workspaceUnder } from "./launcher.ts";
 import { type Continued, runAgent } from "./agent.ts";
 import { runProgram } from "./program.ts";
+import { bindRunEnds } from "./run-ends.ts";
 import { reconcile } from "./reconcile.ts";
 import { teamAt } from "./team.ts";
 import { newRunId, runLayout } from "./runtime.ts";
@@ -161,6 +162,7 @@ const runProgramCommand = async (): Promise<number> => {
 	const port = bridgePortFor(reads, undefined, bridge, token.value);
 
 	const run = values["run-id"] ?? newRunId(new Date(), "program");
+	const started = bindRunEnds(process, ["SIGINT", "SIGTERM"]);
 
 	const ran = await runProgram(
 		{
@@ -176,9 +178,7 @@ const runProgramCommand = async (): Promise<number> => {
 			controlLeaseMs: controlLeaseMs(),
 			aiConfig: values["ai-config"] === undefined ? undefined : JSON.parse(readFileSync(values["ai-config"], "utf8")),
 		},
-		(kill) => {
-			for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, kill);
-		},
+		(kill) => started({ stop: kill }),
 	);
 
 	if (ran.isErr()) return failed(ran.error.message);
@@ -287,6 +287,7 @@ const runAgentCommand = async (): Promise<number> => {
 	const continued = continuedOf();
 
 	if (continued?.isErr() === true) return failed(`cannot read the run to continue from ${values.continue}: ${continued.error.message}`);
+	const started = bindRunEnds(process, ["SIGUSR1", "SIGINT", "SIGTERM"]);
 
 	const ran = await runAgent(
 		{
@@ -302,11 +303,7 @@ const runAgentCommand = async (): Promise<number> => {
 			continued: continued?.unwrap(),
 			team: team?.unwrap(),
 		},
-		({ finish, stop }) => {
-			process.on("SIGUSR1", finish);
-
-			for (const signal of ["SIGINT", "SIGTERM"] as const) process.on(signal, stop);
-		},
+		started,
 	);
 
 	if (ran.isErr()) return failed(ran.error.message);
