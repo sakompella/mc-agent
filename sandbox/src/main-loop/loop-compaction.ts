@@ -1,10 +1,11 @@
 import type { AssistantMessage, Message, Model, Models } from "@earendil-works/pi-ai";
 import { calculateContextTokens } from "@earendil-works/pi-ai/utils/estimate";
-import { CompactionTask, type ConversationId, defineExtension, defineTool, type Extension, hook, type ToolRegistration } from "@earendil-works/pi-durable";
+import { BACKGROUND_CONTEXT as context } from "@earendil-works/chord/context";
+import { CompactionTask, type ConversationId, defineExtension, defineTool, type Extension, hook, ProviderDoc, type ToolRegistration } from "@earendil-works/pi-durable";
 import { compact, CompactArgs, compactDescription } from "../compact-tool.ts";
 import { compactionFor, gameSummary, pinObjective, reportingSummaries } from "../compaction.ts";
 import { spanId } from "../trace.ts";
-import { deliver, type LoopContext } from "./context.ts";
+import { deliver, type LoopContext, turnOf } from "./context.ts";
 import { traced } from "./tool-call.ts";
 import { duration } from "./prompts.ts";
 import { failed, usageAttrs } from "./turn-trace.ts";
@@ -39,7 +40,7 @@ export type LoopCompaction = {
 	readonly tools: readonly ToolRegistration[];
 	/** The game summary, unless the prompt is `stock`. */
 	readonly extensions: readonly Extension[];
-	/** `models` with each summary traced as a `compaction` line under the main turn. */
+	/** `models` with each summary traced as a `compaction` line under the newest turn of the conversation it summarizes. */
 	readonly models: Models;
 	/** The messages a request of `conversation` is sent: with `stock`, the main one's with the objective pinned (`pinObjective`). */
 	request(messages: readonly Message[], conversation: ConversationId): readonly Message[];
@@ -58,6 +59,16 @@ export const openCompaction = (loop: LoopContext, mainModel: Model<string>, sent
 	const compacted = (): void => {
 		nudges?.compacted();
 		loop.states.forget(loop.root().id);
+	};
+
+	/** The conversation, the main one, a task child or a fork, whose provider session is `sessionId`; none for one not found. */
+	const conversationOf = async (sessionId: string | undefined): Promise<ConversationId | null> => {
+		const { children, forkConversations } = loop.subagents;
+
+		for (const id of [loop.root().id, ...children.keys(), ...[...forkConversations].map((fork) => fork.id)])
+			if (sessionId !== undefined && (await loop.harness().snapshot(ProviderDoc, id, context))?.sessionId === sessionId) return id;
+
+		return null;
 	};
 
 	const compactTool = defineTool({
@@ -82,8 +93,12 @@ export const openCompaction = (loop: LoopContext, mainModel: Model<string>, sent
 			name: "game-summary",
 			hooks: [
 				hook(CompactionTask, {
-					beforeCompact: (summarized, api, hookContext) =>
-						api.conversationId === loop.root().id ? gameSummary(summarized.messages, run, { models: api.models, model: by.model, effort: by.effort ?? "medium", maxTokens }, hookContext) : undefined,
+					beforeCompact: async (summarized, api, hookContext) => {
+						if (api.conversationId !== loop.root().id) return undefined;
+						const sessionId = (await api.snapshot(ProviderDoc, api.conversationId, hookContext))?.sessionId;
+
+						return gameSummary(summarized.messages, run, { models: api.models, model: by.model, effort: by.effort ?? "medium", maxTokens, sessionId }, hookContext);
+					},
 				}),
 			],
 		});
@@ -93,13 +108,15 @@ export const openCompaction = (loop: LoopContext, mainModel: Model<string>, sent
 		settings: shelley ? { ...compaction, backgroundTokens: 0 } : compaction,
 		tools: shelley ? [compactTool] : [],
 		extensions: game ? [summaries()] : [],
-		models: reportingSummaries(options.models, ({ message, start, end }) => {
-			compacted();
+		models: reportingSummaries(options.models, async ({ message, start, end, sessionId }) => {
+			const conversation = await conversationOf(sessionId);
+
+			if (conversation === loop.root().id) compacted();
 
 			return options.runtime.trace({
 				execution: null,
 				span: spanId(),
-				parent: loop.turn,
+				parent: conversation === null ? null : turnOf(loop, conversation),
 				kind: "compaction",
 				name: "summary",
 				start: start.toISOString(),
