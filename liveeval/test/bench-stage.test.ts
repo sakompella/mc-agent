@@ -37,6 +37,24 @@ test("free play applies its rules, defaults to normal/noon, and versions differe
 	expect(observed.overridden.task.version).not.toBe(observed.ordinary.task.version);
 });
 
+test("free play records the rules its task world was given, phantoms off among them", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };
+
+	const { stage, sent } = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = yield* freeStage(site, { objective: "Dig.", advancement: undefined, template, templates: site.root, server: site.root }, person, { seconds: 600 });
+
+		yield* free.build([PLAYER], site.root, () => Effect.void);
+
+		return { stage: free, sent: [...game.commands] };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(stage.restoration.world_settings).toContain("execute in minecraft:bench_task run difficulty normal");
+	expect(stage.restoration.world_settings).toContain("execute in minecraft:bench_task run gamerule spawn_phantoms false");
+	expect(sent).toEqual(expect.arrayContaining([...stage.restoration.world_settings]));
+});
+
 test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
 	const { site, game, services } = rig(NO_BRIDGE);
 	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };

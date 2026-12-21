@@ -26,6 +26,9 @@ const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => 
 
 const sendAll = (texts: ReadonlyArray<string>) => Effect.forEach(texts, send, { discard: true });
 
+/** Phantoms come to a player who has not slept for three game days, which the player's statistic counts over every run before; a task world has none. */
+const NO_PHANTOMS = `execute in ${WORLD_KEY} run gamerule spawn_phantoms false`;
+
 /** The task section's `rules` for a run that adds respawn protection to the task's own rules; no `rules` for one that adds none. */
 const protectionRule = (protection: number | undefined): Pick<TaskSection, "rules"> => {
 	if (protection === undefined) return {};
@@ -83,6 +86,8 @@ export const benchStage = (
 		const telemetry = yield* Telemetry;
 		const main = site.set.player;
 		const [sx, sz] = template.start;
+		/** The task world's rules: what the build sets and what the trial description records. */
+		const worldSettings = [...rulesCommands(task.rules), NO_PHANTOMS];
 
 		const chat = telemetry.events(serverRunId(runId)).pipe(
 			Effect.map((text) => serverEvents(text).flatMap((event) => spokenIn(event) ?? [])),
@@ -111,7 +116,7 @@ export const benchStage = (
 			},
 			verifier: verifierId(task.name, task.revision),
 			verifierSpec: draw.verifier,
-			restoration: { method: "world-template", template: { name: template.name, seed: template.seed, sha256: template.sha256 }, world_settings: WORLD_SETTINGS },
+			restoration: { method: "world-template", template: { name: template.name, seed: template.seed, sha256: template.sha256 }, world_settings: worldSettings },
 			scoring: benchScoring(draw.verifier, chat, [sx + 0.5, sz + 0.5], task.rules.one_life),
 			region: undefined,
 			plan: planOf(options.kill),
@@ -127,7 +132,7 @@ export const benchStage = (
 			build: (players, runDir, started) =>
 				Effect.gen(function* () {
 					yield* preparePlayers(main, players);
-					yield* sendAll(rulesCommands(task.rules));
+					yield* sendAll(worldSettings);
 
 					for (const step of draw.setup) yield* step.kind === "place" ? placeAt(step.dx, step.dz, step.command) : send(step.command);
 					yield* prepareVerifier(draw.verifier);
@@ -182,7 +187,7 @@ export const benchStage = (
 const FREE_RULES: Rules = { difficulty: "normal", time: 6000, daylight_cycle: true, mobs: true, kit: [], one_life: false };
 
 /** Bump when what free play sets up or how it scores changes. */
-const FREE_REVISION = 1;
+const FREE_REVISION = 2;
 
 /** Free play of an objective on a template's natural terrain: done once the player has `advancement` if one is named, else played to its cap. */
 export const freeStage = (
