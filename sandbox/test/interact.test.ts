@@ -189,11 +189,12 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("property: whatever interactions and clicks a program sends at once, every result fits its closed schema", async () => {
-		const sdk = await run.control();
 		const button = gs.sampledFrom<"attack" | "use">(["attack", "use"]);
 
 		await hegel.testAsync(
 			async (tc) => {
+				// Each case is a program of its own, so failed outcomes of earlier cases do not add up to one execution's refusal limit.
+				const sdk = await run.control();
 				const screen = (await seen(sdk)).screen?.id ?? 1;
 
 				const calls = tc.draw(
@@ -221,7 +222,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 			},
 			{ testCases: 15 },
 		);
-		await inGame(sdk);
+		await inGame(await run.control());
 	}, 60_000);
 
 	test("an interaction is one game-action trace line holding its input and its receipt", async () => {
@@ -274,6 +275,27 @@ test("a click chosen on a screen goes to that screen, though an observation of a
 	const [clicked, observed] = await Promise.all([guiClick(game, "race", fence(1), { target: { group: "hotbar", index: 0 }, screen: chosen.screenId ?? 0 }), game.observe()]);
 
 	expect(observed?.screen?.id).toBe(newer.screenId ?? undefined);
+	expect(clicked).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
+	expect(world.clicks).toEqual([]);
+	sim.stop();
+});
+
+test("a slot click on a frame that came without its screen state, as when a menu kept changing between the reads, is StaleScreen and reaches no screen", async () => {
+	const world = new World();
+	const sim = new QueuedFrames({ clock: systemClock, world });
+
+	void sim.start();
+	world.screen = "inventory";
+	await Bun.sleep(120);
+	const frame = (await sim.newestFrame()).unwrap();
+
+	if (frame === null) throw new Error("the simulator drew no frame");
+	const game = new Game(sim, systemClock);
+
+	(await game.start()).unwrap();
+	sim.answers.push({ ...frame, screen: null });
+	const clicked = await guiClick(game, "unpaired", fence(1), { target: { group: "hotbar", index: 0 }, screen: frame.screenId ?? 0 });
+
 	expect(clicked).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
 	expect(world.clicks).toEqual([]);
 	sim.stop();

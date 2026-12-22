@@ -88,17 +88,19 @@ describe("bot steps against the game simulator", () => {
 		expect(run.sim.applied.length).toBe(applied);
 	}, 15_000);
 
-	test("mine goes on while the crosshair stays on the log although its distance in blocks changes, and ends once the log is gone", async () => {
+	test("mine ends at the first break although the block behind has the same name: the crosshair's distance grows, and after says a block broke", async () => {
 		await fresh((world) => {
 			world.distance = 1;
 		});
 		setTimeout(() => void (run.world.crosshairBlocks = 2), 300);
-		const after = await afterOf(await sdk.bot.mine());
+		const start = performance.now();
+		const after = await afterOf(await sdk.bot.mine({ pickupMs: 0 }));
 
 		run.world.crosshairBlocks = 1;
+		expect(performance.now() - start).toBeLessThan(1200);
 		expect(after.endedBy).toBe("until");
-		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "nothing" } });
-		expect(after.changed.inventory).toEqual([{ group: "hotbar", index: 0, to: stack("oak_log", 1) }]);
+		expect(after.broke).toBe(true);
+		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "target", name: "oak_log", blocks: 2, inReach: true } });
 	}, 15_000);
 
 	test("mine waits pickupMs for a drop that does not come, none when it is 0, and says so with a bad pickupMs", async () => {
@@ -121,6 +123,16 @@ describe("bot steps against the game simulator", () => {
 		expect(await mineUntilGone(1500)).toBeGreaterThan(1700);
 		expect(await sdk.bot.mine({ pickupMs: -1 })).toMatchObject({ status: "error", error: { kind: "BadArgument", field: "pickupMs" } });
 	}, 20_000);
+
+	test("a held step's looks while it walks read the frame without its image: only the observations before and after it carry one", async () => {
+		await fresh();
+		run.sim.pixelsAsked.splice(0);
+		await afterOf(await sdk.bot.walk({ forward: 1, maxMs: 1000 }));
+		const asked = run.sim.pixelsAsked.splice(0);
+
+		expect(asked.filter((pixels) => !pixels).length).toBeGreaterThan(5);
+		expect(asked.filter((pixels) => pixels).length).toBeLessThanOrEqual(4);
+	}, 15_000);
 
 	test("walk takes forward and strafe as 0 unless given", async () => {
 		await fresh();

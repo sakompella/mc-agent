@@ -1,0 +1,179 @@
+import { expect, test } from "bun:test";
+import { Result } from "better-result";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { attackDrive } from "../../mcsdk/src/attack.ts";
+import { mineStep } from "../../mcsdk/src/mining.ts";
+import { heldStep, type StepKit } from "../../mcsdk/src/steps.ts";
+import type { Applied, Core, Crosshair, Held, HelperRead, Observation, Outcome } from "../../mcsdk/src/public.ts";
+import { connect } from "../../mcsdk/src/client.ts";
+
+const FRAME: Observation = {
+	frame: "1:1",
+	width: 854,
+	height: 480,
+	capturedAt: "2026-12-20T00:00:00Z",
+	screen: { id: 1, kind: "game" },
+	hud: { health: 20, hunger: 20, armor: 0, xpLevel: 0 },
+	slots: [],
+};
+
+/** A player the fake moves: the keys held now, every hold, click and stop it was sent, the reads of every poll, and how many full observes it answered. */
+type Played = { held: boolean; holds: number; clicks: number[]; stops: number[]; polls: HelperRead[][]; observes: number };
+
+/** A kit over the fake core, and what the fake was sent. */
+type Fake = { kit: StepKit; played: Played };
+
+/** A kit over a fake core whose holds last until their duration or a stop, and whose polls answer `seen` for the poll's number. */
+const fakeKit = (seen: (poll: number) => Observation = () => FRAME): Fake => {
+	const played: Played = { held: false, holds: 0, clicks: [], stops: [], polls: [], observes: 0 };
+	let release = (): void => undefined;
+	let command = 0;
+	const applied = () => ({ command: `c${++command}`, appliedAt: performance.now() });
+
+	const hold = async (durationMs: number): Promise<Outcome<Held>> => {
+		played.held = true;
+		played.holds++;
+
+		const stopped = await new Promise<boolean>((done) => {
+			const timer = setTimeout(() => done(false), durationMs);
+
+			release = () => {
+				clearTimeout(timer);
+				done(true);
+			};
+		});
+
+		played.held = false;
+
+		return Result.ok({ ...applied(), ended: stopped ? "stopped" : "duration", settled: Promise.resolve(Result.ok({})) });
+	};
+
+	const click = async (): Promise<Outcome<Applied>> => {
+		played.clicks.push(performance.now());
+
+		return Result.ok(applied());
+	};
+
+	const core: Core = {
+		...connect(join(tmpdir(), "held-step-no-broker.sock")).core,
+		move: ({ durationMs }) => hold(durationMs),
+		// SAFETY: a held button answers Held and a click Applied, the types interact gives each input.
+		interact: (input) => ("hold" in input ? hold(input.durationMs) : click()) as never,
+		stop: async () => {
+			played.stops.push(performance.now());
+			release();
+
+			return Result.ok(applied());
+		},
+	};
+
+	const observe = async (): Promise<Outcome<Observation>> => {
+		played.observes++;
+
+		return Result.ok(seen(played.polls.length));
+	};
+
+	const poll = async (reads: readonly HelperRead[]): Promise<Outcome<Observation>> => {
+		played.polls.push([...reads]);
+
+		return Result.ok(seen(played.polls.length));
+	};
+
+	return { kit: { core, observe, poll }, played };
+};
+
+test("an until that throws on its second call stops the walk at once, and the step rejects with its error once the keys are up", async () => {
+	const { kit, played } = fakeKit();
+	let calls = 0;
+
+	const until = () => {
+		if (++calls === 2) throw new Error("bad until");
+
+		return false;
+	};
+
+	const started = performance.now();
+	const step = heldStep(kit, FRAME, { keys: { forward: 1, strafe: 0 }, walks: true }, { until, maxMs: 60_000 });
+
+	step.catch(() => undefined);
+	await Bun.sleep(300);
+	expect(played.held).toBe(false);
+	expect(played.holds).toBe(1);
+	expect(played.stops[0] ?? Number.POSITIVE_INFINITY).toBeLessThan(started + 250);
+	await expect(step).rejects.toThrow("bad until");
+});
+
+test("a held step's polls read only what its guards and until need: the height grid for a guarded walk, nothing for a held button, everything for a caller's until", async () => {
+	const polled = async (drive: Parameters<typeof heldStep>[2], options: Partial<Parameters<typeof heldStep>[3]>): Promise<HelperRead[][]> => {
+		const { kit, played } = fakeKit();
+
+		(await heldStep(kit, FRAME, drive, { maxMs: 120, ...options })).unwrap("step");
+
+		return played.polls;
+	};
+
+	const walk = { keys: { forward: 1, strafe: 0 }, walks: true } as const;
+
+	expect(new Set((await polled(walk, {})).map((reads) => reads.join()))).toEqual(new Set(["heightGrid"]));
+	expect(new Set((await polled(walk, { guards: { water: false, lava: false, drop: false } })).map((reads) => reads.join()))).toEqual(new Set([""]));
+	expect(new Set((await polled({ button: "use" }, {})).map((reads) => reads.join()))).toEqual(new Set([""]));
+	expect((await polled({ button: "use" }, { until: () => false }))[0]).toContain("around");
+	expect((await polled({ button: "use" }, { until: () => false, needs: ["crosshair"] }))[0]).toEqual(["crosshair"]);
+});
+
+test("mine ends at the first block it breaks, though the next block behind it has the same name", async () => {
+	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
+	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2) }));
+	const mined = (await mineStep(kit, { maxMs: 5000, pickupMs: 0 })).unwrap("mine");
+	const after = (await mined.after).unwrap("after");
+
+	expect(after.endedBy).toBe("until");
+	expect(played.holds).toBe(1);
+	expect(played.stops).toHaveLength(1);
+});
+
+test("mine's pickup wait polls only the reads that show dropped items, and observes once for the frame it ends on", async () => {
+	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
+	const cobblestone = [{ group: "inventory", index: 0, item: { name: "cobblestone", count: 1 } }] as const;
+	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2), inventory: poll < 7 ? [] : [...cobblestone] }));
+	const mined = (await mineStep(kit, { maxMs: 5000, pickupMs: 1000 })).unwrap("mine");
+	const after = (await mined.after).unwrap("after");
+
+	expect(after.changed.inventory).toHaveLength(1);
+	expect(played.polls.slice(4)).toEqual([
+		["entities", "itemNames"],
+		["entities", "itemNames"],
+		["entities", "itemNames"],
+	]);
+	expect(played.observes).toBe(3);
+});
+
+test("hold attack on a mob in the crosshair clicks at the held item's cooldown instead of holding, ends within a poll of its until, and on a block holds", async () => {
+	const zombie: Observation = {
+		...FRAME,
+		crosshair: { kind: "target", name: "zombie", blocks: 2, inReach: true },
+		entities: [{ kind: "zombie", box: { left: 400, top: 200, right: 460, bottom: 330 } }],
+	};
+
+	const { kit, played } = fakeKit(() => zombie);
+
+	(await heldStep(kit, zombie, attackDrive(zombie), { maxMs: 1000 })).unwrap("fight");
+	expect(played.holds).toBe(0);
+	expect(played.clicks.length).toBeGreaterThanOrEqual(3);
+	expect(played.clicks.length).toBeLessThanOrEqual(4);
+	expect(played.clicks.slice(1).every((at, i) => at - (played.clicks[i] ?? 0) >= 250)).toBe(true);
+
+	const armed: Observation = { ...zombie, hotbar: { slots: [{ name: "iron_sword", count: 1 }, null, null, null, null, null, null, null, null], selected: 0 } };
+	const fighting = fakeKit(() => armed);
+	const started = performance.now();
+
+	(await heldStep(fighting.kit, armed, attackDrive(armed), { maxMs: 5000, until: () => true })).unwrap("ended fight");
+	expect(performance.now() - started).toBeLessThan(300);
+	expect(fighting.played.clicks).toHaveLength(1);
+	expect(fighting.played.stops).toHaveLength(0);
+
+	const log: Observation = { ...FRAME, crosshair: { kind: "target", name: "oak_log", blocks: 2, inReach: true }, entities: [] };
+
+	expect(attackDrive(log)).toEqual({ button: "attack" });
+});

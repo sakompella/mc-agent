@@ -56,7 +56,7 @@ const pickUp = async (run: GatherRun, seen: Observation, held: number, away: num
 			run.kit,
 			seen,
 			{ keys: { forward: 1, strafe: 0 }, walks: true },
-			{ maxMs: budget(run, ms), guards: run.guards, signal: run.signal, until: ({ changed }) => gainIn(run, changed) > 0 },
+			{ maxMs: budget(run, ms), guards: run.guards, signal: run.signal, needs: [], until: ({ changed }) => gainIn(run, changed) > 0 },
 		),
 	);
 

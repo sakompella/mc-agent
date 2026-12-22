@@ -39,8 +39,8 @@ const choices = {
 	"ask-main": "The picture is unclear, or the instruction no longer fits it. Ask the main model",
 } satisfies Record<keyof typeof actions, string>;
 
-/** How a reflex ends on the failure of its held drive: `cancelled` when its control went, else with the failure. */
-const driveEnd = (failure: PlumbingError): ReflexOutcome =>
+/** How a reflex ends on the failure of a call that needs control (its drive, a look or a stop): `cancelled` when its control went, else with the failure. */
+const failedEnd = (failure: PlumbingError): ReflexOutcome =>
 	failure.kind === "NoControl" || failure.kind === "Preempted" || failure.kind === "Cancelled" ? Result.ok({ ended: "cancelled" }) : Result.err(failure);
 
 const sameDrive = (action: Drive, drive: Drive | null): boolean => drive !== null && action.forward === drive.forward && action.strafe === drive.strafe && action.jump === drive.jump;
@@ -137,18 +137,20 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 				drive = action;
 				const stopped = await core.stop();
 
-				if (stopped.isErr()) return Result.err(stopped.error);
+				if (stopped.isErr()) return failedEnd(stopped.error);
 				await held;
 				held = renew(generation);
 			} else if (action.kind === "look") {
-				const looked = await within(core.look({ yaw: action.yaw, pitch: 0 }));
+				const looked = await bounded(core.look({ yaw: action.yaw, pitch: 0 }));
 
-				if (looked.isErr()) return looked.error;
+				if ("ended" in looked) return Result.ok(looked);
+
+				if (looked.isErr()) return failedEnd(looked.error);
 			} else if (action.kind === "stop") {
 				drive = null;
 				const stopped = await core.stop();
 
-				if (stopped.isErr()) return Result.err(stopped.error);
+				if (stopped.isErr()) return failedEnd(stopped.error);
 			}
 
 			return null;
@@ -156,7 +158,7 @@ export const reflexMember = (core: Core, ai: Pick<Mcsdk["ai"], "decide">): Refle
 
 		try {
 			while (!over()) {
-				if (movement.failure !== null) return driveEnd(movement.failure);
+				if (movement.failure !== null) return failedEnd(movement.failure);
 				const action = await decide();
 
 				if (action.isErr()) return action.error;

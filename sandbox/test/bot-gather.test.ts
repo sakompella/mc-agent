@@ -61,7 +61,7 @@ describe("gather and cancellation against the game simulator", () => {
 					return { ...seen, screen: { id: 1, kind: "game" }, crosshair: { kind: "target", name: "oak_log", blocks: 2, inReach: true } };
 				});
 
-			const step = await gatherStep({ core: sdk.core, observe }, "oak_log", { count: 3 });
+			const step = await gatherStep({ core: sdk.core, observe, poll: observe }, "oak_log", { count: 3 });
 			const after = (await step.unwrap().after).unwrap();
 
 			expect(after.gathered?.got).toBe(0);

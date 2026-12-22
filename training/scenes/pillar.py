@@ -20,7 +20,7 @@ ANCHORS = (
     ("mcsdk/README.md", "It never digs, bridges, pillars or finds a path"),
     (
         "mcsdk/README.md",
-        "A next block with the same id reads as the same crosshair, so `mine` keeps digging until the id differs",
+        "A next block with the same id is farther, so `mine` ends at the first",
     ),
 )
 
@@ -241,7 +241,7 @@ def dig_and_climb(rng: random.Random) -> Scene:
     )
     steps = (
         Step(
-            thinking="Dig down first. With the camera straight down (absolute `aim`, pitch 90) the crosshair meets the block under my feet; breaking it drops me into its place. `bot.mine` would not stop there: the next block down has the same id, which reads as the same crosshair, so it keeps digging. I hold attack with `bot.hold` until a hotbar count rises instead, one block per step. I say each step in chat only after the program sees it happen, a dirt block arriving in the hotbar, so no line claims a step that did not happen.",
+            thinking="Dig down first. With the camera straight down (absolute `aim`, pitch 90) the crosshair meets the block under my feet; breaking it drops me into its place. `bot.mine` would end there too, at the first block it breaks, since the next block down is farther. I hold attack with `bot.hold` until a hotbar count rises instead, one block per step, so each step ends with the dirt seen in the hotbar. I say each step in chat only after the program sees it happen, a dirt block arriving in the hotbar, so no line claims a step that did not happen.",
             text=f"Digging {count} blocks straight down, saying each one after it is verified.",
             calls=dug,
             results=dug_out,
