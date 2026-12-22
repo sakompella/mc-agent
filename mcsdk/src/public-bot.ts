@@ -38,7 +38,7 @@ export type Guard = "damage" | "air" | "screen" | "death" | "water" | "lava" | "
 export type Guards = { readonly [G in Guard]?: boolean };
 
 /**
- * What ended a bot step: a guard; `until`, its condition (for `mine`, the crosshair's change; for `eat`, hunger rising or the food's count falling); `limit`, its `maxMs`;
+ * What ended a bot step: a guard; `until`, its condition (for `mine`, its first block breaking; for `eat`, hunger rising or the food's count falling); `limit`, its `maxMs`;
  * `blocked`, a walk whose feet stopped moving; `done`, a run of clicks or keys that went through (for `gather`, as many blocks as asked for); `no-result`, a craft whose grid made nothing, its stacks moved back out;
  * `cancelled`, the step's `signal` aborted, its keys released at once; `no-target`, a `gather` that saw no more of its block to reach.
  */
