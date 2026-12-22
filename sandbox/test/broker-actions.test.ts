@@ -4,6 +4,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { World } from "./sim/world.ts";
 import { connect } from "../../mcsdk/src/client.ts";
+import { failureOf } from "../../mcsdk/src/failures.ts";
 import { fairState, stateText } from "../../mcsdk/src/state.ts";
 import type { BridgeKey } from "../src/bridge/port.ts";
 import { type SimRun, simRun } from "./support.ts";
@@ -331,15 +332,20 @@ test("a client whose mod predates aim refuses it as BadArgument saying so, and a
 	}
 });
 
-test.each(["expired", "unsupported"] as const)("an input the client refuses as %s is Busy with that reason, for the SDK caller and in the trace", async (reason) => {
+test.each([
+	["expired", "expired", "timeout"],
+	["unsupported", "unsupported", "unsupported"],
+	["boot-mismatch", "unready", "busy"],
+] as const)("an input the client refuses as %s is Busy (%s), for the SDK caller and in the trace, and a bot call's code is %s", async (refusal, reason, code) => {
 	const run = await simRun();
 
 	try {
 		const sdk = await run.control();
 
-		run.sim.submit = async (args) => Result.ok({ commandId: args.commandId, boot: run.sim.boot, duplicate: false, result: "rejected", reason });
+		run.sim.submit = async (args) => Result.ok({ commandId: args.commandId, boot: run.sim.boot, duplicate: false, result: "rejected", reason: refusal });
 		expect(await sdk.core.move({ forward: 1, strafe: 0, durationMs: 100 })).toEqual(Result.err({ kind: "Busy", phase: "dispatch", reason }));
 		expect(run.lines().find((line) => line.kind === "game-action" && line.name === "move")?.attrs).toMatchObject({ error: "Busy", reason });
+		expect(failureOf({ kind: "Busy", phase: "dispatch", reason }).code).toBe(code);
 	} finally {
 		await run.stop();
 	}

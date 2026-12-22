@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
@@ -8,7 +8,7 @@ import type { BashRecord } from "../src/bash.ts";
 import { runLabel } from "../src/launcher.ts";
 import { processStart, reconcile, type ReconcileDeps, writeHostRecord } from "../src/reconcile.ts";
 import type { RunLayout } from "../src/runtime.ts";
-import { openTraceFile } from "../src/trace.ts";
+import { openTraceFile, readTraceFile } from "../src/trace.ts";
 import { ModBridge } from "./sim/mod-bridge.ts";
 import { tempRun } from "./support.ts";
 
@@ -136,6 +136,25 @@ test("reconcile touches nothing of a run whose runtime is alive", async () => {
 		expect((await reconcile(run.layout, fakeContainers(new Map()))).isErr()).toBe(true);
 		expect(bridge.session).toBe(session);
 		expect(readFileSync(run.layout.manifest, "utf8")).toBe(manifest);
+	} finally {
+		run.remove();
+		bridge.stop();
+	}
+});
+
+test("a trace whose last line a crash cut short: reconcile skips that line, cuts it off and ends the open execution on a line of its own", async () => {
+	const bridge = new ModBridge(TOKEN);
+	const run = tempRun("reconcile-test-");
+
+	try {
+		await deadRun(run.layout, bridge, bridge.acquire(["forward"]), [], [false]);
+		appendFileSync(run.layout.trace, '{"run":"run-1","execution":"x0","sp');
+
+		expect((await reconcile(run.layout, fakeContainers(new Map()))).unwrap()).toMatchObject({ executions: ["x0"], failures: [] });
+		expect(readTraceFile(run.layout.trace).map((line) => [line.execution, line.kind, line.status])).toEqual([
+			["x0", "event", "ok"],
+			["x0", "execution", "interrupted"],
+		]);
 	} finally {
 		run.remove();
 		bridge.stop();

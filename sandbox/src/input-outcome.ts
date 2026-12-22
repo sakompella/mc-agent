@@ -18,9 +18,9 @@ const REJECTED: Record<Rejection, sdk.PlumbingError> = {
 	unsupported: { kind: "Busy", phase: "dispatch", reason: "unsupported" },
 	"bad-sequence": { kind: "Busy", phase: "dispatch" },
 	"unknown-input": { kind: "BadArgument", phase: "validation", field: "input", message: "the client's mod is older than this broker and does not know the input" },
-	"stale-frame": { kind: "ClientGone", phase: "dispatch" },
-	capability: { kind: "ClientGone", phase: "dispatch" },
-	"clock-uncertain": { kind: "ClientGone", phase: "dispatch" },
+	"stale-frame": { kind: "Busy", phase: "dispatch", reason: "unready" },
+	capability: { kind: "Busy", phase: "dispatch", reason: "unready" },
+	"clock-uncertain": { kind: "Busy", phase: "dispatch", reason: "unready" },
 };
 
 /** What became of an input once it ended. A hold whose application was never seen is unknown, never applied. */

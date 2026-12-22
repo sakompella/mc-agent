@@ -91,7 +91,9 @@ export const openTaskTool = (loop: LoopContext, tools: readonly ToolRegistration
 		if (args.fork === true && args.task_id !== undefined) return { text: "fork starts a new task: it can't be given with task_id.", ok: false };
 		const known = args.task_id === undefined ? undefined : loop.subagents.tasks.get(args.task_id);
 
-		if (known !== undefined && known.turn !== null) return steer(known, args.prompt);
+		if (known?.state === "running") return steer(known, args.prompt);
+
+		if (known?.state === "finishing") return { text: `Task ${known.id} is ending its turn: resume it once its end arrives.`, ok: false };
 		const startEnv = options.startForkEnv;
 
 		if (startEnv === undefined) return { text: "No environment is configured for subagents.", ok: false };
@@ -114,8 +116,17 @@ export const openTaskTool = (loop: LoopContext, tools: readonly ToolRegistration
 
 		child.turn = turn;
 
-		if (args.background !== true) return answerOf(loop, child, turn, attrs, signal);
-		void turn.then((end) => (loop.postRun === null ? deliver(loop, { kind: "task-ended", task: child.id, description: args.description, turn: number, end }) : undefined));
+		/** The turn's end, also when it threw, which only the end of its container can: logged, and the end the main conversation hears. */
+		const ended = turn.catch((error: Error): TaskEnd => {
+			console.error(`main loop: task ${child.id}, turn ${number}: ${error.message}`);
+
+			return { state: "error", text: `Subagent failed (task_id: ${child.id}): ${error.message}` };
+		});
+
+		if (args.background !== true) return answerOf(loop, child, ended, attrs, signal);
+		void ended
+			.then((end) => (loop.postRun === null ? deliver(loop, { kind: "task-ended", task: child.id, description: args.description, turn: number, end }) : undefined))
+			.catch((error: Error) => console.error(`main loop: task ${child.id}'s end did not reach the main conversation: ${error.message}`));
 
 		return { text: taskText(child.id, "running", TASK_STARTED, "Background task started"), ok: true, attrs };
 	};

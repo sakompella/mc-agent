@@ -13,7 +13,7 @@ export type Span = readonly [start: number, end: number];
 /**
  * When the agent could not act, from its run's records: the window of play, from the runtime's start to its post-run turn (or its end), and within it the
  * rate-limit pauses (the first wait to the resume; one never resumed lasts to the window's end), the control outages (`control-lost` to `control-regained` or `control-give-up`;
- * one still open lasts to the end), the client outages (a run of `ClientGone` failures with no answered request between them, from the first to the last)
+ * one still open lasts to the end), the client outages (a run of `ClientGone` or `Busy` `unready` failures with no answered request between them, from the first to the last)
  * and the model outages (from a main turn that failed with an error other than a rate limit or an abort to the start of the next answered main turn; one never
  * answered again lasts to the end).
  */
@@ -71,8 +71,9 @@ const seconds = (spans: ReadonlyArray<Span>): number => merged(spans).reduce((to
 /** The finished stretches and the one still open (`since`), which lasts to `end`. */
 const upTo = (stretches: ReadonlyArray<Span>, since: number | undefined, end: number): ReadonlyArray<Span> => (since === undefined ? stretches : [...stretches, [since, end]]);
 
+/** A request the client could not take: it was gone, or could not take input for a moment (`Busy`, `unready`). */
 const clientGone = (line: TraceLine): boolean =>
-	(line.kind === "game-action" && line.status === "error" && line.attrs["error"] === "ClientGone") ||
+	(line.kind === "game-action" && line.status === "error" && (line.attrs["error"] === "ClientGone" || (line.attrs["error"] === "Busy" && line.attrs["reason"] === "unready"))) ||
 	(line.kind === "event" && line.name === "observe" && line.status === "refused" && line.attrs["code"] === "client-gone");
 
 const answered = (line: TraceLine): boolean => (line.kind === "game-action" || line.kind === "observation") && line.status === "ok";

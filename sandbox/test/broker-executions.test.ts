@@ -65,6 +65,20 @@ describe("the broker on real sockets, against the game simulator", () => {
 		await stopping.stop();
 	});
 
+	test("a hello that reaches the broker as the run stops starts no execution that the stop leaves open", async () => {
+		const stopping = await simRun();
+		const connection = rawConnection(stopping.layout.socket);
+
+		expect(await connection.send({ id: "p", kind: "ping" })).toMatchObject({ ok: true });
+		connection.socket.write(`${JSON.stringify({ id: "late", kind: "hello" })}\n`);
+		await stopping.broker.stop();
+		await Bun.sleep(200);
+		const started = stopping.lines().flatMap((line) => (line.name === "hello" && line.status === "ok" && line.execution !== null ? [line.execution] : []));
+
+		expect(started.filter((execution) => !stopping.lines().some((line) => line.kind === "execution" && line.execution === execution))).toEqual([]);
+		await stopping.stop();
+	});
+
 	test("repeated refusals close only the offending execution and bound its trace", async () => {
 		const connection = await rawExecution(run.layout.socket);
 		const other = await rawExecution(run.layout.socket);

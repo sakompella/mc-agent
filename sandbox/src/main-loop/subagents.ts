@@ -11,10 +11,20 @@ import { aborting } from "./turn-trace.ts";
 export type TaskEnd = { state: "completed" | "error"; text: string };
 
 /**
- * A subagent the task tool started: its task id, its conversation, the container of its turn in progress, that turn's end while it runs, the span of the
- * task call that started or resumed it, and how many prompts it got.
+ * A subagent the task tool started: its task id, its conversation, the container of its turn in progress, that turn's end until its container is gone, the
+ * span of the task call that started or resumed it, and how many prompts it got. `state` is `running` while its turn runs, `finishing` from the turn's end
+ * until its container is gone, and `idle` between turns: only a running child is steered, and only an idle one starts a turn.
  */
-export type TaskChild = { id: string; description: string; conversation: Conversation; env: SandboxEnv | null; turn: Promise<TaskEnd> | null; parent: string; prompts: number };
+export type TaskChild = {
+	id: string;
+	description: string;
+	conversation: Conversation;
+	env: SandboxEnv | null;
+	state: "idle" | "running" | "finishing";
+	turn: Promise<TaskEnd> | null;
+	parent: string;
+	prompts: number;
+};
 
 /**
  * The main conversation's subagents: the task children by task id and by conversation, each kept for the run, to be resumed, and running a container only
@@ -61,22 +71,31 @@ const taskEnd = async (child: TaskChild): Promise<TaskEnd> => {
 export const runTaskTurn = async (loop: LoopContext, child: TaskChild, prompt: string, number: number, startEnv: () => Promise<SandboxEnv>, release: () => void): Promise<TaskEnd> => {
 	const running = loop.stops.begin();
 
+	child.state = "running";
+
 	try {
 		child.env = await startEnv();
 
 		if (!loop.open) return { state: "error", text: "Task cancelled" };
 		await child.conversation.submit({ type: "input", content: prompt, requestId: `${child.id}-${number}` }, context);
 		await child.conversation.waitForIdle(context);
+		child.state = "finishing";
 
 		return await taskEnd(child);
 	} catch (error) {
 		return { state: "error", text: `Subagent failed (task_id: ${child.id}): ${error instanceof Error ? error.message : String(error)}` };
 	} finally {
-		child.turn = null;
+		child.state = "finishing";
 		release();
 		running();
-		await child.env?.cleanup(context);
-		child.env = null;
+
+		try {
+			await child.env?.cleanup(context);
+		} finally {
+			child.env = null;
+			child.turn = null;
+			child.state = "idle";
+		}
 	}
 };
 
@@ -112,7 +131,7 @@ export const startChild = async (
 		await applyToolPolicy(conversation, options.disabled);
 	}
 
-	const child: TaskChild = { id: `task-${subagents.tasks.size + 1}`, description, conversation, env: null, turn: null, parent, prompts: 0 };
+	const child: TaskChild = { id: `task-${subagents.tasks.size + 1}`, description, conversation, env: null, state: "idle", turn: null, parent, prompts: 0 };
 
 	subagents.tasks.set(child.id, child);
 	subagents.children.set(conversation.id, child);

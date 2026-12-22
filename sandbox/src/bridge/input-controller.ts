@@ -36,7 +36,8 @@ type InputDeps = {
 	config?: InputConfig;
 };
 
-type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; answer: (state: ActionState) => void };
+/** An action in its slot. `over` once its terminal event went out: nothing of it is reported after that. */
+type Running = { action: AcceptedAction; abort: AbortController; commandPrefix: string; answer: (state: ActionState) => void; over: boolean };
 
 const oneShot = (intent: Exclude<MotorIntent, { kind: "keys" }>): BridgeInput => {
 	switch (intent.kind) {
@@ -176,16 +177,22 @@ export class InputController {
 		return bridgeInstant(local + sync.offsetMs - sync.uncertaintyMs);
 	}
 
-	private terminal(action: AcceptedAction, outcome: ActionOutcome): Promise<void> {
-		const state: ActionState = { kind: "terminal", id: action.id, action, outcome };
+	/** Reports `state` of the entry's action, unless its terminal event went out already. */
+	private report(entry: Running, state: ActionState): Promise<void> {
+		if (entry.over) return Promise.resolve();
+		entry.over = state.kind === "terminal";
 
-		return this.deps.emit({ kind: "action", action: action.id, state });
+		return this.deps.emit({ kind: "action", action: entry.action.id, state });
+	}
+
+	private terminal(entry: Running, outcome: ActionOutcome): Promise<void> {
+		return this.report(entry, { kind: "terminal", id: entry.action.id, action: entry.action, outcome });
 	}
 
 	/** Ends an action that is still running from outside its own loop. Its `replace` has no first answer to wait for any more, so it settles with this outcome. */
 	private async end(entry: Running, outcome: ActionOutcome): Promise<void> {
 		entry.abort.abort();
-		await this.terminal(entry.action, outcome);
+		await this.terminal(entry, outcome);
 		entry.answer({ kind: "terminal", id: entry.action.id, action: entry.action, outcome });
 	}
 
@@ -254,7 +261,7 @@ export class InputController {
 		});
 
 		const abort = new AbortController();
-		const entry: Running = { action, abort, commandPrefix: action.id, answer: settled };
+		const entry: Running = { action, abort, commandPrefix: action.id, answer: settled, over: false };
 		this.slots[slot] = entry;
 		await supersede();
 
@@ -288,7 +295,7 @@ export class InputController {
 			const { action } = entry;
 
 			const finish = async (outcome: ActionOutcome): Promise<void> => {
-				await this.terminal(action, outcome);
+				await this.terminal(entry, outcome);
 				settled({ kind: "terminal", id: action.id, action, outcome });
 			};
 
@@ -304,12 +311,8 @@ export class InputController {
 			const applied = await this.awaitApplied(entry, command, action.validUntil);
 
 			if (applied === null) return;
-			await this.deps.emit({
-				kind: "action",
-				action: action.id,
-				state: { kind: "running", action, command, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn },
-			});
-			await this.terminal(action, { kind: "expired" });
+			await this.report(entry, { kind: "running", action, command, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(this.deps.clock.now()), turn: applied.turn });
+			await this.terminal(entry, { kind: "expired" });
 		};
 	}
 
@@ -321,7 +324,7 @@ export class InputController {
 			let reported = false;
 
 			const finish = async (outcome: ActionOutcome): Promise<void> => {
-				await this.terminal(action, outcome);
+				await this.terminal(entry, outcome);
 
 				if (!reported) settled({ kind: "terminal", id: action.id, action, outcome });
 			};
@@ -345,11 +348,7 @@ export class InputController {
 					const applied = await this.awaitApplied(entry, sent.receipt.commandId, lease);
 
 					if (applied === null) return;
-					await this.deps.emit({
-						kind: "action",
-						action: action.id,
-						state: { kind: "running", action, command: sent.receipt.commandId, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn },
-					});
+					await this.report(entry, { kind: "running", action, command: sent.receipt.commandId, sentAt: sent.sentAt, appliedAt: applied.at, appliedLocal: instant(clock.now()), turn: applied.turn });
 				}
 
 				if (abort.signal.aborted) return;
@@ -381,7 +380,7 @@ export class InputController {
 	/** Polls the bridge's status until the command shows as applied, and answers when and, for a look, the turn it made. A command that expired, was rejected (for the reason the bridge gives) or was revoked first never ran, and one still queued or unheard of after its lease ended has an unknown outcome. */
 	private async awaitApplied(entry: Running, command: CommandId, until: Instant): Promise<{ at: BridgeInstant; turn: Turn | null } | null> {
 		const { clock, port } = this.deps;
-		const { action, abort } = entry;
+		const { abort } = entry;
 		const control = this.control;
 
 		if (control === null) return null;
@@ -393,7 +392,7 @@ export class InputController {
 				await this.sleep(this.config.refreshMs, abort.signal);
 
 				if (clock.now() > until + 1000) {
-					await this.terminal(action, { kind: "application-unknown", command });
+					await this.terminal(entry, { kind: "application-unknown", command });
 
 					return null;
 				}
@@ -410,7 +409,7 @@ export class InputController {
 			if (seen.kind === "applied") return { at: seen.at, turn: seen.turn };
 
 			if (seen.kind === "ended") {
-				await this.terminal(action, seen.outcome);
+				await this.terminal(entry, seen.outcome);
 
 				return null;
 			}

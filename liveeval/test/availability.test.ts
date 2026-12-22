@@ -101,6 +101,18 @@ test("a client outage runs from the first ClientGone failure to the last before 
 	expect(availabilityOf(outages, true).out_s.client_gone).toBe(25);
 });
 
+test("a game action the client refused as Busy for a moment (unready) counts as client outage, like ClientGone", () => {
+	const trace = [
+		line("game-action", "move", 10, "ok"),
+		line("game-action", "move", 20, "error", { error: "Busy", reason: "unready" }, 21),
+		line("game-action", "aim", 44, "error", { error: "Busy", reason: "unready" }, 45),
+		line("game-action", "look", 46, "error", { error: "Busy", reason: "expired" }, 47),
+		line("observation", "observe", 50, "ok"),
+	];
+
+	expect(availabilityOf(outagesOf(manifest(600), trace, []), true).out_s.client_gone).toBe(25);
+});
+
 const turn = (startS: number, endS: number, error?: string): TraceLine =>
 	line("turn", "main", startS, error === undefined ? "ok" : "error", error === undefined ? { stopReason: "toolUse", error: null } : { stopReason: "error", error }, endS);
 

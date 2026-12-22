@@ -28,7 +28,7 @@ const endedIn = async (loop: LoopContext, conversation: ConversationId | undefin
 		into.submit({ type: "input", content: eventText({ kind: "bash-ended", record, left }, loop.options.playedMs), whenBusy: "steer", requestId: `bash-${record.id}` }, context);
 
 	if (child !== undefined) {
-		if (!loop.open || child.turn === null) return false;
+		if (!loop.open || child.state !== "running") return false;
 		await steer(child.conversation);
 
 		return true;

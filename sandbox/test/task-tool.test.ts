@@ -83,8 +83,8 @@ const until = async (held: () => boolean, ms = 10_000): Promise<void> => {
 	if (!held()) throw new Error("timed out waiting");
 };
 
-/** A main loop whose task children run on the host, each start of a child's environment kept in `childEnvs`. */
-const open = (t: SimRuntime, models: Models, childEnvs: { cleanups: number }[], frames?: boolean): Promise<MainLoop> =>
+/** A main loop whose task children run on the host, each start of a child's environment kept in `childEnvs`; each cleanup first waits for `cleanupWait`. */
+const open = (t: SimRuntime, models: Models, childEnvs: { cleanups: number }[], frames?: boolean, cleanupWait: () => Promise<void> = async () => undefined): Promise<MainLoop> =>
 	openMainLoop({
 		segmentPlayedMs: () => 0,
 		playedMs: () => 0,
@@ -107,8 +107,9 @@ const open = (t: SimRuntime, models: Models, childEnvs: { cleanups: number }[], 
 			childEnvs.push(kept);
 
 			return Object.assign(env, {
-				cleanup: (...args: Parameters<typeof cleanup>) => {
+				cleanup: async (...args: Parameters<typeof cleanup>) => {
 					kept.cleanups += 1;
+					await cleanupWait();
 
 					return cleanup(...args);
 				},
@@ -265,6 +266,81 @@ describe("the task tool", () => {
 			'<task id="task-1" state="running">\n<summary>Background task started</summary>\n<task_result>\nThe task is working in the background.',
 		);
 		expect(ended).toBe('<task id="task-1" state="completed">\n<summary>Background task completed: work alone</summary>\n<task_result>\nbackground answer\n</task_result>\n</task>');
+	});
+
+	test("a task resumed while its turn ends and its container goes is refused, and starts no turn without a container", async () => {
+		const t = await simRuntime();
+		const childEnvs: { cleanups: number }[] = [];
+		const cleanupHeld = Promise.withResolvers<void>();
+		let resumed: Request | undefined;
+		let ended = "";
+
+		const model = scripted(async (request) => {
+			if (request.child) return fauxAssistantMessage(fauxText(request.messages.at(-1)?.role === "toolResult" ? "listed" : "first answer"));
+
+			const said = lastText(request);
+
+			if (said === "Chat from tester: go") return fauxAssistantMessage([task({ prompt: "work alone", background: true })], { stopReason: "toolUse" });
+
+			if (resumed === undefined && results(request).length > 0) {
+				await until(() => childEnvs[0]?.cleanups === 1);
+				resumed = request;
+
+				return fauxAssistantMessage([task({ prompt: "more", task_id: "task-1" })], { stopReason: "toolUse" });
+			}
+
+			if (said.startsWith("<task ")) ended = said;
+
+			return fauxAssistantMessage(fauxText("ok"));
+		});
+
+		const loop = await open(t, model.models, childEnvs, undefined, () => (childEnvs.length === 1 ? cleanupHeld.promise : Promise.resolve()));
+
+		try {
+			await loop.deliver(testerSays("go"));
+			await until(() => model.requests.filter((request) => !request.child && results(request).length > 0).length === 2);
+			cleanupHeld.resolve();
+			await until(() => ended !== "");
+		} finally {
+			expect(await loop.stop()).toEqual([]);
+			await t.stop();
+		}
+
+		const refusal = results(found(model.requests.findLast((request) => !request.child && results(request).length > 0)))[0];
+
+		expect(refusal?.isError).toBe(true);
+		expect(model.requests.filter((request) => request.child).map(lastText)).toEqual(["You are a subagent with task 'work alone'"]);
+		expect(childEnvs).toEqual([{ cleanups: 1 }]);
+	});
+
+	test("a background child whose container fails to end still has its end arrive, as a failure", async () => {
+		const t = await simRuntime();
+		let ended = "";
+
+		const model = scripted((request) => {
+			if (request.child) return fauxAssistantMessage(fauxText("background answer"));
+			const said = lastText(request);
+
+			if (said === "Chat from tester: go") return fauxAssistantMessage([task({ prompt: "work alone", background: true })], { stopReason: "toolUse" });
+
+			if (said.startsWith("<task ")) ended = said;
+
+			return fauxAssistantMessage(fauxText("ok"));
+		});
+
+		const loop = await open(t, model.models, [], undefined, async () => {
+			throw new Error("the container did not end");
+		});
+
+		try {
+			await loop.deliver(testerSays("go"));
+			await until(() => ended !== "");
+		} finally {
+			await loop.stop();
+			await t.stop();
+		}
+
+		expect(ended).toContain('state="error"');
 	});
 
 	test("the run's end aborts a child that is working and ends its container", async () => {

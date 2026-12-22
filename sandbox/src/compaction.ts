@@ -22,11 +22,12 @@ export const compactionFor = (maxInput: number, settings: CompactionSettings = {
 	return { enabled: true, reserveTokens, keepRecentTokens, backgroundTokens: blocking - backgroundStart };
 };
 
-/** A summary request pi-durable made to the model, once it settled. */
+/** A summary request pi-durable made to the model, once it settled, with the provider session of the conversation it summarizes (pi-durable's `ProviderDoc`). */
 export interface SummaryCall {
 	readonly message: AssistantMessage;
 	readonly start: Date;
 	readonly end: Date;
+	readonly sessionId: string | undefined;
 }
 
 /**
@@ -40,7 +41,7 @@ export const reportingSummaries = (models: Models, onSummary: (call: SummaryCall
 				const start = new Date();
 				const message = await models.completeSimple(...request);
 
-				await onSummary({ message, start, end: new Date() });
+				await onSummary({ message, start, end: new Date(), sessionId: request[2]?.sessionId });
 
 				return message;
 			},
@@ -157,8 +158,8 @@ export const gameSummaryRequest = (messages: readonly Message[], objective: stri
 	prompt: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(objective, timeLeft)}`,
 });
 
-/** The summarizer: the main loop's model or the run spec's `summary_alias`'s, at its effort, with the stock summary's answer limit. */
-export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number };
+/** The summarizer: the main loop's model or the run spec's `summary_alias`'s, at its effort, with the stock summary's answer limit, and the provider session of the conversation it summarizes. */
+export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number; readonly sessionId?: string };
 
 /**
  * A summary of `messages`, the older part of a game run's conversation, from the game prompt, which states the run's objective and time left; a decline
@@ -170,7 +171,7 @@ export const gameSummary = async (messages: readonly Message[], run: GameRun, su
 	if (model === undefined) return { decline: true };
 	const now = Date.now();
 
-	const options: SimpleStreamOptions = { cacheRetention: "none", maxTokens: summarizer.maxTokens, reasoning: summarizer.effort };
+	const options: SimpleStreamOptions = { cacheRetention: "none", maxTokens: summarizer.maxTokens, reasoning: summarizer.effort, sessionId: summarizer.sessionId };
 
 	if (abortSignal !== undefined) options.signal = abortSignal;
 
