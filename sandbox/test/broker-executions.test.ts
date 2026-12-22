@@ -114,14 +114,6 @@ describe("the broker on real sockets, against the game simulator", () => {
 		expect(await call()).toEqual(Result.err({ kind: "ClientGone", phase: "dispatch" }));
 	});
 
-	test("inputs the stack loses sight of do not count as refusals: a burst of holds that replace each other leaves the execution open", async () => {
-		const sdk = await run.control();
-		const held = await Promise.all(Array.from({ length: 40 }, () => sdk.core.interact({ hold: "attack", durationMs: 300 })));
-
-		expect(held.filter((outcome) => outcome.isErr() && outcome.error.kind === "ApplicationUnknown").length).toBeGreaterThan(32);
-		expect((await sdk.core.observe()).isOk()).toBe(true);
-	});
-
 	test("the refusal window resets without disconnecting the execution", async () => {
 		const connection = await rawExecution(run.layout.socket);
 

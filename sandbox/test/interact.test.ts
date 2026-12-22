@@ -189,11 +189,12 @@ describe("interact and gui.click through the broker, against the game simulator"
 	});
 
 	test("property: whatever interactions and clicks a program sends at once, every result fits its closed schema", async () => {
-		const sdk = await run.control();
 		const button = gs.sampledFrom<"attack" | "use">(["attack", "use"]);
 
 		await hegel.testAsync(
 			async (tc) => {
+				// Each case is a program of its own, so failed outcomes of earlier cases do not add up to one execution's refusal limit.
+				const sdk = await run.control();
 				const screen = (await seen(sdk)).screen?.id ?? 1;
 
 				const calls = tc.draw(
@@ -221,7 +222,7 @@ describe("interact and gui.click through the broker, against the game simulator"
 			},
 			{ testCases: 15 },
 		);
-		await inGame(sdk);
+		await inGame(await run.control());
 	}, 60_000);
 
 	test("an interaction is one game-action trace line holding its input and its receipt", async () => {
