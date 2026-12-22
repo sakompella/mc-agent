@@ -26,7 +26,7 @@ The `lamo-telemetry` plugin (`../server-plugin/lamo-telemetry/`, installed by `t
 - Runs are marked over RCON: `lamo run start <id>`, `lamo run stop`, `lamo run status`. Each run is one file, `plugins/LamoTelemetry/runs/<id>.jsonl` on the server host.
 - `liveeval/` marks every run and pulls the file over the server host's ssh target (`MC_SERVER_SSH`), or reads it on disk for a server on the client machine. The plugin opens no port. Format and event list: `../server-plugin/lamo-telemetry/README.md`.
 - Cost: about 55 us of main-thread time per tick (`../server-plugin/lamo-telemetry/README.md`, "Overhead").
-- A run left open by a dead process is closed by the next `liveeval` run. The server needs a restart to load a changed jar. Restart it only while holding `run/arena.lock` (see LIVE_TESTS.md).
+- A run left open by a dead process is closed by the next `liveeval` run. The server needs a restart to load a changed jar. Restart it only while holding its arena lock, `run/servers/HOST-PORT/arena.lock` (see LIVE_TESTS.md).
 
 ## Client
 

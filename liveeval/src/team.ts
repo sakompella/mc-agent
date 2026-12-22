@@ -6,7 +6,7 @@ import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, type Layer, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { arenaLock } from "./arena-lock.ts";
-import { serverTelemetryIn, startedOffWorld } from "./availability.ts";
+import { serverTelemetryIn, startedOffWorld, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import { type Client, type Contestant, type Needs, whitelisted } from "./contestant.ts";
@@ -25,7 +25,7 @@ import { memberValidity, teamFields, teamVerifier, teamVerifierId } from "./team
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { placesOf, restoreRespawn, writeAtomic } from "./world-backup.ts";
+import { restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
 export interface RosterEntry {
@@ -179,7 +179,7 @@ const watchOptions = (site: Site, member: Member) =>
 	});
 
 /**
- * Plays a team run: takes the arena of the run's set and of each player's set, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
+ * Plays a team run: takes the arena of the server every player plays on, sets the world up once, its test bots included, puts every player on the start with nothing, spreads them a few blocks apart, starts each player's
  * agent `stagger_s` apart with the roster, scores the team until the objective is met, the time is up, every agent stopped or Ctrl-C, and puts the world
  * and every player back with each step attempted, after `saveWorld`, when given, once the world was set up, and after keeping each player's own folder in the team home, with `team.home`. Writes a run record per player, beside the team's run directory, and `team.json` in it.
  * The game is not frozen while one agent waits out a rate limit: the others play on.
@@ -204,9 +204,8 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
+			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
 			yield* arenaLock(site.places.arenaLock);
-
-			for (const member of members) if (member.set.name !== site.set.name) yield* arenaLock(placesOf(site.root, member.set).arenaLock);
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
@@ -301,12 +300,22 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					yield* appendChat(stage.runId, `${teamDir}/${TEAM_FILES.chat}`, chatHeard);
 					const server = yield* recording.server;
 					const deaths = yield* Effect.forEach(players, (player) => overNewConnection(deathCount(player)));
+					const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
+					const team = teamFields(verifier, byPlayer);
+
+					const verifiers = members.map((member, index) => ({
+						member,
+						verifier: teamVerifier(team, byPlayer[member.set.player], { id: stage.runId, end: end.end, runS: end.runS, deaths: deaths[index] ?? 0 }),
+					}));
+
+					// Before the world is put back, so a run whose cleanup fails keeps each player's score.
+					yield* Effect.forEach(verifiers, ({ member, verifier: scored }) => writeVerifier(runDirOf(member), scored), { discard: true });
 					const { requested } = yield* Stop;
 					const optionsChanged = yield* Effect.all(optionsChecks);
 
 					if (end.end !== "stopped") yield* Effect.forEach(members, (member) => member.contestant.finish(Deferred.await(requested)), { concurrency: "unbounded", discard: true });
 
-					return { ...end, server, deaths, windowEnd, optionsChanged };
+					return { ...end, server, byPlayer, team, verifiers, windowEnd, optionsChanged };
 				}).pipe(Effect.onExit(() => recording.server));
 			});
 
@@ -335,17 +344,12 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 				});
 
 			const scored = Effect.gen(function* () {
-				const { end, runS, server, deaths, windowEnd, optionsChanged } = yield* attempt;
-				const byPlayer = Object.fromEntries(Object.entries(yield* Ref.get(scores)).map(([player, scoring]) => [player, scoring.fields]));
-				const team = teamFields(verifier, byPlayer);
+				const { end, runS, server, byPlayer, team, verifiers, windowEnd, optionsChanged } = yield* attempt;
 				const rows: Array<Schema.JsonObject> = [];
 				const telemetry = yield* serverTelemetryIn(teamDir);
 
-				for (const [index, member] of members.entries()) {
+				for (const [index, { member, verifier }] of verifiers.entries()) {
 					const runDir = runDirOf(member);
-					const verifier = teamVerifier(team, byPlayer[member.set.player], { id: stage.runId, end, runS, deaths: deaths[index] ?? 0 });
-
-					yield* writeVerifier(runDir, verifier);
 					const reported = yield* Effect.result(as(member, member.contestant.report(runDir)));
 
 					if (Result.isFailure(reported)) {
@@ -365,7 +369,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 					const recordings: Types.Mutable<Scored["recordings"]> = { server, client_frames: report?.clientFrames ?? null };
 
 					if (replay !== undefined) recordings.replay = replay;
-					const validity = memberValidity(report, startedOffWorld(telemetry, member.set.player, stage.world), optionsChanged[index] ?? []);
+					const validity = memberValidity(report, { lost: telemetryLost(server), offWorld: startedOffWorld(telemetry, member.set.player, stage.world) }, optionsChanged[index] ?? []);
 
 					const scoredRecord = yield* record(member, {
 						outcome: "scored",

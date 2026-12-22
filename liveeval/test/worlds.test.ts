@@ -5,9 +5,12 @@ import { mkdirSync, mkdtempSync, existsSync, readFileSync, rmSync, writeFileSync
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
-import { Effect, Exit } from "effect";
+import { Effect, Exit, FileSystem, Layer } from "effect";
+import type { Rcon } from "@lamo/tools/rcon";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { treeSha256, loadTemplate, reset, saveTemplate, seedOf, TASK_DIMENSIONS, type Template } from "../src/worlds.ts";
+
+const FROM: Template = { name: "base", task: "T13", seed: 7, start: [16, 720], sha256: "old", built_at: "then", paper: null, scan: {} };
 
 const word = gs.integers({ minValue: 0, maxValue: 2 ** 32 - 1 });
 
@@ -92,7 +95,6 @@ test("a saved world is a template that loads and resets, its 64-bit seed exact, 
 
 		const saved = await run(saveTemplate(from, "swarm-world", templates, server, "now"));
 
-		expect(game.commands[0]).toBe("save-all flush");
 		expect(saved.start).toEqual([16, 720]);
 		expect(readFileSync(join(templates, "swarm-world", "template.json"), "utf8")).toContain('"seed": -1756751152973089394,');
 		const loaded = await run(loadTemplate("swarm-world", templates));
@@ -101,6 +103,74 @@ test("a saved world is a template that loads and resets, its 64-bit seed exact, 
 		expect(loaded.sha256).toBe(await run(treeSha256(join(templates, "swarm-world", "world"))));
 		await run(reset(loaded, templates, join(root, "other-server")));
 		expect(readFileSync(join(root, "other-server", "bench_task", "level.dat"), "utf8")).toBe("played world");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+/**
+ * A server whose saving `save-off` and `save-on` switch, as a test layer: while it saves, it rewrites a region file of the task world as it is copied, so a copy then
+ * reads it half-written. `copyFails` makes every copy fail.
+ */
+const ticking = (server: string, copyFails = false) => {
+	let saving = true;
+
+	const game = scriptedRcon((command) => {
+		if (command === "save-off") saving = false;
+
+		if (command === "save-on") saving = true;
+
+		return command.startsWith("save-") ? "Saved the game" : JSON.stringify({ ok: true });
+	});
+
+	const files = Layer.effect(
+		FileSystem.FileSystem,
+		Effect.map(FileSystem.FileSystem, (fs) => ({
+			...fs,
+			copyFile: (from: string, to: string) => {
+				if (copyFails) return Effect.die(new Error("disk full"));
+
+				if (saving && from.endsWith(".mca")) writeFileSync(from, "half-written");
+
+				return fs.copyFile(from, to);
+			},
+		})),
+	).pipe(Layer.provide(BunServices.layer));
+
+	const run = <A, E>(effect: Effect.Effect<A, E, FileSystem.FileSystem | Rcon>) => Effect.runPromiseExit(effect.pipe(Effect.provide(game.layer), Effect.provide(files)));
+
+	mkdirSync(join(server, "bench_task", "region"), { recursive: true });
+	writeFileSync(join(server, "bench_task", "region", "r.0.0.mca"), "terrain");
+
+	return { run, saving: () => saving };
+};
+
+test("a world saved as a template is copied while the server does not save, so no region file in it is half-written, and saving is back on after (#336)", async () => {
+	const root = mkdtempSync(join(tmpdir(), "liveeval-save-off-"));
+	const server = ticking(join(root, "server"));
+
+	try {
+		expect(Exit.isSuccess(await server.run(saveTemplate(FROM, "kept", join(root, "templates"), join(root, "server"), "now")))).toBe(true);
+		expect(readFileSync(join(root, "templates", "kept", "world", "region", "r.0.0.mca"), "utf8")).toBe("terrain");
+		expect(server.saving()).toBe(true);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a template save whose copy fails turns saving back on and leaves the template of that name as it was (#336)", async () => {
+	const root = mkdtempSync(join(tmpdir(), "liveeval-save-fails-"));
+	const templates = join(root, "templates");
+	const earlier = join(templates, "kept", "world");
+	const server = ticking(join(root, "server"), true);
+
+	try {
+		mkdirSync(earlier, { recursive: true });
+		writeFileSync(join(earlier, "level.dat"), "earlier");
+
+		expect(Exit.isFailure(await server.run(saveTemplate(FROM, "kept", templates, join(root, "server"), "now")))).toBe(true);
+		expect(server.saving()).toBe(true);
+		expect(readFileSync(join(earlier, "level.dat"), "utf8")).toBe("earlier");
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

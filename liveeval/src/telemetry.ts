@@ -16,7 +16,7 @@ export class TelemetryUnavailable extends Schema.TaggedError<TelemetryUnavailabl
 
 const text = Schema.optionalKey(Schema.NullOr(Schema.String));
 
-/** A `/lamo` reply: JSON with `ok`, and the fields of `run status` and `world create` the runner reads. */
+/** A `/lamo` reply: JSON with `ok`, and the fields of `run status`, `run stop` and `world create` the runner reads. */
 const Reply = Schema.fromJsonString(
 	Schema.Struct({
 		ok: Schema.optionalKey(Schema.Boolean),
@@ -24,6 +24,8 @@ const Reply = Schema.fromJsonString(
 		active: Schema.optionalKey(Schema.Boolean),
 		run: text,
 		server_ms: Schema.optionalKey(Schema.Number),
+		dropped: Schema.optionalKey(Schema.Number),
+		io_errors: Schema.optionalKey(Schema.Number),
 		server_version: text,
 		plugin_version: text,
 		plugin_sha256: text,

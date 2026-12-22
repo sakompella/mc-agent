@@ -35,7 +35,9 @@ test("a team player stuck in a rate-limit cooldown for its whole window is unava
 	const team = availabilityOf(outages, false);
 
 	expect(team).toEqual({ window_s: 900, out_s: { rate_limit: 890, control: 0, client_gone: 0, model_error: 0 }, available_share: 0.011 });
-	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: team, inputsApplied: 1 })).toBe("unavailable");
+	expect(statusOf({ optionsChanged: [], telemetryLost: false, offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: team, inputsApplied: 1 })).toBe(
+		"unavailable",
+	);
 });
 
 test("a run alone is frozen during its pauses: their time is paused, not lost, and a control outage counts as one once it is regained or lasts to the end", () => {
@@ -78,7 +80,9 @@ test("a control outage ends at its control-give-up, and one still open at the en
 			[START + 800_000, START + 900_000],
 		]);
 		expect(read.unresumed).toBe(false);
-		expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: read.unresumed, availability, inputsApplied: 1 })).toBe("ok");
+		expect(statusOf({ optionsChanged: [], telemetryLost: false, offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: read.unresumed, availability, inputsApplied: 1 })).toBe(
+			"ok",
+		);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -143,7 +147,9 @@ test("a run whose model refused every call for stretches of it is unavailable: e
 	]);
 	expect(alone).toEqual({ window_s: 600, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 172 }, available_share: 0.713 });
 	expect(availabilityOf(outages, false)).toEqual(alone);
-	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: alone, inputsApplied: 1 })).toBe("unavailable");
+	expect(statusOf({ optionsChanged: [], telemetryLost: false, offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: alone, inputsApplied: 1 })).toBe(
+		"unavailable",
+	);
 });
 
 test("a model outage never answered again lasts to the end of play; aborted and rate-limited turns are not model outages", () => {
@@ -153,17 +159,18 @@ test("a model outage never answered again lasts to the end of play; aborted and 
 	expect(outagesOf(manifest(600), trace, []).modelError).toEqual([[START + 500_000, START + 600_000]]);
 });
 
-test("validity is judged in one order: changed client options, then the world the player started in, then rate limits, then availability, then whether the agent played at all", () => {
+test("validity is judged in one order: changed client options, then lost telemetry, then the world the player started in, then rate limits, then availability, then whether the agent played at all", () => {
 	const available = { window_s: 900, out_s: { rate_limit: 0, control: 0, client_gone: 0, model_error: 0 }, available_share: 1 };
-	const signals = { optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: available, inputsApplied: 40 };
+	const signals = { optionsChanged: [], telemetryLost: false, offWorld: false, rateLimitedCalls: 0, agentOutcome: "finished", unresumed: false, availability: available, inputsApplied: 40 };
 
 	expect(statusOf(signals)).toBe("ok");
 	expect(statusOf({ ...signals, inputsApplied: 0 })).toBe("no-play");
 	expect(statusOf({ ...signals, availability: { ...available, available_share: 0.5 }, inputsApplied: 0 })).toBe("unavailable");
 	expect(statusOf({ ...signals, unresumed: true, availability: { ...available, available_share: 0.5 } })).toBe("rate-limited");
 	expect(statusOf({ ...signals, offWorld: true, unresumed: true })).toBe("off-world");
+	expect(statusOf({ ...signals, telemetryLost: true, offWorld: true })).toBe("telemetry-lost");
 	expect(statusOf({ ...signals, optionsChanged: ["guiScale"], offWorld: true })).toBe("options-changed");
-	expect(statusOf({ optionsChanged: [], offWorld: false, rateLimitedCalls: 0, agentOutcome: null, unresumed: false })).toBe("ok");
+	expect(statusOf({ optionsChanged: [], telemetryLost: false, offWorld: false, rateLimitedCalls: 0, agentOutcome: null, unresumed: false })).toBe("ok");
 });
 
 test("a bench player whose first tick is outside the task world started off it; one never seen, or a task without a world, is not judged (#255)", () => {

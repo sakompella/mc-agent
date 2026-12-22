@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Predicate } from "effect";
+import { Effect, FileSystem, Predicate, type Schema } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 import type { PauseLine, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
@@ -216,6 +216,12 @@ export const startedOffWorld = (telemetry: string, player: string, world: string
 	return false;
 };
 
+/** The status of a run's `recordings.server` when the telemetry plugin dropped events or failed to write them. */
+export const LOSSY_TELEMETRY = "lossy";
+
+/** Whether a run's server telemetry, its `recordings.server`, lost events, so what validity reads of it cannot be trusted. */
+export const telemetryLost = (server: Schema.JsonObject | null): boolean => server?.["status"] === LOSSY_TELEMETRY;
+
 /** The text of the `server.jsonl` in `dir`; empty when the run recorded none. */
 export const serverTelemetryIn = (dir: string) =>
 	Effect.gen(function* () {
@@ -225,9 +231,13 @@ export const serverTelemetryIn = (dir: string) =>
 		return (yield* fs.exists(path)) ? yield* fs.readFileString(path) : "";
 	});
 
-/** What a run's validity is judged on. `availability` and `inputsApplied` are an agent's; a human's run has neither. `offWorld`: the player started outside the task's world (#255). */
+/**
+ * What a run's validity is judged on. `availability` and `inputsApplied` are an agent's; a human's run has neither. `telemetryLost`: the server's telemetry lost events.
+ * `offWorld`: the player started outside the task's world (#255).
+ */
 export interface Signals {
 	readonly optionsChanged: ReadonlyArray<string>;
+	readonly telemetryLost: boolean;
 	readonly offWorld: boolean;
 	readonly rateLimitedCalls: number;
 	readonly agentOutcome: string | null;
@@ -237,13 +247,15 @@ export interface Signals {
 }
 
 /**
- * The run's `validity.status`, one rule for runs alone and team runs: `options-changed` when the client's guarded settings changed, `off-world` when the player
- * started outside the task's world, `rate-limited` when a model call
+ * The run's `validity.status`, one rule for runs alone and team runs: `options-changed` when the client's guarded settings changed, `telemetry-lost` when the
+ * server's telemetry lost events, `off-world` when the player started outside the task's world, `rate-limited` when a model call
  * was given up on or a wait never resumed, `unavailable` when less than MIN_AVAILABLE_SHARE of the unfrozen window was free of outages, `no-play` when the agent applied
  * no input, else `ok`.
  */
 export const statusOf = (signals: Signals): string => {
 	if (signals.optionsChanged.length > 0) return OPTIONS_CHANGED;
+
+	if (signals.telemetryLost) return "telemetry-lost";
 
 	if (signals.offWorld) return "off-world";
 

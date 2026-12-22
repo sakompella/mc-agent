@@ -25,6 +25,9 @@ const UNAVAILABLE_STATUSES = ["unavailable", "no-play"];
 /** A run whose player started outside the task's world (#255): an errored trial with no reward. */
 const OFF_WORLD = "OffTaskWorld";
 
+/** A run whose server telemetry lost events (#329), so its world check cannot be trusted: an errored trial with no reward. */
+const TELEMETRY_LOST = "TelemetryLost";
+
 /** Harbor has no environment type for a human at a Minecraft client, so a human trial names none and Harbor reads its default. */
 export const HUMAN_ENVIRONMENT = "none: a human played at a Minecraft client";
 
@@ -71,6 +74,8 @@ const exceptionInfo = (shown: PythonFields): PythonJson => {
 
 		return info(OPTIONS_CHANGED, `client options changed from the template or from before the run: ${Array.isArray(changed) ? changed.map(pythonStr).join(", ") : ""}`);
 	}
+
+	if (fieldOf(validity, "status") === "telemetry-lost") return info(TELEMETRY_LOST, "the server's telemetry lost events");
 
 	if (fieldOf(validity, "status") === "off-world") return info(OFF_WORLD, "the player started outside the task's world");
 

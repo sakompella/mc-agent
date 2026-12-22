@@ -107,7 +107,7 @@ test("a run whose client options changed is an errored trial of its own kind nam
 
 test("each invalid status is an errored trial of its own Harbor exception type", () =>
 	withFixture(async (fixture) => {
-		const statuses = { "rate-limited": "ApiRateLimitError", "off-world": "OffTaskWorld", unavailable: "AgentUnavailable", "no-play": "AgentUnavailable" };
+		const statuses = { "rate-limited": "ApiRateLimitError", "telemetry-lost": "TelemetryLost", "off-world": "OffTaskWorld", unavailable: "AgentUnavailable", "no-play": "AgentUnavailable" };
 
 		for (const status of Object.keys(statuses)) {
 			rewrite(fixture, { runId: "agent", task: "table", doneS: 120, capS: 600, status });

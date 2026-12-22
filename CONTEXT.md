@@ -68,7 +68,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **reflex**: a supplied porcelain command (`reflex.run`), a fast controller that follows a short instruction: a loop of Jev-style decisions that choose and hold the movement, as the controller agent's instinct did. Everything else the agent writes itself.
 - **papercut**: the one supplied utility, a `papercut` command in the sandbox that files a report about friction in the SDK or harness (confusing interfaces, missing affordances, suspected bugs). A report is a claim, not a finding. A bug may be fixed once shown real; features wait for the user. Each decision on a report is kept in a decision log.
 - **post-run turn**: the main loop's last turn, after a run ends at its time cap or is finished: game input is closed and the agent is asked to file papercuts and to leave programs in `/work/skills` and lessons in `/work/notes` for its later runs. It is bounded, and nothing it does is scored.
-- **set**: one server with its own world, ports, RCON password and arena, and its own client with its player name, bridge port, token and, on a host with a GPU, render node, so several runs can go on in parallel; a set without a client is a server only. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
+- **set**: a server, with its world, ports, RCON password and arena, and its own client with its player name, bridge port, token and, on a host with a GPU, render node; a set without a client is a server only. The arena and its lock belong to the server: a set made with `MC_PLAYER_OF` plays on another set's server and shares its arena, so runs on sets with their own servers go on in parallel and runs on one server queue. Each set's player has its own name (ADR-0005). The default set is `lamo`; another set is named by `--set NAME`.
 
 ## Testing
 
@@ -81,7 +81,7 @@ The project's vocabulary. Use these terms in issues, code, tests and docs. Decis
 - **family**: a kind of scene: `early_game` or `cliff_ledge`. The controller agent's other families and the spatial probe that labelled its saved frames are at the tag `spatial-probe-final`.
 - **reach task**: "Walk to the gold block." on a `cliff_ledge` scene, done when the player stays by the gold, and **stalled** when it gets no nearer for a set time (`docs/LIVE_TESTS.md`, "The reach task").
 - **intervention**: a kill the evaluator sends the agent at a set time of play. A planned kill, followed by `reconcile`, is an expected end of the run, not a failure (`docs/LIVE_TESTS.md`, "Kills mid-run").
-- **arena**: the fixed area where scenes are built, saved and restored. One run at a time, enforced by `run/arena.lock`.
+- **arena**: the fixed area where scenes are built, saved and restored. One run at a time on each server, enforced by its `run/servers/HOST-PORT/arena.lock`.
 - **live eval**: running and scoring early-game tasks, the reach task and bench tasks in the real game with `bun run liveeval`.
 - **bench task**: one of the short tasks on natural terrain in `liveeval/src/bench-tasks.ts` (T1 to T13, and the micro-skill tasks M1 to M4), played in the **task world** and scored from server state (`docs/LIVE_TESTS.md`, "Bench tasks").
 - **task world**: the world `bench_task` a bench task is played in, beside the main world, put back from its **template** before each run. _Avoid_: arena, for it.
