@@ -138,7 +138,9 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	let halted = false;
 	let driving = true;
 	let stopping: Promise<Outcome<Applied>> | null = null;
-	const stop = (): Promise<Outcome<Applied>> => (stopping ??= kit.core.stop());
+	const holds = drive.clickEveryMs === undefined;
+	/** Stops a hold chain's keys; clicks hold none, and end at their next wait once `halt` wakes it. */
+	const stop = (): Promise<Outcome<Applied>> | null => (holds ? (stopping ??= kit.core.stop()) : null);
 
 	const drove = (
 		drive.clickEveryMs === undefined
@@ -213,6 +215,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		thrown = { error };
 	} finally {
 		halted = true;
+		halt.resolve();
 		signal?.removeEventListener("abort", cancel);
 
 		if (driving || stopping !== null) await stop();

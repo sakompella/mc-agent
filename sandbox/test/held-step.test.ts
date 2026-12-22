@@ -149,7 +149,7 @@ test("mine's pickup wait polls only the reads that show dropped items, and obser
 	expect(played.observes).toBe(3);
 });
 
-test("hold attack on a mob in the crosshair clicks at the held item's cooldown instead of holding; on a block it holds", async () => {
+test("hold attack on a mob in the crosshair clicks at the held item's cooldown instead of holding, ends within a poll of its until, and on a block holds", async () => {
 	const zombie: Observation = {
 		...FRAME,
 		crosshair: { kind: "target", name: "zombie", blocks: 2, inReach: true },
@@ -163,6 +163,15 @@ test("hold attack on a mob in the crosshair clicks at the held item's cooldown i
 	expect(played.clicks.length).toBeGreaterThanOrEqual(3);
 	expect(played.clicks.length).toBeLessThanOrEqual(4);
 	expect(played.clicks.slice(1).every((at, i) => at - (played.clicks[i] ?? 0) >= 250)).toBe(true);
+
+	const armed: Observation = { ...zombie, hotbar: { slots: [{ name: "iron_sword", count: 1 }, null, null, null, null, null, null, null, null], selected: 0 } };
+	const fighting = fakeKit(() => armed);
+	const started = performance.now();
+
+	(await heldStep(fighting.kit, armed, attackDrive(armed), { maxMs: 5000, until: () => true })).unwrap("ended fight");
+	expect(performance.now() - started).toBeLessThan(300);
+	expect(fighting.played.clicks).toHaveLength(1);
+	expect(fighting.played.stops).toHaveLength(0);
 
 	const log: Observation = { ...FRAME, crosshair: { kind: "target", name: "oak_log", blocks: 2, inReach: true }, entities: [] };
 
