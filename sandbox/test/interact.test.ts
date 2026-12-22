@@ -279,3 +279,24 @@ test("a click chosen on a screen goes to that screen, though an observation of a
 	expect(world.clicks).toEqual([]);
 	sim.stop();
 });
+
+test("a slot click on a frame that came without its screen state, as when a menu kept changing between the reads, is StaleScreen and reaches no screen", async () => {
+	const world = new World();
+	const sim = new QueuedFrames({ clock: systemClock, world });
+
+	void sim.start();
+	world.screen = "inventory";
+	await Bun.sleep(120);
+	const frame = (await sim.newestFrame()).unwrap();
+
+	if (frame === null) throw new Error("the simulator drew no frame");
+	const game = new Game(sim, systemClock);
+
+	(await game.start()).unwrap();
+	sim.answers.push({ ...frame, screen: null });
+	const clicked = await guiClick(game, "unpaired", fence(1), { target: { group: "hotbar", index: 0 }, screen: frame.screenId ?? 0 });
+
+	expect(clicked).toEqual({ ok: false, error: { kind: "StaleScreen", phase: "application" } });
+	expect(world.clicks).toEqual([]);
+	sim.stop();
+});
