@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
-import { hazardAhead, lookAhead, strideBetween } from "./hazards.ts";
+import { hazardAhead } from "./hazards.ts";
 import { fairState } from "./state.ts";
 import type { Applied, Button, Core, Displacement, Held, HelperRead, Observation, Outcome, PlumbingError, Settled } from "./public.ts";
 import type { BotProblem, Dropped, GatherAfter, Guard, Guards, HeldAfter, MoveKeys, StepEnd, StepOptions } from "./public-bot.ts";
@@ -41,7 +41,7 @@ export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "wa
 
 /**
  * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
- * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`), as far ahead as the feet's stride from `last` asks (`lookAhead`).
+ * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`).
  */
 export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
@@ -57,7 +57,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: 
 		if (on("air") && air(now) < air(last)) return "air";
 	}
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, lookAhead(strideBetween(last, now, keys)));
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys);
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };
