@@ -314,7 +314,7 @@ const droppedIn = (seen: Observation): Dropped[] => (seen.entities ?? []).filter
 
 /**
  * The first frame from `now` on whose inventory differs from `before`'s, or the last one within `pickupMs`, with the dropped items that the frames of the wait showed
- * at most at once. `pickupMs` 0 looks at `now` alone.
+ * at most at once. The wait looks at frames with only the reads that name dropped items, then observes once more for the frame it ends on. `pickupMs` 0 looks at `now` alone.
  */
 const pickedUp = async (
 	kit: StepKit,
@@ -326,17 +326,21 @@ const pickedUp = async (
 	const until = performance.now() + pickupMs;
 	let seen = now;
 	let dropped = droppedIn(now);
+	let polled = false;
 
 	while (changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 && performance.now() < until && signal?.aborted !== true) {
 		await sleep(POLL_MS);
-		const next = await kit.observe();
+		const next = await kit.poll(["entities", "itemNames"]);
 
 		if (next.isErr()) return Result.err(next.error);
 		seen = next.value;
+		polled = true;
 		const items = droppedIn(seen);
 
 		if (items.length > dropped.length) dropped = items;
 	}
 
-	return Result.ok({ seen, dropped, cancelled: signal?.aborted === true && changesBetween(seenOf(before), seenOf(seen)).inventory.length === 0 });
+	const last: Outcome<Observation> = polled ? await kit.observe() : Result.ok(seen);
+
+	return last.map((frame) => ({ seen: frame, dropped, cancelled: signal?.aborted === true && changesBetween(seenOf(before), seenOf(frame)).inventory.length === 0 }));
 };

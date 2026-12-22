@@ -18,15 +18,15 @@ const FRAME: Observation = {
 	slots: [],
 };
 
-/** A player the fake moves: the keys held now, every hold, click and stop it was sent, and the reads of every poll. */
-type Played = { held: boolean; holds: number; clicks: number[]; stops: number[]; polls: HelperRead[][] };
+/** A player the fake moves: the keys held now, every hold, click and stop it was sent, the reads of every poll, and how many full observes it answered. */
+type Played = { held: boolean; holds: number; clicks: number[]; stops: number[]; polls: HelperRead[][]; observes: number };
 
 /** A kit over the fake core, and what the fake was sent. */
 type Fake = { kit: StepKit; played: Played };
 
 /** A kit over a fake core whose holds last until their duration or a stop, and whose polls answer `seen` for the poll's number. */
 const fakeKit = (seen: (poll: number) => Observation = () => FRAME): Fake => {
-	const played: Played = { held: false, holds: 0, clicks: [], stops: [], polls: [] };
+	const played: Played = { held: false, holds: 0, clicks: [], stops: [], polls: [], observes: 0 };
 	let release = (): void => undefined;
 	let command = 0;
 	const applied = () => ({ command: `c${++command}`, appliedAt: performance.now() });
@@ -68,7 +68,11 @@ const fakeKit = (seen: (poll: number) => Observation = () => FRAME): Fake => {
 		},
 	};
 
-	const observe = async (): Promise<Outcome<Observation>> => Result.ok(seen(played.polls.length));
+	const observe = async (): Promise<Outcome<Observation>> => {
+		played.observes++;
+
+		return Result.ok(seen(played.polls.length));
+	};
 
 	const poll = async (reads: readonly HelperRead[]): Promise<Outcome<Observation>> => {
 		played.polls.push([...reads]);
@@ -127,6 +131,22 @@ test("mine ends at the first block it breaks, though the next block behind it ha
 	expect(after.endedBy).toBe("until");
 	expect(played.holds).toBe(1);
 	expect(played.stops).toHaveLength(1);
+});
+
+test("mine's pickup wait polls only the reads that show dropped items, and observes once for the frame it ends on", async () => {
+	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
+	const cobblestone = [{ group: "inventory", index: 0, item: { name: "cobblestone", count: 1 } }] as const;
+	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2), inventory: poll < 7 ? [] : [...cobblestone] }));
+	const mined = (await mineStep(kit, { maxMs: 5000, pickupMs: 1000 })).unwrap("mine");
+	const after = (await mined.after).unwrap("after");
+
+	expect(after.changed.inventory).toHaveLength(1);
+	expect(played.polls.slice(4)).toEqual([
+		["entities", "itemNames"],
+		["entities", "itemNames"],
+		["entities", "itemNames"],
+	]);
+	expect(played.observes).toBe(3);
 });
 
 test("hold attack on a mob in the crosshair clicks at the held item's cooldown instead of holding; on a block it holds", async () => {
