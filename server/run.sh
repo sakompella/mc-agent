@@ -15,10 +15,11 @@ cd "$SERVER_DIR"
 user_scope() {
   local fd manager keep=(-u XDG_RUNTIME_DIR)
   manager=/run/user/$(id -u)
-  # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected.
-  for fd in /proc/$BASHPID/fd/*; do
+  # Do not redirect this loop: closing Bash's saved stderr fd would leave stderr redirected. /dev/fd, not /proc/$BASHPID/fd: a Mac has
+  # no /proc, and its Bash 3.2 no BASHPID.
+  for fd in /dev/fd/*; do
     fd=${fd##*/}
-    [[ -e /proc/$BASHPID/fd/$fd ]] && ((fd > 2)) && eval "exec $fd>&-"  # a caller's lock fd must not live on in the game
+    [[ -e /dev/fd/$fd ]] && ((fd > 2)) && eval "exec $fd>&-"  # a caller's lock fd must not live on in the game
   done
   [[ -n ${XDG_RUNTIME_DIR+x} ]] && keep=("XDG_RUNTIME_DIR=$XDG_RUNTIME_DIR")
   if command -v systemd-run >/dev/null 2>&1 && [[ -S $manager/systemd/private ]]; then
