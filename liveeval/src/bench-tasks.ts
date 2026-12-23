@@ -119,8 +119,6 @@ const STONE = ["#minecraft:base_stone_overworld", "motion_blocking_no_leaves"] a
 
 const GRASS = ["minecraft:grass_block", "motion_blocking"] as const;
 
-const LAVA = ["minecraft:lava", "motion_blocking"] as const;
-
 const surface = (label: string, [tag, heightmap]: readonly [string, string], within: number, atLeast = 1, atMost: number | null = null): Criterion => ({
 	kind: "Surface",
 	label,
@@ -335,8 +333,8 @@ const ironSword = fixed(
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
 );
 
-/** T13's ground, and lava on top of a sampled column within 48 blocks, for obsidian from water poured on it. */
-const LONG_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12), surface("lava", LAVA, 48)];
+/** T13's ground, so a long task's template can be built from a T13 template's seed and its start compares with T13's. */
+const LONG_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)];
 
 const ENTER_NETHER: Milestone = { title: "We Need to Go Deeper", needs: "build an obsidian portal frame, light it with flint and steel and step in" };
 

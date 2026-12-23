@@ -167,7 +167,7 @@ const longDraw = (name: string): Draw => Schema.decodeUnknownSync(Draw)(drawn(na
 test("T14 is the Nether in 2 hours of survival, done at the game's own advancement, with nudges that name the steps", () => {
 	const each = task("T14");
 
-	expect([each.cap_s, each.rules, each.criteria.map((criterion) => criterion.label)]).toEqual([7200, task("T13").rules, ["stone", "leaves", "lava"]]);
+	expect([each.cap_s, each.rules, each.criteria]).toEqual([7200, task("T13").rules, task("T13").criteria]);
 	expect(longDraw("T14")).toMatchObject({ objective: "Get to the Nether.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:story/enter_the_nether" } });
 	expect(each.milestones?.map(({ title }) => title)).toEqual(["Stone Age", "Getting an Upgrade", "Acquire Hardware", "Isn't It Iron Pick", "We Need to Go Deeper"]);
 });
