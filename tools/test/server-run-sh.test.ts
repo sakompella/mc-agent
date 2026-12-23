@@ -264,6 +264,19 @@ test("the server survives its caller killing the caller's process group right af
 	}
 });
 
+test("start runs under a Bash without BASHPID, as a Mac's Bash 3.2 is", async () => {
+	const server = starting();
+	const noBashpid = join(server.directory, "no-bashpid.sh");
+
+	writeFileSync(noBashpid, "unset BASHPID\n");
+
+	try {
+		expect(run(["setsid", "bash", RUN_SH, "start"], server.env({ JAVA_HOME: server.jdk, BASH_ENV: noBashpid })).code).toBe(0);
+	} finally {
+		server.stop();
+	}
+});
+
 test("without JAVA_HOME, Linux runs java from the pinned nixpkgs", async () => {
 	const server = starting();
 
@@ -306,6 +319,35 @@ test("run is the server itself: the pid file names the process that runs java, a
 	} finally {
 		supervised.kill("SIGKILL");
 	}
+});
+
+test("in an Apple Container, start runs java in the pinned image with the server directory mounted and Paper's ports published on MC_SERVER_HOST; another runtime or a Linux host is refused", async () => {
+	const mac = host();
+	const containerArgs = join(mac.directory, "container-args");
+	const env = mac.env({ MC_SERVER_RUNTIME: "apple-container" });
+
+	mac.os("Darwin");
+	executable(join(mac.bin, "container"), `#!/bin/sh\nprintf "%s\\n" "$@" > '${containerArgs}'\nexec sleep 300\n`);
+
+	try {
+		expect(run(["setsid", "bash", RUN_SH, "start"], env).code).toBe(0);
+
+		const args = readFileSync(containerArgs, "utf8").split("\n");
+		const image = args.indexOf(pinned("SERVER_IMAGE"));
+
+		expect(args.slice(0, 2)).toEqual(["run", "--rm"]);
+		expect(args).toContain(`type=bind,source=${mac.server},target=${mac.server}`);
+		expect(args.flatMap((arg, at) => (args[at - 1] === "--publish" ? [arg] : []))).toEqual(["127.0.0.1:25566:25566", "127.0.0.1:25576:25576", "127.0.0.1:8101:8101"]);
+		expect(args[image + 1]).toBe("java");
+		expect(args[args.indexOf("-jar") + 1]).toBe("paper-1.21.11-132.jar");
+	} finally {
+		process.kill(Number(readFileSync(join(mac.server, "run.pid"), "utf8")), "SIGKILL");
+	}
+
+	expect(run(["bash", RUN_SH, "start"], mac.env({ MC_SERVER_RUNTIME: "podman" })).code).toBe(2);
+	mac.os("Linux");
+
+	expect(run(["bash", RUN_SH, "start"], env).code).toBe(2);
 });
 
 test("bun-path is the Bun of the pinned nixpkgs, which mc.sh uses when Bun is not on PATH", () => {

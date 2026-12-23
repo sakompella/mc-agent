@@ -90,6 +90,15 @@ const byParts = (left: string, right: string): number => {
 	return one.length === other.length ? 0 : -1;
 };
 
+/** The MC_SERVER_RUNTIME that runs Paper's JVM in a Linux container of Apple's `container` CLI on a Mac (server/run.sh). */
+const APPLE_CONTAINER = "apple-container";
+
+/** Where Paper and BlueMap listen in an Apple Container: every interface of the container, whose ports server/run.sh publishes on MC_SERVER_HOST. */
+const CONTAINER_INTERFACES = "0.0.0.0";
+
+/** Whether the set's server runs in an Apple Container; server/run.sh refuses any other MC_SERVER_RUNTIME. */
+const inAppleContainer = (values: Settings): boolean => values.get("MC_SERVER_RUNTIME") === APPLE_CONTAINER;
+
 /** Where BlueMap's web server listens: the address the set's game server uses, which must be loopback or tailnet, on MC_BLUEMAP_PORT or the set's game port offset from 8100. */
 const bluemapListener = (values: Settings): Effect.Effect<{ readonly host: string; readonly port: number }, ToolFailed> =>
 	Effect.gen(function* () {
@@ -170,10 +179,11 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const listener = yield* bluemapListener(values);
+		const container = inAppleContainer(values);
 		const wrote: Array<string> = [];
 
 		const bluemap = new Map([
-			["BLUEMAP_HOST", JSON.stringify(listener.host)],
+			["BLUEMAP_HOST", JSON.stringify(container ? CONTAINER_INTERFACES : listener.host)],
 			["BLUEMAP_PORT", String(listener.port)],
 		]);
 
@@ -189,7 +199,14 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 
 		const template = yield* fs.readFileString(join(source, "server.properties.template"));
 		const paperPort = values.get("MC_REPLAY_PORT") ?? values.get("MC_SERVER_PORT");
-		const filled = new Map([...values, ["MC_MAX_PLAYERS", maxPlayers], ...(paperPort === undefined ? [] : [["MC_PAPER_PORT", paperPort] as const])]);
+
+		const filled = new Map([
+			...values,
+			["MC_MAX_PLAYERS", maxPlayers],
+			...(container ? [["MC_SERVER_HOST", CONTAINER_INTERFACES] as const] : []),
+			...(paperPort === undefined ? [] : [["MC_PAPER_PORT", paperPort] as const]),
+		]);
+
 		const escaped = (name: string): string | undefined => Option.getOrUndefined(Option.map(Option.fromNullishOr(filled.get(name)), propertiesEscape));
 		const rendered = yield* substitute(template, escaped);
 
