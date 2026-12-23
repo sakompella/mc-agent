@@ -209,7 +209,7 @@ case "${1:-}" in
     kill "$pid"  # SIGTERM: Paper saves the worlds and stops
     for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
     if kill -0 "$pid" 2>/dev/null; then
-      [[ ${MC_SERVER_RUNTIME:-} == apple-container ]] && container kill "$(container_name)"  # the CLI's death would leave its container running
+      [[ ${MC_SERVER_RUNTIME:-} == apple-container ]] && { container kill "$(container_name)" || true; }  # the CLI's death would leave its container running
       kill -9 "$pid" 2>/dev/null || true
     fi
     rm -f $PIDFILE; echo stopped

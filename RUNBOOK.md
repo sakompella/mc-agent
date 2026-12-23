@@ -469,7 +469,7 @@ Use `journalctl --user -u lamo-trial-m` for the run log. Stop the named Mac clie
 
 ### A set on a Mac with its server in an Apple Container
 
-This set runs the hidden client and the evaluator natively on a Mac with Apple silicon, and its Paper server in a Linux container (`linux/arm64`) of Apple's `container` CLI, with no VM of its own to keep. Its set file has `MC_SERVER_RUNTIME=apple-container` (`run/site.env.example`), `MC_SERVER_HOST=127.0.0.1`, an absolute `MC_SERVER_DIR` (the checkout, whose `server/` holds the world) and no `MC_SERVER_SSH`; the client keys are a named Mac client's ("A set with its client on a Mac"), without `MC_CLIENT_SSH`.
+This set runs the hidden client and the evaluator natively on a Mac with Apple silicon, and its Paper server in a Linux container (`linux/arm64`) of Apple's `container` CLI, with no Lima VM to keep up. Its set file has `MC_SERVER_RUNTIME=apple-container` (`run/site.env.example`), `MC_SERVER_HOST=127.0.0.1`, an absolute `MC_SERVER_DIR` (the checkout, whose `server/` holds the world) and no `MC_SERVER_SSH`; the client keys are a named Mac client's ("A set with its client on a Mac"), without `MC_CLIENT_SSH`.
 
 With that key, `server/run.sh start` and `run` run the server's `java` in `container run` instead of on the Mac: on the image `SERVER_IMAGE` pins in `server/run.sh` (Eclipse Temurin's 21.0.9 JRE on Ubuntu 24.04, by digest), with 4 CPUs and 3 GiB (`CONTAINER_CPUS`, `CONTAINER_MEMORY`), as the Mac user, the server directory mounted at its own path. Paper's jar, plugins, flags and config are those of every other server. `container run` stays attached, so the pid file, the console log, `status` and `stop` work as for a native server: it passes SIGTERM on to the JVM, and a `stop` that has to kill kills the container too. `setup-server` writes `server-ip` and BlueMap's `ip` as `0.0.0.0`, the container's own interfaces, which only the Mac and its other containers reach, and `container run` publishes the game, RCON and BlueMap ports on `MC_SERVER_HOST`. A Linux server host runs the nixpkgs OpenJDK that `server/run.sh` pins instead of Temurin's.
 
@@ -491,7 +491,7 @@ bun run liveeval run SPEC.json           # a spec whose set is SET
 tools/mc.sh --set SET down
 ```
 
-The sandbox does not run on such a Mac. Apple's `container` (1.7.1) runs each container in a VM of its own and has no seccomp profile or `no-new-privileges`, no cgroup process limit, no way to bind the broker's unix socket into a container, and writes to a mounted directory as the Mac user, all of which ADR-0045 requires ("Sandbox on a Linux host"). On such a Mac `liveeval run` plays a spec with a `human` player; a programming-agent run needs a Linux host for its sandbox.
+The sandbox does not run on such a Mac. Apple's `container` (1.7.1) runs each container in a VM of its own and has no seccomp profile or `no-new-privileges`, no cgroup process limit, no way to bind the broker's unix socket into a container, and writes to a mounted directory as the Mac user, all of which ADR-0045 requires ("Sandbox on a Linux host"). On such a Mac `liveeval run` plays a spec with a `human` player; a programming-agent run needs a Linux host for its sandbox ([#352](https://github.com/sakompella/mc-agent-tampering/issues/352)).
 
 ## Guard and restarts
 

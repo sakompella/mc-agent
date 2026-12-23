@@ -96,14 +96,8 @@ const APPLE_CONTAINER = "apple-container";
 /** Where Paper and BlueMap listen in an Apple Container: every interface of the container, whose ports server/run.sh publishes on MC_SERVER_HOST. */
 const CONTAINER_INTERFACES = "0.0.0.0";
 
-/** Whether the set's server runs in an Apple Container; MC_SERVER_RUNTIME is that or unset. */
-const inAppleContainer = (values: Settings): Effect.Effect<boolean, ToolFailed> => {
-	const runtime = values.get("MC_SERVER_RUNTIME") ?? "";
-
-	if (runtime !== "" && runtime !== APPLE_CONTAINER) return fail(TOOL, `MC_SERVER_RUNTIME must be ${APPLE_CONTAINER} or unset, not ${JSON.stringify(runtime)}`);
-
-	return Effect.succeed(runtime === APPLE_CONTAINER);
-};
+/** Whether the set's server runs in an Apple Container; server/run.sh refuses any other MC_SERVER_RUNTIME. */
+const inAppleContainer = (values: Settings): boolean => values.get("MC_SERVER_RUNTIME") === APPLE_CONTAINER;
 
 /** Where BlueMap's web server listens: the address the set's game server uses, which must be loopback or tailnet, on MC_BLUEMAP_PORT or the set's game port offset from 8100. */
 const bluemapListener = (values: Settings): Effect.Effect<{ readonly host: string; readonly port: number }, ToolFailed> =>
@@ -185,7 +179,7 @@ export const setupServer = (source: string, serverDir: string, values: Settings)
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const listener = yield* bluemapListener(values);
-		const container = yield* inAppleContainer(values);
+		const container = inAppleContainer(values);
 		const wrote: Array<string> = [];
 
 		const bluemap = new Map([

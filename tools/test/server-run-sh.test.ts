@@ -321,7 +321,7 @@ test("run is the server itself: the pid file names the process that runs java, a
 	}
 });
 
-test("in an Apple Container, start runs java in the pinned image with the server directory mounted and Paper's ports published on MC_SERVER_HOST", async () => {
+test("in an Apple Container, start runs java in the pinned image with the server directory mounted and Paper's ports published on MC_SERVER_HOST; another runtime or a Linux host is refused", async () => {
 	const mac = host();
 	const containerArgs = join(mac.directory, "container-args");
 	const env = mac.env({ MC_SERVER_RUNTIME: "apple-container" });
@@ -344,6 +344,7 @@ test("in an Apple Container, start runs java in the pinned image with the server
 		process.kill(Number(readFileSync(join(mac.server, "run.pid"), "utf8")), "SIGKILL");
 	}
 
+	expect(run(["bash", RUN_SH, "start"], mac.env({ MC_SERVER_RUNTIME: "podman" })).code).toBe(2);
 	mac.os("Linux");
 
 	expect(run(["bash", RUN_SH, "start"], env).code).toBe(2);
