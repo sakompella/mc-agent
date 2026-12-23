@@ -264,6 +264,19 @@ test("the server survives its caller killing the caller's process group right af
 	}
 });
 
+test("start runs under a Bash without BASHPID, as a Mac's Bash 3.2 is", async () => {
+	const server = starting();
+	const noBashpid = join(server.directory, "no-bashpid.sh");
+
+	writeFileSync(noBashpid, "unset BASHPID\n");
+
+	try {
+		expect(run(["setsid", "bash", RUN_SH, "start"], server.env({ JAVA_HOME: server.jdk, BASH_ENV: noBashpid })).code).toBe(0);
+	} finally {
+		server.stop();
+	}
+});
+
 test("without JAVA_HOME, Linux runs java from the pinned nixpkgs", async () => {
 	const server = starting();
 
