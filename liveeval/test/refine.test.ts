@@ -245,6 +245,25 @@ test("harvest keeps what each player left in /work/skills and /work/notes, and a
 	}
 });
 
+test("a run of a model with no price, its cost unknown, is read with the cost unknown and kept", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		const runFile = join(t.runDir, "run.json");
+
+		writeFileSync(runFile, JSON.stringify({ ...JSON.parse(readFileSync(runFile, "utf8")), usage: { cost_usd: null } }));
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "notes"), { "drowning.md": "check for water before each step\n" });
+		const model = scripted([{ edits: [] }]);
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(model.layer)));
+
+		expect(readRun(t.runDir).players[0]?.outcome.usage).toEqual({ cost_usd: null });
+		expect(refined.kept.map((kept) => kept.path)).toEqual([`candidates/${t.run}/notes/drowning.md`]);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
 test("a model answer without edits fails the refine and leaves the library as it was", async () => {
 	const t = scratch();
 

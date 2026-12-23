@@ -27,7 +27,7 @@ const Outcome = Schema.Struct({
 			bench: Schema.optionalKey(Schema.Struct({ total: Schema.optionalKey(Schema.Number), player: Schema.optionalKey(Schema.NullOr(Schema.Json)) })),
 		}),
 	),
-	usage: Schema.optionalKey(Schema.NullOr(Schema.Struct({ cost_usd: Schema.optionalKey(Schema.Number) }))),
+	usage: Schema.optionalKey(Schema.NullOr(Schema.Struct({ cost_usd: Schema.optionalKey(Schema.NullOr(Schema.Number)) }))),
 	agent: Schema.optionalKey(Schema.Struct({ models: Schema.optionalKey(Schema.Record(Schema.String, Schema.String)) })),
 });
 
