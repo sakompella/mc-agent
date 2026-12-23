@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
+import { existsSync, mkdtempSync, readdirSync, readFileSync, realpathSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { basename, dirname, join } from "node:path";
 import { systemClock } from "./bridge/clock.ts";
 import { Result } from "better-result";
 import { checkoutImageInputs, staleImageRefusal } from "./image-inputs.ts";
@@ -37,11 +37,19 @@ export type SkillCheck = { readonly exit: number | null; readonly ms: number; re
 /** Where the wrapper keeps an error the skill did not handle, in the workspace. */
 const CRASH_FILE = ".skill-crash";
 
+/** A skill's folder as the check gets it: the skill's file name, and the other files of its folder it may import, as `/library/skills` holds them. */
+export type SkillFolder = { readonly name: string; readonly beside: ReadonlyArray<{ readonly name: string; readonly text: string }> };
+
+const ALONE: SkillFolder = { name: "skill.ts", beside: [] };
+
+/** Where the wrapper writes the skill's folder, in the workspace. */
+const FOLDER = "/work/skill";
+
 /**
- * The program the container runs: it writes the skill beside itself and imports it, so an error the skill throws and does not handle is written to `CRASH_FILE`
- * before the program exits. A skill that ends with `process.exit` exits as it chose.
+ * The program the container runs: it writes the skill and its folder's other files into `FOLDER` and imports the skill, so an error the skill throws and does not handle is
+ * written to `CRASH_FILE` before the program exits. A skill that ends with `process.exit` exits as it chose.
  */
-const wrapper = (source: string): string => `import { writeFileSync } from "node:fs";
+const wrapper = (source: string, folder: SkillFolder): string => `import { mkdirSync, writeFileSync } from "node:fs";
 const crashed = (error) => {
 	writeFileSync("/work/${CRASH_FILE}", String(error instanceof Error ? (error.stack ?? error.message) : error).slice(0, 1000));
 	console.error(error);
@@ -49,8 +57,9 @@ const crashed = (error) => {
 };
 process.on("uncaughtException", crashed);
 process.on("unhandledRejection", crashed);
-writeFileSync("/work/skill.ts", ${JSON.stringify(source)});
-await import("/work/skill.ts").catch(crashed);
+mkdirSync("${FOLDER}", { recursive: true });
+for (const [name, text] of ${JSON.stringify([...folder.beside.map((file) => [file.name, file.text]), [folder.name, source]])}) writeFileSync(\`${FOLDER}/\${name}\`, text);
+await import(${JSON.stringify(`${FOLDER}/${folder.name}`)}).catch(crashed);
 `;
 
 const tree = (x: number, z: number): GroveBlock[] => [
@@ -69,12 +78,12 @@ const world = (): World => {
 };
 
 /**
- * Runs `source`, a library skill, with no arguments as `program run` runs a program (`bun run` in the sandbox container, through the broker), against the game simulator in a small
+ * Runs `source`, a library skill, beside the other files of its `folder`, with no arguments as `program run` runs a program (`bun run` in the sandbox container, through the broker), against the game simulator in a small
  * grove with the crosshair, visible-surface and around reads on, and says whether it is broken: it throws an error it does not handle, runs past `ms`, or is refused game input
  * without control or a request the broker cannot read. The simulator cannot tell a good skill from a poor one; a skill that exits non-zero by its own choice passes. Fails when the
  * check itself cannot run (`checkUnavailable`), which says nothing about the skill.
  */
-export const checkSkill = async (source: string, ms = SKILL_CHECK_MS, image = IMAGE): Promise<Result<SkillCheck, RuntimeFailed>> => {
+export const checkSkill = async (source: string, ms = SKILL_CHECK_MS, image = IMAGE, folder: SkillFolder = ALONE): Promise<Result<SkillCheck, RuntimeFailed>> => {
 	const root = realpathSync(mkdtempSync(join(tmpdir(), "skill-check-")));
 	const program = join(root, "skill-check.ts");
 	const sim = new GameSim({ clock: systemClock, world: world(), crosshair: "world", visibleSurfaces: "world", around: "world" });
@@ -82,7 +91,7 @@ export const checkSkill = async (source: string, ms = SKILL_CHECK_MS, image = IM
 	let stopped = false;
 	let timer: Timer | undefined;
 
-	writeFileSync(program, wrapper(source));
+	writeFileSync(program, wrapper(source, folder));
 	void sim.start();
 
 	try {
@@ -129,7 +138,7 @@ export const checkSkill = async (source: string, ms = SKILL_CHECK_MS, image = IM
 	}
 };
 
-/** `bun src/skill-check.ts SKILL.ts` prints the check of one skill as JSON; `--ready` checks only that the check can run. Either exits 1 with the reason when the check cannot run. */
+/** `bun src/skill-check.ts SKILL.ts` prints the check of one skill, beside the other `.ts` files of its folder, as JSON; `--ready` checks only that the check can run. Either exits 1 with the reason when the check cannot run. */
 if (import.meta.main) {
 	const file = process.argv[2];
 
@@ -146,7 +155,8 @@ if (import.meta.main) {
 	}
 
 	if (file !== "--ready") {
-		const checked = await checkSkill(readFileSync(file, "utf8"));
+		const beside = readdirSync(dirname(file)).flatMap((name) => (name.endsWith(".ts") && name !== basename(file) ? [{ name, text: readFileSync(join(dirname(file), name), "utf8") }] : []));
+		const checked = await checkSkill(readFileSync(file, "utf8"), SKILL_CHECK_MS, IMAGE, { name: basename(file), beside });
 
 		if (checked.isErr()) {
 			console.error(`the check could not run: ${checked.error.message}`);

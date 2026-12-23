@@ -34,6 +34,14 @@ export type SkillPlace = { readonly path: string; readonly beside: readonly Skil
 
 const ALONE: SkillPlace = { path: "skill.ts", beside: [] };
 
+/** Writes the skill `source` and the files beside it into `dir`, each at its path. */
+const writePlace = (dir: string, source: string, place: SkillPlace): void => {
+	for (const file of [...place.beside, { path: place.path, text: source }]) {
+		mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+		writeFileSync(join(dir, file.path), file.text);
+	}
+};
+
 /**
  * The type errors of a skill checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a run's programs, at `place` with the files beside it
  * that it may import; empty when it checks.
@@ -45,10 +53,7 @@ export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK, pl
 	if (sdk.libraries !== null) paths["*"] = [join(sdk.libraries, "*")];
 
 	try {
-		for (const file of [...place.beside, { path: place.path, text: source }]) {
-			mkdirSync(dirname(join(dir, file.path)), { recursive: true });
-			writeFileSync(join(dir, file.path), file.text);
-		}
+		writePlace(dir, source, place);
 
 		writeFileSync(
 			join(dir, "tsconfig.json"),
@@ -92,14 +97,15 @@ export const simCheckReady: Effect.Effect<void, RefineFailed> = Effect.suspend((
 
 /**
  * Why a skill is broken when run in the game simulator (`sandbox/src/skill-check.ts`): it throws an error it does not handle, does not end within the check's time limit, or is
- * refused game input without control; empty when it is not. Throws when the check itself cannot run, which `simCheckReady` rules out first.
+ * refused game input without control; empty when it is not. It runs at `place`, beside the files of its folder there. Throws when the check itself cannot run, which
+ * `simCheckReady` rules out first.
  */
-export const skillSimFailures = (source: string): string => {
+export const skillSimFailures = (source: string, place: SkillPlace = ALONE): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-sim-"));
 
 	try {
-		writeFileSync(join(dir, "skill.ts"), source);
-		const ran = runSkillCheck(join(dir, "skill.ts"));
+		writePlace(dir, source, place);
+		const ran = runSkillCheck(join(dir, place.path));
 
 		if (ran.exitCode !== 0) throw new Error(`the skill check could not run: ${ran.stderr.toString().trim().slice(-1000)}`);
 		// SAFETY: a check that ran prints the `SkillCheck` (`sandbox/src/skill-check.ts`) as JSON on its last line.
@@ -112,4 +118,4 @@ export const skillSimFailures = (source: string): string => {
 };
 
 /** How a skill is checked: its type errors, and why it is broken in the game simulator; each "" when it passes. */
-export type SkillChecks = { readonly typeErrors?: (source: string) => string; readonly simFailures?: (source: string) => string };
+export type SkillChecks = { readonly typeErrors?: (source: string, place: SkillPlace) => string; readonly simFailures?: (source: string, place: SkillPlace) => string };

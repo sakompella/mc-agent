@@ -1,6 +1,6 @@
 import { Schema } from "effect";
-import { type Entry, Evidence, LEARNING_PATH, SKILL_PATH, type Source } from "./library-files.ts";
-import { type SkillChecks, skillSimFailures, skillTypeErrors } from "./skill-checks.ts";
+import { type Entry, Evidence, LEARNING_PATH, placeIn, SKILL_PATH, skillFiles, type Source } from "./library-files.ts";
+import { type SkillChecks, type SkillPlace, skillSimFailures, skillTypeErrors } from "./skill-checks.ts";
 
 /** How the refine step (ADR-0050) checks a proposed edit of the library before it lands: its path and size, its evidence, the fairness lint, and for a skill its program. */
 
@@ -90,11 +90,11 @@ const contentRefusal = (edit: Edit, learning: boolean): string | null => {
 };
 
 /** Why a skill's program is refused, or null: it does not type-check against the SDK, or is broken in the game simulator. */
-const programRefusal = (content: string, checks: Required<SkillChecks>): string | null => {
-	const errors = checks.typeErrors(content);
+const programRefusal = (content: string, place: SkillPlace, checks: Required<SkillChecks>): string | null => {
+	const errors = checks.typeErrors(content, place);
 
 	if (errors !== "") return `does not type-check against the SDK: ${errors}`;
-	const failures = checks.simFailures(content);
+	const failures = checks.simFailures(content, place);
 
 	return failures === "" ? null : `broken in the game simulator: ${failures}`;
 };
@@ -103,13 +103,14 @@ const programRefusal = (content: string, checks: Required<SkillChecks>): string 
  * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or retire an existing one, at most one edit
  * per path and `MAX_EDITS` in all, only a person changes a hand-written file, a retire says why in one line and names a file still current, a one-line description and
  * for a skill a one-line `run` and `prints`, evidence naming at least one of `runs` (a person's seed needs none), the size limits, the fairness lint, and a skill type-checks and
- * is not broken in the game simulator.
+ * is not broken in the game simulator, beside the library's other skills and those of the edits accepted before it.
  */
 export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
 	const present = new Map(library.map((entry) => [entry.path, entry]));
 	const source = options.source ?? "refine";
-	const checks: Required<SkillChecks> = { typeErrors: options.typeErrors ?? ((source: string) => skillTypeErrors(source)), simFailures: options.simFailures ?? skillSimFailures };
+	const checks: Required<SkillChecks> = { typeErrors: options.typeErrors ?? ((source, place) => skillTypeErrors(source, undefined, place)), simFailures: options.simFailures ?? skillSimFailures };
 	const seen = new Set<string>();
+	const skills = skillFiles(library);
 
 	const refusal = (edit: Edit, learning: boolean): string | null => {
 		const existing = present.get(edit.path);
@@ -119,7 +120,7 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (edit.op === "retire") return retireRefusal(edit, existing);
 
-		return contentRefusal(edit, learning) ?? (learning ? null : programRefusal(edit.content ?? "", checks));
+		return contentRefusal(edit, learning) ?? (learning ? null : programRefusal(edit.content ?? "", placeIn(skills, edit.path), checks));
 	};
 
 	return edits.map((edit, index): Verdict => {
@@ -131,7 +132,10 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (seen.has(edit.path)) return { edit, refused: "another edit of this run names the same path" };
 		seen.add(edit.path);
+		const refused = refusal(edit, learning);
 
-		return { edit, refused: refusal(edit, learning) };
+		if (refused === null && !learning && edit.op !== "retire") skills.set(edit.path, edit.content ?? "");
+
+		return { edit, refused };
 	});
 };

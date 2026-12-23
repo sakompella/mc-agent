@@ -1,6 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join, relative } from "node:path";
 import { Schema } from "effect";
+import type { SkillPlace } from "./skill-checks.ts";
 
 /** The library's files (ADR-0050): their paths, their header and body, reading them back from a working tree, and the index runs read first. */
 
@@ -64,6 +65,12 @@ export const entryFile = (entry: Entry): string =>
 		: `${headerLines(entry)
 				.map((line) => `// ${line}`)
 				.join("\n")}\n${SKILL_HEADER_END}\n${entry.body.trim()}\n`;
+
+/** The library's skill files by path, retired ones too, which runs get under `/library/skills` all the same. */
+export const skillFiles = (library: readonly Entry[]): Map<string, string> => new Map(library.flatMap((entry) => (entry.path.endsWith(".ts") ? [[entry.path, entryFile(entry)] as const] : [])));
+
+/** Where the skill at `path` is checked: beside the other skill files of `skills`, which it may import as it runs under `/library/skills`. */
+export const placeIn = (skills: ReadonlyMap<string, string>, path: string): SkillPlace => ({ path, beside: [...skills].flatMap(([other, text]) => (other === path ? [] : [{ path: other, text }])) });
 
 /** A library file read back into its parts; a file without the header is all body, with no description, and counts as the refine step's. */
 export const parseEntry = (path: string, content: string): Entry => {

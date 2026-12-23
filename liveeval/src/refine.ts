@@ -257,9 +257,9 @@ export type Refined = { readonly commit: string | null; readonly runs: readonly 
 const readRuns = (runDirs: readonly string[]) => Effect.try({ try: () => runDirs.map((dir) => readRun(resolve(dir))), catch: (error) => failed(`cannot read the runs: ${String(error)}`) });
 
 const typeCheck =
-	(typeErrors: ((source: string) => string) | undefined) =>
+	(typeErrors: SkillChecks["typeErrors"]) =>
 	(source: string, sdk: SkillSdk | null, place: SkillPlace): string =>
-		typeErrors === undefined ? skillTypeErrors(source, sdk ?? undefined, place) : typeErrors(source);
+		typeErrors === undefined ? skillTypeErrors(source, sdk ?? undefined, place) : typeErrors(source, place);
 
 /** A line of the refine log: a harvest's runs and candidates, or a refine's with its model, the commit it started from, and its edits landed and refused. */
 type LogLine =
@@ -282,7 +282,7 @@ const appendLog = (repo: string, line: LogLine): void => {
  * Keeps what the agents of the runs in `runDirs` (directories under `logs/runs`) left for later runs in the library `repo` as candidates (`keepCandidates`), with a line of the
  * refine log, in one commit whose message names the runs; no model is asked, and nothing runs get changes. Runs that left nothing make no commit.
  */
-export const harvest = (repo: string, runDirs: readonly string[], options: { readonly typeErrors?: (source: string) => string } = {}) =>
+export const harvest = (repo: string, runDirs: readonly string[], options: Pick<SkillChecks, "typeErrors"> = {}) =>
 	withLock(
 		repo,
 		Effect.gen(function* () {

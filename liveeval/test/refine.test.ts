@@ -312,6 +312,33 @@ test("the judge refuses edits past the limit, oversized files, and skills that d
 	expect(broken?.refused).toBe("broken in the game simulator: did not exit within 150 s");
 });
 
+test("the judge type-checks a skill beside the library's other skills and those of the edits accepted before it", () => {
+	const lib = parseEntry("skills/lib.ts", "export const twice = (n: number): number => n * 2;\n");
+
+	const skill = (path: string, content: string): Edit => ({
+		op: "add",
+		path,
+		description: "d",
+		run: `bun run /library/${path}`,
+		prints: "p",
+		content,
+		evidence: [{ run: "r", what: "x" }],
+		reason: "x",
+	});
+
+	const verdicts = judge(
+		[
+			skill("skills/half.ts", "export const half = (n: number): number => n / 2;\n"),
+			skill("skills/use.ts", 'import { twice } from "./lib";\nimport { half } from "./half.ts";\n\nconsole.log(half(twice(2)));\n'),
+		],
+		[lib],
+		new Set(["r"]),
+		{ simFailures: () => "" },
+	);
+
+	expect(verdicts.map((verdict) => verdict.refused)).toEqual([null, null]);
+});
+
 test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, lets general play advice through, and reads numbers as coordinates only in prose", () => {
 	for (const text of ["use rcon", "run /give @p iron_sword", "the world seed", "press F3", "server telemetry shows", "on t13-w2 the trees", "go to 120 64 -30", "x=250"])
 		expect([text, fairnessFindings(text).length > 0]).toEqual([text, true]);

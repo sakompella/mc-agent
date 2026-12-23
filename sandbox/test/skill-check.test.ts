@@ -1,4 +1,7 @@
 import { describe, expect, test } from "bun:test";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { checkPodman, pinnedPodman } from "../src/launcher.ts";
 import { checkSkill, checkUnavailable } from "../src/skill-check.ts";
 import { statePodman } from "./support.ts";
@@ -47,6 +50,20 @@ for (;;) await mcsdk.core.observe();
 		expect(loop.exit).toBeNull();
 		expect(loop.broken).toEqual([`did not exit within ${MS / 1000} s`, "was refused look: no-control"]);
 	}, 120_000);
+
+	test("a skill that imports another skill of its folder runs beside it", async () => {
+		const dir = mkdtempSync(join(tmpdir(), "skill-folder-"));
+
+		try {
+			writeFileSync(join(dir, "lib.ts"), "export const twice = (n: number): number => n * 2;\n");
+			writeFileSync(join(dir, "use.ts"), 'import { twice } from "./lib";\nprocess.exit(twice(0));\n');
+			const ran = Bun.spawnSync([process.execPath, join(import.meta.dir, "..", "src", "skill-check.ts"), join(dir, "use.ts")], { stdout: "pipe", stderr: "pipe" });
+
+			expect(JSON.parse(ran.stdout.toString().trim().split("\n").at(-1) ?? "")).toMatchObject({ exit: 0, broken: [] });
+		} finally {
+			rmSync(dir, { recursive: true, force: true });
+		}
+	}, 60_000);
 
 	test("the check can run with the checkout's image, and says why it cannot with a missing one", async () => {
 		expect(await checkUnavailable(IMAGE)).toBeNull();
