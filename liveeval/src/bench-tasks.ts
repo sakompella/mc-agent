@@ -68,7 +68,7 @@ export type Criterion = typeof Criterion.Type;
 /** A task draws nothing (`fixed`), or its draw comes from the generator of its name, seed and revision. */
 export type Play = { readonly kind: "fixed"; readonly draw: Draw } | { readonly kind: "drawn"; readonly draw: (random: DrawRandom) => Draw };
 
-export type TaskName = Exclude<DrawName, Family> | "T13" | MicroTask;
+export type TaskName = Exclude<DrawName, Family> | "T13" | "T14" | "T15" | MicroTask;
 
 /** The micro-skill tasks (#289): 60 to 120 s each, scored by milestones. */
 export type MicroTask = "M1" | "M2" | "M3" | "M4";
@@ -118,6 +118,8 @@ const WATER = ["minecraft:water", "motion_blocking"] as const;
 const STONE = ["#minecraft:base_stone_overworld", "motion_blocking_no_leaves"] as const;
 
 const GRASS = ["minecraft:grass_block", "motion_blocking"] as const;
+
+const LAVA = ["minecraft:lava", "motion_blocking"] as const;
 
 const surface = (label: string, [tag, heightmap]: readonly [string, string], within: number, atLeast = 1, atMost: number | null = null): Criterion => ({
 	kind: "Surface",
@@ -333,6 +335,30 @@ const ironSword = fixed(
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
 );
 
+/** T13's ground, and lava on top of a sampled column within 48 blocks, for obsidian from water poured on it. */
+const LONG_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12), surface("lava", LAVA, 48)];
+
+const ENTER_NETHER: Milestone = { title: "We Need to Go Deeper", needs: "build an obsidian portal frame, light it with flint and steel and step in" };
+
+/** The advancements on the way to the Nether, as the game's chat names them. */
+const NETHER_MILESTONES: ReadonlyArray<Milestone> = [
+	{ title: "Stone Age", needs: "mine stone with a pickaxe" },
+	{ title: "Getting an Upgrade", needs: "make a stone pickaxe" },
+	{ title: "Acquire Hardware", needs: "smelt an iron ingot in a furnace" },
+	{ title: "Isn't It Iron Pick", needs: "make an iron pickaxe" },
+	ENTER_NETHER,
+];
+
+/** The advancements on the way to the dragon, as the game's chat names them. */
+const END_MILESTONES: ReadonlyArray<Milestone> = [
+	ENTER_NETHER,
+	{ title: "A Terrible Fortress", needs: "find a Nether fortress and step inside" },
+	{ title: "Into Fire", needs: "kill a blaze for its rod" },
+	{ title: "Eye Spy", needs: "throw an eye of ender, made of blaze powder and an ender pearl, and follow it" },
+	{ title: "The End?", needs: "fill the stronghold's end portal frame with eyes of ender and jump in" },
+	{ title: "Free the End", needs: "kill the Ender Dragon" },
+];
+
 const crafted = (items: ReadonlyArray<string>): string[] => items.map((item) => `minecraft.crafted:minecraft.${item}`);
 
 const PLANKS = LOGS.map((log) => log.replace(/_log$/, "_planks"));
@@ -451,6 +477,8 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
 	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
+	{ name: "T14", cap_s: 7200, criteria: LONG_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Get to the Nether.", advancement("minecraft:story/enter_the_nether")), milestones: NETHER_MILESTONES },
+	{ name: "T15", cap_s: 14_400, criteria: LONG_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Kill the Ender Dragon.", advancement("minecraft:end/kill_dragon")), milestones: END_MILESTONES },
 	...MICRO_TASKS,
 ];
 
