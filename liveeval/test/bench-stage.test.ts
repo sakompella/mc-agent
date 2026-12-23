@@ -1,7 +1,7 @@
 import { expect, test } from "bun:test";
 import { Effect } from "effect";
 import { benchStage, freeStage, takeDownTaskWorld } from "../src/bench-stage.ts";
-import { drawTask, startAt, taskNamed, WORLD_KEY } from "../src/bench-tasks.ts";
+import { drawTask, rulesCommands, startAt, taskNamed, WORLD_KEY } from "../src/bench-tasks.ts";
 import { human } from "../src/contestant.ts";
 import { atTickRate } from "../src/stage.ts";
 import { respawnAt, respawnCommand } from "../src/world-backup.ts";
@@ -178,4 +178,40 @@ test("a stage at a tick rate sets it once its build is done, and setting 20 agai
 	expect(setUp).toEqual([]);
 	expect(build).toEqual(["tick rate 40"]);
 	expect(putBack[0]).toBe("tick rate 20");
+});
+
+/** The commands a bench task's build sent, and the world settings its stage records. */
+const built = async (name: string) => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name, task: name, seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-23T00:00:00Z", paper: null, scan: {} };
+	const task = taskNamed(name);
+
+	if (task === undefined) throw new RangeError(`no task ${name}`);
+
+	return Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const stage = yield* benchStage(site, { task, seed: 0, draw: yield* drawTask(task, 0), template, templates: site.root, server: site.root }, person, {});
+
+		yield* stage.build([PLAYER], site.root, () => Effect.void);
+
+		return { settings: stage.restoration.world_settings, sent: [...game.commands] };
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+};
+
+test("T13 sets its rules in the task world alone, as before the long tasks", async () => {
+	const { settings, sent } = await built("T13");
+
+	expect(settings).toEqual([
+		...rulesCommands({ difficulty: "easy", time: 0, daylight_cycle: true, mobs: true, kit: [], one_life: false }),
+		"execute in minecraft:bench_task run gamerule spawn_phantoms false",
+	]);
+	expect(sent.filter((command) => /bench_task_(nether|the_end)/.test(command))).toEqual([]);
+});
+
+test("T15 also sets its difficulty and mob spawning in the task world's Nether and End, and records them", async () => {
+	const { settings, sent } = await built("T15");
+	const siblings = ["nether", "the_end"].flatMap((world) => [`execute in minecraft:bench_task_${world} run difficulty easy`, `execute in minecraft:bench_task_${world} run gamerule spawn_mobs true`]);
+
+	expect(settings.slice(-4)).toEqual(siblings);
+	expect(sent).toEqual(expect.arrayContaining(siblings));
 });

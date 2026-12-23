@@ -4,6 +4,7 @@ import type { Milestone } from "../../sandbox/src/run-facts.ts";
 import { answer, advancement, goalAndBonus, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
 import { type Check, chain, level, markerAt, milestones, nearMarker, reply, stat, step } from "./milestone-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
+import { END_MILESTONES, END_VERIFIER, NETHER_MILESTONES, NETHER_VERIFIER } from "./long-tasks.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
 import type { Family } from "./scene.ts";
 
@@ -68,7 +69,7 @@ export type Criterion = typeof Criterion.Type;
 /** A task draws nothing (`fixed`), or its draw comes from the generator of its name, seed and revision. */
 export type Play = { readonly kind: "fixed"; readonly draw: Draw } | { readonly kind: "drawn"; readonly draw: (random: DrawRandom) => Draw };
 
-export type TaskName = Exclude<DrawName, Family> | "T13" | MicroTask;
+export type TaskName = Exclude<DrawName, Family> | "T13" | "T14" | "T15" | MicroTask;
 
 /** The micro-skill tasks (#289): 60 to 120 s each, scored by milestones. */
 export type MicroTask = "M1" | "M2" | "M3" | "M4";
@@ -83,6 +84,8 @@ export interface BenchTask {
 	readonly play: Play;
 	/** The steps toward the objective, in order, that a nudge at a stop reports on to the agent (`sandbox/src/run-facts.ts`): what the player saw in chat or held; not the scoring. */
 	readonly milestones?: ReadonlyArray<Milestone>;
+	/** The rules' difficulty and mob spawning hold in the task world's Nether and End too, for a task that goes there. */
+	readonly rules_in_siblings?: boolean;
 }
 
 const RULES: Rules = { difficulty: "peaceful", time: 6000, daylight_cycle: false, mobs: true, kit: [], one_life: false };
@@ -328,6 +331,9 @@ const IRON_SWORD_MILESTONES: ReadonlyArray<Milestone> = [
 	{ title: "an iron sword", needs: "craft it from 2 iron ingots and a stick at a crafting table", item: "iron_sword" },
 ];
 
+/** An exposed hillside with trees: T13's ground, which the long tasks share, so their templates can come from T13's seeds. */
+const IRON_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)];
+
 const ironSword = fixed(
 	"Make an iron sword. After that, each iron ingot in your inventory when the run ends counts too.",
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
@@ -450,7 +456,9 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		revision: 2,
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
-	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
+	{ name: "T13", cap_s: 1800, criteria: IRON_GROUND, rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
+	{ name: "T14", cap_s: 7200, criteria: IRON_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Get to the Nether.", NETHER_VERIFIER), milestones: NETHER_MILESTONES, rules_in_siblings: true },
+	{ name: "T15", cap_s: 14_400, criteria: IRON_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Kill the Ender Dragon.", END_VERIFIER), milestones: END_MILESTONES, rules_in_siblings: true },
 	...MICRO_TASKS,
 ];
 
