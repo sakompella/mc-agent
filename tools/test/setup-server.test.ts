@@ -175,6 +175,15 @@ test("BlueMap lists a map only once its world folder exists, and drops it if the
 	expect(await setup(dir, SITE)).toEqual([]);
 });
 
+test("in an Apple Container Paper and BlueMap listen on the container's own interfaces, and an unknown runtime is refused", async () => {
+	const dir = freshDir();
+
+	await setup(dir, { ...SITE, MC_SERVER_RUNTIME: "apple-container" });
+	expect(text(dir, "server.properties")).toContain("server-ip=0.0.0.0\n");
+	expect(text(dir, "plugins/BlueMap/webserver.conf")).toContain('ip: "0.0.0.0"');
+	expect(await failure(freshDir(), { ...SITE, MC_SERVER_RUNTIME: "podman" })).toContain("MC_SERVER_RUNTIME");
+});
+
 test("BlueMap refuses public, LAN and wildcard listeners and ports out of range", async () => {
 	for (const host of ["0.0.0.0", "::", "192.168.1.2", "8.8.8.8"]) expect(await failure(freshDir(), { ...SITE, MC_SERVER_HOST: host })).toContain("loopback or tailnet");
 

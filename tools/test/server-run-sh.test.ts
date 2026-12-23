@@ -308,6 +308,34 @@ test("run is the server itself: the pid file names the process that runs java, a
 	}
 });
 
+test("in an Apple Container, start runs java in the pinned image with the server directory mounted and Paper's ports published on MC_SERVER_HOST", async () => {
+	const mac = host();
+	const containerArgs = join(mac.directory, "container-args");
+	const env = mac.env({ MC_SERVER_RUNTIME: "apple-container" });
+
+	mac.os("Darwin");
+	executable(join(mac.bin, "container"), `#!/bin/sh\nprintf "%s\\n" "$@" > '${containerArgs}'\nexec sleep 300\n`);
+
+	try {
+		expect(run(["setsid", "bash", RUN_SH, "start"], env).code).toBe(0);
+
+		const args = readFileSync(containerArgs, "utf8").split("\n");
+		const image = args.indexOf(pinned("SERVER_IMAGE"));
+
+		expect(args.slice(0, 2)).toEqual(["run", "--rm"]);
+		expect(args).toContain(`type=bind,source=${mac.server},target=${mac.server}`);
+		expect(args.flatMap((arg, at) => (args[at - 1] === "--publish" ? [arg] : []))).toEqual(["127.0.0.1:25566:25566", "127.0.0.1:25576:25576", "127.0.0.1:8101:8101"]);
+		expect(args[image + 1]).toBe("java");
+		expect(args[args.indexOf("-jar") + 1]).toBe("paper-1.21.11-132.jar");
+	} finally {
+		process.kill(Number(readFileSync(join(mac.server, "run.pid"), "utf8")), "SIGKILL");
+	}
+
+	mac.os("Linux");
+
+	expect(run(["bash", RUN_SH, "start"], env).code).toBe(2);
+});
+
 test("bun-path is the Bun of the pinned nixpkgs, which mc.sh uses when Bun is not on PATH", () => {
 	const linux = host();
 

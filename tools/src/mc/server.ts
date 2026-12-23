@@ -29,9 +29,12 @@ export interface ServerSide {
 	tail(follow: boolean): Promise<number>;
 }
 
+/** What run.sh reads of the set's settings: MC_SERVER_RUNTIME, and with it MC_SERVER_HOST, where a container's ports are published. None for a server that runs natively. */
+const runtimeOf = (set: McSet): Environment => (set.value("MC_SERVER_RUNTIME") ? { MC_SERVER_RUNTIME: set.value("MC_SERVER_RUNTIME"), MC_SERVER_HOST: set.value("MC_SERVER_HOST") } : {});
+
 export const serverSide = (set: McSet): ServerSide => {
 	const ssh = words(set.value("MC_SERVER_SSH"));
-	const runShIn = (dir: string, ...args: ReadonlyArray<string>): Command => ({ argv: [join(set.root, "server", "run.sh"), ...args], env: { ...set.env, SERVER_DIR: dir } });
+	const runShIn = (dir: string, ...args: ReadonlyArray<string>): Command => ({ argv: [join(set.root, "server", "run.sh"), ...args], env: { ...set.env, ...runtimeOf(set), SERVER_DIR: dir } });
 
 	if (ssh.length === 0) {
 		const dir = set.value("MC_SERVER_DIR") || set.root;

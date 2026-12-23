@@ -69,6 +69,20 @@ test("on a Mac, start-client refuses a bridge port something listens on and load
 	expect(host.recorded().filter((call) => call.includes("bootstrap") || call.includes("kickstart"))).toEqual([]);
 });
 
+test("run.sh gets the set's MC_SERVER_RUNTIME and MC_SERVER_HOST for a server in an Apple Container, and neither for a native one", async () => {
+	for (const [settings, expected] of [
+		[`${LOCAL}MC_SERVER_RUNTIME=apple-container\n`, "apple-container 127.0.0.1"],
+		[LOCAL, "unset unset"],
+	] as const) {
+		const host = checkout(settings);
+
+		executable(join(host.root, "server", "run.sh"), `${RECORDING}echo "runtime \${MC_SERVER_RUNTIME-unset} \${MC_SERVER_HOST-unset}" >> "$CALLS"\n`);
+
+		expect((await host.mc(["run-server"])).code).toBe(0);
+		expect(host.recorded().filter((call) => call.startsWith("runtime"))).toEqual([`runtime ${expected}`, `runtime ${expected}`]);
+	}
+});
+
 const MAC_CLIENT_SET = (serverDir: string, port = 8771): string =>
 	`MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\nMC_CLIENT_DIR="/a path/client"\nMC_PLAYER=lamo_c\nMC_CLIENT_PORT=${port}\nMC_SERVER_DIR=${serverDir}\n`;
 

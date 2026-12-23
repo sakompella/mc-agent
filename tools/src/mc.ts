@@ -249,8 +249,9 @@ const onThisHost = (stack: Stack): void => {
 const runServer = async (stack: Stack): Promise<number> => {
 	onThisHost(stack);
 	await runCommand(stack.server.runSh("setup"), { stdout: "inherit" });
+	const server = stack.server.runSh("run");
 
-	return foreground([join(stack.set.root, "server", "run.sh"), "run"], { ...stack.set.env, SERVER_DIR: `${stack.server.dir}/server` });
+	return foreground(server.argv, server.env);
 };
 
 /** The set's recording proxy in the foreground, for its boot unit: it takes MC_SERVER_PORT, and Paper listens on MC_REPLAY_PORT. */

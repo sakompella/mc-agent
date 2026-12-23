@@ -5,6 +5,8 @@
 # java-home and bun-path print the JDK and the Bun that start and run use, for tools that need the same ones.
 # SERVER_DIR (default: this script's directory) is where the world, logs and generated files go, so a server
 # can be built somewhere else from the same checkout. The tracked inputs always come from this script's directory.
+# MC_SERVER_RUNTIME=apple-container (a Mac; tools/mc.sh passes it and MC_SERVER_HOST from the set) runs the JVM in a Linux container of
+# Apple's `container` CLI instead, on SERVER_IMAGE, with SERVER_DIR mounted at the same path and Paper's ports published on MC_SERVER_HOST.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 mkdir -p "${SERVER_DIR:-$HERE}"
@@ -55,6 +57,11 @@ COREPROTECT_URL=https://cdn.modrinth.com/data/Lu3KuzdV/versions/3sehX6Sg/CorePro
 BLUEMAP_JAR=bluemap-5.16-paper.jar
 BLUEMAP_SHA256=79dbaeb260532dbd56624f8bce8ab22fbca158ae4a2860b04fcceffb9e4676ca
 BLUEMAP_URL=https://cdn.modrinth.com/data/swbUV1cr/versions/Vb2ZE8bR/bluemap-5.16-paper.jar
+# The image of MC_SERVER_RUNTIME=apple-container, linux/arm64 on Apple silicon: Eclipse Temurin 21.0.9+10 JRE on Ubuntu 24.04, by its index digest.
+SERVER_IMAGE=docker.io/library/eclipse-temurin:21.0.9_10-jre@sha256:d45e4719da1774b3abde398867f78a6d9b9afe4265f574f3d54062f6daeb00b3
+# The container's CPUs and memory: room for the 1536 MiB heap below, the JVM's own memory and the container's kernel.
+CONTAINER_CPUS=4
+CONTAINER_MEMORY=3G
 mkdir -p logs
 
 # Aikar's flags (https://docs.papermc.io/paper/aikars-flags). The user chose -Xms256M instead of Xms=Xmx, and -Xmx1536M (ADR-0003).
@@ -137,9 +144,30 @@ reset_map_data() {
 java_path() { if [[ -n ${JAVA_HOME:-} ]]; then echo "$JAVA_HOME/bin/java"; else default_java; fi; }
 java_home() { local java; java=$(java_path) && dirname "$(dirname "$java")"; }
 
+# The container of this server directory, so servers of other directories keep their own.
+container_name() { echo "lamo-server-$(printf %s "$SERVER_DIR" | shasum -a 256 | cut -c1-16)"; }
+
+# A key of the server.properties setup wrote.
+property() { sed -n "s/^$1=//p" server.properties; }
+
+# In a container the server runs as this user, the owner of SERVER_DIR's files as the mount shows them, and the `container run` CLI stays
+# attached: its pid is the server's, its output the console's, and it passes SIGTERM on to the JVM. Paper listens on the container's
+# interfaces (setup-server); the CLI publishes its game, RCON and BlueMap ports on MC_SERVER_HOST.
 server_command() {
-  local java; java=$(java_path)
-  SERVER_COMMAND=("$java" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${AIKAR_FLAGS[@]}" -jar "$PAPER_JAR" nogui)
+  local java=java port
+  case ${MC_SERVER_RUNTIME:-} in
+    '') java=$(java_path); SERVER_COMMAND=() ;;
+    apple-container)
+      [[ $(uname -s) == Darwin ]] || { echo "MC_SERVER_RUNTIME=apple-container needs a Mac" >&2; exit 2; }
+      SERVER_COMMAND=(container run --rm --name "$(container_name)" --cpus "$CONTAINER_CPUS" --memory "$CONTAINER_MEMORY" --user "$(id -u):$(id -g)"
+        --mount "type=bind,source=$SERVER_DIR,target=$SERVER_DIR" --workdir "$SERVER_DIR")
+      for port in "$(property server-port)" "$(property rcon.port)" "$(sed -n 's/^port: *//p' plugins/BlueMap/webserver.conf)"; do
+        SERVER_COMMAND+=(--publish "${MC_SERVER_HOST:?MC_SERVER_HOST is where the Mac publishes the server}:$port:$port")
+      done
+      SERVER_COMMAND+=("$SERVER_IMAGE") ;;
+    *) echo "MC_SERVER_RUNTIME must be apple-container or unset, not $MC_SERVER_RUNTIME" >&2; exit 2 ;;
+  esac
+  SERVER_COMMAND+=("$java" -Djava.awt.headless=true "${CONSOLE_FLAGS[@]}" "${AIKAR_FLAGS[@]}" -jar "$PAPER_JAR" nogui)
 }
 
 case "${1:-}" in
@@ -153,8 +181,8 @@ case "${1:-}" in
     fetch_paper; fetch_coreprotect; fetch_bluemap
     is_running && { echo "already running ($(cat $PIDFILE))"; exit 1; }
     reset_map_data "${2:-}"
-    server_command
     render_config
+    server_command
     user_scope perl -MPOSIX -e 'POSIX::setsid(); exec @ARGV' "${SERVER_COMMAND[@]}" \
       > "logs/console-paper.log" 2>&1 < /dev/null 9>&- &
     pid=$!
@@ -180,7 +208,10 @@ case "${1:-}" in
     pid=$(cat $PIDFILE)
     kill "$pid"  # SIGTERM: Paper saves the worlds and stops
     for _ in $(seq 60); do kill -0 "$pid" 2>/dev/null || break; sleep 1; done
-    kill -0 "$pid" 2>/dev/null && kill -9 "$pid"
+    if kill -0 "$pid" 2>/dev/null; then
+      [[ ${MC_SERVER_RUNTIME:-} == apple-container ]] && container kill "$(container_name)"  # the CLI's death would leave its container running
+      kill -9 "$pid" 2>/dev/null || true
+    fi
     rm -f $PIDFILE; echo stopped
     ;;
   status)

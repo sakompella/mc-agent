@@ -2,7 +2,7 @@
 
 To check the stack, run a short live eval (`bun run liveeval run liveeval/specs/smoke.json`, 2 minutes on `lamo_b`).
 
-Machine roles (`CONTEXT.md`): a server host, a Linux machine that runs the sets' Paper servers, the evaluator, the broker, the sandbox and the run viewer, and can run hidden clients too ("Client on a Linux host"); Mac client hosts, which run hidden clients natively, one LaunchAgent each; and an inference host. A Mac can also host a set whole, with its server and sandbox in a Lima VM ("Mac client with a Lima sandbox"), or host the default server ("Switch the server host"). `docs/ARCHITECTURE.md` says what the parts are.
+Machine roles (`CONTEXT.md`): a server host, a Linux machine that runs the sets' Paper servers, the evaluator, the broker, the sandbox and the run viewer, and can run hidden clients too ("Client on a Linux host"); Mac client hosts, which run hidden clients natively, one LaunchAgent each; and an inference host. A Mac can also host a set whole, with its server and sandbox in a Lima VM ("Mac client with a Lima sandbox") or with its server in an Apple Container and no sandbox ("A set on a Mac with its server in an Apple Container"), or host the default server ("Switch the server host"). `docs/ARCHITECTURE.md` says what the parts are.
 
 The Paper server is started with `server/run.sh` in its server directory, by a boot unit or by `tools/mc.sh up` ("Boot units", "Server on a Linux host"). On a Mac the hidden client runs as a user LaunchAgent, `dev.lamo.mc.client`, in `gui/$(id -u)`.
 
@@ -53,7 +53,7 @@ tools/mc.sh restart-client  # restart only the hidden client: launchctl kickstar
 tools/mc.sh sync-server [DIR]  # make a server directory from git + run/site.env: Paper jar (pinned, hash-checked), server.properties, whitelist, tracked config, lamo-telemetry jar. over ssh (the server host): copies the tracked files there first. DIR defaults to $MC_SERVER_DIR/server and over ssh can be nothing else; safe to repeat
 ```
 
-`mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the local machine; see "Server on a Mac" for the native Mac setup and "Mac client with a Lima sandbox" for `lamo_m`.
+`mc.sh` reaches the server host with `MC_SERVER_SSH` from `run/site.env`. Without `MC_SERVER_SSH` the server runs on the local machine; see "Server on a Mac" for the native Mac setup, "Mac client with a Lima sandbox" for `lamo_m` and "A set on a Mac with its server in an Apple Container".
 
 On a Mac, `mc.sh` runs the local client as a LaunchAgent. On Linux it uses the set's boot unit `lamo-client@SET` when `install-units` enabled it ("Boot units"), else `client/linux/run.sh`. With `MC_CLIENT_SSH`, it starts the client on that host, using `MC_CLIENT_PLATFORM=Darwin` for a remote Mac. See "Client on a Linux host" and the named-set instructions below.
 
@@ -177,7 +177,7 @@ The default server is Paper 1.21.11, build 132 (`server/paper-1.21.11-132.jar`, 
 - sha256: `5ffef465eeeb5f2a3c23a24419d97c51afd7dbb4923ff42df9a3f58bba1ccfba`
 - Source: `https://fill-data.papermc.io/v1/objects/<sha256>/paper-1.21.11-132.jar` (PaperMC downloads service, `/v3/projects/paper/versions/1.21.11/builds/latest`).
 - `server/run.sh` pins the build and the hash. `run.sh setup` (and `start`, which calls it first) downloads the jar when missing and refuses a jar with a different hash. To change builds, edit `PAPER_BUILD` and `PAPER_SHA256` in `server/run.sh`.
-- Java 21, Aikar's flags with `-Xms256M -Xmx1536M` (`AIKAR_FLAGS` in `server/run.sh`). On a Linux host with Nix the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`. `mc.sh sync-server` builds the telemetry plugin with that same JDK (`run.sh java-home`), so no `JAVA_HOME` is needed in the shell. Seed 424242.
+- Java 21, Aikar's flags with `-Xms256M -Xmx1536M` (`AIKAR_FLAGS` in `server/run.sh`). On a Linux host with Nix the JDK comes from the nixpkgs revision pinned in `run.sh`; on a Mac from `JAVA_HOME` or `java_home -v 21`. `mc.sh sync-server` builds the telemetry plugin with that same JDK (`run.sh java-home`), so no `JAVA_HOME` is needed in the shell. A server in an Apple Container runs the JRE of the image `SERVER_IMAGE` pins, and its plugin is built with the Mac's JDK. Seed 424242.
 - On first start Paper moves the nether and end into `world_nether` and `world_the_end`.
 - The hidden client stays Fabric 1.21.11 with Sodium, lamo and spark 1.10.170. `client/mods.json` pins spark and its sha512; every instance installs it on Linux and the Mac, with Fabric API for spark's command API dependency.
 
@@ -466,6 +466,32 @@ systemd-run --user --wait --pipe --unit=lamo-trial-m -p MemoryMax=6G -p MemorySw
 ```
 
 Use `journalctl --user -u lamo-trial-m` for the run log. Stop the named Mac client when no run needs it; leave the Mac's other services, other clients and the run viewer alone.
+
+### A set on a Mac with its server in an Apple Container
+
+This set runs the hidden client and the evaluator natively on a Mac with Apple silicon, and its Paper server in a Linux container (`linux/arm64`) of Apple's `container` CLI, with no VM of its own to keep. Its set file has `MC_SERVER_RUNTIME=apple-container` (`run/site.env.example`), `MC_SERVER_HOST=127.0.0.1`, an absolute `MC_SERVER_DIR` (the checkout, whose `server/` holds the world) and no `MC_SERVER_SSH`; the client keys are a named Mac client's ("A set with its client on a Mac"), without `MC_CLIENT_SSH`.
+
+With that key, `server/run.sh start` and `run` run the server's `java` in `container run` instead of on the Mac: on the image `SERVER_IMAGE` pins in `server/run.sh` (Eclipse Temurin's 21.0.9 JRE on Ubuntu 24.04, by digest), with 4 CPUs and 3 GiB (`CONTAINER_CPUS`, `CONTAINER_MEMORY`), as the Mac user, the server directory mounted at its own path. Paper's jar, plugins, flags and config are those of every other server. `container run` stays attached, so the pid file, the console log, `status` and `stop` work as for a native server: it passes SIGTERM on to the JVM, and a `stop` that has to kill kills the container too. `setup-server` writes `server-ip` and BlueMap's `ip` as `0.0.0.0`, the container's own interfaces, which only the Mac and its other containers reach, and `container run` publishes the game, RCON and BlueMap ports on `MC_SERVER_HOST`. A Linux server host runs the nixpkgs OpenJDK that `server/run.sh` pins instead of Temurin's.
+
+Once per Mac:
+
+1. Install Apple's `container` CLI (checked with 1.7.1) and start its services with `container system start`. The first start of the server pulls the image.
+2. Allow `container-runtime-linux` in System Settings, Privacy & Security, Local Network. It forwards the published ports into the container; until it is allowed, a connection to one is accepted and reset at once.
+3. Put a JDK 21 for the telemetry plugin's Gradle build in `JAVA_HOME` (or install one that `/usr/libexec/java_home -v 21` finds). The jar is reproducible: its sha256 is the server host's.
+4. Give the checkout what the native client needs ("A set with its client on a Mac") and Bun on PATH (`bin/bun` of the checkout is found too).
+5. Copy the bench templates the runs use, each with its `template.json`, into `bench-templates` beside the checkout, the default for a server on this Mac (`MC_BENCH_TEMPLATES` overrides it).
+
+Bring the set up from the checkout, with the Mac's login session unlocked (a locked session stalls the client's drawing):
+
+```sh
+export JAVA_HOME=JDK21                    # the plugin's build: sync-server, which up runs while the server is down
+tools/mc.sh --set SET sync-server        # jar, config, plugin; once more after the first start, so BlueMap gets the arena map
+tools/mc.sh --set SET up                 # Paper in its container, then the client
+bun run liveeval run SPEC.json           # a spec whose set is SET
+tools/mc.sh --set SET down
+```
+
+The sandbox does not run on such a Mac. Apple's `container` (1.7.1) runs each container in a VM of its own and has no seccomp profile or `no-new-privileges`, no cgroup process limit, no way to bind the broker's unix socket into a container, and writes to a mounted directory as the Mac user, all of which ADR-0045 requires ("Sandbox on a Linux host"). On such a Mac `liveeval run` plays a spec with a `human` player; a programming-agent run needs a Linux host for its sandbox.
 
 ## Guard and restarts
 
