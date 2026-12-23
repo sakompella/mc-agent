@@ -1,3 +1,4 @@
+import { posix } from "node:path";
 import { Schema } from "effect";
 import { type Entry, Evidence, LEARNING_PATH, placeIn, SKILL_PATH, skillFiles, type Source } from "./library-files.ts";
 import { type SkillChecks, type SkillPlace, skillSimFailures, skillTypeErrors } from "./skill-checks.ts";
@@ -99,11 +100,30 @@ const programRefusal = (content: string, place: SkillPlace, checks: Required<Ski
 	return failures === "" ? null : `broken in the game simulator: ${failures}`;
 };
 
+/** The library skills `text`, the skill at `path`, imports by a relative path, each as its path without `.ts`. */
+const relativeImports = (path: string, text: string): string[] =>
+	[...text.matchAll(/(?:from|import)\s*\(?\s*["'](\.\.?\/[^"']+)["']/g)].map((match) => posix.join(posix.dirname(path), match[1] ?? "").replace(/\.ts$/, ""));
+
+/** Why updating the skill at `path` to `content` is refused for the current skills that import it, or null: each of them must still type-check beside it. */
+const dependentRefusal = (path: string, content: string, skills: ReadonlyMap<string, string>, retired: ReadonlySet<string>, checks: Required<SkillChecks>): string | null => {
+	const after = new Map(skills).set(path, content);
+
+	for (const [other, text] of after) {
+		if (other === path || retired.has(other) || !relativeImports(other, text).includes(path.replace(/\.ts$/, ""))) continue;
+		const errors = checks.typeErrors(text, placeIn(after, other));
+
+		if (errors !== "") return `breaks ${other}, which imports it: ${errors}`;
+	}
+
+	return null;
+};
+
 /**
  * Each edit with why it is refused, or null for accepted: its path names a learning or a skill, an add names a new file and an update or retire an existing one, at most one edit
  * per path and `MAX_EDITS` in all, only a person changes a hand-written file, a retire says why in one line and names a file still current, a one-line description and
  * for a skill a one-line `run` and `prints`, evidence naming at least one of `runs` (a person's seed needs none), the size limits, the fairness lint, and a skill type-checks and
- * is not broken in the game simulator, beside the library's other skills and those of the edits accepted before it.
+ * is not broken in the game simulator, beside the library's other skills and those of the edits accepted before it, and an update of a skill leaves the current skills that
+ * import it type-checking.
  */
 export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
 	const present = new Map(library.map((entry) => [entry.path, entry]));
@@ -111,6 +131,7 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 	const checks: Required<SkillChecks> = { typeErrors: options.typeErrors ?? ((source, place) => skillTypeErrors(source, place)), simFailures: options.simFailures ?? skillSimFailures };
 	const seen = new Set<string>();
 	const skills = skillFiles(library);
+	const retired = new Set(library.flatMap((entry) => (entry.retired === null ? [] : [entry.path])));
 
 	const refusal = (edit: Edit, learning: boolean): string | null => {
 		const existing = present.get(edit.path);
@@ -120,7 +141,12 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 
 		if (edit.op === "retire") return retireRefusal(edit, existing);
 
-		return contentRefusal(edit, learning) ?? (learning ? null : programRefusal(edit.content ?? "", placeIn(skills, edit.path), checks));
+		if (learning) return contentRefusal(edit, learning);
+		const content = edit.content ?? "";
+
+		return (
+			contentRefusal(edit, learning) ?? programRefusal(content, placeIn(skills, edit.path), checks) ?? (edit.op === "update" ? dependentRefusal(edit.path, content, skills, retired, checks) : null)
+		);
 	};
 
 	return edits.map((edit, index): Verdict => {
@@ -134,7 +160,10 @@ export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: R
 		seen.add(edit.path);
 		const refused = refusal(edit, learning);
 
-		if (refused === null && !learning && edit.op !== "retire") skills.set(edit.path, edit.content ?? "");
+		if (refused === null && !learning) {
+			if (edit.op === "retire") retired.add(edit.path);
+			else skills.set(edit.path, edit.content ?? "");
+		}
 
 		return { edit, refused };
 	});
