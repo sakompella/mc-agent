@@ -164,20 +164,28 @@ test("T13's milestones are the advancements on the way to the sword in order, th
 /** A long task's draw, built and checked against the run record's schema. */
 const longDraw = (name: string): Draw => Schema.decodeUnknownSync(Draw)(drawn(name, 0));
 
-test("T14 is the Nether in 2 hours of survival, done at the game's own advancement, with nudges that name the steps", () => {
-	const each = task("T14");
+/** The names of the milestones a draw's verifier records. */
+const recorded = (draw: Draw): ReadonlyArray<string> => (draw.verifier.kind === "Advancement" ? (draw.verifier.milestones ?? []).map(({ name }) => name) : []);
 
-	expect([each.cap_s, each.rules, each.criteria]).toEqual([7200, task("T13").rules, task("T13").criteria]);
-	expect(longDraw("T14")).toMatchObject({ objective: "Get to the Nether.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:story/enter_the_nether" } });
+test("T14 is the Nether in 2 hours of survival in every dimension, done at the game's own advancement, recording and nudging the steps", () => {
+	const each = task("T14");
+	const draw = longDraw("T14");
+
+	expect([each.cap_s, each.rules, each.rules_in_siblings]).toEqual([7200, task("T13").rules, true]);
+	expect(draw).toMatchObject({ objective: "Get to the Nether.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:story/enter_the_nether" } });
+	expect(recorded(draw)).toEqual(["stone_age", "getting_an_upgrade", "acquire_hardware", "isnt_it_iron_pick", "we_need_to_go_deeper"]);
 	expect(each.milestones?.map(({ title }) => title)).toEqual(["Stone Age", "Getting an Upgrade", "Acquire Hardware", "Isn't It Iron Pick", "We Need to Go Deeper"]);
 });
 
-test("T15 is the dragon in 4 hours of survival, done at the game's own advancement, with nudges that name the steps", () => {
+test("T15 is the dragon in 4 hours of survival in every dimension, done at the game's own advancement, recording and nudging the steps", () => {
 	const each = task("T15");
+	const draw = longDraw("T15");
 
-	expect([each.cap_s, each.rules, each.criteria]).toEqual([14_400, task("T13").rules, task("T14").criteria]);
-	expect(longDraw("T15")).toMatchObject({ objective: "Kill the Ender Dragon.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:end/kill_dragon" } });
+	expect([each.cap_s, each.rules, each.rules_in_siblings]).toEqual([14_400, task("T13").rules, true]);
+	expect(draw).toMatchObject({ objective: "Kill the Ender Dragon.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:end/kill_dragon" } });
+	expect(recorded(draw)).toEqual(["we_need_to_go_deeper", "a_terrible_fortress", "into_fire", "eye_spy", "the_end"]);
 	expect(each.milestones?.map(({ title }) => title)).toEqual(["We Need to Go Deeper", "A Terrible Fortress", "Into Fire", "Eye Spy", "The End?", "Free the End"]);
+	expect(TASKS.filter((one) => one.rules_in_siblings === true).map((one) => one.name)).toEqual(["T14", "T15"]);
 });
 
 const MICRO = ["M1", "M2", "M3", "M4"];

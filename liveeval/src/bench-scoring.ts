@@ -12,8 +12,11 @@ const VERIFIER_REVISION = 1;
 
 export const verifierId = (task: string, revision: number): string => `bench-${task}-${digest([VERIFIER_REVISION, task, revision])}`;
 
-/** Done once the player holds `advancement`. */
-const Advancement = Schema.Struct({ kind: Schema.Literal("Advancement"), poll_s: Schema.Number, advancement: Schema.String });
+/** An advancement a player would see, named for the record. */
+const Milestone = Schema.Struct({ name: Schema.String, advancement: Schema.String });
+
+/** Done once the player holds `advancement`. Each of `milestones` records when the player first had it. */
+const Advancement = Schema.Struct({ kind: Schema.Literal("Advancement"), poll_s: Schema.Number, advancement: Schema.String, milestones: Schema.optionalKey(Schema.Array(Milestone)) });
 
 /** Done once `holder` (the contestant when null) carries at least `at_least` of `items` together, counted as `clear` counts. */
 const Holds = Schema.Struct({ kind: Schema.Literal("Holds"), poll_s: Schema.Number, items: Schema.Array(Schema.String), at_least: Schema.Int, holder: Schema.NullOr(Schema.String) });
@@ -41,9 +44,6 @@ const Answer = Schema.Struct({ kind: Schema.Literal("Answer"), poll_s: Schema.Nu
 /** A throughput score: the sum of `criteria` statistics and its best `window_s` rate per minute. Never done: the run goes to its cap. */
 const PeakRate = Schema.Struct({ kind: Schema.Literal("PeakRate"), poll_s: Schema.Number, criteria: Schema.Array(Schema.String), window_s: Schema.Number });
 
-/** An advancement a player would see, named for the record. */
-const Milestone = Schema.Struct({ name: Schema.String, advancement: Schema.String });
-
 /**
  * Done once the player carries a `goal`, and never ends the run: at its cap, what the player carries of `bonus.item` is the bonus, recorded
  * as `bonus.field` in the rewards and the bench fields. Each of `milestones` records when the player first had it.
@@ -66,7 +66,10 @@ export type VerifierSpec = typeof VerifierSpec.Type;
 
 export const WINDOW_S = 300.0;
 
-export const advancement = (name: string): VerifierSpec => ({ kind: "Advancement", poll_s: 1.0, advancement: name });
+type AdvancementMilestones = ReadonlyArray<typeof Milestone.Type>;
+
+export const advancement = (name: string, milestones?: AdvancementMilestones): VerifierSpec =>
+	milestones === undefined ? { kind: "Advancement", poll_s: 1.0, advancement: name } : { kind: "Advancement", poll_s: 1.0, advancement: name, milestones };
 
 export const unscored: VerifierSpec = { kind: "Unscored", poll_s: 5.0 };
 
@@ -88,11 +91,7 @@ export const answer = (asker: string, question: string, expected: number): Verif
 
 export const peakRate = (criteria: ReadonlyArray<string>): VerifierSpec => ({ kind: "PeakRate", poll_s: 5.0, criteria, window_s: WINDOW_S });
 
-export const goalAndBonus = (
-	goal: string,
-	bonus: { readonly item: string; readonly field: string },
-	milestones: ReadonlyArray<{ readonly name: string; readonly advancement: string }>,
-): VerifierSpec => ({
+export const goalAndBonus = (goal: string, bonus: { readonly item: string; readonly field: string }, milestones: AdvancementMilestones): VerifierSpec => ({
 	kind: "GoalAndBonus",
 	poll_s: 1.0,
 	goal,
@@ -138,12 +137,26 @@ type Spec<Kind extends VerifierSpec["kind"]> = Extract<VerifierSpec, { readonly 
 
 const doneOnce = (doneAt: number | null) => (doneAt === null ? undefined : "done");
 
-const advancementScoring = (spec: Spec<"Advancement">, doneAt: number | null = null): Scoring => ({
+/** `seen`, with each of `milestones` not in it that `player` has at `at`. */
+const firstSeen = (player: string, at: number, milestones: AdvancementMilestones, seen: Readonly<Record<string, number>>) =>
+	Effect.map(
+		Effect.filter(
+			milestones.filter((milestone) => !(milestone.name in seen)),
+			(milestone) => hasAdvancement(player, milestone.advancement),
+		),
+		(had) => ({ ...seen, ...Object.fromEntries(had.map((milestone) => [milestone.name, round(at, 1)])) }),
+	);
+
+const advancementScoring = (spec: Spec<"Advancement">, doneAt: number | null = null, seen: Readonly<Record<string, number>> = {}): Scoring => ({
 	pollS: spec.poll_s,
 	poll: (player, at) =>
-		doneAt === null ? Effect.map(hasAdvancement(player, spec.advancement), (has) => advancementScoring(spec, has ? round(at, 1) : null)) : Effect.succeed(advancementScoring(spec, doneAt)),
+		Effect.gen(function* () {
+			const done = doneAt ?? ((yield* hasAdvancement(player, spec.advancement)) ? round(at, 1) : null);
+
+			return advancementScoring(spec, done, spec.milestones === undefined ? seen : yield* firstSeen(player, at, spec.milestones, seen));
+		}),
 	end: () => doneOnce(doneAt),
-	fields: { done: doneAt !== null, time_to_done_s: doneAt, bench: {} },
+	fields: spec.milestones === undefined ? { done: doneAt !== null, time_to_done_s: doneAt, bench: {} } : { done: doneAt !== null, time_to_done_s: doneAt, milestones: seen, bench: {} },
 });
 
 const holdsScoring = (spec: Spec<"Holds">, most = 0, doneAt: number | null = null): Scoring => ({
@@ -274,10 +287,8 @@ const goalAndBonusScoring = (spec: Spec<"GoalAndBonus">, progress: Progress = { 
 		Effect.gen(function* () {
 			const doneAt = progress.doneAt ?? ((yield* countItem(player, spec.goal)) > 0 ? round(at, 1) : null);
 			const held = yield* countItem(player, spec.bonus.item);
-			const unseen = spec.milestones.filter((milestone) => !(milestone.name in progress.seen));
-			const had = yield* Effect.filter(unseen, (milestone) => hasAdvancement(player, milestone.advancement));
 
-			return goalAndBonusScoring(spec, { doneAt, held, seen: { ...progress.seen, ...Object.fromEntries(had.map((milestone) => [milestone.name, round(at, 1)])) } });
+			return goalAndBonusScoring(spec, { doneAt, held, seen: yield* firstSeen(player, at, spec.milestones, progress.seen) });
 		}),
 	end: () => undefined,
 	fields: { done: progress.doneAt !== null, time_to_done_s: progress.doneAt, milestones: progress.seen, rewards: { [spec.bonus.field]: progress.held }, bench: { [spec.bonus.field]: progress.held } },

@@ -29,6 +29,10 @@ const sendAll = (texts: ReadonlyArray<string>) => Effect.forEach(texts, send, { 
 /** Phantoms come to a player who has not slept for three game days, which the player's statistic counts over every run before; a task world has none. */
 const NO_PHANTOMS = `execute in ${WORLD_KEY} run gamerule spawn_phantoms false`;
 
+/** The rules' difficulty and mob spawning in the task world's Nether and End. */
+const siblingRules = (rules: Rules): string[] =>
+	TASK_DIMENSIONS.slice(1).flatMap((world) => [`execute in minecraft:${world} run difficulty ${rules.difficulty}`, `execute in minecraft:${world} run gamerule spawn_mobs ${rules.mobs}`]);
+
 /** The task section's `rules` for a run that adds respawn protection to the task's own rules; no `rules` for one that adds none. */
 const protectionRule = (protection: number | undefined): Pick<TaskSection, "rules"> => {
 	if (protection === undefined) return {};
@@ -66,7 +70,7 @@ const putOnStart = (site: Site, start: readonly [number, number], player: string
 export const benchStage = (
 	site: Site,
 	bench: {
-		readonly task: Pick<BenchTask, "cap_s" | "revision" | "rules"> & { readonly name: string };
+		readonly task: Pick<BenchTask, "cap_s" | "revision" | "rules" | "rules_in_siblings"> & { readonly name: string };
 		readonly seed: number;
 		readonly draw: Draw;
 		readonly template: Template;
@@ -87,7 +91,7 @@ export const benchStage = (
 		const main = site.set.player;
 		const [sx, sz] = template.start;
 		/** The task world's rules: what the build sets and what the trial description records. */
-		const worldSettings = [...rulesCommands(task.rules), NO_PHANTOMS];
+		const worldSettings = [...rulesCommands(task.rules), NO_PHANTOMS, ...(task.rules_in_siblings === true ? siblingRules(task.rules) : [])];
 
 		const chat = telemetry.events(serverRunId(runId)).pipe(
 			Effect.map((text) => serverEvents(text).flatMap((event) => spokenIn(event) ?? [])),

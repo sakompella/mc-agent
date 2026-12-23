@@ -4,6 +4,7 @@ import type { Milestone } from "../../sandbox/src/run-facts.ts";
 import { answer, advancement, goalAndBonus, holds, near, peakRate, score, VerifierSpec } from "./bench-scoring.ts";
 import { type Check, chain, level, markerAt, milestones, nearMarker, reply, stat, step } from "./milestone-scoring.ts";
 import type { DrawRandom } from "./draw-random.ts";
+import { END_MILESTONES, END_VERIFIER, NETHER_MILESTONES, NETHER_VERIFIER } from "./long-tasks.ts";
 import { type DrawName, drawRandomForRevision, type RevisionDrawnByPython } from "./draw-revision.ts";
 import type { Family } from "./scene.ts";
 
@@ -83,6 +84,8 @@ export interface BenchTask {
 	readonly play: Play;
 	/** The steps toward the objective, in order, that a nudge at a stop reports on to the agent (`sandbox/src/run-facts.ts`): what the player saw in chat or held; not the scoring. */
 	readonly milestones?: ReadonlyArray<Milestone>;
+	/** The rules' difficulty and mob spawning hold in the task world's Nether and End too, for a task that goes there. */
+	readonly rules_in_siblings?: boolean;
 }
 
 const RULES: Rules = { difficulty: "peaceful", time: 6000, daylight_cycle: false, mobs: true, kit: [], one_life: false };
@@ -328,34 +331,13 @@ const IRON_SWORD_MILESTONES: ReadonlyArray<Milestone> = [
 	{ title: "an iron sword", needs: "craft it from 2 iron ingots and a stick at a crafting table", item: "iron_sword" },
 ];
 
+/** An exposed hillside with trees: T13's ground, which the long tasks share, so their templates can come from T13's seeds. */
+const IRON_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)];
+
 const ironSword = fixed(
 	"Make an iron sword. After that, each iron ingot in your inventory when the run ends counts too.",
 	goalAndBonus("minecraft:iron_sword", { item: "minecraft:iron_ingot", field: "iron_ingots_held" }, IRON_MILESTONES),
 );
-
-/** T13's ground, so a long task's template can be built from a T13 template's seed and its start compares with T13's. */
-const LONG_GROUND = [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)];
-
-const ENTER_NETHER: Milestone = { title: "We Need to Go Deeper", needs: "build an obsidian portal frame, light it with flint and steel and step in" };
-
-/** The advancements on the way to the Nether, as the game's chat names them. */
-const NETHER_MILESTONES: ReadonlyArray<Milestone> = [
-	{ title: "Stone Age", needs: "mine stone with a pickaxe" },
-	{ title: "Getting an Upgrade", needs: "make a stone pickaxe" },
-	{ title: "Acquire Hardware", needs: "smelt an iron ingot in a furnace" },
-	{ title: "Isn't It Iron Pick", needs: "make an iron pickaxe" },
-	ENTER_NETHER,
-];
-
-/** The advancements on the way to the dragon, as the game's chat names them. */
-const END_MILESTONES: ReadonlyArray<Milestone> = [
-	ENTER_NETHER,
-	{ title: "A Terrible Fortress", needs: "find a Nether fortress and step inside" },
-	{ title: "Into Fire", needs: "kill a blaze for its rod" },
-	{ title: "Eye Spy", needs: "throw an eye of ender, made of blaze powder and an ender pearl, and follow it" },
-	{ title: "The End?", needs: "fill the stronghold's end portal frame with eyes of ender and jump in" },
-	{ title: "Free the End", needs: "kill the Ender Dragon" },
-];
 
 const crafted = (items: ReadonlyArray<string>): string[] => items.map((item) => `minecraft.crafted:minecraft.${item}`);
 
@@ -474,9 +456,9 @@ export const TASKS: ReadonlyArray<BenchTask> = [
 		revision: 2,
 		play: fixed("Mine as much stone as you can.", peakRate(mined(STONES))),
 	},
-	{ name: "T13", cap_s: 1800, criteria: [surface("stone", STONE, 48, 30), surface("leaves", LEAVES, 48, 12)], rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
-	{ name: "T14", cap_s: 7200, criteria: LONG_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Get to the Nether.", advancement("minecraft:story/enter_the_nether")), milestones: NETHER_MILESTONES },
-	{ name: "T15", cap_s: 14_400, criteria: LONG_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Kill the Ender Dragon.", advancement("minecraft:end/kill_dragon")), milestones: END_MILESTONES },
+	{ name: "T13", cap_s: 1800, criteria: IRON_GROUND, rules: SURVIVAL, revision: 2, play: ironSword, milestones: IRON_SWORD_MILESTONES },
+	{ name: "T14", cap_s: 7200, criteria: IRON_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Get to the Nether.", NETHER_VERIFIER), milestones: NETHER_MILESTONES, rules_in_siblings: true },
+	{ name: "T15", cap_s: 14_400, criteria: IRON_GROUND, rules: SURVIVAL, revision: 1, play: fixed("Kill the Ender Dragon.", END_VERIFIER), milestones: END_MILESTONES, rules_in_siblings: true },
 	...MICRO_TASKS,
 ];
 

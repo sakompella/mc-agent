@@ -3,7 +3,7 @@ import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { Effect } from "effect";
-import { answer, benchScoring, clear, goalAndBonus, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
+import { advancement, answer, benchScoring, clear, goalAndBonus, peakRate, peakRateOf, prepare, score, scoringOf, verifierId } from "../src/bench-scoring.ts";
 import { type ChatLine, numbersIn, spokenIn } from "../src/chat.ts";
 import { feed, still } from "./scoring-fixtures.ts";
 
@@ -207,4 +207,14 @@ test("the goal is done at the first poll that sees the sword, the run goes on, t
 		expect(asked("minecraft:iron_sword")).toBe(swordAt >= 0 ? swordAt + 1 : polls.length);
 		expect(granted.map((each) => asked(each.advancement))).toEqual(granted.map((each) => Math.min(each.at, last) + 1));
 	});
+});
+
+test("an advancement with milestones records each at the first poll the player has it and ends at the goal; one without asks only for the goal", () => {
+	const granted = { "minecraft:story/mine_stone": 1, "minecraft:story/smelt_iron": 3, "minecraft:story/enter_the_nether": 4 };
+	const reply = (command: string, at: number) => (Object.entries(granted).some(([name, from]) => command.includes(`{${name}=true}`) && at >= from) ? "Test passed" : "Test failed");
+	const withSteps = feed(scoringOf(advancement("minecraft:story/enter_the_nether", MILESTONES), noChat), still(6, 1, [0, 0, 0]), reply);
+	const plain = feed(scoringOf(advancement("minecraft:story/enter_the_nether"), noChat), still(6, 1, [0, 0, 0]), reply);
+
+	expect([withSteps.end, withSteps.score.fields]).toEqual(["done", { done: true, time_to_done_s: 4, milestones: { stone_age: 1, acquire_hardware: 3 }, bench: {} }]);
+	expect([plain.end, plain.score.fields, plain.commands.length]).toEqual(["done", { done: true, time_to_done_s: 4, bench: {} }, 5]);
 });
