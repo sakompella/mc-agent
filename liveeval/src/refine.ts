@@ -6,7 +6,7 @@ import { type Entry, entryFile, indexOf, readLibrary, SKILL_PATH, type Source } 
 import { failed, RefineFailed } from "./refine-failed.ts";
 import { Edit, judge, MAX_EDITS, type Verdict } from "./refine-judge.ts";
 import { type Candidate, readRun, type RunRecords } from "./refine-records.ts";
-import { CHECKOUT, simCheckReady, type SkillChecks, type SkillSdk, skillTypeErrors } from "./skill-checks.ts";
+import { CHECKOUT, simCheckReady, type SkillChecks, type SkillPlace, type SkillSdk, skillTypeErrors } from "./skill-checks.ts";
 
 /**
  * The library's harvest and refine steps (ADR-0050). After every run, the files its agents left for later runs (`/work/skills` and `/work/notes`, and a team's `/team/tools`,
@@ -118,15 +118,22 @@ export type Kept = { readonly path: string; readonly from: string; readonly run:
 /** Every file the runs' agents left for later runs, the players' and the team's. */
 const candidatesOf = (runs: readonly RunRecords[]): Candidate[] => runs.flatMap((run) => [...run.players.flatMap((player) => player.left), ...(run.team?.left ?? [])]);
 
-/** Writes `candidates` into `repo` as they are, at `candidatePath`, and type-checks each program against its run's SDK; nothing is deleted. */
-const keepCandidates = (repo: string, candidates: readonly Candidate[], typeErrors: (source: string, sdk: SkillSdk | null) => string): Kept[] =>
+/** Where `candidate` is type-checked: at its place in its run, beside the other files its run left, which it may import. */
+const placeOf = (candidate: Candidate, candidates: readonly Candidate[]): SkillPlace => ({
+	path: candidate.from.slice(1),
+	beside: candidates.flatMap((other) => (other.run === candidate.run && other !== candidate ? [{ path: other.from.slice(1), text: other.text }] : [])),
+});
+
+/** Writes `candidates` into `repo` as they are, at `candidatePath`, and type-checks each program against its run's SDK beside the rest of its run's; nothing is deleted. */
+const keepCandidates = (repo: string, candidates: readonly Candidate[], typeErrors: (source: string, sdk: SkillSdk | null, place: SkillPlace) => string): Kept[] =>
 	candidates.map((candidate) => {
 		const path = candidatePath(candidate);
 
 		mkdirSync(dirname(join(repo, path)), { recursive: true });
 		writeFileSync(join(repo, path), candidate.text);
+		const typeChecked = candidate.from.endsWith(".ts") ? typeErrors(candidate.text, candidate.sdk, placeOf(candidate, candidates)).slice(0, 2000) : null;
 
-		return { path, from: candidate.from, run: candidate.run, typeErrors: candidate.from.endsWith(".ts") ? typeErrors(candidate.text, candidate.sdk).slice(0, 2000) : null };
+		return { path, from: candidate.from, run: candidate.run, typeErrors: typeChecked };
 	});
 
 const SYSTEM = `You keep a library of notes and programs for AI agents that play Minecraft by writing TypeScript against an SDK, mcsdk, inside a sandbox. Each run's agent finds the library read-only at /library: learnings/NAME.md (short notes) and skills/NAME.ts (programs it can run with \`bun run /library/skills/NAME.ts\`), listed in /library/README.md. The agent sees the game only as a player does: the screen, read as text, and what its programs observe.
@@ -251,8 +258,8 @@ const readRuns = (runDirs: readonly string[]) => Effect.try({ try: () => runDirs
 
 const typeCheck =
 	(typeErrors: ((source: string) => string) | undefined) =>
-	(source: string, sdk: SkillSdk | null): string =>
-		typeErrors === undefined ? skillTypeErrors(source, sdk ?? undefined) : typeErrors(source);
+	(source: string, sdk: SkillSdk | null, place: SkillPlace): string =>
+		typeErrors === undefined ? skillTypeErrors(source, sdk ?? undefined, place) : typeErrors(source);
 
 /** A line of the refine log: a harvest's runs and candidates, or a refine's with its model, the commit it started from, and its edits landed and refused. */
 type LogLine =

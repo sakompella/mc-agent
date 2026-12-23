@@ -1,6 +1,6 @@
-import { existsSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { Effect } from "effect";
 import { failed, type RefineFailed } from "./refine-failed.ts";
 
@@ -26,15 +26,30 @@ const TYPE_ROOTS = join(CHECKOUT, "sandbox", "node_modules", "@types");
 /** The compiler's `paths`: where `mcsdk` resolves, and for a run's recorded SDK, where every other import does. */
 type ImportPaths = { mcsdk: string[]; "*"?: string[] };
 
-/** The type errors of a skill checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a run's programs; empty when it checks. */
-export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK): string => {
+/** A file a skill may import, at its path relative to the skill's. */
+export type SkillFile = { readonly path: string; readonly text: string };
+
+/** Where a skill is checked: its own path, and the files beside it that it may import, as they lay in its run. */
+export type SkillPlace = { readonly path: string; readonly beside: readonly SkillFile[] };
+
+const ALONE: SkillPlace = { path: "skill.ts", beside: [] };
+
+/**
+ * The type errors of a skill checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a run's programs, at `place` with the files beside it
+ * that it may import; empty when it checks.
+ */
+export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK, place: SkillPlace = ALONE): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-skill-"));
 	const paths: ImportPaths = { mcsdk: [sdk.entry] };
 
 	if (sdk.libraries !== null) paths["*"] = [join(sdk.libraries, "*")];
 
 	try {
-		writeFileSync(join(dir, "skill.ts"), source);
+		for (const file of [...place.beside, { path: place.path, text: source }]) {
+			mkdirSync(dirname(join(dir, file.path)), { recursive: true });
+			writeFileSync(join(dir, file.path), file.text);
+		}
+
 		writeFileSync(
 			join(dir, "tsconfig.json"),
 			JSON.stringify({
@@ -52,7 +67,7 @@ export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK): s
 					types: ["bun"],
 					paths,
 				},
-				files: ["skill.ts"],
+				files: [place.path],
 			}),
 		);
 		const ran = Bun.spawnSync([TSRS, "--noEmit", "-p", dir], { stdout: "pipe", stderr: "pipe" });

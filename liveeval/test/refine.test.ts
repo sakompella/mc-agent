@@ -343,6 +343,26 @@ test("a skill that uses the SDK type-checks, and one with a type error does not,
 	}
 });
 
+test("a harvested skill that imports another skill its run left type-checks beside it", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "skills"), {
+			"lib.ts": `${SKILL}export const twice = (n: number): number => n * 2;\n`,
+			"use.ts": 'import { twice } from "./lib";\n\nconsole.log(twice(2));\n',
+		});
+		const harvested = await Effect.runPromise(harvest(t.repo, [t.runDir]));
+
+		expect(harvested.kept.map((kept) => [kept.from, kept.typeErrors])).toEqual([
+			["/work/skills/lib.ts", ""],
+			["/work/skills/use.ts", ""],
+		]);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
 test("library files read back to the header and body they were written from", () => {
 	const evidence = [
 		{ run: "r1", what: "w1" },
