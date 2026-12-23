@@ -22,7 +22,7 @@ const withLongPromptTier = (price: Price): Price => ({
 });
 
 /**
- * List prices in USD per million tokens, as Anthropic's and OpenAI's pricing pages give them on 2026-10-28
+ * List prices in USD per million tokens, as Anthropic's and OpenAI's pricing pages give them on 2026-10-28 (Sonnet 5.6's on 2026-12-23)
  * (platform.claude.com/docs/en/about-claude/pricing and the model pages developers.openai.com/api/docs/models/gpt-6.1-sol, gpt-6.1-terra,
  * gpt-6-luna and gpt-6-astra). Haiku is priced at its rate for prompts up to 100K tokens and Claude cache writes at the 5-minute rate (pi-ai charges a write the route reports at 1-hour retention at twice the input rate); GPT
  * cache writes at the 30-minute rate. `claude-opus-5-5-long` is Opus 5.5 with the long context window; Anthropic publishes no separate rate
@@ -32,6 +32,7 @@ const withLongPromptTier = (price: Price): Price => ({
 const LIST_PRICES = new Map<string, Price>([
 	["claude-opus-5-5", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
 	["claude-opus-5-5-long", { input: 4, output: 20, cacheRead: 0.2, cacheWrite: 5 }],
+	["claude-sonnet-5-6", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
 	["claude-sonnet-5-5", { input: 2, output: 10, cacheRead: 0.1, cacheWrite: 2.5 }],
 	["claude-haiku-5-5", { input: 0.1, output: 0.5, cacheRead: 0.01, cacheWrite: 0.125 }],
 	["gpt-6.1-terra", withLongPromptTier({ input: 1, output: 5, cacheRead: 0.05, cacheWrite: 1.25 })],

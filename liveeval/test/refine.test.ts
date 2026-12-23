@@ -245,6 +245,25 @@ test("harvest keeps what each player left in /work/skills and /work/notes, and a
 	}
 });
 
+test("a run of a model with no price, its cost unknown, is read with the cost unknown and kept", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		const runFile = join(t.runDir, "run.json");
+
+		writeFileSync(runFile, JSON.stringify({ ...JSON.parse(readFileSync(runFile, "utf8")), usage: { cost_usd: null } }));
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "notes"), { "drowning.md": "check for water before each step\n" });
+		const model = scripted([{ edits: [] }]);
+		const refined = await Effect.runPromise(refine(t.repo, [t.runDir], PASSES).pipe(Effect.provide(model.layer)));
+
+		expect(readRun(t.runDir).players[0]?.outcome.usage).toEqual({ cost_usd: null });
+		expect(refined.kept.map((kept) => kept.path)).toEqual([`candidates/${t.run}/notes/drowning.md`]);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
+	}
+});
+
 test("a model answer without edits fails the refine and leaves the library as it was", async () => {
 	const t = scratch();
 
@@ -293,6 +312,39 @@ test("the judge refuses edits past the limit, oversized files, and skills that d
 	expect(broken?.refused).toBe("broken in the game simulator: did not exit within 150 s");
 });
 
+test("the judge type-checks a skill beside the library's other skills and those of the edits accepted before it, and refuses an update that breaks a skill importing it", () => {
+	const lib = parseEntry("skills/lib.ts", "export const twice = (n: number): number => n * 2;\n");
+
+	const skill = (path: string, content: string): Edit => ({
+		op: "add",
+		path,
+		description: "d",
+		run: `bun run /library/${path}`,
+		prints: "p",
+		content,
+		evidence: [{ run: "r", what: "x" }],
+		reason: "x",
+	});
+
+	const verdicts = judge(
+		[
+			skill("skills/half.ts", "export const half = (n: number): number => n / 2;\n"),
+			skill("skills/use.ts", 'import { twice } from "./lib";\nimport { half } from "./half.ts";\n\nconsole.log(half(twice(2)));\n'),
+		],
+		[lib],
+		new Set(["r"]),
+		{ simFailures: () => "" },
+	);
+
+	expect(verdicts.map((verdict) => verdict.refused)).toEqual([null, null]);
+
+	const use = parseEntry("skills/use.ts", 'import { twice } from "./lib";\n\nconsole.log(twice(2));\n');
+	const update = (content: string) => judge([{ ...skill("skills/lib.ts", content), op: "update" }], [lib, use], new Set(["r"]), { simFailures: () => "" })[0]?.refused;
+
+	expect(update("export const thrice = (n: number): number => n * 3;\n")).toContain("skills/use.ts");
+	expect(update("export const twice = (n: number): number => n + n;\n")).toBeNull();
+});
+
 test("the fairness lint refuses server access, seeds, the debug screen, bench world names and coordinates, lets general play advice through, and reads numbers as coordinates only in prose", () => {
 	for (const text of ["use rcon", "run /give @p iron_sword", "the world seed", "press F3", "server telemetry shows", "on t13-w2 the trees", "go to 120 64 -30", "x=250"])
 		expect([text, fairnessFindings(text).length > 0]).toEqual([text, true]);
@@ -317,10 +369,30 @@ test("a skill that uses the SDK type-checks, and one with a type error does not,
 		Bun.spawnSync(["ln", "-s", join(sdk, "node_modules"), join(records, "bundle")]);
 		const recorded = { entry: join(records, "src", "index.ts"), libraries: join(records, "bundle") };
 
-		expect(skillTypeErrors(SKILL, recorded)).toBe("");
-		expect(skillTypeErrors(SKILL.replace("takeControl", "takeKontrol"), recorded)).toContain("takeKontrol");
+		expect(skillTypeErrors(SKILL, { path: "skill.ts", beside: [] }, recorded)).toBe("");
+		expect(skillTypeErrors(SKILL.replace("takeControl", "takeKontrol"), { path: "skill.ts", beside: [] }, recorded)).toContain("takeKontrol");
 	} finally {
 		rmSync(records, { recursive: true, force: true });
+	}
+});
+
+test("a harvested skill that imports another skill its run left type-checks beside it", async () => {
+	const t = scratch();
+
+	try {
+		await Effect.runPromise(initLibrary(t.repo));
+		place(join(t.root, "logs", "programming-runs", t.run, "records", "workspace", "skills"), {
+			"lib.ts": `${SKILL}export const twice = (n: number): number => n * 2;\n`,
+			"use.ts": 'import { twice } from "./lib";\n\nconsole.log(twice(2));\n',
+		});
+		const harvested = await Effect.runPromise(harvest(t.repo, [t.runDir]));
+
+		expect(harvested.kept.map((kept) => [kept.from, kept.typeErrors])).toEqual([
+			["/work/skills/lib.ts", ""],
+			["/work/skills/use.ts", ""],
+		]);
+	} finally {
+		rmSync(t.root, { recursive: true, force: true });
 	}
 });
 

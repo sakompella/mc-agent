@@ -4,7 +4,7 @@ import { Console, Effect, Option, type Types } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { usage } from "./cli-usage.ts";
 import { DEFAULT_LIBRARY, REFINE_MODEL, refineModelLayer } from "./library.ts";
-import { entryFile, readLibrary } from "./library-files.ts";
+import { entryFile, placeIn, readLibrary, skillFiles } from "./library-files.ts";
 import { addHandWritten, harvest, initLibrary, refine } from "./refine.ts";
 import type { Edit } from "./refine-judge.ts";
 import { jsonText } from "./run-files.ts";
@@ -76,10 +76,14 @@ const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(F
 	Effect.gen(function* () {
 		yield* simCheckReady;
 
-		const failures = readLibrary(resolve(repo)).flatMap((entry) => {
+		const library = readLibrary(resolve(repo));
+		const skills = skillFiles(library);
+
+		const failures = library.flatMap((entry) => {
 			if (!entry.path.endsWith(".ts") || entry.retired !== null) return [];
-			const errors = skillTypeErrors(entryFile(entry));
-			const broken = errors === "" ? skillSimFailures(entryFile(entry)) : "";
+			const place = placeIn(skills, entry.path);
+			const errors = skillTypeErrors(entryFile(entry), place);
+			const broken = errors === "" ? skillSimFailures(entryFile(entry), place) : "";
 
 			return errors === "" && broken === "" ? [] : [`${entry.path}\n${errors === "" ? `broken in the game simulator: ${broken}` : errors}`];
 		});
