@@ -82,7 +82,7 @@ const libraryCheck = Command.make("check", { repo: Flag.String("library").pipe(F
 		const failures = library.flatMap((entry) => {
 			if (!entry.path.endsWith(".ts") || entry.retired !== null) return [];
 			const place = placeIn(skills, entry.path);
-			const errors = skillTypeErrors(entryFile(entry), undefined, place);
+			const errors = skillTypeErrors(entryFile(entry), place);
 			const broken = errors === "" ? skillSimFailures(entryFile(entry), place) : "";
 
 			return errors === "" && broken === "" ? [] : [`${entry.path}\n${errors === "" ? `broken in the game simulator: ${broken}` : errors}`];

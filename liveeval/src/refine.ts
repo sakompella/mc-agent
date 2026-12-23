@@ -259,7 +259,7 @@ const readRuns = (runDirs: readonly string[]) => Effect.try({ try: () => runDirs
 const typeCheck =
 	(typeErrors: SkillChecks["typeErrors"]) =>
 	(source: string, sdk: SkillSdk | null, place: SkillPlace): string =>
-		typeErrors === undefined ? skillTypeErrors(source, sdk ?? undefined, place) : typeErrors(source, place);
+		typeErrors === undefined ? skillTypeErrors(source, place, sdk ?? undefined) : typeErrors(source, place);
 
 /** A line of the refine log: a harvest's runs and candidates, or a refine's with its model, the commit it started from, and its edits landed and refused. */
 type LogLine =

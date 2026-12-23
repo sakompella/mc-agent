@@ -108,7 +108,7 @@ const programRefusal = (content: string, place: SkillPlace, checks: Required<Ski
 export const judge = (edits: readonly Edit[], library: readonly Entry[], runs: ReadonlySet<string>, options: JudgeOptions = {}): Verdict[] => {
 	const present = new Map(library.map((entry) => [entry.path, entry]));
 	const source = options.source ?? "refine";
-	const checks: Required<SkillChecks> = { typeErrors: options.typeErrors ?? ((source, place) => skillTypeErrors(source, undefined, place)), simFailures: options.simFailures ?? skillSimFailures };
+	const checks: Required<SkillChecks> = { typeErrors: options.typeErrors ?? ((source, place) => skillTypeErrors(source, place)), simFailures: options.simFailures ?? skillSimFailures };
 	const seen = new Set<string>();
 	const skills = skillFiles(library);
 

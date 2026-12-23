@@ -363,8 +363,8 @@ test("a skill that uses the SDK type-checks, and one with a type error does not,
 		Bun.spawnSync(["ln", "-s", join(sdk, "node_modules"), join(records, "bundle")]);
 		const recorded = { entry: join(records, "src", "index.ts"), libraries: join(records, "bundle") };
 
-		expect(skillTypeErrors(SKILL, recorded)).toBe("");
-		expect(skillTypeErrors(SKILL.replace("takeControl", "takeKontrol"), recorded)).toContain("takeKontrol");
+		expect(skillTypeErrors(SKILL, { path: "skill.ts", beside: [] }, recorded)).toBe("");
+		expect(skillTypeErrors(SKILL.replace("takeControl", "takeKontrol"), { path: "skill.ts", beside: [] }, recorded)).toContain("takeKontrol");
 	} finally {
 		rmSync(records, { recursive: true, force: true });
 	}

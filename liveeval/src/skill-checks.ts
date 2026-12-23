@@ -26,7 +26,7 @@ const TYPE_ROOTS = join(CHECKOUT, "sandbox", "node_modules", "@types");
 /** The compiler's `paths`: where `mcsdk` resolves, and for a run's recorded SDK, where every other import does. */
 type ImportPaths = { mcsdk: string[]; "*"?: string[] };
 
-/** A file a skill may import, at its path relative to the skill's. */
+/** A file a skill may import, at its path in the same tree as the skill's `SkillPlace.path`. */
 export type SkillFile = { readonly path: string; readonly text: string };
 
 /** Where a skill is checked: its own path, and the files beside it that it may import, as they lay in its run. */
@@ -43,10 +43,10 @@ const writePlace = (dir: string, source: string, place: SkillPlace): void => {
 };
 
 /**
- * The type errors of a skill checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a run's programs, at `place` with the files beside it
- * that it may import; empty when it checks.
+ * The type errors of a skill at `place`, with the files beside it that it may import, checked against `sdk` (this checkout's unless given) as `/work/code/tsconfig.json` checks a
+ * run's programs; empty when it checks.
  */
-export const skillTypeErrors = (source: string, sdk: SkillSdk = CHECKOUT_SDK, place: SkillPlace = ALONE): string => {
+export const skillTypeErrors = (source: string, place: SkillPlace = ALONE, sdk: SkillSdk = CHECKOUT_SDK): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-skill-"));
 	const paths: ImportPaths = { mcsdk: [sdk.entry] };
 
@@ -100,7 +100,7 @@ export const simCheckReady: Effect.Effect<void, RefineFailed> = Effect.suspend((
  * refused game input without control; empty when it is not. It runs at `place`, beside the files of its folder there. Throws when the check itself cannot run, which
  * `simCheckReady` rules out first.
  */
-export const skillSimFailures = (source: string, place: SkillPlace = ALONE): string => {
+export const skillSimFailures = (source: string, place: SkillPlace): string => {
 	const dir = mkdtempSync(join(tmpdir(), "refine-sim-"));
 
 	try {
