@@ -37,7 +37,7 @@ import type { Scoring } from "./scoring.ts";
 import type { Site, Stage } from "./stage.ts";
 import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { contains, markFrozen } from "./world-backup.ts";
+import { contains } from "./world-backup.ts";
 
 /** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. */
 export class Stop extends Context.Service<Stop, { readonly requested: Deferred.Deferred<void> }>()("lamo/liveeval/Stop") {}
@@ -299,7 +299,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							if (failures.length > 0) return yield* new PartialCleanup({ failures });
 
-							if (stage.frozenMark === site.places.benchWorld) yield* fs.remove(site.places.benchWorld, { force: true });
+							if (stage.world !== undefined) yield* fs.remove(site.places.benchWorld, { force: true });
 						});
 
 						yield* contestant.ticking;
@@ -315,7 +315,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							yield* Ref.update(facts, (known) => ({ ...known, client }));
 							const optionsBefore = yield* expected(files);
-							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
+							const pauses = yield* followPauses(contestant.pauseEvents(runDir));
 							const stopClock = Effect.flatMap(pauses.played, (playedS) => Ref.update(playEnd, (known) => known ?? { end: undefined, playedS }));
 
 							yield* Ref.set(pausesRef, Option.some(pauses));

@@ -15,7 +15,7 @@ import type { Task as TaskSection } from "./run-files.ts";
 import { OVERWORLD_SPAWN, preparePlayers, runIdOf, SETTLE, type Site, type Stage } from "./stage.ts";
 import { protectRespawns, serverEvents, serverRunId, Telemetry } from "./telemetry.ts";
 import { TestBots } from "./test-bots.ts";
-import { OVERWORLD, type Places, restoreRespawn, setRespawn, SPAWN_POSE, WORLD_SETTINGS, writeAtomic } from "./world-backup.ts";
+import { OVERWORLD, type Places, restoreRespawn, restoreWorld, setRespawn, SPAWN_POSE, WORLD_SETTINGS, writeAtomic } from "./world-backup.ts";
 import { copyTaskWorld, forceload, loadTaskWorld, release, reset, TASK_DIMENSIONS, type Template, unload, WORLD } from "./worlds.ts";
 
 /** The stages played on a template's natural terrain in the task world: a bench task, and free play, which may continue an earlier segment. */
@@ -40,14 +40,13 @@ const protectionRule = (protection: number | undefined): Pick<TaskSection, "rule
 	return { rules: { respawn_protection_s: protection } };
 };
 
-/** Unfreezes, evacuates and unloads the task world, each attempted. The recovery record is dropped only when all three worked. */
+/** Unfreezes the server, which a killed run may have left frozen, then evacuates and unloads the task world, each attempted. The recovery record is dropped only when all three worked. */
 export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
-		const record = (yield* fs.exists(places.benchWorld)) ? JSON.parse(yield* fs.readFileString(places.benchWorld)) : {};
 
 		const failures = yield* attemptAll<Rcon>([
-			...(record.frozen === true ? [["unfreeze", send(UNFREEZE)] as const] : []),
+			["unfreeze", send(UNFREEZE)],
 			...TASK_DIMENSIONS.map((world): Step<Rcon> => [`evacuate ${world}`, send(`execute in minecraft:${world} positioned 0 0 0 as @a[distance=0..] in ${OVERWORLD} run tp @s ${SPAWN_POSE}`)]),
 			["unload", unload],
 		]);
@@ -55,6 +54,16 @@ export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 		if (failures.length > 0) return yield* new PartialCleanup({ failures });
 
 		if (forget) yield* fs.remove(places.benchWorld, { force: true });
+	});
+
+/** Puts back what a dead run of either kind left: the arena and the player's spawnpoint, and the task world when a record says one is up. Each is attempted, whatever became of the other. */
+export const restoreLeftovers = (places: Places, mainPlayer: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const taskWorld: ReadonlyArray<Step<Rcon | FileSystem.FileSystem>> = (yield* fs.exists(places.benchWorld)) ? [["task world", takeDownTaskWorld(places, true)]] : [];
+		const failures = yield* attemptAll<Rcon | FileSystem.FileSystem>([["arena", restoreWorld(places, mainPlayer)], ...taskWorld]);
+
+		if (failures.length > 0) return yield* new PartialCleanup({ failures });
 	});
 
 /** Puts `player` on the template's start column, `start`, and makes it the player's spawnpoint. */
@@ -125,7 +134,6 @@ export const benchStage = (
 			region: undefined,
 			plan: planOf(options.kill),
 			bots: draw.bots,
-			frozenMark: site.places.benchWorld,
 			world: WORLD,
 			setUp: (runDir) =>
 				Effect.gen(function* () {

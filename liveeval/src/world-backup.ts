@@ -118,7 +118,6 @@ const Changes = Schema.Struct({
 	backup_dx: Schema.optionalKey(Schema.Int),
 	shell: Schema.optionalKey(Schema.Boolean),
 	saving: Schema.optionalKey(Schema.Boolean),
-	frozen: Schema.optionalKey(Schema.Boolean),
 });
 
 const decodeChanges = Schema.decodeUnknownEffect(Schema.fromJsonString(Changes));
@@ -131,15 +130,6 @@ const readJsonRecord = <A>(path: string, decode: (text: string) => Effect.Effect
 
 		return Option.some(yield* fs.readFileString(path).pipe(Effect.flatMap(decode)));
 	}).pipe(Effect.catchTag("SchemaError", (error) => Effect.fail(new RunFailed({ reason: `${path} is not a record this evaluator reads: ${error.message}` }))));
-
-/** Puts `"frozen": true` into the world-change record at `path`, or takes it out, so a restore unfreezes a server a dead run left frozen. */
-export const markFrozen = (path: string, frozen: boolean) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-		const { frozen: _, ...record } = JSON.parse(yield* fs.readFileString(path));
-
-		yield* writeAtomic(path, JSON.stringify(frozen ? { ...record, frozen: true } : record));
-	});
 
 /** Where a set keeps its recovery records: its server's arena lock, its inventory record, its world and spawnpoint records. */
 export interface Places {
@@ -170,7 +160,7 @@ export const placesOf = (root: string, set: { readonly name: string; readonly is
 /**
  * Puts the saved region back and clears the backup, if a backup is recorded: a clone that fails stops before the record is dropped, so the
  * next restore tries again. A record still marked `saving` never finished its backup, so the region is not cloned back; what the save built is
- * taken down all the same. A record marked `frozen` is from a run that died while the game was frozen: the server is unfrozen first.
+ * taken down all the same.
  */
 export const restoreBox = (places: Places) =>
 	Effect.gen(function* () {
@@ -185,7 +175,6 @@ export const restoreBox = (places: Places) =>
 			return yield* new RunFailed({ reason: `${places.changes} names no region, so it is from a build older than regions: check the arena, then delete the file` });
 		}
 
-		if (record.frozen === true) yield* send(UNFREEZE);
 		const shell = record.shell === true;
 		const [x0, y0, z0, x1, y1, z1] = region;
 		const [bx0, bz0, bx1, bz1] = backupChunks(region, shell);
@@ -226,12 +215,16 @@ export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell
 		yield* writeAtomic(places.changes, JSON.stringify(record));
 	});
 
-/** The region and then the recorded spawnpoint, the second even when the first fails. Refused while the inventory check needs recovery, unless `inventoryCheck`: that is the check itself. */
+/**
+ * Unfreezes the server, which a killed run of any kind may have left frozen, then puts the region back and then the recorded spawnpoint, the second even when the first fails.
+ * Refused while the inventory check needs recovery, unless `inventoryCheck`: that is the check itself.
+ */
 export const restoreWorld = (places: Places, mainPlayer: string, inventoryCheck = false) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
 		if (!inventoryCheck && (yield* fs.exists(places.inventoryRecord))) return yield* new RunFailed({ reason: "inventory check needs recovery; run bun tools/src/inventory-check.ts --restore first" });
+		yield* send(UNFREEZE);
 		const box = yield* Effect.exit(restoreBox(places));
 		const respawn = yield* Effect.exit(restoreRespawn(places, mainPlayer, mainPlayer, false));
 

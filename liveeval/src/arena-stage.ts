@@ -46,7 +46,6 @@ export const arenaStage = (site: Site, scene: Scene, task: Task | ReachTask, con
 			region: REGION,
 			plan: planOf(options.kill),
 			bots: [],
-			frozenMark: site.places.changes,
 			setUp: () => saveWorld(site.places, main, REGION, true),
 			build: (players) =>
 				Effect.gen(function* () {

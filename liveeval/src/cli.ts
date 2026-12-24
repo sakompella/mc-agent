@@ -25,7 +25,7 @@ import { jsonText } from "./run-files.ts";
 import { keepAfterRun, pinLibrary } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage } from "./arena-stage.ts";
-import { benchStage, freeStage, takeDownTaskWorld } from "./bench-stage.ts";
+import { benchStage, freeStage, restoreLeftovers, takeDownTaskWorld } from "./bench-stage.ts";
 import type { Step } from "./cleanup-steps.ts";
 import { runTrial, Stop } from "./runner.ts";
 import { atTickRate, type Site } from "./stage.ts";
@@ -35,7 +35,7 @@ import { drawScene } from "./scene-draw.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
-import { placesOf, restoreWorld } from "./world-backup.ts";
+import { placesOf } from "./world-backup.ts";
 import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templatesDir } from "./worlds.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -120,11 +120,11 @@ const restore = Command.make("restore", {}, () =>
 		Effect.scoped(
 			Effect.andThen(
 				arenaLock(site.places.arenaLock),
-				GameConnection.use(({ rcon }) => Effect.provide(restoreWorld(site.places, site.set.player), rcon)),
+				GameConnection.use(({ rcon }) => Effect.provide(restoreLeftovers(site.places, site.set.player), rcon)),
 			),
 		),
 	),
-).pipe(Command.withDescription("Puts the arena and the spawnpoint a dead run left changed back."));
+).pipe(Command.withDescription("Undoes what a dead run left, whatever it played: unfreezes the server, puts the arena and the spawnpoint back and takes down its task world."));
 
 const historyCommand = Command.make(
 	"history",
