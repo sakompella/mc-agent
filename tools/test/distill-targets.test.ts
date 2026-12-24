@@ -64,6 +64,9 @@ test("a turn that only says something in chat is chatter when its objective asks
 	expect(chatsOnly(working, "Make an iron sword.")).toBe(false);
 	expect(chatsOnly(status, "Answer the player's question.")).toBe(false);
 	expect(chatsOnly(text("Rowan: chopping logs", 0), "Make an iron sword.")).toBe(false);
+
+	for (const run of ["bun run code/chop.ts", "bun /library/skills/chop.ts 4", "timeout 60 bun run --smol ./code/chop.ts &"])
+		expect(chatsOnly(bash(`${run} && bun -e 'await core.say("Rowan: chopped")'`, 0), "Make an iron sword.")).toBe(false);
 });
 
 test("a team player's useful part ends half a minute after its last productive game action, chat not counting; a player alone keeps the stall rule", () => {

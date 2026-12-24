@@ -33,6 +33,9 @@ const SDK_CALL = /\b(?:core|bot)\.(\w+)\s*\(/g;
 /** SDK calls that neither act in the game nor say anything: they read, take control or report back. */
 const QUIET_CALLS = new Set(["takeControl", "releaseControl", "observe", "state", "notify", "events", "waitFor", "say"]);
 
+/** A command that runs a program file, whose calls the turn does not show: `bun run code/chop.ts`, `bun /library/skills/chop.ts`. */
+const PROGRAM_RUN = /\bbun\s+(?:run\s+)?(?:-\S+\s+)*[\w./~$-]+\.ts\b/;
+
 /** An objective that asks for chat: an answer, a report or narration in the game's chat. */
 const CHAT_OBJECTIVE = /\b(?:say|says|said|tell|answer|chat|reply|narrate|announce)\b/i;
 
@@ -40,11 +43,14 @@ const callText = (message: AssistantMessage): string => message.content.flatMap(
 
 /**
  * Whether the turn of `message` only chats when its objective asks for no chat: its code says something in the game's chat (a status line to teammates, mostly) and
- * makes no other call that acts in the game. Training on it teaches status chat, which a task that scores the first chat line takes as the answer.
+ * makes no other call that acts in the game, nor runs a program file, which may. Training on it teaches status chat, which a task that scores the first chat line takes as the answer.
  */
 export const chatsOnly = (message: Message | undefined, objective: string): boolean => {
 	if (message?.role !== "assistant" || CHAT_OBJECTIVE.test(objective)) return false;
-	const calls = [...callText(message).matchAll(SDK_CALL)].map((match) => match[1] ?? "");
+	const code = callText(message);
+
+	if (PROGRAM_RUN.test(code)) return false;
+	const calls = [...code.matchAll(SDK_CALL)].map((match) => match[1] ?? "");
 
 	return calls.includes("say") && calls.every((call) => QUIET_CALLS.has(call));
 };
