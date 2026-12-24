@@ -1,8 +1,7 @@
 import { join, resolve } from "node:path";
-import { arenaLock } from "@lamo/liveeval/arena-lock";
 import { GameConnection } from "@lamo/liveeval/game";
 import { round } from "@lamo/core/python-numbers";
-import { placesOf } from "@lamo/liveeval/world-backup";
+import { serverPlaces, takeArena } from "@lamo/liveeval/world-backup";
 import { Cause, Duration, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -118,7 +117,7 @@ export const inventoryCheck = (options: Options) =>
 			const { site, summary } = options;
 			const fs = yield* FileSystem.FileSystem;
 
-			yield* arenaLock(site.places.arenaLock);
+			yield* takeArena(site.places);
 
 			const work = Effect.scoped(
 				Effect.gen(function* () {
@@ -231,7 +230,7 @@ if (import.meta.main) {
 					() => join(CHECKOUT, "logs", "runs", `${stamp}-inventory`),
 				);
 
-				const site = { out, places: placesOf(CHECKOUT, set), player: set.player };
+				const site = { out, places: yield* serverPlaces(CHECKOUT, set), player: set.player };
 
 				const services = Layer.mergeAll(Layer.succeed(GameConnection, GameConnection.of({ rcon: Rcon.layer(target) })), Bridge.layer(bridged).pipe(Layer.provide(FetchHttpClient.layer)));
 

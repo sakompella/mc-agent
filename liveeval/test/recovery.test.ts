@@ -1,6 +1,7 @@
 import { expect, test } from "bun:test";
-import { existsSync, mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
+import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { Effect, type Schema } from "effect";
 import { arenaStage } from "../src/arena-stage.ts";
 import { benchStage, restoreLeftovers } from "../src/bench-stage.ts";
@@ -10,7 +11,7 @@ import { FREEZE, UNFREEZE } from "../src/pause.ts";
 import { drawScene } from "../src/scene-draw.ts";
 import type { Site } from "../src/stage.ts";
 import { TASKS } from "../src/tasks.ts";
-import { REGION } from "../src/world-backup.ts";
+import { REGION, serverPlaces, takeArena } from "../src/world-backup.ts";
 import { PLAYER, rig } from "./runner-rig.ts";
 
 /** What the next run, or `liveeval restore`, does on a server a killed run left as it was. */
@@ -102,4 +103,103 @@ test("restore still takes the task world down when the arena cannot be put back,
 	expect(String(exit)).toContain("arena: ");
 	expect(existsSync(site.places.changes)).toBe(true);
 	expect(existsSync(site.places.benchWorld)).toBe(false);
+});
+
+/** A new site whose checkout has `lamo_t` and `lamo_u` on one server and `lamo_v` on another, and `on`, which runs a program on one of them as `liveeval` does: with the arena taken. */
+const threeSets = async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+
+	mkdirSync(join(site.root, "run", "sets"), { recursive: true });
+
+	const portOf = (name: string): number => (name === "lamo_v" ? 25566 : 25565);
+
+	for (const name of ["lamo_t", "lamo_u", "lamo_v"]) writeFileSync(join(site.root, "run", "sets", `${name}.env`), `MC_SERVER_HOST=127.0.0.1\nMC_SERVER_PORT=${portOf(name)}\n`);
+
+	const siteOf = async (name: string): Promise<Site> => {
+		const set = fixtureSet({ name, player: name, serverPort: portOf(name) });
+		const places = await serverPlaces(site.root, set).pipe(Effect.provide(services), Effect.runPromise);
+
+		return { ...site, set, places };
+	};
+
+	/** The commands the arena set-up of a run on set `name` sent. */
+	const setUpOn = async (name: string): Promise<ReadonlyArray<string>> => {
+		const played = await siteOf(name);
+		const before = game.commands.length;
+
+		await Effect.gen(function* () {
+			yield* takeArena(played.places);
+			yield* (yield* arenaOn(played)).setUp();
+		}).pipe(Effect.scoped, Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+		return game.commands.slice(before);
+	};
+
+	return { root: site.root, siteOf, setUpOn };
+};
+
+/** What the clones among `commands` do, in the order each first came: `restore` copies the backup back, `save` the arena away. */
+const copies = (commands: ReadonlyArray<string>): ReadonlyArray<string> => [
+	...new Set(commands.flatMap((command) => (command.startsWith("clone ") ? [Number(command.split(" ")[1]) > 1500 ? "restore" : "save"] : []))),
+];
+
+/** Where set `name` kept its own records before they were the server's. */
+const oldRecord = (root: string, name: string, record: string): string => join(root, "logs", "agent", "sets", name, record);
+
+const COMPLETE = { box: [...REGION], backup_dx: 2000, shell: true };
+
+test("a run on another set of the server puts back the arena of a run that died with its scene up, before it saves its own (#345)", async () => {
+	const { setUpOn } = await threeSets();
+
+	expect(copies(await setUpOn("lamo_t"))).toEqual(["save"]);
+	expect(copies(await setUpOn("lamo_u"))).toEqual(["restore", "save"]);
+	expect(copies(await setUpOn("lamo_v"))).toEqual(["save"]);
+});
+
+test("a record a set kept of its own, from before the records were the server's, is restored by the next run on any set of its server and by no other (#345)", async () => {
+	const { root, setUpOn } = await threeSets();
+	const old = oldRecord(root, "lamo_t", "live_world_changes.json");
+
+	left(old, COMPLETE);
+
+	expect(copies(await setUpOn("lamo_v"))).toEqual(["save"]);
+	expect(existsSync(old)).toBe(true);
+	expect(copies(await setUpOn("lamo_u"))).toEqual(["restore", "save"]);
+	expect(existsSync(old)).toBe(false);
+});
+
+test("of two old records on one server, whose backups are in one place, only the newer is restored: a second restore would copy the cleared backup over the arena (#345)", async () => {
+	const { root, siteOf, setUpOn } = await threeSets();
+	const [older, newer] = ["lamo_t", "lamo_u"].map((name) => oldRecord(root, name, "live_world_changes.json"));
+
+	if (older === undefined || newer === undefined) throw new RangeError("no paths");
+	left(older, { ...COMPLETE, saving: true });
+	left(newer, COMPLETE);
+	utimesSync(older, 1000, 1000);
+
+	expect(copies(await setUpOn("lamo_t"))).toEqual(["restore", "save"]);
+	expect([existsSync(older), existsSync(newer)]).toEqual([false, false]);
+	expect(JSON.parse(readFileSync((await siteOf("lamo_u")).places.changes, "utf8"))).toEqual(COMPLETE);
+});
+
+test("restore takes down the task world an old record of another set of the server names (#345)", async () => {
+	const { root, siteOf } = await threeSets();
+	const { game, services } = rig(NO_BRIDGE);
+	const { places, set } = await siteOf("lamo_t");
+
+	left(oldRecord(root, "lamo_u", "bench_world.json"), { world: "bench_task", run_dir: "x" });
+	await Effect.andThen(takeArena(places), restoreLeftovers(places, set.player)).pipe(Effect.scoped, Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(game.commands).toContain("lamo world unload bench_task discard");
+	expect(existsSync(oldRecord(root, "lamo_u", "bench_world.json"))).toBe(false);
+	expect(existsSync(places.benchWorld)).toBe(false);
+});
+
+test("a run is refused while an inventory check of any set on the server keeps a player's items in the arena (#345)", async () => {
+	const { siteOf, setUpOn } = await threeSets();
+
+	left((await siteOf("lamo_t")).places.inventoryRecord, {});
+
+	expect(setUpOn("lamo_u")).rejects.toThrow("LAMO_SET=lamo_t bun tools/src/inventory-check.ts --restore");
+	expect(copies(await setUpOn("lamo_v"))).toEqual(["save"]);
 });

@@ -94,7 +94,7 @@ bun tools/src/inventory-check.ts --restore  # recover an interrupted check
 
 It takes the arena lock, saves the arena through the evaluator's clone and restore path, and builds a stone floor and a chest in it; two barrels in the saved arena hold copies of the player's slots, and the player's pose, mode and hotbar slot are put back at the end. `--bridge` and `--token-file` default to the set's. It writes a new run directory with `summary.json`, `checks.jsonl` and the evidence (`--out` must not exist) and exits 0 only on success, cleanup included. Run it in the shared checkout, not a worktree, so the lock and recovery records are shared.
 
-If the process is killed, or the server or client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both barrels, and run `--restore` once the stack is healthy. While that record exists, `bun run liveeval restore` and new arena runs refuse, since restoring the arena first would remove the barrels. Never delete run logs to reset a failed check.
+If the process is killed, or the server or client disconnects during cleanup, keep `run/inventory-check.json`, the arena backup and both barrels, and run `--restore` once the stack is healthy. While that record exists, `bun run liveeval restore` and new arena runs refuse, on every set of the server, since restoring the arena first would remove the barrels. Never delete run logs to reset a failed check.
 
 ## Test bots
 

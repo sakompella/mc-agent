@@ -2,7 +2,6 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { clientGcLog } from "@lamo/tools/site";
 import { Cause, Clock, Context, Deferred, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { arenaLock } from "./arena-lock.ts";
 import { availabilityOf, LOSSY_TELEMETRY, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, reasonOf, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
@@ -37,7 +36,7 @@ import type { Scoring } from "./scoring.ts";
 import type { Site, Stage } from "./stage.ts";
 import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { contains } from "./world-backup.ts";
+import { contains, takeArena } from "./world-backup.ts";
 
 /** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. */
 export class Stop extends Context.Service<Stop, { readonly requested: Deferred.Deferred<void> }>()("lamo/liveeval/Stop") {}
@@ -261,7 +260,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const attempt = Effect.gen(function* () {
-				yield* arenaLock(site.places.arenaLock);
+				yield* takeArena(site.places);
 				const { rcon } = yield* GameConnection;
 
 				return yield* Effect.provide(

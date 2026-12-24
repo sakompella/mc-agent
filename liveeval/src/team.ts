@@ -5,7 +5,6 @@ import type { Remote } from "@lamo/tools/remote";
 import type { GameSet } from "@lamo/tools/site";
 import { Cause, Clock, type Context, Deferred, Effect, Exit, FileSystem, type Layer, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { arenaLock } from "./arena-lock.ts";
 import { serverTelemetryIn, startedOffWorld, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
@@ -25,7 +24,7 @@ import { memberValidity, teamFields, teamVerifier, teamVerifierId } from "./team
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { restoreRespawn, writeAtomic } from "./world-backup.ts";
+import { restoreRespawn, takeArena, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
 export interface RosterEntry {
@@ -205,7 +204,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
 			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
-			yield* arenaLock(site.places.arenaLock);
+			yield* takeArena(site.places);
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */

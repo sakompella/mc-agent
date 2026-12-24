@@ -1,5 +1,4 @@
 import { basename, join } from "node:path";
-import { arenaLock } from "@lamo/liveeval/arena-lock";
 import type { Contestant } from "@lamo/liveeval/contestant";
 import { GameConnection, overNewConnection } from "@lamo/liveeval/game";
 import { programmingAgent } from "@lamo/liveeval/programming-agent";
@@ -11,7 +10,7 @@ import type { Site } from "@lamo/liveeval/stage";
 import { drawScene } from "@lamo/liveeval/scene-draw";
 import { LOG } from "@lamo/liveeval/tasks";
 import { startRun, stopRun } from "@lamo/liveeval/telemetry";
-import { placesOf } from "@lamo/liveeval/world-backup";
+import { serverPlaces, takeArena } from "@lamo/liveeval/world-backup";
 import { Clock, Console, Effect, FileSystem, Layer } from "effect";
 import { Argument, Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -142,7 +141,7 @@ if (import.meta.main) {
 					const sets = yield* Sets;
 					const set = yield* sets.selected;
 					const target = yield* rconTarget(set, CHECKOUT);
-					const places = placesOf(CHECKOUT, set);
+					const places = yield* serverPlaces(CHECKOUT, set);
 					const connection = Layer.succeed(GameConnection, GameConnection.of({ rcon: Rcon.layer(target) }));
 
 					const site: Site = {
@@ -153,7 +152,7 @@ if (import.meta.main) {
 						stamp: Effect.map(Clock.currentTimeMillis, (ms) => (set.isDefault ? stamp(new Date(ms)) : `${stamp(new Date(ms))}-${set.name}`)),
 					};
 
-					yield* arenaLock(places.arenaLock);
+					yield* takeArena(places);
 
 					const rows = yield* GameConnection.use(({ rcon }) =>
 						Effect.gen(function* () {

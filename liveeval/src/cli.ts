@@ -7,7 +7,6 @@ import { type GameSet, Sets } from "@lamo/tools/site";
 import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Result } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
-import { arenaLock } from "./arena-lock.ts";
 import { usage } from "./cli-usage.ts";
 import { library } from "./library-commands.ts";
 import { benchReport } from "./bench-report.ts";
@@ -35,7 +34,7 @@ import { drawScene } from "./scene-draw.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
-import { placesOf } from "./world-backup.ts";
+import { type Places, serverPlaces, takeArena } from "./world-backup.ts";
 import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templatesDir } from "./worlds.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -61,10 +60,10 @@ const failWith = (message: string) =>
 
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
-const siteOf = (set: GameSet): Site => ({
+const siteOf = (set: GameSet, places: Places): Site => ({
 	root: ROOT,
 	set,
-	places: placesOf(ROOT, set),
+	places,
 	runsDir: RUNS_DIR,
 	stamp: Effect.map(Clock.currentTimeMillis, (ms) => {
 		const t = new Date(ms);
@@ -91,7 +90,7 @@ const onSet = <A, E, R>(name: string | undefined, program: (site: Site) => Effec
 			TestBots.layer(join(ROOT, "testbots"), server),
 		);
 
-		return yield* Effect.provide(program(siteOf(set)), services);
+		return yield* Effect.provide(program(siteOf(set, yield* serverPlaces(ROOT, set))), services);
 	});
 
 let trialRunning = false;
@@ -119,7 +118,7 @@ const restore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				arenaLock(site.places.arenaLock),
+				takeArena(site.places),
 				GameConnection.use(({ rcon }) => Effect.provide(restoreLeftovers(site.places, site.set.player), rcon)),
 			),
 		),
@@ -361,7 +360,7 @@ const benchRestore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				arenaLock(site.places.arenaLock),
+				takeArena(site.places),
 				GameConnection.use(({ rcon }) => Effect.provide(takeDownTaskWorld(site.places, true), rcon)),
 			),
 		),
@@ -390,7 +389,7 @@ const benchTemplate = Command.make(
 						const server = serverDir(ROOT, site.set.serverDir);
 						const root = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
 
-						yield* arenaLock(site.places.arenaLock);
+						yield* takeArena(site.places);
 						const { rcon } = yield* GameConnection;
 
 						const template = yield* Effect.provide(
