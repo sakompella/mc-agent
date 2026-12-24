@@ -237,7 +237,7 @@ const playStage = (site: Site, spec: LoadedSpec, contestant: Contestant, continu
 
 			return yield* freeStage(
 				site,
-				{ objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server, respawnProtectionS: play.respawn_protection_s },
+				{ objective: play.objective, advancement: play.advancement, milestones: play.milestones, rules: play.rules, template, templates, server, respawnProtectionS: play.respawn_protection_s },
 				contestant,
 				{ seconds: spec.seconds ?? FREE_PLAY_S, kill, continued },
 			);

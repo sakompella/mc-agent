@@ -56,6 +56,22 @@ test("free play records the rules its task world was given, phantoms off among t
 	expect(sent).toEqual(expect.arrayContaining([...stage.restoration.world_settings]));
 });
 
+test("a free play whose agent is told milestones is another task version than one whose agent is not (#336)", async () => {
+	const { site, services } = rig(NO_BRIDGE);
+	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-24T00:00:00Z", paper: null, scan: {} };
+
+	const versions = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const free = { objective: "Make an iron sword.", advancement: undefined, template, templates: site.root, server: site.root };
+		const plain = yield* freeStage(site, free, person, { seconds: 600 });
+		const told = yield* freeStage(site, { ...free, milestones: [{ title: "an iron sword", needs: "craft it" }] }, person, { seconds: 600 });
+
+		return [plain.task.version, told.task.version];
+	}).pipe(Effect.provide(services), Effect.runPromise);
+
+	expect(new Set(versions).size).toBe(2);
+});
+
 test("a free play with respawn protection asks the server plugin for it once the run has started, records it as a task rule, and is another task version", async () => {
 	const { site, game, services } = rig(NO_BRIDGE);
 	const template = { name: "free", task: "free", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-10-28T00:00:00Z", paper: null, scan: {} };

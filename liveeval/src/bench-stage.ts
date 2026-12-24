@@ -5,6 +5,7 @@ import { type ChatLine, spokenIn } from "./chat.ts";
 import { type BenchTask, type Draw, placed, type Rules, rulesCommands, startAt, WORLD_KEY } from "./bench-tasks.ts";
 import { attemptAll, PartialCleanup, type Step } from "./cleanup-steps.ts";
 import { type Contestant, isOnline } from "./contestant.ts";
+import type { Milestone } from "../../sandbox/src/run-facts.ts";
 import { CHECKPOINT_DIR, type Continuation, writeCheckpoint } from "./continuation.ts";
 import { type Kill, plan as planOf } from "./interventions.ts";
 import { UNFREEZE } from "./pause.ts";
@@ -207,6 +208,8 @@ export const freeStage = (
 	free: {
 		readonly objective: string;
 		readonly advancement: string | undefined;
+		/** The steps the agent's nudges name, as the spec's `play.milestones`. */
+		readonly milestones?: ReadonlyArray<Milestone>;
 		readonly rules?: Rules;
 		readonly template: Template;
 		readonly templates: string;
@@ -278,7 +281,16 @@ export const freeStage = (
 				id: scenario,
 				scenario,
 				family: "free",
-				version: digest([free.template.sha256, free.objective, verifier, options.seconds, FREE_REVISION, rules, ...(free.respawnProtectionS === undefined ? [] : [free.respawnProtectionS])]),
+				version: digest([
+					free.template.sha256,
+					free.objective,
+					verifier,
+					options.seconds,
+					FREE_REVISION,
+					rules,
+					...(free.respawnProtectionS === undefined ? [] : [free.respawnProtectionS]),
+					...(free.milestones === undefined ? [] : [free.milestones]),
+				]),
 			},
 			verifier: `free-${digest([FREE_REVISION, verifier])}`,
 			checkpoint,

@@ -1,6 +1,6 @@
 import { readFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
-import { Effect, Result, Schema, type Types } from "effect";
+import { Effect, Predicate, Result, Schema, type Types } from "effect";
 import { type AiConfig as AiConfigType, isAiConfig } from "../../sandbox/src/ai-config.ts";
 import { DEFAULT_AI_CONFIG } from "../../sandbox/src/ai-config.ts";
 import { BASH_WAIT_MS } from "../../sandbox/src/bash.ts";
@@ -9,7 +9,7 @@ import { DEFAULT_GRID_REACH, DEFAULT_READS, DEFAULT_SIGHT, type GridReach, HELPE
 import { DEFAULT_WIKI_DIRECTORY } from "../../sandbox/src/knowledge.ts";
 import { TOOL_NAMES } from "../../sandbox/src/tool-names.ts";
 import { digest } from "./run-record.ts";
-import { readWithPieces } from "./spec-pieces.ts";
+import { AGENT_PATHS, readWithPieces } from "./spec-pieces.ts";
 import { Rules } from "./bench-tasks.ts";
 import { TASKS as EARLY_GAME_TASKS, type TaskName as EarlyGameTask } from "./tasks.ts";
 
@@ -302,15 +302,50 @@ export const loadSpec = (file: string, aiConfigFile?: string): Result.Result<Loa
 		return yield* resolveSpec(spec, file, aiConfigFile);
 	});
 
-/**
- * The digest of what the run's conditions are in its spec, for the trial description: all of it but the label, what it plays and its time
- * cap (the record's task section names both: the cap is in the task's version) and how often a rate-limited run is played again. The server's tick rate is in it only when it
- * is not the default 20, so a run at 20 compares with runs from before the field.
- */
-export const conditionsDigest = (spec: RunSpec): string => {
-	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, server, ...conditions } = encodeSpec(spec);
+const isJsonObject = (value: Schema.Json | undefined): value is Schema.JsonObject => Predicate.isObject(value);
 
-	return digest(server?.tick_rate === undefined || server.tick_rate === DEFAULT_TICK_RATE ? conditions : { ...conditions, server });
+/**
+ * What the run's conditions are in its spec: all of it but the label, what it plays and its time cap (the record's task section names both: the cap is in the task's version) and how
+ * often a rate-limited run is played again. The server's tick rate is in it only when it is not the default 20, so a run at 20 compares with runs from before the field.
+ */
+const conditionsOf = (spec: Schema.JsonObject): Schema.JsonObject => {
+	const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, server, ...conditions } = spec;
+	const rate = isJsonObject(server) ? server["tick_rate"] : undefined;
+
+	return server === undefined || rate === undefined || rate === DEFAULT_TICK_RATE ? conditions : { ...conditions, server };
+};
+
+/** `settings` of an agent with `true` for each path of a file or folder on this host. What lay there is known by its content: the description's `agent.knowledge` for a seed, a wiki or a library, the player's own spec digest for a team player's AI config. */
+const withoutPaths = (settings: Schema.JsonObject): Schema.JsonObject =>
+	Object.fromEntries(
+		Object.entries(settings).map(([key, value]) => {
+			if (key === "library" && isJsonObject(value)) return [key, { ...value, repo: true }];
+
+			return [key, AGENT_PATHS.some((path) => path === key) && Predicate.isString(value) ? true : value];
+		}),
+	);
+
+/** `holder`, a spec's conditions or a team's player, with its agent's settings `withoutPaths`. */
+const agentWithoutPaths = (holder: Schema.JsonObject): Schema.JsonObject => (isJsonObject(holder["agent"]) ? { ...holder, agent: withoutPaths(holder["agent"]) } : holder);
+
+/** The digest of a spec's conditions, the same wherever the spec and its files lie. */
+const digestOf = (conditions: Schema.JsonObject): string => {
+	const { team, ...alone } = agentWithoutPaths(conditions);
+	const players = isJsonObject(team) ? team["players"] : undefined;
+
+	if (!isJsonObject(team) || !Array.isArray(players)) return digest(alone);
+
+	return digest({ ...alone, team: { ...team, players: players.map((player) => (isJsonObject(player) ? agentWithoutPaths(player) : player)) } });
+};
+
+/** The digest of the run's conditions in its spec (`conditionsOf`), for the trial description. */
+export const conditionsDigest = (spec: RunSpec): string => digestOf(conditionsOf(encodeSpec(spec)));
+
+/** The conditions digest a record of `spec` compares by. `recorded` may be from when the digest hashed the host's paths: it is then made again, so that the run still compares with later runs of its spec. */
+export const comparedDigest = (recorded: string, spec: Schema.JsonObject): string => {
+	const conditions = conditionsOf(spec);
+
+	return recorded === digest(conditions) ? digestOf(conditions) : recorded;
 };
 
 /**

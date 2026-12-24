@@ -120,6 +120,28 @@ test("the conditions digest changes with each field that changes the run, and no
 	expect(conditionsDigest(decode({ ...encodeSpec(BASE), play: { kind: "early_game", task: "table", seed: 4 }, seconds: 600, retry_rate_limited: 2 }))).toBe(base);
 });
 
+test("the conditions digest is one digest wherever the spec and its files lie, alone or in a team, and still says whether the run has a seed, a wiki and a library (#336)", () => {
+	hegel.test((tc) => {
+		const maybe = <A>(value: A): A | undefined => (tc.draw(gs.booleans()) ? value : undefined);
+		const places = { seed_knowledge: maybe("knowledge"), wiki: maybe("../wiki"), library: maybe({ repo: "../library", ref: "abc" }) };
+		const named = Object.fromEntries(Object.entries(places).filter(([, value]) => value !== undefined));
+		const drawn = drawSpec(tc);
+		const spec = decode({ ...drawn, agent: { ...drawn.agent, ...named } });
+		const digestIn = (dir: string): string => conditionsDigest(Result.getOrThrow(resolveSpec(spec, join(dir, "spec.json"))));
+
+		expect(digestIn("/home/one/checkout/specs")).toBe(digestIn("/srv/two"));
+
+		if (Object.keys(named).length > 0) expect(digestIn("/srv/two")).not.toBe(conditionsDigest(Result.getOrThrow(resolveSpec(decode(drawn), "/srv/two/spec.json"))));
+	});
+
+	const teamIn = (dir: string): string =>
+		conditionsDigest(
+			decode({ play: { kind: "bench", task: "T13", seed: 1 }, team: { players: [{ set: "lamo_e", agent: { seed_knowledge: `${dir}/knowledge`, ai_config_file: `${dir}/ai.json` } }] } }),
+		);
+
+	expect(teamIn("/home/one")).toBe(teamIn("/srv/two"));
+});
+
 test("a spec that leaves reads out has the entities, crosshair, height grid and visible surfaces reads on, one that says none has none, and item names, screen cues and subtitles only when named, each a different condition", () => {
 	const plain = decode({ play: { kind: "free", objective: "Make a crafting table." } });
 	const none = decode({ play: { kind: "free", objective: "Make a crafting table." }, agent: { reads: [] } });

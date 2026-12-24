@@ -25,7 +25,7 @@ export const mergePieces = (base: Schema.JsonObject, over: Schema.JsonObject): S
 	);
 
 /** The agent settings that name a file or directory relative to the spec file that gives them; `library.repo` is the other. */
-const AGENT_PATHS = ["ai_config_file", "seed_knowledge", "wiki"] as const;
+export const AGENT_PATHS = ["ai_config_file", "seed_knowledge", "wiki"] as const;
 
 /** `agent` with its paths absolute from `dir`, its file's directory. */
 const absoluteAgent = (agent: Schema.JsonObject, dir: string): Schema.JsonObject => {
