@@ -1,6 +1,6 @@
 import { expect, test } from "bun:test";
 import { Database } from "bun:sqlite";
-import { mkdirSync, mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { serverDirOf } from "@lamo/liveeval/run-files";
@@ -272,5 +272,58 @@ test("a contradicted claim in the team's telemetry untrains the player's turn th
 		expect((await exported({})).fates).toEqual(["kept", "empty", "kept"]);
 	} finally {
 		rmSync(root, { recursive: true });
+	}
+});
+
+test("an export that loses a run to an error writes the others, names the run and exits 1", async () => {
+	const root = mkdtempSync(join(tmpdir(), "distill-lost-"));
+
+	const recorded = (id: string): string => {
+		const dir = join(root, id);
+
+		mkdirSync(join(dir, "agent", "records"), { recursive: true });
+		writeFileSync(
+			join(dir, "run.json"),
+			JSON.stringify({
+				outcome: "scored",
+				validity: { status: "ok" },
+				task: { id: "T1", objective: "Make a crafting table.", cap_s: 600 },
+				agent: { models: { main: "claude-sonnet-5-5" }, run_dir: join(dir, "agent") },
+				verifier: { done: true },
+			}),
+		);
+
+		return dir;
+	};
+
+	try {
+		const lost = recorded("lost");
+
+		writeFileSync(join(lost, "agent", "records", "session.sqlite"), "not a database, as a copy cut short leaves it");
+		// The token counter is not asked for a run that cannot be read, so the training project need not be synced.
+		writeFileSync(join(root, "uv"), "#!/bin/sh\nexec cat\n");
+		chmodSync(join(root, "uv"), 0o755);
+
+		const child = Bun.spawn([process.execPath, join(import.meta.dir, "../src/distill-export.ts"), "--dry-run", "--out", join(root, "out"), recorded("empty"), lost], {
+			env: { ...process.env, PATH: `${root}:${process.env["PATH"] ?? ""}` },
+			stdout: "ignore",
+			stderr: "pipe",
+		});
+
+		const [said, code] = await Promise.all([new Response(child.stderr).text(), child.exited]);
+
+		const rows = readFileSync(join(root, "out", "runs.jsonl"), "utf8")
+			.trim()
+			.split("\n")
+			.map((row) => JSON.parse(row));
+
+		expect(rows.map((row) => [row.id, row.result])).toEqual([
+			["empty", "no main conversation"],
+			["lost", expect.stringContaining("failed: ")],
+		]);
+		expect(said).toContain("1 run failed and is not in the export: lost");
+		expect(code).toBe(1);
+	} finally {
+		rmSync(root, { recursive: true, force: true });
 	}
 });
