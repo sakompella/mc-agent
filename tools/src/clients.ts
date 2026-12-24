@@ -179,7 +179,8 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 
 	const { ssh, syncDir } = macOf(file);
 
-	if (server) await wakeServer(clients, server);
+	// A server that does not start keeps the player in its whitelist; its files go all the same.
+	if (server) await run(mcSh(clients, server, "wake"), { env: clients.env });
 
 	await stopClient(clients, name);
 	await systemctl(clients, "stop", `lamo-tunnel-${name}.service`);
@@ -205,7 +206,11 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 
 		const world = get(file, "MC_SERVER_DIR");
 
-		if (world === `${clients.home}/lamo/server-${name}`) rmSync(world, { recursive: true, force: true });
+		if (world === `${clients.home}/lamo/server-${name}` && existsSync(world)) {
+			// A wake after an idle stop started it outside the unit stopped above.
+			await must([join(clients.root, "server", "run.sh"), "stop"], { env: { ...clients.env, SERVER_DIR: join(world, "server") }, stdout: "ignore" });
+			rmSync(world, { recursive: true, force: true });
+		}
 	}
 
 	const files = [`run/client/${player}`, `run/sets/${name}.env`, `run/sets/${name}.token`, `run/launchd/dev.lamo.mc.${name}.client.plist`];

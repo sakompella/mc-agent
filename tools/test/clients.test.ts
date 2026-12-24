@@ -321,11 +321,22 @@ test("a Mac checkout whose path has a blank reaches the Mac's shell as one word 
 	for (const line of paths) expect(line.replaceAll(/'\/mac\/my sync[^' ]*'/g, "")).not.toContain("my sync");
 }, 30_000);
 
+test("remove of a player goes on when its server does not start", async () => {
+	const host = await serverHost();
+
+	added(host, 8800);
+	executable(join(host.root, "tools", "mc.sh"), `#!/bin/sh\ncase "$3" in wake) exit 1 ;; esac\n`);
+
+	expect((await host.clients(["remove", "lamo_p"])).code).toBe(0);
+	expect(existsSync(join(host.sets, "lamo_p.env"))).toBe(false);
+});
+
 test("remove of a set made by new-set stops its server and deletes the world it made, and no other directory", async () => {
 	const host = await serverHost();
 	const world = join(host.directory, "lamo", "server-lamo_n");
 
 	mkdirSync(world, { recursive: true });
+	executable(join(host.root, "server", "run.sh"), `${RECORDING}echo "of $SERVER_DIR" >> "$CALLS"\n`);
 
 	for (const [name, dir] of [
 		["lamo_n", world],
@@ -339,6 +350,7 @@ test("remove of a set made by new-set stops its server and deletes the world it 
 	}
 
 	expect(existsSync(world)).toBe(false);
+	expect(host.recorded().filter((call) => call.startsWith("run.sh") || call.startsWith("of "))).toEqual(["run.sh stop", `of ${world}/server`]);
 	expect(existsSync(host.root)).toBe(true);
 	expect(host.recorded()).toContain("systemctl --user stop lamo-server-lamo_n.service lamo-game-lamo_n-*.service");
 	expect(host.recorded()).toContain(
