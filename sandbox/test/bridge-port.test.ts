@@ -58,8 +58,7 @@ describe("BridgePort over the current bridge", () => {
 
 	test("a frame whose body stalls past the timeout is an error of the port, whatever its status", async () => {
 		const bridge = new FakeBridge();
-		const port = portOf(bridge);
-		(await port.capabilities()).unwrap("capabilities");
+		const port = portOf(bridge, {}, 150);
 		bridge.frameStalls = true;
 
 		for (const status of [200, 429, 503]) {
@@ -121,7 +120,7 @@ describe("BridgePort over the current bridge", () => {
 
 	test("a run with the coordinates read asks the mod for the position, which is the frame's X-Position and none when missing or not three numbers; any other run asks for none and reads none", async () => {
 		const bridge = new FakeBridge();
-		const asking = portOf(bridge, 150, { coordinates: true });
+		const asking = portOf(bridge, { coordinates: true });
 
 		const cases: [Record<string, string>, { x: number; y: number; z: number } | null][] = [
 			[{ "X-Position": "-12.3,64.0,5.5" }, { x: -12.3, y: 64, z: 5.5 }],
@@ -145,15 +144,15 @@ describe("BridgePort over the current bridge", () => {
 	test("a frame request names a PNG level only when the run sets one, so without --png-level it is the request an older mod takes", async () => {
 		const bridge = new FakeBridge();
 		await portOf(bridge).newestFrame();
-		await portOf(bridge, 150, { pngLevel: 0 }).newestFrame();
-		await portOf(bridge, 150, { pngLevel: 9 }).newestFrame();
+		await portOf(bridge, { pngLevel: 0 }).newestFrame();
+		await portOf(bridge, { pngLevel: 9 }).newestFrame();
 		expect(bridge.frameLevels).toEqual([null, "0", "9"]);
 		bridge.stop();
 	});
 
 	test("a frame asked for without its pixels names format=none and no PNG level, and comes with its number and size but no image", async () => {
 		const bridge = new FakeBridge();
-		const frame = (await portOf(bridge, 150, { pngLevel: 9 }).newestFrame(false)).unwrap("frame");
+		const frame = (await portOf(bridge, { pngLevel: 9 }).newestFrame(false)).unwrap("frame");
 		expect(frame).toMatchObject({ ref: { seq: 7 }, png: null, size: { width: 640, height: 360 } });
 		expect(bridge.frameFormats).toEqual(["none"]);
 		expect(bridge.frameLevels).toEqual([null]);
@@ -190,8 +189,8 @@ describe("clicks over the current bridge", () => {
 	});
 
 	/** A port that has been served the frame the click is chosen on: the fake's frame, number 7. */
-	async function seen(bridge: FakeBridge, timeoutMs = 2000): Promise<{ port: BridgePort; control: ControlSession }> {
-		const { port, control } = await opened(bridge, timeoutMs);
+	async function seen(bridge: FakeBridge): Promise<{ port: BridgePort; control: ControlSession }> {
+		const { port, control } = await opened(bridge);
 		(await port.newestFrame()).unwrap("frame");
 
 		return { port, control };
