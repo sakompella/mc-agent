@@ -174,7 +174,7 @@ const Recordings = Schema.Struct({
 	client_frames: Schema.NullOr(Schema.JsonObject),
 	resources: Schema.optionalKey(ResourcesSummary),
 	/** The player's replay of the run (`liveeval/src/replays.ts`), when the server's set records replays. */
-	replay: Schema.optionalKey(Schema.Struct({ file: Schema.String, bytes: Count, sources: Schema.Array(Schema.String) })),
+	replay: Schema.optionalKey(Schema.Struct({ file: Schema.String, bytes: Count, sources: Schema.Array(Schema.String), left_out: Schema.optionalKey(Schema.Array(Schema.String)) })),
 });
 
 /** One latency stage over a run, nearest-rank, in milliseconds (`fps` in frames per second). */

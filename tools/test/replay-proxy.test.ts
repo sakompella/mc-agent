@@ -350,9 +350,10 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 	]);
 
 	const window = { start: DATE + 1500, end: DATE + 7000 };
-	const sources = await connectionFiles(dir, "lamo", window);
+	const { sources, leftOut } = await connectionFiles(dir, "lamo", window);
 
 	expect(sources).toEqual(parts);
+	expect(leftOut).toEqual([]);
 	expect(await cutReplay(sources, window, join(dir, "run.mcpr"))).toEqual({ records: 10, duration: 5000 });
 	expect(ids(await records(join(dir, "run.mcpr")))).toEqual([
 		[0, 0x02],
@@ -382,8 +383,19 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 				.toString(),
 		),
 	).toEqual([click(700, "window_click", CLICK_SLOT_9), click(4700, "block_dig", drop)]);
-	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual(parts.slice(1));
-	expect(await connectionFiles(dir, "lamo_b", window)).toEqual([]);
+	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual({ sources: parts.slice(1), leftOut: [] });
+	expect(await connectionFiles(dir, "lamo_b", window)).toEqual({ sources: [], leftOut: [] });
+});
+
+test("a player who reconnects in the window is cut from the first connection, and the later one's file is named as left out", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "again-"));
+	const [first, later, after] = [join(dir, "lamo-1.mcpr"), join(dir, "lamo-2.mcpr"), join(dir, "lamo-3.mcpr")];
+
+	await replay(first, CONNECTION_ROWS);
+	await replay(later, CONNECTION_ROWS, DATE + 6500);
+	await replay(after, CONNECTION_ROWS, DATE + 60_000);
+
+	expect(await connectionFiles(dir, "lamo", { start: DATE + 1000, end: DATE + 9000 })).toEqual({ sources: [first], leftOut: [later] });
 });
 
 test("the spool's use is logged as a line per call: the day, the bytes and the count of replay files", async () => {

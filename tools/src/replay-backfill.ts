@@ -63,7 +63,7 @@ export const backfill = (root: string, runDir: string, options: { readonly dryRu
 
 		if (server.replayPort === undefined) return `${id}: skip, set ${serverName} records no replays`;
 
-		const sources = yield* Effect.promise(() => replaySources(root, server, trial.player, window));
+		const { sources } = yield* Effect.promise(() => replaySources(root, server, trial.player, window));
 
 		if (sources.length === 0) return `${id}: skip, no connection of ${trial.player} in the window`;
 
