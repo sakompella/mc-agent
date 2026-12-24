@@ -196,44 +196,45 @@ describe("clicks over the current bridge", () => {
 		return { port, control };
 	}
 
+	/** One bridge and port for every case: each new port starts a worker thread for its lease. */
+	async function withClicks(check: (tc: hegel.TestCase, on: { bridge: FakeBridge; port: BridgePort; control: ControlSession; screen: number }) => Promise<void>): Promise<void> {
+		const bridge = new FakeBridge();
+
+		try {
+			const { port, control } = await opened(bridge);
+
+			await hegel.testAsync(async (tc) => {
+				const screen = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
+				bridge.screenId = screen;
+				(await port.newestFrame()).unwrap("frame");
+				await check(tc, { bridge, port, control, screen });
+			});
+		} finally {
+			bridge.stop();
+		}
+	}
+
 	test("a click goes out with the point, the button, the shift and the screen number of the frame it was chosen on", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
+		withClicks(async (tc, { bridge, port, control, screen }) => {
+			const at = {
+				x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+				y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+			};
 
-			try {
-				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
-				const { port, control } = await seen(bridge);
-
-				const at = {
-					x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
-					y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
-				};
-
-				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
-				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
-				const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
-				expect(receipt).toMatchObject({ result: "admitted" });
-				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
-			} finally {
-				bridge.stop();
-			}
+			const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+			const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+			const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
+			expect(receipt).toMatchObject({ result: "admitted" });
+			expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen } });
 		}));
 
 	test("named slots reach the bridge unchanged with the frame's private screen identity", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
-
-			try {
-				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
-				const { port, control } = await seen(bridge);
-				const at = { slot: tc.draw(gs.integers({ minValue: 0, maxValue: 999 })) };
-				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
-				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
-				expect((await port.submit(click(port, control, at, button, modifier))).unwrap("submit")).toMatchObject({ result: "admitted" });
-				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
-			} finally {
-				bridge.stop();
-			}
+		withClicks(async (tc, { bridge, port, control, screen }) => {
+			const at = { slot: tc.draw(gs.integers({ minValue: 0, maxValue: 999 })) };
+			const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+			const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+			expect((await port.submit(click(port, control, at, button, modifier))).unwrap("submit")).toMatchObject({ result: "admitted" });
+			expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen } });
 		}));
 
 	test("a click chosen on a frame this port never saw the screen number of is refused unsupported and nothing is posted, whatever other frames said", async () => {
