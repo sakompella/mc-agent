@@ -17,6 +17,15 @@ describe("sight around against the game simulator", () => {
 	let run: SimRun;
 	let sdk: Mcsdk;
 
+	const newestSeq = async (): Promise<number> => (await run.sim.newestFrame(false)).unwrap("frame")?.ref.seq ?? 0;
+
+	/** Holds attack for `durationMs` and waits for its release. */
+	const attack = async (durationMs: number): Promise<void> => {
+		const held = (await sdk.core.interact({ hold: "attack", durationMs })).unwrap("attack");
+
+		(await held.settled).unwrap("settled");
+	};
+
 	const fresh = async (grove: GroveBlock[], mobs: Mob[] = [], yaw = 0): Promise<void> => {
 		const { world } = run;
 
@@ -26,7 +35,9 @@ describe("sight around against the game simulator", () => {
 		world.items.clear();
 		world.drops.length = 0;
 		world.swungAt.clear();
-		await Bun.sleep(150);
+		const drawn = await newestSeq();
+
+		while ((await newestSeq()) <= drawn) await Bun.sleep(10);
 	};
 
 	beforeAll(async () => {
@@ -73,8 +84,7 @@ describe("sight around against the game simulator", () => {
 
 		expect(refused.isErr()).toBe(true);
 		expect(refused.isErr() ? refused.error.kind : "").toBe("NoTarget");
-		(await sdk.core.interact({ hold: "attack", durationMs: 2500 })).unwrap("attack");
-		await Bun.sleep(2700);
+		await attack(2500);
 		expect(run.world.grove?.length).toBe(1);
 		expect(run.world.grove?.[0]?.broken).toBeUndefined();
 		expect(run.world.drops).toEqual([]);
@@ -94,8 +104,7 @@ describe("sight around against the game simulator", () => {
 		const mob = zombie(0, -2);
 
 		await fresh([], [mob]);
-		(await sdk.core.interact({ hold: "attack", durationMs: 2500 })).unwrap("attack");
-		await Bun.sleep(2700);
+		await attack(2500);
 		expect(mob.hits).toBe(0);
 		expect([...run.world.swungAt]).toEqual(["nothing"]);
 
@@ -104,8 +113,7 @@ describe("sight around against the game simulator", () => {
 
 		expect(target?.kind).toBe("zombie");
 		(await sdk.core.look(target!.turn)).unwrap("look");
-		(await sdk.core.interact({ hold: "attack", durationMs: 1500 })).unwrap("attack");
-		await Bun.sleep(1700);
+		await attack(1500);
 		expect(mob.hits).toBeGreaterThan(0);
 	}, 30_000);
 
