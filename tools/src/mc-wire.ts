@@ -33,7 +33,18 @@ export const varInt = (value: number): Buffer => {
 	return Buffer.from(out);
 };
 
-/** Splits a TCP byte stream into frames, the bytes after each frame's VarInt length. */
+/** The longest frame the game's 21-bit length can name, and the longest packet it inflates one to. */
+const MAX_FRAME_BYTES = 2_097_151;
+
+const MAX_PACKET_BYTES = 8_388_608;
+
+const packetSize = (size: number, most: number): number => {
+	if (size < 0 || size > most) throw new Error(`a packet of ${size} bytes, not 0 to ${most}`);
+
+	return size;
+};
+
+/** Splits a TCP byte stream into frames, the bytes after each frame's VarInt length. Throws at a length no frame has. */
 export class Frames {
 	private chunks: Array<Buffer> = [];
 	private buffered = 0;
@@ -55,7 +66,8 @@ export class Frames {
 
 			if (length === undefined) break;
 
-			const [size, used] = length;
+			const [named, used] = length;
+			const size = packetSize(named, MAX_FRAME_BYTES);
 
 			if (at + used + size > bytes.length) {
 				this.needed = used + size;
@@ -87,7 +99,7 @@ export const framePacket = (frame: Buffer, threshold: number): Buffer => {
 
 	if (dataLength === 0) return body;
 
-	const packet = inflateSync(body);
+	const packet = inflateSync(body, { maxOutputLength: packetSize(dataLength, MAX_PACKET_BYTES) });
 
 	if (packet.length !== dataLength) throw new Error(`a frame inflated to ${packet.length} bytes, not the ${dataLength} it names`);
 

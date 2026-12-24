@@ -4,6 +4,8 @@ import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseJson } from "@lamo/core/python-json";
 import { crc32, deflateSync } from "node:zlib";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
 import { connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
@@ -132,6 +134,40 @@ test("a session is recorded from Login Success, without Set Compression, and the
 	expect(recorded[5]).toEqual(packet(0x01, varInt(42), UUID, varInt(155), f64(1.5), f64(64), f64(-2.5), Buffer.from([0, 7, 64, 64]), varInt(0)));
 	expect([recorder.phases.phase, recorder.phases.entityId, recorder.lastTime]).toEqual(["play", 42, 130]);
 });
+
+test("a length no packet has, negative or over 21 bits, stops the recording instead of looping or buffering for it", () => {
+	const lengths = [varInt(-5), varInt(-1), varInt(2_097_152), varInt(2_147_483_647)];
+
+	for (const length of lengths) {
+		const recorder = new Recorder(0, () => expect.unreachable());
+
+		recorder.serverbound(Buffer.concat([length, Buffer.alloc(8)]), 0);
+
+		expect(recorder.stopped).toContain("a packet of");
+	}
+});
+
+test("a frame that inflates past the length it names, or names more than a packet may hold, does not read", () => {
+	expect(() => framePacket(Buffer.concat([varInt(10), deflateSync(Buffer.alloc(1_000_000))]), 0)).toThrow();
+	expect(() => framePacket(Buffer.concat([varInt(8_388_609), deflateSync(Buffer.alloc(8_388_609))]), 0)).toThrow("8388609");
+	expect(() => framePacket(Buffer.concat([varInt(-1), deflateSync(Buffer.alloc(1))]), 0)).toThrow("-1");
+});
+
+test("any bytes, cut anywhere, frame as far as they read or are refused, and never hold more than one packet back", () => {
+	hegel.test((tc) => {
+		const frames = new Frames();
+		const chunks = tc.draw(gs.arrays(gs.binary({ maxSize: 12 }), { maxSize: 12 }));
+		let taken = 0;
+
+		try {
+			for (const chunk of chunks) for (const frame of frames.push(Buffer.from(chunk))) taken += frame.length + varInt(frame.length).length;
+		} catch (error) {
+			expect(String(error)).toMatch(/a packet of|longer than 5 bytes/);
+		}
+
+		expect(taken).toBeLessThanOrEqual(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+	});
+}, 60_000);
 
 test("a status ping is forwarded and not recorded", () => {
 	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable(), respawn: () => expect.unreachable(), click: () => expect.unreachable() }));
