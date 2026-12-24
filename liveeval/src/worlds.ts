@@ -126,21 +126,31 @@ const copyWorld = (source: string, target: string) =>
 
 export const unload = lamo(`world unload ${WORLD} discard`);
 
-/** Copies the task world's dimensions in the server's folder `server` into `to`, one folder each, as the server last saved them: `save-all flush` first. */
-export const copyTaskWorld = (server: string, to: string) =>
+/** Runs `copy` on the world's files as the server flushes them now. The server does not save meanwhile, so no file is copied half-written, and saves again after, however the copy ends. */
+const whileNotSaving = <A, E, R>(copy: Effect.Effect<A, E, R>) =>
 	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
+		yield* send("save-off");
+		yield* send("save-all flush");
 
-		for (const dimension of TASK_DIMENSIONS) if (yield* fs.exists(`${server}/${dimension}`)) yield* copyWorld(`${server}/${dimension}`, `${to}/${dimension}`);
-	});
+		return yield* copy;
+	}).pipe(Effect.ensuring(Effect.orDie(send("save-on"))));
+
+/** Copies the task world's dimensions in the server's folder `server` into `to`, one folder each, as they are now (`whileNotSaving`). */
+export const copyTaskWorld = (server: string, to: string) =>
+	whileNotSaving(
+		Effect.gen(function* () {
+			const fs = yield* FileSystem.FileSystem;
+
+			for (const dimension of TASK_DIMENSIONS) if (yield* fs.exists(`${server}/${dimension}`)) yield* copyWorld(`${server}/${dimension}`, `${to}/${dimension}`);
+		}),
+	);
 
 /** Marks a 64-bit seed in a template's JSON text, which is written as its digits, as a template Python made has it. */
 const BIG = "bigint:";
 
 /**
- * Saves the task world, as the server flushes it now, as template `name` below `templates`, with `from`'s task, seed and start: a run on it starts from what this one left
- * (ADR-0048). Only the overworld is kept, as in every template. The server does not save while the world is copied, so no file is copied half-written, and saves again
- * after, however the copy ends; the copy replaces an earlier template of the name only once it is whole.
+ * Saves the task world, as it is now (`whileNotSaving`), as template `name` below `templates`, with `from`'s task, seed and start: a run on it starts from what this one left
+ * (ADR-0048). Only the overworld is kept, as in every template. The copy replaces an earlier template of the name only once it is whole.
  */
 export const saveTemplate = (from: Template, name: string, templates: string, server: string, now: string) =>
 	Effect.gen(function* () {
@@ -148,11 +158,7 @@ export const saveTemplate = (from: Template, name: string, templates: string, se
 		const world = `${templates}/${name}/world`;
 		const copy = `${world}.new`;
 
-		yield* Effect.gen(function* () {
-			yield* send("save-off");
-			yield* send("save-all flush");
-			yield* copyWorld(`${server}/${WORLD}`, copy);
-		}).pipe(Effect.ensuring(Effect.orDie(send("save-on"))));
+		yield* whileNotSaving(copyWorld(`${server}/${WORLD}`, copy));
 		const template: Template = { ...from, name, sha256: yield* treeSha256(copy), built_at: now };
 
 		yield* fs.remove(world, { recursive: true, force: true });

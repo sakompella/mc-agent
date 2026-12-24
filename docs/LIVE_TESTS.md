@@ -53,7 +53,7 @@ One rule judges every scored run, alone or in a team (`statusOf` in `liveeval/sr
 
 ## Continuing a stopped run
 
-A free play run that stopped before it was done or out of time (it was rate-limited past its pause allowance, lost its bridge control session, crashed or was killed) can go on as a new segment. On such a stop the evaluator reads the player's position, dimension, inventory, equipment and experience while they are still in the world, saves the world and copies its task dimensions to the run directory's `checkpoint/world/`, and writes `checkpoint/checkpoint.json` with why it stopped and the play time up to the stop, the time the verifier's `run_s` records, not the cleanup after it (`liveeval/src/continuation.ts`). The sandbox keeps `records/carry.txt`, the conversation as text: the last compaction summary whole, then the newest messages that fit.
+A free play run that stopped before it was done or out of time (it was rate-limited past its pause allowance, lost its bridge control session, crashed or was killed) can go on as a new segment. On such a stop the evaluator reads the player's position, dimension, inventory, equipment and experience while they are still in the world, saves the world and, with the server's saving off meanwhile, copies its task dimensions to the run directory's `checkpoint/world/`, and writes `checkpoint/checkpoint.json` with why it stopped and the play time up to the stop, the time the verifier's `run_s` records, not the cleanup after it (`liveeval/src/continuation.ts`). The sandbox keeps `records/carry.txt`, the conversation as text: the last compaction summary whole, then the newest messages that fit.
 
 A continuation spec names the stopped segment's run directory, relative to the spec:
 

@@ -237,7 +237,6 @@ export const freeStage = (
 			Effect.gen(function* () {
 				const state = yield* readPlayerState(player);
 
-				yield* send("save-all flush");
 				yield* copyTaskWorld(free.server, `${runDir}/${CHECKPOINT_DIR}/world`);
 				yield* writeCheckpoint(runDir, {
 					why,
