@@ -3,16 +3,20 @@ import { join } from "node:path";
 import { CLIENT_JOIN_S } from "./client-timing.ts";
 import { type ClientSide, clientSide } from "./mc/client.ts";
 import { playerOnline, rcon, healthy } from "./mc/game.ts";
+import { checkIdle, forgetIdleStop, serversHere, sharedServer, wake } from "./mc/idle.ts";
 import { chomp, type Environment, err, Exit, foreground, out, outBytes, run, waitFor, words } from "./mc/process.ts";
 import { runCommand, type ServerSide, serverSide, syncServer } from "./mc/server.ts";
 import { type McSet, required, selectSet } from "./mc/settings.ts";
 import { CHECKOUT } from "./tool.ts";
 
 const USAGE =
-	"usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | run-server | wait-server | run-replay | tunnel | logs [-f] [server|client|guard]; tools/mc.sh install-units";
+	"usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | wake | idle-stop | run-server | wait-server | run-replay | tunnel | logs [-f] [server|client|guard]; tools/mc.sh install-units";
 
 /** What a player of another set's server (tools/clients.sh) cannot run: it owns no server, so only its client commands apply. */
 const SERVER_VERBS = new Set(["up", "down", "sync-server", "run-server", "run-replay"]);
+
+/** What needs the stack up, so it first starts one that the idle check stopped (tools/src/mc/idle.ts), and counts as a use of it. */
+const WAKING_VERBS = new Set(["up", "reset", "start-client", "restart-client", "wake"]);
 
 /** Open plains with a clear view (seed 424242). */
 const SPAWN_XYZ = "900 77 101";
@@ -145,6 +149,7 @@ const down = async (stack: Stack): Promise<void> => {
 	}
 
 	await runCommand(stack.server.runSh("stop"), { stdout: "inherit" });
+	forgetIdleStop(sharedServer(stack.set.root, stack.set.env, stack.set.name));
 	out("down\n");
 
 	if (clientCode !== 0) throw new Exit(clientCode);
@@ -283,6 +288,7 @@ type Verb = (stack: Stack, args: ReadonlyArray<string>) => Promise<number | void
 
 const VERBS: ReadonlyMap<string, Verb> = new Map<string, Verb>([
 	["up", up],
+	["wake", async () => undefined],
 	["reset", placePlayer],
 	["down", down],
 	["status", status],
@@ -314,6 +320,36 @@ const VERBS: ReadonlyMap<string, Verb> = new Map<string, Verb>([
 	["logs", logs],
 ]);
 
+const stackOf = (set: McSet): Stack => {
+	let client: Promise<ClientSide> | undefined;
+
+	const clientOf = (): Promise<ClientSide> => {
+		if (!set.hasClient) throw new Exit(2, `set ${set.name} has no client (no MC_CLIENT_PORT): it is a server only`);
+
+		return (client ??= clientSide(set));
+	};
+
+	return { set, server: serverSide(set), client: clientOf };
+};
+
+/** The idle check of every server on this host, or of the one of the set `--set` names. */
+const idleStop = async (root: string, env: Environment, name: string | undefined): Promise<number> => {
+	let code = 0;
+
+	for (const server of name === undefined ? serversHere(root, env) : [sharedServer(root, env, name)]) {
+		try {
+			await checkIdle(server);
+		} catch (failure) {
+			if (!(failure instanceof Exit)) throw failure;
+
+			err(`${server.owner.name}: ${failure.message}\n`);
+			code = failure.code;
+		}
+	}
+
+	return code;
+};
+
 /** tools/mc.sh: the persistent Minecraft stack of a set (RUNBOOK.md). Its value is the exit code. */
 export const runMc = async (argv: ReadonlyArray<string>, env: Environment = process.env, root: string = CHECKOUT): Promise<number> => {
 	try {
@@ -323,20 +359,15 @@ export const runMc = async (argv: ReadonlyArray<string>, env: Environment = proc
 
 		if (serverOf && SERVER_VERBS.has(verb)) throw new Exit(2, `set ${set.name} is a player of ${serverOf}'s server; run '${verb}' on set ${serverOf}`);
 
-		let client: Promise<ClientSide> | undefined;
+		if (verb === "idle-stop") return await idleStop(root, env, argv[0] === "--set" ? set.name : undefined);
 
-		const clientOf = (): Promise<ClientSide> => {
-			if (!set.hasClient) throw new Exit(2, `set ${set.name} has no client (no MC_CLIENT_PORT): it is a server only`);
-
-			return (client ??= clientSide(set));
-		};
-
-		const stack = { set, server: serverSide(set), client: clientOf };
 		const command = VERBS.get(verb);
 
 		if (command === undefined) throw new Exit(2, USAGE);
 
-		return (await command(stack, rest)) ?? 0;
+		if (WAKING_VERBS.has(verb)) await wake(sharedServer(root, env, set.name), (each) => clientJoined(stackOf(each)));
+
+		return (await command(stackOf(set), rest)) ?? 0;
 	} catch (failure) {
 		if (!(failure instanceof Exit)) throw failure;
 

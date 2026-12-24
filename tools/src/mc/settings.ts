@@ -4,7 +4,7 @@ import { Effect } from "effect";
 import { DEFAULT_SET, hasClient, parseSettings, settingsFile, withEnvironment } from "../site.ts";
 import { chomp, type Environment, Exit } from "./process.ts";
 
-const SET_NAME = /^[A-Za-z0-9_]{1,16}$/;
+export const SET_NAME = /^[A-Za-z0-9_]{1,16}$/;
 
 /** The set a command of tools/mc.sh is for, with its settings. */
 export interface McSet {

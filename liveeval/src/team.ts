@@ -214,7 +214,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
 			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
-			yield* awaitArena(site.places);
+			yield* awaitArena(site);
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */

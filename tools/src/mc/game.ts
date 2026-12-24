@@ -31,6 +31,14 @@ export const rcon = (root: string, env: Environment, set: string, command: strin
 /** Whether the server's answer to `list` names `player` as a whole word, as `grep -w` reads it: tb_lamo is not lamo. */
 export const playerOnline = (list: string, player: string): boolean => new RegExp(`(?<![A-Za-z0-9_])${RegExp.escape(player)}(?![A-Za-z0-9_])`).test(list);
 
+/** The players in the server's answer to `list`, undefined when it is no such answer. */
+export const playersOnline = (list: string): ReadonlyArray<string> | undefined =>
+	/players online:(.*)$/s
+		.exec(list)?.[1]
+		?.split(",")
+		.map((name) => name.trim())
+		.filter((name) => name !== "");
+
 /** A bridge's answer to `GET /health`: whether it came, and what it said. */
 export interface Health {
 	readonly answered: boolean;

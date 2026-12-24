@@ -3,6 +3,7 @@ import { join } from "node:path";
 import { Console, Effect, FileSystem } from "effect";
 import { Command } from "effect/cli";
 import { CLIENT_RESTART_S } from "./client-timing.ts";
+import { CHECK_EVERY_MIN } from "./mc/idle.ts";
 import { hasClient, type Settings, Sets } from "./site.ts";
 import { CHECKOUT, fail, runTool, type ToolFailed } from "./tool.ts";
 
@@ -40,9 +41,12 @@ export interface UnitPlan {
 /** Servers and clients outweigh the default 100 when the host's CPU is saturated by other jobs (lag scan of 2026-10-29: client fps fell to 22-29). */
 export const PLAY_CPU_WEIGHT = 400;
 
+/** Runs `mc.sh idle-stop` (tools/src/mc/idle.ts). */
+const IDLE_TIMER = "lamo-idle.timer";
+
 const section = (name: string, lines: ReadonlyArray<string>): string => [`[${name}]`, ...lines, ""].join("\n");
 
-/** The unit files of a host: a server, a client, a recording proxy and a tunnel template, each instanced by set name, and the run viewer. */
+/** The unit files of a host: a server, a client, a recording proxy and a tunnel template, each instanced by set name, the idle check with its timer, and the run viewer. */
 export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArray<UnitFile> => {
 	const command = (...words: ReadonlyArray<Word>): ReadonlyArray<Word> => (envFile === undefined ? ["/usr/bin/env", ...words] : [join(root, "tools", "with-env.sh"), envFile, ...words]);
 	const mc = (...verb: ReadonlyArray<Word>) => command(join(root, "tools", "mc.sh"), "--set", SET, ...verb);
@@ -102,6 +106,17 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 			].join("\n"),
 		},
 		{
+			name: "lamo-idle.service",
+			text: [
+				section("Unit", ["Description=Stop the Minecraft stacks nobody uses"]),
+				section("Service", ["Type=oneshot", line("ExecStart", ...command(join(root, "tools", "mc.sh"), "idle-stop")), line("WorkingDirectory", root)]),
+			].join("\n"),
+		},
+		{
+			name: IDLE_TIMER,
+			text: [section("Unit", ["Description=Idle check of the Minecraft stacks"]), section("Timer", [`OnCalendar=*:0/${CHECK_EVERY_MIN}`]), section("Install", ["WantedBy=timers.target"])].join("\n"),
+		},
+		{
 			name: "lamo-viewer.service",
 			text: [
 				section("Unit", ["Description=Run viewer"]),
@@ -133,7 +148,7 @@ export interface Manager {
 	readonly systemctl: (args: ReadonlyArray<string>) => Effect.Effect<void, ToolFailed>;
 }
 
-/** Writes the unit files into `directory`, tells the user manager about them and enables the viewer and the instances every set needs. Starts nothing. */
+/** Writes the unit files into `directory`, tells the user manager about them and enables the viewer, the idle check and the instances every set needs. Starts nothing. */
 export const installUnits = (plan: UnitPlan, directory: string, manager: Manager) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -145,7 +160,7 @@ export const installUnits = (plan: UnitPlan, directory: string, manager: Manager
 		yield* fs.makeDirectory(directory, { recursive: true });
 		yield* Effect.forEach(files, (file) => fs.writeFileString(join(directory, file.name), file.text));
 		yield* manager.systemctl(["daemon-reload"]);
-		yield* manager.systemctl(["enable", "lamo-viewer.service", ...instances]);
+		yield* manager.systemctl(["enable", "lamo-viewer.service", IDLE_TIMER, ...instances]);
 
 		return instances;
 	});
@@ -179,7 +194,9 @@ if (import.meta.main) {
 		const plan = { root: CHECKOUT, envFile: (yield* fs.exists(envFile)) ? envFile : undefined, viewerHosts: ["127.0.0.1", ...(tailnet === "" ? [] : [tailnet])] };
 		const instances = yield* installUnits(plan, join(home, ".config", "systemd", "user"), userManager);
 
-		yield* Console.log(["enabled lamo-viewer.service", ...instances.map((name) => `enabled ${name}`), "nothing is started; start with systemctl --user start NAME, or reboot"].join("\n"));
+		yield* Console.log(
+			["enabled lamo-viewer.service", `enabled ${IDLE_TIMER}`, ...instances.map((name) => `enabled ${name}`), "nothing is started; start with systemctl --user start NAME, or reboot"].join("\n"),
+		);
 	}).pipe(Effect.provide(Sets.layer(CHECKOUT, {})));
 
 	runTool(

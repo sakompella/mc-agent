@@ -36,7 +36,7 @@ import type { Scoring } from "./scoring.ts";
 import type { Site, Stage } from "./stage.ts";
 import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { contains, type Places, takeArena } from "./world-backup.ts";
+import { contains, readyArena } from "./world-backup.ts";
 
 /** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. A run that has not begun ends at once. */
 export class Stop extends Context.Service<Stop, { readonly requested: Deferred.Deferred<void> }>()("lamo/liveeval/Stop") {}
@@ -47,8 +47,8 @@ export const stoppedWithin = (time: Duration.Input) => Effect.flatMap(Stop, ({ r
 /** `wait`, for what a run needs before it plays. A run asked to stop meanwhile is interrupted: it has no score to keep. */
 const unlessStopped = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(wait, Effect.andThen(Deferred.await(requested), Effect.interrupt)));
 
-/** Takes the arena of the run's server (`takeArena`), unless the run is asked to stop first. */
-export const awaitArena = (places: Places) => unlessStopped(takeArena(places));
+/** Takes the arena of the run's server and has the server up (`readyArena`), unless the run is asked to stop first. */
+export const awaitArena = (site: Site) => unlessStopped(readyArena(site));
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
 
@@ -275,7 +275,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const attempt = Effect.gen(function* () {
-				yield* awaitArena(site.places);
+				yield* awaitArena(site);
 				const { rcon } = yield* GameConnection;
 
 				return yield* Effect.provide(

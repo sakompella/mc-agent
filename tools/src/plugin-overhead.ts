@@ -10,7 +10,7 @@ import type { Site } from "@lamo/liveeval/stage";
 import { drawScene } from "@lamo/liveeval/scene-draw";
 import { LOG } from "@lamo/liveeval/tasks";
 import { startRun, stopRun } from "@lamo/liveeval/telemetry";
-import { serverPlaces, takeArena } from "@lamo/liveeval/world-backup";
+import { readyArena, serverPlaces } from "@lamo/liveeval/world-backup";
 import { Clock, Console, Effect, FileSystem, Layer } from "effect";
 import { Argument, Command } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -152,7 +152,7 @@ if (import.meta.main) {
 						stamp: Effect.map(Clock.currentTimeMillis, (ms) => (set.isDefault ? stamp(new Date(ms)) : `${stamp(new Date(ms))}-${set.name}`)),
 					};
 
-					yield* takeArena(places);
+					yield* readyArena({ root: CHECKOUT, set, places });
 
 					const rows = yield* GameConnection.use(({ rcon }) =>
 						Effect.gen(function* () {

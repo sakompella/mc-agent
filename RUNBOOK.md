@@ -110,6 +110,7 @@ On a Linux host with a systemd user manager and linger (`loginctl enable-linger 
 | `lamo-client@SET.service` | `client/linux/run.sh prepare`, then `run`, with `--set SET`; after and restarted with the set's server | each set with a client that runs on this host (no `MC_CLIENT_SSH`) |
 | `lamo-replay@SET.service` | `tools/mc.sh --set SET run-replay`, the recording proxy (`tools/src/replay-proxy.ts serve`) | each set whose server runs on this host and has `MC_REPLAY_PORT` ("Replays of a set") |
 | `lamo-tunnel@SET.service` | `tools/mc.sh --set SET tunnel` | each set with a client and `MC_CLIENT_PLATFORM=Darwin` |
+| `lamo-idle.timer`, `lamo-idle.service` | `tools/mc.sh idle-stop` every 5 minutes ("Idle stop") | the host |
 | `lamo-viewer.service` | the run viewer on `127.0.0.1` and the tailnet address, port 8771 | the host |
 
 `tools/mc.sh` finds Bun and the JDK itself (the ones `server/run.sh` pins) when a unit starts it outside `nix develop`. A set whose client runs on a Mac gets a server unit and a tunnel unit on the server host; its client stays a LaunchAgent on the Mac. A named set has a client when its file sets `MC_CLIENT_PORT` (the default set always has one); a set without it is a server only and gets no client or tunnel unit ("Several sets on one host").
@@ -125,6 +126,32 @@ A new set's units are enabled by running `install-units` again after its setting
 Servers and clients have `CPUWeight=400` (the default is 100) so that other jobs saturating the host's CPU do not drop the clients' fps (it fell to 22 to 29 without it). The tunnel and the viewer keep the default.
 
 The units use the same start commands as `mc.sh up`, in the foreground (`run.sh run`), and restart on failure after 30 s (tunnel 15 s, viewer 10 s); a client restarts on any exit, so a client the mod's tick watchdog halts (`mod/README.md`, which says what brings a halted Mac client or a client started with `run.sh start` back) starts again. A client unit may take up to 300 s to start, as a llvmpipe set's first start builds its Mesa; a unit installed before that limit keeps the default 90 s until `tools/mc.sh install-units` writes it again. Where a set's client unit is enabled, `mc.sh start-client`, `stop-client`, `restart-client`, `up` and `down` start, stop and restart the client with `systemctl --user`, so the unit's client is the set's only one; a stop also runs `client/linux/run.sh stop`, which ends a client started outside the unit. `mc.sh down` ends the server process its unit supervises, and the unit stays stopped (the server exits 143, which `SuccessExitStatus` accepts); only a crash restarts it. `systemctl --user stop` is the other way to take a set down; `systemctl --user start` brings it back. A boot starts processes only: it does not run `mc.sh up`'s scene rules or place the player; the world, game rules and player position are as the last save left them. Mac clients survive a reboot of the server host but keep a dead server connection: run `tools/mc.sh --set SET restart-client` for each after it.
+
+## Idle stop
+
+The timer `lamo-idle.timer` runs `tools/mc.sh idle-stop` every 5 minutes on the server host. It stops the stack of each server on that host (its client, tunnel, Paper server and recording proxy) once nothing has used it for 60 minutes, and the next run on it starts it again. `MC_IDLE_STOP_MINUTES` in the server set's file changes the limit; `0` means never. The run viewer is not part of a stack and stays up.
+
+```sh
+tools/mc.sh install-units                                                        # writes and enables the timer with the other units; starts nothing
+XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user start lamo-idle.timer        # on, from now
+XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user disable --now lamo-idle.timer   # off
+tools/mc.sh [--set NAME] idle-stop       # one check by hand, of every server here or of one; it can stop a stack
+tools/mc.sh --set NAME wake              # start a stack the idle check stopped; does nothing to any other
+journalctl --user -u lamo-idle           # what each check found
+```
+
+A server is in use, and its count starts again, while any of these holds:
+
+- its arena lock is held (a liveeval run), or the live lock `~/lamo/tmp/live-SET.lock` of it or of a set that plays on it (`MC_PLAYER_OF`). A stage queued behind either lock is covered, since the stage before it holds the lock;
+- a player other than its sets' hidden clients is on it: a person, a test bot;
+- an agent holds the control session of one of its clients;
+- the check cannot tell: the server does not list its players, or the bridge of a connected client does not answer.
+
+A start of the server, and `mc.sh up`, `reset`, `start-client`, `restart-client` and `wake`, count as a use too. After 15 minutes with no check (the timer was off, the host slept) the count starts from the next check.
+
+The check holds the arena lock, the live locks and the server's `stack.lock` from before it looks until the stack is down. A run that starts in that time waits for the arena, then finds the stack stopped and starts it (`readyArena` in `liveeval/src/arena-lock.ts`), about a minute with a Linux client. The start is before the run's record and its clock. The worlds are saved (`save-all flush`) before anything stops; a server that does not confirm the save is left running.
+
+`run/servers/HOST-PORT/idle-stops.jsonl` has a line per stop (`reason`, the clients stopped, the memory and swap its units used, the steps that failed) and per start. `idle-stopped.json` beside it is there while the stack is down for this reason; `mc.sh down` removes it, so a stack taken down on purpose stays down. A client on a Mac is stopped, and started again, only if it was connected. A tunnel that `tools/clients.sh` started as a transient unit is left running; a server it started so is stopped, and started again with `server/run.sh start`.
 
 ## Run viewer
 

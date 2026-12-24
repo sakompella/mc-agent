@@ -3,6 +3,7 @@
 # Usage: tools/mc.sh [--set NAME] up | reset | down | status | start-client | stop-client | restart-client | sync-server [DIR] | logs [-f] [server|client|guard]
 #        tools/mc.sh [--set NAME] run-server | wait-server | run-replay | tunnel      what the boot units run (RUNBOOK.md, "Boot units")
 #        tools/mc.sh install-units                              install and enable the boot units
+#        tools/mc.sh [--set NAME] wake | idle-stop              start a stack the idle check stopped; one idle check (RUNBOOK.md, "Idle stop")
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
 # A Bun on PATH, else the checkout's own bin/bun (a Mac reached over ssh has no PATH entry for it), else the Bun server/run.sh pins.
