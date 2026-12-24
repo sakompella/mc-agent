@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseJson } from "@lamo/core/python-json";
@@ -8,7 +8,7 @@ import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
-import { connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
+import { ConnectionHeader, connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
 import { logUsage, RotatingReplay } from "../src/replay-proxy.ts";
 import { Recorder } from "../src/replay-recorder.ts";
 import { Zip } from "../src/zip.ts";
@@ -256,6 +256,43 @@ test("an open .part reads up to its last flush, and one left behind is finished"
 	expect((await records(join(dir, "lamo-b.mcpr"))).length).toBe(CONNECTION_ROWS.length);
 
 	await open.abandon();
+});
+
+test("a replay that cannot be written fails its finish and nothing else, whether its file breaks while open or between parts", async () => {
+	const connection = { date: DATE, player: "lamo", serverName: "localhost:25565", start: DATE, part: 0 };
+	const gone = join(await mkdtemp(join(tmpdir(), "gone-")), "no-such-directory");
+	const writer = new McprWriter(join(gone, "lamo.mcpr"), connection);
+
+	await Bun.sleep(50);
+	expect(() => writer.record(0, packet(0x2c))).toThrow("ENOENT");
+	await expect(writer.finish(metaData(connection, new ClientboundPhases(), 0))).rejects.toThrow("ENOENT");
+
+	const rotating = new RotatingReplay(gone, connection, { ageMs: 0, rawBytes: 0 }, new ConnectionHeader(), new ClientboundPhases());
+
+	rotating.respawn(10);
+	await Bun.sleep(50);
+
+	const failure = await rotating.finish().then(
+		() => "",
+		(error: Error) => error.message,
+	);
+
+	for (const path of rotating.paths) expect(failure).toContain(path);
+});
+
+test("a .part that could not be finished stays for the next start, which prefers the whole copy an interrupted finish left", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "left-"));
+	const part = join(dir, "lamo-c.mcpr.part");
+
+	await replay(join(dir, "whole.mcpr"), CONNECTION_ROWS);
+	await writeFile(part, "not a replay");
+	await expect(finishPart(part)).rejects.toThrow();
+	expect(await readFile(part, "utf8")).toBe("not a replay");
+
+	await rename(join(dir, "whole.mcpr"), `${part}.old`);
+	expect(await finishPart(part)).toEqual({ records: CONNECTION_ROWS.length, duration: 9000 });
+	expect((await records(join(dir, "lamo-c.mcpr"))).length).toBe(CONNECTION_ROWS.length);
+	expect((await readdir(dir)).toSorted()).toEqual(["lamo-c.mcpr"]);
 });
 
 test("a long connection goes on in a new part at the next Respawn, and a run's cut reads across the parts; GUI clicks go to each part's sidecar and into the cut on its clock", async () => {

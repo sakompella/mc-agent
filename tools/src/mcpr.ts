@@ -1,6 +1,7 @@
 import { once } from "node:events";
 import { createReadStream, createWriteStream } from "node:fs";
 import { open, rename, rm } from "node:fs/promises";
+import { finished } from "node:stream/promises";
 import { constants, crc32, createDeflateRaw, createInflateRaw } from "node:zlib";
 import { type ClientboundPhases, MC_VERSION, PROTOCOL } from "./mc-wire.ts";
 
@@ -109,6 +110,7 @@ const dosTime = (date: Date): readonly [number, number] => [
 /**
  * A `.mcpr` written while the recording goes on, in `PATH.part`: `connection.json`, then `recording.tmcpr` deflated straight into the zip and flushed every second, so memory stays flat
  * and the open file can be read. `finish` adds `metaData.json` and the CRC entry, writes the zip directory and renames the file to PATH. Zip64 is not written, so an archive stops at 4 GiB.
+ * Once the file cannot be written (a full disk), `record` and `finish` throw why, and the `.part` keeps what reached it.
  */
 export class McprWriter {
 	private readonly file;
@@ -122,12 +124,17 @@ export class McprWriter {
 	private size = 0;
 	private compressed = 0;
 	private unflushed = false;
+	private failure: Error | undefined;
 
 	constructor(
 		readonly path: string,
 		connection: Connection,
 	) {
 		this.file = createWriteStream(`${path}.part`);
+		this.file.on("error", (error) => {
+			this.failure ??= error;
+			clearInterval(this.flusher);
+		});
 		this.time = dosTime(new Date(connection.date));
 		this.stored(CONNECTION, Buffer.from(JSON.stringify(connection)));
 		this.recordingOffset = this.written;
@@ -145,6 +152,8 @@ export class McprWriter {
 	}
 
 	record(time: number, packet: Uint8Array): void {
+		if (this.failure !== undefined) throw this.failure;
+
 		const bytes = recordBytes(time, packet);
 		this.crc = crc32(bytes, this.crc);
 		this.size += bytes.length;
@@ -184,10 +193,8 @@ export class McprWriter {
 		end.writeUInt32LE(this.written - directoryOffset, 12);
 		end.writeUInt32LE(directoryOffset, 16);
 		this.write(end);
-
-		const closed = once(this.file, "finish");
 		this.file.end();
-		await closed;
+		await finished(this.file);
 		await rename(`${this.path}.part`, this.path);
 	}
 
@@ -197,9 +204,8 @@ export class McprWriter {
 		this.deflate.removeAllListeners("data");
 		this.deflate.destroy();
 
-		const closed = once(this.file, "close");
-		this.file.end();
-		await closed;
+		this.file.destroy();
+		await finished(this.file).catch(() => undefined);
 		await rm(`${this.path}.part`, { force: true });
 	}
 
