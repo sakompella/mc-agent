@@ -23,7 +23,8 @@ import { runRateLimits } from "../src/rate-limits.ts";
 import { startBroker } from "../src/broker.ts";
 import { Game } from "../src/game.ts";
 import { openTraceFile } from "../src/trace.ts";
-import { readTrace, tempRun } from "./support.ts";
+import { LOADED_WAIT_MS, waitUntil } from "./broker-support.ts";
+import { rawExecution, readTrace, tempRun } from "./support.ts";
 
 const fixture = async (policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: number) => {
 	let text = "a tree";
@@ -126,6 +127,7 @@ const fixture = async (policy: RateLimitPolicy = RATE_LIMIT_POLICY, attemptMs?: 
 		...run,
 		sdk,
 		ai,
+		broker,
 		requests,
 		set: (next: { text?: string; status?: number; retryAfter?: string; failures?: number; delay?: number; badDecision?: boolean; stallBody?: boolean }) => {
 			text = next.text ?? text;
@@ -321,6 +323,33 @@ test("both broker AI APIs end stalled bodies and free their call slots", async (
 		await run.stop();
 	}
 }, 3000);
+
+test.each(["its program ends", "the run stops"])("a model call in flight when %s is cancelled, not waited for, and traced before its execution", async (end) => {
+	const run = await fixture(RATE_LIMIT_POLICY, 10_000);
+
+	try {
+		const program = await rawExecution(run.layout.socket);
+		const lines = () => readTrace(run.layout.trace).filter((line) => line.execution === program.execution);
+
+		run.set({ stallBody: true });
+		program.socket.write(`${JSON.stringify({ id: "text", kind: "ai.generate", model: "vision", prompt: "wait" })}\n`);
+		program.socket.write(`${JSON.stringify({ id: "choice", kind: "ai.decide", model: "fast", prompt: "pick", choices: { left: "left", right: "right" } })}\n`);
+		await waitUntil(() => run.requests.length === 2, LOADED_WAIT_MS);
+
+		if (end === "the run stops") await run.broker.stop();
+		else program.socket.end();
+		await waitUntil(() => lines().some((line) => line.kind === "execution"), LOADED_WAIT_MS);
+		const calls = lines().filter((line) => line.kind === "model-call");
+
+		expect(calls.map((line) => [line.name, line.status, line.attrs.code]).toSorted()).toEqual([
+			["ai.decide", "refused", "execution-ended"],
+			["ai.generate", "refused", "execution-ended"],
+		]);
+		expect(lines().at(-1)?.kind).toBe("execution");
+	} finally {
+		await run.stop();
+	}
+});
 
 test("calls beyond two per execution or four per run are refused without queueing", async () => {
 	const run = await fixture();

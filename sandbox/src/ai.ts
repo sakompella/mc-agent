@@ -56,10 +56,20 @@ type DecideRequest = Extract<AiRequest, { kind: "ai.decide" }>;
 /** What a call needs once its request is checked: the alias, the answer schema's payload hook and the resolved images. */
 type Prepared = { alias: ModelAlias; onPayload: StreamOptions["onPayload"]; images: ImageContent[] };
 
-/** One admitted call's model API, the run's fetch for it, and how it records what it sent, cost and got back. */
-type Exchange = { images: ImageContent[]; send: ReturnType<RateLimits["fetchAs"]>; attrs: Attrs; charge: (usage: Usage) => void; scrub: (text: string) => string; blob: (body: string) => string };
+/** One admitted call's cancellation, the run's fetch for it, and how it records what it sent, cost and got back. */
+type Exchange = {
+	signal: AbortSignal;
+	images: ImageContent[];
+	send: ReturnType<RateLimits["fetchAs"]>;
+	attrs: Attrs;
+	charge: (usage: Usage) => void;
+	scrub: (text: string) => string;
+	blob: (body: string) => string;
+};
 
 const refusal = (code: Refusal["code"], message: string): Refusal => ({ code, message });
+
+const EXECUTION_ENDED = refusal("execution-ended", "the calling execution ended");
 
 const NO_USAGE: Usage = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, totalTokens: 0, cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0, total: 0 } };
 
@@ -91,7 +101,7 @@ const generate = async (models: Models, target: Model<Api>, request: GenerateReq
 	const answer = await models.completeSimple(
 		target,
 		{ messages: [{ role: "user", content: [{ type: "text", text: request.prompt }, ...images], timestamp: Date.now() }] },
-		{ fetch: exchange.send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload },
+		{ signal: exchange.signal, fetch: exchange.send, maxTokens: 4096, maxRetries: 0, maxRetryDelayMs: 2000, timeoutMs: NO_CALL_DEADLINE_MS, onPayload },
 	);
 
 	const usage = answer.usage;
@@ -124,7 +134,7 @@ const decide = async (models: Models, target: ClassifierModel<ClassifierApi>, re
 	const answer = await models.classify(
 		target,
 		{ state: { prompt: request.prompt }, images: exchange.images, questions: { decision: { type: "choice", instructions: request.prompt, criteria: request.choices } } },
-		{ fetch: exchange.send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS },
+		{ signal: exchange.signal, fetch: exchange.send, maxRetries: 0, timeoutMs: NO_CALL_DEADLINE_MS },
 	);
 
 	const usage = answer.usage ?? NO_USAGE;
@@ -202,7 +212,8 @@ export const createAi = (options: AiOptions) => {
 		return Result.ok({ alias, onPayload: onPayload.value, images: images.value });
 	};
 
-	const call = async (request: AiRequest, execution: string): Promise<AiResult> => {
+	/** Makes one model call for `execution`. `ended` aborts when the execution ends: a call in flight then is cancelled and refused as `execution-ended`. */
+	const call = async (request: AiRequest, execution: string, ended: AbortSignal): Promise<AiResult> => {
 		const attrs: Attrs = { alias: scrub(request.model) };
 
 		const refuseWith = (refused: Refusal): AiResult => {
@@ -241,11 +252,11 @@ export const createAi = (options: AiOptions) => {
 		try {
 			attrs.requestBlob = blob(JSON.stringify(request));
 			attrs.imageBlobs = images.map((image) => blob(image.data));
-			const result = await answer(options.models, request, prepared.value, { images, send, attrs, charge, scrub, blob });
+			const result = await answer(options.models, request, prepared.value, { signal: ended, images, send, attrs, charge, scrub, blob });
 
-			return result.isErr() ? refuseWith(result.error) : { result, attrs };
+			return result.isErr() ? refuseWith(ended.aborted ? EXECUTION_ENDED : result.error) : { result, attrs };
 		} catch {
-			return refuseWith(refusal("model-error", "the model call or answer validation failed"));
+			return refuseWith(ended.aborted ? EXECUTION_ENDED : refusal("model-error", "the model call or answer validation failed"));
 		} finally {
 			attrs.latencyMs = performance.now() - start;
 			inFlight--;

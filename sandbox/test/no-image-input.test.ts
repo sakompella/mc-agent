@@ -103,7 +103,7 @@ test("ai.generate with images to an alias whose model takes none is refused befo
 
 	const { aliases, models } = configuredAiOptions(config, "/unused", () => fetch, ENV);
 	const ai = createAi({ aliases, models, images, records: "/unused", fetchAs: () => fetch });
-	const answer = await ai.call({ id: "1", kind: "ai.generate", model: "main", prompt: "what is this", images: [{ path: "shot.png" }] }, "execution-1");
+	const answer = await ai.call({ id: "1", kind: "ai.generate", model: "main", prompt: "what is this", images: [{ path: "shot.png" }] }, "execution-1", new AbortController().signal);
 
 	expect(answer.result).toMatchObject({ error: { code: "bad-request", field: "/images" } });
 	expect(resolved).toEqual([]);
