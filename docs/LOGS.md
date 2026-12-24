@@ -17,6 +17,7 @@ The user keeps every log, so any decision can be replayed, studied, used to impr
 | `agent-spec.json` | The spec the agent was given: the run's, playing the drawn objective for the run's cap. Runs from before run specs have `ai-config.json`, the agent's model table, instead. |
 | `agent.stderr.log` | What the agent printed to stderr. |
 | `server.jsonl` | The lamo-telemetry events of the run. |
+| `server-recording.json` | The record's `recordings.server`: whether that telemetry is whole (`ok`) or lost events (`lossy`, with the counts), written with it, so a run whose cleanup then fails keeps it (`liveeval rescore`). |
 | `client-frames/` | The client's own screen about once a second while an agent runs, as `<capture ms>.jpg` (source size, JPEG quality 70), and `index.jsonl`, one line per frame kept, oldest first: `at` (capture time, ms since the epoch), `file`, `frame` and `screen` (the bridge's ids), `bytes` and `encode_ms`. |
 | `resources.jsonl` | One line a second of what the host and the run's processes used, the client's frames and the server's tick, from before the contestant starts until play ends ("Resources" below). |
 | `client-gc.log` | The client JVM's garbage-collection log over the same time, copied from the set's client when it runs on this host (`clientGcLog` in `tools/src/site.ts`). |

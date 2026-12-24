@@ -62,6 +62,28 @@ test("a team player whose run failed after play reads the server telemetry of th
 	expect((await rescored(runDir)).row.after.status).toBe("off-world");
 });
 
+test("a run that failed on its cleanup after the server's telemetry lost events is scored again as telemetry-lost, alone or in a team (#329)", async () => {
+	const failure = { type: "PartialCleanup", message: "Partial cleanup: arena: not loaded" };
+	const verifier = { rewards: { done: 1 }, end: "time", done: true, time_to_done_s: 610.2, run_s: 900, milestones: {}, deaths: 0 };
+	const lossy = { status: "lossy", dropped: 3, io_errors: 0 };
+	const alone = recorded("cleanup-alone", { runId: "cleanup-alone", family: "bench", task: "T13", failure }, { outcome: { ended: "finished" } });
+	const member = recorded("cleanup-member", { runId: "cleanup-member", family: "bench", task: "T13", failure }, { outcome: { ended: "finished" } });
+	const teamDir = join(root, "logs", "runs", "cleanup-team");
+
+	mkdirSync(teamDir, { recursive: true });
+	writeFileSync(join(alone, "verifier.json"), JSON.stringify(verifier));
+	writeFileSync(join(member, "verifier.json"), JSON.stringify({ ...verifier, bench: { team_run: "cleanup-team" } }));
+
+	for (const dir of [alone, teamDir]) writeFileSync(join(dir, "server-recording.json"), JSON.stringify(lossy));
+
+	for (const dir of [alone, member]) {
+		const { row, record } = await rescored(dir);
+
+		expect(row.after.status).toBe("telemetry-lost");
+		expect(record).toMatchObject({ recordings: { server: lossy } });
+	}
+});
+
 test("a team player that spent its run in a rate-limit cooldown, scored ok when recorded, is unavailable now (#5)", async () => {
 	const pauses = [32, 64, 128, 256, 512].map((wait, index) => ({ t: iso(10 + index * 160), kind: "rate-limit-wait", service: "main", status: 429, wait_ms: wait * 1000, retry_after_ms: null }));
 

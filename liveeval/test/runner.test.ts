@@ -260,8 +260,10 @@ test("a scored run puts the arena and the spawnpoint back and drops their recove
 	expect(existsSync(site.places.respawnRecord(PLAYER, site.set.player))).toBe(false);
 });
 
+/** The clones of the arena's restore, which a server refuses while their chunks are not loaded. */
+const fromBackup = (command: string): boolean => command.startsWith("clone ") && Number(command.split(" ")[1]) > 1500;
+
 test("a failed cleanup step leaves the later steps attempted, the recovery record kept and a failed record beside the score (#170, #324)", async () => {
-	const fromBackup = (command: string): boolean => command.startsWith("clone ") && Number(command.split(" ")[1]) > 1500;
 	const { exit, commands, runDir, site } = await trial({ refuse: fromBackup });
 
 	expect(Exit.isFailure(exit)).toBe(true);
@@ -277,6 +279,14 @@ test("a failed cleanup step leaves the later steps attempted, the recovery recor
 	expect(record.failure.type).toBe("PartialCleanup");
 	expect(JSON.parse(readFileSync(join(runDir, "verifier.json"), "utf8"))).toMatchObject({ end: "contestant-ended", deaths: 2 });
 	expect(existsSync(join(runDir, "result.json"))).toBe(false);
+});
+
+test("a run whose cleanup fails keeps what its server telemetry lost beside the score, for rescore (#329)", async () => {
+	const { exit, runDir } = await trial({ dropped: 3, refuse: fromBackup });
+
+	expect(Exit.isFailure(exit)).toBe(true);
+	expect(recordOf(runDir).outcome).toBe("failed");
+	expect(JSON.parse(readFileSync(join(runDir, "server-recording.json"), "utf8"))).toMatchObject({ status: "lossy", dropped: 3 });
 });
 
 test("a contestant whose stop dies still has the world put back over RCON, and the failure is named (#170)", async () => {

@@ -1,7 +1,7 @@
 import { basename, dirname, join, resolve } from "node:path";
 import { Effect, FileSystem, Predicate, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { type Availability, availabilityOf, frozenS, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
+import { type Availability, availabilityOf, frozenS, serverRecordingIn, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import type { AgentReport } from "./contestant.ts";
 import { agentReport, RECORDS_FAILURES } from "./programming-agent.ts";
 import { parseJson, type RunRecord, Verifier as VerifierSection } from "./run-record.ts";
@@ -74,8 +74,13 @@ const readVerifier = (runDir: string) =>
 		);
 	}).pipe(Effect.catchTag("PlatformError", (error) => Effect.fail(new RecordUnreadable({ path: join(runDir, VERIFIER), reason: error.message }))));
 
-/** Whether a scored record's server telemetry lost events; a failed record kept none of it. */
-const lostTelemetry = (record: RunRecord): boolean => record.outcome === "scored" && telemetryLost(record.recordings.server);
+/** The run's server telemetry in `serverDir`, and its `recordings.server`: the scored record's own, or what a failed run's directory kept. */
+const telemetryOf = (record: RunRecord, serverDir: string) =>
+	Effect.gen(function* () {
+		const events = yield* serverTelemetryIn(serverDir);
+
+		return { events, server: record.outcome === "scored" ? record.recordings.server : yield* serverRecordingIn(serverDir) };
+	}).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDir, reason: error.message })));
 
 /** The record's fields but how it ended. */
 const commonOf = (record: RunRecord) => {
@@ -133,15 +138,15 @@ const validityAgain = (
 		: { ...live, ...judgedNow };
 };
 
-/** The scored record the current code would write for `record`: its score `verifier`, `validity`, and the usage and code of the agent's report; its recordings and interventions as they were. */
-const scoredAgain = (record: RunRecord, verifier: Verifier, validity: Validity, report: AgentReport): Scored => {
+/** The scored record the current code would write for `record`: its score `verifier`, `validity`, and the usage and code of the agent's report; its interventions and recordings as they were, a failed run's `server` as its directory kept it. */
+const scoredAgain = (record: RunRecord, verifier: Verifier, validity: Validity, report: AgentReport, server: Scored["recordings"]["server"]): Scored => {
 	const scored: Types.Mutable<Scored> = {
 		...commonOf(record),
 		outcome: "scored",
 		verifier,
 		validity,
 		usage: report.usage,
-		recordings: record.outcome === "scored" ? record.recordings : { server: null, client_frames: null },
+		recordings: record.outcome === "scored" ? record.recordings : { server, client_frames: null },
 	};
 
 	if (record.outcome === "scored" && record.interventions !== undefined) scored.interventions = record.interventions;
@@ -157,7 +162,8 @@ const JUDGED: ReadonlyArray<keyof Judged> = ["outcome", "status", "failure", "do
  * The run in `runDir` judged again with the current code, from its record and the agent's records, and the record the current code would write for it. The score
  * is the record's, or `verifier.json`'s for a run that failed after play ended: it came from polling the game, which no file of the run holds. What the evaluator
  * measured live (the client's options, a run alone's frozen time, waits and unresumed wait) is kept from a scored record. A failed record holds none of it: its
- * frozen time and waits come from the agent's records, and its client options, which nothing recorded, count as unchanged. A failure before play ended stays as it was.
+ * frozen time and waits come from the agent's records, what its server telemetry lost from `serverRecordingIn`, and its client options, which nothing recorded, count as
+ * unchanged. A failure before play ended stays as it was.
  */
 export const rescoreRun = (runDir: string) =>
 	Effect.gen(function* () {
@@ -204,19 +210,19 @@ export const rescoreRun = (runDir: string) =>
 		const availability = availabilityOf(report.pauses.outages, !team);
 		const recorded: Validity | undefined = record.outcome === "scored" ? record.validity : undefined;
 		const serverDir = serverDirOf(runDir, teamRunOf(verifier));
-		const telemetry = yield* serverTelemetryIn(serverDir).pipe(Effect.mapError((error) => new RecordUnreadable({ path: serverDir, reason: error.message })));
-		const offWorld = startedOffWorld(telemetry, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
+		const { events, server } = yield* telemetryOf(record, serverDir);
+		const offWorld = startedOffWorld(events, record.trial.player, record.task.family === "bench" || record.task.family === "free" ? WORLD : undefined);
 
 		const validity = validityAgain(report, {
 			live: team ? undefined : recorded,
 			team,
-			telemetryLost: lostTelemetry(record),
+			telemetryLost: telemetryLost(server),
 			offWorld,
 			availability,
 			optionsChanged: recorded?.client_options_changed ?? [],
 		});
 
-		const scored = scoredAgain(record, verifier, validity, report);
+		const scored = scoredAgain(record, verifier, validity, report, server);
 
 		return { record: scored, row: row(scored, availability) };
 	});
