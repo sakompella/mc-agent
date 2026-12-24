@@ -2,7 +2,7 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Exit, must, out, run, waitFor, words } from "../mc/process.ts";
 import { quote } from "../shell.ts";
-import { bridgeUp, type Clients, command, die, get, given, joined, mcSh, nextFree, onHost, requireSet, secret, setFile, settingsIn } from "./sets.ts";
+import { bridgeUp, type Clients, command, die, get, given, joined, mcSh, nextFree, onHost, requireSet, secret, setFile, settingsIn, wakeServer } from "./sets.ts";
 
 /** The first bridge port of a set clients.sh makes. */
 export const FIRST_BRIDGE_PORT = 8800;
@@ -79,6 +79,8 @@ export const provision = async (clients: Clients, name: string, server: string, 
 	const file = join(clients.sets, `${name}.env`);
 	const tokenFile = join(clients.sets, `${name}.token`);
 	const port = ownServer ? get(file, "MC_CLIENT_PORT") : String(nextFree(clients, "MC_CLIENT_PORT", FIRST_BRIDGE_PORT));
+
+	if (!ownServer) await wakeServer(clients, server);
 
 	if (!ownServer) writeFileSync(tokenFile, `${secret()}\n`, { mode: 0o600 });
 

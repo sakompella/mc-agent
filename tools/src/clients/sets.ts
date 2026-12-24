@@ -125,6 +125,9 @@ export const command = async (clients: Clients, server: string, text: string, qu
 	throw new Exit(1, answer.text);
 };
 
+/** Starts the server of set `server` when the idle check stopped it, before a change that needs its RCON. */
+export const wakeServer = async (clients: Clients, server: string): Promise<void> => void (await must(mcSh(clients, server, "wake"), { env: clients.env, stdout: "inherit" }));
+
 /** Holds run/clients.lock until clients.sh ends: one at a time, as the port choice and the first-run setup of the game files do not share. */
 export const lock = async (clients: Clients): Promise<void> => {
 	const holder = Bun.spawn(["flock", join(clients.root, "run", "clients.lock"), "sh", "-c", "echo locked && exec cat"], { env: { ...clients.env }, stdin: "pipe", stdout: "pipe", stderr: "inherit" });

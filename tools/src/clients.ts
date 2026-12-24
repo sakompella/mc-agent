@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { FIRST_BRIDGE_PORT, gameForward, macOf, provision, startClient } from "./clients/provision.ts";
-import { bridgeUp, type Clients, clientsOf, command, die, get, given, lock, mcSh, nextFree, onHost, PLAYER_NAME, playedBy, requireSet, secret, setFile, setFiles } from "./clients/sets.ts";
+import { bridgeUp, type Clients, clientsOf, command, die, get, given, lock, mcSh, nextFree, onHost, PLAYER_NAME, playedBy, requireSet, secret, setFile, setFiles, wakeServer } from "./clients/sets.ts";
 import { chomp, type Environment, err, Exit, must, out, pipe, run, waitFor, words } from "./mc/process.ts";
 import { join as joinWords, quote } from "./shell.ts";
 import { CHECKOUT } from "./tool.ts";
@@ -91,6 +91,7 @@ const rename = async (clients: Clients, [set = "", name = ""]: ReadonlyArray<str
 	const { ssh, syncDir } = macOf(file);
 
 	await lock(clients);
+	await wakeServer(clients, server);
 	await stopClient(clients, set);
 	await command(clients, server, `kick ${old}`, true);
 	await command(clients, server, `whitelist remove ${old}`, true);
@@ -177,6 +178,8 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 	if (!server && !readFileSync(file, "utf8").includes(NEW_SET)) throw die(`${name} was not made by clients.sh`);
 
 	const { ssh, syncDir } = macOf(file);
+
+	if (server) await wakeServer(clients, server);
 
 	await stopClient(clients, name);
 	await systemctl(clients, "stop", `lamo-tunnel-${name}.service`);

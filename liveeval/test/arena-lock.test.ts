@@ -1,9 +1,9 @@
 import { expect, test } from "bun:test";
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
+import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
-import { SERVER_FILES } from "@lamo/tools/server-use";
+import { IDLE_FILES } from "@lamo/tools/server-use";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { Effect, Exit, Fiber, Result, Scope } from "effect";
 import { arenaLock } from "../src/arena-lock.ts";
@@ -37,25 +37,31 @@ test("a run on another set of the same server waits for the arena, can be interr
 });
 
 test("a run starts the stack the idle check stopped, after it has the arena, and only then", async () => {
-	const set = fixtureSet({ name: "lamo_w", serverPort: 25_570 });
+	const serverDir = mkdtempSync(join(tmpdir(), "liveeval-server-"));
+	const set = fixtureSet({ name: "lamo_w", serverPort: 25_570, serverDir });
+	const idle = join(serverDir, "run", "idle");
 	const places = placesOf(root, set);
 	const lock = places.arenaLock;
-	const stopped = join(dirname(lock), SERVER_FILES.stopped);
+	const stopped = join(idle, IDLE_FILES.stopped);
 	const calls = join(root, "calls");
 	const ready = () => Effect.runPromise(Effect.scoped(Effect.result(readyArena({ root, set, places }))).pipe(Effect.provide(BunServices.layer)));
 
-	/** A tools/mc.sh that notes its arguments and whether the arena is held, then exits with `code`. */
-	const mcSh = (code: number): void => writeFileSync(join(root, "tools", "mc.sh"), `echo "$* $(flock -n ${lock} echo free || echo held)" >> ${calls}\nexit ${code}\n`);
+	/** A tools/mc.sh that notes its arguments and whether the arena and the run lock are held, then exits with `code`. */
+	const mcSh = (code: number): void =>
+		writeFileSync(
+			join(root, "tools", "mc.sh"),
+			`echo "$* $(flock -n ${lock} echo free || echo held) $(flock -n ${join(idle, IDLE_FILES.runLock)} echo free || echo held)" >> ${calls}\nexit ${code}\n`,
+		);
 
 	mkdirSync(join(root, "tools"));
 	mcSh(0);
 	expect(Result.isSuccess(await ready())).toBe(true);
 	expect(existsSync(calls)).toBe(false);
-	expect(existsSync(join(dirname(lock), SERVER_FILES.lastUsed))).toBe(true);
+	expect(existsSync(join(idle, IDLE_FILES.lastUsed))).toBe(true);
 
 	writeFileSync(stopped, "{}");
 	expect(Result.isSuccess(await ready())).toBe(true);
-	expect(readFileSync(calls, "utf8")).toBe("--set lamo_w wake held\n");
+	expect(readFileSync(calls, "utf8")).toBe("--set lamo_w wake held held\n");
 
 	mcSh(1);
 	const failed = await ready();

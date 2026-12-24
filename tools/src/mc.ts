@@ -149,7 +149,9 @@ const down = async (stack: Stack): Promise<void> => {
 	}
 
 	await runCommand(stack.server.runSh("stop"), { stdout: "inherit" });
-	forgetIdleStop(sharedServer(stack.set.root, stack.set.env, stack.set.name));
+	const shared = sharedServer(stack.set.root, stack.set.env, stack.set.name);
+
+	if (shared !== undefined) forgetIdleStop(shared);
 	out("down\n");
 
 	if (clientCode !== 0) throw new Exit(clientCode);
@@ -334,9 +336,13 @@ const stackOf = (set: McSet): Stack => {
 
 /** The idle check of every server on this host, or of the one of the set `--set` names. */
 const idleStop = async (root: string, env: Environment, name: string | undefined): Promise<number> => {
+	const one = name === undefined ? undefined : sharedServer(root, env, name);
+
+	if (name !== undefined && one === undefined) throw new Exit(2, `set ${name}'s server is not on this host`);
+
 	let code = 0;
 
-	for (const server of name === undefined ? serversHere(root, env) : [sharedServer(root, env, name)]) {
+	for (const server of one === undefined ? serversHere(root, env) : [one]) {
 		try {
 			await checkIdle(server);
 		} catch (failure) {
@@ -365,7 +371,9 @@ export const runMc = async (argv: ReadonlyArray<string>, env: Environment = proc
 
 		if (command === undefined) throw new Exit(2, USAGE);
 
-		if (WAKING_VERBS.has(verb)) await wake(sharedServer(root, env, set.name), (each) => clientJoined(stackOf(each)));
+		const shared = WAKING_VERBS.has(verb) ? sharedServer(root, env, set.name) : undefined;
+
+		if (shared !== undefined) await wake(shared, (each) => clientJoined(stackOf(each)));
 
 		return (await command(stackOf(set), rest)) ?? 0;
 	} catch (failure) {

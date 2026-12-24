@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readFileSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { playersOnline } from "../src/mc/game.ts";
-import { SERVER_FILES } from "../src/server-use.ts";
+import { ARENA_LOCK, IDLE_FILES } from "../src/server-use.ts";
 import { executable } from "./fake-host.ts";
 import { bridgeServer, checkout, rconServer, removeCheckouts } from "./mc-sh-checkout.ts";
 
@@ -27,15 +27,29 @@ interface Stack {
 	readonly bridge?: string;
 	readonly settings?: string;
 	readonly saveAnswer?: string;
+	/** `online` once the worlds were saved. */
+	readonly onlineAfterSave?: string;
 }
 
 /** Set lamo_t with its server and its client up on this Linux host, last used two hours ago and checked a minute ago. */
-const idleStack = async ({ online = "lamo_t", bridge = IDLE_BRIDGE, settings = "", saveAnswer = "Saved the game" }: Stack = {}) => {
+const idleStack = async ({ online = "lamo_t", bridge = IDLE_BRIDGE, settings = "", saveAnswer = "Saved the game", onlineAfterSave = online }: Stack = {}) => {
+	let saved = false;
 	const host = checkout('MC_SERVER_SSH="ssh elsewhere"\nMC_SERVER_DIR=/elsewhere\n');
-	const rcon = await rconServer(host.root, (command) => (command === "list" ? `There are 1 of a max of 4 players online: ${online}` : saveAnswer));
+
+	const rcon = await rconServer(host.root, (command) => {
+		if (command !== "list") {
+			saved = true;
+
+			return saveAnswer;
+		}
+
+		return `There are 1 of a max of 4 players online: ${saved ? onlineAfterSave : online}`;
+	});
+
 	const { port } = bridgeServer(bridge);
-	const dir = join(host.root, "run", "servers", "127.0.0.1-25599");
-	const file = (name: keyof typeof SERVER_FILES): string => join(dir, SERVER_FILES[name]);
+	const dir = join(host.serverDir, "run", "idle");
+	const arenaLock = join(host.root, "run", "servers", "127.0.0.1-25599", ARENA_LOCK);
+	const file = (name: keyof typeof IDLE_FILES): string => join(dir, IDLE_FILES[name]);
 
 	const old = (path: string, minutes: number): void => {
 		const at = Date.now() / 1000 - minutes * 60;
@@ -72,7 +86,7 @@ const idleStack = async ({ online = "lamo_t", bridge = IDLE_BRIDGE, settings = "
 			.split("\n")
 			.map((line) => JSON.parse(line));
 
-	return { ...host, rcon, file, aged, startedAgo, up, logged };
+	return { ...host, rcon, arenaLock, file, aged, startedAgo, up, logged };
 };
 
 /** Holds the flock on `path` until the returned function runs. */
@@ -95,7 +109,7 @@ test("a stack unused past its limit is saved and then stopped, its client before
 
 	expect([checked.code, checked.stderr]).toEqual([0, ""]);
 	expect(checked.stdout).toContain("lamo_t: stopped in ");
-	expect(stack.rcon.commands).toEqual(["list", "save-all flush"]);
+	expect(stack.rcon.commands).toEqual(["list", "save-all flush", "list"]);
 	expect(stack.up()).toEqual([]);
 	expect(stack.starting(["client stop", "server stop"])).toEqual(["client stop", "server stop"]);
 	expect(stack.logged()).toEqual([expect.objectContaining({ set: "lamo_t", event: "stopped", clients: ["lamo_t"], failed: [], reason: expect.stringContaining("unused for 120.0 min (limit 60)") })]);
@@ -123,7 +137,9 @@ test("whoever uses the server, or may, keeps it up and starts the count again", 
 		[{ online: "lamo_t, Aditya" }, "in use: Aditya is on the server"],
 		[{ online: "lamo_t, tb_alpha" }, "in use: tb_alpha is on the server"],
 		[{ bridge: controlled }, "in use: an agent controls lamo_t"],
+		[{ bridge: controlled, online: "" }, "in use: an agent controls lamo_t"],
 		[{ bridge: "busy" }, "in use: cannot tell: lamo_t is on the server"],
+		[{ onlineAfterSave: "lamo_t, Aditya" }, "in use: Aditya is on the server"],
 	];
 
 	for (const [state, said] of cases) {
@@ -144,10 +160,10 @@ test("a server that does not answer is left running", async () => {
 	expect(stack.up()).toEqual(["server", "client"]);
 });
 
-test("a held arena lock or live lock keeps the stack up without a word to its server, so a run and what queues behind it are never touched", async () => {
+test("a held arena lock, live lock or run lock, which a run from any checkout holds, keeps the stack up without a word to its server, so a run and what queues behind it are never touched", async () => {
 	const stack = await idleStack();
 
-	for (const lock of [stack.file("arenaLock"), join(stack.directory, "lamo", "tmp", "live-lamo_t.lock")]) {
+	for (const lock of [stack.arenaLock, join(stack.directory, "lamo", "tmp", "live-lamo_t.lock"), stack.file("runLock")]) {
 		const release = await hold(lock);
 
 		expect((await stack.mc(["idle-stop"])).stdout).toContain(`in use: ${lock} is held`);
@@ -223,6 +239,25 @@ test("wake starts the server and the client an idle stop stopped, once, and leav
 	await stack.mc(["--set", "lamo_t", "wake"]);
 
 	expect(stack.up()).toEqual([]);
+});
+
+test("a client that does not start again does not keep the server from its next run", async () => {
+	const stack = await idleStack();
+
+	await stack.mc(["idle-stop"]);
+	executable(join(stack.root, "client", "linux", "run.sh"), `#!/bin/sh\nexit 3\n`);
+
+	expect((await stack.mc(["--set", "lamo_t", "wake"])).code).toBe(0);
+	expect(stack.up()).toEqual(["server"]);
+	expect(stack.logged().at(-1)).toMatchObject({ event: "started", failed: ["starting the client of lamo_t"] });
+	expect(existsSync(stack.file("stopped"))).toBe(false);
+});
+
+test("a server on another host is neither checked nor started", async () => {
+	const stack = await idleStack({ settings: 'MC_SERVER_SSH="ssh elsewhere"\n' });
+
+	expect(await stack.mc(["--set", "lamo_t", "idle-stop"])).toMatchObject({ code: 2, stderr: "set lamo_t's server is not on this host\n" });
+	expect((await stack.mc(["idle-stop"])).stdout).toBe("");
 });
 
 test("the players of a list answer, none when nobody is on, and undefined for another answer", () => {

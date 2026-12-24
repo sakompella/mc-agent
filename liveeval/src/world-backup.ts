@@ -1,5 +1,5 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
-import { SERVER_FILES, serverRunDir } from "@lamo/tools/server-use";
+import { ARENA_LOCK, serverRunDir } from "@lamo/tools/server-use";
 import { Effect, FileSystem, Option, type PlatformError, Schema, type Types } from "effect";
 import { DEFAULT_SET, type GameSet, Sets } from "@lamo/tools/site";
 import { general } from "@lamo/core/python-numbers";
@@ -168,7 +168,7 @@ export const placesOf = (root: string, set: Pick<GameSet, "name" | "serverHost" 
 	const logDir = logDirOf(set.name);
 
 	return {
-		arenaLock: `${serverDir}/${SERVER_FILES.arenaLock}`,
+		arenaLock: `${serverDir}/${ARENA_LOCK}`,
 		changes: `${serverDir}/live_world_changes.json`,
 		benchWorld: `${serverDir}/bench_world.json`,
 		oldChanges: onServer.map((name) => `${logDirOf(name)}/live_world_changes.json`),
@@ -219,8 +219,7 @@ export const takeArena = (places: Places) =>
 	});
 
 /** Takes the arena of the server `set` plays on (`takeArena`) and has the server up for the scope (`readyServer`). */
-export const readyArena = ({ root, set, places }: { readonly root: string; readonly set: GameSet; readonly places: Places }) =>
-	Effect.andThen(takeArena(places), readyServer(root, set, places.arenaLock));
+export const readyArena = ({ root, set, places }: { readonly root: string; readonly set: GameSet; readonly places: Places }) => Effect.andThen(takeArena(places), readyServer(root, set));
 
 /**
  * Puts the saved region back and clears the backup, if a backup is recorded: a clone that fails stops before the record is dropped, so the

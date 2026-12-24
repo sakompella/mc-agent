@@ -142,16 +142,18 @@ journalctl --user -u lamo-idle           # what each check found
 
 A server is in use, and its count starts again, while any of these holds:
 
-- its arena lock is held (a liveeval run), or the live lock `~/lamo/tmp/live-SET.lock` of it or of a set that plays on it (`MC_PLAYER_OF`). A stage queued behind either lock is covered, since the stage before it holds the lock;
+- a liveeval run holds its arena lock, or its run lock (`MC_SERVER_DIR/run/idle/run.lock`), which runs from every checkout of the host share; or the live lock `~/lamo/tmp/live-SET.lock` of it or of a set that plays on it (`MC_PLAYER_OF`). A stage queued behind one of them is covered, since the stage before it holds the lock;
 - a player other than its sets' hidden clients is on it: a person, a test bot;
-- an agent holds the control session of one of its clients;
+- an agent holds the control session of one of its clients, on the server or not;
 - the check cannot tell: the server does not list its players, or the bridge of a connected client does not answer.
 
 A start of the server, and `mc.sh up`, `reset`, `start-client`, `restart-client` and `wake`, count as a use too. After 15 minutes with no check (the timer was off, the host slept) the count starts from the next check.
 
-The check holds the arena lock, the live locks and the server's `stack.lock` from before it looks until the stack is down. A run that starts in that time waits for the arena, then finds the stack stopped and starts it (`readyArena` in `liveeval/src/arena-lock.ts`), about a minute with a Linux client. The start is before the run's record and its clock. The worlds are saved (`save-all flush`) before anything stops; a server that does not confirm the save is left running.
+The check holds all these locks and the server's `stack.lock` from before it looks until the stack is down. A run that starts in that time waits for the arena, then finds the stack stopped and starts it (`readyArena` in `liveeval/src/arena-lock.ts`), about a minute with a Linux client. The start is before the run's record and its clock. The worlds are saved (`save-all flush`) before anything stops; a server that does not confirm the save, or that somebody joins meanwhile, is left running.
 
-`run/servers/HOST-PORT/idle-stops.jsonl` has a line per stop (`reason`, the clients stopped, the memory and swap its units used, the steps that failed) and per start. `idle-stopped.json` beside it is there while the stack is down for this reason; `mc.sh down` removes it, so a stack taken down on purpose stays down. A client on a Mac is stopped, and started again, only if it was connected. A tunnel that `tools/clients.sh` started as a transient unit is left running; a server it started so is stopped, and started again with `server/run.sh start`.
+`MC_SERVER_DIR/run/idle/log.jsonl` has a line per stop (`reason`, the clients stopped, the memory and swap its units used, the steps that failed) and per start. `stopped.json` beside it is there while the stack is down for this reason; `mc.sh down` removes it, so a stack taken down on purpose stays down. A client on a Mac is stopped, and started again, only if it was connected; one that does not start is noted there and holds nobody else up, since a run checks its own clients. A tunnel that `tools/clients.sh` started as a transient unit is left running; a server it started so is stopped, and started again with `server/run.sh start`. `tools/clients.sh add`, `rename` and `remove` start a stopped server first.
+
+Two cases it does not cover. A checkout from before the idle check takes no run lock and cannot start a stopped stack: hold the set's live lock around its runs and run `wake` from a current checkout first. A set whose server is reached over `MC_SERVER_SSH` is checked and started only on the server host, so run `wake` there.
 
 ## Run viewer
 
