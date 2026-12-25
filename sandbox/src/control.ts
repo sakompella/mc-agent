@@ -16,6 +16,8 @@ export class Ownership<Execution extends { readonly id: string }> {
 	private holder: Execution | null = null;
 	private input: "open" | "paused" | "closed" = "open";
 	private current: ControlFence = controlFence(1);
+	/** The latest stop, which every key held before it is up after. */
+	private released: Promise<unknown> = Promise.resolve();
 	private readonly preempted = new WeakMap<Execution, { by: Execution; at: Date }>();
 
 	constructor(private readonly game: Controlled) {}
@@ -79,7 +81,7 @@ export class Ownership<Execution extends { readonly id: string }> {
 		return true;
 	}
 
-	/** Takes control from the holder until `resume`, and resolves with the holder. Its input in flight is refused and its keys are released. */
+	/** Takes control from the holder until `resume`, and resolves with the holder. Its input in flight is refused, and its keys, like those of an execution that ended just before, are released. */
 	async pause(): Promise<Execution | null> {
 		return this.withhold("paused");
 	}
@@ -111,7 +113,12 @@ export class Ownership<Execution extends { readonly id: string }> {
 		if (was === "closed") return held;
 		this.input = to;
 
-		if (was === "paused" || held === null) return held;
+		if (was === "paused" || held === null) {
+			await this.released;
+
+			return held;
+		}
+
 		this.game.events.append({ kind: "control.lost", execution: held.id, reason: to === "paused" ? "paused" : "ended" });
 
 		await this.moveFence("ended");
@@ -122,6 +129,10 @@ export class Ownership<Execution extends { readonly id: string }> {
 	private moveFence(why: "stop" | "preempted" | "ended"): Promise<ActionOutcome> {
 		this.current = controlFence(this.current + 1);
 
-		return this.game.stop(this.current, why);
+		const released = this.game.stop(this.current, why);
+
+		this.released = released;
+
+		return released;
 	}
 }

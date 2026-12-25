@@ -70,6 +70,23 @@ test("property: however the old holders' key releases finish, the journal's cont
 	});
 });
 
+test("a pause waits for the keys of an execution that has just ended, whose stop is still on its way", async () => {
+	const { game, pending } = deferredGame();
+	const control = new Ownership<Execution>(game);
+	const last = { id: "a" };
+	let paused = false;
+
+	await control.grant(last);
+	const ended = control.revoke(last);
+	const pause = control.pause().then(() => (paused = true));
+
+	await Bun.sleep(1);
+	expect(paused).toBe(false);
+	pending.shift()?.();
+	await Promise.all([ended, pause]);
+	expect(pending).toEqual([]);
+});
+
 test("a pause whose stop never reached the bridge is answered with its holder, once the keys it held are up", async () => {
 	const clock = new VirtualClock(0);
 	const sim = new GameSim({ clock, world: new World() });
