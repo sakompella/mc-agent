@@ -21,8 +21,8 @@ class TickWatchdogTest {
     @Test
     fun aClientThatTicksIsNeverHalted() {
         for (second in 1..120) {
-            lastTick = second * 1_000L
-            now = lastTick
+            now = second * 1_000L
+            lastTick = now
             watchdog.check()
         }
         assertEquals(emptyList<Int>(), halts)
