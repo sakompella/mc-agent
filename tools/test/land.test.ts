@@ -120,7 +120,7 @@ test("one commit is rebased on a moved main, gated in its worktree and fast-forw
 	expect(git(origin, "rev-parse", "main")).toBe(git(main, "rev-parse", "main"));
 });
 
-test("a branch rebased on main is gated with the packages its own lockfile names", () => {
+test("a branch is gated with the packages its own lockfile names, whether land rebased it or it was rebased by hand", () => {
 	const dependency = (cwd: string, name: string): void => {
 		mkdirSync(join(cwd, "vendor", name), { recursive: true });
 		writeFileSync(join(cwd, "vendor", name, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
@@ -135,8 +135,12 @@ test("a branch rebased on main is gated with the packages its own lockfile names
 	git(worktree, "commit", "-qm", "bump");
 	rmSync(join(worktree, "node_modules"), { recursive: true });
 	commitFile(main, "b.txt", "b\n");
+	expect(land(["feat/x"], { GATE_EXIT: "1" }).output).toContain("land: the gate failed on feat/x");
+	expect(gateRuns().at(-1)).toBe("installed:bumped");
+	rmSync(join(worktree, "node_modules"), { recursive: true });
 	const result = land(["feat/x"]);
 
+	expect(result.output).toContain("land: feat/x already has main");
 	expect(result.code, result.output).toBe(0);
 	expect(gateRuns().at(-1)).toBe("installed:bumped");
 });

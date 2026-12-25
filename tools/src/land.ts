@@ -75,13 +75,11 @@ const installPackages = async (worktree: string): Promise<void> => {
 
 const ahead = (main: string, head: string): number => Number(gitOut(main, "rev-list", "--count", `main..${head}`));
 
-/** Rebases `branch` in `worktree` on main unless main is already in it; the head to land. */
+/** Rebases `branch` in `worktree` on main unless main is already in it, and installs its packages; the head to land. */
 const rebased = async (main: string, worktree: string, branch: string): Promise<string> => {
 	if (git(main, "merge-base", "--is-ancestor", "main", branch).ok) {
 		console.log(`land: ${branch} already has main`);
-	} else if ((await shown(["git", "-C", worktree, "rebase", "main"], main)) === 0) {
-		await installPackages(worktree);
-	} else {
+	} else if ((await shown(["git", "-C", worktree, "rebase", "main"], main)) !== 0) {
 		await shown(["git", "-C", worktree, "rebase", "--abort"], main);
 
 		throw new LandFailed(`${branch} does not rebase cleanly on main; rebase it by hand`);
@@ -90,6 +88,7 @@ const rebased = async (main: string, worktree: string, branch: string): Promise<
 	const head = gitOut(main, "rev-parse", branch);
 
 	if (ahead(main, head) === 0) throw new LandFailed(`${branch} has no commits that main lacks`);
+	await installPackages(worktree);
 
 	return head;
 };
