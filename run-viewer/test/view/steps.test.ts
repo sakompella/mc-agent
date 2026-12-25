@@ -130,6 +130,19 @@ test("a write is marked against the last write of the same file that worked", ()
 	});
 });
 
+test("two messages of one millisecond have a key each, so unfolding one leaves the other folded", () => {
+	const at = START + 1;
+
+	const keys = steps(
+		run([
+			{ kind: "event", at, text: "a creeper hit you" },
+			{ kind: "event", at, text: "You died." },
+		]),
+	).map(stepKey);
+
+	expect(new Set(keys).size).toBe(2);
+});
+
 test("each step's key is its own and stays the same as the run grows", () => {
 	hegel.test((tc) => {
 		const all = moments(tc),
