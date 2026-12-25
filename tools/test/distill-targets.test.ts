@@ -69,6 +69,28 @@ test("a turn that only says something in chat is chatter when its objective asks
 		expect(chatsOnly(bash(`${run} && bun -e 'await core.say("Rowan: chopped")'`, 0), "Make an iron sword.")).toBe(false);
 });
 
+test("a turn that writes the program it runs is judged by the calls the program shows", () => {
+	const program = (call: string, head = 'import { mcsdk } from "mcsdk";') => `${head}\nawait mcsdk.core.say("Rowan: chopping");\n${call}`;
+	const heredoc = (source: string, run = "bun run code/say.ts") => bash(`cat > code/say.ts <<'EOF'\n${source}\nEOF\n${run}`, 0);
+
+	const written = (source: string) =>
+		assistant(
+			[
+				{ type: "toolCall", id: "w", name: "write", arguments: { path: "/work/code/say.ts", content: source } },
+				{ type: "toolCall", id: "b", name: "bash", arguments: { command: "cd code && bun say.ts" } },
+			],
+			0,
+		);
+
+	const chatter = (turn: AssistantMessage) => chatsOnly(turn, "Make an iron sword.");
+
+	expect([heredoc(program("")), written(program(""))].map(chatter)).toEqual([true, true]);
+	expect([heredoc(program("await mcsdk.bot.walk({ forward: 1 });")), written(program("await mcsdk.bot.walk({ forward: 1 });"))].map(chatter)).toEqual([false, false]);
+	expect(chatter(heredoc(program("await chop();", 'import { chop } from "./chop.ts";')))).toBe(false);
+	expect(chatter(heredoc(program(""), "bun run code/say.ts && bun run code/chop.ts"))).toBe(false);
+	expect(chatter(bash(`cat >> code/chop.ts <<'EOF'\n${program("")}\nEOF\nbun run code/chop.ts`, 0))).toBe(false);
+});
+
 test("a team player's useful part ends half a minute after its last productive game action, chat not counting; a player alone keeps the stall rule", () => {
 	const turns = [0, 100_000, 200_000, 300_000].map((start) => ({ start, playedMs: start }));
 	const chatting: Play = { turns, deaths: [], actions: [50_000, 100_000, 290_000], productive: [50_000, 100_000] };

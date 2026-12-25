@@ -1,3 +1,4 @@
+import { basename } from "node:path";
 import type { AssistantMessage, Message } from "../../../sandbox/src/records.ts";
 import { valueText } from "./flags.ts";
 import { answersNudge, isNudge, isTextOnly } from "./nudge.ts";
@@ -33,23 +34,39 @@ const SDK_CALL = /\b(?:core|bot)\.(\w+)\s*\(/g;
 /** SDK calls that neither act in the game nor say anything: they read, take control or report back. */
 const QUIET_CALLS = new Set(["takeControl", "releaseControl", "observe", "state", "notify", "events", "waitFor", "say"]);
 
-/** A command that runs a program file, whose calls the turn does not show: `bun run code/chop.ts`, `bun /library/skills/chop.ts`. */
-const PROGRAM_RUN = /\bbun\s+(?:run\s+)?(?:-\S+\s+)*[\w./~$-]+\.ts\b/;
+/** A command that runs a program file, and the file: `bun run code/chop.ts`, `bun /library/skills/chop.ts`. */
+const PROGRAM_RUN = /\bbun\s+(?:run\s+)?(?:-\S+\s+)*([\w./~$-]+\.ts)\b/g;
+
+/** A command that writes a whole program file, and the file: `cat > code/say.ts <<'EOF'`, `tee code/say.ts`. An append shows only the end of one. */
+const PROGRAM_WRITTEN = /(?:(?<![>=])>\s*|\btee\s+)["']?([\w./~$-]+\.ts)\b/g;
+
+/** An import of another file of the agent's, whose calls the program does not show. */
+const FILE_IMPORT = /\b(?:from|import)\s*\(?\s*["'][./]/;
 
 /** An objective that asks for chat: an answer, a report or narration in the game's chat. */
 const CHAT_OBJECTIVE = /\b(?:say|says|said|tell|answer|chat|reply|narrate|announce)\b/i;
 
 const callText = (message: AssistantMessage): string => message.content.flatMap((part) => (part.type === "toolCall" ? Object.values(part.arguments).map(valueText) : [])).join("\n");
 
+/** Whether `message`, with the text `code` of its calls, runs a program whose calls it does not show: one it did not write itself, or one that imports another file. */
+const runsUnseen = (message: AssistantMessage, code: string): boolean => {
+	const files = (pattern: RegExp): string[] => [...code.matchAll(pattern)].map((match) => basename(match[1] ?? ""));
+	const saved = message.content.flatMap((part) => (part.type === "toolCall" && part.name === "write" ? [basename(valueText(part.arguments["path"] ?? ""))] : []));
+	const written = new Set([...files(PROGRAM_WRITTEN), ...saved]);
+	const run = files(PROGRAM_RUN);
+
+	return run.some((file) => !written.has(file)) || (run.length > 0 && FILE_IMPORT.test(code));
+};
+
 /**
  * Whether the turn of `message` only chats when its objective asks for no chat: its code says something in the game's chat (a status line to teammates, mostly) and
- * makes no other call that acts in the game, nor runs a program file, which may. Training on it teaches status chat, which a task that scores the first chat line takes as the answer.
+ * makes no other call that acts in the game, nor runs a program it does not show, which may. Training on it teaches status chat, which a task that scores the first chat line takes as the answer.
  */
 export const chatsOnly = (message: Message | undefined, objective: string): boolean => {
 	if (message?.role !== "assistant" || CHAT_OBJECTIVE.test(objective)) return false;
 	const code = callText(message);
 
-	if (PROGRAM_RUN.test(code)) return false;
+	if (runsUnseen(message, code)) return false;
 	const calls = [...code.matchAll(SDK_CALL)].map((match) => match[1] ?? "");
 
 	return calls.includes("say") && calls.every((call) => QUIET_CALLS.has(call));
