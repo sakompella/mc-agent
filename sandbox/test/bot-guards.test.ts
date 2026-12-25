@@ -37,6 +37,9 @@ const WATER: NearCell = { ground: "-3", fluid: "water" };
 
 const LAVA: NearCell = { ground: "-1", fluid: "lava" };
 
+/** Lava around the feet, on whose floor they stand. */
+const IN_LAVA: NearCell = { ground: "0", fluid: "lava" };
+
 test("on a mount, which hides the hunger bar, the state still shows the player's health and air, and their falling still ends a step", () => {
 	const riding = (hud: Record<string, number>): Seen => ({
 		frame: "1:1",
@@ -131,21 +134,25 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
 	});
 
-	test("feet that were in lava before the step can walk out of it: only lava ahead ends the walk, while feet that come into lava end it at once", () => {
-		const burning = nearWith([["forward", 0, LAVA]]);
+	test("feet that were in lava before the step can walk out of it: only lava ahead ends the walk, while feet that come into lava or over it end it at once", () => {
+		const burning = nearWith([["forward", 0, IN_LAVA]]);
 
 		expect(hazardAhead(burning, FORWARD, burning)).toBeNull();
 		expect(hazardAhead(burning, FORWARD, nearWith([]))).toBe("lava");
 		expect(
 			hazardAhead(
 				nearWith([
-					["forward", 0, LAVA],
+					["forward", 0, IN_LAVA],
 					["forward", 1, LAVA],
 				]),
 				FORWARD,
 				burning,
 			),
 		).toBe("lava");
+
+		const over = nearWith([["forward", 0, LAVA]]);
+
+		expect(hazardAhead(over, FORWARD, over)).toBe("lava");
 	});
 
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
@@ -203,8 +210,12 @@ describe("walking toward lava, water and drops against the game simulator", () =
 		expect(stepping.after.endedBy).toBe("limit");
 	}, 60_000);
 
-	test("a walk that starts in lava with dry ground ahead runs to its limit", async () => {
-		expect((await walk(nearWith([["forward", 0, LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400 }))).after.endedBy).toBe("limit");
+	test("a walk that starts in lava with dry ground ahead runs to its limit, and one that starts on an edge over lava ends at once", async () => {
+		const inLava = await walk(nearWith([["forward", 0, IN_LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400 }));
+		const overLava = await walk(nearWith([["forward", 0, LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));
+
+		expect(inLava.after.endedBy).toBe("limit");
+		expect(overLava.after.endedBy).toBe("lava");
 	}, 60_000);
 
 	test("a hold of the forward key is guarded as a walk, a walk back looks behind, and a hold of attack looks nowhere", async () => {

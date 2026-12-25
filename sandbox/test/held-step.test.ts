@@ -141,6 +141,23 @@ test("a guarded walk says so when a look on its way had no near ground, and one 
 	expect(await unguarded(() => FRAME, {}, false)).toBe(false);
 });
 
+test("the burns of a walk out of lava do not end it, and a hit after it does", async () => {
+	const dry = { ground: "0" };
+	const lava = { ground: "0", fluid: "lava" };
+
+	const shown = (here: typeof dry, health: number): Observation => {
+		const near = { here, forward: [dry, dry, dry], back: [dry, dry, dry], left: [dry, dry, dry], right: [dry, dry, dry] };
+
+		return { ...FRAME, hud: { health, hunger: 20, armor: 0, xpLevel: 0 }, heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+	};
+
+	const { kit, played } = fakeKit((poll) => (poll < 4 ? shown(lava, 20 - 2 * poll) : shown(dry, poll < 6 ? 14 : 10)));
+	const walked = (await heldStep(kit, shown(lava, 20), { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 2000 })).unwrap("walk");
+
+	expect((await walked.after).unwrap("after").endedBy).toBe("damage");
+	expect(played.polls.length).toBe(6);
+});
+
 test("mine ends at the first block it breaks, though the next block behind it has the same name", async () => {
 	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
 	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2) }));
