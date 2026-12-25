@@ -44,33 +44,28 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 /** Every guard, which a step's `endedBy` names when one fires. */
 export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "water", "lava", "drop"];
 
-/** Whether health fell between the frames, but not where a step that `walks` had its feet in lava in both, which burns until the walk is out of it. */
-const hurtBetween = (last: Seen, now: Seen, walks: boolean): boolean => {
-	if (last.hud === undefined || now.hud === undefined || now.hud.health >= last.hud.health) return false;
-
-	return !(walks && standsInLava(last.heightGrid?.near) && standsInLava(now.heightGrid?.near));
-};
+const hurtBetween = (last: Seen, now: Seen): boolean => last.hud !== undefined && now.hud !== undefined && now.hud.health < last.hud.health;
 
 /** The air a frame shows; a frame without it shows full air. */
 const airOf = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
 
 /**
  * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
- * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`). Lower health does not end a walk while the feet stand in lava,
- * which burns twice a second: the walk leads out of it.
+ * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`). Neither lower health
+ * nor the lava under the feet ends a walk that `leavesLava`, which burns twice a second until it is out.
  */
-export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
+export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys, leavesLava = false): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
 
 	if (on("death") && now.screen?.kind === "death") return "death";
 
 	if (on("screen") && now.screen?.id !== last.screen?.id) return "screen";
 
-	if (on("damage") && hurtBetween(last, now, keys !== undefined)) return "damage";
+	if (on("damage") && !leavesLava && hurtBetween(last, now)) return "damage";
 
 	if (on("air") && last.hud !== undefined && airOf(now) < airOf(last)) return "air";
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, last.heightGrid?.near);
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, leavesLava);
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };
@@ -186,6 +181,10 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	const reads = pollReads(drive, options);
 	const onGround = watchesGround(drive, guards);
 	let unguarded = false;
+	let leavesLava = keys !== undefined && standsInLava(before.heightGrid?.near);
+
+	/** Whether the step started with the feet in lava and every look since has shown lava under them, also while a jump lifts them off its floor. */
+	const stillInLava = ({ heightGrid }: Seen): boolean => (leavesLava &&= heightGrid?.near === undefined || heightGrid.near.here.fluid === "lava");
 
 	const checkGround = (now: Seen): void => {
 		unguarded ||= onGround && now.heightGrid?.near === undefined && kit.has("heightGrid");
@@ -208,7 +207,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 			}
 
 			const now = seenOf(observed.value);
-			const fired = guardBetween(last, now, guards, keys);
+			const fired = guardBetween(last, now, guards, keys, stillInLava(now));
 
 			if (fired !== null) return fired;
 			checkGround(now);

@@ -141,7 +141,7 @@ test("a guarded walk says so when a look on its way had no near ground, and one 
 	expect(await unguarded(() => FRAME, {}, false)).toBe(false);
 });
 
-test("the burns of a walk out of lava do not end it, and a hit after it does", async () => {
+test("neither the burns nor a jump end a walk out of lava, and a hit after it does", async () => {
 	const dry = { ground: "0" };
 	const lava = { ground: "0", fluid: "lava" };
 
@@ -151,7 +151,8 @@ test("the burns of a walk out of lava do not end it, and a hit after it does", a
 		return { ...FRAME, hud: { health, hunger: 20, armor: 0, xpLevel: 0 }, heightGrid: { turn: "grid lined up with your view", rows: [], near } };
 	};
 
-	const { kit, played } = fakeKit((poll) => (poll < 4 ? shown(lava, 20 - 2 * poll) : shown(dry, poll < 6 ? 14 : 10)));
+	const jumping = { ground: "-1", fluid: "lava" };
+	const { kit, played } = fakeKit((poll) => (poll < 4 ? shown(poll === 2 ? jumping : lava, 20 - 2 * poll) : shown(dry, poll < 6 ? 14 : 10)));
 	const walked = (await heldStep(kit, shown(lava, 20), { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 2000 })).unwrap("walk");
 
 	expect((await walked.after).unwrap("after").endedBy).toBe("damage");

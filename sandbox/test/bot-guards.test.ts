@@ -134,11 +134,11 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
 	});
 
-	test("feet that were in lava before the step can walk out of it: only lava ahead ends the walk, while feet that come into lava or over it end it at once", () => {
+	test("a walk that started in lava can leave it: only lava ahead ends it, while feet that come into lava end any other walk at once", () => {
 		const burning = nearWith([["forward", 0, IN_LAVA]]);
 
-		expect(hazardAhead(burning, FORWARD, burning)).toBeNull();
-		expect(hazardAhead(burning, FORWARD, nearWith([]))).toBe("lava");
+		expect(hazardAhead(burning, FORWARD, true)).toBeNull();
+		expect(hazardAhead(burning, FORWARD)).toBe("lava");
 		expect(
 			hazardAhead(
 				nearWith([
@@ -146,13 +146,9 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 					["forward", 1, LAVA],
 				]),
 				FORWARD,
-				burning,
+				true,
 			),
 		).toBe("lava");
-
-		const over = nearWith([["forward", 0, LAVA]]);
-
-		expect(hazardAhead(over, FORWARD, over)).toBe("lava");
 	});
 
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
