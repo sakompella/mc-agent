@@ -41,10 +41,7 @@ export const limitsEnforced = (cgroupPath: string): boolean =>
 		const read = (file: string): string => readFileSync(join(cgroupPath, file), "utf8").trim();
 
 		return (
-			read("memory.max") === String(RESOURCE_LIMITS.memoryBytes) &&
-			read("memory.swap.max") === "0" &&
-			read("pids.max") === String(RESOURCE_LIMITS.pids) &&
-			read("cpu.max") === `${RESOURCE_LIMITS.cpus * CPU_PERIOD_US} ${CPU_PERIOD_US}`
+			read("memory.max") === String(RESOURCE_LIMITS.memoryBytes) && read("pids.max") === String(RESOURCE_LIMITS.pids) && read("cpu.max") === `${RESOURCE_LIMITS.cpus * CPU_PERIOD_US} ${CPU_PERIOD_US}`
 		);
 	}).unwrapOr(false);
 

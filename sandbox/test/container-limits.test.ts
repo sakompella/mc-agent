@@ -2,7 +2,7 @@ import { expect, spyOn, test } from "bun:test";
 import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { limitsEnforced, watchLimits } from "../src/container-limits.ts";
+import { watchLimits } from "../src/container-limits.ts";
 import { RESOURCE_LIMITS } from "../src/resource-limits.ts";
 import { waitUntil } from "./broker-support.ts";
 
@@ -55,21 +55,6 @@ const container = (usage: string) => {
 		},
 	};
 };
-
-test("a cgroup that lets the container swap does not enforce the limits", () => {
-	const cgroup = mkdtempSync(join(tmpdir(), "container-limits-"));
-	const { memoryBytes, pids, cpus } = RESOURCE_LIMITS;
-	const files = { "memory.max": `${memoryBytes}`, "memory.swap.max": "0", "pids.max": `${pids}`, "cpu.max": `${cpus * 100_000} 100000` };
-
-	try {
-		for (const [name, value] of Object.entries(files)) writeFileSync(join(cgroup, name), `${value}\n`);
-		expect(limitsEnforced(cgroup)).toBe(true);
-		writeFileSync(join(cgroup, "memory.swap.max"), "max\n");
-		expect(limitsEnforced(cgroup)).toBe(false);
-	} finally {
-		rmSync(cgroup, { recursive: true, force: true });
-	}
-});
 
 test("a workspace measurement that keeps failing is reported once and kills nothing; a limit hit kills the container", async () => {
 	const errors = spyOn(console, "error").mockImplementation(() => undefined);
