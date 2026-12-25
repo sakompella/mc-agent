@@ -14,6 +14,9 @@ type InputConfig = {
 	resyncEveryMs: number;
 };
 
+/** One tick of the game client, in milliseconds: it applies a queued input, and releases a hold whose lease ended, at its next tick. */
+const TICK_MS = 50;
+
 const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
 
 type InputSnapshot = {
@@ -436,7 +439,10 @@ export class InputController {
 		return null;
 	}
 
-	/** Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. */
+	/**
+	 * Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. A stop the bridge gave no answer to
+	 * is null, and only once the lease of a hold sent just before it has run out, so its keys are up.
+	 */
 	async stop(fence: ControlFence, reason: CancelReason): Promise<StopReceipt | null> {
 		this.floor = controlFence(Math.max(this.floor, fence));
 
@@ -449,6 +455,7 @@ export class InputController {
 
 		if (revoked.isErr()) {
 			this.unanswered = fence;
+			await this.deps.clock.sleep(this.config.leaseMs + 2 * TICK_MS);
 
 			return null;
 		}

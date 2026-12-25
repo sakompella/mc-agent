@@ -399,6 +399,8 @@ export class GameSim implements GamePort {
 
 	async revoke(session: ControlSessionId, generation: number): PortResult<StopReceipt> {
 		await this.latency();
+
+		if (this.faults.take("dropStops")) return Result.err(new PortError({ message: "stop lost before it arrived" }));
 		const now = this.nowBridge();
 
 		if (session === this.session) {
