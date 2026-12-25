@@ -79,7 +79,7 @@ const retireRefusal = (edit: Edit, existing: Entry | undefined): string | null =
 
 	if (!oneLineOf(edit.retired, 300)) return "a retire says why in one line: superseded by PATH, or wrong: REASON";
 
-	return fairnessRefusal([edit.retired, ...edit.evidence.map((each) => each.what)].join("\n"));
+	return fairnessRefusal([edit.retired, ...edit.evidence.flatMap((each) => [each.run, each.what])].join("\n"));
 };
 
 /** Why an add or update's header and content are refused, or null: a one-line description, for a skill a one-line `run` and `prints`, the size limits and the fairness lint. */
@@ -92,7 +92,7 @@ const contentRefusal = (edit: Edit, learning: boolean): string | null => {
 	const limits = learning ? LEARNING_LIMITS : SKILL_LIMITS;
 
 	if (content.trim() === "" || content.split("\n").length > limits.lines || content.length > limits.chars) return `the content is empty or over ${limits.lines} lines or ${limits.chars} characters`;
-	const told = [edit.description, edit.run, edit.prints, ...edit.evidence.map((each) => each.what)].join("\n");
+	const told = [edit.description, edit.run, edit.prints, ...edit.evidence.flatMap((each) => [each.run, each.what])].join("\n");
 
 	return learning ? fairnessRefusal(`${told}\n${content}`) : fairnessRefusal(told, content);
 };

@@ -10,5 +10,6 @@ test("a retire is refused when its reason or its evidence holds what a player ca
 
 	expect(refused(retire)).toBeNull();
 	expect(refused({ ...retire, evidence: [{ run: "r", what: "died at 1204, 64, -388" }] })).toBe("fairness lint: has coordinates (three numbers in a row)");
+	expect(refused({ ...retire, evidence: [...retire.evidence, { run: "rcon shows the cave", what: "died" }] })).toBe("fairness lint: names RCON");
 	expect(refused({ ...retire, retired: "wrong: rcon shows the cave is lit" })).toBe("fairness lint: names RCON");
 });
