@@ -145,6 +145,11 @@ test("over ssh, sync-server copies server/ and the setup bundle, and setup runs 
 	expect(readFileSync(join(server, "server", "server.properties"), "utf8")).toContain(`rcon.password=${SITE.MC_RCON_PASSWORD}`);
 	expect(readFileSync(join(server, "server", "plugins", "lamo-telemetry.jar"), "utf8")).toBe("plugin-jar\n");
 	expect(existsSync(join(checkout.home, ".config"))).toBe(false);
+
+	const overridden = run(["bash", join(checkout.root, "tools", "mc.sh"), "sync-server"], { ...checkout.env(), MC_SERVER_PORT: "25600", MC_MAX_PLAYERS: "7" });
+
+	expect(overridden.code).toBe(0);
+	expect(readFileSync(join(server, "run", "site.env"), "utf8")).toMatch(/^MC_SERVER_PORT=25600$[^]*^MC_MAX_PLAYERS=7$/m);
 }, 60_000);
 
 test("sync-server of a named set builds its server from its own settings file", () => {
