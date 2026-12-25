@@ -134,7 +134,7 @@ const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 /**
  * The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded.
  * `server` stops the plugin's run and copies its file into the run directory, once, and cannot be interrupted: the attempt runs it as a finalizer too, so a run that
- * fails or is stopped by a second signal keeps its telemetry; its status is `lossy`, with the counts, when the plugin dropped events or failed to write them. It is kept
+ * fails or is stopped by a second signal keeps its telemetry; its status is `lossy`, with the counts, when the plugin dropped events or failed to write them, also when its file could not be copied (`events`). It is kept
  * beside the telemetry too (`SERVER_RECORDING`), for a run whose cleanup then fails.
  * `players` are tracked besides the set's player (a team run's).
  */
@@ -153,10 +153,12 @@ export const serverRecording = (runId: string, runDir: string, players: Readonly
 
 		const stop = Effect.gen(function* () {
 			const { dropped = 0, io_errors: ioErrors = 0 } = yield* overNewConnection(stopRun);
-			const events = yield* telemetry.events(serverRunId(runId));
+			const copied = yield* Effect.result(Effect.flatMap(telemetry.events(serverRunId(runId)), (events) => fs.writeFileString(`${runDir}/server.jsonl`, events)));
+			const uncopied = Result.isFailure(copied) ? `unavailable: ${copied.failure.message}` : undefined;
 
-			yield* fs.writeFileString(`${runDir}/server.jsonl`, events);
-			const recording = dropped + ioErrors === 0 ? { ...started.success, status: "ok" } : { ...started.success, status: LOSSY_TELEMETRY, dropped, io_errors: ioErrors };
+			const lossy = { ...started.success, status: LOSSY_TELEMETRY, dropped, io_errors: ioErrors };
+			const lost = uncopied === undefined ? lossy : { ...lossy, events: uncopied };
+			const recording = dropped + ioErrors === 0 ? { ...started.success, status: uncopied ?? "ok" } : lost;
 
 			yield* fs.writeFileString(`${runDir}/${SERVER_RECORDING}`, `${JSON.stringify(recording)}\n`);
 

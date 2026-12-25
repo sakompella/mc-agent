@@ -2,7 +2,7 @@ import { afterAll, expect, test } from "bun:test";
 import { existsSync, mkdirSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { type Ages, fakeMod } from "@lamo/tools/testing/fake-control";
-import { Cause, Deferred, Effect, Exit, Fiber, Result, Scope } from "effect";
+import { Cause, Deferred, Effect, Exit, Fiber, Layer, Result, Scope } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { programmingAgent } from "../src/programming-agent.ts";
 import { type Contestant, human } from "../src/contestant.ts";
@@ -13,6 +13,7 @@ import type { Site } from "../src/stage.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
 import { drawScene } from "../src/scene-draw.ts";
 import { TASKS } from "../src/tasks.ts";
+import { Telemetry, TelemetryUnavailable } from "../src/telemetry.ts";
 import { RunFailed } from "../src/world-backup.ts";
 import { PLAYER, rig, TELEMETRY } from "./runner-rig.ts";
 
@@ -206,6 +207,17 @@ test("a run whose server telemetry dropped events records it as lossy and is not
 
 	expect(Exit.isSuccess(exit)).toBe(true);
 	expect(recordOf(runDir)).toMatchObject({ recordings: { server: { status: "lossy", dropped: 3 } }, validity: { status: "telemetry-lost" } });
+});
+
+test("a run whose server telemetry dropped events and then could not be copied is still no valid score, and its record says both (#329)", async () => {
+	const rigged = rig(mod.url, undefined, 0, 3);
+	const unread = Layer.succeed(Telemetry, Telemetry.of({ events: () => Effect.fail(new TelemetryUnavailable({ reason: "no such file" })) }));
+	const { exit, runDir } = await trial({ rigged: { ...rigged, services: Layer.merge(rigged.services, unread) } });
+	const server = { status: "lossy", dropped: 3, events: "unavailable: no such file" };
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(recordOf(runDir)).toMatchObject({ recordings: { server }, validity: { status: "telemetry-lost" } });
+	expect(JSON.parse(readFileSync(join(runDir, "server-recording.json"), "utf8"))).toMatchObject(server);
 });
 
 test("a scored run's record summarizes the resources the evaluator sampled while it played", async () => {
