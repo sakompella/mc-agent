@@ -124,6 +124,10 @@ test("a team's player, whose record has no flat row, is shown by its own track i
 	).toEqual([["20261121-134549-team-lamo_b", 3]]);
 });
 
+test("a run whose telemetry has none of its player's positions is left out", async () => {
+	expect(await shownIn({ "20261121-100000-other": { "result.json": JSON.stringify({ ...inArena("x"), player: "lamo_c" }), "server.jsonl": telemetry(900, 110) } })).toEqual([]);
+});
+
 test("telemetry that lost events still shows what it kept, and a file without its first line leaves out only its own run", async () => {
 	const run = (server: Readonly<Record<string, string | number>>) => JSON.stringify({ ...inArena("x"), server });
 
