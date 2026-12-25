@@ -88,6 +88,10 @@ test("a turn that writes the program it runs is judged by the calls the program 
 	expect([heredoc(program("await mcsdk.bot.walk({ forward: 1 });")), written(program("await mcsdk.bot.walk({ forward: 1 });"))].map(chatter)).toEqual([false, false]);
 	expect(chatter(heredoc(program("await chop();", 'import { chop } from "./chop.ts";')))).toBe(false);
 	expect(chatter(heredoc(program(""), "bun run code/say.ts && bun run code/chop.ts"))).toBe(false);
+	expect(chatter(heredoc(program("await mcsdk.core.gui.click({ target: { slot: 1 }, screen: 3 });")))).toBe(false);
+	expect(chatter(heredoc(program("await mcsdk.reflex.run(dodge);")))).toBe(false);
+	expect(chatter(heredoc(program(""), "bun run /library/skills/say.ts"))).toBe(false);
+	expect(chatter(heredoc(program(""), "bun run /work/code/say.ts"))).toBe(true);
 	expect(chatter(bash(`cat >> code/chop.ts <<'EOF'\n${program("")}\nEOF\nbun run code/chop.ts`, 0))).toBe(false);
 });
 

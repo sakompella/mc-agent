@@ -1,4 +1,3 @@
-import { basename } from "node:path";
 import type { AssistantMessage, Message } from "../../../sandbox/src/records.ts";
 import { valueText } from "./flags.ts";
 import { answersNudge, isNudge, isTextOnly } from "./nudge.ts";
@@ -28,8 +27,8 @@ export const idles = (messages: readonly Message[], play: Play, at: number): boo
 	return busyAt(play, message.timestamp) === false;
 };
 
-/** A call on the SDK in a turn's code: `core.say(`, `mcsdk.core.observe(`, `bot.walk(`. */
-const SDK_CALL = /\b(?:core|bot)\.(\w+)\s*\(/g;
+/** A call on the SDK in a turn's code: `core.say(`, `mcsdk.core.observe(`, `bot.walk(`, `core.gui.click(`, `reflex.run(`. */
+const SDK_CALL = /\b(?:core|bot|gui|reflex)\.(\w+)\s*\(/g;
 
 /** SDK calls that neither act in the game nor say anything: they read, take control or report back. */
 const QUIET_CALLS = new Set(["takeControl", "releaseControl", "observe", "state", "notify", "events", "waitFor", "say"]);
@@ -48,14 +47,21 @@ const CHAT_OBJECTIVE = /\b(?:say|says|said|tell|answer|chat|reply|narrate|announ
 
 const callText = (message: AssistantMessage): string => message.content.flatMap((part) => (part.type === "toolCall" ? Object.values(part.arguments).map(valueText) : [])).join("\n");
 
+/** Whether `run`, as one command names a program, may be the file `written`, as another does, from the same or another folder: `say.ts` and `code/say.ts`, not `/library/skills/say.ts`. */
+const mayBe = (run: string, written: string): boolean => {
+	const [one, other] = [run, written].map((path) => `/${path.replace(/^(?:\.?\/)+/, "")}`);
+
+	return one !== undefined && other !== undefined && (one.endsWith(other) || other.endsWith(one));
+};
+
 /** Whether `message`, with the text `code` of its calls, runs a program whose calls it does not show: one it did not write itself, or one that imports another file. */
 const runsUnseen = (message: AssistantMessage, code: string): boolean => {
-	const files = (pattern: RegExp): string[] => [...code.matchAll(pattern)].map((match) => basename(match[1] ?? ""));
-	const saved = message.content.flatMap((part) => (part.type === "toolCall" && part.name === "write" ? [basename(valueText(part.arguments["path"] ?? ""))] : []));
-	const written = new Set([...files(PROGRAM_WRITTEN), ...saved]);
+	const files = (pattern: RegExp): string[] => [...code.matchAll(pattern)].map((match) => match[1] ?? "");
+	const saved = message.content.flatMap((part) => (part.type === "toolCall" && part.name === "write" ? [valueText(part.arguments["path"] ?? "")] : []));
+	const written = [...files(PROGRAM_WRITTEN), ...saved];
 	const run = files(PROGRAM_RUN);
 
-	return run.some((file) => !written.has(file)) || (run.length > 0 && FILE_IMPORT.test(code));
+	return run.some((file) => !written.some((each) => mayBe(file, each))) || (run.length > 0 && FILE_IMPORT.test(code));
 };
 
 /**
