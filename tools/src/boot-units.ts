@@ -48,7 +48,8 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 	const mc = (...verb: ReadonlyArray<Word>) => command(join(root, "tools", "mc.sh"), "--set", SET, ...verb);
 
 	const supervised = (restart: "on-failure" | "always", restartSeconds: number, ...more: ReadonlyArray<string>): ReadonlyArray<string> => [
-		line("WorkingDirectory", root),
+		// systemd reads the rest of the line as the path, so quotes would be part of it.
+		`WorkingDirectory=${root.replaceAll("%", "%%")}`,
 		`Restart=${restart}`,
 		`RestartSec=${restartSeconds}`,
 		...more,

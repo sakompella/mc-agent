@@ -3,6 +3,7 @@ import { basename, join } from "node:path";
 import { FIRST_BRIDGE_PORT, gameForward, macOf, provision, startClient } from "./clients/provision.ts";
 import { bridgeUp, type Clients, clientsOf, command, die, get, given, lock, mcSh, nextFree, onHost, PLAYER_NAME, playedBy, requireSet, secret, setFile, setFiles } from "./clients/sets.ts";
 import { chomp, type Environment, err, Exit, must, out, pipe, run, waitFor, words } from "./mc/process.ts";
+import { join as joinWords, quote } from "./shell.ts";
 import { CHECKOUT } from "./tool.ts";
 
 const USAGE = `# Many clients on one server: one command adds, removes or lists a player's hidden client on a Mac (RUNBOOK.md, "Many clients").
@@ -97,13 +98,14 @@ const rename = async (clients: Clients, [set = "", name = ""]: ReadonlyArray<str
 	writeFileSync(file, readFileSync(file, "utf8").replace(/^MC_PLAYER=.*$/gm, `MC_PLAYER=${name}`));
 
 	// The Mac's copy of the settings, and the client's game directory, which keeps its options and caches under the player's name.
-	const sets = `${syncDir}/run/sets`;
-	const games = `${syncDir}/run/client`;
+	const settings = quote(`${syncDir}/run/sets/${set}.env`);
+	const changed = quote(`${syncDir}/run/sets/${set}.env.new`);
+	const [before, after] = [old, name].map((player) => quote(`${syncDir}/run/client/${player}`));
 
 	await onHost(
 		clients,
 		ssh,
-		`umask 077; sed 's/^MC_PLAYER=.*/MC_PLAYER=${name}/' ${sets}/${set}.env > ${sets}/${set}.env.new && mv ${sets}/${set}.env.new ${sets}/${set}.env && { [[ -e ${games}/${name} || ! -e ${games}/${old} ]] || mv ${games}/${old} ${games}/${name}; }`,
+		`umask 077; sed 's/^MC_PLAYER=.*/MC_PLAYER=${name}/' ${settings} > ${changed} && mv ${changed} ${settings} && { [[ -e ${after} || ! -e ${before} ]] || mv ${before} ${after}; }`,
 	);
 	await startClient(clients, set, server, name);
 	out(`renamed: set ${set} plays as ${name} on ${server} (was ${old})\n`);
@@ -203,7 +205,9 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 		if (world === `${clients.home}/lamo/server-${name}`) rmSync(world, { recursive: true, force: true });
 	}
 
-	await onHost(clients, ssh, `rm -rf ${syncDir}/run/client/${player} ${syncDir}/run/sets/${name}.env ${syncDir}/run/sets/${name}.token ${syncDir}/run/launchd/dev.lamo.mc.${name}.client.plist`);
+	const files = [`run/client/${player}`, `run/sets/${name}.env`, `run/sets/${name}.token`, `run/launchd/dev.lamo.mc.${name}.client.plist`];
+
+	await onHost(clients, ssh, joinWords(["rm", "-rf", ...files.map((path) => `${syncDir}/${path}`)]));
 	rmSync(file, { force: true });
 	rmSync(join(clients.sets, `${name}.token`), { force: true });
 	out(`removed ${name}\n`);
@@ -230,7 +234,7 @@ const sync = async (clients: Clients, [hostArg]: ReadonlyArray<string>): Promise
 	const { ssh, syncDir } = macOf(requireSet(clients, host));
 	const tracked = await must(["git", "-C", clients.root, "ls-files", "-z", "tools/mc.sh", "tools/src"], { env: clients.env });
 
-	await pipe(["tar", "-C", clients.root, "-cf", "-", "--null", "-T", "-"], [...words(ssh), `tar -xf - -C ${syncDir}`], { env: clients.env, stdin: Buffer.from(tracked) });
+	await pipe(["tar", "-C", clients.root, "-cf", "-", "--null", "-T", "-"], [...words(ssh), `tar -xf - -C ${quote(syncDir)}`], { env: clients.env, stdin: Buffer.from(tracked) });
 	out(`tools/mc.sh and tools/src copied to set ${host}'s Mac checkout\n`);
 };
 

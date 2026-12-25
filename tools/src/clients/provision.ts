@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { Exit, must, out, run, waitFor, words } from "../mc/process.ts";
+import { quote } from "../shell.ts";
 import { bridgeUp, type Clients, command, die, get, given, joined, mcSh, nextFree, onHost, requireSet, secret, setFile, settingsIn } from "./sets.ts";
 
 /** The first bridge port of a set clients.sh makes. */
@@ -81,7 +82,7 @@ export const provision = async (clients: Clients, name: string, server: string, 
 
 	if (!ownServer) writeFileSync(tokenFile, `${secret()}\n`, { mode: 0o600 });
 
-	const macSettings = settingsIn(await onHost(clients, ssh, `cat ${syncDir}/run/sets/${host}.env`, { stdout: "pipe" }));
+	const macSettings = settingsIn(await onHost(clients, ssh, `cat ${quote(`${syncDir}/run/sets/${host}.env`)}`, { stdout: "pipe" }));
 	const macToken = `${dirname(macSettings.get("MC_CLIENT_TOKEN_FILE") ?? "")}/${name}.token`;
 	const serverFile = setFile(clients, server);
 	const gamePort = get(serverFile, "MC_SERVER_PORT");
@@ -96,8 +97,8 @@ export const provision = async (clients: Clients, name: string, server: string, 
 	const macFile = ["MC_SERVER_HOST=127.0.0.1", `MC_SERVER_PORT=${gamePort}`, `MC_PLAYER=${player}`, `MC_CLIENT_PORT=${port}`, `MC_CLIENT_TOKEN_FILE=${macToken}`];
 
 	writeFileSync(file, settings.map((line) => `${line}\n`).join(""), { mode: 0o600 });
-	await onHost(clients, ssh, `umask 077; mkdir -p ${syncDir}/run/sets; cat > ${syncDir}/run/sets/${name}.token`, { stdin: Bun.file(tokenFile) });
-	await onHost(clients, ssh, `umask 077; cat > ${syncDir}/run/sets/${name}.env`, { stdin: Buffer.from(macFile.map((line) => `${line}\n`).join("")) });
+	await onHost(clients, ssh, `umask 077; mkdir -p ${quote(`${syncDir}/run/sets`)}; cat > ${quote(`${syncDir}/run/sets/${name}.token`)}`, { stdin: Bun.file(tokenFile) });
+	await onHost(clients, ssh, `umask 077; cat > ${quote(`${syncDir}/run/sets/${name}.env`)}`, { stdin: Buffer.from(macFile.map((line) => `${line}\n`).join("")) });
 
 	if (!ownServer) await command(clients, server, `whitelist add ${player}`);
 

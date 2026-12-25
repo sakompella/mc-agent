@@ -56,6 +56,12 @@ test("the root of a checkout comes back from a unit's command line however it is
 		const files = unitFiles({ root, envFile: undefined, viewerHosts: ["127.0.0.1"] });
 		const exec = files.flatMap((file) => file.text.split("\n")).filter((line) => line.startsWith("ExecStart=") && line.includes("mc.sh"));
 
+		const directories = files.flatMap((file) => file.text.split("\n")).filter((line) => line.startsWith("WorkingDirectory="));
+
+		// systemd takes the whole value as the path: quotes would be part of it, and only `%` is escaped.
+		for (const line of directories) expect(line.slice(line.indexOf("=") + 1).replaceAll("%%", "%")).toBe(root);
+		expect(directories).toHaveLength(files.length);
+
 		for (const line of exec) expect(systemdWords(line.slice(line.indexOf("=") + 1))).toEqual(["/usr/bin/env", join(root, "tools", "mc.sh"), "--set", "%i", expect.any(String)]);
 	});
 });

@@ -301,6 +301,23 @@ test("remove of a set made by add stops its client and tunnel, takes it off the 
 	expect((await host.clients(["remove", "mac"])).stderr).toBe("clients.sh: mac was not made by clients.sh\n");
 });
 
+test("a Mac checkout whose path has a blank reaches the Mac's shell as one word in every command", async () => {
+	const host = await serverHost();
+
+	run(["sh", "-c", "git init -q && git add tools/mc.sh tools/src"], cleanEnvironment(), host.root);
+	added(host, bridgeServer('{"ok":true}').port);
+	host.players.push("lamo_q");
+	writeFileSync(join(host.sets, "lamo_p.env"), host.settings("lamo_p").replace("/mac/sync", "'/mac/my sync'"));
+	expect((await host.clients(["rename", "lamo_p", "lamo_q"])).code).toBe(0);
+	expect((await host.clients(["sync", "lamo_p"])).code).toBe(0);
+	expect((await host.clients(["remove", "lamo_p"])).code).toBe(0);
+	const paths = host.recorded().filter((line) => line.includes("my sync"));
+
+	expect(paths).toHaveLength(3);
+
+	for (const line of paths) expect(line.replaceAll(/'\/mac\/my sync[^' ]*'/g, "")).not.toContain("my sync");
+}, 30_000);
+
 test("remove of a set made by new-set stops its server and deletes the world it made, and no other directory", async () => {
 	const host = await serverHost();
 	const world = join(host.directory, "lamo", "server-lamo_n");
