@@ -78,7 +78,7 @@ internal object SightReader {
                     item = { litItemName(frame.level, entity, nightVision, darken) },
                     name = { (entity as? Player)?.gameProfile?.name() },
                     tag = entity.id,
-                    nameRange = if (entity.isDiscrete) Sight.SNEAKING_NAME_TAG_RANGE else Sight.NAME_TAG_RANGE,
+                    nameRange = nameTagRange(entity),
                 )
             }
         Sight.entities(
@@ -91,6 +91,9 @@ internal object SightReader {
             mc.mainRenderTarget.height,
         )
     }
+
+    /** How far off the game draws the name tag of [entity], were it a player. */
+    fun nameTagRange(entity: Entity): Double = if (entity.isDiscrete) Sight.SNEAKING_NAME_TAG_RANGE else Sight.NAME_TAG_RANGE
 
     /** The game id of a dropped item's item: never the stack's name, count or components. Null when it is not lit, or not an item. */
     private fun litItemName(level: Level, entity: Entity, nightVision: Boolean, darken: Int): String? {
