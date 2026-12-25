@@ -3,6 +3,7 @@ import { round } from "@lamo/core/python-numbers";
 import { availabilityOf, type startedOffWorld, statusOf } from "./availability.ts";
 import { peakRateOf, type VerifierSpec } from "./bench-scoring.ts";
 import type { AgentReport } from "./contestant.ts";
+import { milestoneFraction } from "./milestone-scoring.ts";
 import type { Validity, Verifier } from "./run-files.ts";
 import type { End, ScoreFields } from "./scoring.ts";
 
@@ -45,7 +46,7 @@ const combinedSamples = (all: ReadonlyArray<ScoreFields>): ReadonlyArray<readonl
 const kindFields = (spec: VerifierSpec, all: ReadonlyArray<ScoreFields>, milestones: Readonly<Record<string, number>>): Pick<ScoreFields, "rewards" | "bench"> =>
 	Match.value(spec).pipe(
 		Match.discriminatorsExhaustive("kind")({
-			Advancement: () => ({}),
+			Advancement: (goal) => (goal.milestones === undefined ? {} : { rewards: { milestone_fraction: milestoneFraction(goal.milestones, milestones) } }),
 			Unscored: () => ({}),
 			Score: () => ({}),
 			Holds: (holds) => (holds.holder === null ? {} : { bench: { most_held: Math.max(0, ...numbers(all, "most_held")) } }),
@@ -74,7 +75,7 @@ const kindFields = (spec: VerifierSpec, all: ReadonlyArray<ScoreFields>, milesto
 				const reached = steps.steps.filter((step) => step.name in milestones).length;
 
 				return {
-					rewards: { milestone_fraction: steps.steps.length === 0 ? 0 : round(reached / steps.steps.length, 3) },
+					rewards: { milestone_fraction: milestoneFraction(steps.steps, milestones) },
 					bench: { milestones_reached: reached, milestones_total: steps.steps.length },
 				};
 			},

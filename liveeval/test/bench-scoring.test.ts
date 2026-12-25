@@ -215,6 +215,13 @@ test("an advancement with milestones records each at the first poll the player h
 	const withSteps = feed(scoringOf(advancement("minecraft:story/enter_the_nether", MILESTONES), noChat), still(6, 1, [0, 0, 0]), reply);
 	const plain = feed(scoringOf(advancement("minecraft:story/enter_the_nether"), noChat), still(6, 1, [0, 0, 0]), reply);
 
-	expect([withSteps.end, withSteps.score.fields]).toEqual(["done", { done: true, time_to_done_s: 4, milestones: { stone_age: 1, acquire_hardware: 3 }, bench: {} }]);
+	expect([withSteps.end, withSteps.score.fields]).toEqual([
+		"done",
+		{ done: true, time_to_done_s: 4, milestones: { stone_age: 1, acquire_hardware: 3 }, rewards: { milestone_fraction: 1 }, bench: {} },
+	]);
 	expect([plain.end, plain.score.fields, plain.commands.length]).toEqual(["done", { done: true, time_to_done_s: 4, bench: {} }, 5]);
+
+	const short = feed(scoringOf(advancement("minecraft:story/enter_the_nether", MILESTONES), noChat), still(2, 1, [0, 0, 0]), reply);
+
+	expect([short.end, short.score.fields.done, short.score.fields.rewards]).toEqual([undefined, false, { milestone_fraction: 0.5 }]);
 });

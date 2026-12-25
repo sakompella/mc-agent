@@ -2,7 +2,7 @@ import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Effect, Match, Schema } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { type Chat, numbersIn } from "./chat.ts";
-import { Milestones, milestoneObjectives, milestoneScoring } from "./milestone-scoring.ts";
+import { milestoneFraction, Milestones, milestoneObjectives, milestoneScoring } from "./milestone-scoring.ts";
 import { countItem, deathCount, hasAdvancement, readPosition, readScore } from "./replies.ts";
 import { digest } from "./run-record.ts";
 import type { Scoring } from "./scoring.ts";
@@ -156,7 +156,10 @@ const advancementScoring = (spec: Spec<"Advancement">, doneAt: number | null = n
 			return advancementScoring(spec, done, spec.milestones === undefined ? seen : yield* firstSeen(player, at, spec.milestones, seen));
 		}),
 	end: () => doneOnce(doneAt),
-	fields: spec.milestones === undefined ? { done: doneAt !== null, time_to_done_s: doneAt, bench: {} } : { done: doneAt !== null, time_to_done_s: doneAt, milestones: seen, bench: {} },
+	fields:
+		spec.milestones === undefined
+			? { done: doneAt !== null, time_to_done_s: doneAt, bench: {} }
+			: { done: doneAt !== null, time_to_done_s: doneAt, milestones: seen, rewards: { milestone_fraction: milestoneFraction(spec.milestones, seen) }, bench: {} },
 });
 
 const holdsScoring = (spec: Spec<"Holds">, most = 0, doneAt: number | null = null): Scoring => ({

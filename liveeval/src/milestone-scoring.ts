@@ -172,6 +172,10 @@ const read = (spec: Milestones, progress: Progress, player: string, chat: Chat):
 		return { sums, markers, replies };
 	});
 
+/** The share of `steps` among the names in `reached`, a run's reward for progress beside `done`; 0 without steps. */
+export const milestoneFraction = (steps: ReadonlyArray<{ readonly name: string }>, reached: Readonly<Record<string, number>>): number =>
+	steps.length === 0 ? 0 : round(steps.filter((step) => step.name in reached).length / steps.length, 3);
+
 /**
  * The score of a `Milestones` verifier. `milestone_fraction`, the share of the steps reached, is the dense reward beside `done`. `bench.said` is there only for a
  * task with a `Reply` step: readers take its absence for a task that asks no question.
@@ -194,7 +198,7 @@ export const milestoneScoring = (spec: Milestones, chat: Chat, progress: Progres
 			done: doneAt !== null,
 			time_to_done_s: doneAt,
 			milestones: progress.reached,
-			rewards: { milestone_fraction: spec.steps.length === 0 ? 0 : round(reached / spec.steps.length, 3) },
+			rewards: { milestone_fraction: milestoneFraction(spec.steps, progress.reached) },
 			bench: spec.steps.some((each) => each.check.kind === "Reply") ? { ...counts, said } : counts,
 		},
 	};
