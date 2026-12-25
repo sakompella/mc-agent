@@ -7,17 +7,20 @@ import org.slf4j.Logger
  * Notices a client thread that has stopped ticking. [check] runs about once a second with the time of the latest client tick: once that tick is [stallMs] old
  * it reports the stall, once; once it is [hungMs] old it reports that, once; and when ticks come again it reports how long they stopped. A check that comes
  * more than [pauseMs] after the one before means the whole process was stopped (a machine asleep, SIGSTOP), not the client thread alone, so the tick's age
- * counts from that check instead.
+ * counts from that check instead. A client that has not ticked at all [startMs] after the first check is hung too.
  */
-internal class StallWatch(private val stallMs: Long, private val hungMs: Long, private val pauseMs: Long) {
+internal class StallWatch(private val stallMs: Long, private val hungMs: Long, private val pauseMs: Long, private val startMs: Long) {
     sealed interface Event {
         data class Stalled(val ageMs: Long) : Event
 
         data class Hung(val ageMs: Long) : Event
 
+        data class NeverTicked(val ageMs: Long) : Event
+
         data class Resumed(val stalledMs: Long) : Event
     }
 
+    private var firstCheck: Long? = null
     private var lastCheck: Long? = null
     private var resumedAt = Long.MIN_VALUE
 
@@ -30,7 +33,7 @@ internal class StallWatch(private val stallMs: Long, private val hungMs: Long, p
         lastCheck = now
         if (previous != null && now - previous > pauseMs) resumedAt = now
         val stalled = stalledAt
-        if (lastTickAt == null) return null
+        if (lastTickAt == null) return neverTicked(now)
         val age = now - maxOf(lastTickAt, resumedAt)
         return when {
             lastTickAt == stalled && age >= hungMs && !hungReported -> {
@@ -50,6 +53,13 @@ internal class StallWatch(private val stallMs: Long, private val hungMs: Long, p
             }
         }
     }
+
+    private fun neverTicked(now: Long): Event? {
+        val age = now - maxOf(firstCheck ?: now.also { firstCheck = it }, resumedAt)
+        if (age < startMs || hungReported) return null
+        hungReported = true
+        return Event.NeverTicked(age)
+    }
 }
 
 /**
@@ -63,13 +73,17 @@ internal class TickWatchdog(
     private val halt: (Int) -> Unit,
     private val log: Logger,
 ) {
-    private val watch = StallWatch(STALL_MS, HUNG_MS, PAUSE_MS)
+    private val watch = StallWatch(STALL_MS, HUNG_MS, PAUSE_MS, START_MS)
 
     fun check() {
         when (val event = watch.check(lastTickAt(), now())) {
             is StallWatch.Event.Stalled -> log.error("The client thread has not ticked for {} ms. Every thread:\n{}", event.ageMs, threadDump())
             is StallWatch.Event.Hung -> {
                 log.error("The client thread has not ticked for {} ms. Halting the JVM so that its supervisor restarts the client.", event.ageMs)
+                halt(HUNG_EXIT_CODE)
+            }
+            is StallWatch.Event.NeverTicked -> {
+                log.error("The client has not ticked {} ms after its start. Halting the JVM. Every thread:\n{}", event.ageMs, threadDump())
                 halt(HUNG_EXIT_CODE)
             }
             is StallWatch.Event.Resumed -> log.warn("The client thread ticks again after a {} ms stall", event.stalledMs)
@@ -83,6 +97,9 @@ internal class TickWatchdog(
         /** Far past a garbage collection or a world load, which block the client thread for seconds. */
         const val HUNG_MS = 60_000L
         const val PAUSE_MS = 5_000L
+
+        /** Far past a slow start, whose resource loading comes before the first tick. */
+        const val START_MS = 300_000L
         const val HUNG_EXIT_CODE = 70
         private const val PERIOD_MS = 1_000L
 
