@@ -1,5 +1,6 @@
 import { Result, TaggedError } from "better-result";
 import { type Static, type TSchema, Type } from "typebox";
+import { Compile, type Validator } from "typebox/compile";
 import { Value } from "typebox/value";
 import type { Json } from "./trace.ts";
 
@@ -15,10 +16,17 @@ const parsedJson = <E>(text: string, Invalid: new (args: { message: string }) =>
 	Result.try((): Json => JSON.parse(text)).mapError((): E => new Invalid({ message: `not JSON: ${text.slice(0, 80)}` }));
 
 /** A parser of one record's JSON text: text that is not JSON, or JSON of another shape, is an `Invalid` error naming the first place the record breaks its schema. */
-export const recordParser =
-	<S extends TSchema, E>(schema: S, Invalid: new (args: { message: string }) => E) =>
-	(text: string): Result<Static<S>, E> =>
-		parsedJson(text, Invalid).andThen((value): Result<Static<S>, E> => (Value.Check(schema, value) ? Result.ok(value) : Result.err(new Invalid({ message: firstBreak(schema, value) }))));
+export const recordParser = <S extends TSchema, E>(schema: S, Invalid: new (args: { message: string }) => E): ((text: string) => Result<Static<S>, E>) => {
+	/** Compiled at the first record, as a trace has 100,000 lines: interpreting the schema takes ten times as long as parsing the line. */
+	let compiled: Validator<{}, S> | undefined;
+
+	return (text) =>
+		parsedJson(text, Invalid).andThen((value): Result<Static<S>, E> => {
+			compiled ??= Compile(schema);
+
+			return compiled.Check(value) ? Result.ok(value) : Result.err(new Invalid({ message: firstBreak(schema, value) }));
+		});
+};
 
 /** The tag of the last revision with readers of the runs from before the REPL was removed. */
 export const REPL_ERA_READERS = "repl-era-readers-final";
