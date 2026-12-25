@@ -31,12 +31,13 @@ test("a KEY=value line gives its value however it is quoted, with or without a c
 });
 
 test("a # inside a word is part of it, as the shell reads it", () => {
-	const settings = Effect.runSync(parseSettings("lamo", "site.env", "MC_A=ab#cd\nMC_B='x'#y # a comment\nMC_C=# a comment\n"));
+	const settings = Effect.runSync(parseSettings("lamo", "site.env", "MC_A=ab#cd\nMC_B='x'#y # a comment\nMC_C= # a comment\nMC_D=#ef\n"));
 
 	expect([...settings]).toEqual([
 		["MC_A", "ab#cd"],
 		["MC_B", "x#y"],
 		["MC_C", ""],
+		["MC_D", "#ef"],
 	]);
 });
 
