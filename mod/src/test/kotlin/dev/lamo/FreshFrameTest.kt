@@ -4,6 +4,7 @@ import java.util.concurrent.atomic.AtomicInteger
 import java.util.concurrent.atomic.AtomicLong
 import kotlin.concurrent.thread
 import org.junit.jupiter.api.Assertions.assertEquals
+import org.junit.jupiter.api.Assertions.assertFalse
 import org.junit.jupiter.api.Assertions.assertTrue
 import org.junit.jupiter.api.Test
 
@@ -34,6 +35,12 @@ class FreshFrameTest {
     fun noFreshFrameWaitsUntilTheTimeout() {
         assertTrue(awaitFrameAfterTick(1, { null }, { wants.incrementAndGet() }, 20_000_000) >= 20_000_000)
         assertEquals(1, wants.get())
+    }
+
+    @Test
+    fun theNewestFrameOfAClientThatStoppedDrawingIsStaleOnceItsTickIs() {
+        assertFalse(isStaleFrame(10_000, 10_000 + HealthAnswer.STALE_TICK_MS))
+        assertTrue(isStaleFrame(10_000, 10_001 + HealthAnswer.STALE_TICK_MS))
     }
 
     private companion object {
