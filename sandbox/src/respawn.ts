@@ -21,8 +21,8 @@ export type Death = { seq: number; at: string; frame: string | null; respawn: Ac
 export type DeathWatch = {
 	events: Pick<EventStream, "read">;
 	observe: () => Promise<Observation | null>;
-	/** Whether the client shows the death screen now. */
-	onDeathScreen: () => Promise<boolean>;
+	/** What the client shows now, without a picture; null when it gives no frame. */
+	look: () => Promise<Pick<Observation, "screen"> | null>;
 	/** Keeps the death screen's frame viewable however many frames are observed after it, until `KEPT_DEATH_FRAMES` newer deaths. */
 	keep: (observation: Observation) => void;
 	respawn: () => Promise<ActionOutcome>;
@@ -48,11 +48,18 @@ export const watchDeaths = (watch: DeathWatch) => {
 		return { ...seen, respawn };
 	};
 
-	/** Waits until the client no longer shows the death screen, up to `RESPAWN_SHOWN_MS`: it shows one until the server answers the press, and what is told of the death reads the screen. */
+	/** Whether a frame shows the client off the death screen. */
+	const gameShown = async (): Promise<boolean> => {
+		const shown = await watch.look();
+
+		return shown !== null && shown.screen?.kind !== "death";
+	};
+
+	/** Waits for a frame without the death screen, up to `RESPAWN_SHOWN_MS`: the client shows one until the server answers the press, and what is told of the death reads the screen. */
 	const respawned = async (): Promise<void> => {
 		const until = performance.now() + RESPAWN_SHOWN_MS;
 
-		while (watching && performance.now() < until && (await watch.onDeathScreen())) await Bun.sleep(50);
+		while (watching && performance.now() < until && !(await gameShown())) await Bun.sleep(50);
 	};
 
 	/**
