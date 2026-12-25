@@ -197,6 +197,25 @@ test("an old record stays its set's own while the environment puts the set on an
 	expect(copies(await setUpOn("lamo_t"))).toEqual(["restore", "save"]);
 });
 
+test("restore loads the arena's chunks and the backup's first, which a server that restarted no longer holds loaded (#345)", async () => {
+	let loads = 0;
+
+	const { site, game, services } = rig(NO_BRIDGE, (command) => {
+		if (command.startsWith("forceload add ")) loads += 1;
+
+		return command.startsWith("clone ") && loads < 2;
+	});
+
+	left(site.places.changes, COMPLETE);
+	await restoreLeftovers(site.places, site.set.player).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(copies(game.commands)).toEqual(["restore"]);
+	expect(existsSync(site.places.changes)).toBe(false);
+	expect(game.commands.filter((command) => command.startsWith("forceload remove "))).toEqual(
+		game.commands.flatMap((command) => (command.startsWith("forceload add ") ? [command.replace(" add ", " remove ")] : [])).toReversed(),
+	);
+});
+
 test("a restore killed while it clears the backup is finished by the next one, which does not copy the half-cleared backup over the arena (#345)", async () => {
 	let kills = true;
 

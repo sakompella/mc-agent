@@ -232,6 +232,10 @@ export const restoreBox = (places: Places) =>
 		const [x0, y0, z0, x1, y1, z1] = region;
 		const [bx0, bz0, bx1, bz1] = backupChunks(region, shell);
 
+		// A server that restarted since the save holds neither loaded, and it clones and fills only loaded chunks.
+		yield* send(`forceload add ${x0} ${z0} ${x1} ${z1}`);
+		yield* send(`forceload add ${bx0} ${bz0} ${bx1} ${bz1}`);
+
 		if (record.saving !== true) {
 			yield* send(`kill @e[type=minecraft:item,x=${x0},y=${y0},z=${z0},dx=${x1 - x0 + 1},dy=${y1 - y0 + 1},dz=${z1 - z0 + 1}]`);
 			yield* Effect.forEach(slabs(region), (slab) => clone(inBackup(slab, region), slab), { discard: true });
