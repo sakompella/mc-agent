@@ -41,7 +41,11 @@ const NO_CACHE = { "Cache-Control": "no-cache" };
 type Headers = Readonly<Record<string, string>>;
 
 const send = (status: number, body: Uint8Array | string, contentType: string, headers: Headers = {}): HttpServerResponse.HttpServerResponse =>
-	HttpServerResponse.uint8Array(Predicate.isString(body) ? new TextEncoder().encode(body) : body, { status, contentType, headers: { "X-Content-Type-Options": "nosniff", ...headers } });
+	HttpServerResponse.uint8Array(Predicate.isString(body) ? new TextEncoder().encode(body) : body, {
+		status,
+		contentType,
+		headers: { "X-Content-Type-Options": "nosniff", "Content-Security-Policy": "frame-ancestors 'none'", ...headers },
+	});
 
 const text = (status: number, body: string): HttpServerResponse.HttpServerResponse => send(status, body, "text/plain");
 

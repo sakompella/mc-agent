@@ -173,5 +173,8 @@ test("a request under a name the viewer is not served at is refused, whatever it
 	}
 
 	for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `hp:${port}`, `100.64.0.7:${port}`, `hp.tail1234.ts.net:${port}`, `[::1]:${port}`]) expect((await under(host)).status).toBe(200);
-	expect((await fetch(`${base}/api/runs`)).headers.get("x-content-type-options")).toBe("nosniff");
+	const { headers } = await fetch(`${base}/api/runs`);
+
+	expect(headers.get("x-content-type-options")).toBe("nosniff");
+	expect(headers.get("content-security-policy")).toBe("frame-ancestors 'none'");
 });
