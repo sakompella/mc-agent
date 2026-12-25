@@ -22,6 +22,7 @@ import net.minecraft.world.phys.shapes.CollisionContext
 internal object SightReader {
     private val crosshairTimer = ReadTimer("Crosshair")
     private val entitiesTimer = ReadTimer("Entities in view")
+    private val targets = TargetChanges()
 
     /** The thing under the crosshair, from the ray through the screen centre as far as the frame draws, or null when there is no read. */
     fun crosshair(mc: Minecraft): CrosshairReport? = crosshairTimer.time {
@@ -34,6 +35,7 @@ internal object SightReader {
         val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), boxes, eye, ahead, frame.range)
         Sight.crosshair(
             sample,
+            targets,
             nameOf = { stop -> if (stop is Stop.Entity) kind(pickable[stop.index]) else surfaceName(frame.level, stop) },
             reachOf = { stop -> if (stop is Stop.Entity) frame.player.entityInteractionRange() else frame.player.blockInteractionRange() },
         )

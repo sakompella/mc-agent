@@ -88,6 +88,8 @@ export class World {
 	air: number | null = null;
 	/** The distance in whole blocks the crosshair reports for the log: a real one flickers with the feet's place. */
 	crosshairBlocks = 1;
+	/** How often the block under the crosshair became another one, as the mod counts it; undefined as an older mod, which does not say. */
+	targetChanges?: number;
 	target: Rendered["target"] = "tree";
 	/** Columns of blocks the player walks among, in place of the one tree: the crosshair, the visible surfaces, walking and mining follow them. */
 	grove: GroveBlock[] | null = null;
@@ -243,7 +245,9 @@ export class World {
 	crosshair(): Crosshair {
 		if (this.grove !== null) return groveCrosshairOf(this.sight);
 
-		return this.target === "tree" && this.distance <= NEAR_BLOCKS ? { kind: "target", name: "oak_log", blocks: this.crosshairBlocks, inReach: true } : { kind: "nothing" };
+		return this.target === "tree" && this.distance <= NEAR_BLOCKS
+			? { kind: "target", name: "oak_log", blocks: this.crosshairBlocks, inReach: true, targetChanges: this.targetChanges }
+			: { kind: "nothing" };
 	}
 
 	/** The feet from the world spawn to a tenth, as the mod reports them to a run with the `coordinates` read; the height is the world's. */

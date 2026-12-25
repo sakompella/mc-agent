@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attackDrive } from "../../mcsdk/src/attack.ts";
+import { type CountedCrosshair, takeTargetChanges } from "../../mcsdk/src/crosshair-target.ts";
 import { mineStep } from "../../mcsdk/src/mining.ts";
 import { heldStep, type StepKit } from "../../mcsdk/src/steps.ts";
 import type { Applied, Core, Crosshair, Held, HelperRead, Observation, Outcome } from "../../mcsdk/src/public.ts";
@@ -131,6 +132,23 @@ test("mine ends at the first block it breaks, though the next block behind it ha
 	expect(after.endedBy).toBe("until");
 	expect(played.holds).toBe(1);
 	expect(played.stops).toHaveLength(1);
+});
+
+test("mine ends at the first block it breaks, though the next one has the same name at the same whole distance, where the client counts the blocks the crosshair was on", async () => {
+	const { kit, played } = fakeKit((poll) => {
+		const crosshair: CountedCrosshair = { kind: "target", name: "stone", blocks: 3, inReach: true, targetChanges: poll < 4 ? 7 : 8 };
+
+		takeTargetChanges({ crosshair });
+
+		return { ...FRAME, crosshair };
+	});
+
+	const mined = (await mineStep(kit, { maxMs: 5000, pickupMs: 0 })).unwrap("mine");
+	const after = (await mined.after).unwrap("after");
+
+	expect(after.endedBy).toBe("until");
+	expect(played.polls).toHaveLength(4);
+	expect(after.changed.crosshair).toBeUndefined();
 });
 
 test("mine's pickup wait polls only the reads that show dropped items, and observes once for the frame it ends on", async () => {

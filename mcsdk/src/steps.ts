@@ -102,8 +102,11 @@ type Ending = { by: StepEnd | null; failure: PlumbingError | null };
  */
 export type Drive = { button: Button; walks?: never; pickupMs?: number; clickEveryMs?: number } | { keys: MoveKeys; walks: boolean; pickupMs?: never; clickEveryMs?: never };
 
-/** A held step's options: the caller's, and `needs`, the reads its `until` looks at; an `until` without `needs` gets every read the bot has. */
-export type HeldOptions = StepOptions & { needs?: readonly HelperRead[] };
+/**
+ * A held step's options: the caller's; `ends`, which ends the step as `until` does from the whole frame, of which `until` sees the state and the changes; and `needs`, the
+ * reads that `until` and `ends` look at: an `until` without `needs` gets every read the bot has.
+ */
+export type HeldOptions = StepOptions & { ends?: (now: Seen) => boolean; needs?: readonly HelperRead[] };
 
 /** The reads a held step's polls ask for: the height grid where a walk's lava, water or drop guard is on, and what `until` needs. */
 const pollReads = (drive: Drive, { until, needs, guards = {} }: HeldOptions): HelperRead[] => {
@@ -197,6 +200,8 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 					if (performance.now() - still.at >= BLOCKED_MS && still.frames.size >= BLOCKED_FRAMES) return "blocked";
 				}
 			}
+
+			if (options.ends?.(now) === true) return "until";
 
 			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return "until";
 			last = now;

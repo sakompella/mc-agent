@@ -8,6 +8,7 @@ import { aiMember } from "./ai.ts";
 import { interactCore } from "./interact.ts";
 import type { Mcsdk, Core, Applied, ControlStatus, Held, HelperRead, ObservationFor, ObserveArgs, Outcome, StateDump, Settled, TakeControlOptions } from "./public.ts";
 import type { BrokerRequest, BrokerRequests, Hello, Papercut, WireObservation, WireOutcome } from "./public-broker.ts";
+import { takeTargetChanges } from "./crosshair-target.ts";
 import { createEvents, createWaitFor } from "./events.ts";
 import { refusalError, type Refusal } from "./refusal.ts";
 
@@ -89,7 +90,18 @@ const brokerConnection = (socketPath: string, hello: () => Hello) => {
 			});
 		});
 
-	return { exchange: async (request: BrokerRequest, idle = false): Promise<Answer> => exchange(await (opened ??= open()), request, idle) };
+	return {
+		exchange: async (request: BrokerRequest, idle = false): Promise<Answer> => {
+			const answer = await exchange(await (opened ??= open()), request, idle);
+
+			if (request.kind === "observe" && answer.ok) {
+				// SAFETY: the broker answers `observe` with a `WireObservation`.
+				takeTargetChanges(answer.result as WireObservation);
+			}
+
+			return answer;
+		},
+	};
 };
 
 /** The SDK as one execution over the broker at `socketPath`, which says `hello()` in its `hello` when its connection opens at the first call. */
