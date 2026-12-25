@@ -1,3 +1,4 @@
+import { isIP } from "node:net";
 import { join } from "node:path";
 import { Effect, Option, Predicate, Result, Schema } from "effect";
 import { HttpServerRequest, HttpServerResponse } from "effect/http";
@@ -40,7 +41,7 @@ const NO_CACHE = { "Cache-Control": "no-cache" };
 type Headers = Readonly<Record<string, string>>;
 
 const send = (status: number, body: Uint8Array | string, contentType: string, headers: Headers = {}): HttpServerResponse.HttpServerResponse =>
-	HttpServerResponse.uint8Array(Predicate.isString(body) ? new TextEncoder().encode(body) : body, { status, contentType, headers });
+	HttpServerResponse.uint8Array(Predicate.isString(body) ? new TextEncoder().encode(body) : body, { status, contentType, headers: { "X-Content-Type-Options": "nosniff", ...headers } });
 
 const text = (status: number, body: string): HttpServerResponse.HttpServerResponse => send(status, body, "text/plain");
 
@@ -281,10 +282,22 @@ const decide = (request: HttpServerRequest.HttpServerRequest, site: Site) =>
 		return yield* json(Decision, decision);
 	}).pipe(Effect.catchTag("RecordUnreadable", (error) => Effect.succeed(failed(error))));
 
+/**
+ * Whether `host`, a request's `Host`, is an address or a name only this network gives the viewer: an IP address, a name without a dot, or a tailnet name. Any other is a
+ * public name, which its owner can point here to read the viewer from a page of theirs (DNS rebinding).
+ */
+const isOwnHost = (host: string | undefined): boolean => {
+	const url = URL.parse(`http://${host ?? ""}`);
+
+	return url !== null && (isIP(url.hostname.replace(/^\[|\]$/g, "")) !== 0 || !url.hostname.includes(".") || url.hostname.endsWith(".ts.net"));
+};
+
 /** The viewer's answer to one request. */
 export const app = (site: Site) =>
 	Effect.gen(function* () {
 		const request = yield* HttpServerRequest.HttpServerRequest;
+
+		if (!isOwnHost(request.headers["host"])) return text(403, "the viewer is not served under that name");
 		const url = new URL(request.url, "http://viewer");
 		const path = unquote(url.pathname);
 

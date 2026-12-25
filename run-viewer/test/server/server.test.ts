@@ -162,3 +162,16 @@ test("a run's replay answers with its GUI events, and a run without one says why
 	expect(answer.status).toBe(404);
 	expect(await answer.text()).toBe(`run ${RUN} has no run record`);
 });
+
+test("a request under a name the viewer is not served at is refused, whatever it asks, so a page that points its own name here reads nothing", async () => {
+	const under = (host: string, init: RequestInit = {}) => fetch(`${base}/api/runs`, { ...init, headers: { Host: host, Origin: `http://${host}` } });
+	const { port } = new URL(base);
+
+	for (const host of [`evil.example:${port}`, "evil.example", "127.0.0.1.evil.example", "hp.ts.net.evil.example"]) {
+		expect((await under(host)).status).toBe(403);
+		expect((await under(host, { method: "POST" })).status).toBe(403);
+	}
+
+	for (const host of [`127.0.0.1:${port}`, `localhost:${port}`, `hp:${port}`, `100.64.0.7:${port}`, `hp.tail1234.ts.net:${port}`, `[::1]:${port}`]) expect((await under(host)).status).toBe(200);
+	expect((await fetch(`${base}/api/runs`)).headers.get("x-content-type-options")).toBe("nosniff");
+});
