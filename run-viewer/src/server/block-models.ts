@@ -245,10 +245,14 @@ const variantMatches = (key: string, properties: ReadonlyMap<string, string>): b
 		return properties.get(name) === value;
 	});
 
-/** The models a blockstate file gives a state: the first variant it matches, or every multipart piece whose condition holds. */
+/** The variant a state matches. The telemetry names a placed block without its properties: such a state gets the upright variant of a log or pillar, else the first. */
+const variantOf = (keys: ReadonlyArray<string>, properties: ReadonlyMap<string, string>): string | undefined =>
+	keys.find((each) => variantMatches(each, properties)) ?? (properties.size === 0 ? (keys.find((each) => each === "axis=y") ?? keys[0]) : undefined);
+
+/** The models a blockstate file gives a state: those of its variant, or every multipart piece whose condition holds. */
 export const modelsFor = (blockstate: Blockstate, properties: ReadonlyMap<string, string>): ReadonlyArray<Placed> => {
 	if (blockstate.variants !== undefined) {
-		const key = Object.keys(blockstate.variants).find((each) => variantMatches(each, properties));
+		const key = variantOf(Object.keys(blockstate.variants), properties);
 		const apply = key === undefined ? undefined : blockstate.variants[key];
 
 		return apply === undefined ? [] : Option.toArray(Option.fromUndefinedOr(first(apply)));
