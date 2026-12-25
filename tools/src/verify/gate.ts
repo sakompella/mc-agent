@@ -3,7 +3,10 @@ import type { StepIo, Steps } from "./steps.ts";
 
 const IMAGES = ["sandbox-image", "sandbox-probe-image"];
 
-const SANDBOX_TESTS = ["timeout", "1800", "bun", "test", "--cwd", "sandbox", "--timeout", "60000"];
+/** A test's limit in ms. Bun's own 5 s fails tests that take 0.2 s alone when the host is busy. */
+const TEST_LIMIT = ["--timeout", "60000"];
+
+const SANDBOX_TESTS = ["timeout", "1800", "bun", "test", "--cwd", "sandbox", ...TEST_LIMIT];
 
 /** Builds the sandbox images with Nix, out-links in `scratch` (the run's scratch directory, from the checkout root), and loads them into the checkout's launcher store; quick once Nix has built them for these inputs. */
 const loadImages = async (io: StepIo, scratch: string): Promise<boolean> => {
@@ -44,7 +47,7 @@ const endActRuntimes = async (io: StepIo, root: string): Promise<boolean> => {
 export const testSteps = async (steps: Steps, root: string, packages: readonly string[], platform: NodeJS.Platform, scratch: string): Promise<void> => {
 	for (const name of packages) {
 		if (name !== "sandbox") {
-			await steps.step(`test ${name}`, (io) => io.run(["timeout", "900", "bun", "run", "--cwd", name, "test"]));
+			await steps.step(`test ${name}`, (io) => io.run(["timeout", "900", "bun", "run", "--cwd", name, "test", ...TEST_LIMIT]));
 
 			continue;
 		}
