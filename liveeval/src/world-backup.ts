@@ -266,7 +266,8 @@ export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell
 	});
 
 /**
- * Unfreezes the server, which a killed run of any kind may have left frozen, then puts the region back and then the recorded spawnpoint, the second even when the first fails.
+ * Unfreezes the server and has it save, which a killed run of any kind may have left it not doing, then puts the region back and then the recorded spawnpoint, the second even when
+ * the first fails.
  * Refused while an inventory check of a set on the server needs recovery, unless `inventoryCheck`: that is the check itself.
  */
 export const restoreWorld = (places: Places, mainPlayer: string, inventoryCheck = false) =>
@@ -277,6 +278,7 @@ export const restoreWorld = (places: Places, mainPlayer: string, inventoryCheck 
 
 		if (pending !== undefined) return yield* new RunFailed({ reason: `inventory check needs recovery; run LAMO_SET=${pending.set} bun tools/src/inventory-check.ts --restore first` });
 		yield* send(UNFREEZE);
+		yield* send("save-on");
 		const box = yield* Effect.exit(restoreBox(places));
 		const respawn = yield* Effect.exit(restoreRespawn(places, mainPlayer, mainPlayer, false));
 

@@ -41,13 +41,14 @@ const protectionRule = (protection: number | undefined): Pick<TaskSection, "rule
 	return { rules: { respawn_protection_s: protection } };
 };
 
-/** Unfreezes the server, which a killed run may have left frozen, then evacuates and unloads the task world, each attempted. The recovery record is dropped only when all three worked. */
+/** Unfreezes the server and has it save, which a killed run may have left it not doing, then evacuates and unloads the task world, each attempted. The recovery record is dropped only when all worked. */
 export const takeDownTaskWorld = (places: Places, forget: boolean) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
 		const failures = yield* attemptAll<Rcon>([
 			["unfreeze", send(UNFREEZE)],
+			["saving", send("save-on")],
 			...TASK_DIMENSIONS.map((world): Step<Rcon> => [`evacuate ${world}`, send(`execute in minecraft:${world} positioned 0 0 0 as @a[distance=0..] in ${OVERWORLD} run tp @s ${SPAWN_POSE}`)]),
 			["unload", unload],
 		]);

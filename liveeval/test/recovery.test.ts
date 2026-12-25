@@ -105,6 +105,23 @@ test("restore still takes the task world down when the arena cannot be put back,
 	expect(existsSync(site.places.benchWorld)).toBe(false);
 });
 
+test("a server that a run killed while it copied its world left not saving saves again before the next run, and after restore (#345)", async () => {
+	for (const record of ["benchWorld", "changes"] as const) {
+		const { site, game, services } = rig(NO_BRIDGE);
+
+		left(site.places[record], record === "benchWorld" ? { world: "bench_task", run_dir: "x" } : { box: REGION, backup_dx: 2000, shell: true });
+		await restoreLeftovers(site.places, site.set.player).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+		expect(game.commands).toContain("save-on");
+	}
+
+	const { site, game, services } = rig(NO_BRIDGE);
+
+	await Effect.gen(function* () {
+		yield* Effect.exit((yield* benchOn(site)).setUp(site.root));
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+	expect(game.commands).toContain("save-on");
+});
+
 /** A new site whose checkout has `lamo_t` and `lamo_u` on one server and `lamo_v` on another, and `on`, which runs a program on one of them as `liveeval` does: with the arena taken. */
 const threeSets = async () => {
 	const { site, game, services } = rig(NO_BRIDGE);
