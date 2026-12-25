@@ -53,6 +53,10 @@ class BlockView(val drawn: List<Box>, val collision: List<Box>, val fluid: Fluid
      */
     val sightBlocker: BlockView by lazy { if (occludes || collision.isNotEmpty()) BlockView(drawn, collision, null) else EMPTY }
 
+    /** What this block space is to a pick that passes through fluids. */
+    val withoutFluid
+        get() = if (fluid == null) this else BlockView(drawn, collision, null, occludes)
+
     companion object {
         val EMPTY = BlockView(emptyList(), emptyList(), null)
     }

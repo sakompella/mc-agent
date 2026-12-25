@@ -154,6 +154,30 @@ class SightTest {
         )
     }
 
+    @Test
+    fun theCrosshairGoesThroughWaterToWhatThePickReachesAndNamesTheWaterWhenThatIsNothing() {
+        val eye = Vector3(0.5, 0.5, 0.5)
+        fun report(stoneAt: Int?, picksFluids: Boolean = false, entities: List<Box> = emptyList()): Map<String, Any?> {
+            val world = VoxelWorld { _, _, z ->
+                when {
+                    z == stoneAt -> FULL_BLOCK
+                    z in 2..8 -> WATER_BLOCK
+                    else -> BlockView.EMPTY
+                }
+            }
+            val reachOf = { stop: Stop -> if (stop is Stop.Fluid && !picksFluids) 0.0 else playerReach }
+            val sample = Sight.picked(world, entities, eye, Vector3(0.0, 0.0, 1.0), 100.0, picksFluids, reachOf)
+            val names = { stop: Stop -> if (stop is Stop.Fluid) "water" else if (stop is Stop.Entity) "cod" else "stone" }
+            return Sight.crosshair(sample, TargetChanges(), names, reachOf)!!.wire() - "target_changes"
+        }
+
+        assertEquals(mapOf("name" to "stone", "blocks" to 3, "in_reach" to true), report(stoneAt = 3))
+        assertEquals(mapOf("name" to "water", "blocks" to 2, "in_reach" to false), report(stoneAt = 7))
+        assertEquals(mapOf("name" to "water", "blocks" to 2, "in_reach" to false), report(stoneAt = null))
+        assertEquals(mapOf("name" to "water", "blocks" to 2, "in_reach" to true), report(stoneAt = 3, picksFluids = true))
+        assertEquals(mapOf("name" to "cod", "blocks" to 2, "in_reach" to true), report(stoneAt = 7, entities = listOf(Box(0.2, 0.2, 2.8, 0.8, 0.8, 3.2))))
+    }
+
     @HegelTest
     fun theTargetCountGoesUpByOneExactlyWhenTheCrosshairIsOnAnotherBlockAndSaysNothingOfWhereItIs(tc: TestCase) {
         val spaces = tc.draw(lists(lists(integers().min(-3).max(3)).minSize(3).maxSize(3)).minSize(1).maxSize(12), "block spaces")

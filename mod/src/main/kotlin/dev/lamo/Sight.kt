@@ -155,6 +155,26 @@ object Sight {
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
 
     /**
+     * The ray of the game's pick: it goes through fluids to the block or entity behind, when that is within reach, unless what the player holds picks fluids
+     * ([picksFluids]). With nothing in reach behind it is the ray as the player sees it, which stops at the fluid.
+     */
+    fun picked(
+        world: VoxelWorld,
+        entities: List<Box>,
+        eye: Vector3,
+        ahead: Vector3,
+        range: Double,
+        picksFluids: Boolean,
+        reachOf: (Stop) -> Double,
+    ): RaySample {
+        val seen = RayCaster.cast(world, entities, eye, ahead, range)
+        if (picksFluids || seen.stop !is Stop.Fluid) return seen
+        val behind = RayCaster.cast({ x, y, z -> world.at(x, y, z).withoutFluid }, entities, eye, ahead, range)
+        val stop = behind.stop
+        return if (stop != null && behind.length <= reachOf(stop)) behind else seen
+    }
+
+    /**
      * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the game id of what stopped
      * it, [reachOf] the player's interaction range for it, in blocks (the game's block or entity range), and [targets] counts the blocks it was on. Null when
      * that name is not a plain game id (say, a modded one): no read.

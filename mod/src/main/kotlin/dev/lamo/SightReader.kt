@@ -3,10 +3,14 @@ package dev.lamo
 import net.minecraft.client.Minecraft
 import net.minecraft.client.renderer.entity.NoopRenderer
 import net.minecraft.core.BlockPos
+import net.minecraft.world.InteractionHand
 import net.minecraft.world.effect.MobEffects
 import net.minecraft.world.entity.Entity
 import net.minecraft.world.entity.item.ItemEntity
 import net.minecraft.world.entity.player.Player
+import net.minecraft.world.item.BoatItem
+import net.minecraft.world.item.Item
+import net.minecraft.world.item.Items
 import net.minecraft.world.level.Level
 import net.minecraft.world.level.block.Blocks
 import net.minecraft.world.phys.AABB
@@ -16,8 +20,8 @@ import net.minecraft.world.phys.shapes.CollisionContext
  * The crosshair and entities reads of the frame the game just drew, from the same view, fog range and screen masks as the height grid
  * ([HeightGridReader.drawnFrame]). Render thread only. An entity counts only if the player is shown it: not the first-person camera entity, not invisible to
  * the player, and with a renderer that draws something. Entities are placed where the frame drew them, at the frame's partial tick. The crosshair's ray ignores
- * screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at entities that can be picked, which it looks for only near the ray. The
- * math is in `Sight.kt` and `RayCaster.kt`.
+ * screen masks (the HUD's own crosshair is one) and, like the game's pick, stops only at entities that can be picked, which it looks for only near the ray, and
+ * goes through fluids ([Sight.picked]). The math is in `Sight.kt` and `RayCaster.kt`.
  */
 internal object SightReader {
     private val crosshairTimer = ReadTimer("Crosshair")
@@ -32,14 +36,25 @@ internal object SightReader {
         val alongRay = AABB(eye.x, eye.y, eye.z, eye.x + ahead.x * frame.range, eye.y + ahead.y * frame.range, eye.z + ahead.z * frame.range).inflate(2.0)
         val pickable = frame.level.getEntities(null, alongRay).filter { drawnToPlayer(mc, frame, it) && it.isPickable && !it.isSpectator }
         val boxes = pickable.map { box(it, frame.partialTick).inflated(it.pickRadius.toDouble()) }
-        val sample = RayCaster.cast(LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true), boxes, eye, ahead, frame.range)
+        val world = LevelVoxels(frame.level, CollisionContext.of(frame.player), onlyDrawn = true)
+        val picksFluids = InteractionHand.entries.any { picksFluids(frame.player.getItemInHand(it).item) }
+        val reachOf = { stop: Stop ->
+            when (stop) {
+                is Stop.Entity -> frame.player.entityInteractionRange()
+                is Stop.Block -> frame.player.blockInteractionRange()
+                is Stop.Fluid -> if (picksFluids) frame.player.blockInteractionRange() else 0.0
+            }
+        }
         Sight.crosshair(
-            sample,
+            Sight.picked(world, boxes, eye, ahead, frame.range, picksFluids, reachOf),
             targets,
             nameOf = { stop -> if (stop is Stop.Entity) kind(pickable[stop.index]) else surfaceName(frame.level, stop) },
-            reachOf = { stop -> if (stop is Stop.Entity) frame.player.entityInteractionRange() else frame.player.blockInteractionRange() },
+            reachOf = reachOf,
         )
     }
+
+    /** The items whose use picks a fluid where every other pick goes through it: they fill from it, or go on it. */
+    private fun picksFluids(item: Item) = item === Items.BUCKET || item === Items.GLASS_BOTTLE || item === Items.LILY_PAD || item is BoatItem
 
     /** The game id of the block or fluid [stop] met, as the crosshair names it; null for an entity, and for a block the game does not draw. */
     fun surfaceName(level: Level, stop: Stop): String? =
