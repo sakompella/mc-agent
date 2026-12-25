@@ -497,15 +497,16 @@ class SightTest {
         assertThrows(IllegalArgumentException::class.java) { SightedEntity("cow", ScreenBox(0.0, 0.0, 0.5, 0.5), "oak_log") }
     }
 
-    private fun person(kind: String, depth: Double, name: String?) =
-        Candidate(kind, Box(-0.3, 0.1, depth - 0.3, 0.3, 1.9, depth + 0.3), drawn = true, name = { name })
+    private fun person(kind: String, depth: Double, name: String?, nameRange: Double = Sight.NAME_TAG_RANGE) =
+        Candidate(kind, Box(-0.3, 0.1, depth - 0.3, 0.3, 1.9, depth + 0.3), drawn = true, name = { name }, nameRange = nameRange)
 
     @Test
-    fun aPlayerWithinSixtyFourBlocksCarriesItsNameAndOneBeyondDoesNot() {
+    fun aPlayerCarriesItsNameWithinSixtyFourBlocksAndOneWhoSneaksWithinThirtyTwo() {
         val rig = Rig(Vector3(0.0, 1.0, 0.0), 0.0, 0.0)
-        fun nameAt(depth: Double) =
-            Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", depth, "lamo_e5")), 200.0, 10_000, 10_000).entities.single().name
-        assertEquals(listOf("lamo_e5", null), listOf(60.0, 70.0).map(::nameAt))
+        fun nameAt(depth: Double, nameRange: Double) =
+            Sight.entities(rig.view, OPEN, NO_MASK, listOf(person("player", depth, "lamo_e5", nameRange)), 200.0, 10_000, 10_000).entities.single().name
+        assertEquals(listOf("lamo_e5", null), listOf(60.0, 70.0).map { nameAt(it, Sight.NAME_TAG_RANGE) })
+        assertEquals(listOf("lamo_e5", null), listOf(30.0, 40.0).map { nameAt(it, Sight.SNEAKING_NAME_TAG_RANGE) })
     }
 
     @Test

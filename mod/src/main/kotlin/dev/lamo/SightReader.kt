@@ -78,6 +78,7 @@ internal object SightReader {
                     item = { litItemName(frame.level, entity, nightVision, darken) },
                     name = { (entity as? Player)?.gameProfile?.name() },
                     tag = entity.id,
+                    nameRange = if (entity.isDiscrete) Sight.SNEAKING_NAME_TAG_RANGE else Sight.NAME_TAG_RANGE,
                 )
             }
         Sight.entities(
