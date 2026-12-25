@@ -3,7 +3,8 @@ import { closeSync, existsSync, openSync, readdirSync, readFileSync, readSync, s
 import { join } from "node:path";
 import { Context, Effect, Layer, Option, Predicate, Schema } from "effect";
 import { RESOURCES, resourceSamples } from "@lamo/liveeval/resource-record";
-import { parseJson, ResultRow } from "@lamo/liveeval/run-record";
+import { resultRow } from "@lamo/liveeval/run-files";
+import { parseJson, ResultRow, RunRecord } from "@lamo/liveeval/run-record";
 import { RecordUnreadable } from "@lamo/liveeval/run-records";
 import { fieldOf } from "@lamo/core/json";
 import { round } from "@lamo/core/python-numbers";
@@ -23,11 +24,21 @@ export type ResultRow = typeof ResultRow.Type;
 
 const decodeResult = Schema.decodeUnknownOption(ResultRow);
 
-/** A run's `result.json`; none when the evaluator wrote none, or wrote a row from before the REPL was removed, which `ResultRow` does not read. */
+const decodeRecord = Schema.decodeUnknownOption(RunRecord);
+
+/** The row of a run the evaluator wrote no `result.json` for, a team's player, from its `run.json`; none for a failed run. */
+const recordedRow = (evalDir: string): ResultRow | undefined => {
+	const text = readText(join(evalDir, "run.json"));
+	const record = text === undefined ? undefined : Option.getOrUndefined(decodeRecord(parseJson(text)));
+
+	return record?.outcome === "scored" ? resultRow(record) : undefined;
+};
+
+/** A run's `result.json`, or the same row from its record; none when the evaluator wrote neither, or wrote a row from before the REPL was removed, which `ResultRow` does not read. */
 export const readResult = (evalDir: string): ResultRow | undefined => {
 	const text = readText(join(evalDir, "result.json"));
 
-	return text === undefined ? undefined : Option.getOrUndefined(decodeResult(parseJson(text)));
+	return text === undefined ? recordedRow(evalDir) : Option.getOrUndefined(decodeResult(parseJson(text)));
 };
 
 const decodeSegment = Schema.decodeUnknownOption(Schema.Struct({ segment: Schema.optionalKey(Segment) }));
@@ -220,6 +231,7 @@ export const version = (runDir: string, evalDir: string): string => {
 		...["manifest.json", "session.sqlite", "session.sqlite-wal", "bash", "blobs"].map((name) => join(runDir, "records", name)),
 		join(runDir, "control", "trace.jsonl"),
 		join(evalDir, "result.json"),
+		join(evalDir, "run.json"),
 		join(evalDir, "client-frames", "index.jsonl"),
 		join(evalDir, "server.jsonl"),
 		join(evalDir, RESOURCES),

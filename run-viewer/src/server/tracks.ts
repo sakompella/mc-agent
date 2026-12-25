@@ -1,6 +1,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
+import { telemetryLost } from "@lamo/liveeval/availability";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import { Described, parseJson } from "@lamo/liveeval/run-record";
 import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
 import { fieldOf } from "@lamo/core/json";
@@ -39,21 +41,23 @@ export const readTrack = (events: ReadonlyArray<ServerEvent>, player: string, cl
 	};
 };
 
-/** What the evaluator measured of the server, when it kept the telemetry: `clock_offset_s` puts the server's times on the run's clock. */
+/** What the evaluator measured of the server, when it kept the telemetry, whole or with events lost: `clock_offset_s` puts the server's times on the run's clock. */
 const clockOffset = (result: ResultRow): number | undefined => {
 	const offset = fieldOf(result.server, "clock_offset_s");
+	const kept = fieldOf(result.server, "status") === "ok" || telemetryLost(result.server);
 
-	return fieldOf(result.server, "status") === "ok" && Predicate.isNumber(offset) ? offset : undefined;
+	return kept && Predicate.isNumber(offset) ? offset : undefined;
 };
 
 const TRACKS_KEPT = 256;
 
 const tracks = new Map<string, Track>();
 
-/** The run's track, or none when the evaluator kept no telemetry for it. A telemetry file never changes once written, so tracks are kept by its modification time. */
+/** The run's track, or none when the evaluator kept no telemetry for it or the file has lost its first line. A team player's is in the team run's telemetry. A telemetry file never changes once written, so tracks are kept by its modification time. */
 export const trackOf = (evalDir: string, result: ResultRow): Track | undefined => {
 	const offset = clockOffset(result);
-	const path = join(evalDir, "server.jsonl");
+	const team = fieldOf(result.bench ?? null, "team_run");
+	const path = join(serverDirOf(evalDir, Predicate.isString(team) ? team : undefined), "server.jsonl");
 	const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
 
 	if (offset === undefined || stat === undefined || !stat.isFile()) return undefined;
@@ -62,7 +66,10 @@ export const trackOf = (evalDir: string, result: ResultRow): Track | undefined =
 	const kept = tracks.get(key);
 
 	if (kept !== undefined) return kept;
-	const track = readTrack(serverEvents(readText(path) ?? ""), player, offset);
+	const events = serverEvents(readText(path) ?? "");
+
+	if (!events.some((event) => event.type === "run_start")) return undefined;
+	const track = readTrack(events, player, offset);
 
 	if (tracks.size >= TRACKS_KEPT) tracks.delete(tracks.keys().next().value ?? "");
 	tracks.set(key, track);

@@ -2,6 +2,7 @@ import { afterAll, beforeAll, expect, test } from "bun:test";
 import { mkdir, mkdtemp, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { runRecord } from "../../../liveeval/test/fixtures.ts";
 import { heatmap, parseFilters } from "../../src/server/tracks.ts";
 
 let root = "";
@@ -91,4 +92,46 @@ test("a named world shows its runs, the filters narrow them, and the default wor
 	expect(ask("world=arena").runs.map((run) => run.id)).toEqual(["20261023-100000-arena-before-descriptions", "20261025-100000-arena"]);
 	expect(ask("world=arena&since=2026-10-24").runs.map((run) => run.id)).toEqual(["20261025-100000-arena"]);
 	expect(ask("task=T3").world).toBe("template/T3/7");
+});
+
+/** The columns each run's player stood in, for the runs of a directory of their own. */
+const shownIn = async (runs: Readonly<Record<string, Readonly<Record<string, string>>>>) => {
+	const own = await mkdtemp(join(tmpdir(), "heatmap-runs-"));
+
+	try {
+		for (const [id, files] of Object.entries(runs)) {
+			await mkdir(join(own, id));
+			await Promise.all(Object.entries(files).map(([name, text]) => writeFile(join(own, id, name), text)));
+		}
+
+		return heatmap(own, parseFilters(new URLSearchParams("world=arena")), () => false).runs.map((run) => [run.id, run.cells.length]);
+	} finally {
+		await rm(own, { recursive: true, force: true });
+	}
+};
+
+test("a team's player, whose record has no flat row, is shown by its own track in the team's telemetry", async () => {
+	const player = runRecord({
+		runId: "20261121-134549-team-lamo_b",
+		sections: { trial: { player: "lamo_b" }, verifier: { bench: { team_run: "20261121-134549-team" } }, recordings: { server: { status: "ok", clock_offset_s: 0 } } },
+	});
+
+	expect(
+		await shownIn({
+			"20261121-134549-team": { "team.json": "{}", "server.jsonl": telemetry(900, 110) },
+			"20261121-134549-team-lamo_b": { "run.json": JSON.stringify(player), "description.json": description(`{"method": "region-clone", "region": [${ARENA.join(", ")}], "world_settings": []}`) },
+		}),
+	).toEqual([["20261121-134549-team-lamo_b", 3]]);
+});
+
+test("telemetry that lost events still shows what it kept, and a file without its first line leaves out only its own run", async () => {
+	const run = (server: Readonly<Record<string, string | number>>) => JSON.stringify({ ...inArena("x"), server });
+
+	expect(
+		await shownIn({
+			"20261121-100000-lossy": { "result.json": run({ status: "lossy", clock_offset_s: 0, dropped: 3 }), "server.jsonl": telemetry(900, 110) },
+			"20261121-110000-cut": { "result.json": run({ status: "ok", clock_offset_s: 0 }), "server.jsonl": telemetry(900, 110).split("\n").slice(1).join("\n") },
+			"20261121-120000-unavailable": { "result.json": run({ status: "unavailable: no plugin" }) },
+		}),
+	).toEqual([["20261121-100000-lossy", 3]]);
 });
