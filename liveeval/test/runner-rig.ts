@@ -30,6 +30,9 @@ export const fakeGame = (refuse: (command: string) => boolean = () => false, dro
 
 		if (command.includes(" if loaded ")) return "Test passed";
 
+		// The bedrock round the arena's backup.
+		if (command.startsWith("execute if block ")) return "Test passed";
+
 		if (command.startsWith("clone ")) return "Successfully cloned 10 block(s)";
 
 		if (command.startsWith("fill ")) return "Successfully filled 10 block(s)";

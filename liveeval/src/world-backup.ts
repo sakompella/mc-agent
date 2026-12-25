@@ -103,6 +103,13 @@ const backupChunks = (region: Box, shell: boolean): readonly [number, number, nu
 	return [bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad];
 };
 
+/** Whether the backup of `region` still has its bedrock shell, which goes when the backup is cleared: one block of each face. */
+const walledIn = (region: Box) =>
+	Effect.map(
+		Effect.forEach(shellFaces(backupCorner(region)), ([x, y, z]) => send(`execute if block ${x} ${y} ${z} ${SHELL_BLOCK}`)),
+		(replies) => replies.every((reply) => reply.includes("Test passed")),
+	);
+
 /** The file holds either its old text or the new, never half. */
 export const writeAtomic = (path: string, text: string): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
@@ -232,9 +239,19 @@ export const restoreBox = (places: Places) =>
 		const [x0, y0, z0, x1, y1, z1] = region;
 		const [bx0, bz0, bx1, bz1] = backupChunks(region, shell);
 
-		// A server that restarted since the save holds neither loaded, and it clones and fills only loaded chunks.
-		yield* send(`forceload add ${x0} ${z0} ${x1} ${z1}`);
-		yield* send(`forceload add ${bx0} ${bz0} ${bx1} ${bz1}`);
+		const unload = Effect.andThen(send(`forceload remove ${bx0} ${bz0} ${bx1} ${bz1}`), send(`forceload remove ${x0} ${z0} ${x1} ${z1}`));
+
+		if (record.saving !== true && shell) {
+			// A server that restarted since the save holds neither loaded, and it clones only loaded chunks.
+			yield* send(`forceload add ${x0} ${z0} ${x1} ${z1}`);
+			yield* send(`forceload add ${bx0} ${bz0} ${bx1} ${bz1}`);
+
+			if (!(yield* walledIn(region))) {
+				yield* unload;
+
+				return yield* new RunFailed({ reason: `the arena ${places.changes} names has no backup any more: another run put it back or the world is another one. Check the arena, then delete the file` });
+			}
+		}
 
 		if (record.saving !== true) {
 			yield* send(`kill @e[type=minecraft:item,x=${x0},y=${y0},z=${z0},dx=${x1 - x0 + 1},dy=${y1 - y0 + 1},dz=${z1 - z0 + 1}]`);
@@ -246,8 +263,7 @@ export const restoreBox = (places: Places) =>
 		yield* Effect.forEach(slabs(region).toReversed(), (slab) => send(`fill ${inBackup(slab, region).join(" ")} air`), { discard: true });
 
 		if (shell) yield* Effect.forEach(shellFaces(backupCorner(region)), (face) => send(`fill ${face.join(" ")} air`), { discard: true });
-		yield* send(`forceload remove ${bx0} ${bz0} ${bx1} ${bz1}`);
-		yield* send(`forceload remove ${x0} ${z0} ${x1} ${z1}`);
+		yield* unload;
 		yield* fs.remove(places.changes, { force: true });
 	});
 

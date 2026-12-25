@@ -216,6 +216,18 @@ test("restore loads the arena's chunks and the backup's first, which a server th
 	);
 });
 
+test("a record whose backup another run has cleared since does not put the cleared box over the arena: restore says so and keeps it (#345)", async () => {
+	const { site, game, services } = rig(NO_BRIDGE, (command) => command.startsWith("execute if block 2"));
+
+	left(site.places.changes, COMPLETE);
+	const exit = await restoreLeftovers(site.places, site.set.player).pipe(Effect.exit, Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	expect(String(exit)).toContain("has no backup any more");
+	expect(game.commands.filter((command) => /^(?:clone|fill|kill) /.test(command))).toEqual([]);
+	expect(existsSync(site.places.changes)).toBe(true);
+	expect(game.commands.filter((command) => command.startsWith("forceload remove ")).length).toBe(2);
+});
+
 test("a restore killed while it clears the backup is finished by the next one, which does not copy the half-cleared backup over the arena (#345)", async () => {
 	let kills = true;
 
