@@ -1,10 +1,12 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
 import { Cause, Deferred, Effect, Exit, Result } from "effect";
 import { arenaLock } from "../src/arena-lock.ts";
 import { arenaStage } from "../src/arena-stage.ts";
 import { human } from "../src/contestant.ts";
+import { GameConnection } from "../src/game.ts";
 import { retried } from "../src/rate-limit-retries.ts";
 import { runTrial, Stop } from "../src/runner.ts";
 import { specOf } from "../src/run-spec.ts";
@@ -37,6 +39,22 @@ test("the first stop signal ends a run that waits for the arena, before it sends
 	expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 	expect(game.commands).toEqual([]);
 	expect(existsSync(join(site.runsDir, runId))).toBe(false);
+});
+
+test("the first stop signal ends the wait for a person to join (#325)", async () => {
+	const { site, services } = rig("http://127.0.0.1:9");
+	const empty = scriptedRcon((command) => (command.startsWith("whitelist list") ? `There are 1 whitelisted players: ${PLAYER}` : "Test failed"));
+	const spec = Result.getOrThrow(specOf({ set: "lamo_t", play: { kind: "early_game", task: "table", seed: 0 }, human: PLAYER }, "stop-signal.test.ts"));
+
+	const exit = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "127.0.0.1", port: 25565 });
+		const stage = yield* arenaStage(site, yield* drawScene("early_game", 0), TASKS.table, person, { seconds: 5 });
+
+		return yield* stopped(runTrial(site, stage, person, spec), "300 millis");
+	}).pipe(Effect.scoped, Effect.provideService(GameConnection, GameConnection.of({ rcon: empty.layer })), Effect.provide(services), Effect.runPromise);
+
+	expect(empty.commands.some((command) => command.startsWith("execute if entity"))).toBe(true);
+	expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
 });
 
 test("the first stop signal ends the wait between rate-limited attempts and answers the last attempt, and one that came during an attempt starts no other (#325)", async () => {

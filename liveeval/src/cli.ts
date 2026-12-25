@@ -99,6 +99,8 @@ const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly ru
 		trialRunning = true;
 		const result = yield* retried(once, retries);
 
+		trialRunning = false;
+
 		yield* Console.log(jsonText(result));
 
 		return result;
@@ -291,6 +293,8 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 			trialRunning = true;
 			const ended = yield* runTeam(site, stage, members, spec, team.stagger_s, saveWorld);
 
+			trialRunning = false;
+
 			yield* Console.log(JSON.stringify(ended));
 
 			if (ended.outcome === "scored") yield* keepAfterRun(spec, teamDir, ROOT);
@@ -443,7 +447,7 @@ const program = Command.runWith(root, { version: "0.0.0" })(argv.slice(2)).pipe(
 
 const fiber = Effect.runFork(program);
 
-/** The first Ctrl-C ends a run with the score so far and puts the world back, or ends its wait for the arena or for a rate limit; any other ends the process, still putting the world back. */
+/** The first Ctrl-C ends a run with the score so far and puts the world back, or ends its wait for the arena, a person or a rate limit; any other, or one after the run is over, ends the process, still putting the world back. */
 const onSignal = (): void => {
 	if (trialRunning && Deferred.doneUnsafe(stop, Exit.void)) return;
 	fiber.interruptUnsafe();

@@ -44,8 +44,11 @@ export class Stop extends Context.Service<Stop, { readonly requested: Deferred.D
 /** Waits for `time` or until the run is asked to stop, and answers whether it was. */
 export const stoppedWithin = (time: Duration.Input) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(time), false)));
 
-/** Takes the arena of the run's server (`takeArena`). A run asked to stop while it waits for it is interrupted: it has touched nothing and has no score to keep. */
-export const awaitArena = (places: Places) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(takeArena(places), Effect.andThen(Deferred.await(requested), Effect.interrupt)));
+/** `wait`, for what a run needs before it plays. A run asked to stop meanwhile is interrupted: it has no score to keep. */
+const unlessStopped = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(wait, Effect.andThen(Deferred.await(requested), Effect.interrupt)));
+
+/** Takes the arena of the run's server (`takeArena`), unless the run is asked to stop first. */
+export const awaitArena = (places: Places) => unlessStopped(takeArena(places));
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
 
@@ -275,7 +278,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 				return yield* Effect.provide(
 					Effect.gen(function* () {
-						yield* contestant.admitted(stage.objective);
+						yield* unlessStopped(contestant.admitted(stage.objective));
 
 						if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
 						yield* reserveRunDirs([runDir]);
