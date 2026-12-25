@@ -89,7 +89,7 @@ const observation = gs.composite((tc): Drawn => {
 			optional(
 				gs.composite((d) => ({
 					health: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
-					hunger: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
+					hunger: d.draw(optional(gs.integers({ minValue: 0, maxValue: 20 }))),
 					armor: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
 					air: d.draw(optional(gs.integers({ minValue: 0, maxValue: 10 }))),
 					xpLevel: d.draw(gs.integers({ minValue: 0, maxValue: 100 })),

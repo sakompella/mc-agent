@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { changesBetween, type Seen } from "../../mcsdk/src/changes.ts";
 import { hazardAhead } from "../../mcsdk/src/hazards.ts";
 import type { After, HeightGrid, Mcsdk, Near, NearCell } from "../../mcsdk/src/public.ts";
 import type { BotOutcome, StepResult } from "../../mcsdk/src/public-bot.ts";
+import { fairState, stateText } from "../../mcsdk/src/state.ts";
+import { guardBetween } from "../../mcsdk/src/steps.ts";
+import { parseModScreen } from "../src/bridge/mod-screen.ts";
+import { shownHud } from "../src/bridge/screen.ts";
 import { World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
 
@@ -31,6 +36,26 @@ const FORWARD = { forward: 1, strafe: 0 } as const;
 const WATER: NearCell = { ground: "-3", fluid: "water" };
 
 const LAVA: NearCell = { ground: "-1", fluid: "lava" };
+
+test("on a mount, which hides the hunger bar, the state still shows the player's health and air, and their falling still ends a step", () => {
+	const riding = (hud: Record<string, number>): Seen => ({
+		frame: "1:1",
+		width: 854,
+		height: 480,
+		capturedAt: "",
+		slots: [],
+		hud: shownHud(parseModScreen({ screen: "world", hud }).unwrap("screen").hud),
+	});
+
+	const before = riding({ health: 12, air: 9 });
+
+	expect(stateText(fairState(before))).toBe("health 12/20, armor 0, air 9/10, xp level 0");
+	expect(guardBetween(before, riding({ health: 9, air: 9 }))).toBe("damage");
+	expect(guardBetween(before, riding({ health: 12, air: 8 }))).toBe("air");
+	expect(guardBetween(before, before)).toBeNull();
+	expect(changesBetween(riding({ health: 12, hunger: 20 }), before)).toMatchObject({ air: { to: 9 } });
+	expect(changesBetween(riding({ health: 12, hunger: 20 }), before).hunger).toBeUndefined();
+});
 
 describe("what the lava, water and drop guards see in the near ground", () => {
 	test("lava or water in a cell up to three blocks ahead is a hazard; flat ground and no read are not", () => {

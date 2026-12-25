@@ -244,7 +244,9 @@ const more = (items: readonly unknown[] | undefined, shown: number): string[] =>
 const statusLine = ({ screen, hud, effects, sky, weather }: FairState): string =>
 	[
 		screen === undefined ? null : `screen ${screen.kind}${screen.title === undefined ? "" : ` "${screen.title}"`}`,
-		hud === undefined ? null : `health ${hud.health}/20, hunger ${hud.hunger}/20, armor ${hud.armor}${hud.air === undefined ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
+		hud === undefined
+			? null
+			: `health ${hud.health}/20${hud.hunger === undefined ? "" : `, hunger ${hud.hunger}/20`}, armor ${hud.armor}${hud.air === undefined ? "" : `, air ${hud.air}/10`}, xp level ${hud.xpLevel}`,
 		effects === undefined || effects.length === 0 ? null : `effects ${effects.map(({ name, level }) => `${name}${level > 1 ? ` ${ROMAN[level] ?? level}` : ""}`).join(", ")}`,
 		sky === undefined ? null : `${sky}${weather === undefined || weather === "clear" ? "" : `, ${weather}`}`,
 	]

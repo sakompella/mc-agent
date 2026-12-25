@@ -372,6 +372,8 @@ describe("live pixels and the mod's screen", () => {
 		).toMatchObject({ effects: [{ name: "Speed", level: 2 }], inventory: [{ group: "armor", index: 3, item: { name: "Iron Helmet", count: 1 } }], sky: "dusk", weather: "rain" });
 		expect(parseModScreen({ screen: "furnace", title: "furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
+		expect(parseModScreen({ screen: "world", hud: { health: 12, armor: 5 } }).unwrap("riding").hud).toEqual({ health: 12, hunger: null, armor: 5, air: null, xpLevel: 0 });
+		expect(parseModScreen({ screen: "world", hud: { experience_level: 3 } }).unwrap("creative").hud).toBeNull();
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);
 		expect(parseModScreen({ kind: "game" }).isErr()).toBe(true);
 	});

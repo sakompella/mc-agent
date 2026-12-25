@@ -124,8 +124,8 @@ export type FailureCode = (typeof FAILURE_CODES)[number];
 /** What a bot error says beside its `kind`: a `code` from the closed set, and a `hint` that says what to call next. */
 export type Failure = { code: FailureCode; hint: string };
 
-/** The HUD as drawn. `air` is there only while bubbles are drawn (underwater or below full air). */
-export type Hud = { health: number; hunger: number; armor: number; air?: number; xpLevel: number };
+/** The HUD as drawn. `air` is there only while bubbles are drawn (underwater or below full air), and `hunger` is not there on a mount, whose hearts the game draws in its place. */
+export type Hud = { health: number; hunger?: number; armor: number; air?: number; xpLevel: number };
 
 /** A part of an open menu, named the same in every menu: the player's `hotbar` (0 to 8), the rest of the `inventory` (0 to 26, row by row), `armor` (0 feet to 3 head) and `offhand`, a `crafting` grid (row by row), a `result` slot, and any other `container` (a chest, a furnace), each counted in its own order. */
 export type SlotGroup = "hotbar" | "inventory" | "armor" | "offhand" | "crafting" | "result" | "container";

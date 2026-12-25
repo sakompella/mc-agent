@@ -45,7 +45,12 @@ export const changesBetween = (before: Seen, after: Seen): sdk.Changed => {
 	const huds = before.hud !== undefined && after.hud !== undefined ? { from: before.hud, to: after.hud } : undefined;
 	const hotbars = before.hotbar !== undefined && after.hotbar !== undefined ? { from: before.hotbar, to: after.hotbar } : undefined;
 	const sameScreen = before.screen?.id === after.screen?.id && same(shown(before.screen), shown(after.screen));
-	const hudChange = (key: "health" | "hunger" | "armor" | "xpLevel"): sdk.Change<number> | undefined => (huds === undefined ? undefined : changeOf(huds.from[key], huds.to[key]));
+
+	const hudChange = (key: "health" | "hunger" | "armor" | "xpLevel"): sdk.Change<number> | undefined => {
+		const [from, to] = [huds?.from[key], huds?.to[key]];
+
+		return from === undefined || to === undefined ? undefined : changeOf(from, to);
+	};
 
 	return present({
 		health: hudChange("health"),
