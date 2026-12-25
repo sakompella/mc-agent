@@ -57,6 +57,17 @@ class SyntheticTest(unittest.TestCase):
             json.dumps(synthetic.generate(PER_TOPIC, 1, thinking=True)),
         )
 
+    def test_a_command_that_failed_is_marked_as_the_exporter_marks_it(self):
+        results = [
+            message
+            for example in self.examples
+            for message in example["messages"]
+            if message["role"] == "tool"
+        ]
+        failed = [m for m in results if m["content"].startswith("exit code 1.")]
+        self.assertTrue(failed)
+        self.assertEqual([m for m in results if m.get("is_error")], failed)
+
     def test_every_topic_and_scene_is_covered(self):
         self.assertEqual(
             set(TOPICS),

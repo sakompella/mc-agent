@@ -8,7 +8,7 @@ import type { AssistantMessage, Message, ToolResultMessage, UserMessage } from "
 export type CookbookMessage =
 	| { readonly role: "system" | "tool_declare" | "user"; readonly content: string; trainable?: boolean }
 	| { readonly role: "assistant"; readonly content: string | readonly CookbookPart[]; readonly tool_calls?: readonly CookbookCall[]; trainable?: boolean }
-	| { readonly role: "tool"; readonly content: string; readonly tool_call_id: string; readonly name: string; trainable?: boolean };
+	| { readonly role: "tool"; readonly content: string; readonly tool_call_id: string; readonly name: string; readonly is_error?: true; trainable?: boolean };
 
 export type CookbookPart = { readonly type: "thinking"; readonly thinking: string } | { readonly type: "text"; readonly text: string };
 
@@ -39,21 +39,22 @@ export const declared = (tools: readonly ToolDeclaration[]) =>
 		function: { name: tool.name, description: tool.description, parameters: { type: "object", properties: tool.parameters.properties ?? {}, required: tool.parameters.required ?? [] } },
 	}));
 
-/** A user message, or none when the request would carry no text of it. An image is refused by the proxy, so a message with one has no Inkling form: undefined. */
+/** A user message, one for each of its text parts as serving renders them, or none when the request would carry no text of it. An image is refused by the proxy, so a message with one has no Inkling form: undefined. */
 const userMessage = (message: UserMessage): CookbookMessage[] | undefined => {
 	if (!Array.isArray(message.content)) return kept(message.content) ? [{ role: "user", content: message.content }] : [];
 
 	if (message.content.some((part) => part.type === "image")) return undefined;
-	const texts = message.content.flatMap((part) => (part.type === "text" && kept(part.text) ? [part.text] : []));
 
-	return texts.length === 0 ? [] : [{ role: "user", content: texts.join("") }];
+	return message.content.flatMap((part) => (part.type === "text" && kept(part.text) ? [{ role: "user" as const, content: part.text }] : []));
 };
 
-/** A tool result as the proxy reads pi-ai's `tool_result` block: its text parts joined by newlines. Undefined with an image. */
+/** A tool result as the proxy reads pi-ai's `tool_result` block: its text parts joined by newlines, and `is_error` for a failed call, which Inkling's renderer marks. Undefined with an image. */
 const toolMessage = (message: ToolResultMessage): CookbookMessage[] | undefined => {
 	if (message.content.some((part) => part.type === "image")) return undefined;
 
-	return [{ role: "tool", content: message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"), tool_call_id: message.toolCallId, name: message.toolName }];
+	const result = { role: "tool" as const, content: message.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("\n"), tool_call_id: message.toolCallId, name: message.toolName };
+
+	return [message.isError ? { ...result, is_error: true } : result];
 };
 
 /**
