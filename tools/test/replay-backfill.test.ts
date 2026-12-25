@@ -14,6 +14,21 @@ import { fixtureCheckout } from "../src/testing/fixture-checkout.ts";
 
 const DATE = Date.UTC(2026, 10, 22, 8);
 
+/** Writes to `path` the replay of a connection of `player` that began at `date` and lasted four seconds. */
+const recorded = async (path: string, player: string, date: number): Promise<void> => {
+	const connection = { date, player, serverName: "127.0.0.1:25565", start: date, part: 0 };
+	const writer = new McprWriter(path, connection);
+	const phases = new ClientboundPhases();
+	const rows = [packet(0x02, Buffer.alloc(16, 1), varInt(0), varInt(0)), packet(0x03), packet(0x30, Buffer.from([0, 0, 0, 7]), Buffer.alloc(20)), packet(0x0c), packet(0x50, Buffer.alloc(8))];
+
+	for (const [index, bytes] of rows.entries()) {
+		phases.read(bytes);
+		writer.record(index * 1000, bytes);
+	}
+
+	await writer.finish(metaData(connection, phases, 4000));
+};
+
 test("a run without a replay gets one cut from its server's spool, named in run.json and nothing else changed; the spool is only read", async () => {
 	const server = mkdtempSync(join(tmpdir(), "server-"));
 	const spool = join(server, "replays");
@@ -27,17 +42,7 @@ test("a run without a replay gets one cut from its server's spool, named in run.
 
 	mkdirSync(spool);
 
-	const connection = { date: DATE, player: "lamo_e4", serverName: "127.0.0.1:25565", start: DATE, part: 0 };
-	const writer = new McprWriter(join(spool, "lamo_e4-20261122-080000.mcpr"), connection);
-	const phases = new ClientboundPhases();
-	const rows = [packet(0x02, Buffer.alloc(16, 1), varInt(0), varInt(0)), packet(0x03), packet(0x30, Buffer.from([0, 0, 0, 7]), Buffer.alloc(20)), packet(0x0c), packet(0x50, Buffer.alloc(8))];
-
-	for (const [index, bytes] of rows.entries()) {
-		phases.read(bytes);
-		writer.record(index * 1000, bytes);
-	}
-
-	await writer.finish(metaData(connection, phases, 4000));
+	await recorded(join(spool, "lamo_e4-20261122-080000.mcpr"), "lamo_e4", DATE);
 
 	const spoolBefore = readdirSync(spool).map((name) => [name, statSync(join(spool, name)).mtimeMs]);
 
@@ -77,4 +82,28 @@ test("a run without a replay gets one cut from its server's spool, named in run.
 	expect(await run(handEdited, false)).toMatch(/so the record is in replays\/backfill\.json$/);
 	expect(readFileSync(join(handEdited, "run.json"), "utf8")).toBe(JSON.stringify({ ...record, seed: 1 }, null, 4));
 	expect(readdirSync(spool).map((name) => [name, statSync(join(spool, name)).mtimeMs])).toEqual(spoolBefore);
+});
+
+test("a player whose last connection ended before the run is cut from the first one in it, and a still later one is named as left out", async () => {
+	const server = mkdtempSync(join(tmpdir(), "server-"));
+	const files = ["before", "first", "second"].map((name) => join(server, "replays", `lamo-${name}.mcpr`));
+	const root = fixtureCheckout(new Map([["run/site.env", `MC_SERVER_HOST=127.0.0.1\nMC_REPLAY_PORT=35565\nMC_SERVER_DIR=${server}\n`]]));
+	const runDir = join(root, "logs", "runs", "run-a");
+
+	const record = {
+		schema_version: 1,
+		outcome: "scored",
+		trial: { run_id: "r", set: "lamo", player: "lamo", started_at: new Date(DATE + 60_000).toISOString(), ended_at: new Date(DATE + 90_000).toISOString() },
+		recordings: { server: null, client_frames: null },
+	};
+
+	mkdirSync(join(server, "replays"));
+	mkdirSync(runDir, { recursive: true });
+	writeFileSync(join(runDir, "run.json"), `${jsonText(record, 2)}\n`);
+
+	for (const [index, start] of [0, 65_000, 80_000].entries()) await recorded(files[index] ?? "", "lamo", DATE + start);
+
+	await backfill(root, runDir, { dryRun: false, since: 0, set: undefined }).pipe(Effect.provide(Sets.layer(root, {})), Effect.provide(BunServices.layer), Effect.runPromise);
+
+	expect(parseJson(readFileSync(join(runDir, "run.json"), "utf8"))).toMatchObject({ recordings: { replay: { file: "replays/lamo.mcpr", sources: [files[1]], left_out: [files[2]] } } });
 });

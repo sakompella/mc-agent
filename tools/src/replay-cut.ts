@@ -186,17 +186,11 @@ export const finishPart = async (part: string): Promise<Written | undefined> => 
 	}
 };
 
-/** The files a cut reads, and the files of the player's later connections in the window, which a replay of one connection leaves out. */
-export interface ConnectionFiles {
-	readonly sources: ReadonlyArray<string>;
-	readonly leftOut: ReadonlyArray<string>;
-}
-
 /**
- * The files of `player`'s connection in `spool` that `window` covers, in order: the part open at the window's start (else the first that began in the window),
- * then the later parts of the same connection that began by the window's end. A player who reconnected in the window has later connections, `leftOut`.
+ * The connections of `player` in `spool` that `window` may cover, in order, each as its files in order: the last one that began by the window's start, from the
+ * part open then on, and every later one that began by the window's end. The first may have ended before the window: only its records say so.
  */
-export const connectionFiles = async (spool: string, player: string, window: Window): Promise<ConnectionFiles> => {
+export const connectionFiles = async (spool: string, player: string, window: Window): Promise<ReadonlyArray<ReadonlyArray<string>>> => {
 	const names = (await readdir(spool)).filter((name) => name.startsWith(`${player}-`) && (name.endsWith(".mcpr") || name.endsWith(".mcpr.part")));
 	const found: Array<{ readonly path: string; readonly connection: Connection }> = [];
 
@@ -214,10 +208,9 @@ export const connectionFiles = async (spool: string, player: string, window: Win
 	const ordered = found.toSorted((a, b) => a.connection.date - b.connection.date);
 	const first = ordered.findLast((each) => each.connection.date <= window.start) ?? ordered[0];
 
-	if (first === undefined) return { sources: [], leftOut: [] };
+	if (first === undefined) return [];
 
-	return {
-		sources: ordered.flatMap((each) => (each.connection.start === first.connection.start && each.connection.part >= first.connection.part ? [each.path] : [])),
-		leftOut: ordered.flatMap((each) => (each.connection.start > first.connection.start ? [each.path] : [])),
-	};
+	const covered = ordered.filter(({ connection }) => connection.start > first.connection.start || (connection.start === first.connection.start && connection.part >= first.connection.part));
+
+	return [...Map.groupBy(covered, (each) => each.connection.start).values()].map((parts) => parts.map((each) => each.path));
 };
