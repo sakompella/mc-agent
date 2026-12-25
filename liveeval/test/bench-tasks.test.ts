@@ -183,7 +183,7 @@ test("T15 is the dragon in 4 hours of survival in every dimension, done at the g
 
 	expect([each.cap_s, each.rules, each.rules_in_siblings]).toEqual([14_400, task("T13").rules, true]);
 	expect(draw).toMatchObject({ objective: "Kill the Ender Dragon.", setup: [], bots: [], verifier: { kind: "Advancement", advancement: "minecraft:end/kill_dragon" } });
-	expect(recorded(draw)).toEqual(["we_need_to_go_deeper", "a_terrible_fortress", "into_fire", "eye_spy", "the_end"]);
+	expect(recorded(draw)).toEqual(["we_need_to_go_deeper", "a_terrible_fortress", "into_fire", "eye_spy", "the_end", "free_the_end"]);
 	expect(each.milestones?.map(({ title }) => title)).toEqual(["We Need to Go Deeper", "A Terrible Fortress", "Into Fire", "Eye Spy", "The End?", "Free the End"]);
 	expect(TASKS.filter((one) => one.rules_in_siblings === true).map((one) => one.name)).toEqual(["T14", "T15"]);
 });

@@ -19,6 +19,7 @@ export const END_VERIFIER = advancement("minecraft:end/kill_dragon", [
 	{ name: "into_fire", advancement: "minecraft:nether/obtain_blaze_rod" },
 	{ name: "eye_spy", advancement: "minecraft:story/follow_ender_eye" },
 	{ name: "the_end", advancement: "minecraft:story/enter_the_end" },
+	{ name: "free_the_end", advancement: "minecraft:end/kill_dragon" },
 ]);
 
 const ENTER_NETHER: Milestone = { title: "We Need to Go Deeper", needs: "build an obsidian portal frame, light it with flint and steel and step in" };
