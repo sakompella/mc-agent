@@ -10,6 +10,23 @@ test("a retire is refused when its reason or its evidence holds what a player ca
 
 	expect(refused(retire)).toBeNull();
 	expect(refused({ ...retire, evidence: [{ run: "r", what: "died at 1204, 64, -388" }] })).toBe("fairness lint: has coordinates (three numbers in a row)");
-	expect(refused({ ...retire, evidence: [...retire.evidence, { run: "rcon shows the cave", what: "died" }] })).toBe("fairness lint: names RCON");
 	expect(refused({ ...retire, retired: "wrong: rcon shows the cave is lit" })).toBe("fairness lint: names RCON");
+});
+
+test("evidence names each run by its id alone, whatever words the id is made of", () => {
+	const run = "20261121-232653-free-t13-w1-seed-terra";
+
+	const edit = (...runs: ReadonlyArray<string>): Edit => ({
+		op: "add",
+		path: "learnings/night-caves.md",
+		description: "Stay out of caves at night",
+		content: "Wait for day.",
+		evidence: runs.map((each) => ({ run: each, what: "died in a cave" })),
+		reason: "r",
+	});
+
+	const refused = (...runs: ReadonlyArray<string>) => judge([edit(...runs)], [], new Set([run]))[0]?.refused;
+
+	expect(refused(run, "20261120-101010-bench-T8-1")).toBeNull();
+	expect(refused(run, "rcon shows the cave at 1204, 64, -388")).toBe("evidence names each run by its id alone");
 });

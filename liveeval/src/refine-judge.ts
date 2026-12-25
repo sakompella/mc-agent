@@ -61,13 +61,18 @@ export type JudgeOptions = SkillChecks & { readonly source?: Source };
 
 const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
 
-/** Why `edit` may not touch the file it names, or null: an add names a new file and an update or retire an existing one, only a person changes a hand-written file, and evidence names one of `runs`. */
+/** A run's id, the name of its directory: no room for prose, which the fairness lint would have to read. */
+const RUN_ID = /^[\w.-]+$/;
+
+/** Why `edit` may not touch the file it names, or null: an add names a new file and an update or retire an existing one, only a person changes a hand-written file, and evidence names runs by their ids, one of `runs` among them. */
 const targetRefusal = (edit: Edit, existing: Entry | undefined, source: Source, runs: ReadonlySet<string>): string | null => {
 	if (edit.op === "add" && existing !== undefined) return "adds a file the library has; update it instead";
 
 	if (edit.op !== "add" && existing === undefined) return `${edit.op === "update" ? "updates" : "retires"} a file the library does not have`;
 
 	if (source !== "hand-written" && existing?.source === "hand-written") return "the file is hand-written; only a person changes it";
+
+	if (!edit.evidence.every((each) => RUN_ID.test(each.run))) return "evidence names each run by its id alone";
 
 	if (source !== "hand-written" && !edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return `no evidence from the runs read (${[...runs].join(", ")})`;
 
@@ -79,7 +84,7 @@ const retireRefusal = (edit: Edit, existing: Entry | undefined): string | null =
 
 	if (!oneLineOf(edit.retired, 300)) return "a retire says why in one line: superseded by PATH, or wrong: REASON";
 
-	return fairnessRefusal([edit.retired, ...edit.evidence.flatMap((each) => [each.run, each.what])].join("\n"));
+	return fairnessRefusal([edit.retired, ...edit.evidence.map((each) => each.what)].join("\n"));
 };
 
 /** Why an add or update's header and content are refused, or null: a one-line description, for a skill a one-line `run` and `prints`, the size limits and the fairness lint. */
@@ -92,7 +97,7 @@ const contentRefusal = (edit: Edit, learning: boolean): string | null => {
 	const limits = learning ? LEARNING_LIMITS : SKILL_LIMITS;
 
 	if (content.trim() === "" || content.split("\n").length > limits.lines || content.length > limits.chars) return `the content is empty or over ${limits.lines} lines or ${limits.chars} characters`;
-	const told = [edit.description, edit.run, edit.prints, ...edit.evidence.flatMap((each) => [each.run, each.what])].join("\n");
+	const told = [edit.description, edit.run, edit.prints, ...edit.evidence.map((each) => each.what)].join("\n");
 
 	return learning ? fairnessRefusal(`${told}\n${content}`) : fairnessRefusal(told, content);
 };
