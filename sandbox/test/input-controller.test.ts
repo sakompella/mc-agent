@@ -102,6 +102,21 @@ describe("the input controller", () => {
 		expect(b.sim.applied.length).toBe(sent);
 	});
 
+	test("a stop the bridge took but whose answer was lost does not refuse the input that comes after it", async () => {
+		const b = new Bench();
+		await b.boot();
+		b.sim.faults.loseStopResponses = 1;
+		expect(await b.clock.until(b.input.stop(fenceOf(2), "safety"))).toBeNull();
+		expect(b.sim.revokes).toHaveLength(1);
+		const [first, beside] = [b.action(hold(), 600, 2), b.action(look(), 600, 2)];
+		const states = await b.clock.until(Promise.all([b.replace(first), b.replace(beside)]));
+
+		expect(states).toMatchObject([{ kind: "admitted" }, { kind: "admitted" }]);
+		await b.clock.advance(300);
+		expect(forwardKeys(b)).toEqual(["forward"]);
+		expect(checkBridgeLog(b.sim, 120)).toEqual([]);
+	});
+
 	test("a stop that lands before the bridge answers the first command still settles replace, with the action's terminal state", async () => {
 		const b = new Bench();
 		await b.boot();

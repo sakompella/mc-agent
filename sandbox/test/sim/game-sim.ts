@@ -30,6 +30,7 @@ import type { AppliedRecord, HoldInterval, RevokeRecord } from "./bridge-log.ts"
 import { type Measured, MeasuredHold } from "./measured-hold.ts";
 import { type SimFrameOptions, SimFrames } from "./sim-frame.ts";
 import { type Pending, SimCommands } from "./sim-commands.ts";
+import { SimFaults } from "./sim-faults.ts";
 
 export type SimOptions = SimFrameOptions & {
 	clock: Clock;
@@ -47,9 +48,6 @@ export type SimOptions = SimFrameOptions & {
 	/** The run has `subtitles` on: `readSubtitles` answers the game's `subtitles` changes instead of null. */
 	subtitles?: boolean;
 };
-
-/** Faults a test can set on the bridge. */
-export type Faults = { dropSubmits: number; loseResponses: number; stallFramesUntil: number; stallMode: "none" | "503" | "frozen"; extraTransportMs: number };
 
 /** Faults of the chat calls a test can set: the mod serves the call, and the answer is lost on the way back. */
 export type ChatFaults = { loseReadResponses: number; loseSendResponses: number };
@@ -100,7 +98,7 @@ export class GameSim implements GamePort {
 	private readonly queueMax: number;
 	private readonly caps: readonly MotorCapability[];
 	/** Faults a test can set. */
-	readonly faults: Faults = { dropSubmits: 0, loseResponses: 0, stallFramesUntil: 0, stallMode: "none", extraTransportMs: 0 };
+	readonly faults = new SimFaults();
 
 	constructor(private readonly options: SimOptions) {
 		this.offset = options.bridgeOffsetMs ?? 7_000_000;
@@ -359,8 +357,7 @@ export class GameSim implements GamePort {
 	}
 
 	private async send(args: SubmitCommand): PortResult<AdmissionReceipt> {
-		if (this.faults.dropSubmits > 0) {
-			this.faults.dropSubmits -= 1;
+		if (this.faults.take("dropSubmits")) {
 			await this.latency();
 
 			return Result.err(new PortError({ message: "submit lost before it arrived" }));
@@ -369,11 +366,7 @@ export class GameSim implements GamePort {
 		await this.latency();
 		const receipt = this.admitSubmit(args);
 
-		if (this.faults.loseResponses > 0) {
-			this.faults.loseResponses -= 1;
-
-			return Result.err(new PortError({ message: "submit response lost" }));
-		}
+		if (this.faults.take("loseResponses")) return Result.err(new PortError({ message: "submit response lost" }));
 
 		await this.latency();
 
@@ -415,6 +408,8 @@ export class GameSim implements GamePort {
 			this.releaseNeeded = true;
 			this.releasedAt = null;
 		}
+
+		if (this.faults.take("loseStopResponses")) return Result.err(new PortError({ message: "stop response lost" }));
 
 		await this.latency();
 
