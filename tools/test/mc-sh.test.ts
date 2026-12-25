@@ -118,6 +118,14 @@ test("with MC_CLIENT_SSH, up starts the client on its host with its set and serv
 	expect(up.stdout).not.toContain("8766");
 });
 
+test("a setting in the environment overrides the set's file for the whole command", async () => {
+	const host = await clientHost();
+
+	await spawn(["bash", join(host.root, "tools", "mc.sh"), "up"], { ...host.env(), MC_SERVER_PORT: "25600" });
+
+	expect(host.starting([`ssh clienthost . lamo/env.sh && ${CLIENT_RUN_SH} start`])).toEqual([expect.stringContaining("--server 127.0.0.1:25600")]);
+});
+
 test("with MC_CLIENT_SSH, up leaves a running client alone", async () => {
 	const host = await clientHost();
 
