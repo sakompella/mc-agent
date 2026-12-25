@@ -180,6 +180,16 @@ test("a client that has not ticked when the boot wait is over is restarted, and 
 	expect(result?.checks).toMatchObject({ ticking: false, in_player_list: null });
 });
 
+test("a client whose screen is out of date for a moment after the set-up is asked again, not restarted", async () => {
+	const probe = probing({ refused: { path: "/screen", status: 503 } });
+
+	setTimeout(() => mod.refuses(undefined), 600);
+	const { exit } = await probe.run((found) => found.ready);
+
+	expect(Exit.isSuccess(exit)).toBe(true);
+	expect(probe.restarts()).toBe(0);
+});
+
 test("in free play a client that fails the step after the set-up is not restarted, and the probe says why", async () => {
 	const probe = probing({ restartAfterSetUp: false });
 
