@@ -57,7 +57,7 @@ export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: 
 		if (on("air") && air(now) < air(last)) return "air";
 	}
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys);
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, last.heightGrid?.near);
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };

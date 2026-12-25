@@ -131,6 +131,23 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
 	});
 
+	test("feet that were in lava before the step can walk out of it: only lava ahead ends the walk, while feet that come into lava end it at once", () => {
+		const burning = nearWith([["forward", 0, LAVA]]);
+
+		expect(hazardAhead(burning, FORWARD, burning)).toBeNull();
+		expect(hazardAhead(burning, FORWARD, nearWith([]))).toBe("lava");
+		expect(
+			hazardAhead(
+				nearWith([
+					["forward", 0, LAVA],
+					["forward", 1, LAVA],
+				]),
+				FORWARD,
+				burning,
+			),
+		).toBe("lava");
+	});
+
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
 		const near = nearWith([
 			["back", 1, WATER],
@@ -184,6 +201,10 @@ describe("walking toward lava, water and drops against the game simulator", () =
 		expect(wading.after.endedBy).toBe("limit");
 		expect(wandering.after.endedBy).toBe("limit");
 		expect(stepping.after.endedBy).toBe("limit");
+	}, 60_000);
+
+	test("a walk that starts in lava with dry ground ahead runs to its limit", async () => {
+		expect((await walk(nearWith([["forward", 0, LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400 }))).after.endedBy).toBe("limit");
 	}, 60_000);
 
 	test("a hold of the forward key is guarded as a walk, a walk back looks behind, and a hold of attack looks nowhere", async () => {
