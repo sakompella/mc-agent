@@ -65,6 +65,14 @@ test("the state line names the nearest of each useful block id and entity kind i
 	expect(stateText(fairState({ ...seen, around: undefined }))).not.toContain("around:");
 });
 
+test("the state line says up or down from the horizon, whichever way the camera is pitched", () => {
+	const ahead = (pitch: number) => ({ name: "oak_log", blocks: 4, turn: { yaw: 0, pitch }, heading: "ahead" as const });
+	const seen: Observation = { frame: "a:1", width: 640, height: 360, capturedAt: "2026-11-22T12:00:00.000Z", slots: [] };
+	const said = (camera: number, turn: number) => fairState({ ...seen, camera: { yaw: 0, pitch: camera }, around: { blocks: [ahead(turn)], entities: [] } }).around?.[0]?.vertical;
+
+	expect([said(60, -60), said(60, 0), said(-50, 0), said(-50, 95)]).toEqual([undefined, "down", "up", "down"]);
+});
+
 test("the mod's answer is parsed with each place's heading, and refused when it has another shape", () => {
 	const parsed = parseAround({
 		blocks: [{ name: "iron_ore", blocks: 14.2, turn: { yaw: -135, pitch: 40 }, at: { x: 3, y: 60, z: -20 } }],

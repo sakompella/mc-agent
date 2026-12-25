@@ -132,7 +132,7 @@ export const fairState = (observation: Observation, chat: readonly ChatLine[] = 
 		crosshair: inReach(observation.crosshair),
 		entities: observation.entities?.map((entity) => entityInView(entity, observation)),
 		surfaces: observation.visibleSurfaces?.map((surface) => surfaceInView(surface, observation)),
-		around: observation.around === undefined ? undefined : nearAround(observation.around),
+		around: observation.around === undefined ? undefined : nearAround(observation.around, observation.camera?.pitch),
 		subtitles: observation.subtitles?.map(({ text, cue }) => present({ text, cue })),
 		ground: observation.heightGrid === undefined ? undefined : groundText(observation.heightGrid),
 		cues: observation.screenCues,
