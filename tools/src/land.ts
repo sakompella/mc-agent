@@ -66,13 +66,22 @@ const branchWorktree = (main: string, branch: string): string => {
 	return worktree;
 };
 
+/** Installs the packages `worktree`'s own lockfiles name. During a rebase the hooks install main's, before the branch's commits are put back. */
+const installPackages = async (worktree: string): Promise<void> => {
+	for (const directory of [".", "sandbox", "mcsdk", "testbots"].map((name) => join(worktree, name))) {
+		if (existsSync(join(directory, "package.json"))) await mustShow([process.execPath, "install", "--frozen-lockfile"], directory);
+	}
+};
+
 const ahead = (main: string, head: string): number => Number(gitOut(main, "rev-list", "--count", `main..${head}`));
 
 /** Rebases `branch` in `worktree` on main unless main is already in it; the head to land. */
 const rebased = async (main: string, worktree: string, branch: string): Promise<string> => {
 	if (git(main, "merge-base", "--is-ancestor", "main", branch).ok) {
 		console.log(`land: ${branch} already has main`);
-	} else if ((await shown(["git", "-C", worktree, "rebase", "main"], main)) !== 0) {
+	} else if ((await shown(["git", "-C", worktree, "rebase", "main"], main)) === 0) {
+		await installPackages(worktree);
+	} else {
 		await shown(["git", "-C", worktree, "rebase", "--abort"], main);
 
 		throw new LandFailed(`${branch} does not rebase cleanly on main; rebase it by hand`);
@@ -85,13 +94,15 @@ const rebased = async (main: string, worktree: string, branch: string): Promise<
 	return head;
 };
 
-/** Runs the branch's merge gate in `worktree`, in its own bounded scope named for `branch`. */
+/** Runs main's merge gate on `worktree`, in its own bounded scope named for `branch`: a branch does not check itself with a gate it changed. */
 const gate = async (main: string, worktree: string, branch: string): Promise<void> => {
 	const unit = `lamo-gate-${branch.replaceAll(/[^A-Za-z0-9_.-]/g, "-")}`;
 
 	console.log(`land: the gate runs as ${unit}.scope`);
 
-	if ((await shown([join(main, "tools", "bounded.sh"), "nix", "develop", "-c", "tools/verify.sh", "main"], worktree, { ...process.env, BOUNDED_UNIT: unit })) !== 0) {
+	if (
+		(await shown([join(main, "tools", "bounded.sh"), "nix", "develop", "-c", "bun", join(main, "tools", "src", "lamo.ts"), "verify", "main"], worktree, { ...process.env, BOUNDED_UNIT: unit })) !== 0
+	) {
 		throw new LandFailed(`the gate failed on ${branch}`);
 	}
 };

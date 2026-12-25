@@ -8,6 +8,7 @@ const lamo = resolve(import.meta.dir, "../src/lamo.ts");
 /** The gate: logs where and how it ran, commits on the branch when GATE_COMMIT is set, and exits GATE_EXIT. */
 const boundedStub = `#!/usr/bin/env bash
 printf '%s|%s|%s\\n' "$PWD" "$BOUNDED_UNIT" "$*" >> "$LAND_LOG"
+[[ ! -e package.json ]] || printf 'installed:%s\\n' "$(ls node_modules)" >> "$LAND_LOG"
 [[ -z \${GATE_COMMIT-} ]] || git commit -q --allow-empty -m moved
 exit "\${GATE_EXIT:-0}"
 `;
@@ -111,12 +112,33 @@ test("one commit is rebased on a moved main, gated in its worktree and fast-forw
 
 	expect(result.code, result.output).toBe(0);
 	expect(result.output).toContain("land: the gate runs as lamo-gate-feat-x.scope");
-	expect(gateRuns()).toEqual([`${worktree}|lamo-gate-feat-x|nix develop -c tools/verify.sh main`]);
+	expect(gateRuns()).toEqual([`${worktree}|lamo-gate-feat-x|nix develop -c bun ${join(main, "tools/src/lamo.ts")} verify main`]);
 	expect(git(main, "rev-parse", "main")).toBe(git(main, "rev-parse", "feat/x"));
 	expect(git(main, "log", "--format=%s", "main")).toBe("change a.txt\nchange b.txt\nexecutable gate\nchange tools/bounded.sh");
 	expect(result.output).toContain(`land: feat/x is on main at ${git(main, "rev-parse", "--short", "HEAD")}; removed ${worktree}`);
 	expect(existsSync(worktree)).toBe(false);
 	expect(git(origin, "rev-parse", "main")).toBe(git(main, "rev-parse", "main"));
+});
+
+test("a branch rebased on main is gated with the packages its own lockfile names", () => {
+	const dependency = (cwd: string, name: string): void => {
+		mkdirSync(join(cwd, "vendor", name), { recursive: true });
+		writeFileSync(join(cwd, "vendor", name, "package.json"), JSON.stringify({ name, version: "1.0.0" }));
+		writeFileSync(join(cwd, "package.json"), JSON.stringify({ name: "checkout", private: true, dependencies: { [name]: `file:./vendor/${name}` } }));
+		rmSync(join(cwd, "node_modules"), { recursive: true, force: true });
+		expect(Bun.spawnSync([process.execPath, "install"], { cwd, env: env() }).exitCode).toBe(0);
+	};
+
+	writeFileSync(join(worktree, ".gitignore"), "node_modules\n");
+	dependency(worktree, "bumped");
+	git(worktree, "add", "-A");
+	git(worktree, "commit", "-qm", "bump");
+	rmSync(join(worktree, "node_modules"), { recursive: true });
+	commitFile(main, "b.txt", "b\n");
+	const result = land(["feat/x"]);
+
+	expect(result.code, result.output).toBe(0);
+	expect(gateRuns().at(-1)).toBe("installed:bumped");
 });
 
 test("several commits that already have main merge with --no-ff and the summary", () => {
