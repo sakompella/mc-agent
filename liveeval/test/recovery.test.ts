@@ -132,16 +132,17 @@ const threeSets = async () => {
 
 	for (const name of ["lamo_t", "lamo_u", "lamo_v"]) writeFileSync(join(site.root, "run", "sets", `${name}.env`), `MC_SERVER_HOST=127.0.0.1\nMC_SERVER_PORT=${portOf(name)}\n`);
 
-	const siteOf = async (name: string): Promise<Site> => {
-		const set = fixtureSet({ name, player: name, serverPort: portOf(name) });
+	/** The site of set `name`, whose server the environment may put on another `port` than its file says. */
+	const siteOf = async (name: string, port: number = portOf(name)): Promise<Site> => {
+		const set = fixtureSet({ name, player: name, serverPort: port });
 		const places = await serverPlaces(site.root, set).pipe(Effect.provide(services), Effect.runPromise);
 
 		return { ...site, set, places };
 	};
 
 	/** The commands the arena set-up of a run on set `name` sent. */
-	const setUpOn = async (name: string): Promise<ReadonlyArray<string>> => {
-		const played = await siteOf(name);
+	const setUpOn = async (name: string, port?: number): Promise<ReadonlyArray<string>> => {
+		const played = await siteOf(name, port);
 		const before = game.commands.length;
 
 		await Effect.gen(function* () {
@@ -183,6 +184,42 @@ test("a record a set kept of its own, from before the records were the server's,
 	expect(existsSync(old)).toBe(true);
 	expect(copies(await setUpOn("lamo_u"))).toEqual(["restore", "save"]);
 	expect(existsSync(old)).toBe(false);
+});
+
+test("an old record stays its set's own while the environment puts the set on another server, and the next run on the set's own server restores it (#345)", async () => {
+	const { root, setUpOn } = await threeSets();
+	const old = oldRecord(root, "lamo_t", "live_world_changes.json");
+
+	left(old, COMPLETE);
+
+	expect(copies(await setUpOn("lamo_t", 25566))).toEqual(["save"]);
+	expect(existsSync(old)).toBe(true);
+	expect(copies(await setUpOn("lamo_t"))).toEqual(["restore", "save"]);
+});
+
+test("a restore killed while it clears the backup is finished by the next one, which does not copy the half-cleared backup over the arena (#345)", async () => {
+	let kills = true;
+
+	const { site, game, services } = rig(NO_BRIDGE, (command) => {
+		if (kills && command.startsWith("fill ") && command.endsWith(" air")) throw new Error("killed");
+
+		return false;
+	});
+
+	const restore = () => restoreLeftovers(site.places, site.set.player).pipe(Effect.exit, Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	left(site.places.changes, COMPLETE);
+	await restore();
+	expect(copies(game.commands)).toEqual(["restore"]);
+	expect(existsSync(site.places.changes)).toBe(true);
+
+	const first = game.commands.length;
+
+	kills = false;
+	await restore();
+	expect(copies(game.commands.slice(first))).toEqual([]);
+	expect(game.commands.slice(first).filter((command) => command.startsWith("fill ") && command.endsWith(" air")).length).toBeGreaterThan(6);
+	expect(existsSync(site.places.changes)).toBe(false);
 });
 
 test("of two old records on one server, whose backups are in one place, only the newer is restored: a second restore would copy the cleared backup over the arena (#345)", async () => {

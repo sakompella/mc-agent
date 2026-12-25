@@ -152,7 +152,7 @@ export interface Places {
 	readonly respawnRecord: (player: string, mainPlayer: string) => string;
 }
 
-/** The default set keeps the places from before sets; another set has its own. `onServer` names the sets on the set's server, itself among them (`serverPlaces`). */
+/** The default set keeps the places from before sets; another set has its own. `onServer` names the sets on the server (`serverPlaces`). */
 export const placesOf = (root: string, set: Pick<GameSet, "name" | "serverHost" | "serverPort">, onServer: ReadonlyArray<string> = [set.name]): Places => {
 	const serverDir = `${root}/run/servers/${set.serverHost}-${set.serverPort}`;
 	const logDirOf = (name: string): string => (name === DEFAULT_SET ? `${root}/logs/agent` : `${root}/logs/agent/sets/${name}`);
@@ -166,18 +166,21 @@ export const placesOf = (root: string, set: Pick<GameSet, "name" | "serverHost" 
 		oldChanges: onServer.map((name) => `${logDirOf(name)}/live_world_changes.json`),
 		oldBenchWorlds: onServer.map((name) => `${logDirOf(name)}/bench_world.json`),
 		inventoryRecord: inventoryRecordOf(set.name),
-		inventoryRecords: onServer.map((name) => ({ set: name, path: inventoryRecordOf(name) })),
+		inventoryRecords: [...new Set([set.name, ...onServer])].map((name) => ({ set: name, path: inventoryRecordOf(name) })),
 		respawnRecord: (player, mainPlayer) => (player === mainPlayer ? `${logDir}/live_respawn.json` : `${logDir}/live_respawn_${player}.json`),
 	};
 };
 
-/** The places of `set`, with every set of the checkout `root` that plays on its server, as their files say: this process's environment overrides every set's server at once. */
+/**
+ * The places of `set`, with every set of the checkout `root` that plays on its server, as their files say: this process's environment overrides every set's server at once. An old
+ * record does not name its server, so `set`'s own counts only when its file names this one.
+ */
 export const serverPlaces = (root: string, set: GameSet) =>
 	Effect.gen(function* () {
 		const sets = yield* Sets;
 		const onServer = yield* Effect.filter(yield* sets.names, (name) => Effect.map(sets.server(name), ({ host, port }) => host === set.serverHost && port === set.serverPort));
 
-		return placesOf(root, set, [...new Set([set.name, ...onServer])]);
+		return placesOf(root, set, onServer);
 	}).pipe(Effect.provide(Sets.layer(root, {})));
 
 /**
@@ -209,8 +212,8 @@ export const takeArena = (places: Places) =>
 
 /**
  * Puts the saved region back and clears the backup, if a backup is recorded: a clone that fails stops before the record is dropped, so the
- * next restore tries again. A record still marked `saving` never finished its backup, so the region is not cloned back; what the save built is
- * taken down all the same.
+ * next restore tries again. A record marked `saving` has no whole backup, because the save never finished or a restore that put the region back
+ * died while it cleared the backup, so the region is not cloned back; what is left of the backup is taken down all the same.
  */
 export const restoreBox = (places: Places) =>
 	Effect.gen(function* () {
@@ -232,6 +235,8 @@ export const restoreBox = (places: Places) =>
 		if (record.saving !== true) {
 			yield* send(`kill @e[type=minecraft:item,x=${x0},y=${y0},z=${z0},dx=${x1 - x0 + 1},dy=${y1 - y0 + 1},dz=${z1 - z0 + 1}]`);
 			yield* Effect.forEach(slabs(region), (slab) => clone(inBackup(slab, region), slab), { discard: true });
+			// From the first fill below on, the backup is no copy of the region.
+			yield* writeAtomic(places.changes, JSON.stringify({ ...record, saving: true }));
 		}
 
 		yield* Effect.forEach(slabs(region).toReversed(), (slab) => send(`fill ${inBackup(slab, region).join(" ")} air`), { discard: true });
