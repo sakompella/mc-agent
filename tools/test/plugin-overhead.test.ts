@@ -86,6 +86,8 @@ test("an agent that ended stops the windows, and the arena is put back after it"
 
 		if (command.startsWith("execute if entity")) return "Test failed";
 
+		if (command.startsWith("execute if block")) return "Test passed";
+
 		if (command.startsWith("clone")) return "Successfully cloned 5 blocks";
 
 		if (command.startsWith("fill")) return "Successfully filled 5 blocks";
