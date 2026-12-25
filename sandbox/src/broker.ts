@@ -300,6 +300,7 @@ export const startBroker = async (options: BrokerOptions): Promise<Result<Broker
 			: watchDeaths({
 					events: game.events,
 					observe: () => game.observe(),
+					onDeathScreen: async () => (await game.observe([], false))?.screen?.kind === "death",
 					keep: (observation) => {
 						options.images?.keep(observation);
 						options.ai?.observe(observation);
