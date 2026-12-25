@@ -53,8 +53,11 @@ export type Ending = { endedBy: Exclude<StepEnd, "damage"> } | { endedBy: "damag
 /** A dropped item a pickup wait showed; `name` is there when the run has the `itemNames` read. */
 export type Dropped = { name?: string };
 
-/** What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input. */
-export type StepAfter = HeldAfter & Ending;
+/**
+ * What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input.
+ * `unguarded` is there when the `water`, `lava` and `drop` guards of a step that walks could not look at some frame on the way, which showed no near ground, as behind an open map.
+ */
+export type StepAfter = HeldAfter & Ending & { unguarded?: true };
 
 /** What `mine`'s `after` resolves to: a `StepAfter`, with `broke`, whether it saw its block break (it ended `until`), and `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
 export type MineAfter = StepAfter & { broke: boolean; dropped: readonly Dropped[] };

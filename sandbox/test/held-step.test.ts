@@ -81,7 +81,7 @@ const fakeKit = (seen: (poll: number) => Observation = () => FRAME): Fake => {
 		return Result.ok(seen(played.polls.length));
 	};
 
-	return { kit: { core, observe, poll }, played };
+	return { kit: { core, observe, poll, has: () => true }, played };
 };
 
 test("an until that throws on its second call stops the walk at once, and the step rejects with its error once the keys are up", async () => {
@@ -121,6 +121,24 @@ test("a held step's polls read only what its guards and until need: the height g
 	expect(new Set((await polled({ button: "use" }, {})).map((reads) => reads.join()))).toEqual(new Set([""]));
 	expect((await polled({ button: "use" }, { until: () => false }))[0]).toContain("around");
 	expect((await polled({ button: "use" }, { until: () => false, needs: ["crosshair"] }))[0]).toEqual(["crosshair"]);
+});
+
+test("a guarded walk says so when a look on its way had no near ground, and one whose guards need none or whose run has no height grid says nothing", async () => {
+	const level = { ground: "0" };
+	const near = { here: level, forward: [level, level, level], back: [level, level, level], left: [level, level, level], right: [level, level, level] };
+	const shown: Observation = { ...FRAME, heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+
+	const unguarded = async (seen: (poll: number) => Observation, guards = {}, has = true): Promise<boolean | undefined> => {
+		const { kit } = fakeKit(seen);
+		const walked = (await heldStep({ ...kit, has: () => has }, FRAME, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 300, guards })).unwrap("walk");
+
+		return (await walked.after).unwrap("after").unguarded;
+	};
+
+	expect(await unguarded(() => shown)).toBe(false);
+	expect(await unguarded((poll) => (poll === 2 ? FRAME : shown))).toBe(true);
+	expect(await unguarded(() => FRAME, { water: false, lava: false, drop: false })).toBe(false);
+	expect(await unguarded(() => FRAME, {}, false)).toBe(false);
 });
 
 test("mine ends at the first block it breaks, though the next block behind it has the same name", async () => {
