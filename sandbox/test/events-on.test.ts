@@ -55,6 +55,22 @@ test("property: on(['damage']) hands over each drop of the HUD's health after th
 	});
 });
 
+test("a stopped subscription no longer keeps the program running, though its last read still waits (#344)", async () => {
+	const run = await simRun(new World([], { autoRespawnMs: null }));
+	const program = `import { connect } from "${new URL("../../mcsdk/src/client.ts", import.meta.url).pathname}"; const sub = connect("${run.layout.socket}").core.events.on(["chat"], () => {}); await Bun.sleep(300); sub.stop(); await sub.ended; console.log("stopped");`;
+
+	try {
+		const started = performance.now();
+		const child = Bun.spawn([process.execPath, "-e", program], { stdout: "pipe", stderr: "inherit" });
+
+		expect(await new Response(child.stdout).text()).toBe("stopped\n");
+		expect(await child.exited).toBe(0);
+		expect(performance.now() - started).toBeLessThan(3000);
+	} finally {
+		await run.stop();
+	}
+}, 20_000);
+
 const NAMES = ["oak_log", "cobblestone", "dirt"] as const;
 
 test("property: on(['hotbar.slot']) hands over changes that, applied to the hotbar drawn before the call, give each hotbar drawn after it, however the reads are batched", async () => {

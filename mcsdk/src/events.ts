@@ -2,8 +2,8 @@ import { Result } from "better-result";
 import type { Observation, Hotbar, Outcome } from "./public.ts";
 import type { SubscribedEvent, SubscribedKind, Subscription, DamageEvent, WaitFor, EventsArgs, EventsBatch, Events, GameEvent, HotbarCount, HotbarSlotEvent } from "./public-events.ts";
 
-/** A call to the broker: with `idle`, the call does not keep the process running while it waits. */
-type EventCall = (request: { kind: "events.read" } & EventsArgs, idle?: boolean) => Promise<Outcome<unknown>>;
+/** A call to the broker: with `idle`, or once `unneeded` resolved, the call does not keep the process running while it waits. */
+type EventCall = (request: { kind: "events.read" } & EventsArgs, idle?: boolean, unneeded?: Promise<unknown>) => Promise<Outcome<unknown>>;
 
 /** The health the HUD last showed, null before it showed one, and the drop the last event showed from the health before it, if any. */
 type HealthSeen = { health: number | null; damage: DamageEvent | null };
@@ -46,7 +46,8 @@ const LIVE_SIGNALS = 32;
 
 export const createEvents = (call: EventCall): Events => {
 	// SAFETY: events.read answers with EventsBatch.
-	const readFor = async (args: EventsArgs, idle: boolean): Promise<Outcome<EventsBatch>> => (await call({ kind: "events.read", ...args }, idle)).map((result) => result as EventsBatch);
+	const readFor = async (args: EventsArgs, idle: boolean, unneeded?: Promise<unknown>): Promise<Outcome<EventsBatch>> =>
+		(await call({ kind: "events.read", ...args }, idle, unneeded)).map((result) => result as EventsBatch);
 
 	const read: Events["read"] = (args) => readFor(args, false);
 
@@ -64,7 +65,7 @@ export const createEvents = (call: EventCall): Events => {
 			let hotbar: Hotbar | null = null;
 
 			while (running) {
-				const batch = await Promise.race([readFor({ cursor, waitMs: 5000 }, idle), stopped.promise]);
+				const batch = await Promise.race([readFor({ cursor, waitMs: 5000 }, idle, stopped.promise), stopped.promise]);
 
 				if (batch === null) break;
 
