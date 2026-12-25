@@ -19,8 +19,8 @@ Copies the game's data and assets from your own installed client into an untrack
   --out DIR     where the files go, emptied first (default ${GAME_FILES_DIRECTORY})
 JAVA names the Java 21 binary that runs the data generator (default java).`;
 
-/** The jar's files that the tools read: `version.json`, the vanilla data pack and the resource pack. */
-export const isGameFile = (name: string): boolean => name === "version.json" || name.startsWith("data/minecraft/") || name.startsWith("assets/minecraft/");
+/** The jar's files that the tools read: `version.json`, the vanilla data pack and the resource pack; none whose name climbs out of its directory. */
+export const isGameFile = (name: string): boolean => !name.split("/").includes("..") && (name === "version.json" || name.startsWith("data/minecraft/") || name.startsWith("assets/minecraft/"));
 
 /** Writes the jar's game files below `out`, laid out as in the jar; returns how many. */
 export const extractGameFiles = (jar: Zip, out: string): number => {

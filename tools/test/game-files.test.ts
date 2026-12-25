@@ -13,6 +13,15 @@ const out = mkdtempSync(join(tmpdir(), "game-files-"));
 
 afterAll(() => rmSync(out, { recursive: true }));
 
+test("a jar entry whose name climbs out of the target is not written", () => {
+	const names = ["data/minecraft/../../../climbed.json", "assets/minecraft/../up.json", "data/minecraft/recipe/a..b.json"];
+	const target = join(out, "deep", "target");
+
+	expect(extractGameFiles(Zip.read(zipOf(names.map((name) => [name, Buffer.from("{}")] as const))), target)).toBe(1);
+	expect(filesBelow(out).map((path) => relative(out, path))).toEqual(["deep/target/data/minecraft/recipe/a..b.json"]);
+	rmSync(join(out, "deep"), { recursive: true });
+});
+
 test("the game files of a client jar are copied in the jar's layout, and its code and other packs are left out", () => {
 	const game = [...GAME_FILES].map(([path, text]) => [path, Buffer.from(text)] as const);
 
