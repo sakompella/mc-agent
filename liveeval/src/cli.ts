@@ -18,6 +18,7 @@ import { exportJob, HARBOR_VERSION } from "./harbor-export.ts";
 import { history, tasks } from "./history.ts";
 import { programmingAgent, type ProgrammingAgentOptions } from "./programming-agent.ts";
 import { type Continuation, continuationOf } from "./continuation.ts";
+import { retried } from "./rate-limit-retries.ts";
 import { reachTask } from "./reach.ts";
 import { rescore } from "./rescore.ts";
 import { jsonText } from "./run-files.ts";
@@ -40,9 +41,6 @@ import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templ
 const ROOT = resolve(import.meta.dir, "..", "..");
 
 const RUNS_DIR = join(ROOT, "logs", "runs");
-
-/** First wait and cap after a run the agent's model service rate-limited; each wait doubles. */
-const RATE_LIMIT_WAIT_S = [120, 900] as const;
 
 const TEMPLATE_RUNS = 40;
 
@@ -95,19 +93,11 @@ const onSet = <A, E, R>(name: string | undefined, program: (site: Site) => Effec
 
 let trialRunning = false;
 
-/** Plays the attempt `once` makes, again while it is rate-limited and retries are left; the rate-limited ones stay in their run directories. Answers the last attempt's result. */
+/** Plays the attempt `once` makes, with its retries (`retried`), and prints and answers the last attempt's result. */
 const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly run_dir: string }, E, R>, retries: number) =>
 	Effect.gen(function* () {
 		trialRunning = true;
-		let result = yield* once;
-		let wait: number = RATE_LIMIT_WAIT_S[0];
-
-		for (let retry = 0; retry < retries && result.status === "rate-limited"; retry++) {
-			yield* Console.error(`rate-limited (${result.run_dir}): running it again in ${wait / 60} min`);
-			yield* Effect.sleep(`${wait} seconds`);
-			result = yield* once;
-			wait = Math.min(wait * 2, RATE_LIMIT_WAIT_S[1]);
-		}
+		const result = yield* retried(once, retries);
 
 		yield* Console.log(jsonText(result));
 
@@ -453,7 +443,7 @@ const program = Command.runWith(root, { version: "0.0.0" })(argv.slice(2)).pipe(
 
 const fiber = Effect.runFork(program);
 
-/** The first Ctrl-C ends a run with the score so far and puts the world back; any other ends the process, still putting the world back. */
+/** The first Ctrl-C ends a run with the score so far and puts the world back, or ends its wait for the arena or for a rate limit; any other ends the process, still putting the world back. */
 const onSignal = (): void => {
 	if (trialRunning && Deferred.doneUnsafe(stop, Exit.void)) return;
 	fiber.interruptUnsafe();

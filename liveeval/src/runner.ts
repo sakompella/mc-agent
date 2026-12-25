@@ -1,6 +1,6 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { clientGcLog } from "@lamo/tools/site";
-import { Cause, Clock, Context, Deferred, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
+import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
 import { availabilityOf, LOSSY_TELEMETRY, SERVER_RECORDING, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, reasonOf, type Step } from "./cleanup-steps.ts";
@@ -36,10 +36,16 @@ import type { Scoring } from "./scoring.ts";
 import type { Site, Stage } from "./stage.ts";
 import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { contains, takeArena } from "./world-backup.ts";
+import { contains, type Places, takeArena } from "./world-backup.ts";
 
-/** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. */
+/** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. A run that has not begun ends at once. */
 export class Stop extends Context.Service<Stop, { readonly requested: Deferred.Deferred<void> }>()("lamo/liveeval/Stop") {}
+
+/** Waits for `time` or until the run is asked to stop, and answers whether it was. */
+export const stoppedWithin = (time: Duration.Input) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(time), false)));
+
+/** Takes the arena of the run's server (`takeArena`). A run asked to stop while it waits for it is interrupted: it has touched nothing and has no score to keep. */
+export const awaitArena = (places: Places) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(takeArena(places), Effect.andThen(Deferred.await(requested), Effect.interrupt)));
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
 
@@ -112,7 +118,7 @@ const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<Retu
 			if ((yield* pauses.played) >= stage.seconds) return yield* watched("time");
 			const wait = Math.max(0, scoring.pollS * 1000 - ((yield* Clock.currentTimeMillis) - tick));
 
-			if (yield* Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(wait), false))) return yield* watched("stopped");
+			if (yield* stoppedWithin(wait)) return yield* watched("stopped");
 		}
 	});
 
@@ -264,7 +270,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const attempt = Effect.gen(function* () {
-				yield* takeArena(site.places);
+				yield* awaitArena(site.places);
 				const { rcon } = yield* GameConnection;
 
 				return yield* Effect.provide(

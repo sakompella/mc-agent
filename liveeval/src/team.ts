@@ -16,7 +16,7 @@ import { runReplay } from "./replays.ts";
 import { reserveRunDirs } from "./run-leaf.ts";
 import { type Ending, jsonText, recordOf, type Scored, UNKNOWN_CLIENT, UNKNOWN_SERVER, utc, writeDescription, writeRecord, writeSpec, writeVerifier } from "./run-files.ts";
 import { conditionsDigest, encodeSpec, type LoadedSpec, type TeamPlayer } from "./run-spec.ts";
-import { INTERRUPTED, serverRecording, Stop } from "./runner.ts";
+import { awaitArena, INTERRUPTED, serverRecording, Stop } from "./runner.ts";
 import type { Scoring } from "./scoring.ts";
 import { OVERWORLD_SPAWN, type Site, type Stage } from "./stage.ts";
 import { appendChat, bringHomes, countLines, keepHome, setUpTeamDir, TEAM_FILES, teamHomeDir } from "./team-files.ts";
@@ -24,7 +24,7 @@ import { memberValidity, teamFields, teamVerifier, teamVerifierId } from "./team
 import { watchTeam } from "./team-watch.ts";
 import { serverVersions } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { restoreRespawn, takeArena, writeAtomic } from "./world-backup.ts";
+import { restoreRespawn, writeAtomic } from "./world-backup.ts";
 
 /** A player of the team: its name in the game and, told only to itself, its personality. */
 export interface RosterEntry {
@@ -204,7 +204,7 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
 			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
-			yield* takeArena(site.places);
+			yield* awaitArena(site.places);
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
