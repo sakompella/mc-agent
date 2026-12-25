@@ -13,6 +13,7 @@ import { drawTask, HELPER, taskNamed } from "../src/bench-tasks.ts";
 import { optionsFiles } from "../src/client-options.ts";
 import { ClientNotReady } from "../src/client-ready.ts";
 import { type Contestant, human } from "../src/contestant.ts";
+import { agentSettings } from "../src/run-files.ts";
 import { RunDirTaken } from "../src/run-leaf.ts";
 import { RunRecord } from "../src/run-record.ts";
 import { Stop } from "../src/runner.ts";
@@ -218,4 +219,24 @@ test("each player's description keeps its own spec digest beside the team's dige
 	expect(records.map((record) => record.description?.spec_digest)).toEqual([conditionsDigest(SPEC), conditionsDigest(SPEC)]);
 	expect(teams[0]).toBeString();
 	expect(teams[1]).toBe(teams[0]);
+});
+
+test("teams that differ only in what lay in one player's knowledge seed have different digests, and every player of a team shares its digest", async () => {
+	const digestOf = async (seedSha256: string) => {
+		const { site, stage } = await teamRun("T5", {
+			member: (set, person) => ({ ...person, settings: Effect.succeed({ ...agentSettings(null, []), knowledge: { seedSha256: set.player === "lamo_u" ? seedSha256 : "a".repeat(64) } }) }),
+		});
+
+		const digests = new Set(recordsOf(site, stage.runId).map((record) => record.description?.team_digest));
+
+		expect(digests.size).toBe(1);
+
+		return [...digests][0];
+	};
+
+	const [first, again, other] = [await digestOf("b".repeat(64)), await digestOf("b".repeat(64)), await digestOf("c".repeat(64))];
+
+	expect(first).toBeString();
+	expect(again).toBe(first);
+	expect(other).not.toBe(first);
 });

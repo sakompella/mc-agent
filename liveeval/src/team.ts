@@ -111,21 +111,31 @@ const fitTeam = (site: Site, members: ReadonlyArray<Member>): Effect.Effect<void
 /** `effect` with the services of `member`'s own client. */
 const as = <A, E, R>(member: Member, effect: Effect.Effect<A, E, R>) => Effect.provide(effect, member.services);
 
-/** The digest of the team a player played in: the team spec's conditions (`conditionsDigest`) but where its world is saved, and each player's name and spec digest. */
-const teamDigest = (spec: LoadedSpec, members: ReadonlyArray<Member>): string => {
-	const players = members.map((member) => [member.set.player, conditionsDigest(member.spec)]);
+/**
+ * The digest of the team a player played in: the team spec's conditions (`conditionsDigest`) but where its world is saved, and each player's name, spec digest and the hashes of the
+ * knowledge it was given, which its spec does not tell. Those are known once its agent started.
+ */
+const teamDigest = (spec: LoadedSpec, members: ReadonlyArray<Member>): Effect.Effect<string> =>
+	Effect.gen(function* () {
+		const players = yield* Effect.forEach(members, (member) =>
+			Effect.map(member.contestant.settings, (settings) => {
+				const given = Object.entries(settings?.knowledge ?? {}).filter(([, hash]) => hash !== null);
 
-	if (spec.team === undefined) return digest([conditionsDigest(spec), ...players]);
-	const { save_world_as: _savedAs, ...team } = spec.team;
+				return [member.set.player, conditionsDigest(member.spec), ...(given.length === 0 ? [] : [Object.fromEntries(given)])];
+			}),
+		);
 
-	return digest([conditionsDigest({ ...spec, team }), ...players]);
-};
+		if (spec.team === undefined) return digest([conditionsDigest(spec), ...players]);
+		const { save_world_as: _savedAs, ...team } = spec.team;
+
+		return digest([conditionsDigest({ ...spec, team }), ...players]);
+	});
 
 /**
  * What a team run writes for each player: its run directory beside the team's, its trial description with what its client said of itself in `clients` and the team's
  * digest (`teamDigest`), and its run record of an ending.
  */
-const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUnavailable>, clients: ReadonlyMap<string, Client>, team: string, startedAt: string) => {
+const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUnavailable>, clients: ReadonlyMap<string, Client>, team: Effect.Effect<string>, startedAt: string) => {
 	const runDirOf = (member: Member): string => `${site.runsDir}/${memberRunId(stage.runId, member.set.player)}`;
 
 	const describe = (member: Member) =>
@@ -139,7 +149,7 @@ const memberRecords = (site: Site, stage: Stage, rcon: Layer.Layer<Rcon, RconUna
 				restoration: stage.restoration,
 				agent_manifest: yield* member.contestant.manifest,
 				spec_digest: conditionsDigest(member.spec),
-				team_digest: team,
+				team_digest: yield* team,
 			};
 
 			return description;
