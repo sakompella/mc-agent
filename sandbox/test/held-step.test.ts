@@ -159,6 +159,17 @@ test("neither the burns nor a jump end a walk out of lava, and a hit after it do
 	expect(played.polls.length).toBe(6);
 });
 
+test("a walk out of lava whose looks read no near ground still ends when it is hurt", async () => {
+	const seen = (health: number): Observation => ({ ...FRAME, hud: { health, hunger: 20, armor: 0, xpLevel: 0 } });
+	const dry = { ground: "0" };
+	const near = { here: { ground: "0", fluid: "lava" }, forward: [dry, dry, dry], back: [dry, dry, dry], left: [dry, dry, dry], right: [dry, dry, dry] };
+	const { kit } = fakeKit((poll) => seen(poll < 3 ? 20 : 15));
+	const inLava = { ...seen(20), heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+	const walked = (await heldStep(kit, inLava, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 1000, guards: { lava: false, water: false, drop: false } })).unwrap("walk");
+
+	expect((await walked.after).unwrap("after").endedBy).toBe("damage");
+});
+
 test("mine ends at the first block it breaks, though the next block behind it has the same name", async () => {
 	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
 	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2) }));

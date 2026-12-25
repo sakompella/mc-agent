@@ -181,7 +181,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	const reads = pollReads(drive, options);
 	const onGround = watchesGround(drive, guards);
 	let unguarded = false;
-	let leavesLava = keys !== undefined && standsInLava(before.heightGrid?.near);
+	let leavesLava = onGround && standsInLava(before.heightGrid?.near);
 
 	/** Whether the step started with the feet in lava and every look since has shown lava under them, also while a jump lifts them off its floor. */
 	const stillInLava = ({ heightGrid }: Seen): boolean => (leavesLava &&= heightGrid?.near === undefined || heightGrid.near.here.fluid === "lava");
