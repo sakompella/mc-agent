@@ -44,10 +44,10 @@ type EventKind = MainLoopEvent["kind"];
 
 type EventOf = { [K in EventKind]: Extract<MainLoopEvent, { kind: K }> };
 
-/** What the player was shown of a hit, in words: what hit, and a hit by what was in view with how far and on which side. */
+/** What a hit was, in words, where no frame showed what hit: a frame may not have been looked at, so the words do not say that it was out of view. */
 const HURT_WORDS: Readonly<Record<HurtCause, string>> = {
-	melee: "melee, not in view",
-	projectile: "projectile, not in view",
+	melee: "melee, attacker unknown",
+	projectile: "projectile, attacker unknown",
 	explosion: "explosion",
 	fall: "fall damage",
 	fire: "fire",
