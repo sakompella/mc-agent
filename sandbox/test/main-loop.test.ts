@@ -49,7 +49,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		expect(model.heard).toEqual([
 			"Chat from tester: walk",
 			"Chat from alex: hello there",
-			expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. Output \(tail of \S+\/\.bash\/1\.log\):\nwalked\n$/),
+			expect.stringMatching(/^bash 1 ended: ran \d+\.\d s, exit code 0\. Output \(\S+\/\.bash\/1\.log\):\nwalked\n$/),
 		]);
 		expect(endAtChat).toBeNull();
 		expect(model.results.find((result) => result.tool === "bash")?.text).toStartWith("running, id 1.");

@@ -89,8 +89,12 @@ describe("the respawn press", () => {
 	const unknown: ActionOutcome = { ok: false, error: { kind: "ApplicationUnknown", phase: "application", command: "respawn.a1.1" } };
 	const applied: ActionOutcome = { ok: true, value: { command: "respawn.a2.1", appliedAt: 1 } };
 
-	/** Watches one death whose presses end as `outcomes` say, and answers the death and the number of presses. */
-	const watched = async (outcomes: ActionOutcome[]): Promise<{ death: Death; presses: number }> => {
+	/** Watches one death whose presses end as `outcomes` say, on a client that still shows `lingering`, null for no frame, for `lingers` looks after the first press, and answers the death, the number of presses and the looks left. */
+	const watched = async (
+		outcomes: ActionOutcome[],
+		lingers = 0,
+		lingering: Pick<Observation, "screen"> | null = { screen: { kind: "death" } },
+	): Promise<{ death: Death; presses: number; lingers: number }> => {
 		const heard: Death[] = [];
 		let presses = 0;
 		let read = 0;
@@ -98,6 +102,7 @@ describe("the respawn press", () => {
 		const watch = watchDeaths({
 			events: { read: async () => (read++ === 0 ? { cursor: 1, events: [{ kind: "death", seq: 1, time: new Date(0).toISOString() }] } : (await Bun.sleep(10), { cursor: 1, events: [] })) },
 			observe: async () => null,
+			look: async () => (presses > 0 && lingers-- > 0 ? lingering : { screen: { kind: "game" } }),
 			keep: () => undefined,
 			respawn: async () => outcomes[Math.min(presses++, outcomes.length - 1)] ?? applied,
 			onDeath: (death) => heard.push(death),
@@ -109,8 +114,20 @@ describe("the respawn press", () => {
 
 		if (death === undefined) throw new Error("no death heard");
 
-		return { death, presses };
+		return { death, presses, lingers };
 	};
+
+	test("a death is told once the client shows the game again, which it does some time after the press is applied", async () => {
+		expect((await watched([applied], 4)).lingers).toBe(-1);
+	}, 10_000);
+
+	test("a client that gives no frame after the press is not taken to show the game again", async () => {
+		expect((await watched([applied], 4, null)).lingers).toBe(-1);
+	}, 10_000);
+
+	test("a death whose screen stays up after the press is told all the same", async () => {
+		expect((await watched([applied], 1_000_000)).death.respawn).toEqual(applied);
+	}, 20_000);
 
 	test("an unknown press is pressed again, since a program's one-shot input may have superseded one the client applied", async () => {
 		const { death, presses } = await watched([unknown, unknown, applied]);

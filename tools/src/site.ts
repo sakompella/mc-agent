@@ -99,7 +99,7 @@ const doubleQuoted = (text: string, start: number): { readonly inside: string; r
 	return { inside, end: cursor };
 };
 
-/** The words of a shell value as Python's `shlex.split(text, comments=True)` reads them: quotes, backslash escapes, a `#` comment. Undefined where a quote or an escape is left open. */
+/** The words of a shell value as the shell reads them: quotes, backslash escapes, a comment from a `#` that starts a word after the first, which is part of the `KEY=` before it. Undefined where a quote or an escape is left open. */
 const shellWords = (text: string): ReadonlyArray<string> | undefined => {
 	const words: Array<string> = [];
 	let word: string | undefined;
@@ -113,7 +113,7 @@ const shellWords = (text: string): ReadonlyArray<string> | undefined => {
 
 			word = undefined;
 			at += 1;
-		} else if (char === "#") {
+		} else if (char === "#" && word === undefined && at > 0) {
 			break;
 		} else if (char === "\\") {
 			if (at + 1 >= text.length) return undefined;

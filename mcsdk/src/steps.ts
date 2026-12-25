@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { changesBetween, type Seen } from "./changes.ts";
-import { hazardAhead } from "./hazards.ts";
+import { hazardAhead, standsInLava } from "./hazards.ts";
 import { fairState } from "./state.ts";
 import type { Applied, Button, Core, Displacement, Held, HelperRead, Observation, Outcome, PlumbingError, Settled } from "./public.ts";
 import type { BotProblem, Dropped, GatherAfter, Guard, Guards, HeldAfter, MoveKeys, StepEnd, StepOptions } from "./public-bot.ts";
@@ -9,10 +9,15 @@ import type { BotProblem, Dropped, GatherAfter, Guard, Guards, HeldAfter, MoveKe
 export const ALL_READS: readonly HelperRead[] = ["crosshair", "heightGrid", "entities", "itemNames", "visibleSurfaces", "around"];
 
 /**
- * What the bot's steps are built from: `core`, the bot's observation with every helper read the run has on, and `poll`, an observation without the frame's image and with
- * only `reads` of those the run has on, which a held step looks at while it holds keys.
+ * What the bot's steps are built from: `core`, the bot's observation with every helper read the run has on, `poll`, an observation without the frame's image and with
+ * only `reads` of those the run has on, which a held step looks at while it holds keys, and `has`, whether the run has a read on, known once it was asked for.
  */
-export type StepKit = { core: Core; observe: () => Promise<Outcome<Observation>>; poll: (reads: readonly HelperRead[]) => Promise<Outcome<Observation>> };
+export type StepKit = {
+	core: Core;
+	observe: () => Promise<Outcome<Observation>>;
+	poll: (reads: readonly HelperRead[]) => Promise<Outcome<Observation>>;
+	has: (read: HelperRead) => boolean;
+};
 
 /** How long a held step waits between two looks at a frame: each look reads no image and only the reads the step needs, so it can look often. */
 const POLL_MS = 25;
@@ -39,31 +44,34 @@ const sleep = (ms: number): Promise<void> => new Promise((done) => setTimeout(do
 /** Every guard, which a step's `endedBy` names when one fires. */
 export const GUARDS: readonly Guard[] = ["damage", "air", "screen", "death", "water", "lava", "drop"];
 
+const hurtBetween = (last: Seen, now: Seen): boolean => last.hud !== undefined && now.hud !== undefined && now.hud.health < last.hud.health;
+
+/** The air a frame shows; a frame without it shows full air. */
+const airOf = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
+
 /**
  * The guard that fires from frame `last` to frame `now`, or null: the death screen, another screen, lower health, less air (absent air being full), and, for a step
- * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`).
+ * that walks with the move `keys`, lava, water or a drop the near ground of `now` shows on the way (`hazardAhead`). Neither lower health
+ * nor the lava under the feet ends a walk that `leavesLava`, which burns twice a second until it is out.
  */
-export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys): Guard | null => {
+export const guardBetween = (last: Seen, now: Seen, guards: Guards = {}, keys?: MoveKeys, leavesLava = false): Guard | null => {
 	const on = (guard: Guard): boolean => guards[guard] !== false;
-	const air = (seen: Seen): number => seen.hud?.air ?? Number.POSITIVE_INFINITY;
 
 	if (on("death") && now.screen?.kind === "death") return "death";
 
 	if (on("screen") && now.screen?.id !== last.screen?.id) return "screen";
 
-	if (last.hud !== undefined && now.hud !== undefined) {
-		if (on("damage") && now.hud.health < last.hud.health) return "damage";
+	if (on("damage") && !leavesLava && hurtBetween(last, now)) return "damage";
 
-		if (on("air") && air(now) < air(last)) return "air";
-	}
+	if (on("air") && last.hud !== undefined && airOf(now) < airOf(last)) return "air";
 
-	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys);
+	const hazard = keys === undefined ? null : hazardAhead(now.heightGrid?.near, keys, leavesLava);
 
 	return hazard !== null && on(hazard) ? hazard : null;
 };
 
 /** What an internal step knows of its ending before the bot adds the hits: the `after` of every step family, which the bot cuts to each family's own shape. */
-export type StepFacts = HeldAfter & { endedBy: StepEnd; dropped: readonly Dropped[]; gathered?: Pick<GatherAfter, "got" | "gained" | "tried" | "skipped" | "leaves"> };
+export type StepFacts = HeldAfter & { endedBy: StepEnd; unguarded?: boolean; dropped: readonly Dropped[]; gathered?: Pick<GatherAfter, "got" | "gained" | "tried" | "skipped" | "leaves"> };
 
 /** A step's result before the bot gives its errors a code: the `Applied` of its first input, with `ended` that of its last. */
 export type InnerStep = Applied & { readonly after: Promise<Outcome<StepFacts>> };
@@ -102,16 +110,21 @@ type Ending = { by: StepEnd | null; failure: PlumbingError | null };
  */
 export type Drive = { button: Button; walks?: never; pickupMs?: number; clickEveryMs?: number } | { keys: MoveKeys; walks: boolean; pickupMs?: never; clickEveryMs?: never };
 
-/** A held step's options: the caller's, and `needs`, the reads its `until` looks at; an `until` without `needs` gets every read the bot has. */
-export type HeldOptions = StepOptions & { needs?: readonly HelperRead[] };
+/**
+ * A held step's options: the caller's; `ends`, which ends the step as `until` does from the whole frame, of which `until` sees the state and the changes; and `needs`, the
+ * reads that `until` and `ends` look at: an `until` without `needs` gets every read the bot has.
+ */
+export type HeldOptions = StepOptions & { ends?: (now: Seen) => boolean; needs?: readonly HelperRead[] };
 
-/** The reads a held step's polls ask for: the height grid where a walk's lava, water or drop guard is on, and what `until` needs. */
-const pollReads = (drive: Drive, { until, needs, guards = {} }: HeldOptions): HelperRead[] => {
-	const walks = "keys" in drive && (drive.keys.forward !== 0 || drive.keys.strafe !== 0);
-	const hazards = walks && (["water", "lava", "drop"] as const).some((guard) => guards[guard] !== false);
+/** Whether a held step walks with a guard on that looks at the near ground: lava, water or drop. */
+const watchesGround = (drive: Drive, guards: Guards = {}): boolean =>
+	"keys" in drive && (drive.keys.forward !== 0 || drive.keys.strafe !== 0) && (["water", "lava", "drop"] as const).some((guard) => guards[guard] !== false);
+
+/** The reads a held step's polls ask for: the height grid where a guard looks at the near ground, and what `until` needs. */
+const pollReads = (drive: Drive, { until, needs, guards }: HeldOptions): HelperRead[] => {
 	const wanted = new Set<HelperRead>(until === undefined ? [] : (needs ?? ALL_READS));
 
-	if (hazards) wanted.add("heightGrid");
+	if (watchesGround(drive, guards)) wanted.add("heightGrid");
 
 	return [...wanted];
 };
@@ -166,6 +179,16 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 	signal?.addEventListener("abort", cancel, { once: true });
 	const keys = "keys" in drive ? drive.keys : undefined;
 	const reads = pollReads(drive, options);
+	const onGround = watchesGround(drive, guards);
+	let unguarded = false;
+	let leavesLava = onGround && standsInLava(before.heightGrid?.near);
+
+	/** Whether the step started with the feet in lava and every look since has shown lava under them, also while a jump lifts them off its floor. */
+	const stillInLava = ({ heightGrid }: Seen): boolean => (leavesLava &&= heightGrid?.near === undefined || heightGrid.near.here.fluid === "lava");
+
+	const checkGround = (now: Seen): void => {
+		unguarded ||= onGround && now.heightGrid?.near === undefined && kit.has("heightGrid");
+	};
 
 	const watch = async (): Promise<StepEnd | null> => {
 		let last = seenOf(before);
@@ -184,9 +207,10 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 			}
 
 			const now = seenOf(observed.value);
-			const fired = guardBetween(last, now, guards, keys);
+			const fired = guardBetween(last, now, guards, keys, stillInLava(now));
 
 			if (fired !== null) return fired;
+			checkGround(now);
 			const inBlock = now.inBlock;
 
 			if (drive.walks === true && inBlock !== undefined && still.inBlock !== undefined) {
@@ -197,6 +221,8 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 					if (performance.now() - still.at >= BLOCKED_MS && still.frames.size >= BLOCKED_FRAMES) return "blocked";
 				}
 			}
+
+			if (options.ends?.(now) === true) return "until";
 
 			if (until !== undefined && (await until({ state: fairState(observed.value), changed: changesBetween(seenOf(before), now) }))) return "until";
 			last = now;
@@ -244,7 +270,7 @@ export const heldStep = async (kit: StepKit, before: Observation, drive: Drive, 
 		if (drive.walks === true) measured.blocked = endedBy === "blocked";
 		const now = await kit.observe();
 
-		if (now.isErr() || drive.pickupMs === undefined || endedBy !== "until") return now.map((seen) => stepAfter(before, seen, endedBy, measured));
+		if (now.isErr() || drive.pickupMs === undefined || endedBy !== "until") return now.map((seen) => ({ ...stepAfter(before, seen, endedBy, measured), unguarded }));
 		const picked = await pickedUp(kit, before, now.value, drive.pickupMs, signal);
 
 		return picked.map(({ seen, dropped, cancelled }) => stepAfter(before, seen, cancelled ? "cancelled" : endedBy, measured, dropped));

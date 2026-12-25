@@ -26,7 +26,7 @@ const small = gs.integers({ minValue: 0, maxValue: 2 });
 
 const stack: gs.Generator<Stack> = gs.record({ name: gs.sampledFrom(["oak_log", "iron_ore", "cobblestone"]), count: gs.integers({ minValue: 1, maxValue: 3 }) });
 
-const hud: gs.Generator<Hud> = gs.record({ health: small, hunger: small, armor: small, air: optional(small), xpLevel: small });
+const hud: gs.Generator<Hud> = gs.record({ health: small, hunger: optional(small), armor: small, air: optional(small), xpLevel: small });
 
 /** A hotbar stack, with a durability bar drawn or not. */
 const hotbarStack: gs.Generator<HotbarStack> = gs.composite((tc) => {
@@ -125,8 +125,9 @@ describe("what an action changed", () => {
 
 			if (before.hud !== undefined && after.hud !== undefined) {
 				const replayed = { ...before.hud, ...Object.fromEntries(HUD_KEYS.flatMap((key) => (changed[key] === undefined ? [] : [[key, changed[key].to]]))) };
+				const bothHungers = before.hud.hunger !== undefined && after.hud.hunger !== undefined;
 
-				expect(replayed).toEqual(after.hud);
+				expect(replayed).toEqual(bothHungers ? after.hud : { ...after.hud, hunger: before.hud.hunger });
 			} else expect(HUD_KEYS.filter((key) => changed[key] !== undefined)).toEqual([]);
 
 			if (before.hotbar !== undefined && after.hotbar !== undefined) {

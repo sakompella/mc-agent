@@ -11,6 +11,13 @@ const targetOf = (port: number, password = "secret"): RconTarget => ({ host: "12
 const against = <A, E>(server: FakeRcon, program: Effect.Effect<A, E, Rcon>, timeout?: Duration.Input): Effect.Effect<A, E | RconUnavailable, Scope.Scope> =>
 	Effect.provide(program, Rcon.layer(targetOf(server.port), timeout));
 
+/** A server that writes `wire` to every connection; its port. */
+const answering = (wire: Buffer): Effect.Effect<number, never, Scope.Scope> =>
+	Effect.acquireRelease(
+		Effect.sync(() => Bun.listen({ hostname: "127.0.0.1", port: 0, socket: { open: (socket) => void socket.write(wire), data: () => undefined } })),
+		(server) => Effect.sync(() => server.stop(true)),
+	).pipe(Effect.map((server) => server.port));
+
 const packet = gs.composite((tc) => ({
 	id: tc.draw(gs.integers({ minValue: -(2 ** 31), maxValue: 2 ** 31 - 1 })),
 	kind: tc.draw(gs.integers({ minValue: 0, maxValue: 3 })),
@@ -130,6 +137,44 @@ test("a server that stops answering fails the command after the timeout", async 
 
 	expect(failure.reason).toBe("timed out");
 });
+
+test("a length no packet has closes the connection as RconUnavailable instead of looping or waiting for it", async () => {
+	for (const length of [-4, 0, 9, 1_000_000_000]) {
+		const wire = Buffer.alloc(16);
+
+		wire.writeInt32LE(length, 0);
+
+		const failure = await Effect.gen(function* () {
+			const port = yield* answering(wire);
+
+			return yield* Effect.flip(Layer.build(Rcon.layer(targetOf(port), Duration.seconds(5))));
+		}).pipe(Effect.scoped, Effect.runPromise);
+
+		expect(failure.reason).toContain(`a packet of ${length} bytes`);
+	}
+});
+
+test("a packet as long as the game writes one, 4096 characters of three bytes each, is read whole", async () => {
+	const text = "\u20ac".repeat(4096);
+
+	const reply = await Effect.gen(function* () {
+		const server = yield* fakeRcon("secret", () => ({ text }));
+
+		return yield* against(
+			server,
+			Effect.flatMap(Rcon, (rcon) => rcon.command("list")),
+		);
+	}).pipe(Effect.scoped, Effect.runPromise);
+
+	expect(reply).toBe(text);
+});
+
+test("a host that never answers the connection is RconUnavailable after the timeout, not the system's", async () => {
+	const unanswered = { host: "192.0.2.1", port: 25_575, password: Redacted.make("secret") };
+	const failure = await Effect.flip(Layer.build(Rcon.layer(unanswered, Duration.millis(200)))).pipe(Effect.scoped, Effect.runPromise);
+
+	expect(failure._tag).toBe("RconUnavailable");
+}, 5000);
 
 test("an encoded command is what the protocol says: length, id, kind, body, two NULs", () => {
 	expect(encodePacket({ id: 7, kind: KIND_COMMAND, body: "list" })).toEqual(Buffer.from([14, 0, 0, 0, 7, 0, 0, 0, 2, 0, 0, 0, 108, 105, 115, 116, 0, 0]));

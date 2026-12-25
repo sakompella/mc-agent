@@ -1,9 +1,8 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { clientGcLog } from "@lamo/tools/site";
-import { Cause, Clock, Context, Deferred, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
+import { Cause, Clock, Context, Deferred, type Duration, Effect, Exit, FileSystem, Option, Ref, Result, Schema, type Types } from "effect";
 import { round } from "@lamo/core/python-numbers";
-import { arenaLock } from "./arena-lock.ts";
-import { availabilityOf, LOSSY_TELEMETRY, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
+import { availabilityOf, LOSSY_TELEMETRY, SERVER_RECORDING, serverTelemetryIn, startedOffWorld, statusOf, telemetryLost } from "./availability.ts";
 import { attemptAll, PartialCleanup, reasonOf, type Step } from "./cleanup-steps.ts";
 import { changedByRun, expected, optionsFiles } from "./client-options.ts";
 import type { Contestant, Needs } from "./contestant.ts";
@@ -37,10 +36,19 @@ import type { Scoring } from "./scoring.ts";
 import type { Site, Stage } from "./stage.ts";
 import { serverRunId, serverVersions, startRun, stopRun, Telemetry, type TelemetryUnavailable } from "./telemetry.ts";
 import type { TestBot } from "./test-bots.ts";
-import { contains, markFrozen } from "./world-backup.ts";
+import { contains, type Places, takeArena } from "./world-backup.ts";
 
-/** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. */
+/** The first Ctrl-C asks the run to stop: the score so far is kept and the world put back. A run that has not begun ends at once. */
 export class Stop extends Context.Service<Stop, { readonly requested: Deferred.Deferred<void> }>()("lamo/liveeval/Stop") {}
+
+/** Waits for `time` or until the run is asked to stop, and answers whether it was. */
+export const stoppedWithin = (time: Duration.Input) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(time), false)));
+
+/** `wait`, for what a run needs before it plays. A run asked to stop meanwhile is interrupted: it has no score to keep. */
+const unlessStopped = <A, E, R>(wait: Effect.Effect<A, E, R>) => Effect.flatMap(Stop, ({ requested }) => Effect.raceFirst(wait, Effect.andThen(Deferred.await(requested), Effect.interrupt)));
+
+/** Takes the arena of the run's server (`takeArena`), unless the run is asked to stop first. */
+export const awaitArena = (places: Places) => unlessStopped(takeArena(places));
 
 const send = (command: string): Effect.Effect<string, RconUnavailable, Rcon> => Rcon.use((rcon) => rcon.command(command));
 
@@ -113,7 +121,7 @@ const watch = (stage: Stage, contestant: Contestant, pauses: Effect.Success<Retu
 			if ((yield* pauses.played) >= stage.seconds) return yield* watched("time");
 			const wait = Math.max(0, scoring.pollS * 1000 - ((yield* Clock.currentTimeMillis) - tick));
 
-			if (yield* Effect.raceFirst(Effect.as(Deferred.await(requested), true), Effect.as(Effect.sleep(wait), false))) return yield* watched("stopped");
+			if (yield* stoppedWithin(wait)) return yield* watched("stopped");
 		}
 	});
 
@@ -126,7 +134,8 @@ const UNFINISHED_ENDS = new Set(["killed", "stopped"]);
 /**
  * The run's server telemetry, from before the contestant starts until before the player is sent back; without the plugin the run goes on unrecorded.
  * `server` stops the plugin's run and copies its file into the run directory, once, and cannot be interrupted: the attempt runs it as a finalizer too, so a run that
- * fails or is stopped by a second signal keeps its telemetry; its status is `lossy`, with the counts, when the plugin dropped events or failed to write them.
+ * fails or is stopped by a second signal keeps its telemetry; its status is `lossy`, with the counts, when the plugin dropped events or failed to write them, also when its file could not be copied (`events`). It is kept
+ * beside the telemetry too (`SERVER_RECORDING`), for a run whose cleanup then fails.
  * `players` are tracked besides the set's player (a team run's).
  */
 export const serverRecording = (runId: string, runDir: string, players: ReadonlyArray<string> = []) =>
@@ -144,11 +153,16 @@ export const serverRecording = (runId: string, runDir: string, players: Readonly
 
 		const stop = Effect.gen(function* () {
 			const { dropped = 0, io_errors: ioErrors = 0 } = yield* overNewConnection(stopRun);
-			const events = yield* telemetry.events(serverRunId(runId));
+			const copied = yield* Effect.result(Effect.flatMap(telemetry.events(serverRunId(runId)), (events) => fs.writeFileString(`${runDir}/server.jsonl`, events)));
+			const uncopied = Result.isFailure(copied) ? `unavailable: ${copied.failure.message}` : undefined;
 
-			yield* fs.writeFileString(`${runDir}/server.jsonl`, events);
+			const lossy = { ...started.success, status: LOSSY_TELEMETRY, dropped, io_errors: ioErrors };
+			const lost = uncopied === undefined ? lossy : { ...lossy, events: uncopied };
+			const recording = dropped + ioErrors === 0 ? { ...started.success, status: uncopied ?? "ok" } : lost;
 
-			return dropped + ioErrors === 0 ? { ...started.success, status: "ok" } : { ...started.success, status: LOSSY_TELEMETRY, dropped, io_errors: ioErrors };
+			yield* fs.writeFileString(`${runDir}/${SERVER_RECORDING}`, `${JSON.stringify(recording)}\n`);
+
+			return recording;
 		}).pipe(Effect.catch((error: TelemetryUnavailable | RconUnavailable | { readonly message: string }) => Effect.succeed({ ...started.success, status: `unavailable: ${error.message}` })));
 
 		const stopped = yield* Ref.make<Schema.JsonObject | undefined>(undefined);
@@ -261,12 +275,12 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 				});
 
 			const attempt = Effect.gen(function* () {
-				yield* arenaLock(site.places.arenaLock);
+				yield* awaitArena(site.places);
 				const { rcon } = yield* GameConnection;
 
 				return yield* Effect.provide(
 					Effect.gen(function* () {
-						yield* contestant.admitted(stage.objective);
+						yield* unlessStopped(contestant.admitted(stage.objective));
 
 						if (stage.bots.length > 0) yield* whitelisted(stage.bots.map((bot) => bot.name));
 						yield* reserveRunDirs([runDir]);
@@ -299,7 +313,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							if (failures.length > 0) return yield* new PartialCleanup({ failures });
 
-							if (stage.frozenMark === site.places.benchWorld) yield* fs.remove(site.places.benchWorld, { force: true });
+							if (stage.world !== undefined) yield* fs.remove(site.places.benchWorld, { force: true });
 						});
 
 						yield* contestant.ticking;
@@ -315,7 +329,7 @@ export const runTrial = (site: Site, stage: Stage, contestant: Contestant, spec:
 
 							yield* Ref.update(facts, (known) => ({ ...known, client }));
 							const optionsBefore = yield* expected(files);
-							const pauses = yield* followPauses(contestant.pauseEvents(runDir), (frozen) => markFrozen(stage.frozenMark, frozen).pipe(Effect.orDie, Effect.provideService(FileSystem.FileSystem, fs)));
+							const pauses = yield* followPauses(contestant.pauseEvents(runDir));
 							const stopClock = Effect.flatMap(pauses.played, (playedS) => Ref.update(playEnd, (known) => known ?? { end: undefined, playedS }));
 
 							yield* Ref.set(pausesRef, Option.some(pauses));

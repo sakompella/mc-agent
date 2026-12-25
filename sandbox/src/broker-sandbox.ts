@@ -92,10 +92,7 @@ const answerAi = async (request: RequestOf["ai.generate" | "ai.decide"], executi
 	const { ai } = broker.options;
 
 	if (ai === undefined) return { ...refused<SandboxResults>(id, { code: "unknown-alias", message: "no model aliases are configured for this run" }, request.kind), kind: "model-call" };
-	const calling = ai.call(request, execution.id);
-
-	execution.modelCalls.add(calling);
-	const answered = await calling.finally(() => execution.modelCalls.delete(calling));
+	const answered = await ai.call(request, execution.id, execution.ending.signal);
 
 	return {
 		response: answered.result.isOk() ? ok<typeof request.kind>(id, answered.result.value) : refusalOf(id, answered.result.error),

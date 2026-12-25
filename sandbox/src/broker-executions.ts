@@ -12,6 +12,7 @@ export type InFlightCall = Static<typeof InFlightCall>;
 
 /**
  * One connection from the sandbox that said `hello`: a process the agent started. `span` is the execution's span; every request of the execution hangs under it.
+ * `ending` aborts when the execution ends, which cancels its model calls.
  * `claimedParent` and `program` are what the process said of itself in `hello`, claims from inside the sandbox that only label the trace; `source` names the program's source as a blob.
  */
 export type Execution = {
@@ -26,7 +27,7 @@ export type Execution = {
 	fork: string | null;
 	socket: Socket;
 	said: number;
-	modelCalls: Set<Promise<unknown>>;
+	ending: AbortController;
 	usage: { requests: number; refusals: number; requestBytes: number; responseBytes: number };
 	refusals: { since: number; count: number };
 	inFlight: Map<string, InFlightCall>;
@@ -81,7 +82,7 @@ export const openExecutions = (options: ExecutionsOptions) => {
 			fork: connection.capability === "fork" ? (forkParents.get(hello.parent ?? "") ?? null) : null,
 			socket: connection.socket,
 			said: 0,
-			modelCalls: new Set(),
+			ending: new AbortController(),
 			usage: { requests: 0, refusals: 0, requestBytes: 0, responseBytes: 0 },
 			refusals: { since: now().getTime(), count: 0 },
 			inFlight: new Map(),
@@ -105,13 +106,14 @@ export const openExecutions = (options: ExecutionsOptions) => {
 			if (previous == null || pending.start >= previous.start) bashCalls.set(parent, pending);
 		}
 
+		execution.ending.abort();
 		forks.cancel(execution.id);
 		live.delete(execution.id);
 		warm.delete(execution.id);
 		reportPrograms();
 		await control.revoke(execution);
 		execution.socket.end(`${JSON.stringify(refusalOf(null, { code: "execution-ended", message: "this execution has ended" }))}\n`);
-		await Promise.all([...execution.modelCalls, ...execution.calls]);
+		await Promise.all(execution.calls);
 		write({
 			execution: execution.id,
 			span: execution.span,
@@ -133,7 +135,7 @@ export const openExecutions = (options: ExecutionsOptions) => {
 		});
 	};
 
-	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its span is written once all in-flight calls settle, with `endedBy`, request and byte counters and what its model calls cost (`Ai.spentOn`). */
+	/** Ends an execution: its control, if it held it, is freed at once and its connection is closed; its model calls and forks are cancelled; its span is written once all in-flight calls settle, with `endedBy`, request and byte counters and what its model calls cost (`Ai.spentOn`). */
 	const end = (execution: Execution, endedBy: ExecutionEnd): Promise<void> => {
 		if (execution.ended) return Promise.resolve();
 		execution.ended = true;

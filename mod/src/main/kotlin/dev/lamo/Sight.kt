@@ -8,24 +8,43 @@ private val KEEPING_NULLS = GsonBuilder().serializeNulls().create()
 
 /**
  * What GET /crosshair may say (ADR-0030, crosshair target). This class is its whole allow-list: the game id of what is drawn under the crosshair, or null for
- * sky and nothing drawn, its distance in whole blocks only up to [Sight.NEAR], and whether it is within the player's reach, where the game outlines a block and
- * an attack or use lands.
+ * sky and nothing drawn, its distance in whole blocks only up to [Sight.NEAR], whether it is within the player's reach, where the game outlines a block and an
+ * attack or use lands, and for a block or fluid the [TargetChanges] count.
  */
-class CrosshairReport(val name: String?, val blocks: Int?, val inReach: Boolean? = null) {
+class CrosshairReport(val name: String?, val blocks: Int?, val inReach: Boolean? = null, val targetChanges: Int? = null) {
     init {
         require(name == null || Sight.isName(name)) { "not a game id: $name" }
         require(blocks == null || (name != null && blocks in 1..Sight.NEAR)) { "a distance is whole blocks from 1 to ${Sight.NEAR}, and only for a name" }
         require(inReach == null || name != null) { "only something named is in reach or not" }
+        require(targetChanges == null || name != null) { "only something named is another block than before" }
     }
 
     fun wire(): Map<String, Any?> = buildMap {
         put("name", name)
         blocks?.let { put("blocks", it) }
         inReach?.let { put("in_reach", it) }
+        targetChanges?.let { put("target_changes", it) }
     }
 
     /** The body as sent: `{"name":null}` keeps its null, which the game's shared Gson would leave out. */
     fun json(): String = KEEPING_NULLS.toJson(wire())
+}
+
+/**
+ * Counts how often the block under the crosshair became another one, so that a block that breaks shows also when the next one has its name and whole distance.
+ * The count says only that the block changed, nothing of where either is.
+ */
+class TargetChanges {
+    private var last: Stop? = null
+    private var changes = 0
+
+    /** The count with [stop] under the crosshair; null for an entity or nothing, which leave the count to the next block. */
+    fun count(stop: Stop?): Int? {
+        if (stop == null || stop is Stop.Entity) return null
+        if (stop != last) changes++
+        last = stop
+        return changes
+    }
 }
 
 /**
@@ -79,7 +98,7 @@ class EntitiesReport(val entities: List<SightedEntity>) {
 /**
  * An entity the game might draw: its kind, its box as drawn this frame, and whether the player is shown it at all (not invisible, rendered). For a dropped
  * item, [item] gives the game id of its item when the item is lit; it is asked only for an item big enough on screen to name. For a player, [name] gives its
- * profile name; it is asked only within [Sight.NAME_TAG_RANGE].
+ * profile name; it is asked only within [nameRange], how far off the game draws its name tag.
  */
 class Candidate(
     val kind: String,
@@ -88,6 +107,7 @@ class Candidate(
     val item: () -> String? = { null },
     val name: () -> String? = { null },
     val tag: Int = NO_TAG,
+    val nameRange: Double = Sight.NAME_TAG_RANGE,
 )
 
 /**
@@ -109,6 +129,9 @@ object Sight {
 
     /** The game draws a player's name tag only within this many blocks of the eye. */
     const val NAME_TAG_RANGE = 64.0
+
+    /** The same for a player who sneaks. */
+    const val SNEAKING_NAME_TAG_RANGE = 32.0
 
     /**
      * A dropped item is named only when its visible box spans this many source-frame pixels on its smaller side: a stack's model is a 16 by 16 sprite or a
@@ -136,14 +159,34 @@ object Sight {
     fun wholeBlocks(distance: Double): Int? = max(1, floor(distance + 0.5).toInt()).takeIf { it <= NEAR }
 
     /**
-     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the game id of what stopped
-     * it, and [reachOf] the player's interaction range for it, in blocks (the game's block or entity range). Null when that name is not a plain game id (say, a
-     * modded one): no read.
+     * The ray of the game's pick: it goes through fluids to the block or entity behind, when that is within reach, unless what the player holds picks fluids
+     * ([picksFluids]). With nothing in reach behind it is the ray as the player sees it, which stops at the fluid.
      */
-    fun crosshair(sample: RaySample, nameOf: (Stop) -> String?, reachOf: (Stop) -> Double): CrosshairReport? {
+    fun picked(
+        world: VoxelWorld,
+        entities: List<Box>,
+        eye: Vector3,
+        ahead: Vector3,
+        range: Double,
+        picksFluids: Boolean,
+        reachOf: (Stop) -> Double,
+    ): RaySample {
+        val seen = RayCaster.cast(world, entities, eye, ahead, range)
+        if (picksFluids || seen.stop !is Stop.Fluid) return seen
+        val behind = RayCaster.cast({ x, y, z -> world.at(x, y, z).withoutFluid }, entities, eye, ahead, range)
+        val stop = behind.stop
+        return if (stop != null && behind.length <= reachOf(stop)) behind else seen
+    }
+
+    /**
+     * What is under the crosshair: [sample] is the ray through the centre of the screen, as far as the frame draws, [nameOf] gives the game id of what stopped
+     * it, [reachOf] the player's interaction range for it, in blocks (the game's block or entity range), and [targets] counts the blocks it was on. Null when
+     * that name is not a plain game id (say, a modded one): no read.
+     */
+    fun crosshair(sample: RaySample, targets: TargetChanges, nameOf: (Stop) -> String?, reachOf: (Stop) -> Double): CrosshairReport? {
         val stop = sample.stop ?: return CrosshairReport(null, null)
         val name = nameOf(stop)?.takeIf(::isName) ?: return null
-        return CrosshairReport(name, wholeBlocks(sample.length), inReach = sample.length <= reachOf(stop))
+        return CrosshairReport(name, wholeBlocks(sample.length), inReach = sample.length <= reachOf(stop), targetChanges = targets.count(stop))
     }
 
     /**
@@ -151,7 +194,7 @@ object Sight {
      * sight from the eye: not behind a block of [world] that occludes or collides ([BlockView.sightBlocker]), nor behind the box of another entity the player
      * is shown. Its box spans those visible points. Entities beyond [range] (how far the frame draws) and entities the player is not shown are left out, as is
      * one whose visible box is under [MIN_ENTITY_PIXELS] on its smaller side in the source frame. A dropped item whose box is under [MIN_ITEM_PIXELS] stays a
-     * plain `Item`. A player within [NAME_TAG_RANGE] carries its name.
+     * plain `Item`. A player within its [Candidate.nameRange] carries its name.
      */
     fun entities(view: FrameView, world: VoxelWorld, mask: ScreenMask, candidates: List<Candidate>, range: Double, width: Int, height: Int): EntitiesReport {
         val blockers = VoxelWorld { x, y, z -> world.at(x, y, z).sightBlocker }
@@ -183,7 +226,7 @@ object Sight {
             box,
             if (pixels >= MIN_ITEM_PIXELS) candidate.item()?.takeIf(::isName) else null,
             wholeBlocks(distance),
-            if (candidate.kind == PLAYER_KIND && distance <= NAME_TAG_RANGE) candidate.name()?.takeIf(::isPlayerName) else null,
+            if (candidate.kind == PLAYER_KIND && distance <= candidate.nameRange) candidate.name()?.takeIf(::isPlayerName) else null,
             candidate.tag,
         )
     }

@@ -48,7 +48,7 @@ export const writeHostRecord = (path: string, record: HostRecord): void => {
 	renameSync(`${path}.tmp`, path);
 };
 
-/** How `reconcile` left a dead run: what became of its control session, the containers it removed, the bash commands and executions it marked interrupted, the manifest's status before, and the command that restores the evaluator's arena, if the evaluator started the run. */
+/** How `reconcile` left a dead run: what became of its control session, the containers it removed, the bash commands and executions it marked interrupted, the manifest's status before, and the command that undoes what the run left in the game, whatever it played, if the evaluator started it. */
 export type Reconciled = {
 	fence: "released" | "not-held" | "no-session" | null;
 	containers: string[];
@@ -67,7 +67,7 @@ export type ReconcileDeps = { removeContainers: (run: RunLabel) => Promise<Resul
 
 /**
  * Settles a run whose runtime died: ends its control session if it still holds the bridge, removes its containers, marks its open bash commands and executions and its `running` manifest
- * interrupted, and names the arena restore. Each step runs whatever became of the others; each changes only what is left over, so a second call finds nothing to do. Nothing is resumed or replayed.
+ * interrupted, and names the evaluator's restore. Each step runs whatever became of the others; each changes only what is left over, so a second call finds nothing to do. Nothing is resumed or replayed.
  */
 export const reconcile = async (layout: RunLayout, deps: ReconcileDeps = { removeContainers: (run) => removeRunContainers(run) }): Promise<Result<Reconciled, StillRunning | { message: string }>> => {
 	const raw = Result.try(() => readFileSync(layout.host, "utf8")).andThen(parseHostRecord);

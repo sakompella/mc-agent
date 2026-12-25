@@ -72,7 +72,7 @@ export const fillWorkspace = (
 	const readme = readFileSync(join(SDK_SOURCE, "README.md"), "utf8");
 
 	writeFileSync(join(workspace, KNOWLEDGE_DIR, "README.md"), hasWiki ? readme.replace("\n## ", `\n${WIKI_POINTER}\n\n## `) : readme);
-	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no `State:`.\n";
+	const stateOff = stateDump ? "" : "\n## State\n\nThis run has the state lines off: bash answers and messages end with no state lines.\n";
 	const botOff = porcelain ? "" : "\n## `mcsdk.bot`\n\nThis run has `mcsdk.bot` off: `mcsdk` has no `bot`, and the README's `mcsdk.bot` section does not apply.\n";
 	const framesDoc = !frames ? FRAMES_OFF_DOC : mainModel !== null && aliases[mainModel]?.imageInput === false ? NO_IMAGE_INPUT_DOC : null;
 	const framesOff = framesDoc === null ? "" : `\n## Frames\n\n${framesDoc}\n`;

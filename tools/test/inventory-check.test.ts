@@ -23,7 +23,7 @@ const scratch = (): string => mkdtempSync(join(tmpdir(), "inventory-check-"));
 const siteIn = (root: string) => {
 	mkdirSync(join(root, "run"), { recursive: true });
 
-	return { out: join(root, "out"), places: placesOf(root, { name: "lamo", isDefault: true, serverHost: "127.0.0.1", serverPort: 25565 }), player: "lamo" };
+	return { out: join(root, "out"), places: placesOf(root, { name: "lamo", serverHost: "127.0.0.1", serverPort: 25565 }), player: "lamo" };
 };
 
 const Sent = Schema.Struct({ commandId: Schema.optional(Schema.String), input: Schema.optional(Schema.Json) });

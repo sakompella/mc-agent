@@ -287,7 +287,7 @@ internal object AroundReader {
         private fun sighted(entity: Entity, kind: String): AroundEntity? {
             val lit = VisibleSurfaces.lit(frame.level.getRawBrightness(entity.blockPosition(), darken), emits = false, nightVision = nightVision)
             val point = if (lit) aimPoints(entity).firstOrNull { clear(it) } else null
-            return point?.let { AroundEntity(kind, Around.spot(eye, forward, it, placeOf(entity)), playerName(entity), itemId(entity)) }
+            return point?.let { AroundEntity(kind, Around.spot(eye, forward, it, placeOf(entity)), playerName(entity, (it - eye).length()), itemId(entity)) }
         }
 
         private fun aimPoints(entity: Entity): List<Vector3> {
@@ -305,7 +305,8 @@ internal object AroundReader {
 
         private fun itemId(entity: Entity) = (entity as? ItemEntity)?.item?.item?.let { GameIds.of(it) }?.takeIf(Sight::isName)
 
-        private fun playerName(entity: Entity) = (entity as? Player)?.gameProfile?.name()?.takeIf(Sight::isPlayerName)
+        private fun playerName(entity: Entity, distance: Double): String? =
+            if (distance > SightReader.nameTagRange(entity)) null else (entity as? Player)?.gameProfile?.name()?.takeIf(Sight::isPlayerName)
 
         private fun drawnBox(entity: Entity): AABB = entity.boundingBox.move(entity.getPosition(frame.partialTick).subtract(entity.position()))
 

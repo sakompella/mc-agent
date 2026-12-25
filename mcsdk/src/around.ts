@@ -13,7 +13,7 @@ export const headingOf = ({ yaw }: Turn): Heading => {
 	return HEADINGS[index] ?? "behind";
 };
 
-/** `up` or `down` when a turn's pitch (positive down) is past 30 degrees, else absent. */
+/** `up` or `down` when a pitch (positive down) is past 30 degrees, else absent. */
 export const verticalOf = ({ pitch }: Turn): "up" | "down" | undefined => (pitch > VERTICAL_DEGREES ? "down" : pitch < -VERTICAL_DEGREES ? "up" : undefined);
 
 /** Block ids the state text names: ores and ancient debris, logs and stems, water and lava, and the blocks a player works at. */
@@ -22,8 +22,9 @@ const USEFUL = /(?:_ore|_log|_stem)$|^(?:ancient_debris|water|lava|crafting_tabl
 /** The most things the state text names from all around: nearest of each useful block id, and of each entity kind. */
 const NAMED = 6;
 
-const near = (name: string, spot: { blocks: number; heading: Heading; vertical?: "up" | "down" }): AroundNear => {
-	const { blocks, heading, vertical } = spot;
+/** The place as the state text names it: `up` and `down` are from the horizon, so the pitch of the camera is added to that of the turn. */
+const near = (name: string, { blocks, heading, turn }: { blocks: number; heading: Heading; turn: Turn }, cameraPitch: number): AroundNear => {
+	const vertical = verticalOf({ yaw: turn.yaw, pitch: cameraPitch + turn.pitch });
 	const named: AroundNear = { name, blocks: Math.max(1, Math.round(blocks)), heading };
 
 	if (vertical !== undefined) named.vertical = vertical;
@@ -31,8 +32,8 @@ const near = (name: string, spot: { blocks: number; heading: Heading; vertical?:
 	return named;
 };
 
-/** The nearest place of each useful block id and of each entity kind in sight, nearest first, at most six. */
-export const nearAround = ({ blocks, entities }: Around): readonly AroundNear[] => {
+/** The nearest place of each useful block id and of each entity kind in sight of a camera at `cameraPitch`, nearest first, at most six. */
+export const nearAround = ({ blocks, entities }: Around, cameraPitch = 0): readonly AroundNear[] => {
 	const blockNearest = new Map<string, AroundBlock>();
 
 	for (const block of blocks) if (USEFUL.test(block.name) && !blockNearest.has(block.name)) blockNearest.set(block.name, block);
@@ -40,5 +41,7 @@ export const nearAround = ({ blocks, entities }: Around): readonly AroundNear[] 
 
 	for (const entity of entities) if (!entityNearest.has(entity.kind)) entityNearest.set(entity.kind, entity);
 
-	return [...[...blockNearest].map(([name, spot]) => near(name, spot)), ...[...entityNearest].map(([kind, spot]) => near(kind, spot))].toSorted((a, b) => a.blocks - b.blocks).slice(0, NAMED);
+	return [...[...blockNearest].map(([name, spot]) => near(name, spot, cameraPitch)), ...[...entityNearest].map(([kind, spot]) => near(kind, spot, cameraPitch))]
+		.toSorted((a, b) => a.blocks - b.blocks)
+		.slice(0, NAMED);
 };

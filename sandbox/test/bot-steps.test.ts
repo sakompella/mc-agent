@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
-import { FAILURE_CODES, type After, type Mcsdk } from "../../mcsdk/src/public.ts";
+import { type Crosshair, FAILURE_CODES, type After, type Mcsdk } from "../../mcsdk/src/public.ts";
 import type { BotOutcome, Guard, StepResult } from "../../mcsdk/src/public-bot.ts";
 import { World } from "./sim/world.ts";
 import { MCSDK_DIR, type SimRun, simRun } from "./support.ts";
@@ -102,6 +102,19 @@ describe("bot steps against the game simulator", () => {
 		expect(after.broke).toBe(true);
 		expect(after.changed.crosshair).toEqual({ from: { kind: "target", name: "oak_log", blocks: 1, inReach: true }, to: { kind: "target", name: "oak_log", blocks: 2, inReach: true } });
 	}, 15_000);
+
+	test("no observation, not even one a raw request answers with, shows the count that tells mine two like blocks apart", async () => {
+		await fresh((world) => {
+			world.distance = 1;
+			world.targetChanges = 7;
+		});
+		const target: Crosshair = { kind: "target", name: "oak_log", blocks: 1, inReach: true };
+
+		expect((await sdk.core.observe({ reads: ["crosshair"] })).unwrap("observe").crosshair).toEqual(target);
+		expect((await sdk.core.send({ kind: "observe", reads: ["crosshair"] })).unwrap("send").crosshair).toEqual(target);
+		expect(JSON.stringify((await sdk.core.state()).unwrap("state"))).not.toContain("targetChanges");
+		run.world.targetChanges = undefined;
+	});
 
 	test("mine waits pickupMs for a drop that does not come, none when it is 0, and says so with a bad pickupMs", async () => {
 		const mineUntilGone = async (pickupMs: number): Promise<number> => {

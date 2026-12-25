@@ -48,10 +48,12 @@ const hurtOf = ({ cause, amount, attacker }: Extract<GameEvent, { kind: "hurt" }
 };
 
 /** The steps' `after`s, each cut to what its family of steps reports: the held steps' `moved`, `mine`'s `dropped`, and nothing more for the click steps. */
-const heldReport = ({ frame, state, changed, moved }: StepFacts, ending: Ending): StepAfter => {
+const heldReport = ({ frame, state, changed, moved, unguarded }: StepFacts, ending: Ending): StepAfter => {
 	const after: StepAfter = { frame, state, changed, ...ending };
 
 	if (moved !== undefined) after.moved = moved;
+
+	if (unguarded === true) after.unguarded = true;
 
 	return after;
 };
@@ -153,7 +155,7 @@ export const botMember = (core: Core, log: Log): Bot => {
 	/** How a step that ended `endedBy` is reported: with the hits that ended it, for `damage`. */
 	const endingOf = async (endedBy: StepEnd, cursor: number | null): Promise<Ending> => (endedBy === "damage" ? { endedBy, hurt: await hurtSince(cursor) } : { endedBy });
 
-	const kit: StepKit = { core, observe, poll: (wanted) => look(wanted, false) };
+	const kit: StepKit = { core, observe, poll: (wanted) => look(wanted, false), has: (read) => reads.includes(read) };
 
 	const mine = async (...given: unknown[]): Promise<Stepped> => {
 		const called = mineCall(given);

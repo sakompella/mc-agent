@@ -159,7 +159,7 @@ test("on Linux the sandbox images are built into the run's scratch, loaded and r
 
 	await testSteps(linux, "/r", ["core", "sandbox"], "linux", ".verify/run.x");
 	expect(linux.calls).toEqual([
-		"test core: timeout 900 bun run --cwd core test",
+		"test core: timeout 900 bun run --cwd core test --timeout 60000",
 		"images: nix build .#sandbox-image --out-link .verify/run.x/sandbox-image",
 		"images: bun sandbox/src/cli.ts load .verify/run.x/sandbox-image",
 		"images: nix build .#sandbox-probe-image --out-link .verify/run.x/sandbox-probe-image",
@@ -347,7 +347,7 @@ test("the merge gate checks and tests every package the branch touched since its
 	const result = run("main");
 
 	expect(result.code, result.output).toBe(0);
-	expect(calls()).toEqual(["repo run --cwd liveeval check", "repo run --cwd testbots check", "repo run --cwd liveeval test", "repo run --cwd testbots test"]);
+	expect(calls()).toEqual(["repo run --cwd liveeval check", "repo run --cwd testbots check", "repo run --cwd liveeval test --timeout 60000", "repo run --cwd testbots test --timeout 60000"]);
 	expect(result.output).toMatch(
 		/^pass whitespace +\d+\.\ds\npass oxlint .*\npass oxfmt .*\npass typecheck liveeval .*\npass typecheck testbots .*\npass test liveeval .*\npass test testbots +\d+\.\ds$/m,
 	);
@@ -375,14 +375,14 @@ test("a branch that only deletes or moves modules checks and tests their package
 		"repo run --cwd core check",
 		"repo run --cwd liveeval check",
 		"repo run --cwd tools check",
-		"repo run --cwd core test",
-		"repo run --cwd liveeval test",
-		"repo run --cwd tools test",
+		"repo run --cwd core test --timeout 60000",
+		"repo run --cwd liveeval test --timeout 60000",
+		"repo run --cwd tools test --timeout 60000",
 	]);
 });
 
 test("the merge gate fails on a failing test, a missing tool, a dirty tree, a bad base or a symlinked .verify", () => {
-	tool("bun", "[[ ${*: -1} == test ]] && { echo test output; exit 1; }\nexit 0\n");
+	tool("bun", "[[ $4 == test ]] && { echo test output; exit 1; }\nexit 0\n");
 	tool("oxlint", "exit 0\n");
 	git("checkout", "-q", "-b", "feature");
 	write("testbots/b.ts", "x\n");

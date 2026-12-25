@@ -78,6 +78,7 @@ def anthropic_request(messages: list[dict]) -> dict:
                 "type": "tool_result",
                 "tool_use_id": message["tool_call_id"],
                 "content": content,
+                "is_error": message.get("is_error", False),
             }
             previous = body[-1] if body else None
             if previous is not None and previous.get("tool_results"):

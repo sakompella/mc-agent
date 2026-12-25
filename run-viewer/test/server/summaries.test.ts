@@ -1,5 +1,5 @@
 import { afterEach, expect, test } from "bun:test";
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { type Duration, Effect, Layer, Schedule } from "effect";
@@ -247,6 +247,54 @@ test("failed calls in a row wait 30 s, 2 min and 10 min, then stop until the run
 	).pipe(Effect.provide(Summarizer.layerWithModel(cacheRoot(), 1_000_000).pipe(Layer.provide(model.layer))), Effect.provide(TestClock.layer()), Effect.runPromise);
 
 	expect(askedAfter).toEqual([1, 1, 2, 3, 4, 4, 5]);
+});
+
+test("an answer that cannot be saved is a failed call, so the model is asked again only after the waits, and then no more", async () => {
+	const root = cacheRoot();
+
+	const model = fakeModel((body) => {
+		// The cache is written to this path before it is renamed, so a directory here fails every later save.
+		mkdirSync(join(root, `${RUN.id}.tmp`), { recursive: true });
+
+		return Effect.succeed({ output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 });
+	});
+
+	const { asked, last } = await Summarizer.use((summarizer) =>
+		Effect.gen(function* () {
+			const asked: Array<number> = [];
+
+			for (const wait of ["0 seconds", "29 seconds", "1 second", "2 minutes", "10 minutes", "1 hour"] as const) {
+				yield* TestClock.adjust(wait).pipe(Effect.andThen(summarizer.view(RUN)), Effect.andThen(TestClock.adjust(0)), Effect.andThen(TestClock.adjust(0)));
+				asked.push(model.asked.length);
+			}
+
+			return { asked, last: yield* summarizer.view(RUN) };
+		}),
+	).pipe(Effect.provide(Summarizer.layerWithModel(root, 1_000_000).pipe(Layer.provide(model.layer))), Effect.provide(TestClock.layer()), Effect.runPromise);
+
+	expect(asked).toEqual([1, 1, 2, 3, 4, 4]);
+	expect(last.error).toContain("the summary could not be saved");
+});
+
+test("a cache that goes bad after its run was viewed stops that run's summaries and no other's", async () => {
+	const root = cacheRoot();
+	const other: Run = { ...RUN, id: "20261026-summaries-other" };
+
+	const model = fakeModel((body, asked) =>
+		Effect.sync(() => {
+			if (asked === 1) writeFileSync(join(root, `${RUN.id}.json`), "{ cut short");
+
+			return { output: JSON.stringify(answerTo(body)), inputTokens: 10, outputTokens: 5 };
+		}),
+	);
+
+	const summaries = await Summarizer.use((summarizer) => summarizer.view(RUN).pipe(Effect.andThen(Effect.sleep("50 millis")), Effect.andThen(settled(summarizer.view(other))))).pipe(
+		Effect.provide(Summarizer.layerWithModel(root, 1_000_000).pipe(Layer.provide(model.layer))),
+		Effect.runPromise,
+	);
+
+	expect(summaries.pending).toBe(0);
+	expect(readFileSync(join(root, `${RUN.id}.json`), "utf8")).toBe("{ cut short");
 });
 
 /** Every view of a run as the page polls, until nothing is pending. */

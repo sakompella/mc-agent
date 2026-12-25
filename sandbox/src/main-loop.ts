@@ -83,7 +83,7 @@ export type MainLoopOptions = {
 	objective: string;
 	/** The alias, model, effort and whether the model has a price, of the game summaries' writer in place of the main loop's (a run spec's `compaction.summary_alias`). */
 	summaryWriter?: { model: ModelRef; alias: string; effort?: "low" | "medium" | "high" | "max"; priced?: boolean } | undefined;
-	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State: ...`, and with no state added where that conversation's last one said the same. */
+	/** Whether each bash result, bash end, death and nudge ends with the state the newest frame shows (`Runtime.state`), as `State (1:48:30 elapsed, 0:11:30 left): ...`, or says the state is unavailable when the client did not answer, and with no state added where that conversation's last one said the same (`StateDumps.stated`). */
 	stateDump?: boolean;
 	/** False for a run with frames off: `read` refuses a file that is an image, as it does when the main model's `input` has no images. On unless false. */
 	frames?: boolean;
@@ -199,7 +199,7 @@ const openInbox = (loop: LoopContext, facts: ReturnType<typeof openFacts>) => {
 					facts.lines(dump?.state, (at) => stamp(at, options.playedMs(Math.max(0, Date.now() - Date.parse(at))))),
 				);
 
-			const text = wantsState && options.stateDump === true ? loop.states.stated(content, dump?.text ?? null, loop.root().id) : content;
+			const text = wantsState ? loop.states.stated(content, dump?.text ?? null, loop.root().id) : content;
 
 			await loop.root().submit({ type: "input", content: text, whenBusy: "steer", requestId: requestIdOf(event) }, context);
 		});
@@ -328,7 +328,7 @@ const openSteps = async (options: MainLoopOptions, opened: Step[]): Promise<Main
 		requesting: new Map(),
 		subagents: openSubagents(),
 		stops,
-		states: openStateDumps(runtime, facts, options.stateDump === true),
+		states: openStateDumps(runtime, facts, options.stateDump === true, { playedMs: () => options.playedMs(0), leftMs: options.leftMs }),
 		open: true,
 		postRun: null,
 		submit: (event) => inbox.submit(event),

@@ -1,12 +1,14 @@
 import { expect, test } from "bun:test";
-import { mkdtemp, readdir, readFile, writeFile } from "node:fs/promises";
+import { mkdtemp, readdir, readFile, rename, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
 import { parseJson } from "@lamo/core/python-json";
 import { crc32, deflateSync } from "node:zlib";
+import * as hegel from "@hegeldev/hegel";
+import * as gs from "@hegeldev/hegel/generators";
 import { ClientboundPhases, f32, f64, Frames, framePacket, packet, PROTOCOL, readVarInt, varInt } from "../src/mc-wire.ts";
 import { type Connection, McprWriter, metaData, openReplay, type ReplayRecord } from "../src/mcpr.ts";
-import { connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
+import { ConnectionHeader, connectionFiles, cutReplay, finishPart } from "../src/replay-cut.ts";
 import { logUsage, RotatingReplay } from "../src/replay-proxy.ts";
 import { Recorder } from "../src/replay-recorder.ts";
 import { Zip } from "../src/zip.ts";
@@ -133,6 +135,40 @@ test("a session is recorded from Login Success, without Set Compression, and the
 	expect([recorder.phases.phase, recorder.phases.entityId, recorder.lastTime]).toEqual(["play", 42, 130]);
 });
 
+test("a length no packet has, negative or over 21 bits, stops the recording instead of looping or buffering for it", () => {
+	const lengths = [varInt(-5), varInt(-1), varInt(2_097_152), varInt(2_147_483_647)];
+
+	for (const length of lengths) {
+		const recorder = new Recorder(0, () => expect.unreachable());
+
+		recorder.serverbound(Buffer.concat([length, Buffer.alloc(8)]), 0);
+
+		expect(recorder.stopped).toContain("a packet of");
+	}
+});
+
+test("a frame that inflates past the length it names, or names more than a packet may hold, does not read", () => {
+	expect(() => framePacket(Buffer.concat([varInt(10), deflateSync(Buffer.alloc(1_000_000))]), 0)).toThrow();
+	expect(() => framePacket(Buffer.concat([varInt(8_388_609), deflateSync(Buffer.alloc(8_388_609))]), 0)).toThrow("8388609");
+	expect(() => framePacket(Buffer.concat([varInt(-1), deflateSync(Buffer.alloc(1))]), 0)).toThrow("-1");
+});
+
+test("any bytes, cut anywhere, frame as far as they read or are refused, and never hold more than one packet back", () => {
+	hegel.test((tc) => {
+		const frames = new Frames();
+		const chunks = tc.draw(gs.arrays(gs.binary({ maxSize: 12 }), { maxSize: 12 }));
+		let taken = 0;
+
+		try {
+			for (const chunk of chunks) for (const frame of frames.push(Buffer.from(chunk))) taken += frame.length + varInt(frame.length).length;
+		} catch (error) {
+			expect(String(error)).toMatch(/a packet of|longer than 5 bytes/);
+		}
+
+		expect(taken).toBeLessThanOrEqual(chunks.reduce((sum, chunk) => sum + chunk.length, 0));
+	});
+}, 60_000);
+
 test("a status ping is forwarded and not recorded", () => {
 	const recorder = new Recorder(0, () => ({ record: () => expect.unreachable(), respawn: () => expect.unreachable(), click: () => expect.unreachable() }));
 
@@ -222,6 +258,43 @@ test("an open .part reads up to its last flush, and one left behind is finished"
 	await open.abandon();
 });
 
+test("a replay that cannot be written fails its finish and nothing else, whether its file breaks while open or between parts", async () => {
+	const connection = { date: DATE, player: "lamo", serverName: "localhost:25565", start: DATE, part: 0 };
+	const gone = join(await mkdtemp(join(tmpdir(), "gone-")), "no-such-directory");
+	const writer = new McprWriter(join(gone, "lamo.mcpr"), connection);
+
+	await Bun.sleep(50);
+	expect(() => writer.record(0, packet(0x2c))).toThrow("ENOENT");
+	await expect(writer.finish(metaData(connection, new ClientboundPhases(), 0))).rejects.toThrow("ENOENT");
+
+	const rotating = new RotatingReplay(gone, connection, { ageMs: 0, rawBytes: 0 }, new ConnectionHeader(), new ClientboundPhases());
+
+	rotating.respawn(10);
+	await Bun.sleep(50);
+
+	const failure = await rotating.finish().then(
+		() => "",
+		(error: Error) => error.message,
+	);
+
+	for (const path of rotating.paths) expect(failure).toContain(path);
+});
+
+test("a .part that could not be finished stays for the next start, which prefers the whole copy an interrupted finish left", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "left-"));
+	const part = join(dir, "lamo-c.mcpr.part");
+
+	await replay(join(dir, "whole.mcpr"), CONNECTION_ROWS);
+	await writeFile(part, "not a replay");
+	await expect(finishPart(part)).rejects.toThrow();
+	expect(await readFile(part, "utf8")).toBe("not a replay");
+
+	await rename(join(dir, "whole.mcpr"), `${part}.old`);
+	expect(await finishPart(part)).toEqual({ records: CONNECTION_ROWS.length, duration: 9000 });
+	expect((await records(join(dir, "lamo-c.mcpr"))).length).toBe(CONNECTION_ROWS.length);
+	expect((await readdir(dir)).toSorted()).toEqual(["lamo-c.mcpr"]);
+});
+
 test("a long connection goes on in a new part at the next Respawn, and a run's cut reads across the parts; GUI clicks go to each part's sidecar and into the cut on its clock", async () => {
 	const dir = await mkdtemp(join(tmpdir(), "parts-"));
 	let replay: RotatingReplay | undefined;
@@ -277,10 +350,8 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 	]);
 
 	const window = { start: DATE + 1500, end: DATE + 7000 };
-	const sources = await connectionFiles(dir, "lamo", window);
-
-	expect(sources).toEqual(parts);
-	expect(await cutReplay(sources, window, join(dir, "run.mcpr"))).toEqual({ records: 10, duration: 5000 });
+	expect(await connectionFiles(dir, "lamo", window)).toEqual([parts]);
+	expect(await cutReplay(parts, window, join(dir, "run.mcpr"))).toEqual({ records: 10, duration: 5000 });
 	expect(ids(await records(join(dir, "run.mcpr")))).toEqual([
 		[0, 0x02],
 		[0, 0x07],
@@ -309,8 +380,19 @@ test("a long connection goes on in a new part at the next Respawn, and a run's c
 				.toString(),
 		),
 	).toEqual([click(700, "window_click", CLICK_SLOT_9), click(4700, "block_dig", drop)]);
-	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual(parts.slice(1));
+	expect(await connectionFiles(dir, "lamo", { start: DATE + 7000, end: DATE + 9000 })).toEqual([parts.slice(1)]);
 	expect(await connectionFiles(dir, "lamo_b", window)).toEqual([]);
+});
+
+test("a player who reconnects in the window has the files of each connection apart, in order", async () => {
+	const dir = await mkdtemp(join(tmpdir(), "again-"));
+	const [first, later, after] = [join(dir, "lamo-1.mcpr"), join(dir, "lamo-2.mcpr"), join(dir, "lamo-3.mcpr")];
+
+	await replay(first, CONNECTION_ROWS);
+	await replay(later, CONNECTION_ROWS, DATE + 6500);
+	await replay(after, CONNECTION_ROWS, DATE + 60_000);
+
+	expect(await connectionFiles(dir, "lamo", { start: DATE + 1000, end: DATE + 9000 })).toEqual([[first], [later]]);
 });
 
 test("the spool's use is logged as a line per call: the day, the bytes and the count of replay files", async () => {

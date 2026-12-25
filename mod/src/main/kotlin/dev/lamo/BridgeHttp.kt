@@ -34,6 +34,7 @@ internal object BridgeHttp {
 
     /** HttpURLConnection has no constant for 429. */
     private const val TOO_MANY_REQUESTS = 429
+    private const val NO_FRAME = "No recent frame"
 
     private val gson = Gson()
     private val frameQuery = Regex(FRAME_PARAM)
@@ -246,8 +247,8 @@ internal object BridgeHttp {
     private fun getScreen(x: HttpExchange, method: String) {
         expect(method, "GET")
         Lamo.awaitFreshFrame()
-        val report = Lamo.newest?.screen
-        if (report == null) fail(x, HTTP_UNAVAILABLE, "No screen state yet") else json(x, HTTP_OK, report.wire())
+        val report = Lamo.liveFrame()?.screen
+        if (report == null) fail(x, HTTP_UNAVAILABLE, "No recent screen state") else json(x, HTTP_OK, report.wire())
     }
 
     private fun getHeightGrid(x: HttpExchange, method: String) {
@@ -415,8 +416,8 @@ internal object BridgeHttp {
         if (!encoders.tryAcquire()) return fail(x, TOO_MANY_REQUESTS, "Encoder busy")
         try {
             // Sample the latest snapshot only after admission. There is no frame queue.
-            val f = Lamo.newestPicture
-            if (f == null) fail(x, HTTP_UNAVAILABLE, "No frame yet") else serveFrame(x, f, request, waitMs, received)
+            val f = Lamo.livePicture()
+            if (f == null) fail(x, HTTP_UNAVAILABLE, NO_FRAME) else serveFrame(x, f, request, waitMs, received)
         } finally {
             encoders.release()
         }
@@ -425,7 +426,7 @@ internal object BridgeHttp {
     /** `format=none`: the newest frame's headers and no body. No pixels are read back or encoded for it, and it takes no encoder slot. */
     private fun frameWithoutPixels(x: HttpExchange, request: FrameRequest, received: Long) {
         val waitMs = Lamo.awaitFreshFrame()
-        val meta = Lamo.newest ?: return fail(x, HTTP_UNAVAILABLE, "No frame yet")
+        val meta = Lamo.liveFrame() ?: return fail(x, HTTP_UNAVAILABLE, NO_FRAME)
         val headers = x.responseHeaders
         headers.set("Cache-Control", "no-store")
         setSizeHeaders(headers, meta, request)

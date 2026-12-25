@@ -130,6 +130,25 @@ test("a write is marked against the last write of the same file that worked", ()
 	});
 });
 
+test("two steps of one millisecond have a key each, so unfolding one leaves the other folded", () => {
+	const at = START + 1;
+	const log = { kind: "log", at, execution: null, event: "bot.walk", level: "info" } as const;
+	const call = { kind: "llm", at, end: at + 900, name: "ai.generate", alias: "vision", status: "ok", cost: 0, tokens: {}, answer: null, images: [] } as const;
+
+	const keys = steps(
+		run([
+			{ kind: "event", at, text: "a creeper hit you" },
+			{ kind: "event", at, text: "You died." },
+			{ ...log, fields: { endedBy: "limit" } },
+			{ ...log, fields: { endedBy: "lava" } },
+			{ ...call, prompt: "Is the door open?" },
+			{ ...call, prompt: "Is it night?" },
+		]),
+	).map(stepKey);
+
+	expect(new Set(keys).size).toBe(6);
+});
+
 test("each step's key is its own and stays the same as the run grows", () => {
 	hegel.test((tc) => {
 		const all = moments(tc),

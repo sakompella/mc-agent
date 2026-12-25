@@ -17,7 +17,7 @@ export type ScreenKind = (typeof SCREEN_KINDS)[number];
 /** Slots are shown only while one of these is open. */
 const SLOT_SCREENS: readonly ScreenKind[] = ["inventory", "container", "crafting"];
 
-export type Hud = { health: number; hunger: number; armor: number; air: number | null; xpLevel: number };
+export type Hud = { health: number; hunger: number | null; armor: number; air: number | null; xpLevel: number };
 
 /** A hotbar stack as the mod reports it: `durability` is null while the item's bar is not drawn. */
 export type HotbarStack = sdk.Stack & { durability: number | null };
@@ -65,7 +65,7 @@ const Line = Type.String({ maxLength: 200 });
 const HudSchema = Type.Object(
 	{
 		health: Type.Number({ minimum: 0, maximum: 40 }),
-		hunger: Type.Number({ minimum: 0, maximum: 20 }),
+		hunger: Nullable(Type.Number({ minimum: 0, maximum: 20 })),
 		armor: Type.Number({ minimum: 0, maximum: 20 }),
 		air: Nullable(Type.Number({ minimum: 0, maximum: 20 })),
 		xpLevel: Type.Number({ minimum: 0, maximum: 100_000 }),
@@ -135,11 +135,11 @@ export function parseScreenState(raw: JsonValue): Result<ScreenState, BadScreenS
 	return Result.ok(raw);
 }
 
-/** `hud` as the agent sees it: `air` is absent where the mod gave none. */
+/** `hud` as the agent sees it: `hunger` and `air` are absent where the mod gave none. */
 export const shownHud = (hud: Hud | null): sdk.Hud | undefined => {
 	if (hud === null) return undefined;
 
-	return present({ health: hud.health, hunger: hud.hunger, armor: hud.armor, air: hud.air ?? undefined, xpLevel: hud.xpLevel });
+	return present({ health: hud.health, hunger: hud.hunger ?? undefined, armor: hud.armor, air: hud.air ?? undefined, xpLevel: hud.xpLevel });
 };
 
 /** `hotbar` as the agent sees it: a stack's `durability` is absent where no bar is drawn. */

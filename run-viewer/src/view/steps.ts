@@ -144,10 +144,13 @@ export function stepKey(s: Step): string {
 			return `bash:${s.id}`;
 		case "look":
 			return `look:${s.at}:${s.image}`;
+		// Several of these can come in one millisecond, so the time alone does not name one.
 		case "event":
 		case "words":
+			return `${s.kind}:${s.at}:${s.text.slice(0, 80)}`;
 		case "llm":
+			return `llm:${s.at}:${s.name}:${(s.prompt ?? "").slice(0, 80)}`;
 		case "log":
-			return `${s.kind}:${s.at}`;
+			return `log:${s.at}:${s.event}:${JSON.stringify(s.fields).slice(0, 80)}`;
 	}
 }

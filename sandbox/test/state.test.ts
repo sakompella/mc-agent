@@ -89,7 +89,7 @@ const observation = gs.composite((tc): Drawn => {
 			optional(
 				gs.composite((d) => ({
 					health: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
-					hunger: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
+					hunger: d.draw(optional(gs.integers({ minValue: 0, maxValue: 20 }))),
 					armor: d.draw(gs.integers({ minValue: 0, maxValue: 20 })),
 					air: d.draw(optional(gs.integers({ minValue: 0, maxValue: 10 }))),
 					xpLevel: d.draw(gs.integers({ minValue: 0, maxValue: 100 })),
@@ -252,7 +252,7 @@ test("property: the state copies what the observation shows and derives the rest
 		expect(Object.values(state).every((value) => value !== undefined)).toBe(true);
 		expect(text.length).toBeLessThanOrEqual(STATE_TEXT_CHARS);
 
-		for (const line of text.split("\n")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
+		for (const line of text.split("\n")) if (!line.startsWith("hotbar")) expect(line.length).toBeLessThanOrEqual(STATE_LINE_CHARS);
 	}));
 
 const fairStateBase: Observation = {

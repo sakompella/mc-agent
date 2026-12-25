@@ -20,19 +20,19 @@ const sliceOrder = (runs: readonly Run[]): Run[] => runs.toSorted((a, b) => crea
 /** A dry run's writer: a dry run replays nothing, so no summary is asked for. */
 const noWriter: Writer = () => Promise.reject(new Error("a dry run asks for no summary"));
 
+/** A run the export lost to an error: a record that cannot be read, a summary call or token count that failed. */
+type RunFailed = { readonly kind: "failed"; readonly why: string };
+
+type Result = RunExport | RunSkipped | RunFailed;
+
 /** Exports `runs` `concurrency` at a time; each run's summaries are asked for in order, as each starts from the one before. */
-const exportAll = async (
-	runs: readonly Run[],
-	concurrency: number,
-	each: (run: Run) => Promise<RunExport | RunSkipped>,
-	report: (run: Run, result: RunExport | RunSkipped) => void,
-): Promise<Map<string, RunExport | RunSkipped>> => {
-	const results = new Map<string, RunExport | RunSkipped>();
+const exportAll = async (runs: readonly Run[], concurrency: number, each: (run: Run) => Promise<RunExport | RunSkipped>, report: (run: Run, result: Result) => void): Promise<Map<string, Result>> => {
+	const results = new Map<string, Result>();
 	let next = 0;
 
 	const worker = async (): Promise<void> => {
 		for (let run = runs[next++]; run !== undefined; run = runs[next++]) {
-			const result = await each(run).catch((error: Error): RunSkipped => ({ kind: "skipped", why: `failed: ${error.message}` }));
+			const result = await each(run).catch((error: Error): RunFailed => ({ kind: "failed", why: `failed: ${error.message}` }));
 
 			results.set(run.id, result);
 			report(run, result);
@@ -44,11 +44,11 @@ const exportAll = async (
 	return results;
 };
 
-/** What became of a run in the export: `exported`, why it was skipped, or null when it was not selected. */
-const outcome = (result: RunExport | RunSkipped | undefined): string | null => {
+/** What became of a run in the export: `exported`, why it was skipped or lost, or null when it was not selected. */
+const outcome = (result: Result | undefined): string | null => {
 	if (result === undefined) return null;
 
-	return result.kind === "skipped" ? result.why : "exported";
+	return result.kind === "exported" ? "exported" : result.why;
 };
 
 const lines = (rows: readonly unknown[]): string => rows.map((row) => `${JSON.stringify(row)}\n`).join("");
@@ -194,7 +194,7 @@ const command = Command.make(
 					selected,
 					flags.concurrency,
 					(run) => exportRun(run, options, tokens, writer),
-					(run, result) => console.log(`${run.id}: ${result.kind === "skipped" ? `skip, ${result.why}` : `${result.examples.length} examples, ${result.compactions} compactions`}`),
+					(run, result) => console.log(`${run.id}: ${result.kind === "exported" ? `${result.examples.length} examples, ${result.compactions} compactions` : `skip, ${result.why}`}`),
 				),
 			);
 
@@ -298,6 +298,9 @@ const command = Command.make(
 
 			if (stats.runs.claimsUnchecked > 0) yield* Console.error(`warning: ${stats.runs.claimsUnchecked} exported runs had dig claims no server telemetry could check`);
 			yield* Console.log(JSON.stringify(stats.all));
+			const failed = selected.flatMap((run) => (results.get(run.id)?.kind === "failed" ? [run.id] : []));
+
+			if (failed.length > 0) return yield* fail("distill-export", `${failed.length} ${failed.length === 1 ? "run failed and is" : "runs failed and are"} not in the export: ${failed.join(", ")}`);
 		}),
 ).pipe(
 	Command.withDescription(

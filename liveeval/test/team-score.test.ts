@@ -1,5 +1,5 @@
 import { expect, test } from "bun:test";
-import { answer, goalAndBonus, peakRate } from "../src/bench-scoring.ts";
+import { advancement, answer, goalAndBonus, peakRate } from "../src/bench-scoring.ts";
 import { HELPER, QUESTION } from "../src/bench-tasks.ts";
 import { milestones, stat, step } from "../src/milestone-scoring.ts";
 import type { ScoreFields } from "../src/scoring.ts";
@@ -49,6 +49,14 @@ test("the milestones the players reached count once toward the team's share of t
 	expect(team.milestones).toEqual({ pen: 5, answered: 20, right: 30 });
 	expect(team.rewards).toEqual({ milestone_fraction: 1, done: 0 });
 	expect(team.bench).toMatchObject({ milestones_reached: 3, milestones_total: 3 });
+});
+
+test("a team that falls short of an advancement has the share of its steps the players reached between them", () => {
+	const steps = ["stone_age", "iron", "nether"].map((name) => ({ name, advancement: `minecraft:story/${name}` }));
+	const short = (reached: Record<string, number>): ScoreFields => ({ done: false, time_to_done_s: null, milestones: reached, rewards: { milestone_fraction: 0.333 }, bench: {} });
+
+	expect(teamFields(advancement("minecraft:story/nether", steps), { a: short({ stone_age: 10 }), b: short({ iron: 90 }) }).rewards).toEqual({ milestone_fraction: 0.667, done: 0 });
+	expect(teamFields(advancement("minecraft:story/nether"), { a: { done: false, time_to_done_s: null, bench: {} } }).rewards).toEqual({ done: 0 });
 });
 
 test("a team's peak rate is the best window of the players' counts summed at the polls each of them has, not the sum of each one's peak", () => {

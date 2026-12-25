@@ -1,10 +1,11 @@
 import { expect, test } from "bun:test";
 import { join } from "node:path";
 import { BunServices } from "@effect/platform-bun";
-import { Effect } from "effect";
+import { Effect, Result } from "effect";
 import { history, tasks } from "../src/history.ts";
-import { comparison } from "../src/run-record.ts";
+import { comparison, digest } from "../src/run-record.ts";
 import { recordsIn, RecordUnreadable } from "../src/run-records.ts";
+import { conditionsDigest, encodeSpec, type LoadedSpec, specOf } from "../src/run-spec.ts";
 import { type Attempt, description, runRecord, temporary, writeRun, writeRuns } from "./fixtures.ts";
 
 const cells = (text: string): string[][] =>
@@ -58,6 +59,37 @@ test("runs of a task are grouped by task and agent version in the order they fir
 			expect(history("early_game-9/table", records)).toBe("no run records of early_game-9/table");
 		},
 	));
+
+test("a run recorded when the spec digest still hashed host paths is in one row with a later run of the same spec in another checkout (#336)", async () => {
+	const [root, remove] = temporary();
+
+	const attempt = (runId: string, home: string, digestOf: (spec: LoadedSpec) => string) => {
+		const spec = Result.getOrThrow(
+			specOf({ play: { kind: "early_game", task: "pickaxe", seed: 3 }, seconds: 300, agent: { library: { repo: "library", ref: "80b6cdaa" }, wiki: "wiki" } }, `${home}/spec.json`),
+		);
+
+		writeRun(join(root, "runs"), runId, { ...runRecord({ runId, description: { ...description(), spec_digest: digestOf(spec) } }), spec: encodeSpec(spec) });
+	};
+
+	/** The digest of a spec's conditions as it was made before, its paths among them. */
+	const withPaths = (spec: LoadedSpec): string => {
+		const { label: _label, play: _play, seconds: _seconds, retry_rate_limited: _retries, server: _server, ...conditions } = encodeSpec(spec);
+
+		return digest(conditions);
+	};
+
+	try {
+		attempt("before", "/home/one", withPaths);
+		attempt("after", "/srv/two", conditionsDigest);
+		expect(
+			cells(history("early_game-3/pickaxe", await read(join(root, "runs"))))
+				.slice(1)
+				.map((row) => row[5]),
+		).toEqual(["2"]);
+	} finally {
+		remove();
+	}
+});
 
 test("a run whose description is missing or partly unknown, or whose agent version is unknown, is a row of its own", () =>
 	withRuns(

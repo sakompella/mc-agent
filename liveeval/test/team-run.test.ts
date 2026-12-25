@@ -7,11 +7,13 @@ import type { GameSet } from "@lamo/tools/site";
 import { fixtureSet } from "@lamo/tools/testing/fixture-set";
 import { Cause, Deferred, Effect, Exit, Layer, Result, Schema } from "effect";
 import { FetchHttpClient } from "effect/http";
+import { arenaLock } from "../src/arena-lock.ts";
 import { benchStage } from "../src/bench-stage.ts";
 import { drawTask, HELPER, taskNamed } from "../src/bench-tasks.ts";
 import { optionsFiles } from "../src/client-options.ts";
 import { ClientNotReady } from "../src/client-ready.ts";
 import { type Contestant, human } from "../src/contestant.ts";
+import { agentSettings } from "../src/run-files.ts";
 import { RunDirTaken } from "../src/run-leaf.ts";
 import { RunRecord } from "../src/run-record.ts";
 import { Stop } from "../src/runner.ts";
@@ -47,6 +49,8 @@ const player = Effect.map(human(PLAYER, { host: "127.0.0.1", port: 25565 }), (pe
 interface Twist {
 	readonly before?: (site: Site, runId: string) => void;
 	readonly refuse?: (command: string) => boolean;
+	/** Another run holds the arena, and the first stop signal comes while this one waits for it. */
+	readonly stoppedInQueue?: boolean;
 	/** The contestant of the player of `set`, from the person who is done once started. */
 	readonly member?: (set: GameSet, person: Contestant) => Contestant;
 }
@@ -58,6 +62,7 @@ interface Twist {
 const teamRun = (task: string, twist: Twist = {}) => {
 	const { site, game, services } = rig(NO_BRIDGE, twist.refuse);
 	const bots: Array<string> = [];
+	const requested = Deferred.makeUnsafe<void>();
 	const template = { name: task, task, seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-05T00:00:00Z", paper: null, scan: {} };
 	const benchTask = taskNamed(task);
 
@@ -90,10 +95,16 @@ const teamRun = (task: string, twist: Twist = {}) => {
 		const stage = yield* benchStage(site, { task: benchTask, seed: 0, draw, template, templates: site.root, server: site.root }, members[0]?.contestant ?? (yield* player), {});
 
 		twist.before?.(site, stage.runId);
-		const exit = yield* Effect.exit(runTeam(site, { ...stage, setUp: () => Effect.void }, members, SPEC, 0));
+
+		if (twist.stoppedInQueue === true) {
+			yield* arenaLock(site.places.arenaLock);
+			yield* Effect.forkChild(Effect.delay(Deferred.succeed(requested, undefined), "300 millis"));
+		}
+
+		const exit = yield* Effect.exit(runTeam(site, { ...stage, setUp: () => Effect.void }, members, SPEC, 0).pipe(Effect.timeout("4 seconds")));
 
 		return { exit, site, stage, draw, commands: [...game.commands], bots };
-	}).pipe(Effect.scoped, Effect.provideService(Stop, Stop.of({ requested: Deferred.makeUnsafe<void>() })), Effect.provideService(TestBots, testBots), Effect.provide(services), Effect.runPromise);
+	}).pipe(Effect.scoped, Effect.provideService(Stop, Stop.of({ requested })), Effect.provideService(TestBots, testBots), Effect.provide(services), Effect.runPromise);
 };
 
 test("a team run whose later player's run directory exists already is refused before the world is touched, and leaves that directory as it was", async () => {
@@ -113,6 +124,14 @@ test("a team run whose later player's run directory exists already is refused be
 	expect(existsSync(join(site.runsDir, stage.runId))).toBe(false);
 	expect(existsSync(join(site.runsDir, memberRunId(stage.runId, "lamo_t")))).toBe(false);
 	expect(commands).toEqual([]);
+});
+
+test("the first stop signal ends a team run that waits for the arena, before it sends the server a command or makes a run directory (#325)", async () => {
+	const { exit, site, commands } = await teamRun("T5", { stoppedInQueue: true });
+
+	expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+	expect(commands).toEqual([]);
+	expect(existsSync(site.runsDir)).toBe(false);
 });
 
 const whitelisting = (commands: ReadonlyArray<string>) => commands.filter((command) => command.startsWith("whitelist add") || command.startsWith("whitelist remove"));
@@ -200,4 +219,24 @@ test("each player's description keeps its own spec digest beside the team's dige
 	expect(records.map((record) => record.description?.spec_digest)).toEqual([conditionsDigest(SPEC), conditionsDigest(SPEC)]);
 	expect(teams[0]).toBeString();
 	expect(teams[1]).toBe(teams[0]);
+});
+
+test("teams that differ only in what lay in one player's knowledge seed have different digests, and every player of a team shares its digest", async () => {
+	const digestOf = async (seedSha256: string) => {
+		const { site, stage } = await teamRun("T5", {
+			member: (set, person) => ({ ...person, settings: Effect.succeed({ ...agentSettings(null, []), knowledge: { seedSha256: set.player === "lamo_u" ? seedSha256 : "a".repeat(64) } }) }),
+		});
+
+		const digests = new Set(recordsOf(site, stage.runId).map((record) => record.description?.team_digest));
+
+		expect(digests.size).toBe(1);
+
+		return [...digests][0];
+	};
+
+	const [first, again, other] = [await digestOf("b".repeat(64)), await digestOf("b".repeat(64)), await digestOf("c".repeat(64))];
+
+	expect(first).toBeString();
+	expect(again).toBe(first);
+	expect(other).not.toBe(first);
 });

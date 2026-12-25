@@ -58,8 +58,7 @@ describe("BridgePort over the current bridge", () => {
 
 	test("a frame whose body stalls past the timeout is an error of the port, whatever its status", async () => {
 		const bridge = new FakeBridge();
-		const port = portOf(bridge);
-		(await port.capabilities()).unwrap("capabilities");
+		const port = portOf(bridge, {}, 150);
 		bridge.frameStalls = true;
 
 		for (const status of [200, 429, 503]) {
@@ -121,7 +120,7 @@ describe("BridgePort over the current bridge", () => {
 
 	test("a run with the coordinates read asks the mod for the position, which is the frame's X-Position and none when missing or not three numbers; any other run asks for none and reads none", async () => {
 		const bridge = new FakeBridge();
-		const asking = portOf(bridge, 150, { coordinates: true });
+		const asking = portOf(bridge, { coordinates: true });
 
 		const cases: [Record<string, string>, { x: number; y: number; z: number } | null][] = [
 			[{ "X-Position": "-12.3,64.0,5.5" }, { x: -12.3, y: 64, z: 5.5 }],
@@ -145,15 +144,15 @@ describe("BridgePort over the current bridge", () => {
 	test("a frame request names a PNG level only when the run sets one, so without --png-level it is the request an older mod takes", async () => {
 		const bridge = new FakeBridge();
 		await portOf(bridge).newestFrame();
-		await portOf(bridge, 150, { pngLevel: 0 }).newestFrame();
-		await portOf(bridge, 150, { pngLevel: 9 }).newestFrame();
+		await portOf(bridge, { pngLevel: 0 }).newestFrame();
+		await portOf(bridge, { pngLevel: 9 }).newestFrame();
 		expect(bridge.frameLevels).toEqual([null, "0", "9"]);
 		bridge.stop();
 	});
 
 	test("a frame asked for without its pixels names format=none and no PNG level, and comes with its number and size but no image", async () => {
 		const bridge = new FakeBridge();
-		const frame = (await portOf(bridge, 150, { pngLevel: 9 }).newestFrame(false)).unwrap("frame");
+		const frame = (await portOf(bridge, { pngLevel: 9 }).newestFrame(false)).unwrap("frame");
 		expect(frame).toMatchObject({ ref: { seq: 7 }, png: null, size: { width: 640, height: 360 } });
 		expect(bridge.frameFormats).toEqual(["none"]);
 		expect(bridge.frameLevels).toEqual([null]);
@@ -190,51 +189,52 @@ describe("clicks over the current bridge", () => {
 	});
 
 	/** A port that has been served the frame the click is chosen on: the fake's frame, number 7. */
-	async function seen(bridge: FakeBridge, timeoutMs = 2000): Promise<{ port: BridgePort; control: ControlSession }> {
-		const { port, control } = await opened(bridge, timeoutMs);
+	async function seen(bridge: FakeBridge): Promise<{ port: BridgePort; control: ControlSession }> {
+		const { port, control } = await opened(bridge);
 		(await port.newestFrame()).unwrap("frame");
 
 		return { port, control };
 	}
 
+	/** One bridge and port for every case: each new port starts a worker thread for its lease. */
+	async function withClicks(check: (tc: hegel.TestCase, on: { bridge: FakeBridge; port: BridgePort; control: ControlSession; screen: number }) => Promise<void>): Promise<void> {
+		const bridge = new FakeBridge();
+
+		try {
+			const { port, control } = await opened(bridge);
+
+			await hegel.testAsync(async (tc) => {
+				const screen = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
+				bridge.screenId = screen;
+				(await port.newestFrame()).unwrap("frame");
+				await check(tc, { bridge, port, control, screen });
+			});
+		} finally {
+			bridge.stop();
+		}
+	}
+
 	test("a click goes out with the point, the button, the shift and the screen number of the frame it was chosen on", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
+		withClicks(async (tc, { bridge, port, control, screen }) => {
+			const at = {
+				x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+				y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
+			};
 
-			try {
-				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
-				const { port, control } = await seen(bridge);
-
-				const at = {
-					x: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
-					y: tc.draw(gs.floats({ minValue: 0, maxValue: 1, allowNan: false, allowInfinity: false })),
-				};
-
-				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
-				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
-				const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
-				expect(receipt).toMatchObject({ result: "admitted" });
-				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
-			} finally {
-				bridge.stop();
-			}
+			const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+			const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+			const receipt = (await port.submit(click(port, control, at, button, modifier))).unwrap("submit");
+			expect(receipt).toMatchObject({ result: "admitted" });
+			expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen } });
 		}));
 
 	test("named slots reach the bridge unchanged with the frame's private screen identity", () =>
-		hegel.testAsync(async (tc) => {
-			const bridge = new FakeBridge();
-
-			try {
-				bridge.screenId = tc.draw(gs.integers({ minValue: 1, maxValue: 1_000_000 }));
-				const { port, control } = await seen(bridge);
-				const at = { slot: tc.draw(gs.integers({ minValue: 0, maxValue: 999 })) };
-				const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
-				const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
-				expect((await port.submit(click(port, control, at, button, modifier))).unwrap("submit")).toMatchObject({ result: "admitted" });
-				expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen: bridge.screenId } });
-			} finally {
-				bridge.stop();
-			}
+		withClicks(async (tc, { bridge, port, control, screen }) => {
+			const at = { slot: tc.draw(gs.integers({ minValue: 0, maxValue: 999 })) };
+			const button = tc.draw(gs.sampledFrom(["left", "right"] as const));
+			const modifier = tc.draw(gs.sampledFrom(["none", "shift"] as const));
+			expect((await port.submit(click(port, control, at, button, modifier))).unwrap("submit")).toMatchObject({ result: "admitted" });
+			expect(bridge.inputs.at(-1)).toEqual({ click: { ...at, button, shift: modifier === "shift", screen } });
 		}));
 
 	test("a click chosen on a frame this port never saw the screen number of is refused unsupported and nothing is posted, whatever other frames said", async () => {
@@ -372,6 +372,8 @@ describe("live pixels and the mod's screen", () => {
 		).toMatchObject({ effects: [{ name: "Speed", level: 2 }], inventory: [{ group: "armor", index: 3, item: { name: "Iron Helmet", count: 1 } }], sky: "dusk", weather: "rain" });
 		expect(parseModScreen({ screen: "furnace", title: "furnace" }).unwrap("furnace")).toMatchObject({ kind: "container", hud: null });
 		expect(parseModScreen({ screen: "pause" }).unwrap("pause").kind).toBe("menu");
+		expect(parseModScreen({ screen: "world", hud: { health: 12, armor: 5 } }).unwrap("riding").hud).toEqual({ health: 12, hunger: null, armor: 5, air: null, xpLevel: 0 });
+		expect(parseModScreen({ screen: "world", hud: { experience_level: 3 } }).unwrap("creative").hud).toBeNull();
 		expect(parseModScreen({ screen: "world", hud: { health: 99, hunger: 20 } }).isErr()).toBe(true);
 		expect(parseModScreen({ kind: "game" }).isErr()).toBe(true);
 	});

@@ -3,6 +3,7 @@ import { Effect, FileSystem, Schema } from "effect";
 import { fieldOf } from "@lamo/core/json";
 import { byCodePoint, pythonRepr } from "@lamo/core/python-text";
 import { parseJson, RunRecord, SCHEMA_VERSION } from "./run-record.ts";
+import { comparedDigest } from "./run-spec.ts";
 
 export const RECORD_FILE = "run.json";
 
@@ -14,7 +15,7 @@ export class RecordUnreadable extends Schema.TaggedError<RecordUnreadable>()("Re
 
 const decodeRecord = Schema.decodeUnknownEffect(RunRecord);
 
-/** The run record at `path`. A record of a schema version this reader does not know is unreadable. */
+/** The run record at `path`, its spec digest as `comparedDigest` has it. A record of a schema version this reader does not know is unreadable. */
 export const readRecord = (path: string) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -24,7 +25,10 @@ export const readRecord = (path: string) =>
 
 		if (version !== SCHEMA_VERSION) return yield* new RecordUnreadable({ path, reason: `schema_version ${pythonRepr(version)}, this reader knows ${SCHEMA_VERSION}` });
 
-		return yield* decodeRecord(json).pipe(Effect.mapError((error) => new RecordUnreadable({ path, reason: error.message })));
+		const record = yield* decodeRecord(json).pipe(Effect.mapError((error) => new RecordUnreadable({ path, reason: error.message })));
+		const { description, spec } = record;
+
+		return description?.spec_digest === undefined || spec === undefined ? record : { ...record, description: { ...description, spec_digest: comparedDigest(description.spec_digest, spec) } };
 	});
 
 /** Every run record in the run directories below `runsDir`, oldest start first; none when there is no `runsDir`. */

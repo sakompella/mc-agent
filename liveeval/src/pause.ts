@@ -94,9 +94,9 @@ const seconds = Effect.map(Clock.currentTimeMillis, (ms) => ms / 1000);
 /**
  * The game stops while the agent waits out a model rate limit or is without control of the game: the agent writes `rate-limit-wait` and `rate-limit-resume`
  * lines, and `control-lost` and `control-regained` or `control-give-up` lines, to `events`, and the evaluator freezes the server's ticks while either is open.
- * `mark` puts the freeze into the run's world-change record before the server is frozen and takes it out after it is unfrozen, so a restore after a crash unfreezes it.
+ * An evaluator killed meanwhile leaves the server frozen: every run's set-up and every restore unfreezes it (`restoreWorld`, `takeDownTaskWorld`).
  */
-export const followPauses = (events: string, mark: (frozen: boolean) => Effect.Effect<void>): Effect.Effect<Pauses, never, FileSystem.FileSystem> =>
+export const followPauses = (events: string): Effect.Effect<Pauses, never, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 		const started = yield* seconds;
@@ -122,7 +122,6 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 
 			if (since === undefined) return;
 			yield* Rcon.use((rcon) => rcon.command(UNFREEZE));
-			yield* mark(false);
 			const now = yield* elapsed;
 
 			yield* Ref.update(state, (followed) => ({ ...followed, since: undefined, spans: [...followed.spans, [since, now] as const] }));
@@ -134,7 +133,6 @@ export const followPauses = (events: string, mark: (frozen: boolean) => Effect.E
 			if (followed.lines.waitingSince === undefined && followed.lines.outSince === undefined) return yield* end;
 
 			if (followed.since !== undefined) return;
-			yield* mark(true);
 			const since = yield* elapsed;
 
 			yield* Ref.update(state, (current) => ({ ...current, since }));

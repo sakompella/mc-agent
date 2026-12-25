@@ -1,12 +1,12 @@
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { Effect } from "effect";
-import { DEFAULT_SET, hasClient, parseSettings, settingsFile } from "../site.ts";
+import { DEFAULT_SET, hasClient, parseSettings, settingsFile, withEnvironment } from "../site.ts";
 import { chomp, type Environment, Exit } from "./process.ts";
 
 const SET_NAME = /^[A-Za-z0-9_]{1,16}$/;
 
-/** The set a command of tools/mc.sh is for, with its settings as tools/mc.sh sources them. */
+/** The set a command of tools/mc.sh is for, with its settings. */
 export interface McSet {
 	readonly root: string;
 	readonly name: string;
@@ -20,15 +20,11 @@ export interface McSet {
 	value(key: string): string;
 }
 
-/** The settings of `file` laid over the MC_ variables of `env`, as sourcing the file into a shell that has them does. */
-const sourced = (name: string, file: string, env: Environment): ReadonlyMap<string, string> => {
-	const fromEnvironment = Object.entries(env).flatMap(([key, value]) => (value !== undefined && key.startsWith("MC_") ? [[key, value] as const] : []));
+/** The settings of `file`, which `env` overrides as in every other tool (`withEnvironment`). */
+const settingsOf = (name: string, file: string, env: Environment): ReadonlyMap<string, string> => {
+	const text = existsSync(file) ? readFileSync(file, "utf8") : "";
 
-	if (!existsSync(file)) return new Map(fromEnvironment);
-
-	const fromFile = Effect.runSync(parseSettings(name, file, readFileSync(file, "utf8")).pipe(Effect.mapError((invalid) => new Exit(1, invalid.message))));
-
-	return new Map([...fromEnvironment, ...fromFile]);
+	return withEnvironment(Effect.runSync(parseSettings(name, file, text).pipe(Effect.mapError((invalid) => new Exit(1, invalid.message)))), env);
 };
 
 export interface Selected {
@@ -51,7 +47,7 @@ export const selectSet = (root: string, argv: ReadonlyArray<string>, env: Enviro
 
 	if (name !== DEFAULT_SET && !existsSync(file)) throw new Exit(2, `set ${name} has no settings file ${file} (keys in run/set.env.example)`);
 
-	const settings = sourced(name, file, env);
+	const settings = settingsOf(name, file, env);
 	const value = (key: string): string => settings.get(key) ?? "";
 	const playerFile = join(root, "client", "player_name.txt");
 

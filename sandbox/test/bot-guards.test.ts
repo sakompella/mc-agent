@@ -1,7 +1,12 @@
 import { describe, expect, test } from "bun:test";
+import { changesBetween, type Seen } from "../../mcsdk/src/changes.ts";
 import { hazardAhead } from "../../mcsdk/src/hazards.ts";
 import type { After, HeightGrid, Mcsdk, Near, NearCell } from "../../mcsdk/src/public.ts";
 import type { BotOutcome, StepResult } from "../../mcsdk/src/public-bot.ts";
+import { fairState, stateText } from "../../mcsdk/src/state.ts";
+import { guardBetween } from "../../mcsdk/src/steps.ts";
+import { parseModScreen } from "../src/bridge/mod-screen.ts";
+import { shownHud } from "../src/bridge/screen.ts";
 import { World } from "./sim/world.ts";
 import { type SimRun, simRun } from "./support.ts";
 
@@ -31,6 +36,29 @@ const FORWARD = { forward: 1, strafe: 0 } as const;
 const WATER: NearCell = { ground: "-3", fluid: "water" };
 
 const LAVA: NearCell = { ground: "-1", fluid: "lava" };
+
+/** Lava around the feet, on whose floor they stand. */
+const IN_LAVA: NearCell = { ground: "0", fluid: "lava" };
+
+test("on a mount, which hides the hunger bar, the state still shows the player's health and air, and their falling still ends a step", () => {
+	const riding = (hud: Record<string, number>): Seen => ({
+		frame: "1:1",
+		width: 854,
+		height: 480,
+		capturedAt: "",
+		slots: [],
+		hud: shownHud(parseModScreen({ screen: "world", hud }).unwrap("screen").hud),
+	});
+
+	const before = riding({ health: 12, air: 9 });
+
+	expect(stateText(fairState(before))).toBe("health 12/20, armor 0, air 9/10, xp level 0");
+	expect(guardBetween(before, riding({ health: 9, air: 9 }))).toBe("damage");
+	expect(guardBetween(before, riding({ health: 12, air: 8 }))).toBe("air");
+	expect(guardBetween(before, before)).toBeNull();
+	expect(changesBetween(riding({ health: 12, hunger: 20 }), before)).toMatchObject({ air: { to: 9 } });
+	expect(changesBetween(riding({ health: 12, hunger: 20 }), before).hunger).toBeUndefined();
+});
 
 describe("what the lava, water and drop guards see in the near ground", () => {
 	test("lava or water in a cell up to three blocks ahead is a hazard; flat ground and no read are not", () => {
@@ -106,6 +134,23 @@ describe("what the lava, water and drop guards see in the near ground", () => {
 		expect(hazardAhead(nearWith([wading, ["forward", 2, { ground: "-9" }]]), FORWARD)).toBe("drop");
 	});
 
+	test("a walk that started in lava can leave it: only lava ahead ends it, while feet that come into lava end any other walk at once", () => {
+		const burning = nearWith([["forward", 0, IN_LAVA]]);
+
+		expect(hazardAhead(burning, FORWARD, true)).toBeNull();
+		expect(hazardAhead(burning, FORWARD)).toBe("lava");
+		expect(
+			hazardAhead(
+				nearWith([
+					["forward", 0, IN_LAVA],
+					["forward", 1, LAVA],
+				]),
+				FORWARD,
+				true,
+			),
+		).toBe("lava");
+	});
+
 	test("a step looks along each way a held move key walks, a diagonal along both, and a step that holds none looks nowhere", () => {
 		const near = nearWith([
 			["back", 1, WATER],
@@ -159,6 +204,14 @@ describe("walking toward lava, water and drops against the game simulator", () =
 		expect(wading.after.endedBy).toBe("limit");
 		expect(wandering.after.endedBy).toBe("limit");
 		expect(stepping.after.endedBy).toBe("limit");
+	}, 60_000);
+
+	test("a walk that starts in lava with dry ground ahead runs to its limit, and one that starts on an edge over lava ends at once", async () => {
+		const inLava = await walk(nearWith([["forward", 0, IN_LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 400 }));
+		const overLava = await walk(nearWith([["forward", 0, LAVA]]), (sdk) => sdk.bot.walk({ forward: 1, maxMs: 2000 }));
+
+		expect(inLava.after.endedBy).toBe("limit");
+		expect(overLava.after.endedBy).toBe("lava");
 	}, 60_000);
 
 	test("a hold of the forward key is guarded as a walk, a walk back looks behind, and a hold of attack looks nowhere", async () => {

@@ -75,7 +75,8 @@ export interface Rotation {
  */
 export class RotatingReplay implements Recording {
 	readonly paths: Array<string> = [];
-	private readonly finished: Array<Promise<void>> = [];
+	/** Each ended part, as why it could not be written or undefined. */
+	private readonly ended: Array<Promise<string | undefined>> = [];
 	private writer: McprWriter;
 	private offset = 0;
 	private size = 0;
@@ -105,7 +106,7 @@ export class RotatingReplay implements Recording {
 	respawn(time: number): void {
 		if (time - this.offset < this.rotation.ageMs && this.size < this.rotation.rawBytes) return;
 
-		this.finished.push(this.writer.finish(metaData(this.connection, this.phases, this.last)));
+		this.end();
 		this.connection = { ...this.connection, date: this.connection.start + time, part: this.connection.part + 1 };
 		this.offset = time;
 		this.size = 0;
@@ -114,8 +115,24 @@ export class RotatingReplay implements Recording {
 		for (const packet of this.header.packets) this.record(time, packet);
 	}
 
+	/** Ends the open part; fails naming each part that could not be written, once every part has ended. */
 	async finish(): Promise<void> {
-		await Promise.all([...this.finished, this.writer.finish(metaData(this.connection, this.phases, this.last))]);
+		this.end();
+
+		const failures = (await Promise.all(this.ended)).filter((failure) => failure !== undefined);
+
+		if (failures.length > 0) throw new Error(failures.join("; "));
+	}
+
+	private end(): void {
+		const { path } = this.writer;
+
+		this.ended.push(
+			this.writer.finish(metaData(this.connection, this.phases, this.last)).then(
+				() => undefined,
+				(error: Error) => `${path}: ${error.message}`,
+			),
+		);
 	}
 
 	private open(): McprWriter {
@@ -172,7 +189,7 @@ const session = (client: Socket, backend: ServerAddress, out: string, rotation: 
 				.finish()
 				.then(
 					() => console.log(`${recorder.player}: wrote ${paths.join(", ")} (${recorder.records} packets)`),
-					(error: Error) => console.log(`${recorder.player}: could not write ${paths.join(", ")}: ${error.message}`),
+					(error: Error) => console.log(`${recorder.player}: of ${paths.join(", ")}, could not write ${error.message}`),
 				)
 				.finally(settle);
 		};
@@ -205,15 +222,17 @@ export const logUsage = async (out: string, now: Date): Promise<{ readonly date:
 /** How often the proxy checks whether the day changed, to log the spool's use once a day. */
 const USAGE_CHECK_MS = 10 * 60 * 1000;
 
-/** Finishes the `.part` files a killed proxy left in `out`; one that does not read is removed. */
+/** Finishes the `.part` files a killed proxy left in `out`, or their `.old` copies; one that cannot be finished stays. */
 const finishLeftovers = (out: string) =>
 	Effect.promise(async () => {
-		for (const name of (await readdir(out)).filter((each) => each.endsWith(".mcpr.part"))) {
+		const names = (await readdir(out)).flatMap((name) => /^.+\.mcpr\.part(?=(\.old)?$)/.exec(name)?.[0] ?? []);
+
+		for (const name of new Set(names)) {
 			const part = join(out, name);
 
 			const finished = await finishPart(part).then(
 				(written) => (written === undefined ? "removed: no records" : `finished: ${written.records} records`),
-				(error: Error) => `removed: ${error.message}`,
+				(error: Error) => `kept, not finished: ${error.message}`,
 			);
 
 			console.log(`${part}: ${finished}`);

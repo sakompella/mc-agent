@@ -109,8 +109,6 @@ export interface Stage {
 	readonly region: Box | undefined;
 	readonly plan: Interventions;
 	readonly bots: ReadonlyArray<Bot>;
-	/** The world-change record a freeze is marked in, so a restore after a crash unfreezes the server. */
-	readonly frozenMark: string;
 	readonly setUp: (runDir: string) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Builds the world once for `players`, one alone or a team, and puts each on the start; `started` gets each test bot as soon as it is started. */
 	readonly build: (players: ReadonlyArray<string>, runDir: string, started: (bot: TestBot) => Effect.Effect<void>) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem | TestBots>;
@@ -123,7 +121,7 @@ export interface Stage {
 	readonly checkpoint?: (player: string, runDir: string, why: string, playedS: number) => Effect.Effect<void, TrialError, Rcon | FileSystem.FileSystem>;
 	/** Where the run stands among the segments of a continued run; none for a first segment. */
 	readonly segment?: Segment;
-	/** The world the player plays in, as the server's telemetry names it; none where the run's validity does not check it (the arena's). */
+	/** The task world the player plays in, as the server's telemetry names it; none for an arena run, whose validity does not check it. */
 	readonly world?: string;
 }
 

@@ -18,7 +18,14 @@ export const openActTool = (loop: LoopContext, program: string) => {
 				"act",
 				async (span): Promise<ToolDone> => {
 					if (api.conversationId !== loop.root().id) return { text: "Only the main agent can use act.", ok: false };
-					const answer = await acts.run(args.code, { env: await loop.currentEnv(), span, timeoutMs: (args.timeout ?? ACT_TIMEOUT_MS / 1000) * 1000, signal: abortSignal });
+
+					const answer = await acts.run(args.code, {
+						env: await loop.currentEnv(),
+						span,
+						timeoutMs: (args.timeout ?? ACT_TIMEOUT_MS / 1000) * 1000,
+						signal: abortSignal,
+						stateAfter: loop.options.stateDump === true,
+					});
 
 					if (answer.kind === "failed") return { text: answer.message, ok: false, attrs: { started: answer.started, error: answer.message } };
 
@@ -28,7 +35,7 @@ export const openActTool = (loop: LoopContext, program: string) => {
 					const text = [head, reply.result, reply.output === "" ? "" : `Output:\n${reply.output}`].filter((part) => part !== "").join("\n");
 
 					return {
-						text: loop.states.stated(text, loop.options.stateDump === true ? reply.state : null, api.conversationId),
+						text: loop.states.stated(text, reply.state, api.conversationId),
 						ok: reply.ok,
 						attrs: { act: reply.act, ms: reply.ms, started: answer.started },
 					};

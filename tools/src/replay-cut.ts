@@ -1,3 +1,4 @@
+import { existsSync } from "node:fs";
 import { readdir, readFile, rename, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { fieldOf } from "@lamo/core/json";
@@ -145,16 +146,21 @@ export const cutReplay = async (sources: ReadonlyArray<string>, window: Window, 
 	return { records: count, duration: last };
 };
 
-/** Finishes a `.mcpr.part` a proxy left behind (it was killed): its whole records become `PATH.mcpr` with metadata. Undefined, and the `.part` removed, when it has no record. */
+/**
+ * Finishes a `.mcpr.part` a proxy left behind (it was killed): its whole records become `PATH.mcpr` with metadata. Undefined, and the `.part` removed, when it has no record.
+ * The `.part` is read from `.part.old` while the new one is written, so an `.old` there already is the whole copy an interrupted finish left. When this one fails, the `.part` is put back.
+ */
 export const finishPart = async (part: string): Promise<Written | undefined> => {
 	const path = part.slice(0, -".part".length);
 	const old = `${part}.old`;
 
-	await rename(part, old);
+	if (!existsSync(old)) await rename(part, old);
+
+	let writer: McprWriter | undefined;
 
 	try {
 		const { connection, records } = await openReplay(old);
-		const writer = new McprWriter(path, connection);
+		writer = new McprWriter(path, connection);
 		const phases = new ClientboundPhases();
 		let count = 0;
 		let last = 0;
@@ -166,25 +172,25 @@ export const finishPart = async (part: string): Promise<Written | undefined> => 
 			last = time;
 		}
 
-		if (count === 0) {
-			await writer.abandon();
+		if (count === 0) await writer.abandon();
+		else await writer.finish(metaData(connection, phases, last));
 
-			return undefined;
-		}
+		await rm(old);
 
-		await writer.finish(metaData(connection, phases, last));
+		return count === 0 ? undefined : { records: count, duration: last };
+	} catch (error) {
+		await writer?.abandon();
+		await rename(old, part);
 
-		return { records: count, duration: last };
-	} finally {
-		await rm(old, { force: true });
+		throw error;
 	}
 };
 
 /**
- * The files of `player`'s connection in `spool` that `window` covers, in order: the part open at the window's start (else the first that began in the window),
- * then the later parts of the same connection that began by the window's end.
+ * The connections of `player` in `spool` that `window` may cover, in order, each as its files in order: the last one that began by the window's start, from the
+ * part open then on, and every later one that began by the window's end. The first may have ended before the window: only its records say so.
  */
-export const connectionFiles = async (spool: string, player: string, window: Window): Promise<ReadonlyArray<string>> => {
+export const connectionFiles = async (spool: string, player: string, window: Window): Promise<ReadonlyArray<ReadonlyArray<string>>> => {
 	const names = (await readdir(spool)).filter((name) => name.startsWith(`${player}-`) && (name.endsWith(".mcpr") || name.endsWith(".mcpr.part")));
 	const found: Array<{ readonly path: string; readonly connection: Connection }> = [];
 
@@ -204,5 +210,7 @@ export const connectionFiles = async (spool: string, player: string, window: Win
 
 	if (first === undefined) return [];
 
-	return ordered.flatMap((each) => (each.connection.start === first.connection.start && each.connection.part >= first.connection.part ? [each.path] : []));
+	const covered = ordered.filter(({ connection }) => connection.start > first.connection.start || (connection.start === first.connection.start && connection.part >= first.connection.part));
+
+	return [...Map.groupBy(covered, (each) => each.connection.start).values()].map((parts) => parts.map((each) => each.path));
 };

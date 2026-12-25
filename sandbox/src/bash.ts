@@ -14,8 +14,10 @@ import { spanId } from "./trace.ts";
 /** How long `bash` waits for a command before it answers `running, id N`. */
 export const BASH_WAIT_MS = 15_000;
 
-/** The most of a log's end that an answer or an end event shows, so it fits the main loop's result cap. */
-const TAIL_BYTES = 16 * 1024;
+/** The most of a log's start and of its end that an answer or an end event shows, so both fit the main loop's result cap: the start holds a command's first error, the end its last word. */
+const HEAD_BYTES = 4 * 1024;
+
+const TAIL_BYTES = 12 * 1024;
 
 /** How a command ended: it exited (a signal shows as 128 + its number), its `timeout` passed outside the run's pauses, the tool call waiting on it was aborted, the run ended, the environment failed, or the runtime died first and `reconcile` ended it. */
 export const BashStatus = Type.Union([
@@ -120,9 +122,9 @@ export const endedText = (ended: EndedBash, left: readonly number[] = []): strin
 	if (endedQuietlyWithOne(ended)) return `no output (exit 1).${leftText(left)}${inFlightText(ended)}`;
 
 	if (end.status.kind === "timed-out")
-		return `timed out after ${timeoutS} s and was killed.${leftText(left)}${inFlightText(ended)} Output (tail of ${log}, which holds everything it wrote before the kill):\n${end.tail}`;
+		return `timed out after ${timeoutS} s and was killed.${leftText(left)}${inFlightText(ended)} Output (${log} holds everything it wrote before the kill):\n${end.tail}`;
 
-	return `${statusText(end.status, timeoutS)}.${leftText(left)}${inFlightText(ended)} Output (tail of ${log}):\n${end.tail}`;
+	return `${statusText(end.status, timeoutS)}.${leftText(left)}${inFlightText(ended)} Output (${log}):\n${end.tail}`;
 };
 
 /** The line the environment's guardian writes when a command's own process has ended with processes left running: its exit code (a signal as 128 + its number), then their PIDs. */
@@ -199,25 +201,40 @@ const statusOf = (result: Result<ShellExecResult, ExecutionError>, signal: Abort
 	return { kind: "failed", message: result.error.message };
 };
 
-/** The end of a log, from its first whole line within `TAIL_BYTES`; empty if it cannot be read. */
-const logTail = async (env: ExecutionEnv, path: string): Promise<string> => {
+/**
+ * A log as an answer shows it: whole when it fits in `HEAD_BYTES + TAIL_BYTES`, else its start up to its last whole line within `HEAD_BYTES` and its end from its
+ * first whole line within `TAIL_BYTES`, with a line between them saying how many bytes were cut and that `path` holds them; empty if it cannot be read.
+ */
+const logShown = async (env: ExecutionEnv, path: string): Promise<string> => {
 	const context = BACKGROUND_CONTEXT;
 	const opened = await env.openBinaryReader(path, undefined, context);
 
 	if (!opened.ok) return "";
 	const reader = opened.value;
+	const decode = (bytes: Uint8Array): string => new TextDecoder().decode(bytes);
 
 	try {
 		const info = await reader.info(context);
 
 		if (!info.ok) return "";
-		const from = Math.max(0, info.value.size - TAIL_BYTES);
-		const bytes = await reader.read(from, info.value.size - from, context);
+		const { size } = info.value;
 
-		if (!bytes.ok) return "";
-		const text = new TextDecoder().decode(bytes.value);
+		if (size <= HEAD_BYTES + TAIL_BYTES) {
+			const whole = await reader.read(0, size, context);
 
-		return from === 0 ? text : text.slice(text.indexOf("\n") + 1);
+			return whole.ok ? decode(whole.value) : "";
+		}
+
+		const head = await reader.read(0, HEAD_BYTES, context);
+		const tail = await reader.read(size - TAIL_BYTES, TAIL_BYTES, context);
+
+		if (!head.ok || !tail.ok) return "";
+		const headEnd = head.value.lastIndexOf(10) + 1 || head.value.length;
+		const tailStart = tail.value.indexOf(10) + 1;
+		const cut = size - headEnd - (TAIL_BYTES - tailStart);
+		const headText = decode(head.value.subarray(0, headEnd));
+
+		return `${headText}${headText.endsWith("\n") ? "" : "\n"}[... ${cut} bytes cut here; ${path} holds the whole output ...]\n${decode(tail.value.subarray(tailStart))}`;
 	} finally {
 		await reader.close(context);
 	}
@@ -289,7 +306,7 @@ export const openBashCommands = (options: {
 				timedOut?.();
 				const at = new Date().toISOString();
 				const lastInFlight = options.lastInFlight?.(record.span) ?? null;
-				const tail = await logTail(env, record.log);
+				const tail = await logShown(env, record.log);
 				const ended: EndedBash = { ...record, end: { at, status, tail, event: false, lastInFlight } };
 
 				write(ended);

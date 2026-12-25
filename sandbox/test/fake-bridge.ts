@@ -212,13 +212,14 @@ export type Reads = {
 	pngLevel?: PngLevel;
 };
 
-export const portOf = (bridge: FakeBridge, timeoutMs = 150, reads: Reads = {}) =>
+/** A port of `bridge`. Its timeout only bounds a hang unless a test of the timeout names a short one, since an answer takes long on a loaded host. */
+export const portOf = (bridge: FakeBridge, reads: Reads = {}, timeoutMs = 10_000) =>
 	new BridgePort({ baseUrl: bridge.url, token: TOKEN, clock: systemClock, timeoutMs, sendChatTimeoutMs: timeoutMs, ...reads });
 
 export const SESSION = sessionId("live-test");
 
-export async function opened(bridge: FakeBridge, timeoutMs?: number): Promise<{ port: BridgePort; control: ControlSession }> {
-	const port = portOf(bridge, timeoutMs);
+export async function opened(bridge: FakeBridge): Promise<{ port: BridgePort; control: ControlSession }> {
+	const port = portOf(bridge);
 	(await port.capabilities()).unwrap("capabilities");
 	const control = (await port.acquire(SESSION)).unwrap("acquire");
 

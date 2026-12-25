@@ -30,7 +30,7 @@ export const withReplay = (content: string, replay: RunReplay): string | undefin
 
 	if (!isFields(record) || !isFields(recordings) || `${jsonText(record, 2)}\n` !== content) return undefined;
 
-	return `${jsonText({ ...record, recordings: { ...recordings, replay: { file: replay.file, bytes: replay.bytes, sources: [...replay.sources] } } }, 2)}\n`;
+	return `${jsonText({ ...record, recordings: { ...recordings, replay: { ...replay } } }, 2)}\n`;
 };
 
 /** One run: its replay cut from the spool of its server's set (MC_PLAYER_OF for a team member's set) and named in its record. Answers the run's summary line, none for a run the options leave out. */
@@ -63,18 +63,19 @@ export const backfill = (root: string, runDir: string, options: { readonly dryRu
 
 		if (server.replayPort === undefined) return `${id}: skip, set ${serverName} records no replays`;
 
-		const sources = yield* Effect.promise(() => replaySources(root, server, trial.player, window));
+		const connections = yield* Effect.promise(() => replaySources(root, server, trial.player, window));
 
-		if (sources.length === 0) return `${id}: skip, no connection of ${trial.player} in the window`;
+		if (connections.length === 0) return `${id}: skip, no connection of ${trial.player} in the window`;
 
-		const from = sources.map((source) => basename(source)).join(", ");
+		const names = (files: ReadonlyArray<string>): string => files.map((source) => basename(source)).join(", ");
 
-		if (options.dryRun) return `${id}: would cut ${trial.player} on ${serverName} from ${from}`;
+		if (options.dryRun) return `${id}: would cut ${trial.player} on ${serverName} from ${names(connections.flat())}`;
 
 		const replay = yield* runReplay(root, server, trial.player, window, runDir);
 
 		if (replay === undefined) return `${id}: skip, no record of ${trial.player} in the window`;
 
+		const from = names(replay.sources);
 		const updated = withReplay(content, replay);
 
 		if (updated === undefined) {

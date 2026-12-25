@@ -15,6 +15,9 @@ const DEFAULT_TIMEOUT = Duration.seconds(30);
 
 const HEADER_BYTES = 10;
 
+/** The game cuts an answer every 4096 characters, each at most three bytes of UTF-8. */
+const MAX_LENGTH = HEADER_BYTES + 4096 * 3;
+
 export class RconUnavailable extends Schema.TaggedError<RconUnavailable>()("RconUnavailable", {
 	host: Schema.String,
 	port: Schema.Int,
@@ -50,13 +53,15 @@ export const encodePacket = (packet: Packet): Buffer => {
 	return wire;
 };
 
-/** The whole packets at the start of `buffer`, and the bytes of the packet still arriving after them. */
+/** The whole packets at the start of `buffer`, and the bytes of the packet still arriving after them. Throws at a length no packet has. */
 export const splitPackets = (buffer: Buffer) => {
 	const packets: Array<Packet> = [];
 	let at = 0;
 
 	while (buffer.length - at >= 4) {
 		const length = buffer.readInt32LE(at);
+
+		if (length < HEADER_BYTES || length > MAX_LENGTH) throw new Error(`a packet of ${length} bytes, not ${HEADER_BYTES} to ${MAX_LENGTH}`);
 
 		if (buffer.length - at < 4 + length) break;
 
@@ -92,8 +97,15 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 				const inbox = yield* Queue.unbounded<Packet, RconUnavailable>();
 
 				const socket = yield* Effect.acquireRelease(
-					Effect.callback<net.Socket, RconUnavailable>((resume) => {
-						const connection = net.createConnection({ host: target.host, port: target.port });
+					Effect.sync(() => net.createConnection({ host: target.host, port: target.port })),
+					(connection) => Effect.sync(() => connection.destroy()),
+				);
+
+				const withinTimeout = <A>(effect: Effect.Effect<A, RconUnavailable>): Effect.Effect<A, RconUnavailable> =>
+					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
+
+				yield* withinTimeout(
+					Effect.callback<void, RconUnavailable>((resume) => {
 						let pending: Buffer = Buffer.alloc(0);
 
 						const lost = (reason: string): void => {
@@ -101,20 +113,22 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 							Queue.failCauseUnsafe(inbox, Cause.fail(unavailable(reason)));
 						};
 
-						connection.on("data", (chunk) => {
-							const arrived = splitPackets(Buffer.concat([pending, Buffer.from(chunk)]));
+						socket.on("data", (chunk) => {
+							try {
+								const arrived = splitPackets(Buffer.concat([pending, Buffer.from(chunk)]));
 
-							pending = arrived.rest;
+								pending = arrived.rest;
 
-							for (const packet of arrived.packets) Queue.offerUnsafe(inbox, packet);
+								for (const packet of arrived.packets) Queue.offerUnsafe(inbox, packet);
+							} catch (error) {
+								lost(String(error));
+								socket.destroy();
+							}
 						});
-						connection.on("error", (error) => lost(error.message));
-						connection.on("close", () => lost("connection closed"));
-						connection.once("connect", () => resume(Effect.succeed(connection)));
-
-						return Effect.sync(() => connection.destroy());
+						socket.on("error", (error) => lost(error.message));
+						socket.on("close", () => lost("connection closed"));
+						socket.once("connect", () => resume(Effect.void));
 					}),
-					(connection) => Effect.sync(() => connection.destroy()),
 				);
 
 				let lastId = 0;
@@ -160,9 +174,6 @@ export class Rcon extends Context.Service<Rcon, { command(text: string): Effect.
 							}
 						}
 					});
-
-				const withinTimeout = <A>(effect: Effect.Effect<A, RconUnavailable>): Effect.Effect<A, RconUnavailable> =>
-					effect.pipe(Effect.timeoutOrElse({ duration: timeout, orElse: () => Effect.fail(unavailable("timed out")) }));
 
 				const granted = yield* withinTimeout(request(KIND_AUTH, Redacted.value(target.password), (reply) => reply.kind === KIND_COMMAND));
 

@@ -65,11 +65,11 @@ const KIND = {
 
 const clip = (line: string): string => (line.length <= 200 ? line : `${line.slice(0, 199)}…`);
 
-/** The vanilla HUD hides the armor bar at 0 and the level number at 0, so those default to 0. Without health and hunger there is no HUD. */
+/** The vanilla HUD hides the armor bar at 0 and the level number at 0, so those default to 0. It draws a mount's hearts over the hunger bar, so a rider has no hunger. Without health there is no HUD. */
 function hudOf(raw: { health?: number; hunger?: number; armor?: number; air?: number; experience_level?: number } | undefined): Hud | null {
-	if (raw?.health === undefined || raw.hunger === undefined) return null;
+	if (raw?.health === undefined) return null;
 
-	return { health: raw.health, hunger: raw.hunger, armor: raw.armor ?? 0, air: raw.air ?? null, xpLevel: raw.experience_level ?? 0 };
+	return { health: raw.health, hunger: raw.hunger ?? null, armor: raw.armor ?? 0, air: raw.air ?? null, xpLevel: raw.experience_level ?? 0 };
 }
 
 function hotbarStackOf(raw: { name: string; count: number; durability?: number }): HotbarStack {

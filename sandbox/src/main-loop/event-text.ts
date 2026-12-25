@@ -44,10 +44,10 @@ type EventKind = MainLoopEvent["kind"];
 
 type EventOf = { [K in EventKind]: Extract<MainLoopEvent, { kind: K }> };
 
-/** What the player was shown of a hit, in words: what hit, and a hit by what was in view with how far and on which side. */
+/** What a hit was, in words, where no frame showed what hit: a frame may not have been looked at, so the words do not say that it was out of view. */
 const HURT_WORDS: Readonly<Record<HurtCause, string>> = {
-	melee: "melee, not in view",
-	projectile: "projectile, not in view",
+	melee: "melee, attacker unknown",
+	projectile: "projectile, attacker unknown",
 	explosion: "explosion",
 	fall: "fall damage",
 	fire: "fire",
@@ -122,12 +122,15 @@ const twoDigits = (n: number): string => String(n).padStart(2, "0");
 /** A message with the time it happened in front, in UTC and in play time elapsed: `[17:36:08 UTC, 1:48:30 elapsed] lamo_b drowned. ...`. */
 export const timed = (at: string, playedMs: number, text: string): string => `[${stamp(at, playedMs)}] ${text}`;
 
-/** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
-export const stamp = (at: string, playedMs: number): string => {
-	const played = Math.floor(playedMs / 1000);
+/** A play time as the messages say it, in whole seconds: `1:48:30`. */
+export const playClock = (ms: number): string => {
+	const seconds = Math.floor(ms / 1000);
 
-	return `${at.slice(11, 19)} UTC, ${Math.floor(played / 3600)}:${twoDigits(Math.floor((played % 3600) / 60))}:${twoDigits(played % 60)} elapsed`;
+	return `${Math.floor(seconds / 3600)}:${twoDigits(Math.floor((seconds % 3600) / 60))}:${twoDigits(seconds % 60)}`;
 };
+
+/** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
+export const stamp = (at: string, playedMs: number): string => `${at.slice(11, 19)} UTC, ${playClock(playedMs)} elapsed`;
 
 type EventIds = { readonly [K in EventKind]: (event: EventOf[K]) => string };
 

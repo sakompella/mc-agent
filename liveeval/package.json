@@ -3,8 +3,8 @@
   "private": true,
   "type": "module",
   "exports": {
-    "./arena-lock": "./src/arena-lock.ts",
     "./arena-stage": "./src/arena-stage.ts",
+    "./availability": "./src/availability.ts",
     "./bench-report": "./src/bench-report.ts",
     "./bench-scoring": "./src/bench-scoring.ts",
     "./bench-tasks": "./src/bench-tasks.ts",

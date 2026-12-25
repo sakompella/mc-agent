@@ -30,6 +30,17 @@ test("a KEY=value line gives its value however it is quoted, with or without a c
 	});
 });
 
+test("a # inside a word is part of it, as the shell reads it", () => {
+	const settings = Effect.runSync(parseSettings("lamo", "site.env", "MC_A=ab#cd\nMC_B='x'#y # a comment\nMC_C= # a comment\nMC_D=#ef\n"));
+
+	expect([...settings]).toEqual([
+		["MC_A", "ab#cd"],
+		["MC_B", "x#y"],
+		["MC_C", ""],
+		["MC_D", "#ef"],
+	]);
+});
+
 test("lines that are not plain KEY=value are not settings", () => {
 	const settings = Effect.runSync(parseSettings("lamo", "site.env", "# MC_A=1\nm5_ssh() { ssh x; }\nlower=1\n  MC_B=2\nexport MC_C=3\nMC_D=4\n"));
 

@@ -10,9 +10,14 @@ const name = gs.fromRegex("[a-z][a-z0-9_]{0,47}");
 
 const blocks = gs.integers({ minValue: 1, maxValue: 12 });
 
-const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number; in_reach?: boolean }>(
+const crosshairBodies = gs.oneOf<{ name: string | null; blocks?: number; in_reach?: boolean; target_changes?: number }>(
 	gs.just({ name: null }),
-	gs.composite((tc) => ({ name: tc.draw(name), blocks: tc.draw(gs.optional(blocks)) ?? undefined, in_reach: tc.draw(gs.optional(gs.booleans())) ?? undefined })),
+	gs.composite((tc) => ({
+		name: tc.draw(name),
+		blocks: tc.draw(gs.optional(blocks)) ?? undefined,
+		in_reach: tc.draw(gs.optional(gs.booleans())) ?? undefined,
+		target_changes: tc.draw(gs.optional(gs.integers({ minValue: 0 }))) ?? undefined,
+	})),
 );
 
 type BoxBody = { left: number; top: number; right: number; bottom: number };
@@ -33,7 +38,7 @@ const frameSizes = gs.record({ width: gs.integers({ minValue: 1, maxValue: 1920 
 /** What the parsers get is what came off the wire: JSON, with no key whose value is undefined. */
 const wire = <T>(value: T): JsonValue => JSON.parse(JSON.stringify(value));
 
-const KEYS = ["name", "blocks", "in_reach", "kind", "box", "left", "top", "right", "bottom", "entities"];
+const KEYS = ["name", "blocks", "in_reach", "target_changes", "kind", "box", "left", "top", "right", "bottom", "entities"];
 
 const scalar = gs.oneOf<JsonValue>(gs.just(null), gs.booleans(), gs.integers({ minValue: -20, maxValue: 20 }), gs.floats({ allowNan: false, allowInfinity: false }), gs.text({ maxSize: 20 }), name);
 
@@ -77,7 +82,9 @@ describe("the crosshair target", () => {
 		hegel.test((tc) => {
 			const body = tc.draw(crosshairBodies);
 			const crosshair = parseCrosshair(wire(body)).unwrap("crosshair");
-			expect(crosshair).toEqual(body.name === null ? { kind: "nothing" } : present({ kind: "target", name: body.name, blocks: body.blocks, inReach: body.in_reach }));
+			expect(crosshair).toEqual(
+				body.name === null ? { kind: "nothing" } : present({ kind: "target", name: body.name, blocks: body.blocks, inReach: body.in_reach, targetChanges: body.target_changes }),
+			);
 		});
 	});
 
@@ -109,6 +116,10 @@ describe("the crosshair target", () => {
 				{ name: "zombie", in_reach: false },
 				{ kind: "target", name: "zombie", inReach: false },
 			],
+			[
+				{ name: "stone", blocks: 4, in_reach: true, target_changes: 12 },
+				{ kind: "target", name: "stone", blocks: 4, inReach: true, targetChanges: 12 },
+			],
 			[{ name: null }, { kind: "nothing" }],
 		];
 
@@ -123,7 +134,19 @@ describe("the crosshair target", () => {
 
 		for (const blocksBad of [0, 13, -1, 4.5, "4", null, 1e9]) expect(parseCrosshair({ name: "stone", blocks: blocksBad }).isErr()).toBe(true);
 
-		const notCrosshairs: JsonValue[] = [{ name: null, blocks: 4 }, { name: "stone", blocks: 4, x: 1 }, { name: "stone", pos: [1, 2, 3] }, {}, [], null, "stone", 4];
+		const notCrosshairs: JsonValue[] = [
+			{ name: null, blocks: 4 },
+			{ name: null, target_changes: 4 },
+			{ name: "stone", target_changes: 1.5 },
+			{ name: "stone", target_changes: -1 },
+			{ name: "stone", blocks: 4, x: 1 },
+			{ name: "stone", pos: [1, 2, 3] },
+			{},
+			[],
+			null,
+			"stone",
+			4,
+		];
 
 		for (const bad of notCrosshairs) expect(parseCrosshair(bad).isErr()).toBe(true);
 	});

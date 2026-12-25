@@ -25,12 +25,15 @@ export const cellHazard = (cell: NearCell | undefined, ahead: number, wading: bo
 	return ahead > 0 && highest(cell.ground) < -FALL ? "drop" : null;
 };
 
+/** Whether the feet stand in lava: it is in their column, and the floor is no lower than they are. Lava over lower ground may be in a gap below the edge they stand on. */
+export const standsInLava = (near: Near | undefined): boolean => near?.here.fluid === "lava" && highest(near.here.ground) >= 0;
+
 /**
  * The first hazard the near ground shows on the way a walk goes, nearest first: lava, water (unless the feet are in water already) or ground more than `FALL` blocks below the feet.
  * It looks along each way a held move key walks (forward, back, left, right: a diagonal walk looks along both) and at the block under the feet. A column the read cannot
- * place the ground in is an upper bound, and only a bound below `-FALL` is a drop.
+ * place the ground in is an upper bound, and only a bound below `-FALL` is a drop. Lava under the feet is no hazard of a walk that `leavesLava`, which started in it.
  */
-export const hazardAhead = (near: Near | undefined, { forward = 0, strafe = 0 }: { forward?: Axis; strafe?: Axis }): Hazard | null => {
+export const hazardAhead = (near: Near | undefined, { forward = 0, strafe = 0 }: { forward?: Axis; strafe?: Axis }, leavesLava = false): Hazard | null => {
 	if (near === undefined) return null;
 	const ways = [forward > 0 ? near.forward : null, forward < 0 ? near.back : null, strafe < 0 ? near.left : null, strafe > 0 ? near.right : null].filter((way) => way !== null);
 
@@ -38,7 +41,7 @@ export const hazardAhead = (near: Near | undefined, { forward = 0, strafe = 0 }:
 	const wading = near.here.fluid === "water";
 	const underfoot = cellHazard(near.here, 0, wading);
 
-	if (underfoot !== null) return underfoot;
+	if (underfoot !== null && !leavesLava) return underfoot;
 
 	for (let ahead = 1; ahead <= AHEAD; ahead++) {
 		for (const way of ways) {

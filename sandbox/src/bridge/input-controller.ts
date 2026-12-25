@@ -14,6 +14,9 @@ type InputConfig = {
 	resyncEveryMs: number;
 };
 
+/** One tick of the game client, in milliseconds: it applies a queued input, and releases a hold whose lease ended, at its next tick. */
+const TICK_MS = 50;
+
 const DEFAULT_INPUT: InputConfig = { leaseMs: 250, refreshMs: 100, maxClockUncertaintyMs: 100, resyncEveryMs: 30_000 };
 
 type InputSnapshot = {
@@ -95,6 +98,8 @@ export class InputController {
 	private generation = 0;
 	private sequence = 0;
 	private floor = controlFence(0);
+	/** The fence of a stop the bridge gave no answer to. The bridge may have moved its generation, so it is read again before the next action. */
+	private unanswered: ControlFence | null = null;
 	private sync: { offsetMs: number; uncertaintyMs: number; at: number } | null = null;
 	/** The held keys and the one-shot input, as the session's slots (`InputSlot`): one lease loop and one submission. */
 	private readonly slots: Record<InputSlot, Running | null> = { hold: null, pulse: null };
@@ -114,6 +119,7 @@ export class InputController {
 		return taken.map((control) => {
 			this.control = control;
 			this.generation = control.generation;
+			this.unanswered = null;
 			this.sequence = 0;
 
 			return { boot: control.boot };
@@ -135,6 +141,7 @@ export class InputController {
 			if (control === null) return "foreign";
 			this.control = control;
 			this.generation = control.generation;
+			this.unanswered = null;
 			this.sequence = 0;
 
 			return "taken";
@@ -212,6 +219,16 @@ export class InputController {
 		await this.end(entry, outcome);
 	}
 
+	/** Takes the bridge's generation after the stop of `fence` went unanswered. A status that fails leaves it to the next action. */
+	private async readGeneration(control: ControlSession, fence: ControlFence): Promise<void> {
+		const status = await this.deps.port.status(control.id);
+
+		if (status.isErr() || this.control !== control) return;
+		this.generation = Math.max(this.generation, status.value.generation);
+
+		if (this.unanswered === fence) this.unanswered = null;
+	}
+
 	/** The refusal of an action that is not stale, or the bridge's name for the frame it was based on. */
 	private admission(action: AcceptedAction): Result<BridgeFrameRef, Rejection> {
 		if (action.validUntil <= instant(this.deps.clock.now())) return Result.err("expired");
@@ -233,7 +250,9 @@ export class InputController {
 
 		if (this.control !== null && this.sync !== null && clock.now() - this.sync.at > this.config.resyncEveryMs) await this.resync();
 
-		// After the resync: a stop may have raised the floor while it waited.
+		if (this.control !== null && this.unanswered !== null) await this.readGeneration(this.control, this.unanswered);
+
+		// After the waits: a stop may have raised the floor while it waited.
 		if (action.fence < this.floor) return this.refuse(action, "stale-fence");
 
 		const { intent } = action;
@@ -420,7 +439,10 @@ export class InputController {
 		return null;
 	}
 
-	/** Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. */
+	/**
+	 * Ends all input under `fence`: later actions with an older fence are refused, and the bridge revokes the generation. A stop the bridge gave no answer to
+	 * is null, and only once the lease of a hold sent just before it has run out, so its keys are up.
+	 */
 	async stop(fence: ControlFence, reason: CancelReason): Promise<StopReceipt | null> {
 		this.floor = controlFence(Math.max(this.floor, fence));
 
@@ -431,10 +453,16 @@ export class InputController {
 		if (this.control === null) return null;
 		const revoked = await this.deps.port.revoke(this.control.id, this.generation + 1);
 
-		return revoked
-			.tap((receipt) => {
-				this.generation = receipt.generation;
-			})
-			.unwrapOr(null);
+		if (revoked.isErr()) {
+			this.unanswered = fence;
+			await this.deps.clock.sleep(this.config.leaseMs + 2 * TICK_MS);
+
+			return null;
+		}
+
+		this.generation = revoked.value.generation;
+		this.unanswered = null;
+
+		return revoked.value;
 	}
 }

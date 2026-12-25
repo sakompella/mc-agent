@@ -30,7 +30,7 @@ export type BotResult<T, A extends After = After> = T & { readonly after: Promis
 /**
  * What ends a bot step early unless its `guards` turn it off: health falls, air falls, another screen opens, or the death screen; and, for a step that holds move keys,
  * on the near ground of the height grid, along each way a key walks, up to three blocks ahead: `lava`, `water` (unless the feet are in water already) and `drop`
- * (ground more than 3 blocks below the feet, in a column with no fluid).
+ * (ground more than 3 blocks below the feet, in a column with no fluid). A step that walks out of lava the feet stand in is not ended by that lava or by its burns.
  */
 export type Guard = "damage" | "air" | "screen" | "death" | "water" | "lava" | "drop";
 
@@ -53,8 +53,11 @@ export type Ending = { endedBy: Exclude<StepEnd, "damage"> } | { endedBy: "damag
 /** A dropped item a pickup wait showed; `name` is there when the run has the `itemNames` read. */
 export type Dropped = { name?: string };
 
-/** What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input. */
-export type StepAfter = HeldAfter & Ending;
+/**
+ * What the `after` of `hold`, `walk` and `eat` resolves to: a `HeldAfter`, with what ended the step (`blocked` only for `walk`), `changed` being since the frame before its first input.
+ * `unguarded` is there when the `water`, `lava` and `drop` guards of a step that walks could not look at some frame on the way, which showed no near ground, as behind an open map.
+ */
+export type StepAfter = HeldAfter & Ending & { unguarded?: true };
 
 /** What `mine`'s `after` resolves to: a `StepAfter`, with `broke`, whether it saw its block break (it ended `until`), and `dropped`, the dropped items the frames of its pickup wait showed, at most at once; `[]` when none was seen. */
 export type MineAfter = StepAfter & { broke: boolean; dropped: readonly Dropped[] };
@@ -142,7 +145,7 @@ export type Bot = {
 	readonly gui: { click(args: ClickArgs): Promise<BotOutcome<BotResult<Applied>>> };
 	/** Holds a button or move keys until `until` holds, a guard fires or `maxMs` pass. With the crosshair on an entity in view, `attack` clicks at the held item's attack cooldown instead of holding, as the game hits once per click. */
 	hold(action: Button | WalkKeys, options: StepOptions): Promise<BotOutcome<StepResult>>;
-	/** Holds attack on what the crosshair meets within reach until the first block breaks (the crosshair names another block or nothing, its target leaves reach or is farther, or the inventory gains an item), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.broke` says whether a block broke, `after.dropped` names the dropped items seen. */
+	/** Holds attack on what the crosshair meets within reach until the first block breaks (the crosshair is on another block or nothing, its target leaves reach or is farther, or the inventory gains an item), then waits up to `pickupMs` (1500 by default, 0 not at all) for the drop to reach the inventory. `maxMs` is 10 000 by default. `after.broke` says whether a block broke, `after.dropped` names the dropped items seen. */
 	mine(options?: MineOptions): Promise<BotOutcome<StepResult<MineAfter>>>;
 	/** Swims up out of water: looks straight up and holds jump until the head is out of the water (no air shown, or the air rising), and forward too once 2 s of jump alone have not brought it out. `endedBy` is `until` once out, else `limit` at `maxMs` (15 000 by default); the `air` and `damage` guards are off unless `guards` turns them on. */
 	surface(options?: SurfaceOptions): Promise<BotOutcome<StepResult>>;

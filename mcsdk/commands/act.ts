@@ -1,17 +1,21 @@
 #!/usr/bin/env bun
 /**
  * The warm runtime behind the main loop's `act` tool: one execution, kept for the run, that runs each snippet the main loop drops into DIR as `N.json`
- * (`{ code }`, N counting from 1) and answers it on stdout as one JSON line, `{ act: N, ok, result, output, state, ms }`. It writes `{ ready: true }` once it holds control.
- * A snippet is the body of an async function with `mcsdk`, `core`, `bot`, `waitFor`, `state` (the state before it ran, read only when the snippet names `state`, as each read waits for a frame) and `kept` (one object kept across snippets) in scope;
+ * (`{ code, stateAfter }`, N counting from 1) and answers it on stdout as one JSON line, `{ act: N, ok, result, output, state, ms }`, `state` the state text after it with
+ * `stateAfter` and null without, as each read waits for a fresh frame. It writes `{ ready: true }` once it holds control.
+ * A snippet is the body of an async function with `mcsdk`, `core`, `bot`, `waitFor`, `state` (the state before it ran, read only when the snippet uses the variable `state`) and `kept` (one object kept across snippets) in scope;
  * a snippet that is one expression answers its value. Its console output is its `output`, not this process's. It ends within a second of its parent ending.
  */
-import { existsSync, readFileSync, watch, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, watch } from "node:fs";
 import { format } from "node:util";
 import { mcsdk } from "../src/index.ts";
 import type { FairState } from "../src/public.ts";
 
-/** A snippet as its module exports it: run with the scope, it answers its value as text, empty for none. */
-type Snippet = (scope: { mcsdk: typeof mcsdk; core: typeof mcsdk.core; bot: typeof mcsdk.bot; waitFor: typeof mcsdk.waitFor; state: FairState | null; kept: object }) => Promise<string>;
+/** A snippet's compiled function: run with the scope, it answers the snippet's value as text, empty for none. */
+type Snippet = (scope: { mcsdk: typeof mcsdk; core: typeof mcsdk.core; bot: typeof mcsdk.bot; waitFor: typeof mcsdk.waitFor; kept: object }) => Promise<string>;
+
+/** A compiled snippet: whether it reads `state`, and its function given the state before it ran. */
+type Compiled = { readsState: boolean; make: (state: FairState | null) => Snippet };
 
 /** A line this process writes on stdout. */
 type Line = { ready: true } | { act: number; ok: boolean; result: string; output: string; state: string | null; ms: number };
@@ -50,25 +54,38 @@ process.on("unhandledRejection", (error) => capture("unhandled rejection:", erro
 
 const answer = (line: Line): void => void process.stdout.write(`${JSON.stringify(line)}\n`);
 
-/** How a module shows its snippet's value: a string as it is, anything else as Bun prints it. */
-const SHOW = `const shown = (value) => (value === undefined ? "" : typeof value === "string" ? value : Bun.inspect(value, { depth: 6 }));`;
+/** How a snippet shows its value: a string as it is, anything else as Bun prints it. */
+const SHOW = `(value) => (value === undefined ? "" : typeof value === "string" ? value : Bun.inspect(value, { depth: 6 }))`;
 
-/** The snippet as a module whose default export runs it: as one expression's value, else as statements. */
-const load = async (id: number, code: string): Promise<Snippet> => {
-	const params = "{ mcsdk, core, bot, waitFor, state, kept }";
-	const expression = `${dir}/${id}-expression.ts`;
+/** What the transpiler puts for a snippet's free `state`, so the compiled code shows whether the snippet reads it; a local or a property named `state` stays as it is. */
+const STATE = "__lamoState";
 
-	writeFileSync(expression, `${SHOW}\nexport default async (${params}) => shown(await (\n${code}\n));\n`);
+const transpiler = new Bun.Transpiler({ loader: "ts", deadCodeElimination: false, define: { state: STATE } });
 
-	try {
-		return (await import(expression)).default;
-	} catch {
-		const statements = `${dir}/${id}.ts`;
+const PARAMS = "{ mcsdk, core, bot, waitFor, kept }";
 
-		writeFileSync(statements, `${SHOW}\nexport default async (${params}) => shown(await (async () => {\n${code}\n})());\n`);
+/** The line of a transpile message in the snippet, which starts on the wrappers' second line. */
+const located = (message: BuildMessage): string => (message.position === null ? message.message : `${message.message} (line ${message.position.line - 1}: ${message.position.lineText.trim()})`);
 
-		return (await import(statements)).default;
-	}
+/** The snippet compiled once, in this process, with no module of its own: as one expression's value, else as statements. */
+const compile = (code: string): Compiled => {
+	const js = (() => {
+		try {
+			return transpiler.transformSync(`(async (${PARAMS}) => shown(await (\n${code}\n)))`);
+		} catch {
+			try {
+				return transpiler.transformSync(`(async (${PARAMS}) => shown(await (async () => {\n${code}\n})()))`);
+			} catch (error) {
+				if (error instanceof BuildMessage) throw new SyntaxError(located(error));
+
+				if (error instanceof AggregateError) throw new SyntaxError(error.errors.map((message) => (message instanceof BuildMessage ? located(message) : String(message))).join("\n"));
+				throw error;
+			}
+		}
+	})();
+
+	// SAFETY: `js` is one async arrow function of the scope, as the wrappers above write it, which answers `shown`'s text.
+	return { readsState: js.includes(STATE), make: new Function(STATE, `const shown = ${SHOW};\nreturn ${js}`) as Compiled["make"] };
 };
 
 const stateNow = async (): Promise<{ state: FairState | null; text: string | null }> => {
@@ -77,7 +94,8 @@ const stateNow = async (): Promise<{ state: FairState | null; text: string | nul
 	return dump.isOk() ? { state: dump.value.state, text: dump.value.text } : { state: null, text: null };
 };
 
-const run = async (id: number, code: string): Promise<void> => {
+/** Runs snippet `id` and answers it, with the state after it when `stateAfter`. */
+const run = async (id: number, code: string, stateAfter: boolean): Promise<void> => {
 	const start = performance.now();
 
 	output = [];
@@ -88,19 +106,17 @@ const run = async (id: number, code: string): Promise<void> => {
 		const control = await core.takeControl({ onPreempted: "return" });
 
 		if (control.isErr() || !control.value.held) capture(`control not held: ${control.isErr() ? control.error.kind : "the run is paused"}`);
-		const snippet = await load(id, code);
-		const state = /\bstate\b/.test(code) ? (await stateNow()).state : null;
+		const snippet = compile(code);
+		const state = snippet.readsState ? (await stateNow()).state : null;
 
-		result = await snippet({ mcsdk, core, bot: mcsdk.bot, waitFor: mcsdk.waitFor, state, kept });
+		result = await snippet.make(state)({ mcsdk, core, bot: mcsdk.bot, waitFor: mcsdk.waitFor, kept });
 	} catch (error) {
 		ok = false;
 		result = error instanceof Error ? (error.stack ?? error.message) : String(error);
 	}
 
 	const ms = Math.round(performance.now() - start);
-	const after = await stateNow();
-
-	answer({ act: id, ok, result, output: output.join("\n"), state: after.text, ms });
+	answer({ act: id, ok, result, output: output.join("\n"), state: stateAfter ? (await stateNow()).text : null, ms });
 };
 
 let next = 1;
@@ -122,7 +138,9 @@ const drain = async (): Promise<void> => {
 		while (existsSync(`${dir}/${next}.json`)) {
 			const id = next++;
 
-			await run(id, JSON.parse(readFileSync(`${dir}/${id}.json`, "utf8")).code);
+			const { code, stateAfter } = JSON.parse(readFileSync(`${dir}/${id}.json`, "utf8"));
+
+			await run(id, code, stateAfter === true);
 		}
 	}
 

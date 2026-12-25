@@ -1,4 +1,4 @@
-import { Effect, FileSystem, Predicate, type Schema } from "effect";
+import { Effect, FileSystem, Predicate, Schema } from "effect";
 import { contentLines } from "@lamo/core/lines";
 import { round } from "@lamo/core/python-numbers";
 import type { PauseLine, RecordedManifest, TraceLine } from "../../sandbox/src/records.ts";
@@ -221,6 +221,18 @@ export const LOSSY_TELEMETRY = "lossy";
 
 /** Whether a run's server telemetry, its `recordings.server`, lost events, so what validity reads of it cannot be trusted. */
 export const telemetryLost = (server: Schema.JsonObject | null): boolean => server?.["status"] === LOSSY_TELEMETRY;
+
+/** A run's `recordings.server`, written beside its `server.jsonl` once the plugin's run stops: the telemetry itself does not say that events are missing, and a failed record has no recordings. */
+export const SERVER_RECORDING = "server-recording.json";
+
+/** The `recordings.server` kept in `dir`; null for a run that recorded no telemetry or from before it was kept, whose losses are then unknown. */
+export const serverRecordingIn = (dir: string) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const path = `${dir}/${SERVER_RECORDING}`;
+
+		return (yield* fs.exists(path)) ? yield* fs.readFileString(path).pipe(Effect.flatMap(Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.JsonObject)))) : null;
+	});
 
 /** The text of the `server.jsonl` in `dir`; empty when the run recorded none. */
 export const serverTelemetryIn = (dir: string) =>

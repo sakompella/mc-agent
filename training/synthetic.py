@@ -9,6 +9,7 @@ must find each trainable message rendered as serving renders its prompt and pars
 import argparse
 import json
 import random
+import re
 import statistics
 import sys
 from dataclasses import dataclass
@@ -50,6 +51,11 @@ def system_prompt(player: str, team: tuple[str, ...]) -> str:
     )
 
 
+def failed(result: str) -> bool:
+    """Whether the main loop's bash tool marks `result` as an error: its command exited other than 0."""
+    return re.match(r"exit code (?!0\b)", result) is not None
+
+
 def conversation(scene: Scene, rng: random.Random, thinking: bool) -> list[dict]:
     """The scene as the cookbook messages of one example: the opening, the run's first message, then each step, every assistant message trainable."""
     clock = Clock(rng)
@@ -89,10 +95,14 @@ def conversation(scene: Scene, rng: random.Random, thinking: bool) -> list[dict]
                 for id_, call in zip(ids, step.calls)
             ]
         messages.append(assistant)
-        messages.extend(
-            {"role": "tool", "content": result, "tool_call_id": id_, "name": call.tool}
-            for id_, call, result in zip(ids, step.calls, step.results)
-        )
+        for id_, call, result in zip(ids, step.calls, step.results):
+            answer = {
+                "role": "tool",
+                "content": clock.timed(result),
+                "tool_call_id": id_,
+                "name": call.tool,
+            }
+            messages.append(answer | {"is_error": True} if failed(result) else answer)
         clock.stamp("", (3, 15))
     return messages
 

@@ -1,9 +1,9 @@
-import { Bridge, type BridgeUnavailable } from "@lamo/tools/bridge";
+import { Bridge, BridgeUnavailable } from "@lamo/tools/bridge";
 import { type ControlSession, controlSession } from "@lamo/tools/bridge-control";
 import type { RconUnavailable } from "@lamo/tools/rcon";
 import { CLIENT_JOIN_S, CLIENT_RESTART_S } from "@lamo/tools/client-timing";
 import type { GameSet } from "@lamo/tools/site";
-import { Clock, Data, Duration, Effect, Ref, Result, Schema } from "effect";
+import { Clock, Data, Duration, Effect, Ref, Result, Schedule, Schema } from "effect";
 import { type Needs, isOnline } from "./contestant.ts";
 import { overNewConnection } from "./game.ts";
 import type { UnexpectedReply } from "./replies.ts";
@@ -44,30 +44,34 @@ const seconds = (ms: number) => (ms / 1000).toFixed(1);
 
 const tenths = (ms: number) => Math.round(ms * 10) / 10;
 
+/** `read`, asked again while the client answers 503, as one does that has not drawn for a moment, for as long as a stall takes (`STALE_MS`). */
+const drawn = <A, E, R>(read: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+	Effect.retry(read, { while: (error) => error instanceof BridgeUnavailable && error.reason === "HTTP 503", schedule: Schedule.spaced("250 millis"), times: STALE_MS / 250 });
+
 /** Respawns a dead player, then closes whatever screen the client has open, through the bridge's control session as the runtime's `close-screen` does, so the agent starts on the game screen. */
 const closeScreen = Effect.scoped(
 	Effect.gen(function* () {
 		const bridge = yield* Bridge;
 		const control = yield* controlSession();
 
-		const open = yield* bridge.call("/screen", Screen);
+		const open = yield* drawn(bridge.call("/screen", Screen));
 
 		if (open.screen === "death") {
 			yield* control.apply({ tap: ["respawn"] });
 
-			for (let tries = 0; tries < RESPAWN_POLLS && (yield* bridge.call("/screen", Screen)).screen === "death"; tries++) yield* Effect.sleep("250 millis");
+			for (let tries = 0; tries < RESPAWN_POLLS && (yield* drawn(bridge.call("/screen", Screen))).screen === "death"; tries++) yield* Effect.sleep("250 millis");
 		}
 
 		yield* control.apply({ tap: ["close_screen"] });
 
-		const { screen } = yield* bridge.call("/screen", Screen);
+		const { screen } = yield* drawn(bridge.call("/screen", Screen));
 
 		if (screen !== "world") return yield* new ClientNotReady({ reason: `the client still shows the ${screen} screen after close_screen` });
 	}),
 );
 
 const servingFrames = Effect.gen(function* () {
-	const { ageMs } = yield* (yield* Bridge).frame({ format: "jpeg", size: { width: 64, height: 36 } });
+	const { ageMs } = yield* drawn((yield* Bridge).frame({ format: "jpeg", size: { width: 64, height: 36 } }));
 
 	if (ageMs > STALE_MS) return yield* new ClientNotReady({ reason: `the client served a frame ${seconds(ageMs)} s old` });
 });

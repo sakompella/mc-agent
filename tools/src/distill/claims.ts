@@ -58,8 +58,8 @@ const DONE_LINE = /^\s*(?:all\s+)?(?:done|finished|complete)\s*[.!]*\s*$/i;
 
 const DENIAL = /\b(?:nothing|no\s+blocks?)\b[^.;]*?\b(?:removed|broke|mined|dug)\b/i;
 
-/** A line that starts an attempt, when it claims nothing: the dig is counted again from here. */
-const ATTEMPT = /\bstarting over\b|\bdigging\b/i;
+/** A line that starts an attempt, when it claims nothing: the dig is counted again from here. A line that says the dig goes on starts none. */
+const ATTEMPT = /\bstarting over\b|(?<!\b(?:still|keep|kept|continue|continuing)\s+)\bdigging\b/i;
 
 /** The sentences of a chat line; a sentence ends at `.`, `!`, `?` or `;` before a capital. */
 const sentences = (message: string): string[] => message.split(/(?<=[.!?;])\s+(?=[A-Z])/);

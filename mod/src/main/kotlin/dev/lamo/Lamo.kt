@@ -229,7 +229,7 @@ object Lamo : ClientModInitializer {
 
     /**
      * Waits until the newest picture shows the newest frame after [awaitFreshFrame], whose wait it includes, or [PICTURE_WAIT_NANOS] passed; the caller then
-     * takes [newestPicture]. Captures read pixels back only when a request like this asks for them. HTTP threads.
+     * takes [livePicture]. Captures read pixels back only when a request like this asks for them. HTTP threads.
      */
     internal fun awaitPicture() {
         pixelsWanted.set(true)
@@ -247,6 +247,12 @@ object Lamo : ClientModInitializer {
             Thread.sleep(1)
         }
     }
+
+    /** The newest frame, or null before the first and once it is stale: a client that is stuck shows nothing, not what it showed last. */
+    internal fun liveFrame(): FrameMeta? = newest?.takeUnless { isStaleFrame(it.captured.atMs, System.currentTimeMillis()) }
+
+    /** The newest picture, by the rule of [liveFrame]. */
+    internal fun livePicture(): Frame? = newestPicture?.takeUnless { isStaleFrame(it.meta.captured.atMs, System.currentTimeMillis()) }
 
     private fun pictured(frame: Long) = (newestPicture?.meta?.id ?: 0) >= frame
 

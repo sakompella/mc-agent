@@ -15,6 +15,10 @@ internal object GlFrameCapture {
     private var fence = 0L
     private var pending: Lamo.FrameMeta? = null
     private var submitMs = 0.0
+    private var submittedAt = 0L
+
+    /** Far past any readback. While one is awaited no frame is captured, so a fence that never signals would stop them all. */
+    private const val READBACK_LIMIT_NANOS = 1_000_000_000L
 
     /**
      * The read-back bytes, kept from one readback to the next. The convert thread is done with them before it clears [Lamo.busy], and no capture reads pixels
@@ -28,6 +32,7 @@ internal object GlFrameCapture {
         width = target.width
         height = target.height
         val start = System.nanoTime()
+        submittedAt = start
         val oldFbo = GL32.glGetInteger(GL32.GL_READ_FRAMEBUFFER_BINDING)
         val oldPbo = GL32.glGetInteger(GL32.GL_PIXEL_PACK_BUFFER_BINDING)
         val packState = PACK_PARAMETERS.map { it to GL32.glGetInteger(it) }
@@ -60,7 +65,10 @@ internal object GlFrameCapture {
     fun poll() {
         if (fence == 0L) return
         val result = GL32.glClientWaitSync(fence, 0, 0)
-        if (result == GL32.GL_TIMEOUT_EXPIRED) return
+        if (result == GL32.GL_TIMEOUT_EXPIRED) {
+            if (System.nanoTime() - submittedAt > READBACK_LIMIT_NANOS) dropReadback()
+            return
+        }
         if (result == GL32.GL_WAIT_FAILED) {
             GL32.glDeleteSync(fence)
             fence = 0
@@ -103,6 +111,13 @@ internal object GlFrameCapture {
             Lamo.busy.set(false)
             throw e
         }
+    }
+
+    /** Gives up on the readback in flight, so that the next frame can be captured, with a buffer of its own. */
+    private fun dropReadback() {
+        close()
+        Lamo.busy.set(false)
+        Lamo.LOG.warn("A readback did not finish within a second: its picture is dropped")
     }
 
     fun close() {

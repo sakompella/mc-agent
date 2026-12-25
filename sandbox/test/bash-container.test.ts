@@ -123,12 +123,12 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 
 			expect(performance.now() - started).toBeLessThan(10_000);
 			expect(model.results).toEqual([
-				{ text: "exit code 0. Output (tail of /work/.bash/1.log):\nquick\n", isError: false },
+				{ text: "exit code 0. Output (/work/.bash/1.log):\nquick\n", isError: false },
 				{ text: "running, id 2. Output so far is in /work/.bash/2.log. Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
 				{ text: "running, id 3. Output so far is in /work/.bash/3.log. Its end arrives as a message that wakes you, so end your turn rather than polling it with sleep.", isError: false },
 			]);
 			await until(() => ended(model, 2).length === 1);
-			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran 2\.\d s, exit code 0\. Output \(tail of \/work\/\.bash\/2\.log\):\nslow\n$/)]);
+			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran 2\.\d s, exit code 0\. Output \(\/work\/\.bash\/2\.log\):\nslow\n$/)]);
 			expect(await output(newest(envs), "cat /work/.bash/3.log")).toBe(`${records(t)[2]?.span}\n`);
 			await loop.deliver(testerSays("kill"));
 			await until(() => ended(model, 3).length === 1);
@@ -164,7 +164,7 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await until(() => model.results.length === 1);
 
 			expect(model.results[0]?.text).toMatch(
-				/^exit code 0\. 2 processes it started are still running \(PID \d+, \d+\): they go on until killed with `kill PID` or until the run ends\. Output \(tail of \/work\/\.bash\/1\.log\):\nleft\n/,
+				/^exit code 0\. 2 processes it started are still running \(PID \d+, \d+\): they go on until killed with `kill PID` or until the run ends\. Output \(\/work\/\.bash\/1\.log\):\nleft\n/,
 			);
 			expect(broker.open.size).toBe(1);
 			expect(await output(newest(envs), "pgrep -c -x sleep || true")).toBe("1\n");
@@ -227,9 +227,9 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await loop.stop();
 
 			expect(model.results).toEqual([
-				{ text: "exit code 0. Output (tail of /work/.bash/1.log):\nfirst\nboom\n[pipeline: stage 1 of 3 exited 2, stage 2 of 3 exited 3; the exit code is the last stage's]\n", isError: false },
-				{ text: "exit code 0. Output (tail of /work/.bash/2.log):\ny\n", isError: false },
-				{ text: "exit code 4. Output (tail of /work/.bash/3.log):\n", isError: true },
+				{ text: "exit code 0. Output (/work/.bash/1.log):\nfirst\nboom\n[pipeline: stage 1 of 3 exited 2, stage 2 of 3 exited 3; the exit code is the last stage's]\n", isError: false },
+				{ text: "exit code 0. Output (/work/.bash/2.log):\ny\n", isError: false },
+				{ text: "exit code 4. Output (/work/.bash/3.log):\n", isError: true },
 			]);
 		}));
 
@@ -245,7 +245,7 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			await until(() => model.results.length === 1);
 			await loop.stop();
 
-			expect(model.results).toEqual([{ text: "exit code 0. Output (tail of /work/.bash/1.log):\ngone\n", isError: false }]);
+			expect(model.results).toEqual([{ text: "exit code 0. Output (/work/.bash/1.log):\ngone\n", isError: false }]);
 			expect(records(t)[0]?.end?.status).toEqual({ kind: "exited", code: 0 });
 		}));
 
@@ -276,9 +276,9 @@ describe.skipIf(!available)("bash in the main loop, in a sandbox container", () 
 			expect(ended(model, 2)).toEqual([expect.stringMatching(/^bash 2 ended: ran \d+\.\d s, failed: Environment container ended/)]);
 			expect(records(t)[1]?.end).toMatchObject({ status: { kind: "failed" }, event: true });
 			expect(envs).toHaveLength(2);
-			expect(model.results[2]?.text).toMatch(/^exit code 0\. Output \(tail of \/work\/\.bash\/3\.log\):\nkept\n[0-9a-f]+\n$/);
+			expect(model.results[2]?.text).toMatch(/^exit code 0\. Output \(\/work\/\.bash\/3\.log\):\nkept\n[0-9a-f]+\n$/);
 			expect(model.results[2]?.text).not.toContain(name);
-			expect(model.results[3]?.text).toBe("exit code 0. Output (tail of /work/.bash/4.log):\nsecond\n");
+			expect(model.results[3]?.text).toBe("exit code 0. Output (/work/.bash/4.log):\nsecond\n");
 			expect(model.heard.filter((heard) => heard.startsWith("The sandbox environment had ended"))).toHaveLength(1);
 		}));
 });

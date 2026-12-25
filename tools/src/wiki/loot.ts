@@ -93,8 +93,14 @@ const quantityOf = (parts: ReadonlyArray<LootPart> | undefined): Quantity => {
 	return { amount: count === undefined ? "1" : amountOf(count), notes: functions.flatMap((part) => FUNCTION_NOTES.get(bare(part.function ?? "")) ?? []) };
 };
 
-/** What holds for a child of alternatives that has no condition of its own, when the children before it had these: `without Silk Touch` when they are all tools, else `otherwise`. */
-const otherwiseText = (earlier: ReadonlyArray<string>): string => (earlier.every((text) => text.startsWith("with ")) ? `without ${[...new Set(earlier.map(withoutWith))].join(" or ")}` : "otherwise");
+/** What else holds for a child of alternatives, given its own conditions and those of the children before it: `without Silk Touch` when those are all tools, else `otherwise` for a child with none of its own. */
+const otherwiseText = (own: ReadonlyArray<string>, earlier: ReadonlyArray<string>): string[] => {
+	if (earlier.length === 0) return [];
+
+	if (earlier.every((text) => text.startsWith("with "))) return [`without ${[...new Set(earlier.map(withoutWith))].join(" or ")}`];
+
+	return own.length === 0 ? ["otherwise"] : [];
+};
 
 const dropsOf = (entry: LootEntry, inherited: ReadonlyArray<string>, tables: ReadonlyMap<string, LootTable>): Drop[] => {
 	const when = [...inherited, ...conditionsText(entry.conditions)];
@@ -114,7 +120,7 @@ const dropsOf = (entry: LootEntry, inherited: ReadonlyArray<string>, tables: Rea
 			return (entry.children ?? []).flatMap((child, index, children) => {
 				const earlier = children.slice(0, index).flatMap((sibling) => conditionsText(sibling.conditions));
 
-				return dropsOf(child, conditionsText(child.conditions).length === 0 && earlier.length > 0 ? [...when, otherwiseText(earlier)] : when, tables);
+				return dropsOf(child, [...when, ...otherwiseText(conditionsText(child.conditions), earlier)], tables);
 			});
 		case "group":
 		case "sequence":

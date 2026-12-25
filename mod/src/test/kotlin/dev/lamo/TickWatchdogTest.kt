@@ -6,7 +6,7 @@ import org.slf4j.LoggerFactory
 
 class TickWatchdogTest {
     private var now = 0L
-    private var lastTick = 0L
+    private var lastTick: Long? = 0L
     private val halts = mutableListOf<Int>()
     private val dumps = mutableListOf<String>()
     private val watchdog = TickWatchdog({ lastTick }, { now }, { "dump".also(dumps::add) }, halts::add, LoggerFactory.getLogger("lamo-test"))
@@ -21,8 +21,8 @@ class TickWatchdogTest {
     @Test
     fun aClientThatTicksIsNeverHalted() {
         for (second in 1..120) {
-            lastTick = second * 1_000L
-            now = lastTick
+            now = second * 1_000L
+            lastTick = now
             watchdog.check()
         }
         assertEquals(emptyList<Int>(), halts)
@@ -35,6 +35,27 @@ class TickWatchdogTest {
         assertEquals(emptyList<Int>(), halts)
         checksUntil(200_000)
         assertEquals(listOf(TickWatchdog.HUNG_EXIT_CODE), halts)
+    }
+
+    @Test
+    fun aClientThatNeverTicksIsHaltedOnceAfterALongStart() {
+        lastTick = null
+        checksUntil(TickWatchdog.START_MS)
+        assertEquals(emptyList<Int>(), halts)
+        checksUntil(TickWatchdog.START_MS + 100_000)
+        assertEquals(listOf(TickWatchdog.HUNG_EXIT_CODE), halts)
+        assertEquals(listOf("dump"), dumps)
+    }
+
+    @Test
+    fun aClientThatTicksAfterASlowStartIsNotHalted() {
+        lastTick = null
+        checksUntil(200_000)
+        for (second in 201..600) {
+            lastTick = second * 1_000L
+            checksUntil(second * 1_000L)
+        }
+        assertEquals(emptyList<Int>(), halts)
     }
 
     @Test

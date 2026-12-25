@@ -117,7 +117,7 @@ const sentWith = async (setting: FrameSetting | undefined, frames?: boolean) => 
 	const request: AiRequest = { id: "1", kind: "ai.generate", model: "look", prompt: "what is on screen", images: [{ path: "frame.png" }] };
 
 	try {
-		const { result } = await ai.call(request, "execution-1");
+		const { result } = await ai.call(request, "execution-1", new AbortController().signal);
 		const user = context?.messages.find((message) => message.role === "user");
 		const blocks = Array.isArray(user?.content) ? user.content.filter((block) => block.type === "image") : [];
 

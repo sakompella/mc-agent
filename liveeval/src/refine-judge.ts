@@ -48,6 +48,12 @@ export const FAIRNESS_LINT: ReadonlyArray<{ readonly pattern: RegExp; readonly w
 export const fairnessFindings = (prose: string, code = ""): string[] =>
 	FAIRNESS_LINT.flatMap(({ pattern, why, prose: proseOnly }) => (pattern.test(prose) || (proseOnly !== true && pattern.test(code)) ? [why] : []));
 
+const fairnessRefusal = (prose: string, code = ""): string | null => {
+	const findings = fairnessFindings(prose, code);
+
+	return findings.length > 0 ? `fairness lint: ${findings.join("; ")}` : null;
+};
+
 export type Verdict = { readonly edit: Edit; readonly refused: string | null };
 
 /** How edits are judged: who proposes them (the refine step, or a person adding a seed), and how a skill is checked. */
@@ -55,13 +61,18 @@ export type JudgeOptions = SkillChecks & { readonly source?: Source };
 
 const oneLineOf = (text: string | undefined, most: number): boolean => text !== undefined && text.trim() !== "" && !text.includes("\n") && text.length <= most;
 
-/** Why `edit` may not touch the file it names, or null: an add names a new file and an update or retire an existing one, only a person changes a hand-written file, and evidence names one of `runs`. */
+/** A run's id, the name of its directory: no room for prose, which the fairness lint would have to read. */
+const RUN_ID = /^[\w.-]+$/;
+
+/** Why `edit` may not touch the file it names, or null: an add names a new file and an update or retire an existing one, only a person changes a hand-written file, and evidence names runs by their ids, one of `runs` among them. */
 const targetRefusal = (edit: Edit, existing: Entry | undefined, source: Source, runs: ReadonlySet<string>): string | null => {
 	if (edit.op === "add" && existing !== undefined) return "adds a file the library has; update it instead";
 
 	if (edit.op !== "add" && existing === undefined) return `${edit.op === "update" ? "updates" : "retires"} a file the library does not have`;
 
 	if (source !== "hand-written" && existing?.source === "hand-written") return "the file is hand-written; only a person changes it";
+
+	if (!edit.evidence.every((each) => RUN_ID.test(each.run))) return "evidence names each run by its id alone";
 
 	if (source !== "hand-written" && !edit.evidence.some((each) => runs.has(each.run) && each.what.trim() !== "")) return `no evidence from the runs read (${[...runs].join(", ")})`;
 
@@ -71,7 +82,9 @@ const targetRefusal = (edit: Edit, existing: Entry | undefined, source: Source, 
 const retireRefusal = (edit: Edit, existing: Entry | undefined): string | null => {
 	if (existing?.retired !== null) return "the file is already retired";
 
-	return oneLineOf(edit.retired, 300) ? null : "a retire says why in one line: superseded by PATH, or wrong: REASON";
+	if (!oneLineOf(edit.retired, 300)) return "a retire says why in one line: superseded by PATH, or wrong: REASON";
+
+	return fairnessRefusal([edit.retired, ...edit.evidence.map((each) => each.what)].join("\n"));
 };
 
 /** Why an add or update's header and content are refused, or null: a one-line description, for a skill a one-line `run` and `prints`, the size limits and the fairness lint. */
@@ -85,9 +98,8 @@ const contentRefusal = (edit: Edit, learning: boolean): string | null => {
 
 	if (content.trim() === "" || content.split("\n").length > limits.lines || content.length > limits.chars) return `the content is empty or over ${limits.lines} lines or ${limits.chars} characters`;
 	const told = [edit.description, edit.run, edit.prints, ...edit.evidence.map((each) => each.what)].join("\n");
-	const findings = learning ? fairnessFindings(`${told}\n${content}`) : fairnessFindings(told, content);
 
-	return findings.length > 0 ? `fairness lint: ${findings.join("; ")}` : null;
+	return learning ? fairnessRefusal(`${told}\n${content}`) : fairnessRefusal(told, content);
 };
 
 /** Why a skill's program is refused, or null: it does not type-check against the SDK, or is broken in the game simulator. */

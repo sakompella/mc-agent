@@ -101,18 +101,19 @@ export const whitelistedIn = (reply: string): ReadonlyArray<string> => {
 				.filter((name) => name !== "");
 };
 
-/** `names` are on the whitelist for the scope, and those it put on come off at its end, over a new connection. */
+/** `names` are on the whitelist for the scope, and those that were not on it come off at its end, over a new connection. */
 export const whitelisted = (names: ReadonlyArray<string>) =>
 	Effect.gen(function* () {
 		const listed = whitelistedIn(yield* send("whitelist list"));
 		const added = names.filter((name) => !listed.includes(name));
 
-		yield* Effect.forEach(added, (name) => send(`whitelist add ${name}`), { discard: true });
+		// Before the adds: the server may have taken one whose reply a stop cuts off.
 		yield* Effect.addFinalizer(() =>
 			overNewConnection(Effect.forEach(added, (name) => send(`whitelist remove ${name}`), { discard: true })).pipe(
 				Effect.catch((error) => Effect.logError(`whitelist remove failed, ${added.join(", ")} still whitelisted: ${error.message}`)),
 			),
 		);
+		yield* Effect.forEach(added, (name) => send(`whitelist add ${name}`), { discard: true });
 	});
 
 /**

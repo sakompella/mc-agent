@@ -8,7 +8,7 @@ import { BunServices } from "@effect/platform-bun";
 import { Effect, Exit, FileSystem, Layer } from "effect";
 import type { Rcon } from "@lamo/tools/rcon";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { treeSha256, loadTemplate, reset, saveTemplate, seedOf, TASK_DIMENSIONS, type Template } from "../src/worlds.ts";
+import { copyTaskWorld, treeSha256, loadTemplate, reset, saveTemplate, seedOf, TASK_DIMENSIONS, type Template } from "../src/worlds.ts";
 
 const FROM: Template = { name: "base", task: "T13", seed: 7, start: [16, 720], sha256: "old", built_at: "then", paper: null, scan: {} };
 
@@ -142,7 +142,7 @@ const ticking = (server: string, copyFails = false) => {
 	mkdirSync(join(server, "bench_task", "region"), { recursive: true });
 	writeFileSync(join(server, "bench_task", "region", "r.0.0.mca"), "terrain");
 
-	return { run, saving: () => saving };
+	return { run, saving: () => saving, commands: game.commands };
 };
 
 test("a world saved as a template is copied while the server does not save, so no region file in it is half-written, and saving is back on after (#336)", async () => {
@@ -171,6 +171,23 @@ test("a template save whose copy fails turns saving back on and leaves the templ
 		expect(Exit.isFailure(await server.run(saveTemplate(FROM, "kept", templates, join(root, "server"), "now")))).toBe(true);
 		expect(server.saving()).toBe(true);
 		expect(readFileSync(join(earlier, "level.dat"), "utf8")).toBe("earlier");
+	} finally {
+		rmSync(root, { recursive: true, force: true });
+	}
+});
+
+test("a free play checkpoint copies the task world while the server does not save, and saving is back on after, also when the copy fails (#336)", async () => {
+	const root = mkdtempSync(join(tmpdir(), "liveeval-checkpoint-"));
+	const server = ticking(join(root, "server"));
+	const failing = ticking(join(root, "failing"), true);
+
+	try {
+		expect(Exit.isSuccess(await server.run(copyTaskWorld(join(root, "server"), join(root, "checkpoint"))))).toBe(true);
+		expect(readFileSync(join(root, "checkpoint", "bench_task", "region", "r.0.0.mca"), "utf8")).toBe("terrain");
+		expect(server.commands).toEqual(["save-off", "save-all flush", "save-on"]);
+
+		expect(Exit.isFailure(await failing.run(copyTaskWorld(join(root, "failing"), join(root, "checkpoint"))))).toBe(true);
+		expect(failing.commands).toEqual(["save-off", "save-all flush", "save-on"]);
 	} finally {
 		rmSync(root, { recursive: true, force: true });
 	}

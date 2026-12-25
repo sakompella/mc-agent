@@ -5,7 +5,7 @@ import { hostname } from "node:os";
 import { relative } from "node:path";
 import { Bridge } from "@lamo/tools/bridge";
 import type { GameSet } from "@lamo/tools/site";
-import { Effect, FileSystem, Option, Predicate, Schema, type Scope } from "effect";
+import { Effect, FileSystem, Match, Option, Predicate, Schema, type Scope } from "effect";
 import { type Json, parseRecordedManifest, type RecordedManifest, type TraceLine } from "../../sandbox/src/records.ts";
 import { agentPauses, RATE_LIMITED } from "./availability.ts";
 import { recordClientFrames, type Recording } from "./client-frames.ts";
@@ -299,7 +299,11 @@ export const programmingAgent = (options: ProgrammingAgentOptions): Effect.Effec
 				const agentSpec = `${dir}/${AGENT_SPEC}`;
 
 				const { play } = options.spec;
-				const milestones = play.kind === "bench" ? taskNamed(play.task)?.milestones : undefined;
+
+				const milestones = Match.value(play).pipe(
+					Match.discriminators("kind")({ bench: ({ task }) => taskNamed(task)?.milestones, free: (own) => own.milestones }),
+					Match.orElse(() => undefined),
+				);
 
 				yield* fs
 					.writeFileString(

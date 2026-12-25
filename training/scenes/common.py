@@ -1,4 +1,4 @@
-"""What every scene is made of: tool calls, assistant steps, the messages of the run, and the `State:` lines the harness appends."""
+"""What every scene is made of: tool calls, assistant steps, the messages of the run, and the state lines the harness appends."""
 
 import json
 import math
@@ -102,7 +102,7 @@ def rough(blocks: float) -> int:
 
 @dataclass
 class View:
-    """What the `State:` lines say: the lines `core.state()` gives, in their order, with the reads a scene needs."""
+    """What the state lines say: the lines `core.state()` gives, in their order, with the reads a scene needs."""
 
     yaw: float = 0.0
     pitch: float = 0.0
@@ -124,7 +124,7 @@ class View:
             else f"crosshair: {self.crosshair[0]}, {self.crosshair[1]} block{'' if self.crosshair[1] == 1 else 's'}"
         )
         stacks = [
-            f"{slot + 1} {name}{f' x{count}' if count > 1 else ''}"
+            f"{slot + 1}: {name}{f' x{count}' if count > 1 else ''}"
             for slot, (name, count) in enumerate(self.hotbar)
             if count > 0
         ]
@@ -145,22 +145,39 @@ class View:
         return "\n".join(line for line in lines if line is not None)
 
 
+def play_clock(seconds: int) -> str:
+    """A play time as the messages say it: `1:48:30`."""
+    return f"{seconds // 3600}:{seconds // 60 % 60:02d}:{seconds % 60:02d}"
+
+
+# What a scene's state header holds until the run's clock puts the play time elapsed and left in it (`Clock.timed`).
+STATE_TIME = "\0state-time\0"
+
+
 class Clock:
-    """The time and play time each message of a run starts with, moving on as the run goes."""
+    """The time and play time each message of a run starts with, moving on as the run goes, and the run's time limit, which `run_started` sets."""
 
     def __init__(self, rng: random.Random):
         self.start = rng.randrange(8 * 3600, 22 * 3600)
         self.elapsed = 0
+        self.limit = 0
         self.rng = rng
 
     def stamp(self, text: str, advance: tuple[int, int] = (0, 0)) -> str:
         self.elapsed += self.rng.randint(*advance) if advance != (0, 0) else 0
         now = self.start + self.elapsed
-        played = f"{self.elapsed // 3600}:{self.elapsed // 60 % 60:02d}:{self.elapsed % 60:02d}"
-        return f"[{now // 3600 % 24:02d}:{now // 60 % 60:02d}:{now % 60:02d} UTC, {played} elapsed] {text}"
+        return f"[{now // 3600 % 24:02d}:{now // 60 % 60:02d}:{now % 60:02d} UTC, {play_clock(self.elapsed)} elapsed] {text}"
+
+    def timed(self, result: str) -> str:
+        """A tool result with the play time elapsed and left in its state header, as the harness writes it."""
+        return result.replace(
+            STATE_TIME,
+            f"{play_clock(self.elapsed)} elapsed, {play_clock(max(0, self.limit - self.elapsed))} left",
+        )
 
 
 def run_started(clock: Clock, objective: str, seconds: int) -> str:
+    clock.limit = seconds
     minutes = seconds // 60
     limit = (
         f"{minutes} minute{'s' if minutes != 1 else ''}"
@@ -177,10 +194,10 @@ def wrote(path: str) -> str:
 
 
 def bash_answer(bash_id: int, output: str, view: View | None, code: int = 0) -> str:
-    """A bash call's answer for a command that ended within the wait, with the `State:` lines when the state changed."""
+    """A bash call's answer for a command that ended within the wait, with the state lines when the state changed; `Clock.timed` fills in their header's time."""
     tail = output if output.endswith("\n") or output == "" else output + "\n"
-    text = f"exit code {code}. Output (tail of /work/.bash/{bash_id}.log):\n{tail}"
-    return text if view is None else f"{text}\n\nState: {view.text()}"
+    text = f"exit code {code}. Output (/work/.bash/{bash_id}.log):\n{tail}"
+    return text if view is None else f"{text}\n\nState ({STATE_TIME}): {view.text()}"
 
 
 def _number(value: float) -> float | int:
@@ -189,7 +206,7 @@ def _number(value: float) -> float | int:
 
 
 def status_step(view: View, thinking: str, text: str) -> Step:
-    """A first step that runs the example `code/status.ts`, whose answer carries the `State:` lines: what the player holds and where it faces."""
+    """A first step that runs the example `code/status.ts`, whose answer carries the state lines: what the player holds and where it faces."""
     shown = json.dumps(
         {
             "screen": {"id": 1, "kind": "game"},

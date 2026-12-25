@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import { onAnotherBlock } from "./crosshair-target.ts";
 import { wrongScreen } from "./menus.ts";
 import { aborted, heldStep, PICKUP_MS, type StepKit, type Stepped } from "./steps.ts";
 import type { Changed, Crosshair } from "./public.ts";
@@ -8,11 +9,13 @@ import type { BotRefusal, MineOptions, Until } from "./public-bot.ts";
 export const MINE_MS = 10_000;
 
 /**
- * Whether the crosshair `from` the frame before the step `to` a later one shows the block it was on broken: it names another block or nothing, the block is out of reach,
- * or its distance grew, as when the next block of the same kind behind it shows. The player does not move while it mines, so a closer distance does not say so.
+ * Whether the crosshair `from` the frame before the step `to` a later one shows the block it was on broken: it is on another block (`onAnotherBlock`), names another one or
+ * nothing, the block is out of reach, or its distance grew, which is all a client that does not count the blocks shows of the next block of the same kind. The player does
+ * not move while it mines, so a closer distance does not say so.
  */
 const brokeTheBlock = (from: Crosshair, to: Crosshair): boolean =>
 	from.kind !== to.kind ||
+	onAnotherBlock(from, to) ||
 	(from.kind === "target" &&
 		to.kind === "target" &&
 		(from.name !== to.name || (from.inReach === true && to.inReach === false) || (from.blocks !== undefined && to.blocks !== undefined && to.blocks > from.blocks)));
@@ -50,10 +53,8 @@ export const mineStep = async (kit: StepKit, { maxMs = MINE_MS, pickupMs = PICKU
 			guards,
 			signal,
 			needs: ["crosshair"],
-			until: async (seen) =>
-				(seen.changed.crosshair !== undefined && brokeTheBlock(seen.changed.crosshair.from, seen.changed.crosshair.to)) ||
-				gainedAny(seen.changed) ||
-				(stopWhen !== undefined && (await stopWhen(seen))),
+			ends: ({ crosshair }) => crosshair !== undefined && brokeTheBlock(target, crosshair),
+			until: async (seen) => gainedAny(seen.changed) || (stopWhen !== undefined && (await stopWhen(seen))),
 		},
 	);
 };

@@ -27,11 +27,10 @@ test("the game is frozen while the agent waits out a rate limit, and neither the
 	const directory = await mkdtemp(join(tmpdir(), "pause-test-"));
 	const events = join(directory, "events.jsonl");
 	const rcon = scriptedRcon(() => "");
-	const marks: Array<boolean> = [];
 
 	try {
 		const program = Effect.gen(function* () {
-			const pauses = yield* followPauses(events, (frozen) => Effect.sync(() => marks.push(frozen)));
+			const pauses = yield* followPauses(events);
 
 			yield* pauses.poll;
 			yield* TestClock.adjust("10 seconds");
@@ -52,7 +51,6 @@ test("the game is frozen while the agent waits out a rate limit, and neither the
 
 		expect(result).toEqual({ during: 10, pausedDuring: 30, after: 15, paused: 30, unresumed: false, waits: { count: 1, waitS: 30 } });
 		expect(rcon.commands).toEqual([FREEZE, UNFREEZE]);
-		expect(marks).toEqual([true, false]);
 	} finally {
 		await rm(directory, { recursive: true, force: true });
 	}
@@ -65,7 +63,7 @@ test("the game stays frozen while a control outage and a rate-limit wait overlap
 
 	try {
 		const program = Effect.gen(function* () {
-			const pauses = yield* followPauses(events, () => Effect.void);
+			const pauses = yield* followPauses(events);
 			const write = (...kinds: string[]) => Effect.promise(() => Bun.write(events, kinds.map(line).join("")));
 
 			yield* write("rate-limit-wait");
@@ -101,7 +99,7 @@ test("the live and offline readers agree on the same lines: a control-give-up en
 
 	try {
 		const program = Effect.gen(function* () {
-			const pauses = yield* followPauses(events, () => Effect.void);
+			const pauses = yield* followPauses(events);
 
 			for (const lines of [
 				["control-lost", "control-give-up"],

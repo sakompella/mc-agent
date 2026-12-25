@@ -2,8 +2,12 @@ import { expect, test } from "bun:test";
 import * as hegel from "@hegeldev/hegel";
 import * as gs from "@hegeldev/hegel/generators";
 import { type Controlled, Ownership } from "../src/control.ts";
+import { Game } from "../src/game.ts";
 import type { ActionOutcome } from "../src/protocol.ts";
 import type { EventBody } from "../../mcsdk/src/public-events.ts";
+import { GameSim } from "./sim/game-sim.ts";
+import { VirtualClock } from "./sim/virtual-clock.ts";
+import { World } from "./sim/world.ts";
 
 type Execution = { id: string };
 
@@ -64,4 +68,42 @@ test("property: however the old holders' key releases finish, the journal's cont
 
 		if (control.closed) expect(replayed).toBeNull();
 	});
+});
+
+test("a pause waits for the keys of an execution that has just ended, whose stop is still on its way", async () => {
+	const { game, pending } = deferredGame();
+	const control = new Ownership<Execution>(game);
+	const last = { id: "a" };
+	let paused = false;
+
+	await control.grant(last);
+	const ended = control.revoke(last);
+	const pause = control.pause().then(() => (paused = true));
+
+	await Bun.sleep(1);
+	expect(paused).toBe(false);
+	pending.shift()?.();
+	await Promise.all([ended, pause]);
+	expect(pending).toEqual([]);
+});
+
+test("a pause whose stop never reached the bridge is answered with its holder, once the keys it held are up", async () => {
+	const clock = new VirtualClock(0);
+	const sim = new GameSim({ clock, world: new World() });
+	void sim.start();
+	await clock.advance(200);
+	const game = new Game(sim, clock);
+	(await clock.until(game.start())).unwrap();
+	const control = new Ownership<Execution>(game);
+	const holder = { id: "a" };
+
+	await clock.until(control.grant(holder));
+	void game.move("a", control.fence, { forward: 1, strafe: 0, durationMs: 60_000 });
+	await clock.advance(300);
+	expect(sim.heldKeys).toEqual(["forward"]);
+	sim.faults.dropStops = 1;
+
+	expect(await clock.until(control.pause())).toBe(holder);
+	expect(sim.heldKeys).toEqual([]);
+	sim.stop();
 });

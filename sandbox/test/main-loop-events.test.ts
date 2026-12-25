@@ -38,21 +38,24 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await told(1);
 		modEvents.happen({ kind: "hurt", cause: "fall", amount: 4 });
 		await told(2);
-		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
-		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
+		modEvents.happen({ kind: "hurt", cause: "melee", amount: 2 });
 		await told(3);
+		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
+		modEvents.happen({ kind: "hurt", cause: "fire", amount: 1 });
+		await told(4);
 		modEvents.happen({ kind: "whisper", from: "lamo", to: "Alex", text: "on my way", own: true });
 		modEvents.happen({ kind: "whisper", from: "Alex", to: "lamo", text: "meet at the tree", own: false });
-		await told(4);
-		modEvents.happen({ kind: "disconnected", reason: "Timed out", rejoining: true });
 		await told(5);
-		modEvents.happen({ kind: "reconnected", attempts: 2 });
+		modEvents.happen({ kind: "disconnected", reason: "Timed out", rejoining: true });
 		await told(6);
+		modEvents.happen({ kind: "reconnected", attempts: 2 });
+		await told(7);
 		await loop.stop();
 
 		expect(model.heard).toEqual([
 			"Hurt 3: zombie, 2 blocks left.",
 			"Hurt 4: fall damage.",
+			"Hurt 2: melee, attacker unknown.",
 			"Hurt 1: fire.",
 			"Whisper from Alex: meet at the tree",
 			"Disconnected from the server: Timed out. The game client is trying to rejoin.",
@@ -190,7 +193,7 @@ describe("the main loop, with a scripted model, against the game simulator", () 
 		await until(() => model.heard.some((heard) => heard.startsWith("The player died.")));
 		await loop.stop();
 
-		const stated = /\n\nState: screen (game|death); health \d+\/20[^]*$/;
+		const stated = /\n\nState \(\d+:\d\d:\d\d elapsed, \d+:\d\d:\d\d left\): screen (game|death); health \d+\/20[^]*$/;
 
 		const [first, second] = model.results.filter(({ tool }) => tool === "bash");
 

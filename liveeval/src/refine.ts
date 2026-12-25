@@ -1,7 +1,8 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
-import { Context, Duration, Effect, Layer, Redacted, Schedule, Schema } from "effect";
+import { Context, Duration, Effect, Layer, Redacted, Schema } from "effect";
 import { HttpClient, HttpClientRequest, HttpClientResponse } from "effect/http";
+import { fileLock } from "./arena-lock.ts";
 import { type Entry, entryFile, indexOf, readLibrary, SKILL_PATH, type Source } from "./library-files.ts";
 import { failed, RefineFailed } from "./refine-failed.ts";
 import { Edit, judge, MAX_EDITS, type Verdict } from "./refine-judge.ts";
@@ -227,26 +228,14 @@ export const initLibrary = (repo: string): Effect.Effect<void, RefineFailed> =>
 		yield* git(repo, ["commit", "-q", "-m", "library: start (ADR-0050)"]);
 	});
 
-/** Holds the library's lock, a directory in its `.git`, while `effect` runs, so two refines never edit one library at once; waits for another's. */
-const withLock = <A, E, R>(repo: string, effect: Effect.Effect<A, E, R>) => {
-	const lock = join(repo, ".git", "refine.lock");
+/** Holds the library's lock, a file in its `.git`, while `effect` runs, so two refines never edit one library at once; waits for another's. */
+const withLock = <A, E, R>(repo: string, effect: Effect.Effect<A, E, R>) =>
+	Effect.gen(function* () {
+		if (!existsSync(join(repo, ".git"))) return yield* Effect.fail(failed(`${repo} is not a library: \`library init\` makes one`));
+		yield* fileLock(join(repo, ".git", "refine.flock"), `the library ${repo}`);
 
-	const take = Effect.suspend(() => {
-		try {
-			mkdirSync(lock);
-
-			return Effect.void;
-		} catch {
-			return Effect.fail(failed(`another refine holds ${lock}`));
-		}
-	});
-
-	return Effect.acquireUseRelease(
-		take.pipe(Effect.retry({ times: 450, schedule: Schedule.spaced(Duration.seconds(2)) })),
-		() => effect,
-		() => Effect.sync(() => rmSync(lock, { recursive: true, force: true })),
-	);
-};
+		return yield* effect;
+	}).pipe(Effect.scoped);
 
 /** What a harvest did: its commit (null when the runs left nothing), the runs it read, and the candidates it kept. */
 export type Harvested = { readonly commit: string | null; readonly runs: readonly string[]; readonly kept: readonly Kept[] };

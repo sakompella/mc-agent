@@ -1,6 +1,8 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
 import { Effect, FileSystem, Option, type PlatformError, Schema, type Types } from "effect";
+import { DEFAULT_SET, type GameSet, Sets } from "@lamo/tools/site";
 import { general } from "@lamo/core/python-numbers";
+import { arenaLock } from "./arena-lock.ts";
 import { UNFREEZE } from "./pause.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import { ARENA_BOX, PARK_CELL, type Pose } from "./scene.ts";
@@ -101,6 +103,13 @@ const backupChunks = (region: Box, shell: boolean): readonly [number, number, nu
 	return [bx0 - pad, bz0 - pad, bx1 + pad, bz1 + pad];
 };
 
+/** Whether the backup of `region` still has its bedrock shell, which goes when the backup is cleared: one block of each face. */
+const walledIn = (region: Box) =>
+	Effect.map(
+		Effect.forEach(shellFaces(backupCorner(region)), ([x, y, z]) => send(`execute if block ${x} ${y} ${z} ${SHELL_BLOCK}`)),
+		(replies) => replies.every((reply) => reply.includes("Test passed")),
+	);
+
 /** The file holds either its old text or the new, never half. */
 export const writeAtomic = (path: string, text: string): Effect.Effect<void, PlatformError.PlatformError, FileSystem.FileSystem> =>
 	Effect.gen(function* () {
@@ -118,7 +127,6 @@ const Changes = Schema.Struct({
 	backup_dx: Schema.optionalKey(Schema.Int),
 	shell: Schema.optionalKey(Schema.Boolean),
 	saving: Schema.optionalKey(Schema.Boolean),
-	frozen: Schema.optionalKey(Schema.Boolean),
 });
 
 const decodeChanges = Schema.decodeUnknownEffect(Schema.fromJsonString(Changes));
@@ -132,45 +140,87 @@ const readJsonRecord = <A>(path: string, decode: (text: string) => Effect.Effect
 		return Option.some(yield* fs.readFileString(path).pipe(Effect.flatMap(decode)));
 	}).pipe(Effect.catchTag("SchemaError", (error) => Effect.fail(new RunFailed({ reason: `${path} is not a record this evaluator reads: ${error.message}` }))));
 
-/** Puts `"frozen": true` into the world-change record at `path`, or takes it out, so a restore unfreezes a server a dead run left frozen. */
-export const markFrozen = (path: string, frozen: boolean) =>
-	Effect.gen(function* () {
-		const fs = yield* FileSystem.FileSystem;
-		const { frozen: _, ...record } = JSON.parse(yield* fs.readFileString(path));
-
-		yield* writeAtomic(path, JSON.stringify(frozen ? { ...record, frozen: true } : record));
-	});
-
-/** Where a set keeps its recovery records: its server's arena lock, its inventory record, its world and spawnpoint records. */
+/**
+ * Where a set's runs keep their recovery records. The arena, its backup box and the task world are the server's, so their records are too: they lie beside its arena lock, and a run on
+ * any set of the server finds what the last one left. The spawnpoint and inventory records are of the set's own player.
+ */
 export interface Places {
 	readonly arenaLock: string;
-	readonly inventoryRecord: string;
+	/** What an early-game run changed of the arena, and where its backup is. */
 	readonly changes: string;
+	/** The task world a bench or free play run left up. */
 	readonly benchWorld: string;
+	/** Where each of the server's sets kept `changes` and `benchWorld` of its own before they were the server's (`takeArena`). */
+	readonly oldChanges: ReadonlyArray<string>;
+	readonly oldBenchWorlds: ReadonlyArray<string>;
+	readonly inventoryRecord: string;
+	/** The inventory record of each of the server's sets: while one exists, the arena holds that player's items. */
+	readonly inventoryRecords: ReadonlyArray<{ readonly set: string; readonly path: string }>;
 	readonly respawnRecord: (player: string, mainPlayer: string) => string;
 }
 
-/**
- * The default set keeps the places from before sets; another set has its own, so a run on one set never restores another's arena. The arena lock is the
- * server's: every set on one server builds in the same arena.
- */
-export const placesOf = (root: string, set: { readonly name: string; readonly isDefault: boolean; readonly serverHost: string; readonly serverPort: number }): Places => {
-	const runDir = set.isDefault ? `${root}/run` : `${root}/run/sets/${set.name}`;
-	const logDir = set.isDefault ? `${root}/logs/agent` : `${root}/logs/agent/sets/${set.name}`;
+/** The default set keeps the places from before sets; another set has its own. `onServer` names the sets on the server (`serverPlaces`). */
+export const placesOf = (root: string, set: Pick<GameSet, "name" | "serverHost" | "serverPort">, onServer: ReadonlyArray<string> = [set.name]): Places => {
+	const serverDir = `${root}/run/servers/${set.serverHost}-${set.serverPort}`;
+	const logDirOf = (name: string): string => (name === DEFAULT_SET ? `${root}/logs/agent` : `${root}/logs/agent/sets/${name}`);
+	const inventoryRecordOf = (name: string): string => (name === DEFAULT_SET ? `${root}/run/inventory-check.json` : `${root}/run/sets/${name}/inventory-check.json`);
+	const logDir = logDirOf(set.name);
 
 	return {
-		arenaLock: `${root}/run/servers/${set.serverHost}-${set.serverPort}/arena.lock`,
-		inventoryRecord: `${runDir}/inventory-check.json`,
-		changes: `${logDir}/live_world_changes.json`,
-		benchWorld: `${logDir}/bench_world.json`,
+		arenaLock: `${serverDir}/arena.lock`,
+		changes: `${serverDir}/live_world_changes.json`,
+		benchWorld: `${serverDir}/bench_world.json`,
+		oldChanges: onServer.map((name) => `${logDirOf(name)}/live_world_changes.json`),
+		oldBenchWorlds: onServer.map((name) => `${logDirOf(name)}/bench_world.json`),
+		inventoryRecord: inventoryRecordOf(set.name),
+		inventoryRecords: [...new Set([set.name, ...onServer])].map((name) => ({ set: name, path: inventoryRecordOf(name) })),
 		respawnRecord: (player, mainPlayer) => (player === mainPlayer ? `${logDir}/live_respawn.json` : `${logDir}/live_respawn_${player}.json`),
 	};
 };
 
 /**
+ * The places of `set`, with every set of the checkout `root` that plays on its server, as their files say: this process's environment overrides every set's server at once. An old
+ * record does not name its server, so `set`'s own counts only when its file names this one.
+ */
+export const serverPlaces = (root: string, set: GameSet) =>
+	Effect.gen(function* () {
+		const sets = yield* Sets;
+		const onServer = yield* Effect.filter(yield* sets.names, (name) => Effect.map(sets.server(name), ({ host, port }) => host === set.serverHost && port === set.serverPort));
+
+		return placesOf(root, set, onServer);
+	}).pipe(Effect.provide(Sets.layer(root, {})));
+
+/**
+ * Moves the newest of the records at `record` and `old` to `record`, and drops the others. The sets of a server share one backup box and one task world, so the newest record says what
+ * is there now; an older one's backup is gone, and restoring it too would copy what the first restore cleared over the arena.
+ */
+const adoptRecord = (record: string, old: ReadonlyArray<string>) =>
+	Effect.gen(function* () {
+		const fs = yield* FileSystem.FileSystem;
+		const present = yield* Effect.filter([record, ...old], (path) => fs.exists(path));
+		const dated = yield* Effect.forEach(present, (path) => Effect.map(fs.stat(path), ({ mtime }) => ({ path, at: Option.getOrElse(mtime, () => new Date(0)).getTime() })));
+		const newest = dated.toSorted((left, right) => right.at - left.at)[0];
+
+		if (newest !== undefined && newest.path !== record) yield* writeAtomic(record, yield* fs.readFileString(newest.path));
+		yield* Effect.forEach(
+			present.filter((path) => path !== record),
+			(path) => fs.remove(path),
+			{ discard: true },
+		);
+	});
+
+/** Takes the server's arena for the scope, so runs on one server queue, and then the records its sets kept of their own before the records were the server's: no run that wrote one still plays. */
+export const takeArena = (places: Places) =>
+	Effect.gen(function* () {
+		yield* arenaLock(places.arenaLock);
+		yield* adoptRecord(places.changes, places.oldChanges);
+		yield* adoptRecord(places.benchWorld, places.oldBenchWorlds);
+	});
+
+/**
  * Puts the saved region back and clears the backup, if a backup is recorded: a clone that fails stops before the record is dropped, so the
- * next restore tries again. A record still marked `saving` never finished its backup, so the region is not cloned back; what the save built is
- * taken down all the same. A record marked `frozen` is from a run that died while the game was frozen: the server is unfrozen first.
+ * next restore tries again. A record marked `saving` has no whole backup, because the save never finished or a restore that put the region back
+ * died while it cleared the backup, so the region is not cloned back; what is left of the backup is taken down all the same.
  */
 export const restoreBox = (places: Places) =>
 	Effect.gen(function* () {
@@ -185,21 +235,35 @@ export const restoreBox = (places: Places) =>
 			return yield* new RunFailed({ reason: `${places.changes} names no region, so it is from a build older than regions: check the arena, then delete the file` });
 		}
 
-		if (record.frozen === true) yield* send(UNFREEZE);
 		const shell = record.shell === true;
 		const [x0, y0, z0, x1, y1, z1] = region;
 		const [bx0, bz0, bx1, bz1] = backupChunks(region, shell);
 
+		const unload = Effect.andThen(send(`forceload remove ${bx0} ${bz0} ${bx1} ${bz1}`), send(`forceload remove ${x0} ${z0} ${x1} ${z1}`));
+
+		if (record.saving !== true && shell) {
+			// A server that restarted since the save holds neither loaded, and it clones only loaded chunks.
+			yield* send(`forceload add ${x0} ${z0} ${x1} ${z1}`);
+			yield* send(`forceload add ${bx0} ${bz0} ${bx1} ${bz1}`);
+
+			if (!(yield* walledIn(region))) {
+				yield* unload;
+
+				return yield* new RunFailed({ reason: `the arena ${places.changes} names has no backup any more: another run put it back or the world is another one. Check the arena, then delete the file` });
+			}
+		}
+
 		if (record.saving !== true) {
 			yield* send(`kill @e[type=minecraft:item,x=${x0},y=${y0},z=${z0},dx=${x1 - x0 + 1},dy=${y1 - y0 + 1},dz=${z1 - z0 + 1}]`);
 			yield* Effect.forEach(slabs(region), (slab) => clone(inBackup(slab, region), slab), { discard: true });
+			// From the first fill below on, the backup is no copy of the region.
+			yield* writeAtomic(places.changes, JSON.stringify({ ...record, saving: true }));
 		}
 
 		yield* Effect.forEach(slabs(region).toReversed(), (slab) => send(`fill ${inBackup(slab, region).join(" ")} air`), { discard: true });
 
 		if (shell) yield* Effect.forEach(shellFaces(backupCorner(region)), (face) => send(`fill ${face.join(" ")} air`), { discard: true });
-		yield* send(`forceload remove ${bx0} ${bz0} ${bx1} ${bz1}`);
-		yield* send(`forceload remove ${x0} ${z0} ${x1} ${z1}`);
+		yield* unload;
 		yield* fs.remove(places.changes, { force: true });
 	});
 
@@ -226,12 +290,20 @@ export const saveWorld = (places: Places, mainPlayer: string, region: Box, shell
 		yield* writeAtomic(places.changes, JSON.stringify(record));
 	});
 
-/** The region and then the recorded spawnpoint, the second even when the first fails. Refused while the inventory check needs recovery, unless `inventoryCheck`: that is the check itself. */
+/**
+ * Unfreezes the server and has it save, which a killed run of any kind may have left it not doing, then puts the region back and then the recorded spawnpoint, the second even when
+ * the first fails.
+ * Refused while an inventory check of a set on the server needs recovery, unless `inventoryCheck`: that is the check itself.
+ */
 export const restoreWorld = (places: Places, mainPlayer: string, inventoryCheck = false) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
 
-		if (!inventoryCheck && (yield* fs.exists(places.inventoryRecord))) return yield* new RunFailed({ reason: "inventory check needs recovery; run bun tools/src/inventory-check.ts --restore first" });
+		const [pending] = inventoryCheck ? [] : yield* Effect.filter(places.inventoryRecords, ({ path }) => fs.exists(path));
+
+		if (pending !== undefined) return yield* new RunFailed({ reason: `inventory check needs recovery; run LAMO_SET=${pending.set} bun tools/src/inventory-check.ts --restore first` });
+		yield* send(UNFREEZE);
+		yield* send("save-on");
 		const box = yield* Effect.exit(restoreBox(places));
 		const respawn = yield* Effect.exit(restoreRespawn(places, mainPlayer, mainPlayer, false));
 

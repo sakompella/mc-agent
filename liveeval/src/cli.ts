@@ -7,7 +7,6 @@ import { type GameSet, Sets } from "@lamo/tools/site";
 import { Cause, Clock, Console, Deferred, Effect, Exit, FileSystem, Layer, Option, Result } from "effect";
 import { Argument, Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
-import { arenaLock } from "./arena-lock.ts";
 import { usage } from "./cli-usage.ts";
 import { library } from "./library-commands.ts";
 import { benchReport } from "./bench-report.ts";
@@ -19,13 +18,14 @@ import { exportJob, HARBOR_VERSION } from "./harbor-export.ts";
 import { history, tasks } from "./history.ts";
 import { programmingAgent, type ProgrammingAgentOptions } from "./programming-agent.ts";
 import { type Continuation, continuationOf } from "./continuation.ts";
+import { retried } from "./rate-limit-retries.ts";
 import { reachTask } from "./reach.ts";
 import { rescore } from "./rescore.ts";
 import { jsonText } from "./run-files.ts";
 import { keepAfterRun, pinLibrary } from "./library.ts";
 import { RECORD_FILE, readRecord, recordsIn } from "./run-records.ts";
 import { arenaStage } from "./arena-stage.ts";
-import { benchStage, freeStage, takeDownTaskWorld } from "./bench-stage.ts";
+import { benchStage, freeStage, restoreLeftovers, takeDownTaskWorld } from "./bench-stage.ts";
 import type { Step } from "./cleanup-steps.ts";
 import { runTrial, Stop } from "./runner.ts";
 import { atTickRate, type Site } from "./stage.ts";
@@ -35,15 +35,12 @@ import { drawScene } from "./scene-draw.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
-import { placesOf, restoreWorld } from "./world-backup.ts";
+import { type Places, serverPlaces, takeArena } from "./world-backup.ts";
 import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templatesDir } from "./worlds.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
 
 const RUNS_DIR = join(ROOT, "logs", "runs");
-
-/** First wait and cap after a run the agent's model service rate-limited; each wait doubles. */
-const RATE_LIMIT_WAIT_S = [120, 900] as const;
 
 const TEMPLATE_RUNS = 40;
 
@@ -61,10 +58,10 @@ const failWith = (message: string) =>
 
 const twoDigits = (value: number): string => String(value).padStart(2, "0");
 
-const siteOf = (set: GameSet): Site => ({
+const siteOf = (set: GameSet, places: Places): Site => ({
 	root: ROOT,
 	set,
-	places: placesOf(ROOT, set),
+	places,
 	runsDir: RUNS_DIR,
 	stamp: Effect.map(Clock.currentTimeMillis, (ms) => {
 		const t = new Date(ms);
@@ -91,24 +88,18 @@ const onSet = <A, E, R>(name: string | undefined, program: (site: Site) => Effec
 			TestBots.layer(join(ROOT, "testbots"), server),
 		);
 
-		return yield* Effect.provide(program(siteOf(set)), services);
+		return yield* Effect.provide(program(siteOf(set, yield* serverPlaces(ROOT, set))), services);
 	});
 
 let trialRunning = false;
 
-/** Plays the attempt `once` makes, again while it is rate-limited and retries are left; the rate-limited ones stay in their run directories. Answers the last attempt's result. */
+/** Plays the attempt `once` makes, with its retries (`retried`), and prints and answers the last attempt's result. */
 const played = <E, R>(once: Effect.Effect<{ readonly status: string; readonly run_dir: string }, E, R>, retries: number) =>
 	Effect.gen(function* () {
 		trialRunning = true;
-		let result = yield* once;
-		let wait: number = RATE_LIMIT_WAIT_S[0];
+		const result = yield* retried(once, retries);
 
-		for (let retry = 0; retry < retries && result.status === "rate-limited"; retry++) {
-			yield* Console.error(`rate-limited (${result.run_dir}): running it again in ${wait / 60} min`);
-			yield* Effect.sleep(`${wait} seconds`);
-			result = yield* once;
-			wait = Math.min(wait * 2, RATE_LIMIT_WAIT_S[1]);
-		}
+		trialRunning = false;
 
 		yield* Console.log(jsonText(result));
 
@@ -119,12 +110,12 @@ const restore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				arenaLock(site.places.arenaLock),
-				GameConnection.use(({ rcon }) => Effect.provide(restoreWorld(site.places, site.set.player), rcon)),
+				takeArena(site.places),
+				GameConnection.use(({ rcon }) => Effect.provide(restoreLeftovers(site.places, site.set.player), rcon)),
 			),
 		),
 	),
-).pipe(Command.withDescription("Puts the arena and the spawnpoint a dead run left changed back."));
+).pipe(Command.withDescription("Undoes what a dead run left, whatever it played: unfreezes the server, puts the arena and the spawnpoint back and takes down its task world."));
 
 const historyCommand = Command.make(
 	"history",
@@ -238,7 +229,7 @@ const playStage = (site: Site, spec: LoadedSpec, contestant: Contestant, continu
 
 			return yield* freeStage(
 				site,
-				{ objective: play.objective, advancement: play.advancement, rules: play.rules, template, templates, server, respawnProtectionS: play.respawn_protection_s },
+				{ objective: play.objective, advancement: play.advancement, milestones: play.milestones, rules: play.rules, template, templates, server, respawnProtectionS: play.respawn_protection_s },
 				contestant,
 				{ seconds: spec.seconds ?? FREE_PLAY_S, kill, continued },
 			);
@@ -302,6 +293,8 @@ const teamRun = (site: Site, spec: LoadedSpec, file: string, team: NonNullable<L
 			trialRunning = true;
 			const ended = yield* runTeam(site, stage, members, spec, team.stagger_s, saveWorld);
 
+			trialRunning = false;
+
 			yield* Console.log(JSON.stringify(ended));
 
 			if (ended.outcome === "scored") yield* keepAfterRun(spec, teamDir, ROOT);
@@ -361,7 +354,7 @@ const benchRestore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				arenaLock(site.places.arenaLock),
+				takeArena(site.places),
 				GameConnection.use(({ rcon }) => Effect.provide(takeDownTaskWorld(site.places, true), rcon)),
 			),
 		),
@@ -390,7 +383,7 @@ const benchTemplate = Command.make(
 						const server = serverDir(ROOT, site.set.serverDir);
 						const root = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
 
-						yield* arenaLock(site.places.arenaLock);
+						yield* takeArena(site.places);
 						const { rcon } = yield* GameConnection;
 
 						const template = yield* Effect.provide(
@@ -454,7 +447,7 @@ const program = Command.runWith(root, { version: "0.0.0" })(argv.slice(2)).pipe(
 
 const fiber = Effect.runFork(program);
 
-/** The first Ctrl-C ends a run with the score so far and puts the world back; any other ends the process, still putting the world back. */
+/** The first Ctrl-C ends a run with the score so far and puts the world back, or ends its wait for the arena, a person or a rate limit; any other, or one after the run is over, ends the process, still putting the world back. */
 const onSignal = (): void => {
 	if (trialRunning && Deferred.doneUnsafe(stop, Exit.void)) return;
 	fiber.interruptUnsafe();

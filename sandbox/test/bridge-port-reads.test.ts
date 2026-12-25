@@ -18,7 +18,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		bridge.height.body = MOD_GRID;
 		bridge.height.cold = true;
-		const port = portOf(bridge, 150, { heightGrid: true });
+		const port = portOf(bridge, { heightGrid: true });
 		await port.warmReads();
 		expect(bridge.paths[0]).toBe("/height-grid");
 		expect((await port.newestFrame()).unwrap("first picture")?.heightGrid).toEqual(MOD_GRID);
@@ -29,7 +29,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		await portOf(bridge).warmReads();
 		expect(bridge.paths).toEqual([]);
-		const port = portOf(bridge, 150, { heightGrid: true });
+		const port = portOf(bridge, { heightGrid: true });
 		await port.warmReads();
 		expect(bridge.paths).toEqual(["/height-grid"]);
 		bridge.height.body = MOD_GRID;
@@ -40,7 +40,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 	test("with the height grid on, each frame carries the mod's grid of that frame; none for it, another frame's, a bad body or no endpoint leave it out and the frame still comes", async () => {
 		const bridge = new FakeBridge();
 		bridge.height.body = MOD_GRID;
-		const port = portOf(bridge, 150, { heightGrid: true });
+		const port = portOf(bridge, { heightGrid: true });
 		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toEqual(MOD_GRID);
 		bridge.height.body = 503;
 		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, heightGrid: null });
@@ -65,25 +65,25 @@ describe("BridgePort's frame reads over the current bridge", () => {
 
 		const bridge = new FakeBridge();
 		bridge.height.body = wide(8);
-		const port = portOf(bridge, 150, { heightGrid: true, gridAhead: 8 });
+		const port = portOf(bridge, { heightGrid: true, gridAhead: 8 });
 		expect((await port.newestFrame()).unwrap("ahead 8")?.heightGrid).toEqual(wide(8));
 		expect(bridge.height.queries.at(-1)).toBe("?frame=7&ahead=8&near=1");
 		bridge.height.body = wideNamed(8);
-		expect((await portOf(bridge, 150, { heightGrid: true, gridNames: true, gridAhead: 8 }).newestFrame()).unwrap("names, ahead 8")?.heightGrid).toEqual(wideNamed(8));
+		expect((await portOf(bridge, { heightGrid: true, gridNames: true, gridAhead: 8 }).newestFrame()).unwrap("names, ahead 8")?.heightGrid).toEqual(wideNamed(8));
 		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&ahead=8&near=1");
 		bridge.height.body = MOD_GRID;
 
 		for (const reads of [{ heightGrid: true }, { heightGrid: true, gridAhead: 5 as const }]) {
-			expect((await portOf(bridge, 150, reads).newestFrame()).unwrap("no ahead")?.heightGrid).toEqual(MOD_GRID);
+			expect((await portOf(bridge, reads).newestFrame()).unwrap("no ahead")?.heightGrid).toEqual(MOD_GRID);
 			expect(bridge.height.queries.at(-1)).toBe("?frame=7&near=1");
 		}
 
-		const asked = portOf(bridge, 150, { heightGrid: true, gridAhead: 8 });
+		const asked = portOf(bridge, { heightGrid: true, gridAhead: 8 });
 		expect((await asked.newestFrame()).unwrap("a body narrower than asked")?.heightGrid).toEqual(MOD_GRID);
 		bridge.height.body = wide(9);
 		expect((await asked.newestFrame()).unwrap("more than asked")?.heightGrid).toBeNull();
 		bridge.height.body = wide(8);
-		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("ahead not asked")?.heightGrid).toBeNull();
+		expect((await portOf(bridge, { heightGrid: true }).newestFrame()).unwrap("ahead not asked")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
 
@@ -98,7 +98,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 
 					if (names) own.names = rows.map((row) => row.map(() => "stone"));
 					bridge.height.body = own;
-					const port = portOf(bridge, 150, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
+					const port = portOf(bridge, { heightGrid: true, gridNames: names, gridAhead: ahead, gridFrom: 0 });
 					expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
 					expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0&near=1`);
 					bridge.height.frame = "6";
@@ -109,13 +109,13 @@ describe("BridgePort's frame reads over the current bridge", () => {
 			bridge.height.body = MOD_GRID;
 
 			for (const gridFrom of [undefined, 1] as const) {
-				expect((await portOf(bridge, 150, { heightGrid: true, gridFrom }).newestFrame()).unwrap("default frame")?.heightGrid).toEqual(MOD_GRID);
+				expect((await portOf(bridge, { heightGrid: true, gridFrom }).newestFrame()).unwrap("default frame")?.heightGrid).toEqual(MOD_GRID);
 				expect(bridge.height.queries.at(-1)).toBe("?frame=7&near=1");
 			}
 
 			bridge.height.refuses = "from";
 			const refusals: ReadRefusal[] = [];
-			const port = portOf(bridge, 150, { heightGrid: true, gridFrom: 0, onRefusedRead: (r) => refusals.push(r) });
+			const port = portOf(bridge, { heightGrid: true, gridFrom: 0, onRefusedRead: (r) => refusals.push(r) });
 			await port.newestFrame();
 			const count = bridge.height.queries.length;
 			await port.newestFrame();
@@ -131,7 +131,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		bridge.height.body = MOD_GRID;
 		bridge.height.refuses = "ahead";
 		const refusals: ReadRefusal[] = [];
-		const port = portOf(bridge, 150, { heightGrid: true, gridAhead: 8, onRefusedRead: (refusal) => refusals.push(refusal) });
+		const port = portOf(bridge, { heightGrid: true, gridAhead: 8, onRefusedRead: (refusal) => refusals.push(refusal) });
 		await port.warmReads();
 		expect((await port.newestFrame()).unwrap("refused")?.heightGrid).toBeNull();
 		expect((await port.newestFrame()).unwrap("refused again")?.heightGrid).toBeNull();
@@ -145,7 +145,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		bridge.height.body = MOD_GRID;
 		bridge.height.refuses = "frame";
 		bridge.crosshair.body = { name: null };
-		const port = portOf(bridge, 150, { heightGrid: true, crosshair: true });
+		const port = portOf(bridge, { heightGrid: true, crosshair: true });
 		const frame = (await port.newestFrame()).unwrap("frame");
 		expect(frame?.heightGrid).toBeNull();
 		expect(frame?.crosshair).toEqual({ kind: "nothing" });
@@ -156,11 +156,11 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const named = { ...MOD_GRID, names: MOD_GRID.rows.map((row) => row.map((_, i) => (i < 2 ? "grass_block" : null))) };
 		const bridge = new FakeBridge();
 		bridge.height.body = MOD_GRID;
-		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names off")?.heightGrid).toEqual(MOD_GRID);
+		expect((await portOf(bridge, { heightGrid: true }).newestFrame()).unwrap("names off")?.heightGrid).toEqual(MOD_GRID);
 		expect(bridge.height.queries).toEqual(["?frame=7&near=1"]);
 		bridge.height.body = named;
-		expect((await portOf(bridge, 150, { heightGrid: true }).newestFrame()).unwrap("names sent unasked")?.heightGrid).toBeNull();
-		const port = portOf(bridge, 150, { heightGrid: true, gridNames: true });
+		expect((await portOf(bridge, { heightGrid: true }).newestFrame()).unwrap("names sent unasked")?.heightGrid).toBeNull();
+		const port = portOf(bridge, { heightGrid: true, gridNames: true });
 		expect((await port.newestFrame()).unwrap("names on")?.heightGrid).toEqual(named);
 		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&near=1");
 		bridge.height.body = MOD_GRID;
@@ -201,7 +201,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 			const bridge = new FakeBridge();
 			endpoint(bridge).body = read.body;
 
-			const port = portOf(bridge, 150, {
+			const port = portOf(bridge, {
 				heightGrid: true,
 				crosshair: read.switch !== "crosshair",
 				entities: read.switch !== "entities",
@@ -218,7 +218,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		test("on: each frame carries the mod's answer of that same frame, and asks for that frame", async () => {
 			const bridge = new FakeBridge();
 			endpoint(bridge).body = read.body;
-			const port = portOf(bridge, 150, { [read.switch]: true });
+			const port = portOf(bridge, { [read.switch]: true });
 			expect((await port.newestFrame()).unwrap("frame")?.[read.switch]).toEqual(read.parsed);
 			expect(endpoint(bridge).asked).toEqual(["7"]);
 			bridge.stop();
@@ -227,7 +227,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		test("on: another frame's answer, none for it (503), a malformed body, a coordinate or an extra key leave it null and the frame still comes", async () => {
 			const bridge = new FakeBridge();
 			const mod = endpoint(bridge);
-			const port = portOf(bridge, 150, { [read.switch]: true });
+			const port = portOf(bridge, { [read.switch]: true });
 			mod.body = read.body;
 			mod.frame = "6";
 			expect((await port.newestFrame()).unwrap("another frame")).toMatchObject({ ref: { seq: 7 }, [read.switch]: null });
@@ -252,7 +252,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 
 		test("on: a mod without it (404) is not asked again", async () => {
 			const bridge = new FakeBridge();
-			const port = portOf(bridge, 150, { [read.switch]: true });
+			const port = portOf(bridge, { [read.switch]: true });
 			expect((await port.newestFrame()).unwrap("404")?.[read.switch]).toBeNull();
 			endpoint(bridge).body = read.body;
 			expect((await port.newestFrame()).unwrap("after 404")?.[read.switch]).toBeNull();
@@ -264,7 +264,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 			const bridge = new FakeBridge();
 			endpoint(bridge).body = read.body;
 			endpoint(bridge).cold = true;
-			const port = portOf(bridge, 150, { [read.switch]: true });
+			const port = portOf(bridge, { [read.switch]: true });
 			await port.warmReads();
 			expect(bridge.paths[0]).toBe(read.path);
 			expect((await port.newestFrame()).unwrap("first picture")?.[read.switch]).toEqual(read.parsed);
@@ -276,7 +276,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		bridge.entities.body = { entities: [{ kind: "cow", box: { left: 0.1, top: 0.2, right: 0.3, bottom: 0.4 } }] };
 		bridge.frameSize = { width: 854, height: 480 };
-		const port = portOf(bridge, 150, { entities: true });
+		const port = portOf(bridge, { entities: true });
 		expect((await port.newestFrame()).unwrap("source size")?.entities).toEqual([{ kind: "cow", box: { left: 85, top: 96, right: 257, bottom: 192 } }]);
 		bridge.frameSize = null;
 		expect((await port.newestFrame()).unwrap("no size")?.entities).toBeNull();
@@ -287,7 +287,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		const player = { kind: "player", box: { left: 0, top: 0, right: 0.5, bottom: 0.5 } };
 		bridge.entities.body = { entities: [{ ...player, name: "lamo_e5" }] };
-		const port = portOf(bridge, 150, { entities: true });
+		const port = portOf(bridge, { entities: true });
 		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "player", box: { left: 0, top: 0, right: 320, bottom: 180 }, name: "lamo_e5" }]);
 		bridge.entities.body = { entities: [{ ...player, name: "Lamo E5 at 10 64" }] };
 		expect((await port.newestFrame()).unwrap("a position for a name")?.entities).toBeNull();
@@ -298,10 +298,10 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		const item = { kind: "item", box: { left: 0, top: 0, right: 0.5, bottom: 0.5 } };
 		bridge.entities.body = { entities: [{ ...item, item: "oak_log" }] };
-		const without = portOf(bridge, 150, { entities: true });
+		const without = portOf(bridge, { entities: true });
 		await without.newestFrame();
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7");
-		const port = portOf(bridge, 150, { entities: true, itemNames: true });
+		const port = portOf(bridge, { entities: true, itemNames: true });
 		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log" }]);
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7&items=1");
 		bridge.entities.body = { entities: [{ ...item, item: "Oak Log 10 64" }] };
@@ -313,7 +313,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const bridge = new FakeBridge();
 		const surface = { name: "stone", box: { left: 0, top: 0, right: 1, bottom: 1 }, cells: 576, turn: { yaw: 0, pitch: 0 } };
 		bridge.surfaces.body = { surfaces: [surface] };
-		const port = portOf(bridge, 150, { visibleSurfaces: true });
+		const port = portOf(bridge, { visibleSurfaces: true });
 		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 } }]);
 		bridge.surfaces.body = { surfaces: [{ ...surface, blocks: 13 }] };
 		expect((await port.newestFrame()).unwrap("too precise")?.visibleSurfaces).toBeNull();
@@ -323,7 +323,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 	test("a frame that draws no cue is an empty report, and a value past what the game draws is refused", async () => {
 		const bridge = new FakeBridge();
 		bridge.cues.body = {};
-		const port = portOf(bridge, 150, { screenCues: true });
+		const port = portOf(bridge, { screenCues: true });
 		expect((await port.newestFrame()).unwrap("nothing drawn")?.screenCues).toEqual({ overlays: [] });
 
 		for (const body of [{ crack: 10 }, { attack: { where: "hotbar", eighths: 9 } }, { furnace: { flame: 0 } }, { overlays: ["fire", "fire"] }, { overlays: [] }, { title: "" }]) {
@@ -339,7 +339,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		bridge.height.body = MOD_GRID;
 		bridge.crosshair.body = { name: null };
 		bridge.entities.body = { entities: [] };
-		const frame = (await portOf(bridge, 150, { heightGrid: true, crosshair: true, entities: true }).newestFrame()).unwrap("frame");
+		const frame = (await portOf(bridge, { heightGrid: true, crosshair: true, entities: true }).newestFrame()).unwrap("frame");
 		expect(frame).toMatchObject({ heightGrid: MOD_GRID, crosshair: { kind: "nothing" }, entities: [] });
 		bridge.stop();
 	});

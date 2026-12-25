@@ -4,7 +4,8 @@ import * as gs from "@hegeldev/hegel/generators";
 import { createModels, fauxAssistantMessage, fauxProvider, fauxText } from "@earendil-works/pi-ai";
 import { Value } from "typebox/value";
 import { AiConfig, configuredAiOptions } from "../src/ai-config.ts";
-import { compactionFor, reportingSummaries, type SummaryCall } from "../src/compaction.ts";
+import { compactionFor, reportingSummaries, type SummaryCall, transcriptParts } from "../src/compaction.ts";
+import { STATE_TEXT_CHARS } from "../../mcsdk/src/state.ts";
 
 /** The context sizes at which pi-durable compacts: in the background above the first, blocking the turn above the second. */
 const thresholds = (maxInput: number) => {
@@ -103,4 +104,14 @@ test("a summary request through the reporting models is reported with its reply,
 	await watched.streamSimple(model, context).result();
 	expect(reported.map((call) => call.message)).toEqual([summary]);
 	expect(reported[0]?.end.getTime()).toBeGreaterThanOrEqual(reported[0]?.start.getTime() ?? Number.POSITIVE_INFINITY);
+});
+
+test("a summary's transcript keeps the start and the end of a long tool result, a whole state block included", () => {
+	const state = `State (0:01:00 elapsed, 0:09:00 left): ${"s".repeat(STATE_TEXT_CHARS)}`;
+	const text = `first error\n${"x".repeat(10_000)}\nlast line\n\n${state}`;
+	const [part] = transcriptParts({ role: "toolResult", toolCallId: "c", toolName: "bash", content: [{ type: "text", text }], isError: false, timestamp: 0 });
+
+	expect(part).toStartWith("[Tool result]: first error\n");
+	expect(part).toEndWith(`\nlast line\n\n${state}`);
+	expect(part?.length).toBeLessThan(2_100);
 });

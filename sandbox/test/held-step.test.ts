@@ -3,6 +3,7 @@ import { Result } from "better-result";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { attackDrive } from "../../mcsdk/src/attack.ts";
+import { type CountedCrosshair, takeTargetChanges } from "../../mcsdk/src/crosshair-target.ts";
 import { mineStep } from "../../mcsdk/src/mining.ts";
 import { heldStep, type StepKit } from "../../mcsdk/src/steps.ts";
 import type { Applied, Core, Crosshair, Held, HelperRead, Observation, Outcome } from "../../mcsdk/src/public.ts";
@@ -80,7 +81,7 @@ const fakeKit = (seen: (poll: number) => Observation = () => FRAME): Fake => {
 		return Result.ok(seen(played.polls.length));
 	};
 
-	return { kit: { core, observe, poll }, played };
+	return { kit: { core, observe, poll, has: () => true }, played };
 };
 
 test("an until that throws on its second call stops the walk at once, and the step rejects with its error once the keys are up", async () => {
@@ -122,6 +123,53 @@ test("a held step's polls read only what its guards and until need: the height g
 	expect((await polled({ button: "use" }, { until: () => false, needs: ["crosshair"] }))[0]).toEqual(["crosshair"]);
 });
 
+test("a guarded walk says so when a look on its way had no near ground, and one whose guards need none or whose run has no height grid says nothing", async () => {
+	const level = { ground: "0" };
+	const near = { here: level, forward: [level, level, level], back: [level, level, level], left: [level, level, level], right: [level, level, level] };
+	const shown: Observation = { ...FRAME, heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+
+	const unguarded = async (seen: (poll: number) => Observation, guards = {}, has = true): Promise<boolean | undefined> => {
+		const { kit } = fakeKit(seen);
+		const walked = (await heldStep({ ...kit, has: () => has }, FRAME, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 300, guards })).unwrap("walk");
+
+		return (await walked.after).unwrap("after").unguarded;
+	};
+
+	expect(await unguarded(() => shown)).toBe(false);
+	expect(await unguarded((poll) => (poll === 2 ? FRAME : shown))).toBe(true);
+	expect(await unguarded(() => FRAME, { water: false, lava: false, drop: false })).toBe(false);
+	expect(await unguarded(() => FRAME, {}, false)).toBe(false);
+});
+
+test("neither the burns nor a jump end a walk out of lava, and a hit after it does", async () => {
+	const dry = { ground: "0" };
+	const lava = { ground: "0", fluid: "lava" };
+
+	const shown = (here: typeof dry, health: number): Observation => {
+		const near = { here, forward: [dry, dry, dry], back: [dry, dry, dry], left: [dry, dry, dry], right: [dry, dry, dry] };
+
+		return { ...FRAME, hud: { health, hunger: 20, armor: 0, xpLevel: 0 }, heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+	};
+
+	const jumping = { ground: "-1", fluid: "lava" };
+	const { kit, played } = fakeKit((poll) => (poll < 4 ? shown(poll === 2 ? jumping : lava, 20 - 2 * poll) : shown(dry, poll < 6 ? 14 : 10)));
+	const walked = (await heldStep(kit, shown(lava, 20), { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 2000 })).unwrap("walk");
+
+	expect((await walked.after).unwrap("after").endedBy).toBe("damage");
+	expect(played.polls.length).toBe(6);
+});
+
+test("a walk out of lava whose looks read no near ground still ends when it is hurt", async () => {
+	const seen = (health: number): Observation => ({ ...FRAME, hud: { health, hunger: 20, armor: 0, xpLevel: 0 } });
+	const dry = { ground: "0" };
+	const near = { here: { ground: "0", fluid: "lava" }, forward: [dry, dry, dry], back: [dry, dry, dry], left: [dry, dry, dry], right: [dry, dry, dry] };
+	const { kit } = fakeKit((poll) => seen(poll < 3 ? 20 : 15));
+	const inLava = { ...seen(20), heightGrid: { turn: "grid lined up with your view", rows: [], near } };
+	const walked = (await heldStep(kit, inLava, { keys: { forward: 1, strafe: 0 }, walks: true }, { maxMs: 1000, guards: { lava: false, water: false, drop: false } })).unwrap("walk");
+
+	expect((await walked.after).unwrap("after").endedBy).toBe("damage");
+});
+
 test("mine ends at the first block it breaks, though the next block behind it has the same name", async () => {
 	const stone = (blocks: number): Crosshair => ({ kind: "target", name: "stone", blocks, inReach: true });
 	const { kit, played } = fakeKit((poll) => ({ ...FRAME, crosshair: stone(poll < 4 ? 1 : 2) }));
@@ -131,6 +179,23 @@ test("mine ends at the first block it breaks, though the next block behind it ha
 	expect(after.endedBy).toBe("until");
 	expect(played.holds).toBe(1);
 	expect(played.stops).toHaveLength(1);
+});
+
+test("mine ends at the first block it breaks, though the next one has the same name at the same whole distance, where the client counts the blocks the crosshair was on", async () => {
+	const { kit, played } = fakeKit((poll) => {
+		const crosshair: CountedCrosshair = { kind: "target", name: "stone", blocks: 3, inReach: true, targetChanges: poll < 4 ? 7 : 8 };
+
+		takeTargetChanges({ crosshair });
+
+		return { ...FRAME, crosshair };
+	});
+
+	const mined = (await mineStep(kit, { maxMs: 5000, pickupMs: 0 })).unwrap("mine");
+	const after = (await mined.after).unwrap("after");
+
+	expect(after.endedBy).toBe("until");
+	expect(played.polls).toHaveLength(4);
+	expect(after.changed.crosshair).toBeUndefined();
 });
 
 test("mine's pickup wait polls only the reads that show dropped items, and observes once for the frame it ends on", async () => {

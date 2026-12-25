@@ -77,7 +77,8 @@ export const serverSide = (set: McSet): ServerSide => {
 /** Runs `command`; a nonzero exit ends the script. Its stdout is the value, or goes to this program's stdout when `spawn.stdout` says so. */
 export const runCommand = (command: Command, spawn: Omit<Spawn, "env"> = {}): Promise<string> => must(command.argv, { ...spawn, env: command.env });
 
-const SITE_KEYS = /^MC_(SERVER_HOST|SERVER_PORT|RCON_PORT|RCON_PASSWORD|PLAYER|BLUEMAP_PORT|MAX_PLAYERS)=/;
+/** The settings the server host needs of its set. */
+const SITE_KEYS = ["MC_SERVER_HOST", "MC_SERVER_PORT", "MC_RCON_PORT", "MC_RCON_PASSWORD", "MC_PLAYER", "MC_BLUEMAP_PORT", "MC_MAX_PLAYERS"];
 
 /**
  * The files the server side needs from the checkout, laid out as in the repo under MC_SERVER_DIR on the ssh host: server/, setup-server bundled into one file that needs only bun
@@ -105,9 +106,9 @@ const exportToServer = async (set: McSet, server: ServerSide): Promise<void> => 
 		rmSync(stage, { recursive: true, force: true });
 	}
 
-	const keys = (existsSync(set.file) ? readFileSync(set.file, "utf8") : "").split("\n").filter((line) => SITE_KEYS.test(line));
+	const settings = SITE_KEYS.flatMap((key) => (set.value(key) === "" ? [] : [`${key}=${quote(set.value(key))}\n`]));
 
-	await runCommand(server.on(`mkdir -p ${dir}/run && umask 077 && cat > ${dir}/run/site.env`), { stdin: Buffer.from(keys.map((line) => `${line}\n`).join("")), stdout: "inherit" });
+	await runCommand(server.on(`mkdir -p ${dir}/run && umask 077 && cat > ${dir}/run/site.env`), { stdin: Buffer.from(settings.join("")), stdout: "inherit" });
 };
 
 /**

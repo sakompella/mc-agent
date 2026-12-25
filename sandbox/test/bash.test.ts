@@ -94,4 +94,21 @@ describe("bash commands, their answer and their end event", () => {
 		await commands.stop();
 		rmSync(dir, { recursive: true, force: true });
 	});
+
+	test("a long output keeps its start and its end, with how much was cut between them", async () => {
+		const dir = realpathSync(mkdtempSync(join(tmpdir(), "bash-long-")));
+		const { commands } = commandsIn(dir, 60_000, async () => false);
+		const answer = await commands.run({ command: "echo first error; seq 1 20000; echo last line" }, "call", await hostEnv(dir), undefined);
+
+		if (answer.kind !== "ended") throw new Error("the command did not end within the wait");
+		const shown = answer.record.end.tail;
+		const size = readFileSync(answer.record.log).length;
+		const cut = Number(/\[\.\.\. (\d+) bytes cut/.exec(shown)?.[1]);
+
+		expect(shown).toStartWith("first error\n1\n");
+		expect(shown).toEndWith("20000\nlast line\n");
+		expect(new TextEncoder().encode(shown.replace(/\[\.\.\. .*\]\n/, "")).length + cut).toBe(size);
+		await commands.stop();
+		rmSync(dir, { recursive: true, force: true });
+	});
 });

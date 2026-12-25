@@ -8,7 +8,7 @@ describe("subtitles over the current bridge", () => {
 		bridge.captions.draw([{ text: "Zombie groans", cue: "left" }]);
 		expect((await portOf(bridge).readSubtitles(0)).unwrap("off")).toBeNull();
 		expect(bridge.paths).not.toContain("/subtitles");
-		const port = portOf(bridge, 150, { subtitles: true });
+		const port = portOf(bridge, { subtitles: true });
 
 		for (let i = 1; i <= 6; i++) bridge.captions.draw([{ text: "Water flows", cue: i % 2 === 0 ? "right" : undefined }]);
 		const read = (await port.readSubtitles(3)).unwrap("read");
@@ -24,7 +24,7 @@ describe("subtitles over the current bridge", () => {
 
 	test("an answer with an extra key or a row past the bound is an error", async () => {
 		const bridge = new FakeBridge();
-		const port = portOf(bridge, 150, { subtitles: true });
+		const port = portOf(bridge, { subtitles: true });
 		bridge.captions.draw(Array.from({ length: 9 }, (_, i) => ({ text: `row ${i}` })));
 		expect((await port.readSubtitles(0)).isErr()).toBe(true);
 		bridge.stop();
@@ -100,9 +100,9 @@ describe("chat over the current bridge", () => {
 
 	test("a send is said once per id, and a repeat after a lost answer says nothing again and is answered like the first", async () => {
 		const bridge = new FakeBridge();
-		const port = portOf(bridge, 150);
+		const port = portOf(bridge);
 		bridge.chatMode = "drop-send";
-		const lost = await port.sendChat(send(1), "on my way");
+		const lost = await portOf(bridge, {}, 150).sendChat(send(1), "on my way");
 		expect(lost.isErr()).toBe(true);
 		bridge.chatMode = "ok";
 		(await port.sendChat(send(1), "on my way")).unwrap("retry");

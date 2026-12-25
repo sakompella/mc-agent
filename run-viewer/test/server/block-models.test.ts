@@ -22,6 +22,8 @@ const FILES = new Map(
 			parent: "block/cube",
 			textures: { up: "block/oak_log_top", down: "block/oak_log_top", north: "block/oak_log", south: "block/oak_log", west: "block/oak_log", east: "block/oak_log" },
 		},
+		"assets/minecraft/models/block/oak_log.json": { parent: "minecraft:block/cube_all", textures: { all: "minecraft:block/oak_log" } },
+		"assets/minecraft/blockstates/furnace.json": { variants: { "facing=east,lit=false": { model: "minecraft:block/stone", y: 90 }, "facing=north,lit=false": { model: "minecraft:block/stone" } } },
 		"assets/minecraft/blockstates/oak_leaves.json": { variants: { "": { model: "minecraft:block/oak_leaves" } } },
 		"assets/minecraft/models/block/oak_leaves.json": { parent: "minecraft:block/cube_all", textures: { all: "minecraft:block/oak_leaves" } },
 		"assets/minecraft/blockstates/short_grass.json": { variants: { "": { model: "minecraft:block/short_grass" } } },
@@ -99,4 +101,14 @@ test("a multipart blockstate draws every piece whose condition holds", () => {
 
 	expect(models.bakedOf("oak_fence[east=false,north=false,west=false]")?.quads).toHaveLength(6);
 	expect(models.bakedOf("oak_fence[east=false,north=true,west=true]")?.quads).toHaveLength(18);
+});
+
+test("a placed block, whose change names no properties, is drawn as an upright log or in its first variant", () => {
+	const models = blockModels(read);
+	const upright = models.bakedOf("oak_log[axis=y]");
+
+	expect(upright?.quads.length).toBeGreaterThan(0);
+	expect(models.bakedOf("oak_log")?.quads).toEqual(upright?.quads ?? []);
+	expect(models.bakedOf("furnace")?.quads).toHaveLength(6);
+	expect(models.bakedOf("oak_log[axis=q]")).toBeUndefined();
 });

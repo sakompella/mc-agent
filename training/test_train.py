@@ -43,6 +43,11 @@ def call(id, name, arguments):
     }
 
 
+# One conversation as the exporter writes it and as pi-ai sends it (`bun tools/src/serving-request.ts`).
+SERVED: dict[str, Any] = json.loads(
+    (Path(__file__).resolve().parent / "fixtures" / "serving-request.json").read_text()
+)
+
 # An exported conversation, and below it the Anthropic request the main loop sends for it.
 CONVERSATION: list[Any] = [
     {"role": "system", "content": "You play Minecraft.", "trainable": False},
@@ -442,6 +447,22 @@ class NativeRenderingTest(unittest.TestCase):
                 decode(ids, effort).startswith("<message_system>tool_declare")
             )
 
+    def test_training_renders_what_pi_ai_sends_for_the_same_messages(self):
+        for effort in (0.6, 0.9):
+            sent = SERVED["request"]
+            model_input, _ = train.render_example(SERVED["messages"], effort)
+            spans, _ = train.inkling(effort).render_for_completion(
+                chat.MessageList.from_anthropic_messages(
+                    sent["messages"], system=sent["system"], tools=sent["tools"]
+                )
+            )
+            serving = token_spans_to_tinker_model_input(spans).to_ints()
+            ids = model_input.to_ints()
+            self.assertEqual(
+                decode(ids, effort), decode(serving[: len(ids)], effort)
+            )
+            self.assertIn("exit code 1.", decode(ids, effort))
+
     def test_trained_tokens_carry_tool_author_names_and_turn_ends(self):
         self.assertEqual(
             decode(trained(*train.render_example(CONVERSATION))),
@@ -479,9 +500,12 @@ class NativeRenderingTest(unittest.TestCase):
     def test_exporter_counts_add_up_to_the_native_render(self):
         renderer = TmlV0Renderer(get_tokenizer(train.MODEL))
         for effort in (0.6, 0.9):
-            answer = tokens.counts(renderer, CONVERSATION, effort)
-            model_input, _ = train.render_example(CONVERSATION, effort)
-            self.assertEqual(answer["base"] + sum(answer["counts"]), model_input.length)
+            for messages in (CONVERSATION, SERVED["messages"][:-1]):
+                answer = tokens.counts(renderer, messages, effort)
+                model_input, _ = train.render_example(messages, effort)
+                self.assertEqual(
+                    answer["base"] + sum(answer["counts"]), model_input.length
+                )
 
     def test_refuses_what_serving_cannot_read(self):
         with self.assertRaisesRegex(ValueError, "effort"):

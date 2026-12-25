@@ -1,6 +1,8 @@
 import { readdirSync, statSync } from "node:fs";
 import { join } from "node:path";
 import { Option, Predicate, Schema } from "effect";
+import { telemetryLost } from "@lamo/liveeval/availability";
+import { serverDirOf } from "@lamo/liveeval/run-files";
 import { Described, parseJson } from "@lamo/liveeval/run-record";
 import { type ServerEvent, serverEvents } from "@lamo/liveeval/telemetry";
 import { fieldOf } from "@lamo/core/json";
@@ -39,35 +41,84 @@ export const readTrack = (events: ReadonlyArray<ServerEvent>, player: string, cl
 	};
 };
 
-/** What the evaluator measured of the server, when it kept the telemetry: `clock_offset_s` puts the server's times on the run's clock. */
+/** What the evaluator measured of the server, when it kept the telemetry, whole or with events lost: `clock_offset_s` puts the server's times on the run's clock. */
 const clockOffset = (result: ResultRow): number | undefined => {
 	const offset = fieldOf(result.server, "clock_offset_s");
+	const kept = fieldOf(result.server, "status") === "ok" || telemetryLost(result.server);
 
-	return fieldOf(result.server, "status") === "ok" && Predicate.isNumber(offset) ? offset : undefined;
+	return kept && Predicate.isNumber(offset) ? offset : undefined;
 };
 
-const TRACKS_KEPT = 256;
+/** Where a run's track is: its telemetry file, whose player it is and the clock offset, with a `key` that changes when the file does. */
+interface TrackSource {
+	readonly path: string;
+	readonly player: string;
+	readonly offset: number;
+	readonly key: string;
+}
 
-const tracks = new Map<string, Track>();
-
-/** The run's track, or none when the evaluator kept no telemetry for it. A telemetry file never changes once written, so tracks are kept by its modification time. */
-export const trackOf = (evalDir: string, result: ResultRow): Track | undefined => {
+/** Where the run's track is, or none when the evaluator kept no telemetry for it. A team player's is in the team run's telemetry. */
+const trackSource = (evalDir: string, result: ResultRow): TrackSource | undefined => {
 	const offset = clockOffset(result);
-	const path = join(evalDir, "server.jsonl");
+	const team = fieldOf(result.bench ?? null, "team_run");
+	const path = join(serverDirOf(evalDir, Predicate.isString(team) ? team : undefined), "server.jsonl");
 	const stat = statSync(path, { bigint: true, throwIfNoEntry: false });
 
 	if (offset === undefined || stat === undefined || !stat.isFile()) return undefined;
 	const player = result.player || result.set || "lamo";
-	const key = JSON.stringify([path, String(stat.mtimeNs), player, offset]);
-	const kept = tracks.get(key);
 
-	if (kept !== undefined) return kept;
-	const track = readTrack(serverEvents(readText(path) ?? ""), player, offset);
+	return { path, player, offset, key: JSON.stringify([path, String(stat.mtimeNs), player, offset]) };
+};
+
+/** The track at `source`, or none when its file has lost its first line or never had the player's positions. */
+const readSource = ({ path, player, offset }: TrackSource): Track | undefined => {
+	// A team's file has every player's ticks, up to hundreds of MB, so the others' lines go before they are decoded.
+	const mine = (readText(path) ?? "").split("\n").filter((line) => line.includes(`"${player}"`) || line.includes('"run_start"'));
+	const events = serverEvents(mine.join("\n"));
+
+	if (!events.some((event) => event.type === "run_start")) return undefined;
+	const track = readTrack(events, player, offset);
+
+	return track.samples.length === 0 ? undefined : track;
+};
+
+const TRACKS_KEPT = 8;
+
+const tracks = new Map<string, Track | undefined>();
+
+/** The run's track, or none when it has none that reads. The last few read are kept. */
+export const trackOf = (evalDir: string, result: ResultRow): Track | undefined => {
+	const source = trackSource(evalDir, result);
+
+	if (source === undefined || tracks.has(source.key)) return source === undefined ? undefined : tracks.get(source.key);
+	const track = readSource(source);
 
 	if (tracks.size >= TRACKS_KEPT) tracks.delete(tracks.keys().next().value ?? "");
-	tracks.set(key, track);
+	tracks.set(source.key, track);
 
 	return track;
+};
+
+/** What the heatmap shows of a track: its columns and its path. */
+interface Heat {
+	readonly sampleS: number;
+	readonly cells: ReadonlyArray<Cell>;
+	readonly path: ReadonlyArray<readonly [number, number]>;
+}
+
+const heats = new Map<string, Heat | undefined>();
+
+/** The heat of the run's track, or none when it has none that reads. Every run's is kept, a few KB each, and not its track, which has a sample for every tick. */
+const heatOf = (evalDir: string, result: ResultRow): Heat | undefined => {
+	const source = trackSource(evalDir, result);
+
+	if (source === undefined || heats.has(source.key)) return source === undefined ? undefined : heats.get(source.key);
+	const track = readSource(source);
+	const heat = track === undefined ? undefined : { sampleS: track.sampleS, cells: cells(track), path: path(track) };
+
+	heats.set(source.key, heat);
+
+	return heat;
 };
 
 const decodeDescribed = Schema.decodeUnknownOption(Described);
@@ -112,10 +163,10 @@ export interface TrackedRun {
 	readonly done: boolean;
 	readonly timeToDoneS: number | null;
 	readonly runS: number | null;
-	readonly track: Track;
+	readonly heat: Heat;
 }
 
-const trackedRun = (id: string, evalDir: string, result: ResultRow, track: Track): TrackedRun => {
+const trackedRun = (id: string, evalDir: string, result: ResultRow, heat: Heat): TrackedRun => {
 	const size = result.mode === "agent" ? result.source_frame_size : null;
 
 	return {
@@ -133,7 +184,7 @@ const trackedRun = (id: string, evalDir: string, result: ResultRow, track: Track
 		done: result.done,
 		timeToDoneS: result.time_to_done_s,
 		runS: result.run_s,
-		track,
+		heat,
 	};
 };
 
@@ -144,9 +195,9 @@ const trackedRuns = (evalsRoot: string): ReadonlyArray<TrackedRun> =>
 		.flatMap((id) => {
 			const dir = join(evalsRoot, id);
 			const result = isDirectory(dir) ? readResult(dir) : undefined;
-			const track = result === undefined ? undefined : trackOf(dir, result);
+			const heat = result === undefined ? undefined : heatOf(dir, result);
 
-			return result === undefined || track === undefined ? [] : [trackedRun(id, dir, result, track)];
+			return result === undefined || heat === undefined ? [] : [trackedRun(id, dir, result, heat)];
 		})
 		.toSorted((a, b) => (a.id < b.id ? -1 : a.id > b.id ? 1 : 0));
 
@@ -318,7 +369,7 @@ export const heatmap = (evalsRoot: string, filters: Filters, replayable: (run: s
 	const world = filters.world ?? (newest === undefined ? null : worldKey(newest.world));
 	const mine = every.filter((run) => worldKey(run.world) === world);
 	const options = { task: unique(mine.map((run) => run.task)), scene: unique(mine.map((run) => run.scene)), agent: unique(mine.map((run) => run.agent)), frame: unique(mine.map((run) => run.frame)) };
-	const runs = mine.filter((run) => admits(filters, run)).map(({ track, ...run }) => ({ ...run, replay: replayable(run.id), sampleS: track.sampleS, cells: cells(track), path: path(track) }));
+	const runs = mine.filter((run) => admits(filters, run)).map(({ heat, ...run }) => ({ ...run, replay: replayable(run.id), ...heat }));
 
 	return { worlds: worldsOf(every), world, runs, options };
 };

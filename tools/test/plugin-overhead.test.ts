@@ -77,7 +77,7 @@ test("the recording is on for two windows, then off for two, and is stopped at t
 test("an agent that ended stops the windows, and the arena is put back after it", async () => {
 	const root = mkdtempSync(join(tmpdir(), "plugin-overhead-"));
 	const set = fixtureSet({ player: "lamo" });
-	const places = placesOf(root, { name: "lamo", isDefault: true, serverHost: "127.0.0.1", serverPort: 25565 });
+	const places = placesOf(root, { name: "lamo", serverHost: "127.0.0.1", serverPort: 25565 });
 
 	const game = scriptedRcon((command) => {
 		if (command.startsWith("lamo ")) return server;
@@ -85,6 +85,8 @@ test("an agent that ended stops the windows, and the arena is put back after it"
 		if (command === "tick query") return tick(2);
 
 		if (command.startsWith("execute if entity")) return "Test failed";
+
+		if (command.startsWith("execute if block")) return "Test passed";
 
 		if (command.startsWith("clone")) return "Successfully cloned 5 blocks";
 

@@ -51,6 +51,19 @@ test("dig claims use attempt counts, affirmative subjects and a nearby settled h
 
 		writeFileSync(join(dir, "server.jsonl"), progress.map((event) => JSON.stringify(event)).join("\n"));
 		expect(falseClaims({ serverDir: dir, objective: "Dig down 5 blocks", player: "agent", teamRun: undefined })).toEqual([]);
+
+		for (const underway of ["Still digging...", "I'm still digging down.", "Keep digging!", "Continuing digging"]) {
+			const dig = [
+				row("tick", 0, { y: 116 }),
+				...Array.from({ length: 3 }, (_, i) => row("block_break", i + 1, {})),
+				row("chat", 5, { message: underway }),
+				...Array.from({ length: 2 }, (_, i) => row("block_break", i + 6, {})),
+				row("chat", 9, { message: "Dug 5 blocks." }),
+			];
+
+			writeFileSync(join(dir, "server.jsonl"), dig.map((event) => JSON.stringify(event)).join("\n"));
+			expect(falseClaims({ serverDir: dir, objective: "Dig down 5 blocks", player: "agent", teamRun: undefined })).toEqual([]);
+		}
 	} finally {
 		rmSync(dir, { recursive: true });
 	}

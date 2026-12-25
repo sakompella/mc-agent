@@ -211,11 +211,24 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 
 		const flightId = (run: string, key: string): string => `${run}/${key}`;
 
+		/** The cache of a run whose requests are wanted; without one that reads, the run is wanted no more, and its page says why when it is viewed. */
+		const wantedCache = (run: string): Cache | undefined => {
+			try {
+				return load(run);
+			} catch {
+				wanted.delete(run);
+
+				return undefined;
+			}
+		};
+
 		/** The next call to make: the oldest wanted request not answered or in flight that fits under its run's cap, or how long to wait for one. */
 		const next = (now: number): { readonly run: string; readonly key: string; readonly kind: Kind; readonly body: ModelRequest } | { readonly waitMs: number | undefined } => {
 			for (const [run, one] of wanted) {
 				if (one.retryAt > now) continue;
-				const cache = load(run);
+				const cache = wantedCache(run);
+
+				if (cache === undefined) continue;
 				one.bodies = one.bodies.filter(([key]) => cache.answers[key] === undefined);
 				const head = one.bodies.find(([key]) => !inFlight.has(flightId(run, key)));
 				const reserved = [...inFlight.values()].filter((call) => call.run === run).reduce((sum, call) => sum + call.tokens, 0);
@@ -248,14 +261,24 @@ const summarizer = (root: string, capTokens: number, model: Option.Option<Summar
 		const settle = (ask: SummaryModel["Service"], chosen: { readonly run: string; readonly key: string; readonly kind: Kind; readonly body: ModelRequest }, now: number) =>
 			Effect.gen(function* () {
 				const [tried, answer] = yield* attempt(ask, chosen.key, chosen.kind, chosen.body, now);
-				const cache = load(chosen.run);
-				save(chosen.run, { ...cache, attempts: [...cache.attempts, tried], answers: answer === undefined ? cache.answers : { ...cache.answers, [chosen.key]: { kind: chosen.kind, answer } } });
+
+				const unsaved = yield* Effect.try({
+					try: () => {
+						const cache = load(chosen.run);
+						save(chosen.run, { ...cache, attempts: [...cache.attempts, tried], answers: answer === undefined ? cache.answers : { ...cache.answers, [chosen.key]: { kind: chosen.kind, answer } } });
+					},
+					catch: (error) => new SummaryCallFailed({ reason: `the summary could not be saved: ${String(error)}` }),
+				}).pipe(
+					Effect.as(null),
+					Effect.catchTag("SummaryCallFailed", (failed) => Effect.logError(`${chosen.run}: ${failed.reason}`).pipe(Effect.as(failed.reason))),
+				);
+
 				const one = wanted.get(chosen.run);
 
 				if (one === undefined) return;
-				one.error = tried.error;
+				one.error = unsaved ?? tried.error;
 
-				if (answer !== undefined) {
+				if (answer !== undefined && unsaved === null) {
 					one.failures = 0;
 
 					return;

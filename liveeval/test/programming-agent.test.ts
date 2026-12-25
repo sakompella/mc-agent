@@ -34,8 +34,8 @@ const SPEC: LoadedSpec = Result.getOrThrow(
 	),
 );
 
-/** A programming agent that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
-const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>) =>
+/** A programming agent on `spec` that runs `script` with the runtime's flags, started on a fake client for `use`, and stopped after it. */
+const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: string) => Effect.Effect<A, RunFailed, Needs | Scope.Scope>, spec: LoadedSpec = SPEC) =>
 	Effect.gen(function* () {
 		const { site, services } = rig(mod.url);
 		const sandbox = join(site.root, "sandbox");
@@ -56,7 +56,7 @@ const scriptedAgent = <A>(script: string, use: (player: Contestant, runDir: stri
 		const frameSet = fixtureSet({ ...site.set, bridgeUrl: `http://127.0.0.1:${frames.port}` });
 
 		return yield* Effect.gen(function* () {
-			const player = yield* programmingAgent({ root: site.root, set: frameSet, server: { host: "localhost", port: 25565 }, spec: SPEC, command: [process.execPath, "-e", script, "--"] });
+			const player = yield* programmingAgent({ root: site.root, set: frameSet, server: { host: "localhost", port: 25565 }, spec, command: [process.execPath, "-e", script, "--"] });
 
 			yield* player.client;
 
@@ -91,6 +91,14 @@ test("a programming run gives the agent its spec playing the drawn objective, an
 	expect(JSON.parse(readFileSync(join(runDir, "agent-spec.json"), "utf8"))).toEqual(encodeSpec({ ...SPEC, seconds: 1, play: { kind: "free", objective: "wait" } }));
 	expect(used.agent.models).toEqual({ main: "anthropic/claude-sonnet-5-5@high" });
 	expect(used.settings?.models).toEqual(used.agent.models);
+});
+
+test("a free play run gives the agent the milestones its spec names, for its nudges (#336)", async () => {
+	const milestones = [{ title: "an iron sword", needs: "craft it", item: "iron_sword" }];
+	const spec: LoadedSpec = { ...SPEC, play: { kind: "free", objective: "Make an iron sword.", milestones } };
+	const { runDir } = await Effect.runPromise(scriptedAgent(writesManifest(""), (player, dir) => player.start("Make an iron sword.", 1, dir), spec));
+
+	expect(JSON.parse(readFileSync(join(runDir, "agent-spec.json"), "utf8")).play).toEqual({ kind: "free", objective: "Make an iron sword.", milestones });
 });
 
 test("a finished agent's outcome is read from a manifest the sandbox's parser accepts, a model at effort max included (#258)", async () => {
