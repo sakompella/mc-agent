@@ -1,11 +1,12 @@
 import { expect, test } from "bun:test";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
+import { Rcon } from "@lamo/tools/rcon";
 import { scriptedRcon } from "@lamo/tools/testing/scripted-rcon";
-import { Cause, Deferred, Effect, Exit, Result } from "effect";
+import { Cause, Deferred, Effect, Exit, Layer, Result } from "effect";
 import { arenaLock } from "../src/arena-lock.ts";
 import { arenaStage } from "../src/arena-stage.ts";
-import { human } from "../src/contestant.ts";
+import { human, whitelisted } from "../src/contestant.ts";
 import { GameConnection } from "../src/game.ts";
 import { retried } from "../src/rate-limit-retries.ts";
 import { runTrial, Stop } from "../src/runner.ts";
@@ -55,6 +56,32 @@ test("the first stop signal ends the wait for a person to join (#325)", async ()
 
 	expect(empty.commands.some((command) => command.startsWith("execute if entity"))).toBe(true);
 	expect(Exit.isFailure(exit) && Cause.hasInterruptsOnly(exit.cause)).toBe(true);
+});
+
+test("a name whose whitelist add is stopped before the server answers comes off the whitelist again (#325)", async () => {
+	const commands: Array<string> = [];
+
+	const rcon = Layer.succeed(
+		Rcon,
+		Rcon.of({
+			command: (text) => {
+				commands.push(text);
+
+				return text.startsWith("whitelist add") ? Effect.never : Effect.succeed("There are no whitelisted players");
+			},
+		}),
+	);
+
+	await whitelisted([PLAYER]).pipe(
+		Effect.scoped,
+		Effect.timeout("100 millis"),
+		Effect.exit,
+		Effect.provide(rcon),
+		Effect.provideService(GameConnection, GameConnection.of({ rcon })),
+		Effect.runPromise,
+	);
+
+	expect(commands).toEqual(["whitelist list", `whitelist add ${PLAYER}`, `whitelist remove ${PLAYER}`]);
 });
 
 test("the first stop signal ends the wait between rate-limited attempts and answers the last attempt, and one that came during an attempt starts no other (#325)", async () => {
