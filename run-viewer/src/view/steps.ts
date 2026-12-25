@@ -149,8 +149,8 @@ export function stepKey(s: Step): string {
 		case "words":
 			return `${s.kind}:${s.at}:${s.text.slice(0, 80)}`;
 		case "llm":
-			return `llm:${s.at}:${s.name}`;
+			return `llm:${s.at}:${s.name}:${(s.prompt ?? "").slice(0, 80)}`;
 		case "log":
-			return `log:${s.at}:${s.event}`;
+			return `log:${s.at}:${s.event}:${JSON.stringify(s.fields).slice(0, 80)}`;
 	}
 }
