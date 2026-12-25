@@ -22,4 +22,4 @@ Every run starts from zero: `/work/docs` and `/work/code` start the same (ADR-00
 - A run with a library is a different condition; comparisons are between runs of the same library commit, and a library built from the worlds it is tested on is labelled as such.
 - A refine costs one strong-model request per run (tens of thousands of tokens in), after the run ends.
 - Skills are type-checked and run in the simulator, not played: a skill that passes can still fail or do harm in the real game, which only runs on held-out worlds can show. The simulator check needs the checkout's sandbox image loaded and adds up to its time limit per skill edit to a refine.
-- Two refines of one library wait for each other (a lock in its `.git`).
+- Two refines of one library wait for each other (an flock on a file in its `.git`, which the kernel drops when a refine dies).

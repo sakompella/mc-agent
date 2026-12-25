@@ -264,7 +264,7 @@ test("a run of a model with no price, its cost unknown, is read with the cost un
 	}
 });
 
-test("a model answer without edits fails the refine and leaves the library as it was", async () => {
+test("a model answer without edits fails the refine, leaves the library as it was and lets the next one have it", async () => {
 	const t = scratch();
 
 	try {
@@ -274,7 +274,7 @@ test("a model answer without edits fails the refine and leaves the library as it
 
 		expect(exit._tag).toBe("Failure");
 		expect(git(t.repo, "rev-parse", "HEAD")).toBe(head);
-		expect(existsSync(join(t.repo, ".git", "refine.lock"))).toBe(false);
+		expect((await Effect.runPromise(harvest(t.repo, [t.runDir], PASSES).pipe(Effect.timeout("2 seconds")))).runs).toEqual([t.run]);
 	} finally {
 		rmSync(t.root, { recursive: true, force: true });
 	}
