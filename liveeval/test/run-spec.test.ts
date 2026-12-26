@@ -257,7 +257,18 @@ test("a spec's respawn protection is 1 to 60 whole seconds", () => {
 	};
 
 	expect(Result.isSuccess(specOf(bench(60), "a.json"))).toBe(true);
-	expect([0, 61, 1.5].map((each) => Result.isFailure(specOf(bench(each), "a.json")))).toEqual([true, true, true]);
+	expect([-1, 61, 1.5].map((each) => Result.isFailure(specOf(bench(each), "a.json")))).toEqual([true, true, true]);
+});
+
+test("a bench run is protected for 60 s after each respawn unless its spec says otherwise, and free play only when its spec says so", () => {
+	const played = (play: Encoded["play"]) => Result.getOrThrow(specOf({ play }, "a.json")).play;
+	const bench = { kind: "bench" as const, task: "T14", seed: 1 };
+	const free = { kind: "free" as const, objective: "Make an iron sword." };
+
+	expect(played(bench)).toEqual({ ...bench, respawn_protection_s: 60 });
+	expect(played({ ...bench, respawn_protection_s: 20 })).toEqual({ ...bench, respawn_protection_s: 20 });
+	expect(played({ ...bench, respawn_protection_s: 0 })).toEqual({ ...bench, respawn_protection_s: 0 });
+	expect(played(free)).toEqual(free);
 });
 
 test("a spec's agent.coordinates (off by default) adds the coordinates read, once, and sets runs apart", () => {

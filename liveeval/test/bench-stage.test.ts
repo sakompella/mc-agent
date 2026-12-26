@@ -97,6 +97,37 @@ test("a free play with respawn protection asks the server plugin for it once the
 	expect(observed.protectedStage.task.version).not.toBe(observed.plain.task.version);
 });
 
+test("a bench task with respawn protection asks the server plugin for it, and one with 0 is the task version of one without", async () => {
+	const { site, game, services } = rig(NO_BRIDGE);
+	const template = { name: "T14", task: "T14", seed: 1, start: [0, 0] as const, sha256: "a".repeat(64), built_at: "2026-12-24T00:00:00Z", paper: null, scan: {} };
+	const task = taskNamed("T14");
+
+	if (task === undefined) throw new RangeError("no task T14");
+
+	const played = await Effect.gen(function* () {
+		const person = yield* human(PLAYER, { host: "localhost", port: 25565 });
+		const draw = yield* drawTask(task, 1);
+
+		return yield* Effect.forEach([undefined, 0, 60], (respawnProtectionS) =>
+			Effect.gen(function* () {
+				const stage = yield* benchStage(site, { task, seed: 1, draw, template, templates: site.root, server: site.root, respawnProtectionS }, person, {});
+				const before = game.commands.length;
+
+				yield* stage.started;
+
+				return { task: stage.task, asked: game.commands.slice(before).filter((command) => command.startsWith("lamo respawn")) };
+			}),
+		);
+	}).pipe(Effect.provide(game.layer), Effect.provide(services), Effect.runPromise);
+
+	const [none, zero, sixty] = played;
+
+	expect(played.map((each) => each.asked)).toEqual([[], [], ["lamo respawn protect 60"]]);
+	expect(zero?.task).toEqual(none?.task);
+	expect(sixty?.task.rules).toEqual({ respawn_protection_s: 60 });
+	expect(sixty?.task.version).not.toBe(none?.task.version);
+});
+
 test("task-world teardown evacuates players from every paired dimension before unloading", async () => {
 	const { site, game, services } = rig(NO_BRIDGE);
 

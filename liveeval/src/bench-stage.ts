@@ -87,7 +87,7 @@ export const benchStage = (
 		readonly template: Template;
 		readonly templates: string;
 		readonly server: string;
-		/** Seconds of Resistance V after each respawn, as the spec's `play.respawn_protection_s`; none where it gives none. */
+		/** Seconds of Resistance V after each respawn, as the spec's `play.respawn_protection_s`; none for 0. */
 		readonly respawnProtectionS?: number;
 	},
 	contestant: Contestant,
@@ -95,7 +95,7 @@ export const benchStage = (
 ) =>
 	Effect.gen(function* () {
 		const { task, seed, draw, template } = bench;
-		const protection = bench.respawnProtectionS;
+		const protection = bench.respawnProtectionS === 0 ? undefined : bench.respawnProtectionS;
 		const seconds = options.seconds ?? task.cap_s;
 		const runId = options.runId ?? runIdOf(`${yield* site.stamp}-bench-${task.name}-${seed}-${contestant.label}`);
 		const telemetry = yield* Telemetry;
