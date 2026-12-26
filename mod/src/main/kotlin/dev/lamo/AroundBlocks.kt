@@ -10,7 +10,8 @@ import net.minecraft.world.level.block.state.BlockState
 
 /**
  * For each block id within the radius, its nearest [Around.CANDIDATES_PER_ID] blocks that are drawn and have a face open to a block that does not occlude.
- * Where the frame draws only a fluid, that is the fluid's id, and a face against the same fluid is not open: the game draws none there.
+ * Where the frame draws only a fluid, that is the fluid's id, of which the nearest [Around.FLUID_CANDIDATES] are kept, and a face against the same fluid is not
+ * open: the game draws none there.
  */
 internal class BlockCandidates(private val level: BlockGetter) {
     private val limit = Around.RADIUS * Around.RADIUS
@@ -25,13 +26,12 @@ internal class BlockCandidates(private val level: BlockGetter) {
         val name = if (distance > limit) "" else names.getOrPut(state) { shownBlock(state)?.let(GameIds::of)?.takeIf(Sight::isName).orEmpty() }
         val heap =
             if (name.isEmpty()) null else heaps.getOrPut(name) { PriorityQueue(Around.CANDIDATES_PER_ID + 1, compareByDescending { it.distanceSquared }) }
-        if (heap != null && heap.hasRoomFor(distance) && isOpen(state, x, y, z)) {
+        val most = if (isDrawn(state)) Around.CANDIDATES_PER_ID else Around.FLUID_CANDIDATES
+        if (heap != null && (heap.size < most || distance < heap.peek().distanceSquared) && isOpen(state, x, y, z)) {
             heap.add(BlockCandidate(name, x, y, z, distance))
-            if (heap.size > Around.CANDIDATES_PER_ID) heap.poll()
+            if (heap.size > most) heap.poll()
         }
     }
-
-    private fun PriorityQueue<BlockCandidate>.hasRoomFor(distance: Double) = size < Around.CANDIDATES_PER_ID || distance < peek().distanceSquared
 
     /** Whether a block next to [state]'s place at ([x], [y], [z]) lets sight in to it. */
     private fun isOpen(state: BlockState, x: Int, y: Int, z: Int): Boolean {

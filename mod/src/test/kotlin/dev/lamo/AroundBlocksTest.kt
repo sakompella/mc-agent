@@ -63,6 +63,14 @@ class AroundBlocksTest {
     }
 
     @Test
+    fun `a wide lake is named from far across flat ground, though the shore hides its nearest water`() {
+        for (away in listOf(30, 40)) {
+            val lake = fill(Blocks.WATER.defaultBlockState(), away..REACH, 61..63, -REACH..REACH)
+            assertEquals(true, named(lake)["water"]?.all { it in lake && it.y == SURFACE - 1 }, "a lake $away blocks away")
+        }
+    }
+
+    @Test
     fun `a fluid behind a wall or under the ground is not named, and hides no pool in sight`() {
         val wall = fill(Blocks.STONE.defaultBlockState(), 4..4, 64..70, -20..20)
         val behind = fill(Blocks.LAVA.defaultBlockState(), 6..9, 63..63, -2..2)
@@ -90,7 +98,7 @@ class AroundBlocksTest {
         /** The first height above the ground, and how far the worlds are scanned around it. */
         const val SURFACE = 64
         const val DEPTH = 8
-        const val REACH = 26
+        const val REACH = 48
 
         @JvmStatic
         @BeforeAll

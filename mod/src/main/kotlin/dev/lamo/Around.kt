@@ -84,6 +84,9 @@ object Around {
     const val CANDIDATES_PER_ID = 32
     const val SPACING = 3.0
 
+    /** [CANDIDATES_PER_ID] of a fluid: over flat ground a lake's shore hides its nearest water, dozens of blocks of it when the lake is wide and far. */
+    const val FLUID_CANDIDATES = 128
+
     /**
      * The places of one block id: of [candidates], nearest first, those [sees] gives a point to, skipping a candidate within [SPACING] blocks of one named, at
      * most [PER_ID].
