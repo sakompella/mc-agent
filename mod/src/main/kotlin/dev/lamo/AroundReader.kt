@@ -24,8 +24,8 @@ import net.minecraft.world.phys.shapes.CollisionContext
  * and camera.
  *
  * The scan of the blocks is the costly part: it reads every block within the radius once and keeps, for each block id, the [Around.CANDIDATES_PER_ID] nearest
- * with an open face, then tries lines of sight to those only. It is kept for [SCAN_NS] or until the eye has moved a block, and every frame in between turns the
- * kept places toward the camera again. The entities are cast every frame.
+ * ([Around.FLUID_CANDIDATES] of a fluid) with an open face, then tries lines of sight to those only. It is kept for [SCAN_NS] or until the eye has moved a
+ * block, and every frame in between turns the kept places toward the camera again. The entities are cast every frame.
  */
 internal object AroundReader {
     private val timer = ReadTimer("Around")

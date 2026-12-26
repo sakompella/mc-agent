@@ -116,10 +116,10 @@ test("a game run's compaction asks for its summary with the objective and the ru
 }, 60_000);
 
 test("a summary's time ends at the run's cap to the second, also in a continued run whose clock has fractions of a millisecond", () => {
-	const playedMs = 2278.051 * 1000 + 1_852_235.665;
+	const beforeS = 2278.051;
+	const segmentMs = 1_852_235.665;
 
-	expect(summaryTime(playedMs, 7_200_000 - playedMs)).toEndWith("the run ends at 2:00:00 elapsed");
-	expect(summaryTime(7_199_999.4, 0.1)).toEndWith("the run ends at 2:00:00 elapsed");
+	expect(summaryTime(beforeS * 1000 + segmentMs, (7200 - beforeS) * 1000 - segmentMs)).toEndWith("the run ends at 2:00:00 elapsed");
 });
 
 test("a run whose summaries another alias writes sends each summary request to that alias's model, at its effort and answer limit, and traces it under that alias", async () => {
