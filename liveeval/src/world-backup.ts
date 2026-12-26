@@ -1,8 +1,9 @@
 import { Rcon, type RconUnavailable } from "@lamo/tools/rcon";
+import { ARENA_LOCK, serverRunDir } from "@lamo/tools/server-use";
 import { Effect, FileSystem, Option, type PlatformError, Schema, type Types } from "effect";
 import { DEFAULT_SET, type GameSet, Sets } from "@lamo/tools/site";
 import { general } from "@lamo/core/python-numbers";
-import { arenaLock } from "./arena-lock.ts";
+import { arenaLock, readyServer } from "./arena-lock.ts";
 import { UNFREEZE } from "./pause.ts";
 import { PlayerOffline, UnexpectedReply } from "./replies.ts";
 import { ARENA_BOX, PARK_CELL, type Pose } from "./scene.ts";
@@ -161,13 +162,13 @@ export interface Places {
 
 /** The default set keeps the places from before sets; another set has its own. `onServer` names the sets on the server (`serverPlaces`). */
 export const placesOf = (root: string, set: Pick<GameSet, "name" | "serverHost" | "serverPort">, onServer: ReadonlyArray<string> = [set.name]): Places => {
-	const serverDir = `${root}/run/servers/${set.serverHost}-${set.serverPort}`;
+	const serverDir = serverRunDir(root, set);
 	const logDirOf = (name: string): string => (name === DEFAULT_SET ? `${root}/logs/agent` : `${root}/logs/agent/sets/${name}`);
 	const inventoryRecordOf = (name: string): string => (name === DEFAULT_SET ? `${root}/run/inventory-check.json` : `${root}/run/sets/${name}/inventory-check.json`);
 	const logDir = logDirOf(set.name);
 
 	return {
-		arenaLock: `${serverDir}/arena.lock`,
+		arenaLock: `${serverDir}/${ARENA_LOCK}`,
 		changes: `${serverDir}/live_world_changes.json`,
 		benchWorld: `${serverDir}/bench_world.json`,
 		oldChanges: onServer.map((name) => `${logDirOf(name)}/live_world_changes.json`),
@@ -216,6 +217,9 @@ export const takeArena = (places: Places) =>
 		yield* adoptRecord(places.changes, places.oldChanges);
 		yield* adoptRecord(places.benchWorld, places.oldBenchWorlds);
 	});
+
+/** Takes the arena of the server `set` plays on (`takeArena`) and has the server up for the scope (`readyServer`). */
+export const readyArena = ({ root, set, places }: { readonly root: string; readonly set: GameSet; readonly places: Places }) => Effect.andThen(takeArena(places), readyServer(root, set));
 
 /**
  * Puts the saved region back and clears the backup, if a backup is recorded: a clone that fails stops before the record is dropped, so the

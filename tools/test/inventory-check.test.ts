@@ -7,7 +7,7 @@ import * as gs from "@hegeldev/hegel/generators";
 import { BunServices } from "@effect/platform-bun";
 import { GameConnection } from "@lamo/liveeval/game";
 import { ARENA_BOX } from "@lamo/liveeval/scene";
-import { placesOf } from "@lamo/liveeval/world-backup";
+import { placesOf, takeArena } from "@lamo/liveeval/world-backup";
 import { Effect, Exit, type FileSystem, Layer, Schema } from "effect";
 import { Bridge, BridgeUnavailable, type Json } from "../src/bridge.ts";
 import { controlSession } from "../src/bridge-control.ts";
@@ -314,7 +314,10 @@ test("a check that fails after the fixture is up still puts the player and the a
 	const connection = Layer.succeed(GameConnection, GameConnection.of({ rcon: game.layer }));
 
 	const summary = await Effect.runPromise(
-		recorded(site, (noted) => inventoryCheck({ site, summary: noted, restore: false })).pipe(Effect.provide(Layer.mergeAll(client.layer, connection)), Effect.provide(BunServices.layer)),
+		recorded(site, (noted) => inventoryCheck({ site, arena: takeArena(site.places), summary: noted, restore: false })).pipe(
+			Effect.provide(Layer.mergeAll(client.layer, connection)),
+			Effect.provide(BunServices.layer),
+		),
 	);
 
 	expect(summary).toMatchObject({ passed: false, cleanup: true, model_calls: 0 });

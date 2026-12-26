@@ -54,13 +54,13 @@ test("the root of a checkout comes back from a unit's command line however it is
 	hegel.test((tc) => {
 		const root = tc.draw(gs.text({ minSize: 1, maxSize: 12, alphabet: 'ab /%$"\\_-.' }).map((tail) => `/${tail}`));
 		const files = unitFiles({ root, envFile: undefined, viewerHosts: ["127.0.0.1"] });
-		const exec = files.flatMap((file) => file.text.split("\n")).filter((line) => line.startsWith("ExecStart=") && line.includes("mc.sh"));
+		const exec = files.flatMap((file) => file.text.split("\n")).filter((line) => line.startsWith("ExecStart=") && line.includes("mc.sh") && line.includes("--set"));
 
 		const directories = files.flatMap((file) => file.text.split("\n")).filter((line) => line.startsWith("WorkingDirectory="));
 
 		// systemd takes the whole value as the path: quotes would be part of it, and only `%` is escaped.
 		for (const line of directories) expect(line.slice(line.indexOf("=") + 1).replaceAll("%%", "%")).toBe(root);
-		expect(directories).toHaveLength(files.length);
+		expect(directories).toHaveLength(files.filter((file) => file.name.endsWith(".service")).length);
 
 		for (const line of exec) expect(systemdWords(line.slice(line.indexOf("=") + 1))).toEqual(["/usr/bin/env", join(root, "tools", "mc.sh"), "--set", "%i", expect.any(String)]);
 	});
@@ -117,6 +117,8 @@ test("a client restarts on any exit, so a hung JVM that the mod's tick watchdog 
 		"lamo-client@.service": ["Restart=always"],
 		"lamo-replay@.service": ["Restart=on-failure"],
 		"lamo-tunnel@.service": ["Restart=on-failure"],
+		"lamo-idle.service": [],
+		"lamo-idle.timer": [],
 		"lamo-viewer.service": ["Restart=on-failure"],
 	});
 });
@@ -152,7 +154,7 @@ test("a named set without MC_CLIENT_PORT is a server only: it gets its server an
 	expect(instancesOf("lamo_f", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_f.service"]);
 });
 
-test("install writes the unit files, reloads the user manager, then enables the viewer and each set's instances, and starts nothing", async () => {
+test("install writes the unit files, reloads the user manager, then enables the viewer and each set's instances but not the idle timer, and starts nothing", async () => {
 	const root = fixtureCheckout(
 		new Map([
 			["run/site.env", "MC_SERVER_HOST=10.0.0.1\n"],
@@ -167,7 +169,15 @@ test("install writes the unit files, reloads the user manager, then enables the 
 
 	const instances = await installUnits(plan, directory, manager).pipe(Effect.provide(Sets.layer(root, {})), Effect.provide(BunServices.layer), Effect.runPromise);
 
-	expect(readdirSync(directory).toSorted()).toEqual(["lamo-client@.service", "lamo-replay@.service", "lamo-server@.service", "lamo-tunnel@.service", "lamo-viewer.service"]);
+	expect(readdirSync(directory).toSorted()).toEqual([
+		"lamo-client@.service",
+		"lamo-idle.service",
+		"lamo-idle.timer",
+		"lamo-replay@.service",
+		"lamo-server@.service",
+		"lamo-tunnel@.service",
+		"lamo-viewer.service",
+	]);
 	expect(unitFiles(plan).map((file) => readFileSync(join(directory, file.name), "utf8"))).toEqual(unitFiles(plan).map((file) => file.text));
 	expect(instances).toEqual([
 		"lamo-server@lamo.service",

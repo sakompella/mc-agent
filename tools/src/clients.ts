@@ -1,7 +1,7 @@
 import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
 import { FIRST_BRIDGE_PORT, gameForward, macOf, provision, startClient } from "./clients/provision.ts";
-import { bridgeUp, type Clients, clientsOf, command, die, get, given, lock, mcSh, nextFree, onHost, PLAYER_NAME, playedBy, requireSet, secret, setFile, setFiles } from "./clients/sets.ts";
+import { bridgeUp, type Clients, clientsOf, command, die, get, given, lock, mcSh, nextFree, onHost, PLAYER_NAME, playedBy, requireSet, secret, setFile, setFiles, wakeServer } from "./clients/sets.ts";
 import { chomp, type Environment, err, Exit, must, out, pipe, run, waitFor, words } from "./mc/process.ts";
 import { join as joinWords, quote } from "./shell.ts";
 import { CHECKOUT } from "./tool.ts";
@@ -91,6 +91,7 @@ const rename = async (clients: Clients, [set = "", name = ""]: ReadonlyArray<str
 	const { ssh, syncDir } = macOf(file);
 
 	await lock(clients);
+	await wakeServer(clients, server);
 	await stopClient(clients, set);
 	await command(clients, server, `kick ${old}`, true);
 	await command(clients, server, `whitelist remove ${old}`, true);
@@ -178,6 +179,9 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 
 	const { ssh, syncDir } = macOf(file);
 
+	// A server that does not start keeps the player in its whitelist; its files go all the same.
+	if (server) await run(mcSh(clients, server, "wake"), { env: clients.env });
+
 	await stopClient(clients, name);
 	await systemctl(clients, "stop", `lamo-tunnel-${name}.service`);
 
@@ -202,7 +206,11 @@ const remove = async (clients: Clients, [name = ""]: ReadonlyArray<string>): Pro
 
 		const world = get(file, "MC_SERVER_DIR");
 
-		if (world === `${clients.home}/lamo/server-${name}`) rmSync(world, { recursive: true, force: true });
+		if (world === `${clients.home}/lamo/server-${name}` && existsSync(world)) {
+			// A wake after an idle stop started it outside the unit stopped above.
+			await must([join(clients.root, "server", "run.sh"), "stop"], { env: { ...clients.env, SERVER_DIR: join(world, "server") }, stdout: "ignore" });
+			rmSync(world, { recursive: true, force: true });
+		}
 	}
 
 	const files = [`run/client/${player}`, `run/sets/${name}.env`, `run/sets/${name}.token`, `run/launchd/dev.lamo.mc.${name}.client.plist`];

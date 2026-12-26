@@ -121,7 +121,7 @@ export const checkout = (siteEnv: string) => {
 	uname("Darwin");
 
 	const env = (lamoSet?: string): Environment => {
-		const variables: Environment = { ...cleanEnvironment(), PATH: `${bin}:${process.env["PATH"] ?? ""}`, CALLS: calls, HOME: directory };
+		const variables: Environment = { ...cleanEnvironment(), PATH: `${bin}:${process.env["PATH"] ?? ""}`, CALLS: calls, HOME: directory, LAMO: join(directory, "lamo") };
 
 		if (lamoSet !== undefined) variables["LAMO_SET"] = lamoSet;
 
@@ -137,7 +137,7 @@ export const checkout = (siteEnv: string) => {
 
 	const starting = (prefixes: ReadonlyArray<string>): ReadonlyArray<string> => recorded().filter((call) => prefixes.some((prefix) => call.startsWith(prefix)));
 
-	const enableUnit = (unit: string): void => writeFileSync(join(directory, "enabled-units"), `${unit}\n`);
+	const enableUnit = (...units: ReadonlyArray<string>): void => writeFileSync(join(directory, "enabled-units"), units.map((unit) => `${unit}\n`).join(""));
 
 	return { directory, root, serverDir, calls, bin, uname, env, mc, recorded, starting, enableUnit };
 };

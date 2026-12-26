@@ -35,7 +35,7 @@ import { drawScene } from "./scene-draw.ts";
 import { serverVersions, Telemetry } from "./telemetry.ts";
 import { TASKS as EARLY_GAME_TASKS } from "./tasks.ts";
 import { TestBots } from "./test-bots.ts";
-import { type Places, serverPlaces, takeArena } from "./world-backup.ts";
+import { type Places, readyArena, serverPlaces } from "./world-backup.ts";
 import { buildTemplate, loadTemplate, randomSeed, saveTemplate, serverDir, templatesDir } from "./worlds.ts";
 
 const ROOT = resolve(import.meta.dir, "..", "..");
@@ -110,7 +110,7 @@ const restore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				takeArena(site.places),
+				readyArena(site),
 				GameConnection.use(({ rcon }) => Effect.provide(restoreLeftovers(site.places, site.set.player), rcon)),
 			),
 		),
@@ -354,7 +354,7 @@ const benchRestore = Command.make("restore", {}, () =>
 	onSet(undefined, (site) =>
 		Effect.scoped(
 			Effect.andThen(
-				takeArena(site.places),
+				readyArena(site),
 				GameConnection.use(({ rcon }) => Effect.provide(takeDownTaskWorld(site.places, true), rcon)),
 			),
 		),
@@ -383,7 +383,7 @@ const benchTemplate = Command.make(
 						const server = serverDir(ROOT, site.set.serverDir);
 						const root = templatesDir(server, process.env["MC_BENCH_TEMPLATES"]);
 
-						yield* takeArena(site.places);
+						yield* readyArena(site);
 						const { rcon } = yield* GameConnection;
 
 						const template = yield* Effect.provide(

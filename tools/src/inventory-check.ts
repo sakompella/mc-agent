@@ -1,7 +1,7 @@
 import { join, resolve } from "node:path";
 import { GameConnection } from "@lamo/liveeval/game";
 import { round } from "@lamo/core/python-numbers";
-import { serverPlaces, takeArena } from "@lamo/liveeval/world-backup";
+import { readyArena, serverPlaces } from "@lamo/liveeval/world-backup";
 import { Cause, Duration, Effect, Exit, FileSystem, Layer, Option } from "effect";
 import { Command, Flag } from "effect/cli";
 import { FetchHttpClient } from "effect/http";
@@ -102,6 +102,8 @@ export const describe = (cause: Cause.Cause<unknown>): string => {
 
 export interface Options {
 	readonly site: Site;
+	/** Takes the arena for the scope. */
+	readonly arena: ReturnType<typeof readyArena>;
 	readonly summary: Summary;
 	/** Recover a fixture an interrupted check left, instead of checking. */
 	readonly restore: boolean;
@@ -117,7 +119,7 @@ export const inventoryCheck = (options: Options) =>
 			const { site, summary } = options;
 			const fs = yield* FileSystem.FileSystem;
 
-			yield* takeArena(site.places);
+			yield* options.arena;
 
 			const work = Effect.scoped(
 				Effect.gen(function* () {
@@ -234,7 +236,9 @@ if (import.meta.main) {
 
 				const services = Layer.mergeAll(Layer.succeed(GameConnection, GameConnection.of({ rcon: Rcon.layer(target) })), Bridge.layer(bridged).pipe(Layer.provide(FetchHttpClient.layer)));
 
-				const summary = yield* recorded(site, (noted) => inventoryCheck({ site, summary: noted, restore: flags.restore }).pipe(Effect.provide(services)));
+				const summary = yield* recorded(site, (noted) =>
+					inventoryCheck({ site, arena: readyArena({ root: CHECKOUT, set, places: site.places }), summary: noted, restore: flags.restore }).pipe(Effect.provide(services)),
+				);
 
 				yield* Effect.sync(() => {
 					console.log(`${out}: ${summary.passed ? "PASS" : "FAIL"}`);

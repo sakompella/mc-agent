@@ -180,6 +180,7 @@ test("add makes a player of the server set with its client on the host set's Mac
 	expect(bridge.requests).toEqual([{ path: "/health", authorization: `Bearer ${readFileSync(token, "utf8").trim()}` }]);
 	expect(host.recorded()).toEqual([
 		`flock ${host.root}/run/clients.lock sh -c echo locked && exec cat`,
+		"mc.sh --set srv wake",
 		"ssh -i /k mac cat /mac/checkout/run/sets/mac.env",
 		"ssh -i /k mac umask 077; mkdir -p /mac/checkout/run/sets; cat > /mac/checkout/run/sets/lamo_p.token",
 		"ssh -i /k mac umask 077; cat > /mac/checkout/run/sets/lamo_p.env",
@@ -257,6 +258,7 @@ test("rename plays a set made by add under a new name: the server's whitelist, b
 	expect(host.settings("lamo_p")).not.toContain("MC_PLAYER=lamo_p");
 	expect(host.rcon.commands).toEqual(["kick lamo_p", "whitelist remove lamo_p", "whitelist add lamo_q", "list"]);
 	expect(host.recorded().filter((call) => call.startsWith("mc.sh") || call.startsWith("ssh"))).toEqual([
+		"mc.sh --set srv wake",
 		"mc.sh --set lamo_p stop-client",
 		"ssh mac umask 077; sed 's/^MC_PLAYER=.*/MC_PLAYER=lamo_q/' /mac/sync/run/sets/lamo_p.env > /mac/sync/run/sets/lamo_p.env.new && mv /mac/sync/run/sets/lamo_p.env.new /mac/sync/run/sets/lamo_p.env && { [[ -e /mac/sync/run/client/lamo_q || ! -e /mac/sync/run/client/lamo_p ]] || mv /mac/sync/run/client/lamo_p /mac/sync/run/client/lamo_q; }",
 		"mc.sh --set lamo_p start-client",
@@ -293,6 +295,7 @@ test("remove of a set made by add stops its client and tunnel, takes it off the 
 	expect([removed.code, removed.stdout]).toEqual([0, "removed lamo_p\n"]);
 	expect(host.rcon.commands).toEqual(["kick lamo_p", "whitelist remove lamo_p"]);
 	expect(host.recorded()).toEqual([
+		"mc.sh --set srv wake",
 		"mc.sh --set lamo_p stop-client",
 		"systemctl --user stop lamo-tunnel-lamo_p.service",
 		"ssh mac rm -rf /mac/sync/run/client/lamo_p /mac/sync/run/sets/lamo_p.env /mac/sync/run/sets/lamo_p.token /mac/sync/run/launchd/dev.lamo.mc.lamo_p.client.plist",
@@ -318,11 +321,22 @@ test("a Mac checkout whose path has a blank reaches the Mac's shell as one word 
 	for (const line of paths) expect(line.replaceAll(/'\/mac\/my sync[^' ]*'/g, "")).not.toContain("my sync");
 }, 30_000);
 
+test("remove of a player goes on when its server does not start", async () => {
+	const host = await serverHost();
+
+	added(host, 8800);
+	executable(join(host.root, "tools", "mc.sh"), `#!/bin/sh\ncase "$3" in wake) exit 1 ;; esac\n`);
+
+	expect((await host.clients(["remove", "lamo_p"])).code).toBe(0);
+	expect(existsSync(join(host.sets, "lamo_p.env"))).toBe(false);
+});
+
 test("remove of a set made by new-set stops its server and deletes the world it made, and no other directory", async () => {
 	const host = await serverHost();
 	const world = join(host.directory, "lamo", "server-lamo_n");
 
 	mkdirSync(world, { recursive: true });
+	executable(join(host.root, "server", "run.sh"), `${RECORDING}echo "of $SERVER_DIR" >> "$CALLS"\n`);
 
 	for (const [name, dir] of [
 		["lamo_n", world],
@@ -336,6 +350,7 @@ test("remove of a set made by new-set stops its server and deletes the world it 
 	}
 
 	expect(existsSync(world)).toBe(false);
+	expect(host.recorded().filter((call) => call.startsWith("run.sh") || call.startsWith("of "))).toEqual(["run.sh stop", `of ${world}/server`]);
 	expect(existsSync(host.root)).toBe(true);
 	expect(host.recorded()).toContain("systemctl --user stop lamo-server-lamo_n.service lamo-game-lamo_n-*.service");
 	expect(host.recorded()).toContain(

@@ -202,8 +202,6 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			const main = site.set.player;
 			const players = members.map((member) => member.set.player);
 			const now = Effect.map(Clock.currentTimeMillis, utc);
-			const startedAt = yield* now;
-			const windowStart = yield* Clock.currentTimeMillis;
 			const scores = yield* Ref.make<Record<string, Scoring>>(Object.fromEntries(players.map((player) => [player, stage.scoring])));
 			const worldUp = yield* Ref.make(false);
 			const home = spec.team?.home === undefined ? undefined : teamHomeDir(site.runsDir, spec.team.home);
@@ -214,7 +212,9 @@ export const runTeam = (site: Site, stage: Stage, members: ReadonlyArray<Member>
 			if (verifier === undefined) return yield* new TeamUnfit({ reason: `a team plays a bench task or free play on a template, not ${stage.task.id}` });
 			yield* fitTeam(site, members);
 			// Every player plays on the run's server (`fitTeam`), whose one lock covers them all.
-			yield* awaitArena(site.places);
+			yield* awaitArena(site);
+			const startedAt = yield* now;
+			const windowStart = yield* Clock.currentTimeMillis;
 			const { rcon } = yield* GameConnection;
 
 			/** Each player's client as it reports itself before the ready probe and again after it, which may restart it, and before its agent starts, which needs its frame size. */
