@@ -57,14 +57,14 @@ const GAME_SUMMARY_SYSTEM = `You write the record a Minecraft-playing agent cont
 
 const gameSummaryPrompt = (
 	objective: string,
-	timeLeft: string,
+	time: string,
 ): string => `The conversation above is the older part of a run of an agent that plays Minecraft by writing TypeScript programs in /work/code and running them with bash in a sandbox. The run's objective, from the first message of the run, which the conversation may no longer show:
 
 <objective>
 ${objective}
 </objective>
 
-Time left in the run: ${timeLeft}.
+The run's time, on the clock of the messages' stamps: ${time}.
 
 The agent continues from your record and the newest part of the conversation, which it keeps. If the conversation starts with an earlier record, carry its facts forward and bring them up to date with the newer messages. Write facts the conversation shows. Do not give advice on how to play. Where two observations disagree, give the newer one and say it is the newer. Where something was never observed, say it is unknown. Mark a plan that later messages overtook as stale.
 
@@ -72,7 +72,7 @@ Use this format:
 
 ## Objective
 [The objective above, word for word.]
-Time left: [as given above]
+Time: [as given above]
 
 ## Inventory and hotbar
 [The newest observed hotbar, slot by slot with the indices the observation gave, which slot is selected, the rest of the inventory, health and hunger, and which message they come from.]
@@ -136,8 +136,8 @@ export const transcriptParts = (message: Message): string[] => {
 /** `messages` as the plain-text transcript pi-durable's stock summary reads: no system messages, thinking or images, and of each tool result over 2,000 characters its start and its end. */
 const transcript = (messages: readonly Message[]): string => messages.flatMap(transcriptParts).join("\n\n");
 
-/** A game run as its compaction summaries are told it: the objective, word for word, and the play time left when a summary is asked for. */
-export type GameRun = { readonly objective: string; readonly timeLeft: () => string };
+/** A game run as its compaction summaries are told it: the objective, word for word, and the run's time (`summaryTime`) when a summary is asked for. */
+export type GameRun = { readonly objective: string; readonly time: () => string };
 
 /** The objective as the first message of a run states it. */
 export const objectiveText = (objective: string): string => `Objective: ${objective}`;
@@ -161,16 +161,16 @@ export const pinObjective = (messages: readonly Message[], objective: string): r
 /** The game summary's request for `messages`, the older part of a run: its system prompt and its one user message, the transcript and the game prompt. */
 export type SummaryRequest = { readonly system: string; readonly prompt: string };
 
-export const gameSummaryRequest = (messages: readonly Message[], objective: string, timeLeft: string): SummaryRequest => ({
+export const gameSummaryRequest = (messages: readonly Message[], objective: string, time: string): SummaryRequest => ({
 	system: GAME_SUMMARY_SYSTEM,
-	prompt: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(objective, timeLeft)}`,
+	prompt: `<conversation>\n${transcript(messages)}\n</conversation>\n\n${gameSummaryPrompt(objective, time)}`,
 });
 
 /** The summarizer: the main loop's model or the run spec's `summary_alias`'s, at its effort, with the stock summary's answer limit, and the provider session of the conversation it summarizes. */
 export type Summarizer = { readonly models: Models; readonly model: ModelRef; readonly effort: ThinkingLevel; readonly maxTokens: number; readonly sessionId?: string };
 
 /**
- * A summary of `messages`, the older part of a game run's conversation, from the game prompt, which states the run's objective and time left; a decline
+ * A summary of `messages`, the older part of a game run's conversation, from the game prompt, which states the run's objective and its time; a decline
  * when the model gives no summary, so the compaction ends without one and the next turn over the threshold starts another.
  */
 export const gameSummary = async (messages: readonly Message[], run: GameRun, summarizer: Summarizer, { abortSignal }: Context): Promise<{ summary: string } | { decline: true }> => {
@@ -183,7 +183,7 @@ export const gameSummary = async (messages: readonly Message[], run: GameRun, su
 
 	if (abortSignal !== undefined) options.signal = abortSignal;
 
-	const request = gameSummaryRequest(messages, run.objective, run.timeLeft());
+	const request = gameSummaryRequest(messages, run.objective, run.time());
 
 	const message = await summarizer.models.completeSimple(
 		model,

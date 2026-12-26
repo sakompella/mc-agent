@@ -61,7 +61,7 @@ const summaryRun = async (writer?: { model: { provider: string; modelId: string 
 	models.setProvider(faux.provider);
 
 	const loop = await openMainLoop({
-		playedMs: () => 0,
+		playedMs: () => 3_475_000,
 		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
@@ -103,7 +103,8 @@ test("a game run's compaction asks for its summary with the objective and the ti
 
 	for (const request of summaryRequests) {
 		expect(request.text).toContain(OBJECTIVE);
-		expect(request.text).toContain("Time left in the run: 1 hour 2 minutes 5 seconds.");
+		expect(request.text).toContain("written at 0:57:55 elapsed; the run ends at 2:00:00 elapsed");
+		expect(request.text).not.toContain("Time left");
 		expect(request.text).not.toContain("context summarization assistant");
 		expect(request.model).toBe(MODEL.modelId);
 	}
