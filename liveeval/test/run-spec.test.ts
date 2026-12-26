@@ -249,7 +249,7 @@ test("a spec's compaction thresholds, as the manifest records them, join the des
 	expect(comparison(description({ agent: { compaction } }))).not.toBeNull();
 });
 
-test("a spec's respawn protection is 1 to 60 whole seconds", () => {
+test("a spec's respawn protection is whole seconds up to 60, and 0 only for a bench play", () => {
 	const bench = (seconds?: number) => {
 		const play = { kind: "bench" as const, task: "T13", seed: 1 };
 
@@ -258,6 +258,7 @@ test("a spec's respawn protection is 1 to 60 whole seconds", () => {
 
 	expect(Result.isSuccess(specOf(bench(60), "a.json"))).toBe(true);
 	expect([-1, 61, 1.5].map((each) => Result.isFailure(specOf(bench(each), "a.json")))).toEqual([true, true, true]);
+	expect(Result.isFailure(specOf({ play: { kind: "free", objective: "Make an iron sword.", respawn_protection_s: 0 } }, "a.json"))).toBe(true);
 });
 
 test("a bench run is protected for 60 s after each respawn unless its spec says otherwise, and free play only when its spec says so", () => {

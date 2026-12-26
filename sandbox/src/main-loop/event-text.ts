@@ -137,7 +137,7 @@ export const stamp = (at: string, playedMs: number): string => `${at.slice(11, 1
  * messages older than itself, so a time left would be counted from the wrong moment.
  */
 export const summaryTime = (playedMs: number, leftMs: number): string =>
-	`written at ${playClock(playedMs)} elapsed; the run ends at ${playClock(Math.ceil((playedMs + Math.max(0, leftMs)) / 1000) * 1000)} elapsed`;
+	`written at ${playClock(playedMs)} elapsed; the run ends at ${playClock(Math.ceil(Math.round(playedMs + Math.max(0, leftMs)) / 1000) * 1000)} elapsed`;
 
 type EventIds = { readonly [K in EventKind]: (event: EventOf[K]) => string };
 

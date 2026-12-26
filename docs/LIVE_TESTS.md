@@ -319,7 +319,7 @@ A condition's `headline` is `complete` only when every bench task that had joine
 
 The evaluator sees to every respawn of a tracked player during a run, for every play kind, through the telemetry plugin (`server-plugin/lamo-telemetry/README.md`, "Safe respawns"): the player respawns where no hostile mob is within 16 blocks when the world has such a place within 96 blocks of the spawnpoint, else at the place farthest from the nearest one. The agent is told nothing of it. Each respawn is a `respawn_guard` record in `server.jsonl`.
 
-A spec's `play.respawn_protection_s` also gives the player Resistance V for that many seconds after each respawn, up to 60. A bench play that leaves it out gets 60, and `0` turns it off; free play gets it only when the spec gives it. It is a task rule: the record's task section has `rules: { respawn_protection_s }` and the task version digests it, so a protected run never compares with an unprotected one. The evaluator sets it with `/lamo respawn protect SECONDS` once the contestant has started, and the plugin clears it when the run stops.
+A spec's `play.respawn_protection_s` also gives the player Resistance V for that many seconds after each respawn, up to 60. A bench play that leaves it out gets 60, and `0` turns it off, which a bench spec recorded without the field needs to run again as it was; free play gets it only when the spec gives it. It is a task rule: the record's task section has `rules: { respawn_protection_s }` and the task version digests it, so a protected run never compares with an unprotected one. The evaluator sets it with `/lamo respawn protect SECONDS` once the contestant has started, and the plugin clears it when the run stops.
 
 ## Replays
 

@@ -3,6 +3,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type FauxRe
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
+import { summaryTime } from "../src/main-loop/event-text.ts";
 import { runStarted } from "../src/main-loop/prompts.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, simRuntime, testerSays } from "./support.ts";
@@ -96,7 +97,7 @@ const summaryRun = async (writer?: { model: { provider: string; modelId: string 
 	return { summaryRequests, summarized: summarized(), traced };
 };
 
-test("a game run's compaction asks for its summary with the objective and the time left, traces the request beside the turns, and the conversation continues from that summary", async () => {
+test("a game run's compaction asks for its summary with the objective and the run's time, traces the request beside the turns, and the conversation continues from that summary", async () => {
 	const { summaryRequests, summarized, traced } = await summaryRun();
 
 	expect(summaryRequests.length).toBeGreaterThan(0);
@@ -113,6 +114,13 @@ test("a game run's compaction asks for its summary with the objective and the ti
 	expect(traced).toHaveLength(summaryRequests.length);
 	expect(traced[0]).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", tokens: { input: expect.any(Number), output: expect.any(Number) } } });
 }, 60_000);
+
+test("a summary's time ends at the run's cap to the second, also in a continued run whose clock has fractions of a millisecond", () => {
+	const playedMs = 2278.051 * 1000 + 1_852_235.665;
+
+	expect(summaryTime(playedMs, 7_200_000 - playedMs)).toEndWith("the run ends at 2:00:00 elapsed");
+	expect(summaryTime(7_199_999.4, 0.1)).toEndWith("the run ends at 2:00:00 elapsed");
+});
 
 test("a run whose summaries another alias writes sends each summary request to that alias's model, at its effort and answer limit, and traces it under that alias", async () => {
 	const { summaryRequests, summarized, traced } = await summaryRun({ model: { provider: MODEL.provider, modelId: "strong" }, alias: "opus", effort: "high" });
