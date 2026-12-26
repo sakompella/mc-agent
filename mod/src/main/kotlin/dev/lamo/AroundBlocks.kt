@@ -27,11 +27,13 @@ internal class BlockCandidates(private val level: BlockGetter) {
         val heap =
             if (name.isEmpty()) null else heaps.getOrPut(name) { PriorityQueue(Around.CANDIDATES_PER_ID + 1, compareByDescending { it.distanceSquared }) }
         val most = if (isDrawn(state)) Around.CANDIDATES_PER_ID else Around.FLUID_CANDIDATES
-        if (heap != null && (heap.size < most || distance < heap.peek().distanceSquared) && isOpen(state, x, y, z)) {
+        if (heap != null && heap.hasRoomFor(distance, most) && isOpen(state, x, y, z)) {
             heap.add(BlockCandidate(name, x, y, z, distance))
             if (heap.size > most) heap.poll()
         }
     }
+
+    private fun PriorityQueue<BlockCandidate>.hasRoomFor(distance: Double, most: Int) = size < most || distance < peek().distanceSquared
 
     /** Whether a block next to [state]'s place at ([x], [y], [z]) lets sight in to it. */
     private fun isOpen(state: BlockState, x: Int, y: Int, z: Int): Boolean {
