@@ -132,6 +132,13 @@ export const playClock = (ms: number): string => {
 /** A time as the messages say it: `17:36:08 UTC, 1:48:30 elapsed`. */
 export const stamp = (at: string, playedMs: number): string => `${at.slice(11, 19)} UTC, ${playClock(playedMs)} elapsed`;
 
+/**
+ * The run's time as a compaction summary says it, on the clock of the messages' stamps: `written at 1:11:45 elapsed; the run ends at 2:00:00 elapsed`. The summary comes before
+ * messages older than itself, so a time left would be counted from the wrong moment.
+ */
+export const summaryTime = (playedMs: number, leftMs: number): string =>
+	`written at ${playClock(playedMs)} elapsed; the run ends at ${playClock(Math.ceil(Math.round(playedMs + Math.max(0, leftMs)) / 1000) * 1000)} elapsed`;
+
 type EventIds = { readonly [K in EventKind]: (event: EventOf[K]) => string };
 
 const REQUEST_IDS: EventIds = {

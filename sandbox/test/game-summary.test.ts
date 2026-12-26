@@ -3,6 +3,7 @@ import { createModels, fauxAssistantMessage, fauxProvider, fauxText, type FauxRe
 import { MemoryStorage } from "@earendil-works/pi-durable";
 import { IMAGE_WINDOW } from "../src/image-window.ts";
 import { openMainLoop } from "../src/main-loop.ts";
+import { summaryTime } from "../src/main-loop/event-text.ts";
 import { runStarted } from "../src/main-loop/prompts.ts";
 import { TOOL_NAMES } from "../src/tool-names.ts";
 import { hostEnv, readTrace, SIM_SET, simRuntime, testerSays } from "./support.ts";
@@ -61,7 +62,7 @@ const summaryRun = async (writer?: { model: { provider: string; modelId: string 
 	models.setProvider(faux.provider);
 
 	const loop = await openMainLoop({
-		playedMs: () => 0,
+		playedMs: () => 3_475_000,
 		segmentPlayedMs: () => 0,
 		leftMs: () => 3_725_000,
 		player: null,
@@ -96,14 +97,15 @@ const summaryRun = async (writer?: { model: { provider: string; modelId: string 
 	return { summaryRequests, summarized: summarized(), traced };
 };
 
-test("a game run's compaction asks for its summary with the objective and the time left, traces the request beside the turns, and the conversation continues from that summary", async () => {
+test("a game run's compaction asks for its summary with the objective and the run's time, traces the request beside the turns, and the conversation continues from that summary", async () => {
 	const { summaryRequests, summarized, traced } = await summaryRun();
 
 	expect(summaryRequests.length).toBeGreaterThan(0);
 
 	for (const request of summaryRequests) {
 		expect(request.text).toContain(OBJECTIVE);
-		expect(request.text).toContain("Time left in the run: 1 hour 2 minutes 5 seconds.");
+		expect(request.text).toContain("written at 0:57:55 elapsed; the run ends at 2:00:00 elapsed");
+		expect(request.text).not.toContain("Time left");
 		expect(request.text).not.toContain("context summarization assistant");
 		expect(request.model).toBe(MODEL.modelId);
 	}
@@ -112,6 +114,13 @@ test("a game run's compaction asks for its summary with the objective and the ti
 	expect(traced).toHaveLength(summaryRequests.length);
 	expect(traced[0]).toMatchObject({ name: "summary", status: "ok", attrs: { alias: "main", stopReason: "stop", tokens: { input: expect.any(Number), output: expect.any(Number) } } });
 }, 60_000);
+
+test("a summary's time ends at the run's cap to the second, also in a continued run whose clock has fractions of a millisecond", () => {
+	const beforeS = 2278.051;
+	const segmentMs = 1_852_235.665;
+
+	expect(summaryTime(beforeS * 1000 + segmentMs, (7200 - beforeS) * 1000 - segmentMs)).toEndWith("the run ends at 2:00:00 elapsed");
+});
 
 test("a run whose summaries another alias writes sends each summary request to that alias's model, at its effort and answer limit, and traces it under that alias", async () => {
 	const { summaryRequests, summarized, traced } = await summaryRun({ model: { provider: MODEL.provider, modelId: "strong" }, alias: "opus", effort: "high" });

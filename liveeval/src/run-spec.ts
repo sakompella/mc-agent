@@ -24,8 +24,13 @@ const NonNegative = Schema.Finite.pipe(Schema.check(Schema.isGreaterThanOrEqualT
 
 const Seed = Schema.Int;
 
-/** How long after each respawn the player takes no damage, in seconds, at most the server plugin's `MAX_PROTECT_S`; a spec that leaves it out gives the player none. */
+/** How long after each respawn the player takes no damage, in seconds, at most the server plugin's `MAX_PROTECT_S`; free play that leaves it out gives the player none. */
 const RespawnProtection = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 1, maximum: 60 })));
+
+/** `RespawnProtection` of a bench play, where 0 is none; one that leaves it out is played with `BENCH_PROTECTION_S`. */
+const BenchRespawnProtection = Schema.Int.pipe(Schema.check(Schema.isBetween({ minimum: 0, maximum: 60 })));
+
+const BENCH_PROTECTION_S = 60;
 
 /** A step toward the objective that a nudge at a stop reports (`Milestone`, `sandbox/src/run-facts.ts`). */
 const Milestone = Schema.Struct({ title: Schema.NonEmptyString, needs: Schema.NonEmptyString, item: Schema.optionalKey(Schema.NonEmptyString) });
@@ -41,7 +46,7 @@ export const Play = Schema.Union([
 		task: Schema.NonEmptyString,
 		seed: Seed,
 		template: Schema.optionalKey(Schema.NonEmptyString),
-		respawn_protection_s: Schema.optionalKey(RespawnProtection),
+		respawn_protection_s: Schema.optionalKey(BenchRespawnProtection),
 	}),
 	Schema.Struct({
 		kind: Schema.Literal("free"),
@@ -66,7 +71,7 @@ const Count = Schema.Int.pipe(Schema.check(Schema.isGreaterThan(0)));
  * The main conversation's compaction: its thresholds in tokens of context (the background compaction's start, the recent context kept verbatim, and
  * the reserve below the model's input limit above which a turn blocks on a compaction; each left out is `compactionFor`'s for the model,
  * sandbox/src/compaction.ts), and the prompt of its summaries: `game`, the default, which is
- * given the run's objective and time left (`gameSummary`), `stock`, pi-durable's, which is not told the objective, or `shelley`, where the model compacts its own
+ * given the run's objective and its time (`gameSummary`), `stock`, pi-durable's, which is not told the objective, or `shelley`, where the model compacts its own
  * context with the `compact` tool when asked at the background start, and the game summary runs only at the blocking threshold (sandbox/src/compact-tool.ts).
  * Left out, it is `game`. `summary_alias` names the llm alias of the AI config whose model writes the game summaries, at its effort; left out, the main loop's
  * model writes them. The stock prompt's summaries are always the main loop's model's, so `stock` refuses it.
@@ -258,8 +263,11 @@ const localPaths = (agent: RunSpec["agent"], file: string): Pick<Types.Mutable<L
 	return paths;
 };
 
+/** `play` with a bench play's respawn protection written out. */
+const withProtection = (play: Play): Play => (play.kind === "bench" ? { ...play, respawn_protection_s: play.respawn_protection_s ?? BENCH_PROTECTION_S } : play);
+
 /**
- * `spec`, the spec of `file`, as the run plays it: its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
+ * `spec`, the spec of `file`, as the run plays it: its bench play's respawn protection written out, its AI config decoded and inline (the spec's own, from `aiConfigFile` or the spec's
  * `ai_config_file`, or `sandbox/ai-defaults.json`), and its seed knowledge and library repository absolute paths. Paths in the spec are relative to `file`. Two
  * AI configs at once are refused.
  */
@@ -283,7 +291,7 @@ export const resolveSpec = (spec: RunSpec, file: string, aiConfigFile?: string):
 
 		if (conflict !== undefined) return yield* Result.fail(new SpecInvalid({ file, reason: conflict }));
 
-		return { ...spec, agent: { ...resolved, ...localPaths(spec.agent, file) } };
+		return { ...spec, play: withProtection(spec.play), agent: { ...resolved, ...localPaths(spec.agent, file) } };
 	});
 
 /** A spec written in code, named `file` in its errors, as `resolveSpec` makes it. */

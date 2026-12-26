@@ -7,7 +7,7 @@ import { compactionFor, gameSummary, pinObjective, reportingSummaries } from "..
 import { spanId } from "../trace.ts";
 import { deliver, type LoopContext, turnOf } from "./context.ts";
 import { traced } from "./tool-call.ts";
-import { duration } from "./prompts.ts";
+import { summaryTime } from "./event-text.ts";
 import { failed, usageAttrs } from "./turn-trace.ts";
 
 /** When to ask the model to compact: `due` at the first response above `startTokens` of context, and again only after the context was `compacted`. */
@@ -85,7 +85,7 @@ export const openCompaction = (loop: LoopContext, mainModel: Model<string>, sent
 	if (summaryModel === undefined) throw new Error(`the compaction summaries' model ${writer?.model.provider}/${writer?.model.modelId} is not among the models`);
 
 	const summaries = (): Extension => {
-		const run = { objective: options.objective, timeLeft: () => duration(Math.max(0, Math.ceil(options.leftMs() / 1000))) || "none" };
+		const run = { objective: options.objective, time: () => summaryTime(options.playedMs(0), options.leftMs()) };
 		const maxTokens = Math.min(Math.floor(0.8 * compaction.reserveTokens), summaryModel.maxTokens);
 		const by = writer ?? { model: options.model, effort: options.effort };
 

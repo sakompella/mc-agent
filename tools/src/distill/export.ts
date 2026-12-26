@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import type { Message } from "../../../sandbox/src/records.ts";
 import { compactionFor, gameSummaryRequest } from "../../../sandbox/src/compaction.ts";
-import { duration } from "../../../sandbox/src/main-loop/prompts.ts";
+import { summaryTime } from "../../../sandbox/src/main-loop/event-text.ts";
 import { falseClaims } from "./claims.ts";
 import { cutExamples, type Example, type TurnNote, type Withheld } from "./examples.ts";
 import { assistantMessage, type CookbookMessage, historyMessage, opening, type ThinkingTarget } from "./protocol.ts";
@@ -107,8 +107,8 @@ export const exportRun = async (run: Run, options: ExportOptions, tokens: Tokens
 				policy: compactionFor(options.window),
 				delay: (compaction) => Math.floor(seeded(`${run.id}/${compaction}`) * (options.jitter + 1)),
 				summarize: async (summarized, at) => {
-					const left = Math.max(0, run.capS * 1000 - Math.max(playedAt(play, messages[at]?.timestamp ?? 0), statedPlayedMs(messages, at)));
-					const request = gameSummaryRequest(summarized, run.objective, duration(Math.ceil(left / 1000)) || "none");
+					const played = Math.max(playedAt(play, messages[at]?.timestamp ?? 0), statedPlayedMs(messages, at));
+					const request = gameSummaryRequest(summarized, run.objective, summaryTime(played, run.capS * 1000 - played));
 					const summary = await writer(request);
 					const head = historyMessage(summaryMessage(summary.text, 0)) ?? [];
 
