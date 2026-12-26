@@ -51,9 +51,11 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 	const command = (...words: ReadonlyArray<Word>): ReadonlyArray<Word> => (envFile === undefined ? ["/usr/bin/env", ...words] : [join(root, "tools", "with-env.sh"), envFile, ...words]);
 	const mc = (...verb: ReadonlyArray<Word>) => command(join(root, "tools", "mc.sh"), "--set", SET, ...verb);
 
+	// systemd reads the rest of the line as the path, so quotes would be part of it.
+	const workingDirectory = `WorkingDirectory=${root.replaceAll("%", "%%")}`;
+
 	const supervised = (restart: "on-failure" | "always", restartSeconds: number, ...more: ReadonlyArray<string>): ReadonlyArray<string> => [
-		// systemd reads the rest of the line as the path, so quotes would be part of it.
-		`WorkingDirectory=${root.replaceAll("%", "%%")}`,
+		workingDirectory,
 		`Restart=${restart}`,
 		`RestartSec=${restartSeconds}`,
 		...more,
@@ -109,7 +111,7 @@ export const unitFiles = ({ root, envFile, viewerHosts }: UnitPlan): ReadonlyArr
 			name: "lamo-idle.service",
 			text: [
 				section("Unit", ["Description=Stop the Minecraft stacks nobody uses"]),
-				section("Service", ["Type=oneshot", line("ExecStart", ...command(join(root, "tools", "mc.sh"), "idle-stop")), line("WorkingDirectory", root)]),
+				section("Service", ["Type=oneshot", line("ExecStart", ...command(join(root, "tools", "mc.sh"), "idle-stop")), workingDirectory]),
 			].join("\n"),
 		},
 		{
@@ -148,7 +150,7 @@ export interface Manager {
 	readonly systemctl: (args: ReadonlyArray<string>) => Effect.Effect<void, ToolFailed>;
 }
 
-/** Writes the unit files into `directory`, tells the user manager about them and enables the viewer, the idle check and the instances every set needs. Starts nothing. */
+/** Writes the unit files into `directory`, tells the user manager about them and enables the viewer and the instances every set needs, not the idle check's timer: whether idle stacks stop is the host's choice (RUNBOOK.md, "Idle stop"). Starts nothing. */
 export const installUnits = (plan: UnitPlan, directory: string, manager: Manager) =>
 	Effect.gen(function* () {
 		const fs = yield* FileSystem.FileSystem;
@@ -160,7 +162,7 @@ export const installUnits = (plan: UnitPlan, directory: string, manager: Manager
 		yield* fs.makeDirectory(directory, { recursive: true });
 		yield* Effect.forEach(files, (file) => fs.writeFileString(join(directory, file.name), file.text));
 		yield* manager.systemctl(["daemon-reload"]);
-		yield* manager.systemctl(["enable", "lamo-viewer.service", IDLE_TIMER, ...instances]);
+		yield* manager.systemctl(["enable", "lamo-viewer.service", ...instances]);
 
 		return instances;
 	});
@@ -195,7 +197,12 @@ if (import.meta.main) {
 		const instances = yield* installUnits(plan, join(home, ".config", "systemd", "user"), userManager);
 
 		yield* Console.log(
-			["enabled lamo-viewer.service", `enabled ${IDLE_TIMER}`, ...instances.map((name) => `enabled ${name}`), "nothing is started; start with systemctl --user start NAME, or reboot"].join("\n"),
+			[
+				"enabled lamo-viewer.service",
+				...instances.map((name) => `enabled ${name}`),
+				`${IDLE_TIMER} is written, not enabled`,
+				"nothing is started; start with systemctl --user start NAME, or reboot",
+			].join("\n"),
 		);
 	}).pipe(Effect.provide(Sets.layer(CHECKOUT, {})));
 

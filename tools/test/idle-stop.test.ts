@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { playersOnline } from "../src/mc/game.ts";
 import { ARENA_LOCK, IDLE_FILES } from "../src/server-use.ts";
 import { executable } from "./fake-host.ts";
+import { serversHere } from "../src/mc/idle.ts";
 import { bridgeServer, checkout, rconServer, removeCheckouts } from "./mc-sh-checkout.ts";
 
 afterEach(removeCheckouts);
@@ -251,6 +252,14 @@ test("a client that does not start again does not keep the server from its next 
 	expect(stack.up()).toEqual(["server"]);
 	expect(stack.logged().at(-1)).toMatchObject({ event: "started", failed: ["starting the client of lamo_t"] });
 	expect(existsSync(stack.file("stopped"))).toBe(false);
+});
+
+test("a check of every server reads each set's own file, whatever server this process's environment names", async () => {
+	const { root } = await idleStack();
+	const own = serversHere(root, {}).map(({ owner, dir }) => [owner.name, dir]);
+
+	expect(own.map(([name]) => name)).toEqual(["lamo_t"]);
+	expect(serversHere(root, { MC_SERVER_DIR: root, MC_SERVER_SSH: "ssh elsewhere" }).map(({ owner, dir }) => [owner.name, dir])).toEqual(own);
 });
 
 test("a server on another host is neither checked nor started", async () => {

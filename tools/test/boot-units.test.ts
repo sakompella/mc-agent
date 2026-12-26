@@ -60,7 +60,7 @@ test("the root of a checkout comes back from a unit's command line however it is
 
 		// systemd takes the whole value as the path: quotes would be part of it, and only `%` is escaped.
 		for (const line of directories) expect(line.slice(line.indexOf("=") + 1).replaceAll("%%", "%")).toBe(root);
-		expect(directories).toHaveLength(files.length);
+		expect(directories).toHaveLength(files.filter((file) => file.name.endsWith(".service")).length);
 
 		for (const line of exec) expect(systemdWords(line.slice(line.indexOf("=") + 1))).toEqual(["/usr/bin/env", join(root, "tools", "mc.sh"), "--set", "%i", expect.any(String)]);
 	});
@@ -154,7 +154,7 @@ test("a named set without MC_CLIENT_PORT is a server only: it gets its server an
 	expect(instancesOf("lamo_f", settingsOf('MC_CLIENT_PLATFORM=Darwin\nMC_CLIENT_SSH="ssh mac"\n'))).toEqual(["lamo-server@lamo_f.service"]);
 });
 
-test("install writes the unit files, reloads the user manager, then enables the viewer, the idle timer and each set's instances, and starts nothing", async () => {
+test("install writes the unit files, reloads the user manager, then enables the viewer and each set's instances but not the idle timer, and starts nothing", async () => {
 	const root = fixtureCheckout(
 		new Map([
 			["run/site.env", "MC_SERVER_HOST=10.0.0.1\n"],
@@ -187,7 +187,7 @@ test("install writes the unit files, reloads the user manager, then enables the 
 		"lamo-server@lamo_c.service",
 		"lamo-tunnel@lamo_c.service",
 	]);
-	expect(calls).toEqual([["daemon-reload"], ["enable", "lamo-viewer.service", "lamo-idle.timer", ...instances]]);
+	expect(calls).toEqual([["daemon-reload"], ["enable", "lamo-viewer.service", ...instances]]);
 });
 
 test.skipIf(Bun.which("systemd-analyze") === null)("systemd reads the unit files of a checkout whose path has blanks and quotes", () => {

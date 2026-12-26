@@ -129,11 +129,11 @@ The units use the same start commands as `mc.sh up`, in the foreground (`run.sh 
 
 ## Idle stop
 
-The timer `lamo-idle.timer` runs `tools/mc.sh idle-stop` every 5 minutes on the server host. It stops the stack of each server on that host (its client, tunnel, Paper server and recording proxy) once nothing has used it for 60 minutes, and the next run on it starts it again. `MC_IDLE_STOP_MINUTES` in the server set's file changes the limit; `0` means never. The run viewer is not part of a stack and stays up.
+The timer `lamo-idle.timer`, off until it is enabled, runs `tools/mc.sh idle-stop` every 5 minutes on the server host. It stops the stack of each server on that host (its client, tunnel, Paper server and recording proxy) once nothing has used it for 60 minutes, and the next run on it starts it again. `MC_IDLE_STOP_MINUTES` in the server set's file changes the limit; `0` means never. The run viewer is not part of a stack and stays up.
 
 ```sh
-tools/mc.sh install-units                                                        # writes and enables the timer with the other units; starts nothing
-XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user start lamo-idle.timer        # on, from now
+tools/mc.sh install-units                                                        # writes the timer with the other units, but does not enable it
+XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user enable --now lamo-idle.timer    # on, from now and after a reboot
 XDG_RUNTIME_DIR=/run/user/$(id -u) systemctl --user disable --now lamo-idle.timer   # off
 tools/mc.sh [--set NAME] idle-stop       # one check by hand, of every server here or of one; it can stop a stack
 tools/mc.sh --set NAME wake              # start a stack the idle check stopped; does nothing to any other
@@ -149,7 +149,7 @@ A server is in use, and its count starts again, while any of these holds:
 
 A start of the server, and `mc.sh up`, `reset`, `start-client`, `restart-client` and `wake`, count as a use too. After 15 minutes with no check (the timer was off, the host slept) the count starts from the next check.
 
-The check holds all these locks and the server's `stack.lock` from before it looks until the stack is down. A run that starts in that time waits for the arena, then finds the stack stopped and starts it (`readyArena` in `liveeval/src/arena-lock.ts`), about a minute with a Linux client. The start is before the run's record and its clock. The worlds are saved (`save-all flush`) before anything stops; a server that does not confirm the save, or that somebody joins meanwhile, is left running.
+The check holds all these locks and the server's `stack.lock` from before it looks until the stack is down. A run that starts in that time waits for the arena, then finds the stack stopped and starts it (`readyArena` in `liveeval/src/world-backup.ts`), about a minute with a Linux client. The start is before the run's record and its clock. The worlds are saved (`save-all flush`) before anything stops; a server that does not confirm the save, or that somebody joins meanwhile, is left running.
 
 `MC_SERVER_DIR/run/idle/log.jsonl` has a line per stop (`reason`, the clients stopped, the memory and swap its units used, the steps that failed) and per start. `stopped.json` beside it is there while the stack is down for this reason; `mc.sh down` removes it, so a stack taken down on purpose stays down. A client on a Mac is stopped, and started again, only if it was connected; one that does not start is noted there and holds nobody else up, since a run checks its own clients. A tunnel that `tools/clients.sh` started as a transient unit is left running; a server it started so is stopped, and started again with `server/run.sh start`. `tools/clients.sh add`, `rename` and `remove` start a stopped server first.
 

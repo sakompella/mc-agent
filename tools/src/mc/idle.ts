@@ -62,11 +62,14 @@ export const sharedServer = (root: string, env: Environment, name: string): Shar
 	return { owner, sets: [owner, ...players], dir };
 };
 
-/** The servers of this checkout that run on this host. */
-export const serversHere = (root: string, env: Environment): ReadonlyArray<SharedServer> =>
-	setNames(root)
-		.filter((name) => !named(root, env, name).value("MC_PLAYER_OF"))
-		.flatMap((name) => sharedServer(root, env, name) ?? []);
+/** The servers of this checkout that run on this host, as the sets' files say: a server setting in this process's environment would override every set's at once. */
+export const serversHere = (root: string, env: Environment): ReadonlyArray<SharedServer> => {
+	const ofFiles = Object.fromEntries(Object.entries(env).filter(([key]) => !key.startsWith("MC_")));
+
+	return setNames(root)
+		.filter((name) => !named(root, ofFiles, name).value("MC_PLAYER_OF"))
+		.flatMap((name) => sharedServer(root, ofFiles, name) ?? []);
+};
 
 const say = (server: SharedServer, text: string): void => out(`${server.owner.name}: ${text}\n`);
 
