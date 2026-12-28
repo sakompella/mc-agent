@@ -79,6 +79,8 @@ export class FakeBridge extends ModBridge {
 	readonly frameLevels: (string | null)[] = [];
 	readonly framePositions: (string | null)[] = [];
 	screen: object | null = null;
+	/** The number of the frame served now. A test that has a read answer something else for the next look serves the next frame too, as the port asks once per frame. */
+	frameId = 7;
 	readonly height = new ReadEndpoint();
 	readonly crosshair = new ReadEndpoint();
 	readonly entities = new ReadEndpoint();
@@ -159,7 +161,7 @@ export class FakeBridge extends ModBridge {
 
 	private frameResponse(): Response {
 		if (this.frameStatus !== 200) return new Response(this.frameStalls ? stalling(FRAME) : "", { status: this.frameStatus });
-		const headers = new Headers({ "X-Frame-Id": "7", "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12), ...this.frameHeaders });
+		const headers = new Headers({ "X-Frame-Id": String(this.frameId), "X-Age-Ms": "12", "X-Captured-At-Ms": String(this.wall() - 12), ...this.frameHeaders });
 
 		if (this.screenId !== null) headers.set("X-Screen-Id", String(this.screenId));
 

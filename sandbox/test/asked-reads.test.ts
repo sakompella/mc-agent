@@ -47,7 +47,10 @@ test("an observe asks the mod for the reads it names, and for each other read on
 
 	expect(mod.count("/height-grid", from)).toBeGreaterThan(0);
 
-	for (const path of UNASKED) expect(mod.count(path, from)).toBeLessThanOrEqual(4);
+	for (const path of UNASKED) {
+		expect(mod.count(path, from)).toBeGreaterThanOrEqual(3);
+		expect(mod.count(path, from)).toBeLessThanOrEqual(4);
+	}
 });
 
 test("an observe that names no read gets none, and still keeps every read coming", async () => {
@@ -120,11 +123,11 @@ test("a request the mod failed counts for nothing: the next observe asks again",
 });
 
 test("a client that started again is asked for every read at once, before control is taken again", async () => {
-	const { mod, observe } = playing();
+	const { mod, port, observe } = playing();
 	await observe(ON);
 	mod.restart();
 	const from = mod.asked.length;
-	await observe(["heightGrid"]);
+	await port.newestFrame(false, ["heightGrid"]);
 
 	for (const path of UNASKED) expect(mod.count(path, from)).toBeGreaterThan(0);
 	await mod.clock.sleep(80);
@@ -142,4 +145,55 @@ test("warming starts every read and waits only for those asked for", async () =>
 	expect(mod.clock.now() - before).toBeLessThanOrEqual(100);
 
 	for (const path of READ_PATHS) expect(mod.count(path)).toBeGreaterThan(0);
+});
+
+test("looks at one frame share its answers, and the next frame is asked for its own", async () => {
+	const { mod, observe } = playing();
+	await observe(ON);
+	await mod.clock.sleep(80);
+	const from = mod.asked.length;
+	const first = await observe(["heightGrid"]);
+
+	for (let look = 0; look < 5; look++) expect(await observe(["heightGrid"])).toEqual(first);
+	expect(mod.count("/height-grid", from)).toBe(1);
+	await mod.clock.sleep(80);
+	expect(marks(await observe(["heightGrid"])).heightGrid).toBe(LeasedMod.mark(mod.frame));
+	expect(mod.count("/height-grid", from)).toBe(2);
+});
+
+test("two observes at once ask for a read of their frame once, also when one of them only keeps it coming", async () => {
+	const { mod, observe } = playing();
+	await observe(ON);
+	await mod.clock.sleep(560);
+	const from = mod.asked.length;
+	const [, around, again] = await Promise.all([observe(["heightGrid"]), observe(["around"]), observe(["around"])]);
+
+	expect(marks(around).around).toBe(LeasedMod.mark(mod.frame));
+	expect(around).toEqual(again);
+	expect(mod.count("/around", from)).toBe(1);
+});
+
+test("a missing answer is not shared: the next look at the frame asks again", async () => {
+	const { mod, port, observe } = playing();
+	await observe(ON);
+	mod.failing.set("/around", 503);
+	await mod.clock.sleep(80);
+	expect((await port.newestFrame(false, ["around"])).unwrap("missing")?.around).toBeNull();
+	mod.failing.clear();
+	expect((await port.newestFrame(false, ["around"])).unwrap("there")?.around).not.toBeNull();
+});
+
+test("a client that started again shares nothing with the one before, whose frames had the same numbers", async () => {
+	const { mod, observe } = playing();
+	await observe(ON);
+	const { frame } = mod;
+	await observe(["crosshair"]);
+	const askedAt = mod.clock.now();
+	mod.restart();
+	const from = mod.asked.length;
+	await mod.clock.sleep((frame - 1) * 80);
+	expect(mod.frame).toBe(frame);
+	expect(mod.clock.now() - askedAt).toBeLessThan(500);
+	await observe(["crosshair"]);
+	expect(mod.count("/crosshair", from)).toBeGreaterThan(0);
 });

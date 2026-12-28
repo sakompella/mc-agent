@@ -69,11 +69,35 @@ export type FrameReadings = Pick<BridgeFrame, ReadName>;
 /** The frame whose reads are asked for: its number, which the client start `boot` counts from 1, and its size when the mod gave it. */
 export type ReadFrame = Pick<FrameHeaders, "boot" | "seq" | "size">;
 
+/** The last request for one kind of read, whose answer every look at the same frame shares: a program that looks every 25 ms sees most frames several times. */
+class LastAnswer<T> {
+	private last: { of: string; sentAt: number; answer: Promise<T | null> } | null = null;
+
+	/** The last answer while it is of the frame `of` and was asked for under `KEEP_WARM_MS` before `now`, else what `ask` gives. An answer of none is never shared: whoever waited for one asks for itself. */
+	async share(of: string, now: number, ask: () => Promise<T | null>): Promise<T | null> {
+		if (this.last?.of === of && now - this.last.sentAt < KEEP_WARM_MS) return (await this.last.answer) ?? ask();
+		const answer = ask();
+		this.last = { of, sentAt: now, answer };
+
+		return answer;
+	}
+}
+
+type LastAnswers = { [K in ReadName]: LastAnswer<FrameReadings[K]> };
+
 /** The mod's reads that come with a frame: which are switched on, what each asks, and the ones the mod lacks or refused, which are not asked again. */
 export class FrameReads {
 	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
 	/** When the latest request for each read that reached the client start `boot` was sent. */
 	private readonly requestedAt = new Map<ReadName, number>();
+	private readonly answers: LastAnswers = {
+		heightGrid: new LastAnswer(),
+		crosshair: new LastAnswer(),
+		entities: new LastAnswer(),
+		visibleSurfaces: new LastAnswer(),
+		around: new LastAnswer(),
+		screenCues: new LastAnswer(),
+	};
 	private boot: string | null = null;
 
 	constructor(
@@ -122,12 +146,17 @@ export class FrameReads {
 		if (boot !== this.boot) this.requestedAt.clear();
 		this.boot = boot;
 
-		const read = async <T>(name: ReadName, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> => {
-			if (asked.includes(name)) return this.read(name, seq, parse);
+		const now = this.clock.now();
+		const of = `${boot} ${seq} ${size?.width}x${size?.height}`;
 
-			if (this.clock.now() - (this.requestedAt.get(name) ?? Number.NEGATIVE_INFINITY) >= KEEP_WARM_MS) await this.read(name, seq, parse);
+		const read = async <K extends ReadName>(name: K, parse: (raw: JsonValue) => Result<NonNullable<FrameReadings[K]>, unknown>): Promise<FrameReadings[K] | null> => {
+			if (this.endpoints[name] !== "on") return null;
+			const wanted = asked.includes(name);
 
-			return null;
+			if (!wanted && now - (this.requestedAt.get(name) ?? Number.NEGATIVE_INFINITY) < KEEP_WARM_MS) return null;
+			const answer = await this.answers[name].share(of, now, () => this.read(name, seq, parse));
+
+			return wanted ? answer : null;
 		};
 
 		const [heightGrid, crosshair, entities, visibleSurfaces, around, screenCues] = await Promise.all([

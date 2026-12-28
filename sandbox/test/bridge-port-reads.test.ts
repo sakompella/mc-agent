@@ -43,7 +43,8 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const port = portOf(bridge, { heightGrid: true });
 		expect((await port.newestFrame()).unwrap("frame")?.heightGrid).toEqual(MOD_GRID);
 		bridge.height.body = 503;
-		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 7 }, heightGrid: null });
+		bridge.frameId++;
+		expect((await port.newestFrame()).unwrap("503")).toMatchObject({ ref: { seq: 8 }, heightGrid: null });
 		bridge.height.body = { ...MOD_GRID, block: "lava" };
 		expect((await port.newestFrame()).unwrap("extra key")?.heightGrid).toBeNull();
 		bridge.height.body = MOD_GRID;
@@ -81,6 +82,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const asked = portOf(bridge, { heightGrid: true, gridAhead: 8 });
 		expect((await asked.newestFrame()).unwrap("a body narrower than asked")?.heightGrid).toEqual(MOD_GRID);
 		bridge.height.body = wide(9);
+		bridge.frameId++;
 		expect((await asked.newestFrame()).unwrap("more than asked")?.heightGrid).toBeNull();
 		bridge.height.body = wide(8);
 		expect((await portOf(bridge, { heightGrid: true }).newestFrame()).unwrap("ahead not asked")?.heightGrid).toBeNull();
@@ -102,8 +104,10 @@ describe("BridgePort's frame reads over the current bridge", () => {
 					expect((await port.newestFrame()).unwrap("own frame")?.heightGrid).toEqual(own);
 					expect(bridge.height.queries.at(-1)).toBe(`?frame=7${names ? "&names=1" : ""}${ahead === 10 ? "&ahead=10" : ""}&from=0&near=1`);
 					bridge.height.frame = "6";
+					bridge.frameId = 8;
 					expect((await port.newestFrame()).unwrap("wrong frame")?.heightGrid).toBeNull();
 					bridge.height.frame = null;
+					bridge.frameId = 7;
 				}
 
 			bridge.height.body = MOD_GRID;
@@ -164,6 +168,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("names on")?.heightGrid).toEqual(named);
 		expect(bridge.height.queries.at(-1)).toBe("?frame=7&names=1&near=1");
 		bridge.height.body = MOD_GRID;
+		bridge.frameId++;
 		expect((await port.newestFrame()).unwrap("names missing")?.heightGrid).toBeNull();
 		bridge.stop();
 	});
@@ -290,6 +295,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const port = portOf(bridge, { entities: true });
 		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "player", box: { left: 0, top: 0, right: 320, bottom: 180 }, name: "lamo_e5" }]);
 		bridge.entities.body = { entities: [{ ...player, name: "Lamo E5 at 10 64" }] };
+		bridge.frameId++;
 		expect((await port.newestFrame()).unwrap("a position for a name")?.entities).toBeNull();
 		bridge.stop();
 	});
@@ -305,6 +311,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		expect((await port.newestFrame()).unwrap("named")?.entities).toEqual([{ kind: "item", box: { left: 0, top: 0, right: 320, bottom: 180 }, item: "oak_log" }]);
 		expect(bridge.entities.queries.at(-1)).toBe("?frame=7&items=1");
 		bridge.entities.body = { entities: [{ ...item, item: "Oak Log 10 64" }] };
+		bridge.frameId++;
 		expect((await port.newestFrame()).unwrap("a count for a name")?.entities).toBeNull();
 		bridge.stop();
 	});
@@ -316,6 +323,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 		const port = portOf(bridge, { visibleSurfaces: true });
 		expect((await port.newestFrame()).unwrap("far")?.visibleSurfaces).toEqual([{ ...surface, box: { left: 0, top: 0, right: 640, bottom: 360 } }]);
 		bridge.surfaces.body = { surfaces: [{ ...surface, blocks: 13 }] };
+		bridge.frameId++;
 		expect((await port.newestFrame()).unwrap("too precise")?.visibleSurfaces).toBeNull();
 		bridge.stop();
 	});
@@ -328,6 +336,7 @@ describe("BridgePort's frame reads over the current bridge", () => {
 
 		for (const body of [{ crack: 10 }, { attack: { where: "hotbar", eighths: 9 } }, { furnace: { flame: 0 } }, { overlays: ["fire", "fire"] }, { overlays: [] }, { title: "" }]) {
 			bridge.cues.body = body;
+			bridge.frameId++;
 			expect((await port.newestFrame()).unwrap(JSON.stringify(body))?.screenCues).toBeNull();
 		}
 
