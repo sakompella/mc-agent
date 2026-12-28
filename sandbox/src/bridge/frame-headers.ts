@@ -42,6 +42,8 @@ const coordinatesOf = (headers: Headers): Coordinates | null => {
 
 /** What the headers of a `/frame` answer say of its frame. */
 export type FrameHeaders = {
+	/** The client start the frame's number counts from; null from an older mod. The port's own `boot` is the last start's until the control session is taken again. */
+	boot: string | null;
 	seq: number;
 	ageMsAtFetch: number;
 	capturedAtUtc: string;
@@ -61,6 +63,7 @@ export const frameHeadersOf = (headers: Headers, withCoordinates: boolean): Fram
 	if (!Number.isInteger(seq) || !Number.isFinite(age)) return null;
 
 	return {
+		boot: headers.get("X-Control-Boot"),
 		seq,
 		ageMsAtFetch: age,
 		capturedAtUtc: new Date(Number.isFinite(captured) ? captured : Date.now() - age).toISOString(),

@@ -1,4 +1,5 @@
-import type { Around } from "../../../mcsdk/src/public.ts";
+import type { Around, HelperRead } from "../../../mcsdk/src/public.ts";
+import { READ_NAMES } from "../../src/bridge/frame-reads.ts";
 import type { Crosshair } from "../../src/bridge/crosshair.ts";
 import type { Entities, FrameSize } from "../../src/bridge/entities.ts";
 import type { HeightGrid } from "../../src/bridge/height-grid.ts";
@@ -63,6 +64,12 @@ export const simFrame = (options: SimFrameOptions, ref: BridgeFrameRef, captured
 		screenCues: inGame ? (options.screenCues ?? null) : null,
 	};
 };
+
+/** `frame` with only those of its helper reads that `reads` names, as the port serves it. */
+export const carrying = (frame: BridgeFrame, reads: readonly HelperRead[]): BridgeFrame => ({
+	...frame,
+	...Object.fromEntries(READ_NAMES.flatMap((name) => (reads.includes(name) ? [] : [[name, null]]))),
+});
 
 /** The frames the client captures, numbered: each is served once read back, `readbackTicks` ticks after its capture, and its screen id is kept for a click chosen on it. */
 export class SimFrames {

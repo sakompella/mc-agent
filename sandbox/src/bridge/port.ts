@@ -4,7 +4,7 @@ import type { SubtitleRead } from "./subtitles.ts";
 import type { GameEventRead } from "./game-events.ts";
 import type { ClickTarget, MotorCapability, TapKey } from "./domain.ts";
 import type { BootId, BridgeInstant, ChatSendId, CommandId, ControlSessionId, SessionId } from "./ids.ts";
-import type { Around, Camera, Coordinates, Displacement, InBlock } from "../../../mcsdk/src/public.ts";
+import type { Around, Camera, Coordinates, Displacement, HelperRead, InBlock } from "../../../mcsdk/src/public.ts";
 import type { Crosshair } from "./crosshair.ts";
 import type { Entities, FrameSize } from "./entities.ts";
 import type { HeightGrid } from "./height-grid.ts";
@@ -116,10 +116,13 @@ export interface GamePort {
 	capabilities(): PortResult<BridgeCapabilities>;
 	/** The bridge's clock now, for the clock-offset handshake. */
 	time(): PortResult<BridgeInstant>;
-	/** Null while the bridge has no frame yet or is busy. Without `pixels` (on unless false) the frame comes without its image. */
-	newestFrame(pixels?: boolean): PortResult<BridgeFrame | null>;
-	/** Starts the lease of each helper read that is on, which lapses when no frame asks for it for two seconds, and waits for a frame that has them all, up to a second. */
-	warmReads?(): Promise<void>;
+	/**
+	 * Null while the bridge has no frame yet or is busy. Without `pixels` (on unless false) the frame comes without its image, and with `reads` it carries only those of the
+	 * helper reads that are on.
+	 */
+	newestFrame(pixels?: boolean, reads?: readonly HelperRead[]): PortResult<BridgeFrame | null>;
+	/** Starts the lease of each helper read that is on, which lapses when it is not asked for in two seconds, and waits for a frame that has those of `reads`, up to a second. */
+	warmReads?(reads?: readonly HelperRead[]): Promise<void>;
 	/** Null when the mod does not support screen reports; failures are errors. No frame encoding. */
 	readScreen(): PortResult<BridgeScreen | null>;
 	acquire(session: SessionId): PortResult<ControlSession>;
