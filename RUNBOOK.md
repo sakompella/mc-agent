@@ -520,7 +520,7 @@ bun run liveeval run SPEC.json           # a spec whose set is SET
 tools/mc.sh --set SET down
 ```
 
-The sandbox does not run on such a Mac. Apple's `container` (1.7.1) runs each container in a VM of its own and has no seccomp profile or `no-new-privileges`, no cgroup process limit, no way to bind the broker's unix socket into a container, and writes to a mounted directory as the Mac user, all of which ADR-0045 requires ("Sandbox on a Linux host"). On such a Mac `liveeval run` plays a spec with a `human` player; a programming-agent run needs a Linux host for its sandbox ([#352](https://github.com/sakompella/mc-agent-tampering/issues/352)).
+The sandbox does not run on such a Mac. Apple's `container` (1.7.1) runs each container in a VM of its own and has no seccomp profile or `no-new-privileges`, no cgroup process limit, no way to bind the broker's unix socket into a container, and writes to a mounted directory as the Mac user, all of which ADR-0045 requires ("Sandbox on a Linux host"). On such a Mac `liveeval run` plays a spec with a `human` player; a programming-agent run needs a Linux host for its sandbox.
 
 ## Guard and restarts
 
@@ -629,7 +629,7 @@ Files outside git that a server uses, and where they come from:
 Moving the server to a new machine (a clean clone plus `run/site.env`):
 
 ```sh
-git clone <repo> && cd mc-agent-tampering
+git clone <repo> && cd mc-agent
 # put run/site.env in place (copy it from the old machine); set MC_SERVER_HOST to the address the server binds to; no MC_SERVER_SSH on a Mac
 tools/mc.sh up                               # sets up the server directory, starts Paper, then the client (on a Mac)
 ```
