@@ -1,11 +1,14 @@
 import type { JsonValue } from "@earendil-works/chord";
 import { Result } from "better-result";
+import type { HelperRead } from "../../../mcsdk/src/public.ts";
 import { type Answer, jsonOf } from "./bridge-answer.ts";
 import { parseAround } from "./around.ts";
 import { parseCrosshair } from "./crosshair.ts";
-import { type FrameSize, parseEntities } from "./entities.ts";
+import { parseEntities } from "./entities.ts";
 import { type Ahead, DEFAULT_AHEAD, DEFAULT_FROM, type GridFrom, parseHeightGrid } from "./height-grid.ts";
-import type { BridgeFrame, PortError } from "./port.ts";
+import type { Clock } from "./clock.ts";
+import type { FrameHeaders } from "./frame-headers.ts";
+import type { BridgeFrame, PortError, PortResult } from "./port.ts";
 import { parseScreenCues } from "./screen-cues.ts";
 import { parseSurfaces } from "./surfaces.ts";
 
@@ -13,9 +16,15 @@ import { parseSurfaces } from "./surfaces.ts";
 export type ReadRefusal = { path: string; query: string; status: number };
 
 /** The mod's reads that come with a frame, each at its own endpoint, each switched on by its own run option. */
-const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "around", "screenCues"] as const;
+export const READ_NAMES = ["heightGrid", "crosshair", "entities", "visibleSurfaces", "around", "screenCues"] as const;
 
 export type ReadName = (typeof READ_NAMES)[number];
+
+/**
+ * How long a read that is on goes without a request before a frame that does not want it asks for it all the same. The mod computes a kind of read only for 2 s after a request
+ * for it (`mod/README.md`, "Height grid"), and the first ask after that has to wait for another frame.
+ */
+const KEEP_WARM_MS = 500;
 
 const READ_PATH: Record<ReadName, string> = {
 	heightGrid: "/height-grid",
@@ -28,7 +37,7 @@ const READ_PATH: Record<ReadName, string> = {
 
 /** The run options that switch the mod's frame reads on and shape their queries. */
 export type FrameReadOptions = {
-	/** Ask the mod for its height grid with every frame (a run spec's `agent.reads` with `heightGrid`). Off by default: then `/height-grid` is never requested. */
+	/** Ask the mod for the height grid of a frame that wants it (a run spec's `agent.reads` with `heightGrid`). Off by default: then `/height-grid` is never requested. */
 	heightGrid?: boolean;
 	/** With the height grid, also ask for the name of what the rays met in each column (`?names=1`). The run enables names with the grid unless `--no-grid-names` is set. */
 	gridNames?: boolean;
@@ -54,16 +63,47 @@ export type FrameReadOptions = {
 	screenCues?: boolean;
 };
 
-/** The reads of one frame, each null when it is off, absent, refused or unreadable. */
+/** The reads of one frame, each null when it was not asked for or is off, absent, refused or unreadable. */
 export type FrameReadings = Pick<BridgeFrame, ReadName>;
+
+/** The frame whose reads are asked for: its number, which the client start `boot` counts from 1, and its size when the mod gave it. */
+export type ReadFrame = Pick<FrameHeaders, "boot" | "seq" | "size">;
+
+/** The last request for one kind of read, whose answer every look at the same frame shares: a program that looks every 25 ms sees most frames several times. */
+class LastAnswer<T> {
+	private last: { of: string; sentAt: number; answer: Promise<T | null> } | null = null;
+
+	/** The last answer while it is of the frame `of` and was asked for under `KEEP_WARM_MS` before `now`, else what `ask` gives. An answer of none is never shared: whoever waited for one asks for itself. */
+	async share(of: string, now: number, ask: () => Promise<T | null>): Promise<T | null> {
+		if (this.last?.of === of && now - this.last.sentAt < KEEP_WARM_MS) return (await this.last.answer) ?? ask();
+		const answer = ask();
+		this.last = { of, sentAt: now, answer };
+
+		return answer;
+	}
+}
+
+type LastAnswers = { [K in ReadName]: LastAnswer<FrameReadings[K]> };
 
 /** The mod's reads that come with a frame: which are switched on, what each asks, and the ones the mod lacks or refused, which are not asked again. */
 export class FrameReads {
 	private readonly endpoints: Record<ReadName, "off" | "on" | "absent" | "refused">;
+	/** When the latest request for each read that reached the client start `boot` was sent. */
+	private readonly requestedAt = new Map<ReadName, number>();
+	private readonly answers: LastAnswers = {
+		heightGrid: new LastAnswer(),
+		crosshair: new LastAnswer(),
+		entities: new LastAnswer(),
+		visibleSurfaces: new LastAnswer(),
+		around: new LastAnswer(),
+		screenCues: new LastAnswer(),
+	};
+	private boot: string | null = null;
 
 	constructor(
 		private readonly options: FrameReadOptions,
 		private readonly get: (path: string) => Promise<Result<Answer, PortError>>,
+		private readonly clock: Clock,
 	) {
 		const switched = (on: boolean | undefined) => (on === true ? "on" : "off");
 		this.endpoints = {
@@ -76,29 +116,56 @@ export class FrameReads {
 		};
 	}
 
-	/** The reads still switched on, which a frame should carry. */
-	awaited(): ReadName[] {
-		return READ_NAMES.filter((name) => this.endpoints[name] === "on");
-	}
-
-	/** Asks every read once for no frame, which starts its lease on the mod. */
-	async start(): Promise<void> {
+	/**
+	 * Asks every read that is on once for no frame, which starts its lease on the mod, then takes frames from `next`, 50 ms apart and at most 20, until one has each of
+	 * `reads` that is on.
+	 */
+	async warm(reads: readonly HelperRead[], next: (awaited: readonly ReadName[]) => PortResult<BridgeFrame | null>): Promise<void> {
 		const unused = () => Result.ok(null);
 		await Promise.all(READ_NAMES.map((name) => this.read(name, 0, unused)));
+
+		for (let attempt = 0; attempt < 20; attempt++) {
+			const awaited = READ_NAMES.filter((name) => reads.includes(name) && this.endpoints[name] === "on");
+
+			if (awaited.length === 0) return;
+			const frame = await next(awaited);
+
+			if (frame.isErr()) return;
+			const arrived = frame.value;
+
+			if (arrived !== null && awaited.every((name) => arrived[name] !== null)) return;
+			await this.clock.sleep(50);
+		}
 	}
 
-	/** Every read of the frame `seq`; the entities and surfaces only when the frame's size is known, as they are in its pixels. */
-	async forFrame(seq: number, frameSize: FrameSize | null): Promise<FrameReadings> {
-		const entitiesRead = frameSize === null ? Promise.resolve(null) : this.read("entities", seq, (raw) => parseEntities(raw, frameSize));
-		const surfacesRead = frameSize === null ? Promise.resolve(null) : this.read("visibleSurfaces", seq, (raw) => parseSurfaces(raw, frameSize));
+	/**
+	 * The `asked` reads of `frame`; the entities and surfaces only when its size is known, as they are in its pixels. A read not asked for is requested once in `KEEP_WARM_MS`
+	 * too, only so that the mod goes on computing it.
+	 */
+	async forFrame({ boot, seq, size }: ReadFrame, asked: readonly HelperRead[]): Promise<FrameReadings> {
+		if (boot !== this.boot) this.requestedAt.clear();
+		this.boot = boot;
+
+		const now = this.clock.now();
+		const of = `${boot} ${seq} ${size?.width}x${size?.height}`;
+
+		const read = async <K extends ReadName>(name: K, parse: (raw: JsonValue) => Result<NonNullable<FrameReadings[K]>, unknown>): Promise<FrameReadings[K] | null> => {
+			if (this.endpoints[name] !== "on") return null;
+			const wanted = asked.includes(name);
+
+			if (!wanted && now - (this.requestedAt.get(name) ?? Number.NEGATIVE_INFINITY) < KEEP_WARM_MS) return null;
+			const answer = await this.answers[name].share(of, now, () => this.read(name, seq, parse));
+
+			return wanted ? answer : null;
+		};
 
 		const [heightGrid, crosshair, entities, visibleSurfaces, around, screenCues] = await Promise.all([
-			this.read("heightGrid", seq, this.parseGrid),
-			this.read("crosshair", seq, parseCrosshair),
-			entitiesRead,
-			surfacesRead,
-			this.read("around", seq, parseAround),
-			this.read("screenCues", seq, parseScreenCues),
+			read("heightGrid", this.parseGrid),
+			read("crosshair", parseCrosshair),
+			size === null ? null : read("entities", (raw) => parseEntities(raw, size)),
+			size === null ? null : read("visibleSurfaces", (raw) => parseSurfaces(raw, size)),
+			read("around", parseAround),
+			read("screenCues", parseScreenCues),
 		]);
 
 		return { heightGrid, crosshair, entities, visibleSurfaces, around, screenCues };
@@ -126,7 +193,12 @@ export class FrameReads {
 	private async read<T>(name: ReadName, seq: number, parse: (raw: JsonValue) => Result<T, unknown>): Promise<T | null> {
 		if (this.endpoints[name] !== "on") return null;
 		const query = `?frame=${seq}${this.extraQuery(name)}`;
+		const sentAt = this.clock.now();
+		this.requestedAt.set(name, sentAt);
 		const answer = await this.get(`${READ_PATH[name]}${query}`);
+
+		// A 503 is the mod's word that it has no read of this frame but computes them from now on.
+		if ((answer.isErr() || (!answer.value.ok && answer.value.status !== 503)) && this.requestedAt.get(name) === sentAt) this.requestedAt.delete(name);
 
 		if (answer.isErr()) return null;
 

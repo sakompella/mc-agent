@@ -18,6 +18,8 @@ import type {
 	SubmitRefusal,
 } from "../../src/bridge/port.ts";
 import { PortError } from "../../src/bridge/port.ts";
+import { READ_NAMES } from "../../src/bridge/frame-reads.ts";
+import type { HelperRead } from "../../../mcsdk/src/public.ts";
 import { OrderedSender } from "../../src/bridge/ordered-sender.ts";
 import type { MotorCapability } from "../../src/bridge/domain.ts";
 import type { ChatRead } from "../../src/bridge/chat.ts";
@@ -28,7 +30,7 @@ import { SimSubtitles } from "./sim-subtitles.ts";
 import type { SubtitleRead } from "../../src/bridge/subtitles.ts";
 import type { AppliedRecord, HoldInterval, RevokeRecord } from "./bridge-log.ts";
 import { type Measured, MeasuredHold } from "./measured-hold.ts";
-import { type SimFrameOptions, SimFrames } from "./sim-frame.ts";
+import { carrying, type SimFrameOptions, SimFrames } from "./sim-frame.ts";
 import { type Pending, SimCommands } from "./sim-commands.ts";
 import { SimFaults } from "./sim-faults.ts";
 
@@ -282,7 +284,7 @@ export class GameSim implements GamePort {
 	/** Whether each frame request asked for pixels, in order. */
 	readonly pixelsAsked: boolean[] = [];
 
-	async newestFrame(pixels = true): PortResult<BridgeFrame | null> {
+	async newestFrame(pixels = true, reads: readonly HelperRead[] = READ_NAMES): PortResult<BridgeFrame | null> {
 		this.pixelsAsked.push(pixels);
 		await this.latency();
 		const clockNow = this.options.clock.now();
@@ -293,7 +295,7 @@ export class GameSim implements GamePort {
 
 		if (newest === null) return Result.ok(null);
 
-		return Result.ok({ ...newest.frame, png: pixels ? newest.frame.png : null, ageMsAtFetch: clockNow - newest.at });
+		return Result.ok({ ...carrying(newest.frame, reads), png: pixels ? newest.frame.png : null, ageMsAtFetch: clockNow - newest.at });
 	}
 
 	async acquire(_session: SessionId): PortResult<ControlSession> {

@@ -298,16 +298,16 @@ export class Game {
 		return latest.shownBy;
 	}
 
-	/** The newest frame without its image, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
+	/** The newest frame without its image or helper reads, which later input is sent as chosen on unless it names its own, or null when the client has no frame or does not answer. */
 	async newestFrame(): Promise<BridgeFrame | null> {
-		const frame = await this.frameOrBusy(false);
+		const frame = await this.frameOrBusy(false, []);
 
 		return frame === ENCODER_BUSY ? null : frame;
 	}
 
-	/** `newestFrame`, with its image when `pixels` asks for it, or `ENCODER_BUSY` when the client answered but its frame encoders stayed taken for the port's whole wait. */
-	private async frameOrBusy(pixels: boolean): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
-		const frame = await this.port.newestFrame(pixels);
+	/** `newestFrame` with `reads`, and its image when `pixels` asks for it, or `ENCODER_BUSY` when the client answered but its frame encoders stayed taken for the port's whole wait. */
+	private async frameOrBusy(pixels: boolean, reads: readonly sdk.HelperRead[]): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
+		const frame = await this.port.newestFrame(pixels, reads);
 
 		if (frame.isErr()) return frame.error.encoderBusy === true ? ENCODER_BUSY : null;
 
@@ -353,7 +353,7 @@ export class Game {
 	async observeOrBusy(reads: readonly sdk.HelperRead[] = [], image = true): Promise<sdk.Observation | typeof ENCODER_BUSY | null> {
 		const until = this.clock.now() + FIRST_FRAME_WAIT_MS;
 		const pixels = image && this.frames;
-		const frame = await this.freshFrame(until, pixels);
+		const frame = await this.freshFrame(until, pixels, reads);
 
 		if (frame === ENCODER_BUSY) return ENCODER_BUSY;
 
@@ -362,18 +362,18 @@ export class Game {
 		return observationOf(await this.warmed(frame, reads, pixels), reads, this.frames, this.events.subtitles);
 	}
 
-	/** The newest frame, with its image when `pixels` asks for it, once it shows what `observe` waits for, or the newest the bridge served by `until`. */
-	private async freshFrame(until: number, pixels: boolean): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
+	/** The newest frame with `reads`, and its image when `pixels` asks for it, once it shows what `observe` waits for, or the newest the bridge served by `until`. */
+	private async freshFrame(until: number, pixels: boolean, reads: readonly sdk.HelperRead[]): Promise<BridgeFrame | typeof ENCODER_BUSY | null> {
 		const shownBy = await this.shownByLatest(until);
 		const releasedAt = await this.releasedBy(until);
 		const settledAt = this.settledAt;
 		const after = Math.max(releasedAt ?? Number.NEGATIVE_INFINITY, settledAt ?? Number.NEGATIVE_INFINITY);
 		const stale = (f: BridgeFrame): boolean => (shownBy !== null && f.ref.boot === shownBy.boot && f.ref.seq < shownBy.seq) || Date.parse(f.capturedAtUtc) < after;
-		let frame = await this.frameOrBusy(pixels);
+		let frame = await this.frameOrBusy(pixels, reads);
 
 		while (frame !== null && frame !== ENCODER_BUSY && stale(frame) && this.clock.now() < until) {
 			await this.clock.sleep(25);
-			frame = await this.frameOrBusy(pixels);
+			frame = await this.frameOrBusy(pixels, reads);
 		}
 
 		return frame;
@@ -382,8 +382,8 @@ export class Game {
 	/** `frame`, or the next one once the bridge warmed its reads where `frame` shows the game without a read that `reads` asks for. */
 	private async warmed(frame: BridgeFrame, reads: readonly sdk.HelperRead[], pixels: boolean): Promise<BridgeFrame> {
 		if (frame.screen?.kind !== "game" || !lacksRead(frame, reads) || this.port.warmReads === undefined) return frame;
-		await this.port.warmReads();
-		const warmed = await this.frameOrBusy(pixels);
+		await this.port.warmReads(reads);
+		const warmed = await this.frameOrBusy(pixels, reads);
 
 		return warmed === ENCODER_BUSY ? frame : (warmed ?? frame);
 	}

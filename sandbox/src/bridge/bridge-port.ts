@@ -1,4 +1,5 @@
 import type { JsonValue } from "@earendil-works/chord";
+import type { HelperRead } from "../../../mcsdk/src/public.ts";
 import { Type } from "@earendil-works/pi-ai";
 import { Result } from "better-result";
 import { type ChatRead, parseChatRead, parseChatSent } from "./chat.ts";
@@ -32,7 +33,7 @@ import { threadLease } from "./lease-thread.ts";
 import { parseModScreen } from "./mod-screen.ts";
 import { type Answer, jsonOf } from "./bridge-answer.ts";
 import { frameHeadersOf } from "./frame-headers.ts";
-import { type FrameReadOptions, FrameReads } from "./frame-reads.ts";
+import { type FrameReadOptions, FrameReads, READ_NAMES } from "./frame-reads.ts";
 
 /** How many screen numbers the bridge port keeps, and the frame hub as many frames' names, so a slow GUI answer still finds its frame's. */
 const REF_MEMORY = 512;
@@ -114,7 +115,7 @@ const TAP_NAME: Record<TapKey, string> = {
 
 /**
  * The bridge transport. The mod's control session owns fencing, receipts, clock and leases; a mod without control routes is refused.
- * Clicks name their source frame's private screen id. Each frame fetch includes enabled helper reads; a 404 on /screen means unknown screen and HUD.
+ * Clicks name their source frame's private screen id. Each frame fetch includes the helper reads it is asked for; a 404 on /screen means unknown screen and HUD.
  */
 export class BridgePort implements GamePort {
 	private hearLoss: (loss: ControlLoss) => void = () => undefined;
@@ -133,7 +134,7 @@ export class BridgePort implements GamePort {
 		this.send = options.fetch ?? globalThis.fetch;
 		this.timeoutMs = options.timeoutMs ?? 1000;
 		this.auth = { Authorization: `Bearer ${options.token}` };
-		this.reads = new FrameReads(options, (path) => this.get(path));
+		this.reads = new FrameReads(options, (path) => this.get(path), options.clock);
 	}
 
 	/** The mod's control session, found once by `GET /control/status`. A mod without control routes answers 404 there and is refused. */
@@ -234,25 +235,8 @@ export class BridgePort implements GamePort {
 		else if (answer.value.ok) this.screenEndpoint = "present";
 	}
 
-	/**
-	 * Start the two-second lease of each read that is switched on before the run's first picture. Retry up to 20 captured frames, 50 ms
-	 * apart, until each of them has come.
-	 */
-	async warmReads(): Promise<void> {
-		await this.reads.start();
-
-		for (let attempt = 0; attempt < 20; attempt++) {
-			const awaited = this.reads.awaited();
-
-			if (awaited.length === 0) return;
-			const frame = await this.newestFrame(false);
-
-			if (frame.isErr()) return;
-			const arrived = frame.value;
-
-			if (arrived !== null && awaited.every((name) => arrived[name] !== null)) return;
-			await this.options.clock.sleep(50);
-		}
+	async warmReads(reads: readonly HelperRead[] = READ_NAMES): Promise<void> {
+		await this.reads.warm(reads, (awaited) => this.newestFrame(false, awaited));
 	}
 
 	/** The mod's clock. */
@@ -265,8 +249,9 @@ export class BridgePort implements GamePort {
 	/**
 	 * Without `pixels` the mod reads back and encodes no image (`format=none`), and `png` is null. `/frame` and `/screen` are read together and again while
 	 * they name different screens, as when a menu opens between the two, up to `SCREEN_PAIR_TRIES` times; a frame still unmatched then carries no screen.
+	 * The frame carries those of `reads` that are on.
 	 */
-	async newestFrame(pixels = true): PortResult<BridgeFrame | null> {
+	async newestFrame(pixels = true, reads: readonly HelperRead[] = READ_NAMES): PortResult<BridgeFrame | null> {
 		const control = await this.control();
 
 		if (control.isErr()) return Result.err(control.error);
@@ -292,7 +277,7 @@ export class BridgePort implements GamePort {
 
 			if (!paired && tries < SCREEN_PAIR_TRIES) continue;
 			this.noteScreen(frame.seq, frame.screenId);
-			const readings = await this.reads.forFrame(frame.seq, frame.size);
+			const readings = await this.reads.forFrame(frame, reads);
 
 			return Result.ok({
 				ref: { boot: this.boot, seq: frame.seq },
